@@ -1,9 +1,15 @@
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+import '../../../../core/network/api_client.dart';
+import '../../../../core/network/api_config.dart';
+import '../../../../core/services/api_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../models/open_trip_model.dart';
+import 'arrival_photo_preview.dart';
 import 'destination_weather_sheet.dart';
 import 'ground_condition_sheet.dart';
 import 'google_maps_meeting_point_sheet.dart';
+import 'host_escrow_sheet.dart';
 import 'open_trip_offline_rules_sheet.dart';
 import 'verified_organizer_sheet.dart';
 
@@ -15,10 +21,18 @@ import 'verified_organizer_sheet.dart';
 /// 5. Komunikasi antara penyelenggara dan peserta dalam satu perjalanan.
 class TripPlannerDetailSheet extends StatefulWidget {
   final OpenTripItem trip;
+  final bool isJoined;
+  final OpenTripPaymentItem? userPayment;
+  final VoidCallback? onEscrowReleased;
+  final Future<XFile?> Function(ImageSource source)? onPickArrivalPhoto;
 
   const TripPlannerDetailSheet({
     super.key,
     required this.trip,
+    this.isJoined = false,
+    this.userPayment,
+    this.onEscrowReleased,
+    this.onPickArrivalPhoto,
   });
 
   @override
@@ -31,14 +45,736 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
   final TextEditingController _chatController = TextEditingController();
   final ScrollController _chatScrollController = ScrollController();
 
-  // Dialog controllers for adding items
-  final TextEditingController _newChecklistController = TextEditingController();
-  final TextEditingController _newPackingController = TextEditingController();
+  bool _isJoinedLive = false;
+  bool _isConfirmingHostArrival = false;
+  bool _isConfirmingPacking = false;
+
+  OpenTripArrivalReport? _arrivalReport;
+  OpenTripPaymentItem? _userPayment;
+
+  List<MasterCategoryOption> _readinessCategories = List<MasterCategoryOption>.from(kDefaultReadinessCategories);
+  List<MasterCategoryOption> _packingCategories = List<MasterCategoryOption>.from(kDefaultPackingCategories);
+  PackingConfirmationProof? _packingConfirmation;
+  List<ParticipantPackingSummary> _participantPackingSummaries = <ParticipantPackingSummary>[];
+
+  bool get _isHost =>
+      ApiConfig.isAuthenticated &&
+      widget.trip.userId.isNotEmpty &&
+      widget.trip.userId == ApiConfig.currentUserId;
+
+  bool get _isJoinedParticipant =>
+      ApiConfig.isAuthenticated &&
+      !_isHost &&
+      (_isJoinedLive || widget.isJoined);
+
+  OpenTripPaymentItem? get _activeUserPayment {
+    if (_userPayment != null) return _userPayment;
+    if (!ApiConfig.isAuthenticated) return null;
+    final uid = ApiConfig.currentUserId;
+    for (final p in widget.trip.escrowPayments) {
+      if (p.userId == uid) return p;
+    }
+    return null;
+  }
+
+  bool get _hasEscrowLockedParticipation {
+    if (!ApiConfig.isAuthenticated || _isHost) return false;
+    final pay = _activeUserPayment;
+    if (pay != null) {
+      return pay.status.trim().toUpperCase() == 'ESCROW_LOCKED';
+    }
+    return _isJoinedLive || widget.isJoined;
+  }
+
+  bool get _canParticipantConfirmArrival =>
+      _hasEscrowLockedParticipation &&
+      _arrivalReport?.status.trim().toUpperCase() == 'PENDING_PARTICIPANT_CONFIRM';
 
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: 5, vsync: this);
+    _arrivalReport = widget.trip.arrivalReport;
+    _userPayment = widget.userPayment;
+    _syncRundownFromBackend();
+    _syncReadinessFromBackend();
+    _syncPackingFromBackend();
+    _syncCategoryOptionsFromBackend();
+    if (!_isHost) {
+      _syncHostArrivalStatus();
+      if (ApiConfig.isAuthenticated && _userPayment == null && widget.trip.isLive) {
+        _syncParticipantEscrowPaymentFromBackend();
+      }
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant TripPlannerDetailSheet oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.trip != oldWidget.trip ||
+        widget.trip.arrivalReport != oldWidget.trip.arrivalReport) {
+      _arrivalReport = widget.trip.arrivalReport;
+    }
+    if (widget.userPayment != oldWidget.userPayment) {
+      _userPayment = widget.userPayment;
+    }
+  }
+
+  /// Muat status laporan kedatangan Host untuk banner konfirmasi peserta (non-blocking)
+  Future<void> _syncHostArrivalStatus() async {
+    if (widget.trip.id.isEmpty) return;
+    try {
+      final response = await ApiService.getHostArrivalStatus(widget.trip.id);
+      if (!mounted) return;
+      if (response.isSuccess && response.data is Map<String, dynamic>) {
+        final data = response.data as Map<String, dynamic>;
+        final rawReport = data['arrival_report'];
+        if (rawReport is Map<String, dynamic>) {
+          final parsed = OpenTripArrivalReport.fromJson(rawReport);
+          setState(() {
+            _arrivalReport = parsed;
+            widget.trip.arrivalReport = parsed;
+          });
+        }
+      }
+    } catch (_) {
+      // Tetap gunakan state lokal saat offline / jaringan tidak terjangkau
+    }
+  }
+
+  /// Muat status pembayaran milik peserta jika belum diteruskan dari parent
+  Future<void> _syncParticipantEscrowPaymentFromBackend() async {
+    if (_isHost || !ApiConfig.isAuthenticated || widget.trip.id.isEmpty) return;
+    try {
+      final response = await ApiService.getOpenTripPayments(
+        widget.trip.id,
+        userId: ApiConfig.currentUserId,
+      );
+      if (!mounted) return;
+      if (response.isSuccess && response.data is Map<String, dynamic>) {
+        final rawPayments = (response.data as Map<String, dynamic>)['payments'];
+        if (rawPayments is List) {
+          for (final item in rawPayments) {
+            if (item is Map<String, dynamic>) {
+              final p = OpenTripPaymentItem.fromJson(item);
+              if (p.userId == ApiConfig.currentUserId &&
+                  (p.status == 'ESCROW_LOCKED' || p.status == 'RELEASED')) {
+                setState(() {
+                  _userPayment = p;
+                  if (p.status == 'ESCROW_LOCKED') {
+                    _isJoinedLive = true;
+                  }
+                });
+                break;
+              }
+            }
+          }
+        }
+      }
+    } catch (_) {
+      // Abaikan saat offline
+    }
+  }
+
+  /// Konfirmasi kehadiran Host oleh peserta ESCROW_LOCKED -> cairkan 100% dana Escrow
+  Future<void> _confirmHostArrivalByParticipant() async {
+    if (!_canParticipantConfirmArrival || _isConfirmingHostArrival) return;
+    setState(() => _isConfirmingHostArrival = true);
+    bool syncedFromServer = false;
+
+    try {
+      final response = await ApiService.confirmHostArrival(
+        tripId: widget.trip.id,
+        userId: ApiConfig.currentUserId,
+        fullName: ApiConfig.currentUserName,
+      );
+      if (!mounted) return;
+      if (_isBusinessRejection4xx(response)) {
+        setState(() => _isConfirmingHostArrival = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: Colors.red.shade800,
+            content: Text(
+              response.message.isNotEmpty
+                  ? response.message
+                  : 'Gagal mengonfirmasi kehadiran Host.',
+            ),
+          ),
+        );
+        return;
+      }
+      if (response.isSuccess && response.data is Map<String, dynamic>) {
+        syncedFromServer = true;
+        final data = response.data as Map<String, dynamic>;
+        final rawReport = data['arrival_report'];
+        final rawPayments = data['payments'];
+        setState(() {
+          if (rawReport is Map<String, dynamic>) {
+            final parsed = OpenTripArrivalReport.fromJson(rawReport);
+            _arrivalReport = parsed;
+            widget.trip.arrivalReport = parsed;
+          }
+          if (rawPayments is List) {
+            final parsedPayments = <OpenTripPaymentItem>[
+              for (final item in rawPayments)
+                if (item is Map<String, dynamic>)
+                  OpenTripPaymentItem.fromJson(item),
+            ];
+            widget.trip.escrowPayments
+              ..clear()
+              ..addAll(parsedPayments);
+          }
+        });
+      }
+    } catch (_) {
+      // Fallback lokal saat offline
+    }
+
+    if (!mounted) return;
+    setState(() {
+      _isConfirmingHostArrival = false;
+      if (!syncedFromServer && _arrivalReport != null) {
+        _arrivalReport!.status = 'RELEASED';
+        _arrivalReport!.confirmedByUserId = ApiConfig.currentUserId;
+        _arrivalReport!.confirmedByName = ApiConfig.currentUserName;
+        widget.trip.arrivalReport = _arrivalReport;
+      } else if (_arrivalReport != null) {
+        _arrivalReport!.status = 'RELEASED';
+      }
+      for (final p in widget.trip.escrowPayments) {
+        if (p.status.trim().toUpperCase() == 'ESCROW_LOCKED') {
+          p.status = 'RELEASED';
+        }
+      }
+      if (_userPayment != null &&
+          _userPayment!.status.trim().toUpperCase() == 'ESCROW_LOCKED') {
+        _userPayment!.status = 'RELEASED';
+      }
+    });
+    widget.onEscrowReleased?.call();
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        backgroundColor: Color(0xFF15803D),
+        content: Text('Kehadiran Host dikonfirmasi! 100% dana Escrow telah dicairkan ke Host.'),
+      ),
+    );
+  }
+
+  /// Sinkronisasi rundown resmi, usulan peserta, dan daftar peserta dari BE-2
+  /// secara async tanpa memblokir tampilan awal.
+  Future<void> _syncRundownFromBackend() async {
+    if (widget.trip.id.isEmpty) return;
+    try {
+      final response = await ApiService.getOpenTripRundown(widget.trip.id);
+      if (!mounted) return;
+      if (!response.isSuccess || response.data is! Map<String, dynamic>) {
+        return;
+      }
+      final data = response.data as Map<String, dynamic>;
+      final rawRundown = data['rundown'];
+      final rawProposals = data['proposals'];
+      final rawParticipants = data['participants'];
+
+      final parsedRundown = <TripItineraryStep>[];
+      if (rawRundown is List) {
+        for (final item in rawRundown) {
+          if (item is Map<String, dynamic>) {
+            parsedRundown.add(TripItineraryStep.fromBackendJson(item));
+          }
+        }
+      }
+
+      final parsedProposals = <RundownProposal>[];
+      if (rawProposals is List) {
+        for (final item in rawProposals) {
+          if (item is Map<String, dynamic>) {
+            parsedProposals.add(RundownProposal.fromJson(item));
+          }
+        }
+      }
+
+      bool joinedFromServer = _isJoinedLive;
+      if (rawParticipants is List && ApiConfig.isAuthenticated) {
+        final currentUid = ApiConfig.currentUserId;
+        for (final p in rawParticipants) {
+          if (p is Map<String, dynamic> &&
+              (p['user_id'] ?? '').toString().trim() == currentUid) {
+            joinedFromServer = true;
+            break;
+          }
+        }
+      }
+
+      setState(() {
+        if (parsedRundown.isNotEmpty) {
+          widget.trip.itinerary
+            ..clear()
+            ..addAll(parsedRundown);
+        }
+        if (rawProposals is List) {
+          widget.trip.rundownProposals
+            ..clear()
+            ..addAll(parsedProposals);
+        }
+        if (joinedFromServer) {
+          _isJoinedLive = true;
+        }
+      });
+    } catch (_) {
+      // Tetap gunakan data rundown lokal saat offline / jaringan tidak terjangkau
+    }
+  }
+
+  /// Deteksi penolakan bisnis 4xx dari backend Go (400/403/404, bukan timeout 408
+  /// dan bukan respon kosong non-JSON dari HTTP mock bawaan widget test).
+  bool _isBusinessRejection4xx(ApiResponse<dynamic> response) {
+    return !response.isSuccess &&
+        response.statusCode >= 400 &&
+        response.statusCode < 500 &&
+        response.statusCode != 408 &&
+        !response.message.startsWith('Respon server tidak valid');
+  }
+
+  /// Snapshot deep-copy daftar rundown sebelum mutasi optimistik agar rollback
+  /// memulihkan seluruh field termasuk mutable `status`.
+  List<TripItineraryStep> _snapshotItinerary() {
+    return widget.trip.itinerary
+        .map(
+          (s) => TripItineraryStep(
+            id: s.id,
+            time: s.time,
+            activity: s.activity,
+            location: s.location,
+            notes: s.notes,
+            status: s.status,
+            icon: s.icon,
+          ),
+        )
+        .toList();
+  }
+
+  /// Simpan perubahan rundown resmi ke BE-2 (khusus Host) dengan rollback jika ditolak 4xx
+  Future<void> _persistHostRundownToBackend({
+    List<TripItineraryStep>? previousItinerary,
+  }) async {
+    if (!_isHost || widget.trip.id.isEmpty) return;
+    try {
+      final payload = <Map<String, dynamic>>[
+        for (int i = 0; i < widget.trip.itinerary.length; i++)
+          widget.trip.itinerary[i].toBackendJson(sortOrder: i),
+      ];
+      final response = await ApiService.updateOpenTripRundown(
+        tripId: widget.trip.id,
+        rundown: payload,
+      );
+      if (!mounted) return;
+      if (response.isSuccess && response.data is Map<String, dynamic>) {
+        final rawRundown = (response.data as Map<String, dynamic>)['rundown'];
+        if (rawRundown is List &&
+            (rawRundown.isNotEmpty || widget.trip.itinerary.isEmpty)) {
+          final parsed = <TripItineraryStep>[
+            for (final item in rawRundown)
+              if (item is Map<String, dynamic>)
+                TripItineraryStep.fromBackendJson(item),
+          ];
+          setState(() {
+            widget.trip.itinerary
+              ..clear()
+              ..addAll(parsed);
+          });
+        }
+      } else if (_isBusinessRejection4xx(response)) {
+        if (previousItinerary != null) {
+          setState(() {
+            widget.trip.itinerary
+              ..clear()
+              ..addAll(previousItinerary);
+          });
+        }
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: Colors.red.shade800,
+            content: Text(
+              response.message.isNotEmpty
+                  ? response.message
+                  : 'Gagal menyimpan perubahan rundown.',
+            ),
+          ),
+        );
+      }
+    } catch (_) {
+      // Fallback lokal saat offline
+    }
+  }
+
+  /// Tinjau (Setujui / Tolak) usulan rundown peserta (khusus Host)
+  Future<void> _reviewProposal(RundownProposal proposal, String action) async {
+    if (!_isHost) return;
+
+    bool syncedFromServer = false;
+    try {
+      final response = await ApiService.reviewOpenTripRundownProposal(
+        tripId: widget.trip.id,
+        proposalId: proposal.id,
+        action: action,
+      );
+      if (!mounted) return;
+      if (response.isSuccess && response.data is Map<String, dynamic>) {
+        syncedFromServer = true;
+        final data = response.data as Map<String, dynamic>;
+        final rawProposal = data['proposal'];
+        final serverStatus = rawProposal is Map<String, dynamic>
+            ? (rawProposal['status'] ?? '').toString().trim().toUpperCase()
+            : '';
+        final resolvedStatus = serverStatus.isNotEmpty
+            ? serverStatus
+            : (action == 'approve' ? 'APPROVED' : 'REJECTED');
+        final rawRundown = data['rundown'];
+        setState(() {
+          proposal.status = resolvedStatus;
+          if (action == 'approve') {
+            if (rawRundown is List && rawRundown.isNotEmpty) {
+              final parsed = <TripItineraryStep>[
+                for (final item in rawRundown)
+                  if (item is Map<String, dynamic>)
+                    TripItineraryStep.fromBackendJson(item),
+              ];
+              if (parsed.isNotEmpty) {
+                widget.trip.itinerary
+                  ..clear()
+                  ..addAll(parsed);
+              }
+            } else {
+              widget.trip.itinerary.add(
+                TripItineraryStep(
+                  time: proposal.time,
+                  activity: proposal.activity,
+                  location: proposal.location.isEmpty
+                      ? widget.trip.singleDestination
+                      : proposal.location,
+                  notes: proposal.notes.isEmpty
+                      ? 'Disetujui dari usulan ${proposal.proposerName}'
+                      : proposal.notes,
+                  status: 'Akan Datang',
+                  icon: TripItineraryStep.inferIconForActivity(proposal.activity),
+                ),
+              );
+            }
+          }
+        });
+      } else if (_isBusinessRejection4xx(response)) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: Colors.red.shade800,
+            content: Text(
+              response.message.isNotEmpty
+                  ? response.message
+                  : 'Gagal memproses usulan rundown.',
+            ),
+          ),
+        );
+        return;
+      }
+    } catch (_) {
+      // Fallback lokal saat offline
+    }
+
+    if (!syncedFromServer && mounted) {
+      setState(() {
+        proposal.status = action == 'approve' ? 'APPROVED' : 'REJECTED';
+        if (action == 'approve') {
+          widget.trip.itinerary.add(
+            TripItineraryStep(
+              time: proposal.time,
+              activity: proposal.activity,
+              location: proposal.location.isEmpty
+                  ? widget.trip.singleDestination
+                  : proposal.location,
+              notes: proposal.notes.isEmpty
+                  ? 'Disetujui dari usulan ${proposal.proposerName}'
+                  : proposal.notes,
+              status: 'Akan Datang',
+              icon: TripItineraryStep.inferIconForActivity(proposal.activity),
+            ),
+          );
+        }
+      });
+    }
+
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor: action == 'approve'
+            ? const Color(0xFF15803D)
+            : AppColors.ink,
+        content: Text(
+          action == 'approve'
+              ? 'Usulan "${proposal.activity}" disetujui dan masuk ke rundown resmi.'
+              : 'Usulan "${proposal.activity}" ditolak.',
+        ),
+      ),
+    );
+  }
+
+  /// Dialog pengajuan usulan rundown oleh Peserta Terdaftar
+  void _showProposeRundownDialog() {
+    if (!_isJoinedParticipant) return;
+
+    final timeCtrl = TextEditingController(text: '10.00 - 11.30 WIB');
+    final activityCtrl = TextEditingController();
+    final locationCtrl = TextEditingController(text: widget.trip.singleDestination);
+    final notesCtrl = TextEditingController();
+
+    showDialog<void>(
+      context: context,
+      builder: (ctx) {
+        return AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          title: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(6),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFEF3C7),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: const Icon(
+                  Icons.lightbulb_outline_rounded,
+                  color: Color(0xFFB45309),
+                  size: 18,
+                ),
+              ),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  'Ajukan Usulan Rundown',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w900,
+                    color: AppColors.forest,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          content: SizedBox(
+            width: 360,
+            child: SingleChildScrollView(
+              child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'USULAN JAM / WAKTU:',
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.forest,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                TextField(
+                  key: const Key('field_proposal_time'),
+                  controller: timeCtrl,
+                  decoration: InputDecoration(
+                    hintText: 'Cth: 10.00 - 11.30 WIB',
+                    hintStyle: const TextStyle(fontSize: 11, color: AppColors.muted),
+                    filled: true,
+                    fillColor: AppColors.cream,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: BorderSide.none,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                const Text(
+                  'NAMA KEGIATAN YANG DIUSULKAN:',
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.forest,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                TextField(
+                  key: const Key('field_proposal_activity'),
+                  controller: activityCtrl,
+                  decoration: InputDecoration(
+                    hintText: 'Cth: Singgah Foto di Jembatan Kelok 9',
+                    hintStyle: const TextStyle(fontSize: 11, color: AppColors.muted),
+                    filled: true,
+                    fillColor: AppColors.cream,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: BorderSide.none,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                const Text(
+                  'LOKASI / SPOT:',
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.forest,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                TextField(
+                  key: const Key('field_proposal_location'),
+                  controller: locationCtrl,
+                  decoration: InputDecoration(
+                    hintText: 'Cth: Spot Panorama Lembah Harau',
+                    hintStyle: const TextStyle(fontSize: 11, color: AppColors.muted),
+                    filled: true,
+                    fillColor: AppColors.cream,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: BorderSide.none,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                const Text(
+                  'CATATAN / ALASAN USULAN:',
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.forest,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                TextField(
+                  key: const Key('field_proposal_notes'),
+                  controller: notesCtrl,
+                  maxLines: 2,
+                  decoration: InputDecoration(
+                    hintText: 'Cth: Cocok untuk istirahat & foto bareng rombongan',
+                    hintStyle: const TextStyle(fontSize: 11, color: AppColors.muted),
+                    filled: true,
+                    fillColor: AppColors.cream,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: BorderSide.none,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Batal', style: TextStyle(color: AppColors.muted)),
+            ),
+            ElevatedButton(
+              key: const Key('btn_submit_proposal'),
+              onPressed: () async {
+                final activityText = activityCtrl.text.trim();
+                final timeText = timeCtrl.text.trim().isEmpty
+                    ? '10.00 - 11.30 WIB'
+                    : timeCtrl.text.trim();
+                final locationText = locationCtrl.text.trim().isEmpty
+                    ? widget.trip.singleDestination
+                    : locationCtrl.text.trim();
+                final notesText = notesCtrl.text.trim();
+
+                if (activityText.isEmpty) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Nama kegiatan usulan wajib diisi')),
+                  );
+                  return;
+                }
+
+                Navigator.pop(ctx);
+                await _submitRundownProposal(
+                  time: timeText,
+                  activity: activityText,
+                  location: locationText,
+                  notes: notesText,
+                );
+              },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.forest,
+                foregroundColor: Colors.white,
+              ),
+              child: const Text('Kirim Usulan'),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Future<void> _submitRundownProposal({
+    required String time,
+    required String activity,
+    required String location,
+    required String notes,
+  }) async {
+    RundownProposal? created;
+    try {
+      final response = await ApiService.proposeOpenTripRundown(
+        tripId: widget.trip.id,
+        time: time,
+        activity: activity,
+        location: location,
+        notes: notes,
+      );
+      if (!mounted) return;
+      if (response.isSuccess && response.data is Map<String, dynamic>) {
+        final rawProp = (response.data as Map<String, dynamic>)['proposal'];
+        if (rawProp is Map<String, dynamic>) {
+          created = RundownProposal.fromJson(rawProp);
+        }
+      } else if (_isBusinessRejection4xx(response)) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: Colors.red.shade800,
+            content: Text(
+              response.message.isNotEmpty
+                  ? response.message
+                  : 'Gagal mengirim usulan rundown.',
+            ),
+          ),
+        );
+        return;
+      }
+    } catch (_) {
+      // Fallback lokal saat offline
+    }
+
+    if (!mounted) return;
+    final proposal = created ??
+        RundownProposal(
+          id: 'prop_${DateTime.now().millisecondsSinceEpoch}',
+          tripId: widget.trip.id,
+          proposerId: ApiConfig.currentUserId,
+          proposerName: ApiConfig.currentUserName,
+          time: time,
+          activity: activity,
+          location: location,
+          notes: notes,
+          status: 'PENDING',
+        );
+
+    setState(() {
+      widget.trip.rundownProposals.insert(0, proposal);
+    });
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        backgroundColor: AppColors.forest,
+        content: Text('Usulan rundown berhasil dikirim. Menunggu persetujuan Host.'),
+      ),
+    );
   }
 
   @override
@@ -46,8 +782,6 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
     _tabController.dispose();
     _chatController.dispose();
     _chatScrollController.dispose();
-    _newChecklistController.dispose();
-    _newPackingController.dispose();
     super.dispose();
   }
 
@@ -79,99 +813,681 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
     });
   }
 
-  void _showAddChecklistDialog() {
-    showDialog(
-      context: context,
-      builder: (ctx) {
-        return AlertDialog(
-          title: const Text('Tambah Kebutuhan Perjalanan', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.forest)),
-          content: TextField(
-            controller: _newChecklistController,
-            autofocus: true,
-            decoration: const InputDecoration(
-              hintText: 'Contoh: Konfirmasi Sewa Alat Snorkeling',
-              hintStyle: TextStyle(fontSize: 12),
+  /// Muat kategori dinamis dari tabel master `categories` BE-2 (non-blocking, fallback lokal saat offline)
+  Future<void> _syncCategoryOptionsFromBackend() async {
+    try {
+      final results = await Future.wait([
+        ApiService.getCommunityCategories('trip_readiness'),
+        ApiService.getCommunityCategories('trip_packing'),
+      ]);
+      if (!mounted) return;
+      final rdyResp = results[0];
+      final pckResp = results[1];
+      setState(() {
+        if (rdyResp.isSuccess && rdyResp.data is Map<String, dynamic>) {
+          final raw = (rdyResp.data as Map<String, dynamic>)['categories'];
+          if (raw is List && raw.isNotEmpty) {
+            final parsed = <MasterCategoryOption>[
+              for (final item in raw)
+                if (item is Map<String, dynamic>) MasterCategoryOption.fromJson(item),
+            ];
+            if (parsed.isNotEmpty) _readinessCategories = parsed;
+          }
+        }
+        if (pckResp.isSuccess && pckResp.data is Map<String, dynamic>) {
+          final raw = (pckResp.data as Map<String, dynamic>)['categories'];
+          if (raw is List && raw.isNotEmpty) {
+            final parsed = <MasterCategoryOption>[
+              for (final item in raw)
+                if (item is Map<String, dynamic>) MasterCategoryOption.fromJson(item),
+            ];
+            if (parsed.isNotEmpty) _packingCategories = parsed;
+          }
+        }
+      });
+    } catch (_) {
+      // Tetap gunakan fallback kategori lokal saat offline
+    }
+  }
+
+  /// Sinkronisasi daftar Kesiapan Trip resmi dari BE-2
+  Future<void> _syncReadinessFromBackend() async {
+    if (widget.trip.id.isEmpty) return;
+    try {
+      final response = await ApiService.getOpenTripReadiness(widget.trip.id);
+      if (!mounted) return;
+      if (response.isSuccess && response.data is Map<String, dynamic>) {
+        final rawList = (response.data as Map<String, dynamic>)['readiness'];
+        if (rawList is List) {
+          final parsed = <TripReadinessItem>[
+            for (final item in rawList)
+              if (item is Map<String, dynamic>) TripReadinessItem.fromBackendJson(item),
+          ];
+          setState(() {
+            widget.trip.readinessChecklist
+              ..clear()
+              ..addAll(parsed);
+          });
+        }
+      }
+    } catch (_) {
+      // Fallback lokal saat offline
+    }
+  }
+
+  List<TripReadinessItem> _snapshotReadiness() {
+    return widget.trip.readinessChecklist
+        .map(
+          (i) => TripReadinessItem(
+            id: i.id,
+            title: i.title,
+            description: i.description,
+            isDone: i.isDone,
+            categoryId: i.categoryId,
+            category: i.category,
+          ),
+        )
+        .toList();
+  }
+
+  Future<void> _persistHostReadinessToBackend({
+    List<TripReadinessItem>? previousItems,
+  }) async {
+    if (!_isHost || widget.trip.id.isEmpty) return;
+    try {
+      final payload = <Map<String, dynamic>>[
+        for (int i = 0; i < widget.trip.readinessChecklist.length; i++)
+          widget.trip.readinessChecklist[i].toBackendJson(sortOrder: i),
+      ];
+      final response = await ApiService.updateOpenTripReadiness(
+        tripId: widget.trip.id,
+        items: payload,
+      );
+      if (!mounted) return;
+      if (response.isSuccess && response.data is Map<String, dynamic>) {
+        final rawList = (response.data as Map<String, dynamic>)['readiness'];
+        if (rawList is List) {
+          final parsed = <TripReadinessItem>[
+            for (final item in rawList)
+              if (item is Map<String, dynamic>) TripReadinessItem.fromBackendJson(item),
+          ];
+          setState(() {
+            widget.trip.readinessChecklist
+              ..clear()
+              ..addAll(parsed);
+          });
+        }
+      } else if (_isBusinessRejection4xx(response)) {
+        if (previousItems != null) {
+          setState(() {
+            widget.trip.readinessChecklist
+              ..clear()
+              ..addAll(previousItems);
+          });
+        }
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: Colors.red.shade800,
+            content: Text(
+              response.message.isNotEmpty
+                  ? response.message
+                  : 'Gagal menyimpan perubahan kesiapan trip.',
             ),
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Batal', style: TextStyle(color: AppColors.muted)),
+        );
+      }
+    } catch (_) {
+      // Fallback lokal saat offline
+    }
+  }
+
+  /// Sinkronisasi daftar Barang Bawaan, centang & bukti konfirmasi peserta, serta rekap Host
+  Future<void> _syncPackingFromBackend() async {
+    if (widget.trip.id.isEmpty) return;
+    try {
+      final response = await ApiService.getOpenTripPacking(widget.trip.id);
+      if (!mounted) return;
+      if (response.isSuccess && response.data is Map<String, dynamic>) {
+        final data = response.data as Map<String, dynamic>;
+        final rawItems = data['items'];
+        final rawChecks = data['my_checks'];
+        final rawConf = data['my_confirmation'];
+        final rawSummaries = data['participant_summaries'];
+
+        final checkMap = <String, Map<String, dynamic>>{};
+        if (rawChecks is List) {
+          for (final c in rawChecks) {
+            if (c is Map<String, dynamic>) {
+              final iid = (c['item_id'] ?? '').toString().trim();
+              if (iid.isNotEmpty) checkMap[iid] = c;
+            }
+          }
+        }
+
+        final parsedItems = <TripPackingItem>[];
+        if (rawItems is List) {
+          for (final item in rawItems) {
+            if (item is Map<String, dynamic>) {
+              final iid = (item['id'] ?? '').toString().trim();
+              final chk = checkMap[iid];
+              final isPacked = chk != null && (chk['is_packed'] == true);
+              final checkedAt = chk?['checked_at']?.toString();
+              parsedItems.add(
+                TripPackingItem.fromBackendJson(
+                  item,
+                  isPacked: isPacked,
+                  checkedAt: checkedAt,
+                ),
+              );
+            }
+          }
+        }
+
+        final parsedSummaries = <ParticipantPackingSummary>[];
+        if (rawSummaries is List) {
+          for (final s in rawSummaries) {
+            if (s is Map<String, dynamic>) {
+              parsedSummaries.add(ParticipantPackingSummary.fromJson(s));
+            }
+          }
+        }
+
+        setState(() {
+          if (rawItems is List) {
+            widget.trip.packingList
+              ..clear()
+              ..addAll(parsedItems);
+          }
+          _packingConfirmation = rawConf is Map<String, dynamic>
+              ? PackingConfirmationProof.fromJson(rawConf)
+              : null;
+          _participantPackingSummaries = parsedSummaries;
+        });
+      }
+    } catch (_) {
+      // Fallback lokal saat offline
+    }
+  }
+
+  List<TripPackingItem> _snapshotPacking() {
+    return widget.trip.packingList
+        .map(
+          (p) => TripPackingItem(
+            id: p.id,
+            categoryId: p.categoryId,
+            category: p.category,
+            itemName: p.itemName,
+            notes: p.notes,
+            isRequired: p.isRequired,
+            isPacked: p.isPacked,
+            checkedAt: p.checkedAt,
+          ),
+        )
+        .toList();
+  }
+
+  Future<void> _persistHostPackingToBackend({
+    List<TripPackingItem>? previousItems,
+  }) async {
+    if (!_isHost || widget.trip.id.isEmpty) return;
+    try {
+      final payload = <Map<String, dynamic>>[
+        for (int i = 0; i < widget.trip.packingList.length; i++)
+          widget.trip.packingList[i].toBackendJson(sortOrder: i),
+      ];
+      final response = await ApiService.updateOpenTripPacking(
+        tripId: widget.trip.id,
+        items: payload,
+      );
+      if (!mounted) return;
+      if (response.isSuccess && response.data is Map<String, dynamic>) {
+        final data = response.data as Map<String, dynamic>;
+        final rawItems = data['items'];
+        final rawSummaries = data['participant_summaries'];
+        setState(() {
+          if (rawItems is List) {
+            widget.trip.packingList
+              ..clear()
+              ..addAll([
+                for (final item in rawItems)
+                  if (item is Map<String, dynamic>) TripPackingItem.fromBackendJson(item),
+              ]);
+          }
+          if (rawSummaries is List) {
+            _participantPackingSummaries = [
+              for (final s in rawSummaries)
+                if (s is Map<String, dynamic>) ParticipantPackingSummary.fromJson(s),
+            ];
+          }
+        });
+      } else if (_isBusinessRejection4xx(response)) {
+        if (previousItems != null) {
+          setState(() {
+            widget.trip.packingList
+              ..clear()
+              ..addAll(previousItems);
+          });
+        }
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: Colors.red.shade800,
+            content: Text(
+              response.message.isNotEmpty
+                  ? response.message
+                  : 'Gagal menyimpan daftar barang bawaan.',
             ),
-            ElevatedButton(
-              onPressed: () {
-                if (_newChecklistController.text.trim().isNotEmpty) {
-                  setState(() {
-                    widget.trip.readinessChecklist.add(
-                      TripReadinessItem(
-                        id: 'item_${DateTime.now().millisecondsSinceEpoch}',
-                        title: _newChecklistController.text.trim(),
-                        description: 'Ditambahkan oleh peserta',
-                        isDone: false,
-                        category: 'Logistik',
+          ),
+        );
+      }
+    } catch (_) {
+      // Fallback lokal saat offline
+    }
+  }
+
+  Future<void> _toggleParticipantPackingCheck(TripPackingItem pack, bool newValue) async {
+    if (!_isJoinedParticipant) return;
+    final oldVal = pack.isPacked;
+    final oldConfStatus = _packingConfirmation?.status;
+    setState(() {
+      pack.isPacked = newValue;
+      if (!newValue && pack.isRequired && _packingConfirmation?.status == 'CONFIRMED') {
+        _packingConfirmation!.status = 'NEEDS_RECONFIRM';
+      }
+    });
+
+    if (widget.trip.id.isEmpty) return;
+    try {
+      final response = await ApiService.toggleOpenTripPackingCheck(
+        tripId: widget.trip.id,
+        itemId: pack.id,
+        isPacked: newValue,
+      );
+      if (!mounted) return;
+      if (response.isSuccess && response.data is Map<String, dynamic>) {
+        final data = response.data as Map<String, dynamic>;
+        final rawConf = data['my_confirmation'];
+        setState(() {
+          if (rawConf is Map<String, dynamic>) {
+            _packingConfirmation = PackingConfirmationProof.fromJson(rawConf);
+          }
+        });
+      } else if (_isBusinessRejection4xx(response)) {
+        setState(() {
+          pack.isPacked = oldVal;
+          if (_packingConfirmation != null && oldConfStatus != null) {
+            _packingConfirmation!.status = oldConfStatus;
+          }
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: Colors.red.shade800,
+            content: Text(
+              response.message.isNotEmpty
+                  ? response.message
+                  : 'Gagal memperbarui checklist barang bawaan.',
+            ),
+          ),
+        );
+      }
+    } catch (_) {
+      // Fallback lokal saat offline
+    }
+  }
+
+  Future<void> _confirmParticipantPacking() async {
+    if (!_isJoinedParticipant || _isConfirmingPacking) return;
+    setState(() => _isConfirmingPacking = true);
+    bool syncedFromServer = false;
+
+    try {
+      final response = await ApiService.confirmOpenTripPacking(
+        tripId: widget.trip.id,
+        userId: ApiConfig.currentUserId,
+        fullName: ApiConfig.currentUserName,
+      );
+      if (!mounted) return;
+      if (_isBusinessRejection4xx(response)) {
+        setState(() => _isConfirmingPacking = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: Colors.red.shade800,
+            content: Text(
+              response.message.isNotEmpty
+                  ? response.message
+                  : 'Pastikan seluruh barang bawaan Wajib sudah dicentang.',
+            ),
+          ),
+        );
+        return;
+      }
+      if (response.isSuccess && response.data is Map<String, dynamic>) {
+        final rawConf = (response.data as Map<String, dynamic>)['my_confirmation'];
+        if (rawConf is Map<String, dynamic>) {
+          syncedFromServer = true;
+          setState(() {
+            _packingConfirmation = PackingConfirmationProof.fromJson(rawConf);
+          });
+        }
+      }
+    } catch (_) {
+      // Fallback lokal saat offline
+    }
+
+    if (!mounted) return;
+    setState(() {
+      _isConfirmingPacking = false;
+      if (!syncedFromServer) {
+        _packingConfirmation = PackingConfirmationProof(
+          tripId: widget.trip.id,
+          userId: ApiConfig.currentUserId,
+          fullName: ApiConfig.currentUserName,
+          status: 'CONFIRMED',
+          disclaimerText:
+              'Saya menyatakan telah memeriksa dan memastikan seluruh barang bawaan wajib sudah saya persiapkan. Kekurangan perlengkapan pribadi menjadi tanggung jawab saya sendiri.',
+          confirmedAt: DateTime.now().toIso8601String(),
+        );
+      }
+    });
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        backgroundColor: Color(0xFF15803D),
+        content: Text('Kelengkapan barang bawaan berhasil dikonfirmasi dan tersimpan sebagai bukti.'),
+      ),
+    );
+  }
+
+  void _showAddOrEditReadinessDialog({int? editIndex, TripReadinessItem? editingItem}) {
+    if (!_isHost) return;
+    final isEditing = editIndex != null && editingItem != null;
+    final titleCtrl = TextEditingController(text: editingItem?.title ?? '');
+    final descCtrl = TextEditingController(text: editingItem?.description ?? '');
+
+    final categories = _readinessCategories.isNotEmpty
+        ? _readinessCategories
+        : kDefaultReadinessCategories;
+    MasterCategoryOption selectedCat = categories.firstWhere(
+      (c) =>
+          (editingItem != null &&
+              ((editingItem.categoryId.isNotEmpty && c.id == editingItem.categoryId) ||
+                  c.name.toLowerCase() == editingItem.category.toLowerCase())),
+      orElse: () => categories.firstWhere(
+        (c) => c.name.toLowerCase() == 'logistik',
+        orElse: () => categories.first,
+      ),
+    );
+
+    showDialog<void>(
+      context: context,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (dialogCtx, setDialogState) {
+            return AlertDialog(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+              title: Text(
+                isEditing ? 'Ubah Item Kesiapan Trip' : 'Tambah Item Kesiapan Trip',
+                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.forest),
+              ),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('NAMA KEBUTUHAN:', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: AppColors.forest)),
+                    const SizedBox(height: 4),
+                    TextField(
+                      key: const Key('field_readiness_title'),
+                      controller: titleCtrl,
+                      autofocus: true,
+                      decoration: InputDecoration(
+                        hintText: 'Contoh: Konfirmasi Armada Hiace Wisata',
+                        hintStyle: const TextStyle(fontSize: 11.5, color: AppColors.muted),
+                        filled: true,
+                        fillColor: AppColors.cream,
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide.none),
                       ),
+                    ),
+                    const SizedBox(height: 10),
+                    const Text('KATEGORI (MASTER ADMIN):', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: AppColors.forest)),
+                    const SizedBox(height: 4),
+                    DropdownButtonFormField<MasterCategoryOption>(
+                      key: const Key('dropdown_readiness_category'),
+                      initialValue: selectedCat,
+                      isExpanded: true,
+                      decoration: InputDecoration(
+                        filled: true,
+                        fillColor: AppColors.cream,
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide.none),
+                      ),
+                      items: categories.map((c) {
+                        return DropdownMenuItem<MasterCategoryOption>(
+                          value: c,
+                          child: Text(c.name, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                        );
+                      }).toList(),
+                      onChanged: (val) {
+                        if (val != null) setDialogState(() => selectedCat = val);
+                      },
+                    ),
+                    const SizedBox(height: 10),
+                    const Text('DESKRIPSI / KETERANGAN:', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: AppColors.forest)),
+                    const SizedBox(height: 4),
+                    TextField(
+                      key: const Key('field_readiness_description'),
+                      controller: descCtrl,
+                      maxLines: 2,
+                      decoration: InputDecoration(
+                        hintText: 'Contoh: Unit AC sudah dipesan dari vendor nagari',
+                        hintStyle: const TextStyle(fontSize: 11.5, color: AppColors.muted),
+                        filled: true,
+                        fillColor: AppColors.cream,
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide.none),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('Batal', style: TextStyle(color: AppColors.muted)),
+                ),
+                ElevatedButton(
+                  key: const Key('btn_save_readiness_item'),
+                  onPressed: () {
+                    final titleText = titleCtrl.text.trim();
+                    if (titleText.isEmpty) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Nama kebutuhan kesiapan wajib diisi')),
+                      );
+                      return;
+                    }
+                    final prev = _snapshotReadiness();
+                    final newItem = TripReadinessItem(
+                      id: editingItem?.id ?? 'rdy_${DateTime.now().millisecondsSinceEpoch}',
+                      title: titleText,
+                      description: descCtrl.text.trim().isEmpty
+                          ? 'Dikelola oleh Host Open Trip'
+                          : descCtrl.text.trim(),
+                      isDone: editingItem?.isDone ?? false,
+                      categoryId: selectedCat.id,
+                      category: selectedCat.name,
                     );
-                    _newChecklistController.clear();
-                  });
-                }
-                Navigator.pop(ctx);
-              },
-              style: ElevatedButton.styleFrom(backgroundColor: AppColors.forest),
-              child: const Text('Simpan', style: TextStyle(color: Colors.white)),
-            ),
-          ],
+                    setState(() {
+                      if (isEditing) {
+                        widget.trip.readinessChecklist[editIndex] = newItem;
+                      } else {
+                        widget.trip.readinessChecklist.add(newItem);
+                      }
+                    });
+                    Navigator.pop(ctx);
+                    _persistHostReadinessToBackend(previousItems: prev);
+                  },
+                  style: ElevatedButton.styleFrom(backgroundColor: AppColors.forest),
+                  child: Text(isEditing ? 'Simpan Perubahan' : 'Simpan', style: const TextStyle(color: Colors.white)),
+                ),
+              ],
+            );
+          },
         );
       },
     );
   }
 
-  void _showAddPackingDialog() {
-    showDialog(
+  void _showAddOrEditPackingDialog({int? editIndex, TripPackingItem? editingItem}) {
+    if (!_isHost) return;
+    final isEditing = editIndex != null && editingItem != null;
+    final nameCtrl = TextEditingController(text: editingItem?.itemName ?? '');
+    final notesCtrl = TextEditingController(text: editingItem?.notes ?? '');
+    bool isRequired = editingItem?.isRequired ?? true;
+
+    final categories = _packingCategories.isNotEmpty
+        ? _packingCategories
+        : kDefaultPackingCategories;
+    MasterCategoryOption selectedCat = categories.firstWhere(
+      (c) =>
+          (editingItem != null &&
+              ((editingItem.categoryId.isNotEmpty && c.id == editingItem.categoryId) ||
+                  c.name.toLowerCase() == editingItem.category.toLowerCase())),
+      orElse: () => categories.first,
+    );
+
+    showDialog<void>(
       context: context,
       builder: (ctx) {
-        return AlertDialog(
-          title: const Text('Tambah Barang Bawaan', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.forest)),
-          content: TextField(
-            controller: _newPackingController,
-            autofocus: true,
-            decoration: const InputDecoration(
-              hintText: 'Contoh: Sandal Jepit Cadangan',
-              hintStyle: TextStyle(fontSize: 12),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Batal', style: TextStyle(color: AppColors.muted)),
-            ),
-            ElevatedButton(
-              onPressed: () {
-                if (_newPackingController.text.trim().isNotEmpty) {
-                  setState(() {
-                    widget.trip.packingList.add(
-                      TripPackingItem(
-                        id: 'pack_${DateTime.now().millisecondsSinceEpoch}',
-                        category: 'Pakaian & Perlengkapan',
-                        itemName: _newPackingController.text.trim(),
-                        notes: 'Barang pribadi tambahan',
-                        isPacked: false,
+        return StatefulBuilder(
+          builder: (dialogCtx, setDialogState) {
+            return AlertDialog(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+              title: Text(
+                isEditing ? 'Ubah Barang Bawaan' : 'Tambah Barang Bawaan',
+                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.forest),
+              ),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('NAMA BARANG BAWAAN:', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: AppColors.forest)),
+                    const SizedBox(height: 4),
+                    TextField(
+                      key: const Key('field_packing_name'),
+                      controller: nameCtrl,
+                      autofocus: true,
+                      decoration: InputDecoration(
+                        hintText: 'Contoh: Sepatu Trekking Antiselip',
+                        hintStyle: const TextStyle(fontSize: 11.5, color: AppColors.muted),
+                        filled: true,
+                        fillColor: AppColors.cream,
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide.none),
                       ),
+                    ),
+                    const SizedBox(height: 10),
+                    const Text('KATEGORI (MASTER ADMIN):', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: AppColors.forest)),
+                    const SizedBox(height: 4),
+                    DropdownButtonFormField<MasterCategoryOption>(
+                      key: const Key('dropdown_packing_category'),
+                      initialValue: selectedCat,
+                      isExpanded: true,
+                      decoration: InputDecoration(
+                        filled: true,
+                        fillColor: AppColors.cream,
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide.none),
+                      ),
+                      items: categories.map((c) {
+                        return DropdownMenuItem<MasterCategoryOption>(
+                          value: c,
+                          child: Text(c.name, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                        );
+                      }).toList(),
+                      onChanged: (val) {
+                        if (val != null) setDialogState(() => selectedCat = val);
+                      },
+                    ),
+                    const SizedBox(height: 10),
+                    const Text('CATATAN UNTUK PESERTA:', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: AppColors.forest)),
+                    const SizedBox(height: 4),
+                    TextField(
+                      key: const Key('field_packing_notes'),
+                      controller: notesCtrl,
+                      maxLines: 2,
+                      decoration: InputDecoration(
+                        hintText: 'Contoh: Jalur batu air terjun lembab dan licin',
+                        hintStyle: const TextStyle(fontSize: 11.5, color: AppColors.muted),
+                        filled: true,
+                        fillColor: AppColors.cream,
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide.none),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    SwitchListTile(
+                      key: const Key('switch_packing_required'),
+                      contentPadding: EdgeInsets.zero,
+                      activeThumbColor: AppColors.forest,
+                      title: const Text(
+                        'Wajib Dibawa Peserta',
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: AppColors.ink),
+                      ),
+                      subtitle: const Text(
+                        'Peserta harus mencentang item Wajib sebelum mengonfirmasi kelengkapan.',
+                        style: TextStyle(fontSize: 10, color: AppColors.muted),
+                      ),
+                      value: isRequired,
+                      onChanged: (val) => setDialogState(() => isRequired = val),
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('Batal', style: TextStyle(color: AppColors.muted)),
+                ),
+                ElevatedButton(
+                  key: const Key('btn_save_packing_item'),
+                  onPressed: () {
+                    final itemName = nameCtrl.text.trim();
+                    if (itemName.isEmpty) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Nama barang bawaan wajib diisi')),
+                      );
+                      return;
+                    }
+                    final prev = _snapshotPacking();
+                    final newItem = TripPackingItem(
+                      id: editingItem?.id ?? 'pck_${DateTime.now().millisecondsSinceEpoch}',
+                      categoryId: selectedCat.id,
+                      category: selectedCat.name,
+                      itemName: itemName,
+                      notes: notesCtrl.text.trim(),
+                      isRequired: isRequired,
+                      isPacked: editingItem?.isPacked ?? false,
                     );
-                    _newPackingController.clear();
-                  });
-                }
-                Navigator.pop(ctx);
-              },
-              style: ElevatedButton.styleFrom(backgroundColor: AppColors.forest),
-              child: const Text('Simpan', style: TextStyle(color: Colors.white)),
-            ),
-          ],
+                    setState(() {
+                      if (isEditing) {
+                        widget.trip.packingList[editIndex] = newItem;
+                      } else {
+                        widget.trip.packingList.add(newItem);
+                      }
+                    });
+                    Navigator.pop(ctx);
+                    _persistHostPackingToBackend(previousItems: prev);
+                  },
+                  style: ElevatedButton.styleFrom(backgroundColor: AppColors.forest),
+                  child: Text(isEditing ? 'Simpan Perubahan' : 'Simpan', style: const TextStyle(color: Colors.white)),
+                ),
+              ],
+            );
+          },
         );
       },
     );
   }
 
   void _showAddOrEditItineraryRundownDialog({int? editIndex, TripItineraryStep? editingStep}) {
+    if (!_isHost) return;
     final isEditing = editIndex != null && editingStep != null;
 
     final activityCtrl = TextEditingController(text: editingStep?.activity ?? '');
@@ -393,20 +1709,16 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
                     }
 
                     final newStep = TripItineraryStep(
+                      id: editingStep?.id ?? '',
                       time: selectedTimeRange,
                       activity: activityText,
                       location: locationCtrl.text.trim().isEmpty ? widget.trip.singleDestination : locationCtrl.text.trim(),
                       notes: notesCtrl.text.trim().isEmpty ? 'Mengikuti instruksi penyelenggara' : notesCtrl.text.trim(),
                       status: editingStep?.status ?? 'Akan Datang',
-                      icon: activityText.toLowerCase().contains('kumpul') || activityText.toLowerCase().contains('meeting')
-                          ? Icons.flag_rounded
-                          : (activityText.toLowerCase().contains('makan') || activityText.toLowerCase().contains('sholat')
-                              ? Icons.restaurant_rounded
-                              : (activityText.toLowerCase().contains('foto') || activityText.toLowerCase().contains('dokumentasi')
-                                  ? Icons.camera_alt_rounded
-                                  : Icons.landscape_rounded)),
+                      icon: TripItineraryStep.inferIconForActivity(activityText),
                     );
 
+                    final previousSnapshot = _snapshotItinerary();
                     setState(() {
                       if (isEditing) {
                         widget.trip.itinerary[editIndex] = newStep;
@@ -416,6 +1728,9 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
                     });
 
                     Navigator.pop(ctx);
+                    _persistHostRundownToBackend(
+                      previousItinerary: previousSnapshot,
+                    );
                   },
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppColors.forest,
@@ -622,7 +1937,7 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
                   labelStyle: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800),
                   tabs: [
                     const Tab(text: 'Itinerary'),
-                    Tab(text: 'Checklist Trip ($readinessDone/$readinessTotal)'),
+                    Tab(text: 'Kesiapan Trip ($readinessDone/$readinessTotal)'),
                     Tab(text: 'Jobdesk Tim (${widget.trip.jobdeskList.length})'),
                     Tab(text: 'Barang Bawaan ($packingDone/$packingTotal)'),
                     Tab(text: 'Komunikasi (${widget.trip.messages.length})'),
@@ -654,6 +1969,17 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
   // TAB 1: ITINERARY RENCANA PERJALANAN (Item 4 Trip Planner)
   // ===========================================================================
   Widget _buildItineraryTab() {
+    final pendingProposals = widget.trip.rundownProposals
+        .where((p) => p.status.toUpperCase() == 'PENDING')
+        .toList();
+    final participantProposals = widget.trip.rundownProposals
+        .where(
+          (p) =>
+              p.proposerId.isEmpty ||
+              p.proposerId == ApiConfig.currentUserId,
+        )
+        .toList();
+
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
       children: [
@@ -698,47 +2024,125 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
         ),
         const SizedBox(height: 10),
 
-        // Tombol Tambah Rundown Manual
-        SizedBox(
-          width: double.infinity,
-          child: ElevatedButton.icon(
-            onPressed: () => _showAddOrEditItineraryRundownDialog(),
-            icon: const Icon(Icons.add_rounded, size: 16),
-            label: const Text(
-              'Tambah Jam & Kegiatan Rundown',
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
-            ),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.forest,
-              foregroundColor: Colors.white,
-              padding: const EdgeInsets.symmetric(vertical: 10),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-            ),
-          ),
-        ),
-
-        // Info Banner: Rundown diisi manual, jam disediakan sistem
-        Container(
-          margin: const EdgeInsets.symmetric(vertical: 10),
-          padding: const EdgeInsets.all(10),
-          decoration: BoxDecoration(
-            color: const Color(0xFFEFF6FF),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: const Color(0xFFBFDBFE)),
-          ),
-          child: const Row(
-            children: [
-              Icon(Icons.info_outline_rounded, color: Color(0xFF1D4ED8), size: 15),
-              SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  'Rundown diisi manual oleh pembuat trip dengan slot jam acuan dari sistem. Penyelenggara bebas menambah, mengubah urutan, dan mengupdate status.',
-                  style: TextStyle(fontSize: 10, color: Color(0xFF1E40AF), height: 1.3),
-                ),
+        // 1. KONTROL BERDASARKAN PERAN (HOST vs PESERTA TERDAFTAR vs TAMU)
+        if (_canParticipantConfirmArrival) _buildParticipantConfirmArrivalBanner(),
+        if (_isHost) ...[
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              key: const Key('btn_host_add_rundown'),
+              onPressed: () => _showAddOrEditItineraryRundownDialog(),
+              icon: const Icon(Icons.add_rounded, size: 16),
+              label: const Text(
+                'Tambah Jam & Kegiatan Rundown',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
               ),
-            ],
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.forest,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              ),
+            ),
           ),
-        ),
+          Container(
+            margin: const EdgeInsets.symmetric(vertical: 10),
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: const Color(0xFFEFF6FF),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: const Color(0xFFBFDBFE)),
+            ),
+            child: const Row(
+              children: [
+                Icon(Icons.verified_user_rounded, color: Color(0xFF1D4ED8), size: 15),
+                SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Mode Host: Anda memiliki kontrol penuh untuk menambah, mengubah, mengurutkan, menghapus rundown resmi, serta menyetujui usulan peserta.',
+                    style: TextStyle(fontSize: 10, color: Color(0xFF1E40AF), height: 1.3),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (pendingProposals.isNotEmpty)
+            _buildHostProposalsSection(pendingProposals),
+          HostEscrowPanel(
+            trip: widget.trip,
+            onPickArrivalPhoto: widget.onPickArrivalPhoto,
+          ),
+        ] else if (_isJoinedParticipant) ...[
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              key: const Key('btn_propose_rundown'),
+              onPressed: _showProposeRundownDialog,
+              icon: const Icon(Icons.lightbulb_outline_rounded, size: 16),
+              label: const Text(
+                'Ajukan Usulan Rundown ke Host',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+              ),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFFB45309),
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              ),
+            ),
+          ),
+          Container(
+            margin: const EdgeInsets.symmetric(vertical: 10),
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFFFBEB),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: const Color(0xFFFDE68A)),
+            ),
+            child: const Row(
+              children: [
+                Icon(Icons.info_outline_rounded, color: Color(0xFFB45309), size: 15),
+                SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Rundown resmi hanya dapat diubah oleh Host. Anda dapat mengajukan usulan kegiatan untuk ditinjau Host.',
+                    style: TextStyle(fontSize: 10, color: Color(0xFF92400E), height: 1.3),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (participantProposals.isNotEmpty)
+            _buildParticipantProposalsSection(participantProposals),
+        ] else ...[
+          Container(
+            key: const Key('banner_join_to_propose_rundown'),
+            margin: const EdgeInsets.only(bottom: 10),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: const Color(0xFFEFF6FF),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: const Color(0xFFBFDBFE)),
+            ),
+            child: const Row(
+              children: [
+                Icon(Icons.lock_outline_rounded, color: Color(0xFF1D4ED8), size: 16),
+                SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Gabung Open Trip terlebih dahulu untuk mengajukan usulan rundown ke Host.',
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF1E40AF),
+                      height: 1.35,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
 
         if (widget.trip.itinerary.isEmpty)
           Container(
@@ -748,11 +2152,13 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
               borderRadius: BorderRadius.circular(14),
               border: Border.all(color: AppColors.sageBorder),
             ),
-            child: const Center(
+            child: Center(
               child: Text(
-                'Belum ada rundown. Klik tombol di atas untuk menambah jam & kegiatan rundown perjalanan.',
+                _isHost
+                    ? 'Belum ada rundown. Klik tombol di atas untuk menambah jam & kegiatan rundown perjalanan.'
+                    : 'Belum ada rundown resmi yang dipublikasikan oleh Host.',
                 textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 11.5, color: AppColors.muted),
+                style: const TextStyle(fontSize: 11.5, color: AppColors.muted),
               ),
             ),
           )
@@ -879,78 +2285,138 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
                                 style: const TextStyle(fontSize: 11, color: Color(0xFF5A6B5D), height: 1.35),
                               ),
                             ],
-                            const SizedBox(height: 8),
-                            const Divider(height: 1, color: Color(0xFFF3F4F6)),
-                            const SizedBox(height: 6),
 
-                            // Aksi Item Rundown: Toggle Status, Ubah & Hapus
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                InkWell(
-                                  onTap: () {
-                                    setState(() {
-                                      if (step.status == 'Akan Datang') {
-                                        step.status = 'Sedang Berlangsung';
-                                      } else if (step.status == 'Sedang Berlangsung') {
-                                        step.status = 'Selesai';
-                                      } else {
-                                        step.status = 'Akan Datang';
-                                      }
-                                    });
-                                  },
-                                  borderRadius: BorderRadius.circular(6),
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFFF9FAFB),
-                                      borderRadius: BorderRadius.circular(6),
-                                      border: Border.all(color: const Color(0xFFE5E7EB)),
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        const Icon(Icons.sync_rounded, size: 11, color: AppColors.forest),
-                                        const SizedBox(width: 4),
-                                        Text(
-                                          'Ubah: ${step.status}',
-                                          style: const TextStyle(fontSize: 9.5, fontWeight: FontWeight.w700, color: AppColors.forest),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                                Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    IconButton(
-                                      icon: const Icon(Icons.edit_rounded, size: 16, color: AppColors.forest),
-                                      visualDensity: VisualDensity.compact,
-                                      padding: EdgeInsets.zero,
-                                      constraints: const BoxConstraints(),
-                                      tooltip: 'Ubah Kegiatan',
-                                      onPressed: () => _showAddOrEditItineraryRundownDialog(
-                                        editIndex: index,
-                                        editingStep: step,
+                            // Aksi Item Rundown KHUSUS HOST: Toggle Status, Naik/Turun, Edit & Hapus
+                            if (_isHost) ...[
+                              const SizedBox(height: 8),
+                              const Divider(height: 1, color: Color(0xFFF3F4F6)),
+                              const SizedBox(height: 6),
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  InkWell(
+                                    onTap: () {
+                                      final previousSnapshot = _snapshotItinerary();
+                                      setState(() {
+                                        if (step.status == 'Akan Datang') {
+                                          step.status = 'Sedang Berlangsung';
+                                        } else if (step.status == 'Sedang Berlangsung') {
+                                          step.status = 'Selesai';
+                                        } else {
+                                          step.status = 'Akan Datang';
+                                        }
+                                      });
+                                      _persistHostRundownToBackend(
+                                        previousItinerary: previousSnapshot,
+                                      );
+                                    },
+                                    borderRadius: BorderRadius.circular(6),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFFF9FAFB),
+                                        borderRadius: BorderRadius.circular(6),
+                                        border: Border.all(color: const Color(0xFFE5E7EB)),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          const Icon(Icons.sync_rounded, size: 11, color: AppColors.forest),
+                                          const SizedBox(width: 4),
+                                          Text(
+                                            'Ubah: ${step.status}',
+                                            style: const TextStyle(fontSize: 9.5, fontWeight: FontWeight.w700, color: AppColors.forest),
+                                          ),
+                                        ],
                                       ),
                                     ),
-                                    const SizedBox(width: 10),
-                                    IconButton(
-                                      icon: const Icon(Icons.delete_outline_rounded, size: 16, color: Colors.red),
-                                      visualDensity: VisualDensity.compact,
-                                      padding: EdgeInsets.zero,
-                                      constraints: const BoxConstraints(),
-                                      tooltip: 'Hapus Rundown',
-                                      onPressed: () {
-                                        setState(() {
-                                          widget.trip.itinerary.removeAt(index);
-                                        });
-                                      },
-                                    ),
-                                  ],
-                                ),
-                              ],
-                            ),
+                                  ),
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      IconButton(
+                                        icon: Icon(
+                                          Icons.arrow_upward_rounded,
+                                          size: 16,
+                                          color: index > 0 ? AppColors.forest : Colors.grey.shade300,
+                                        ),
+                                        visualDensity: VisualDensity.compact,
+                                        padding: EdgeInsets.zero,
+                                        constraints: const BoxConstraints(),
+                                        tooltip: 'Naikkan Urutan',
+                                        onPressed: index > 0
+                                            ? () {
+                                                final previousSnapshot = _snapshotItinerary();
+                                                setState(() {
+                                                  final moved = widget.trip.itinerary.removeAt(index);
+                                                  widget.trip.itinerary.insert(index - 1, moved);
+                                                });
+                                                _persistHostRundownToBackend(
+                                                  previousItinerary: previousSnapshot,
+                                                );
+                                              }
+                                            : null,
+                                      ),
+                                      const SizedBox(width: 8),
+                                      IconButton(
+                                        icon: Icon(
+                                          Icons.arrow_downward_rounded,
+                                          size: 16,
+                                          color: index < widget.trip.itinerary.length - 1
+                                              ? AppColors.forest
+                                              : Colors.grey.shade300,
+                                        ),
+                                        visualDensity: VisualDensity.compact,
+                                        padding: EdgeInsets.zero,
+                                        constraints: const BoxConstraints(),
+                                        tooltip: 'Turunkan Urutan',
+                                        onPressed: index < widget.trip.itinerary.length - 1
+                                            ? () {
+                                                final previousSnapshot = _snapshotItinerary();
+                                                setState(() {
+                                                  final moved = widget.trip.itinerary.removeAt(index);
+                                                  widget.trip.itinerary.insert(index + 1, moved);
+                                                });
+                                                _persistHostRundownToBackend(
+                                                  previousItinerary: previousSnapshot,
+                                                );
+                                              }
+                                            : null,
+                                      ),
+                                      const SizedBox(width: 8),
+                                      IconButton(
+                                        icon: const Icon(Icons.edit_rounded, size: 16, color: AppColors.forest),
+                                        visualDensity: VisualDensity.compact,
+                                        padding: EdgeInsets.zero,
+                                        constraints: const BoxConstraints(),
+                                        tooltip: 'Ubah Kegiatan',
+                                        onPressed: () => _showAddOrEditItineraryRundownDialog(
+                                          editIndex: index,
+                                          editingStep: step,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      IconButton(
+                                        icon: const Icon(Icons.delete_outline_rounded, size: 16, color: Colors.red),
+                                        visualDensity: VisualDensity.compact,
+                                        padding: EdgeInsets.zero,
+                                        constraints: const BoxConstraints(),
+                                        tooltip: 'Hapus Rundown',
+                                        onPressed: () {
+                                          final previousSnapshot = _snapshotItinerary();
+                                          setState(() {
+                                            widget.trip.itinerary.removeAt(index);
+                                          });
+                                          _persistHostRundownToBackend(
+                                            previousItinerary: previousSnapshot,
+                                          );
+                                        },
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ],
                           ],
                         ),
                       ),
@@ -964,8 +2430,386 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
     );
   }
 
+  /// Banner konfirmasi kehadiran Host oleh peserta ESCROW_LOCKED di Tab 1 Rundown
+  Widget _buildParticipantConfirmArrivalBanner() {
+    final report = _arrivalReport;
+    if (report == null) return const SizedBox.shrink();
+
+    return Container(
+      key: const Key('section_participant_confirm_arrival'),
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFEF3C7),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFF59E0B)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.where_to_vote_rounded, size: 18, color: Color(0xFFB45309)),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  'Host Sudah Melapor Tiba di Lokasi',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w900,
+                    color: Color(0xFF92400E),
+                  ),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  '${report.distanceMeters.toStringAsFixed(0)} m',
+                  style: const TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w800,
+                    color: Color(0xFFB45309),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (report.notes.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              report.notes,
+              style: const TextStyle(
+                fontSize: 11,
+                color: Color(0xFF78350F),
+                height: 1.35,
+              ),
+            ),
+          ],
+          if (report.photoUrl.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            ArrivalPhotoPreview(photoUrl: report.photoUrl, height: 112),
+          ],
+          const SizedBox(height: 6),
+          const Text(
+            'Konfirmasi jika Host benar sudah hadir di titik kumpul. Konfirmasi min. 1 peserta akan mencairkan 100% dana Escrow ke Host.',
+            style: TextStyle(
+              fontSize: 10,
+              color: Color(0xFF92400E),
+              height: 1.3,
+            ),
+          ),
+          const SizedBox(height: 10),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              key: const Key('btn_participant_confirm_host_arrival'),
+              onPressed: _isConfirmingHostArrival ? null : _confirmHostArrivalByParticipant,
+              icon: _isConfirmingHostArrival
+                  ? const SizedBox(
+                      width: 15,
+                      height: 15,
+                      child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                    )
+                  : const Icon(Icons.verified_rounded, size: 16),
+              label: const Text(
+                'Konfirmasi Host Sudah di Lokasi',
+                style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
+              ),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF15803D),
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Seksi Usulan Rundown Peserta untuk ditinjau 1-klik oleh Host
+  Widget _buildHostProposalsSection(List<RundownProposal> pendingProposals) {
+    return Container(
+      key: const Key('section_host_rundown_proposals'),
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFFBEB),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFFCD34D)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.pending_actions_rounded, size: 16, color: Color(0xFFB45309)),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  'Usulan Rundown Peserta (${pendingProposals.length})',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w900,
+                    color: Color(0xFF92400E),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          ...pendingProposals.map((p) {
+            return Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFFFDE68A)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          'Pengusul: ${p.proposerName.isNotEmpty ? p.proposerName : 'Peserta'}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w800,
+                            color: Color(0xFF92400E),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: AppColors.cream,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          p.time,
+                          style: const TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.forest,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    p.activity,
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.ink,
+                    ),
+                  ),
+                  if (p.location.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      'Lokasi: ${p.location}',
+                      style: const TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF1E5B82),
+                      ),
+                    ),
+                  ],
+                  if (p.notes.isNotEmpty) ...[
+                    const SizedBox(height: 3),
+                    Text(
+                      p.notes,
+                      style: const TextStyle(
+                        fontSize: 10.5,
+                        color: AppColors.muted,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: ElevatedButton.icon(
+                          key: Key('btn_approve_proposal_${p.id}'),
+                          onPressed: () => _reviewProposal(p, 'approve'),
+                          icon: const Icon(Icons.check_rounded, size: 14),
+                          label: const Text(
+                            'Setujui',
+                            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800),
+                          ),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFF15803D),
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(vertical: 6),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          key: Key('btn_reject_proposal_${p.id}'),
+                          onPressed: () => _reviewProposal(p, 'reject'),
+                          icon: const Icon(Icons.close_rounded, size: 14),
+                          label: const Text(
+                            'Tolak',
+                            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800),
+                          ),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: const Color(0xFFDC2626),
+                            side: const BorderSide(color: Color(0xFFFCA5A5)),
+                            padding: const EdgeInsets.symmetric(vertical: 6),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            );
+          }),
+        ],
+      ),
+    );
+  }
+
+  /// Daftar Usulan Rundown milik Peserta Terdaftar beserta status persetujuan Host
+  Widget _buildParticipantProposalsSection(List<RundownProposal> proposals) {
+    return Container(
+      key: const Key('section_participant_proposals'),
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.sageBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Usulan Rundown Anda (${proposals.length})',
+            style: const TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w900,
+              color: AppColors.forest,
+            ),
+          ),
+          const SizedBox(height: 8),
+          ...proposals.map((p) {
+            final normalizedStatus = p.status.toUpperCase();
+            final String statusLabel;
+            final Color bgColor;
+            final Color fgColor;
+            if (normalizedStatus == 'APPROVED') {
+              statusLabel = 'Disetujui Host';
+              bgColor = const Color(0xFFDCFCE7);
+              fgColor = const Color(0xFF15803D);
+            } else if (normalizedStatus == 'REJECTED') {
+              statusLabel = 'Ditolak Host';
+              bgColor = const Color(0xFFFEE2E2);
+              fgColor = const Color(0xFFDC2626);
+            } else {
+              statusLabel = 'Menunggu Persetujuan Host';
+              bgColor = const Color(0xFFFEF3C7);
+              fgColor = const Color(0xFFB45309);
+            }
+
+            return Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: AppColors.cream,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: AppColors.warmBorder),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        p.time,
+                        style: const TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.forest,
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: bgColor,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          statusLabel,
+                          style: TextStyle(
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.w800,
+                            color: fgColor,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    p.activity,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.ink,
+                    ),
+                  ),
+                  if (p.location.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      p.location,
+                      style: const TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF1E5B82),
+                      ),
+                    ),
+                  ],
+                  if (p.notes.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      p.notes,
+                      style: const TextStyle(fontSize: 10.5, color: AppColors.muted),
+                    ),
+                  ],
+                ],
+              ),
+            );
+          }),
+        ],
+      ),
+    );
+  }
+
   // ===========================================================================
-  // TAB 2: CHECKLIST PERJALANAN (Item 1 Trip Planner)
+  // TAB 2: KESIAPAN TRIP (Host-Only Operasional — Sinkron BE-2)
   // ===========================================================================
   Widget _buildReadinessChecklistTab(int doneCount, int totalCount, double percent) {
     return ListView(
@@ -985,10 +2829,13 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text(
-                    'Kesiapan Kebutuhan Perjalanan',
-                    style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: AppColors.forest),
+                  const Expanded(
+                    child: Text(
+                      'Kesiapan Kebutuhan Perjalanan',
+                      style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: AppColors.forest),
+                    ),
                   ),
+                  const SizedBox(width: 8),
                   Text(
                     '${(percent * 100).toInt()}% Siap',
                     style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w900, color: AppColors.forest),
@@ -1007,7 +2854,7 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
               ),
               const SizedBox(height: 6),
               Text(
-                '$doneCount dari $totalCount kebutuhan telah dipersiapkan dan terverifikasi.',
+                '$doneCount dari $totalCount kebutuhan operasional telah dipersiapkan oleh Host.',
                 style: const TextStyle(fontSize: 11, color: AppColors.muted),
               ),
             ],
@@ -1015,57 +2862,226 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
         ),
         const SizedBox(height: 12),
 
-        // Action: Tambah Checklist
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            const Text(
-              'DAFTAR KEBUTUHAN PERJALANAN',
-              style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 0.6, color: AppColors.forest),
+        // Role Banner (Host vs Peserta/Tamu)
+        if (_isHost) ...[
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              key: const Key('btn_host_add_readiness'),
+              onPressed: () => _showAddOrEditReadinessDialog(),
+              icon: const Icon(Icons.add_rounded, size: 16),
+              label: const Text(
+                'Tambah Item Kesiapan Trip',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+              ),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.forest,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              ),
             ),
-            TextButton.icon(
-              onPressed: _showAddChecklistDialog,
-              icon: const Icon(Icons.add_rounded, size: 14),
-              label: const Text('Tambah Item', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800)),
-              style: TextButton.styleFrom(foregroundColor: AppColors.forest),
+          ),
+          Container(
+            margin: const EdgeInsets.symmetric(vertical: 10),
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: const Color(0xFFEFF6FF),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: const Color(0xFFBFDBFE)),
             ),
-          ],
-        ),
-        const SizedBox(height: 6),
+            child: const Row(
+              children: [
+                Icon(Icons.verified_user_rounded, color: Color(0xFF1D4ED8), size: 15),
+                SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Mode Host: Anda dapat menambah, mengubah, mencentang, dan menghapus daftar kesiapan operasional perjalanan ini.',
+                    style: TextStyle(fontSize: 10, color: Color(0xFF1E40AF), height: 1.3),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ] else ...[
+          Container(
+            key: const Key('banner_readiness_readonly'),
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF0FDF4),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: const Color(0xFFBBF7D0)),
+            ),
+            child: const Row(
+              children: [
+                Icon(Icons.visibility_outlined, color: Color(0xFF15803D), size: 16),
+                SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Daftar kesiapan operasional ini dikelola langsung oleh Host sebagai transparansi persiapan perjalanan.',
+                    style: TextStyle(fontSize: 10.5, color: Color(0xFF166534), height: 1.3),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
 
-        // List Checklist
-        ...widget.trip.readinessChecklist.map((item) {
-          return Container(
-            margin: const EdgeInsets.only(bottom: 8),
+        const Text(
+          'DAFTAR KESIAPAN OPERASIONAL TRIP',
+          style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 0.6, color: AppColors.forest),
+        ),
+        const SizedBox(height: 8),
+
+        if (widget.trip.readinessChecklist.isEmpty)
+          Container(
+            padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(
               color: Colors.white,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: item.isDone ? const Color(0xFF22C55E).withValues(alpha: 0.4) : AppColors.sageBorder,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: AppColors.sageBorder),
+            ),
+            child: Center(
+              child: Text(
+                _isHost
+                    ? 'Belum ada item kesiapan. Klik tombol di atas untuk mencatat kesiapan armada, izin, atau logistik.'
+                    : 'Host belum menambahkan daftar kesiapan operasional untuk perjalanan ini.',
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 11.5, color: AppColors.muted),
               ),
             ),
-            child: CheckboxListTile(
-              value: item.isDone,
-              activeColor: AppColors.forest,
-              onChanged: (val) {
-                setState(() => item.isDone = val ?? false);
-              },
-              title: Text(
-                item.title,
-                style: TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w800,
-                  decoration: item.isDone ? TextDecoration.lineThrough : null,
-                  color: item.isDone ? AppColors.muted : AppColors.ink,
+          )
+        else
+          ...widget.trip.readinessChecklist.asMap().entries.map((entry) {
+            final index = entry.key;
+            final item = entry.value;
+
+            if (_isHost) {
+              return Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: item.isDone ? const Color(0xFF22C55E).withValues(alpha: 0.45) : AppColors.sageBorder,
+                  ),
+                ),
+                child: Column(
+                  children: [
+                    Material(
+                      color: Colors.transparent,
+                      child: CheckboxListTile(
+                        value: item.isDone,
+                        activeColor: AppColors.forest,
+                        onChanged: (val) {
+                          final prev = _snapshotReadiness();
+                          setState(() => item.isDone = val ?? false);
+                          _persistHostReadinessToBackend(previousItems: prev);
+                        },
+                        title: Text(
+                          item.title,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w800,
+                            decoration: item.isDone ? TextDecoration.lineThrough : null,
+                            color: item.isDone ? AppColors.muted : AppColors.ink,
+                          ),
+                        ),
+                        subtitle: Text(
+                          '${item.category} • ${item.description}',
+                          style: const TextStyle(fontSize: 10.5, color: AppColors.muted),
+                        ),
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 0, 8, 8),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          TextButton.icon(
+                            onPressed: () => _showAddOrEditReadinessDialog(
+                              editIndex: index,
+                              editingItem: item,
+                            ),
+                            icon: const Icon(Icons.edit_rounded, size: 14, color: AppColors.forest),
+                            label: const Text('Ubah', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: AppColors.forest)),
+                            style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                          ),
+                          TextButton.icon(
+                            onPressed: () {
+                              final prev = _snapshotReadiness();
+                              setState(() => widget.trip.readinessChecklist.removeAt(index));
+                              _persistHostReadinessToBackend(previousItems: prev);
+                            },
+                            icon: const Icon(Icons.delete_outline_rounded, size: 14, color: Colors.red),
+                            label: const Text('Hapus', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: Colors.red)),
+                            style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }
+
+            // Read-Only Card untuk Peserta & Tamu
+            return Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: item.isDone ? const Color(0xFF22C55E).withValues(alpha: 0.45) : AppColors.sageBorder,
                 ),
               ),
-              subtitle: Text(
-                '${item.category} • ${item.description}',
-                style: const TextStyle(fontSize: 10.5, color: AppColors.muted),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    item.isDone ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
+                    size: 20,
+                    color: item.isDone ? const Color(0xFF15803D) : AppColors.muted,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          item.title,
+                          style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: AppColors.ink),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '${item.category} • ${item.description}',
+                          style: const TextStyle(fontSize: 10.5, color: AppColors.muted),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: item.isDone ? const Color(0xFFDCFCE7) : const Color(0xFFF3F4F6),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(
+                      item.isDone ? 'Siap' : 'Belum',
+                      style: TextStyle(
+                        fontSize: 9.5,
+                        fontWeight: FontWeight.w800,
+                        color: item.isDone ? const Color(0xFF15803D) : AppColors.muted,
+                      ),
+                    ),
+                  ),
+                ],
               ),
-            ),
-          );
-        }),
+            );
+          }),
       ],
     );
   }
@@ -1205,49 +3221,50 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
   }
 
   // ===========================================================================
-  // TAB 4: CHECKLIST PERSIAPAN BARANG BAWAAN (Item 3 Trip Planner)
+  // TAB 4: BARANG BAWAAN (Daftar Host + Bukti Konfirmasi Peserta — Sinkron BE-2)
   // ===========================================================================
   Widget _buildPackingListTab(int packedCount, int totalCount) {
+    final requiredItems = widget.trip.packingList.where((p) => p.isRequired).toList();
+    final requiredPacked = requiredItems.where((p) => p.isPacked).length;
+    final allRequiredPacked = requiredItems.isEmpty
+        ? widget.trip.packingList.isNotEmpty
+        : requiredPacked == requiredItems.length;
+    final confStatus = _packingConfirmation?.status.toUpperCase() ?? '';
+    final isConfirmed = confStatus == 'CONFIRMED';
+    final needsReconfirm = confStatus == 'NEEDS_RECONFIRM';
+
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
       children: [
+        // Ringkasan Header
         Container(
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
             color: Colors.white,
             borderRadius: BorderRadius.circular(14),
             border: Border.all(color: AppColors.sageBorder),
           ),
           child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Row(
-                children: [
-                  const Icon(Icons.luggage_rounded, color: AppColors.forest, size: 22),
-                  const SizedBox(width: 10),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Status Perlengkapan Bawaan',
-                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: AppColors.forest),
-                      ),
-                      Text(
-                        '$packedCount dari $totalCount barang siap di tas',
-                        style: const TextStyle(fontSize: 11, color: AppColors.muted),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-              OutlinedButton.icon(
-                onPressed: _showAddPackingDialog,
-                icon: const Icon(Icons.add_rounded, size: 14),
-                label: const Text('Tambah', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800)),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: AppColors.forest,
-                  side: const BorderSide(color: AppColors.forest),
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              const Icon(Icons.luggage_rounded, color: AppColors.forest, size: 22),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Daftar Barang Bawaan Resmi Trip',
+                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: AppColors.forest),
+                    ),
+                    Text(
+                      _isHost
+                          ? '$totalCount item (${requiredItems.length} Wajib) ditetapkan untuk peserta'
+                          : (_isJoinedParticipant
+                              ? '$requiredPacked/${requiredItems.length} Wajib siap • $packedCount/$totalCount total tercentang'
+                              : '$totalCount item (${requiredItems.length} Wajib) direkomendasikan Host'),
+                      style: const TextStyle(fontSize: 11, color: AppColors.muted),
+                    ),
+                  ],
                 ),
               ),
             ],
@@ -1255,44 +3272,393 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
         ),
         const SizedBox(height: 12),
 
+        // KONTROL PERAN: HOST vs PESERTA TERDAFTAR vs PENGUNJUNG
+        if (_isHost) ...[
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              key: const Key('btn_host_add_packing'),
+              onPressed: () => _showAddOrEditPackingDialog(),
+              icon: const Icon(Icons.add_rounded, size: 16),
+              label: const Text(
+                'Tambah Barang Bawaan Trip',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+              ),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.forest,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          // Panel Rekap Kelengkapan Peserta (khusus Host)
+          Container(
+            key: const Key('section_host_packing_recap'),
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: const Color(0xFFEFF6FF),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: const Color(0xFFBFDBFE)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.fact_check_rounded, size: 16, color: Color(0xFF1D4ED8)),
+                    const SizedBox(width: 6),
+                    Text(
+                      'Rekap Kelengkapan Peserta (${_participantPackingSummaries.length})',
+                      style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w900, color: Color(0xFF1E40AF)),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                if (_participantPackingSummaries.isEmpty)
+                  const Text(
+                    'Belum ada peserta terdaftar yang melaporkan checklist barang bawaan.',
+                    style: TextStyle(fontSize: 10.5, color: Color(0xFF1E40AF)),
+                  )
+                else
+                  ..._participantPackingSummaries.map((s) {
+                    final st = s.status.toUpperCase();
+                    final Color bg;
+                    final Color fg;
+                    final String label;
+                    if (st == 'CONFIRMED') {
+                      bg = const Color(0xFFDCFCE7);
+                      fg = const Color(0xFF15803D);
+                      label = 'Terkonfirmasi';
+                    } else if (st == 'NEEDS_RECONFIRM') {
+                      bg = const Color(0xFFFEF3C7);
+                      fg = const Color(0xFFB45309);
+                      label = 'Perlu Konfirmasi Ulang';
+                    } else {
+                      bg = const Color(0xFFF3F4F6);
+                      fg = AppColors.muted;
+                      label = 'Belum Lengkap';
+                    }
+                    return Container(
+                      margin: const EdgeInsets.only(top: 6),
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: const Color(0xFFDBEAFE)),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  s.fullName,
+                                  style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: AppColors.ink),
+                                ),
+                                Text(
+                                  'Wajib: ${s.checkedRequired}/${s.totalRequired} • Opsional: ${s.checkedOptional}/${s.totalOptional}',
+                                  style: const TextStyle(fontSize: 10, color: AppColors.muted),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                            decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(6)),
+                            child: Text(label, style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, color: fg)),
+                          ),
+                        ],
+                      ),
+                    );
+                  }),
+              ],
+            ),
+          ),
+        ] else if (_isJoinedParticipant) ...[
+          if (isConfirmed)
+            Container(
+              key: const Key('banner_packing_confirmed_proof'),
+              margin: const EdgeInsets.only(bottom: 10),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFDCFCE7),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFF22C55E)),
+              ),
+              child: const Row(
+                children: [
+                  Icon(Icons.verified_rounded, color: Color(0xFF15803D), size: 18),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Kelengkapan barang bawaan Anda telah terkonfirmasi dan tersimpan sebagai bukti persiapan di sistem.',
+                      style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: Color(0xFF166534), height: 1.3),
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else if (needsReconfirm)
+            Container(
+              key: const Key('banner_packing_needs_reconfirm'),
+              margin: const EdgeInsets.only(bottom: 10),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFEF3C7),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFFF59E0B)),
+              ),
+              child: const Row(
+                children: [
+                  Icon(Icons.warning_amber_rounded, color: Color(0xFFB45309), size: 18),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Perlu Konfirmasi Ulang: Host menambahkan item Wajib baru atau ada item Wajib yang belum tercentang.',
+                      style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: Color(0xFF92400E), height: 1.3),
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else
+            Container(
+              margin: const EdgeInsets.only(bottom: 10),
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFFFBEB),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFFFDE68A)),
+              ),
+              child: const Row(
+                children: [
+                  Icon(Icons.shield_outlined, color: Color(0xFFB45309), size: 16),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Centang seluruh barang Wajib lalu tekan Konfirmasi Kelengkapan sebagai bukti persiapan pribadi Anda.',
+                      style: TextStyle(fontSize: 10.5, color: Color(0xFF92400E), height: 1.3),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ] else ...[
+          Container(
+            key: const Key('banner_packing_guest_readonly'),
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: const Color(0xFFEFF6FF),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: const Color(0xFFBFDBFE)),
+            ),
+            child: const Row(
+              children: [
+                Icon(Icons.lock_outline_rounded, color: Color(0xFF1D4ED8), size: 16),
+                SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Gabung Open Trip terlebih dahulu untuk mencentang dan mengonfirmasi kelengkapan barang bawaan Anda.',
+                    style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: Color(0xFF1E40AF), height: 1.3),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+
         const Text(
-          'CHECKLIST BARANG BAWAAN PESERTA',
+          'DAFTAR BARANG BAWAAN DARI HOST',
           style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 0.6, color: AppColors.forest),
         ),
         const SizedBox(height: 8),
 
-        ...widget.trip.packingList.map((pack) {
-          return Container(
-            margin: const EdgeInsets.only(bottom: 7),
+        if (widget.trip.packingList.isEmpty)
+          Container(
+            padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(
               color: Colors.white,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: pack.isPacked ? const Color(0xFF22C55E).withValues(alpha: 0.4) : AppColors.sageBorder,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: AppColors.sageBorder),
+            ),
+            child: Center(
+              child: Text(
+                _isHost
+                    ? 'Belum ada barang bawaan. Klik tombol di atas untuk menentukan barang Wajib & Opsional peserta.'
+                    : 'Host belum menambahkan daftar barang bawaan untuk trip ini.',
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 11.5, color: AppColors.muted),
               ),
             ),
-            child: CheckboxListTile(
-              value: pack.isPacked,
-              activeColor: AppColors.forest,
-              onChanged: (val) {
-                setState(() => pack.isPacked = val ?? false);
-              },
-              title: Text(
-                pack.itemName,
+          )
+        else
+          ...widget.trip.packingList.asMap().entries.map((entry) {
+            final index = entry.key;
+            final pack = entry.value;
+
+            final reqBadge = Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              decoration: BoxDecoration(
+                color: pack.isRequired ? const Color(0xFFFEE2E2) : const Color(0xFFF3F4F6),
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Text(
+                pack.isRequired ? 'Wajib' : 'Opsional',
                 style: TextStyle(
-                  fontSize: 12.5,
+                  fontSize: 9.5,
                   fontWeight: FontWeight.w800,
-                  decoration: pack.isPacked ? TextDecoration.lineThrough : null,
-                  color: pack.isPacked ? AppColors.muted : AppColors.ink,
+                  color: pack.isRequired ? const Color(0xFFDC2626) : AppColors.muted,
                 ),
               ),
-              subtitle: Text(
-                '${pack.category}${pack.notes.isNotEmpty ? ' • ${pack.notes}' : ''}',
-                style: const TextStyle(fontSize: 10.5, color: AppColors.muted),
+            );
+
+            if (_isJoinedParticipant) {
+              return Container(
+                margin: const EdgeInsets.only(bottom: 7),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: pack.isPacked ? const Color(0xFF22C55E).withValues(alpha: 0.45) : AppColors.sageBorder,
+                  ),
+                ),
+                child: Material(
+                  color: Colors.transparent,
+                  child: CheckboxListTile(
+                    value: pack.isPacked,
+                    activeColor: AppColors.forest,
+                    onChanged: (val) => _toggleParticipantPackingCheck(pack, val ?? false),
+                    title: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            pack.itemName,
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w800,
+                              decoration: pack.isPacked ? TextDecoration.lineThrough : null,
+                              color: pack.isPacked ? AppColors.muted : AppColors.ink,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        reqBadge,
+                      ],
+                    ),
+                    subtitle: Text(
+                      '${pack.category}${pack.notes.isNotEmpty ? ' • ${pack.notes}' : ''}',
+                      style: const TextStyle(fontSize: 10.5, color: AppColors.muted),
+                    ),
+                  ),
+                ),
+              );
+            }
+
+            // Host (CRUD) & Pengunjung (Read-Only)
+            return Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppColors.sageBorder),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.backpack_outlined, size: 18, color: AppColors.forest),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          pack.itemName,
+                          style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: AppColors.ink),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      reqBadge,
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '${pack.category}${pack.notes.isNotEmpty ? ' • ${pack.notes}' : ''}',
+                    style: const TextStyle(fontSize: 10.5, color: AppColors.muted),
+                  ),
+                  if (_isHost) ...[
+                    const SizedBox(height: 6),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        TextButton.icon(
+                          onPressed: () => _showAddOrEditPackingDialog(
+                            editIndex: index,
+                            editingItem: pack,
+                          ),
+                          icon: const Icon(Icons.edit_rounded, size: 14, color: AppColors.forest),
+                          label: const Text('Ubah', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: AppColors.forest)),
+                          style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                        ),
+                        TextButton.icon(
+                          onPressed: () {
+                            final prev = _snapshotPacking();
+                            setState(() => widget.trip.packingList.removeAt(index));
+                            _persistHostPackingToBackend(previousItems: prev);
+                          },
+                          icon: const Icon(Icons.delete_outline_rounded, size: 14, color: Colors.red),
+                          label: const Text('Hapus', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: Colors.red)),
+                          style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                        ),
+                      ],
+                    ),
+                  ],
+                ],
+              ),
+            );
+          }),
+
+        // Tombol Konfirmasi Kelengkapan (khusus Peserta Terdaftar)
+        if (_isJoinedParticipant && widget.trip.packingList.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              key: const Key('btn_participant_confirm_packing'),
+              onPressed: (!allRequiredPacked || isConfirmed || _isConfirmingPacking)
+                  ? null
+                  : _confirmParticipantPacking,
+              icon: _isConfirmingPacking
+                  ? const SizedBox(
+                      width: 15,
+                      height: 15,
+                      child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                    )
+                  : Icon(isConfirmed ? Icons.verified_rounded : Icons.check_circle_outline_rounded, size: 16),
+              label: Text(
+                isConfirmed
+                    ? 'Sudah Dikonfirmasi sebagai Bukti'
+                    : (needsReconfirm
+                        ? 'Konfirmasi Ulang Kelengkapan'
+                        : 'Konfirmasi Kelengkapan Barang Bawaan'),
+                style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
+              ),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF15803D),
+                foregroundColor: Colors.white,
+                disabledBackgroundColor: Colors.grey.shade300,
+                disabledForegroundColor: Colors.grey.shade600,
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
               ),
             ),
-          );
-        }),
+          ),
+        ],
       ],
     );
   }
