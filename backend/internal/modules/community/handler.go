@@ -7,6 +7,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/common"
+	"github.com/LuthfiaHasan/WISGO/backend/internal/models"
 )
 
 // Handler menangani request HTTP untuk domain Komunitas, Hidden Gem, dan Shared Trips (Gin Framework)
@@ -25,8 +26,24 @@ func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	rg.POST("/community/places", h.CreateCommunityPlace)
 	rg.GET("/community/shared-trips", h.GetSharedTrips)
 	rg.POST("/community/shared-trips", h.CreateSharedTrip)
+	rg.GET("/community/shared-trips/:id", h.GetSharedTripDetail)
+	rg.PUT("/community/shared-trips/:id", h.UpdateSharedTrip)
 	rg.POST("/community/shared-trips/:id/join", h.JoinSharedTrip)
 	rg.DELETE("/community/shared-trips/:id", h.DeleteSharedTrip)
+	rg.GET("/community/shared-trips/:id/rundown", h.GetSharedTripRundown)
+	rg.PUT("/community/shared-trips/:id/rundown", h.UpdateSharedTripRundown)
+	rg.POST("/community/shared-trips/:id/rundown/proposals", h.CreateRundownProposal)
+	rg.POST("/community/shared-trips/:id/rundown/proposals/:proposal_id/review", h.ReviewRundownProposal)
+	rg.POST("/community/shared-trips/:id/payments", h.CreateOpenTripPayment)
+	rg.POST("/community/shared-trips/:id/payments/:payment_id/confirm", h.ConfirmOpenTripPayment)
+	rg.POST("/community/shared-trips/:id/payments/:payment_id/redeem", h.RedeemOpenTripEscrow)
+	rg.POST("/community/shared-trips/:id/payments/:payment_id/refund", h.RefundOpenTripPayment)
+	rg.GET("/community/shared-trips/:id/payments", h.ListOpenTripPayments)
+	rg.POST("/community/shared-trips/:id/host-arrival", h.SubmitHostArrival)
+	rg.POST("/community/shared-trips/:id/confirm-host-arrival", h.ConfirmHostArrival)
+	rg.GET("/community/shared-trips/:id/host-arrival", h.GetHostArrivalStatus)
+	rg.GET("/community/shared-trips/:id/readiness", h.GetSharedTripReadiness)
+	rg.PUT("/community/shared-trips/:id/readiness", h.UpdateSharedTripReadiness)
 }
 
 // GetCommunityPlaces menangani GET /api/v1/community/places
@@ -76,10 +93,29 @@ func (h *Handler) GetSharedTrips(c *gin.Context) {
 		return
 	}
 
-	common.Success(c, http.StatusOK, "Papan cari barengan berhasil dimuat", map[string]interface{}{
+	data := map[string]interface{}{
 		"total": len(list),
 		"trips": list,
-	})
+	}
+
+	userID := strings.TrimSpace(c.Query("user_id"))
+	if userID != "" {
+		joinedTripIDs, activePayments, err := h.service.GetUserOpenTripParticipation(userID)
+		if err != nil {
+			common.Error(c, http.StatusInternalServerError, err.Error())
+			return
+		}
+		if joinedTripIDs == nil {
+			joinedTripIDs = make([]string, 0)
+		}
+		if activePayments == nil {
+			activePayments = make([]models.OpenTripPayment, 0)
+		}
+		data["joined_trip_ids"] = joinedTripIDs
+		data["user_payments"] = activePayments
+	}
+
+	common.Success(c, http.StatusOK, "Papan cari barengan berhasil dimuat", data)
 }
 
 // CreateSharedTrip menangani POST /api/v1/community/shared-trips
@@ -116,12 +152,22 @@ func (h *Handler) JoinSharedTrip(c *gin.Context) {
 		return
 	}
 
-	updatedTrip, err := h.service.JoinSharedTrip(id, userID)
+	fullName := strings.TrimSpace(req.FullName)
+	if fullName == "" {
+		fullName = strings.TrimSpace(c.Query("full_name"))
+	}
+	phoneNumber := strings.TrimSpace(req.PhoneNumber)
+	if phoneNumber == "" {
+		phoneNumber = strings.TrimSpace(c.Query("phone_number"))
+	}
+
+	updatedTrip, err := h.service.JoinSharedTrip(id, userID, fullName, phoneNumber)
 	if err != nil {
 		switch {
 		case errors.Is(err, ErrSharedTripNotFound):
 			common.Error(c, http.StatusNotFound, err.Error())
 		case errors.Is(err, ErrHostCannotJoinOwnTrip),
+			errors.Is(err, ErrAlreadyJoined),
 			errors.Is(err, ErrSharedTripFull),
 			errors.Is(err, ErrJoinUserIDRequired):
 			common.Error(c, http.StatusBadRequest, err.Error())
@@ -168,5 +214,461 @@ func (h *Handler) DeleteSharedTrip(c *gin.Context) {
 	common.Success(c, http.StatusOK, "Open Trip berhasil dihapus", map[string]interface{}{
 		"deleted_id": id,
 	})
+}
+
+// GetSharedTripRundown menangani GET /api/v1/community/shared-trips/:id/rundown
+func (h *Handler) GetSharedTripRundown(c *gin.Context) {
+	id := strings.TrimSpace(c.Param("id"))
+
+	res, err := h.service.GetSharedTripRundown(id)
+	if err != nil {
+		if errors.Is(err, ErrSharedTripNotFound) {
+			common.Error(c, http.StatusNotFound, err.Error())
+			return
+		}
+		common.Error(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	common.Success(c, http.StatusOK, "Data rundown Open Trip berhasil dimuat", res)
+}
+
+// UpdateSharedTripRundown menangani PUT /api/v1/community/shared-trips/:id/rundown (Khusus Host)
+func (h *Handler) UpdateSharedTripRundown(c *gin.Context) {
+	id := strings.TrimSpace(c.Param("id"))
+
+	var req UpdateRundownRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		common.Error(c, http.StatusBadRequest, "Payload rundown tidak valid")
+		return
+	}
+
+	rundown, err := h.service.UpdateSharedTripRundown(id, req)
+	if err != nil {
+		switch {
+		case errors.Is(err, ErrSharedTripNotFound):
+			common.Error(c, http.StatusNotFound, err.Error())
+		case errors.Is(err, ErrUnauthorizedRundown):
+			common.Error(c, http.StatusForbidden, err.Error())
+		case errors.Is(err, ErrRundownUserIDRequired),
+			errors.Is(err, ErrRundownActivityRequired):
+			common.Error(c, http.StatusBadRequest, err.Error())
+		default:
+			common.Error(c, http.StatusInternalServerError, err.Error())
+		}
+		return
+	}
+
+	common.Success(c, http.StatusOK, "Rundown Open Trip berhasil diperbarui", map[string]interface{}{
+		"rundown": rundown,
+	})
+}
+
+// CreateRundownProposal menangani POST /api/v1/community/shared-trips/:id/rundown/proposals (Khusus Peserta Terdaftar)
+func (h *Handler) CreateRundownProposal(c *gin.Context) {
+	id := strings.TrimSpace(c.Param("id"))
+
+	var req CreateRundownProposalRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		common.Error(c, http.StatusBadRequest, "Payload usulan rundown tidak valid")
+		return
+	}
+
+	proposal, err := h.service.CreateRundownProposal(id, req)
+	if err != nil {
+		switch {
+		case errors.Is(err, ErrSharedTripNotFound):
+			common.Error(c, http.StatusNotFound, err.Error())
+		case errors.Is(err, ErrNotTripParticipant):
+			common.Error(c, http.StatusForbidden, err.Error())
+		case errors.Is(err, ErrProposalInvalidPayload),
+			errors.Is(err, ErrHostCannotProposeRundown):
+			common.Error(c, http.StatusBadRequest, err.Error())
+		default:
+			common.Error(c, http.StatusInternalServerError, err.Error())
+		}
+		return
+	}
+
+	common.Success(c, http.StatusCreated, "Usulan rundown berhasil dikirim ke Host", map[string]interface{}{
+		"proposal": proposal,
+	})
+}
+
+// ReviewRundownProposal menangani POST /api/v1/community/shared-trips/:id/rundown/proposals/:proposal_id/review (Khusus Host)
+func (h *Handler) ReviewRundownProposal(c *gin.Context) {
+	id := strings.TrimSpace(c.Param("id"))
+	proposalID := strings.TrimSpace(c.Param("proposal_id"))
+
+	var req ReviewRundownProposalRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		common.Error(c, http.StatusBadRequest, "Payload review usulan rundown tidak valid")
+		return
+	}
+
+	proposal, rundown, err := h.service.ReviewRundownProposal(id, proposalID, req)
+	if err != nil {
+		switch {
+		case errors.Is(err, ErrSharedTripNotFound),
+			errors.Is(err, ErrProposalNotFound):
+			common.Error(c, http.StatusNotFound, err.Error())
+		case errors.Is(err, ErrUnauthorizedReviewProposal):
+			common.Error(c, http.StatusForbidden, err.Error())
+		case errors.Is(err, ErrInvalidProposalReview),
+			errors.Is(err, ErrProposalAlreadyReviewed):
+			common.Error(c, http.StatusBadRequest, err.Error())
+		default:
+			common.Error(c, http.StatusInternalServerError, err.Error())
+		}
+		return
+	}
+
+	msg := "Usulan rundown telah ditolak"
+	if proposal.Status == "APPROVED" {
+		msg = "Usulan rundown berhasil disetujui dan ditambahkan ke jadwal resmi"
+	}
+
+	common.Success(c, http.StatusOK, msg, map[string]interface{}{
+		"proposal": proposal,
+		"rundown":  rundown,
+	})
+}
+
+// GetSharedTripDetail menangani GET /api/v1/community/shared-trips/:id
+func (h *Handler) GetSharedTripDetail(c *gin.Context) {
+	id := c.Param("id")
+	res, err := h.service.GetSharedTripDetail(id)
+	if err != nil {
+		if errors.Is(err, ErrSharedTripNotFound) {
+			common.Error(c, http.StatusNotFound, err.Error())
+			return
+		}
+		common.Error(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	common.Success(c, http.StatusOK, "Detail Open Trip berhasil dimuat", res)
+}
+
+// UpdateSharedTrip menangani PUT /api/v1/community/shared-trips/:id (Khusus Host)
+func (h *Handler) UpdateSharedTrip(c *gin.Context) {
+	id := c.Param("id")
+
+	var req UpdateSharedTripRequest
+	_ = c.ShouldBindJSON(&req)
+	if strings.TrimSpace(req.UserID) == "" {
+		req.UserID = strings.TrimSpace(c.Query("user_id"))
+	}
+
+	trip, err := h.service.UpdateSharedTrip(id, req)
+	if err != nil {
+		switch {
+		case errors.Is(err, ErrSharedTripNotFound):
+			common.Error(c, http.StatusNotFound, err.Error())
+		case errors.Is(err, ErrUnauthorizedUpdate):
+			common.Error(c, http.StatusForbidden, err.Error())
+		case errors.Is(err, ErrUpdateUserIDRequired),
+			errors.Is(err, ErrInvalidUpdatePayload):
+			common.Error(c, http.StatusBadRequest, err.Error())
+		default:
+			common.Error(c, http.StatusInternalServerError, err.Error())
+		}
+		return
+	}
+
+	common.Success(c, http.StatusOK, "Open Trip berhasil diperbarui", map[string]interface{}{
+		"trip": trip,
+	})
+}
+
+// CreateOpenTripPayment menangani POST /api/v1/community/shared-trips/:id/payments
+func (h *Handler) CreateOpenTripPayment(c *gin.Context) {
+	id := strings.TrimSpace(c.Param("id"))
+
+	var req CreateOpenTripPaymentRequest
+	_ = c.ShouldBindJSON(&req)
+	if strings.TrimSpace(req.UserID) == "" {
+		req.UserID = strings.TrimSpace(c.Query("user_id"))
+	}
+
+	payment, err := h.service.CreateOpenTripPayment(id, req)
+	if err != nil {
+		switch {
+		case errors.Is(err, ErrSharedTripNotFound):
+			common.Error(c, http.StatusNotFound, err.Error())
+		case errors.Is(err, ErrPaymentUserIDRequired),
+			errors.Is(err, ErrPaymentInvalidSeats),
+			errors.Is(err, ErrPaymentInvalidMethod),
+			errors.Is(err, ErrHostCannotPayOwnTrip),
+			errors.Is(err, ErrSharedTripFull),
+			errors.Is(err, ErrAlreadyJoined):
+			common.Error(c, http.StatusBadRequest, err.Error())
+		default:
+			common.Error(c, http.StatusInternalServerError, err.Error())
+		}
+		return
+	}
+
+	common.Success(c, http.StatusCreated, "Checkout pembayaran Open Trip berhasil dibuat", map[string]interface{}{
+		"payment": payment,
+	})
+}
+
+// ConfirmOpenTripPayment menangani POST /api/v1/community/shared-trips/:id/payments/:payment_id/confirm
+func (h *Handler) ConfirmOpenTripPayment(c *gin.Context) {
+	id := strings.TrimSpace(c.Param("id"))
+	paymentID := strings.TrimSpace(c.Param("payment_id"))
+
+	var req ConfirmOpenTripPaymentRequest
+	_ = c.ShouldBindJSON(&req)
+	userID := strings.TrimSpace(req.UserID)
+	if userID == "" {
+		userID = strings.TrimSpace(c.Query("user_id"))
+	}
+
+	payment, trip, err := h.service.ConfirmOpenTripPayment(id, paymentID, userID)
+	if err != nil {
+		switch {
+		case errors.Is(err, ErrSharedTripNotFound),
+			errors.Is(err, ErrPaymentNotFound):
+			common.Error(c, http.StatusNotFound, err.Error())
+		case errors.Is(err, ErrPaymentUnauthorized):
+			common.Error(c, http.StatusForbidden, err.Error())
+		case errors.Is(err, ErrPaymentUserIDRequired),
+			errors.Is(err, ErrPaymentAlreadyProcessed),
+			errors.Is(err, ErrSharedTripFull):
+			common.Error(c, http.StatusBadRequest, err.Error())
+		default:
+			common.Error(c, http.StatusInternalServerError, err.Error())
+		}
+		return
+	}
+
+	common.Success(c, http.StatusOK, "Pembayaran terkonfirmasi dan dana diamankan di Escrow", map[string]interface{}{
+		"payment": payment,
+		"trip":    trip,
+	})
+}
+
+// RedeemOpenTripEscrow menangani POST /api/v1/community/shared-trips/:id/payments/:payment_id/redeem
+func (h *Handler) RedeemOpenTripEscrow(c *gin.Context) {
+	id := strings.TrimSpace(c.Param("id"))
+	paymentID := strings.TrimSpace(c.Param("payment_id"))
+
+	var req RedeemOpenTripEscrowRequest
+	_ = c.ShouldBindJSON(&req)
+
+	payment, err := h.service.RedeemOpenTripEscrow(id, paymentID, req)
+	if err != nil {
+		switch {
+		case errors.Is(err, ErrSharedTripNotFound),
+			errors.Is(err, ErrPaymentNotFound):
+			common.Error(c, http.StatusNotFound, err.Error())
+		case errors.Is(err, ErrUnauthorizedRedeem):
+			common.Error(c, http.StatusForbidden, err.Error())
+		case errors.Is(err, ErrRedeemPayloadRequired),
+			errors.Is(err, ErrPaymentNotEscrowLocked),
+			errors.Is(err, ErrInvalidQRTicketCode):
+			common.Error(c, http.StatusBadRequest, err.Error())
+		default:
+			common.Error(c, http.StatusInternalServerError, err.Error())
+		}
+		return
+	}
+
+	common.Success(c, http.StatusOK, "E-Ticket tervalidasi dan dana Escrow berhasil dicairkan ke Host", map[string]interface{}{
+		"payment": payment,
+	})
+}
+
+// RefundOpenTripPayment menangani POST /api/v1/community/shared-trips/:id/payments/:payment_id/refund
+func (h *Handler) RefundOpenTripPayment(c *gin.Context) {
+	id := strings.TrimSpace(c.Param("id"))
+	paymentID := strings.TrimSpace(c.Param("payment_id"))
+
+	var req RefundOpenTripPaymentRequest
+	_ = c.ShouldBindJSON(&req)
+	if strings.TrimSpace(req.UserID) == "" {
+		req.UserID = strings.TrimSpace(c.Query("user_id"))
+	}
+
+	payment, trip, err := h.service.RefundOpenTripPayment(id, paymentID, req)
+	if err != nil {
+		switch {
+		case errors.Is(err, ErrSharedTripNotFound),
+			errors.Is(err, ErrPaymentNotFound):
+			common.Error(c, http.StatusNotFound, err.Error())
+		case errors.Is(err, ErrPaymentUnauthorized):
+			common.Error(c, http.StatusForbidden, err.Error())
+		case errors.Is(err, ErrPaymentUserIDRequired),
+			errors.Is(err, ErrPaymentCannotRefund):
+			common.Error(c, http.StatusBadRequest, err.Error())
+		default:
+			common.Error(c, http.StatusInternalServerError, err.Error())
+		}
+		return
+	}
+
+	common.Success(c, http.StatusOK, "Pembayaran berhasil dibatalkan dan dana Escrow dikembalikan", map[string]interface{}{
+		"payment": payment,
+		"trip":    trip,
+	})
+}
+
+// ListOpenTripPayments menangani GET /api/v1/community/shared-trips/:id/payments
+func (h *Handler) ListOpenTripPayments(c *gin.Context) {
+	id := strings.TrimSpace(c.Param("id"))
+	userID := strings.TrimSpace(c.Query("user_id"))
+
+	payments, err := h.service.ListOpenTripPayments(id, userID)
+	if err != nil {
+		if errors.Is(err, ErrSharedTripNotFound) {
+			common.Error(c, http.StatusNotFound, err.Error())
+			return
+		}
+		common.Error(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	common.Success(c, http.StatusOK, "Daftar transaksi pembayaran Open Trip berhasil dimuat", map[string]interface{}{
+		"trip_id":  id,
+		"payments": payments,
+		"total":    len(payments),
+	})
+}
+
+// SubmitHostArrival menangani POST /api/v1/community/shared-trips/:id/host-arrival (Khusus Host)
+func (h *Handler) SubmitHostArrival(c *gin.Context) {
+	id := strings.TrimSpace(c.Param("id"))
+
+	var req SubmitHostArrivalRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		common.Error(c, http.StatusBadRequest, "Payload laporan kedatangan Host tidak valid")
+		return
+	}
+	if strings.TrimSpace(req.UserID) == "" {
+		req.UserID = strings.TrimSpace(c.Query("user_id"))
+	}
+
+	res, err := h.service.SubmitHostArrival(id, req)
+	if err != nil {
+		var geoErr *GeofenceError
+		switch {
+		case errors.Is(err, ErrSharedTripNotFound):
+			common.Error(c, http.StatusNotFound, err.Error())
+		case errors.Is(err, ErrUnauthorizedHostArrival):
+			common.Error(c, http.StatusForbidden, err.Error())
+		case errors.As(err, &geoErr),
+			errors.Is(err, ErrHostArrivalInvalidPayload),
+			errors.Is(err, ErrInvalidGPSCoordinates),
+			errors.Is(err, ErrArrivalAlreadyReleased):
+			common.Error(c, http.StatusBadRequest, err.Error())
+		default:
+			common.Error(c, http.StatusInternalServerError, err.Error())
+		}
+		return
+	}
+
+	common.Success(c, http.StatusOK, "Laporan kehadiran Host berhasil dikirim dan menunggu konfirmasi peserta", res)
+}
+
+// ConfirmHostArrival menangani POST /api/v1/community/shared-trips/:id/confirm-host-arrival (Khusus Peserta ESCROW_LOCKED)
+func (h *Handler) ConfirmHostArrival(c *gin.Context) {
+	id := strings.TrimSpace(c.Param("id"))
+
+	var req ConfirmHostArrivalRequest
+	_ = c.ShouldBindJSON(&req)
+	if strings.TrimSpace(req.UserID) == "" {
+		req.UserID = strings.TrimSpace(c.Query("user_id"))
+	}
+	if strings.TrimSpace(req.FullName) == "" {
+		req.FullName = strings.TrimSpace(c.Query("full_name"))
+	}
+
+	res, err := h.service.ConfirmHostArrival(id, req)
+	if err != nil {
+		switch {
+		case errors.Is(err, ErrSharedTripNotFound):
+			common.Error(c, http.StatusNotFound, err.Error())
+		case errors.Is(err, ErrHostCannotConfirmOwnArrival),
+			errors.Is(err, ErrParticipantNotEscrowLocked):
+			common.Error(c, http.StatusForbidden, err.Error())
+		case errors.Is(err, ErrConfirmArrivalUserIDRequired),
+			errors.Is(err, ErrHostArrivalNotSubmitted),
+			errors.Is(err, ErrHostArrivalAlreadyConfirmed):
+			common.Error(c, http.StatusBadRequest, err.Error())
+		default:
+			common.Error(c, http.StatusInternalServerError, err.Error())
+		}
+		return
+	}
+
+	common.Success(c, http.StatusOK, "Kehadiran Host dikonfirmasi dan 100% dana Escrow berhasil dicairkan ke Host", res)
+}
+
+// GetHostArrivalStatus menangani GET /api/v1/community/shared-trips/:id/host-arrival
+func (h *Handler) GetHostArrivalStatus(c *gin.Context) {
+	id := strings.TrimSpace(c.Param("id"))
+
+	res, err := h.service.GetHostArrivalStatus(id)
+	if err != nil {
+		if errors.Is(err, ErrSharedTripNotFound) {
+			common.Error(c, http.StatusNotFound, err.Error())
+			return
+		}
+		common.Error(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	common.Success(c, http.StatusOK, "Status kedatangan Host dan ringkasan Escrow berhasil dimuat", res)
+}
+
+// GetSharedTripReadiness menangani GET /api/v1/community/shared-trips/:id/readiness
+func (h *Handler) GetSharedTripReadiness(c *gin.Context) {
+	id := strings.TrimSpace(c.Param("id"))
+
+	res, err := h.service.GetSharedTripReadiness(id)
+	if err != nil {
+		if errors.Is(err, ErrSharedTripNotFound) {
+			common.Error(c, http.StatusNotFound, err.Error())
+			return
+		}
+		common.Error(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	common.Success(c, http.StatusOK, "Data kesiapan Open Trip berhasil dimuat", res)
+}
+
+// UpdateSharedTripReadiness menangani PUT /api/v1/community/shared-trips/:id/readiness (Khusus Host)
+func (h *Handler) UpdateSharedTripReadiness(c *gin.Context) {
+	id := strings.TrimSpace(c.Param("id"))
+
+	var req UpdateReadinessRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		common.Error(c, http.StatusBadRequest, "Payload kesiapan Open Trip tidak valid")
+		return
+	}
+	if strings.TrimSpace(req.UserID) == "" {
+		req.UserID = strings.TrimSpace(c.Query("user_id"))
+	}
+
+	res, err := h.service.UpdateSharedTripReadiness(id, req)
+	if err != nil {
+		switch {
+		case errors.Is(err, ErrSharedTripNotFound):
+			common.Error(c, http.StatusNotFound, err.Error())
+		case errors.Is(err, ErrUnauthorizedReadiness):
+			common.Error(c, http.StatusForbidden, err.Error())
+		case errors.Is(err, ErrReadinessUserIDRequired),
+			errors.Is(err, ErrReadinessTitleRequired):
+			common.Error(c, http.StatusBadRequest, err.Error())
+		default:
+			common.Error(c, http.StatusInternalServerError, err.Error())
+		}
+		return
+	}
+
+	common.Success(c, http.StatusOK, "Kesiapan Open Trip berhasil diperbarui", res)
 }
 

@@ -3,9 +3,11 @@ package community
 import (
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
+	"github.com/LuthfiaHasan/WISGO/backend/internal/common"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/models"
 )
 
@@ -20,8 +22,25 @@ type Service interface {
 	GetCommunityPlaces() ([]models.CommunityPlace, error)
 	CreateSharedTrip(req CreateSharedTripRequest) (*models.SharedTrip, error)
 	GetSharedTrips() ([]models.SharedTrip, error)
-	JoinSharedTrip(id, userID string) (*models.SharedTrip, error)
+	GetSharedTripDetail(id string) (*SharedTripDetailResponse, error)
+	UpdateSharedTrip(id string, req UpdateSharedTripRequest) (*models.SharedTrip, error)
+	JoinSharedTrip(id, userID, fullName, phoneNumber string) (*models.SharedTrip, error)
 	DeleteSharedTrip(id, userID string) error
+	GetSharedTripRundown(tripID string) (*SharedTripRundownResponse, error)
+	UpdateSharedTripRundown(tripID string, req UpdateRundownRequest) ([]models.OpenTripRundown, error)
+	CreateRundownProposal(tripID string, req CreateRundownProposalRequest) (*models.OpenTripRundownProposal, error)
+	ReviewRundownProposal(tripID, proposalID string, req ReviewRundownProposalRequest) (*models.OpenTripRundownProposal, []models.OpenTripRundown, error)
+	CreateOpenTripPayment(tripID string, req CreateOpenTripPaymentRequest) (*models.OpenTripPayment, error)
+	ConfirmOpenTripPayment(tripID, paymentID, userID string) (*models.OpenTripPayment, *models.SharedTrip, error)
+	RedeemOpenTripEscrow(tripID, paymentID string, req RedeemOpenTripEscrowRequest) (*models.OpenTripPayment, error)
+	RefundOpenTripPayment(tripID, paymentID string, req RefundOpenTripPaymentRequest) (*models.OpenTripPayment, *models.SharedTrip, error)
+	ListOpenTripPayments(tripID, userID string) ([]models.OpenTripPayment, error)
+	GetUserOpenTripParticipation(userID string) ([]string, []models.OpenTripPayment, error)
+	SubmitHostArrival(tripID string, req SubmitHostArrivalRequest) (*SubmitHostArrivalResponse, error)
+	ConfirmHostArrival(tripID string, req ConfirmHostArrivalRequest) (*ConfirmHostArrivalResponse, error)
+	GetHostArrivalStatus(tripID string) (*HostArrivalStatusResponse, error)
+	GetSharedTripReadiness(tripID string) (*SharedTripReadinessResponse, error)
+	UpdateSharedTripReadiness(tripID string, req UpdateReadinessRequest) (*SharedTripReadinessResponse, error)
 }
 
 type service struct {
@@ -179,7 +198,7 @@ func (s *service) GetSharedTrips() ([]models.SharedTrip, error) {
 	return s.repo.GetSharedTrips(), nil
 }
 
-func (s *service) JoinSharedTrip(id, userID string) (*models.SharedTrip, error) {
+func (s *service) JoinSharedTrip(id, userID, fullName, phoneNumber string) (*models.SharedTrip, error) {
 	tripID := strings.TrimSpace(id)
 	uid := strings.TrimSpace(userID)
 	if uid == "" {
@@ -188,7 +207,7 @@ func (s *service) JoinSharedTrip(id, userID string) (*models.SharedTrip, error) 
 	if tripID == "" {
 		return nil, ErrSharedTripNotFound
 	}
-	return s.repo.JoinSharedTrip(tripID, uid)
+	return s.repo.JoinSharedTrip(tripID, uid, strings.TrimSpace(fullName), strings.TrimSpace(phoneNumber))
 }
 
 func (s *service) DeleteSharedTrip(id, userID string) error {
@@ -201,5 +220,596 @@ func (s *service) DeleteSharedTrip(id, userID string) error {
 		return ErrSharedTripNotFound
 	}
 	return s.repo.DeleteSharedTrip(tripID, uid)
+}
+
+func (s *service) GetSharedTripRundown(tripID string) (*SharedTripRundownResponse, error) {
+	id := strings.TrimSpace(tripID)
+	if id == "" {
+		return nil, ErrSharedTripNotFound
+	}
+	res, err := s.repo.GetSharedTripRundownData(id)
+	if err != nil {
+		return nil, err
+	}
+	if res.Rundown == nil {
+		res.Rundown = make([]models.OpenTripRundown, 0)
+	}
+	if res.Proposals == nil {
+		res.Proposals = make([]models.OpenTripRundownProposal, 0)
+	}
+	if res.Participants == nil {
+		res.Participants = make([]models.OpenTripParticipant, 0)
+	}
+	return res, nil
+}
+
+func (s *service) UpdateSharedTripRundown(tripID string, req UpdateRundownRequest) ([]models.OpenTripRundown, error) {
+	id := strings.TrimSpace(tripID)
+	uid := strings.TrimSpace(req.UserID)
+	if uid == "" {
+		return nil, ErrRundownUserIDRequired
+	}
+	if id == "" {
+		return nil, ErrSharedTripNotFound
+	}
+
+	items := make([]models.OpenTripRundown, 0, len(req.Rundown))
+	for i, input := range req.Rundown {
+		activity := strings.TrimSpace(input.Activity)
+		if activity == "" {
+			return nil, ErrRundownActivityRequired
+		}
+		status := strings.TrimSpace(input.Status)
+		if status == "" {
+			status = "Akan Datang"
+		}
+		items = append(items, models.OpenTripRundown{
+			ID:        strings.TrimSpace(input.ID),
+			TripID:    id,
+			SortOrder: i + 1,
+			TimeSlot:  strings.TrimSpace(input.Time),
+			Activity:  activity,
+			Location:  strings.TrimSpace(input.Location),
+			Notes:     strings.TrimSpace(input.Notes),
+			Status:    status,
+		})
+	}
+
+	updated, err := s.repo.ReplaceSharedTripRundown(id, uid, items)
+	if err != nil {
+		return nil, err
+	}
+	if updated == nil {
+		updated = make([]models.OpenTripRundown, 0)
+	}
+	return updated, nil
+}
+
+func (s *service) CreateRundownProposal(tripID string, req CreateRundownProposalRequest) (*models.OpenTripRundownProposal, error) {
+	id := strings.TrimSpace(tripID)
+	uid := strings.TrimSpace(req.UserID)
+	activity := strings.TrimSpace(req.Activity)
+	if uid == "" || activity == "" {
+		return nil, ErrProposalInvalidPayload
+	}
+	if id == "" {
+		return nil, ErrSharedTripNotFound
+	}
+
+	proposal := models.OpenTripRundownProposal{
+		TripID:       id,
+		ProposerID:   uid,
+		ProposerName: strings.TrimSpace(req.ProposerName),
+		TimeSlot:     strings.TrimSpace(req.Time),
+		Activity:     activity,
+		Location:     strings.TrimSpace(req.Location),
+		Notes:        strings.TrimSpace(req.Notes),
+		Status:       "PENDING",
+		CreatedAt:    time.Now(),
+	}
+
+	return s.repo.CreateRundownProposal(id, uid, proposal)
+}
+
+func (s *service) ReviewRundownProposal(tripID, proposalID string, req ReviewRundownProposalRequest) (*models.OpenTripRundownProposal, []models.OpenTripRundown, error) {
+	id := strings.TrimSpace(tripID)
+	propID := strings.TrimSpace(proposalID)
+	uid := strings.TrimSpace(req.UserID)
+	action := strings.ToLower(strings.TrimSpace(req.Action))
+
+	if uid == "" || (action != "approve" && action != "reject") {
+		return nil, nil, ErrInvalidProposalReview
+	}
+	if id == "" {
+		return nil, nil, ErrSharedTripNotFound
+	}
+	if propID == "" {
+		return nil, nil, ErrProposalNotFound
+	}
+
+	proposal, rundowns, err := s.repo.ReviewRundownProposal(id, propID, uid, action)
+	if err != nil {
+		return nil, nil, err
+	}
+	if rundowns == nil {
+		rundowns = make([]models.OpenTripRundown, 0)
+	}
+	return proposal, rundowns, nil
+}
+
+func (s *service) GetSharedTripDetail(id string) (*SharedTripDetailResponse, error) {
+	tripID := strings.TrimSpace(id)
+	if tripID == "" {
+		return nil, ErrSharedTripNotFound
+	}
+
+	trip, participants, err := s.repo.GetSharedTripByID(tripID)
+	if err != nil {
+		return nil, err
+	}
+	if participants == nil {
+		participants = make([]models.OpenTripParticipant, 0)
+	}
+
+	return &SharedTripDetailResponse{
+		Trip:              *trip,
+		Participants:      participants,
+		TotalParticipants: len(participants),
+	}, nil
+}
+
+func (s *service) UpdateSharedTrip(id string, req UpdateSharedTripRequest) (*models.SharedTrip, error) {
+	tripID := strings.TrimSpace(id)
+	uid := strings.TrimSpace(req.UserID)
+	title := strings.TrimSpace(req.Title)
+
+	if uid == "" {
+		return nil, ErrUpdateUserIDRequired
+	}
+	if title == "" {
+		return nil, ErrInvalidUpdatePayload
+	}
+	if req.AvailableSeats != nil && *req.AvailableSeats < 0 {
+		return nil, ErrInvalidUpdatePayload
+	}
+	if req.CostPerPerson != nil && *req.CostPerPerson < 0 {
+		return nil, ErrInvalidUpdatePayload
+	}
+	if tripID == "" {
+		return nil, ErrSharedTripNotFound
+	}
+
+	existing, _, err := s.repo.GetSharedTripByID(tripID)
+	if err != nil {
+		return nil, err
+	}
+	if existing.UserID != uid {
+		return nil, ErrUnauthorizedUpdate
+	}
+
+	updated := *existing
+	updated.Title = title
+
+	destID := strings.TrimSpace(req.DestinationID)
+	destRoute := strings.TrimSpace(req.DestinationRoute)
+	category := strings.TrimSpace(req.Category)
+
+	if destID != "" {
+		updated.DestinationID = destID
+		if s.destLookup != nil {
+			if dest, findErr := s.destLookup.FindByID(destID, false, 0, 0); findErr == nil && dest != nil {
+				updated.DestinationID = dest.ID
+				updated.Category = dest.Category
+				if destRoute != "" {
+					updated.DestinationRoute = destRoute
+				} else {
+					updated.DestinationRoute = dest.Name
+				}
+			} else {
+				if category != "" {
+					updated.Category = category
+				}
+				if destRoute != "" {
+					updated.DestinationRoute = destRoute
+				}
+			}
+		} else {
+			if category != "" {
+				updated.Category = category
+			}
+			if destRoute != "" {
+				updated.DestinationRoute = destRoute
+			}
+		}
+	} else {
+		if destRoute != "" {
+			updated.DestinationRoute = destRoute
+		}
+		if category != "" {
+			updated.Category = category
+		}
+	}
+
+	if depStr := strings.TrimSpace(req.DepartureDate); depStr != "" {
+		parsedDate, parseErr := time.Parse(time.RFC3339, depStr)
+		if parseErr != nil {
+			parsedDate, parseErr = time.Parse("2006-01-02", depStr)
+		}
+		if parseErr == nil {
+			updated.DepartureDate = parsedDate
+		}
+	}
+
+	if req.AvailableSeats != nil {
+		updated.AvailableSeats = *req.AvailableSeats
+	}
+	if req.CostPerPerson != nil {
+		updated.CostPerPerson = *req.CostPerPerson
+	}
+	if wa := strings.TrimSpace(req.ContactWA); wa != "" {
+		updated.ContactWA = wa
+	}
+
+	return s.repo.UpdateSharedTrip(updated, uid)
+}
+
+func (s *service) CreateOpenTripPayment(tripID string, req CreateOpenTripPaymentRequest) (*models.OpenTripPayment, error) {
+	id := strings.TrimSpace(tripID)
+	uid := strings.TrimSpace(req.UserID)
+	if uid == "" {
+		return nil, ErrPaymentUserIDRequired
+	}
+	if id == "" {
+		return nil, ErrSharedTripNotFound
+	}
+
+	seats := 1
+	if req.Seats != nil {
+		seats = *req.Seats
+	}
+	if seats < 1 {
+		return nil, ErrPaymentInvalidSeats
+	}
+
+	method := strings.ToUpper(strings.TrimSpace(req.PaymentMethod))
+	if method == "" {
+		method = PaymentMethodQRIS
+	}
+	switch method {
+	case PaymentMethodQRIS, PaymentMethodWisgoPay, PaymentMethodVirtualAccount:
+	default:
+		return nil, ErrPaymentInvalidMethod
+	}
+
+	payment := models.OpenTripPayment{
+		TripID:        id,
+		UserID:        uid,
+		FullName:      strings.TrimSpace(req.FullName),
+		PhoneNumber:   strings.TrimSpace(req.PhoneNumber),
+		Seats:         seats,
+		PaymentMethod: method,
+		Status:        PaymentStatusPending,
+	}
+
+	return s.repo.CreateOpenTripPayment(id, payment)
+}
+
+func (s *service) ConfirmOpenTripPayment(tripID, paymentID, userID string) (*models.OpenTripPayment, *models.SharedTrip, error) {
+	id := strings.TrimSpace(tripID)
+	pid := strings.TrimSpace(paymentID)
+	uid := strings.TrimSpace(userID)
+	if uid == "" {
+		return nil, nil, ErrPaymentUserIDRequired
+	}
+	if id == "" {
+		return nil, nil, ErrSharedTripNotFound
+	}
+	if pid == "" {
+		return nil, nil, ErrPaymentNotFound
+	}
+
+	return s.repo.ConfirmOpenTripPayment(id, pid, uid)
+}
+
+func (s *service) RedeemOpenTripEscrow(tripID, paymentID string, req RedeemOpenTripEscrowRequest) (*models.OpenTripPayment, error) {
+	id := strings.TrimSpace(tripID)
+	pid := strings.TrimSpace(paymentID)
+	uid := strings.TrimSpace(req.UserID)
+	qr := strings.TrimSpace(req.QRTicketCode)
+	if uid == "" || qr == "" {
+		return nil, ErrRedeemPayloadRequired
+	}
+	if id == "" {
+		return nil, ErrSharedTripNotFound
+	}
+	if pid == "" {
+		return nil, ErrPaymentNotFound
+	}
+
+	return s.repo.RedeemOpenTripEscrow(id, pid, uid, qr)
+}
+
+func (s *service) RefundOpenTripPayment(tripID, paymentID string, req RefundOpenTripPaymentRequest) (*models.OpenTripPayment, *models.SharedTrip, error) {
+	id := strings.TrimSpace(tripID)
+	pid := strings.TrimSpace(paymentID)
+	uid := strings.TrimSpace(req.UserID)
+	if uid == "" {
+		return nil, nil, ErrPaymentUserIDRequired
+	}
+	if id == "" {
+		return nil, nil, ErrSharedTripNotFound
+	}
+	if pid == "" {
+		return nil, nil, ErrPaymentNotFound
+	}
+
+	return s.repo.RefundOpenTripPayment(id, pid, uid, strings.TrimSpace(req.Reason))
+}
+
+func (s *service) ListOpenTripPayments(tripID, userID string) ([]models.OpenTripPayment, error) {
+	id := strings.TrimSpace(tripID)
+	if id == "" {
+		return nil, ErrSharedTripNotFound
+	}
+	payments, err := s.repo.ListOpenTripPayments(id, strings.TrimSpace(userID))
+	if err != nil {
+		return nil, err
+	}
+	if payments == nil {
+		payments = make([]models.OpenTripPayment, 0)
+	}
+	return payments, nil
+}
+
+func (s *service) GetUserOpenTripParticipation(userID string) ([]string, []models.OpenTripPayment, error) {
+	uid := strings.TrimSpace(userID)
+	if uid == "" {
+		return make([]string, 0), make([]models.OpenTripPayment, 0), nil
+	}
+
+	joinedTripIDs, activePayments, err := s.repo.GetUserOpenTripParticipation(uid)
+	if err != nil {
+		return nil, nil, err
+	}
+	if joinedTripIDs == nil {
+		joinedTripIDs = make([]string, 0)
+	}
+	if activePayments == nil {
+		activePayments = make([]models.OpenTripPayment, 0)
+	}
+	return joinedTripIDs, activePayments, nil
+}
+
+func (s *service) lookupTripDestination(trip *models.SharedTrip) *models.Destination {
+	if s.destLookup == nil || trip == nil {
+		return nil
+	}
+	if destID := strings.TrimSpace(trip.DestinationID); destID != "" {
+		if dest, err := s.destLookup.FindByID(destID, false, 0, 0); err == nil && dest != nil {
+			return dest
+		}
+	}
+	if route := strings.TrimSpace(trip.DestinationRoute); route != "" {
+		if dest, err := s.destLookup.FindByID(route, false, 0, 0); err == nil && dest != nil {
+			return dest
+		}
+	}
+	return nil
+}
+
+func (s *service) SubmitHostArrival(tripID string, req SubmitHostArrivalRequest) (*SubmitHostArrivalResponse, error) {
+	id := strings.TrimSpace(tripID)
+	uid := strings.TrimSpace(req.UserID)
+	notes := strings.TrimSpace(req.Notes)
+	photoURL := strings.TrimSpace(req.PhotoURL)
+
+	if uid == "" || req.Latitude == nil || req.Longitude == nil || notes == "" {
+		return nil, ErrHostArrivalInvalidPayload
+	}
+	lat := *req.Latitude
+	lng := *req.Longitude
+	if math.IsNaN(lat) || math.IsInf(lat, 0) || math.IsNaN(lng) || math.IsInf(lng, 0) ||
+		lat < -90 || lat > 90 || lng < -180 || lng > 180 {
+		return nil, ErrInvalidGPSCoordinates
+	}
+	if id == "" {
+		return nil, ErrSharedTripNotFound
+	}
+
+	trip, existingReport, _, err := s.repo.GetHostArrivalData(id)
+	if err != nil {
+		return nil, err
+	}
+	if trip.UserID != uid {
+		return nil, ErrUnauthorizedHostArrival
+	}
+	if existingReport != nil && existingReport.Status == ArrivalStatusReleased {
+		return nil, ErrArrivalAlreadyReleased
+	}
+
+	var targetLat, targetLng, distanceMeters float64
+	if dest := s.lookupTripDestination(trip); dest != nil && (dest.Latitude != 0 || dest.Longitude != 0) {
+		targetLat = dest.Latitude
+		targetLng = dest.Longitude
+		distanceMeters = common.CalculateHaversineDistance(lat, lng, dest.Latitude, dest.Longitude)
+		if distanceMeters > 200.0 {
+			return nil, &GeofenceError{
+				Message: fmt.Sprintf("Lokasi Anda terlalu jauh (%.0f m). Anda harus berada dalam radius <= 200 meter dari %s untuk melaporkan kehadiran.", distanceMeters, dest.Name),
+			}
+		}
+	} else {
+		if lat == 0 && lng == 0 {
+			return nil, ErrInvalidGPSCoordinates
+		}
+		distanceMeters = 0
+	}
+
+	report, err := s.repo.UpsertHostArrivalReport(models.OpenTripArrivalReport{
+		TripID:         id,
+		HostUserID:     uid,
+		Latitude:       lat,
+		Longitude:      lng,
+		DistanceMeters: distanceMeters,
+		Notes:          notes,
+		PhotoURL:       photoURL,
+		Status:         ArrivalStatusPendingConfirm,
+		ReportedAt:     time.Now(),
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return &SubmitHostArrivalResponse{
+		ArrivalReport:   report,
+		TargetLatitude:  targetLat,
+		TargetLongitude: targetLng,
+	}, nil
+}
+
+func (s *service) ConfirmHostArrival(tripID string, req ConfirmHostArrivalRequest) (*ConfirmHostArrivalResponse, error) {
+	id := strings.TrimSpace(tripID)
+	uid := strings.TrimSpace(req.UserID)
+	fullName := strings.TrimSpace(req.FullName)
+	if uid == "" {
+		return nil, ErrConfirmArrivalUserIDRequired
+	}
+	if id == "" {
+		return nil, ErrSharedTripNotFound
+	}
+
+	report, updatedPayments, err := s.repo.ConfirmHostArrival(id, uid, fullName)
+	if err != nil {
+		return nil, err
+	}
+	if updatedPayments == nil {
+		updatedPayments = make([]models.OpenTripPayment, 0)
+	}
+
+	return &ConfirmHostArrivalResponse{
+		ArrivalReport:  report,
+		ReleasedCount:  report.ReleasedCount,
+		ReleasedAmount: report.ReleasedAmount,
+		Payments:       updatedPayments,
+	}, nil
+}
+
+func (s *service) GetHostArrivalStatus(tripID string) (*HostArrivalStatusResponse, error) {
+	id := strings.TrimSpace(tripID)
+	if id == "" {
+		return nil, ErrSharedTripNotFound
+	}
+
+	trip, report, payments, err := s.repo.GetHostArrivalData(id)
+	if err != nil {
+		return nil, err
+	}
+
+	var targetLat, targetLng float64
+	var targetName string
+	if dest := s.lookupTripDestination(trip); dest != nil {
+		targetLat = dest.Latitude
+		targetLng = dest.Longitude
+		targetName = dest.Name
+	}
+
+	var lockedCount, releasedCount int
+	var lockedAmount, releasedAmount float64
+	for _, p := range payments {
+		switch p.Status {
+		case PaymentStatusEscrowLocked:
+			lockedCount++
+			lockedAmount += p.Amount
+		case PaymentStatusReleased:
+			releasedCount++
+			releasedAmount += p.Amount
+		}
+	}
+
+	return &HostArrivalStatusResponse{
+		TripID:             id,
+		ArrivalReport:      report,
+		TargetLatitude:     targetLat,
+		TargetLongitude:    targetLng,
+		TargetName:         targetName,
+		EscrowLockedCount:  lockedCount,
+		EscrowLockedAmount: lockedAmount,
+		ReleasedCount:      releasedCount,
+		ReleasedAmount:     releasedAmount,
+	}, nil
+}
+
+func normalizeReadinessCategory(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "transportasi":
+		return "Transportasi"
+	case "perizinan":
+		return "Perizinan"
+	case "akomodasi":
+		return "Akomodasi"
+	case "logistik":
+		return "Logistik"
+	case "keamanan":
+		return "Keamanan"
+	default:
+		return "Logistik"
+	}
+}
+
+func (s *service) GetSharedTripReadiness(tripID string) (*SharedTripReadinessResponse, error) {
+	id := strings.TrimSpace(tripID)
+	if id == "" {
+		return nil, ErrSharedTripNotFound
+	}
+	res, err := s.repo.GetSharedTripReadiness(id)
+	if err != nil {
+		return nil, err
+	}
+	if res.Readiness == nil {
+		res.Readiness = make([]models.OpenTripReadinessItem, 0)
+	}
+	return res, nil
+}
+
+func (s *service) UpdateSharedTripReadiness(tripID string, req UpdateReadinessRequest) (*SharedTripReadinessResponse, error) {
+	id := strings.TrimSpace(tripID)
+	uid := strings.TrimSpace(req.UserID)
+	if uid == "" {
+		return nil, ErrReadinessUserIDRequired
+	}
+	if id == "" {
+		return nil, ErrSharedTripNotFound
+	}
+
+	items := make([]models.OpenTripReadinessItem, 0, len(req.Items))
+	for i, item := range req.Items {
+		title := strings.TrimSpace(item.Title)
+		if title == "" {
+			return nil, ErrReadinessTitleRequired
+		}
+		items = append(items, models.OpenTripReadinessItem{
+			ID:          strings.TrimSpace(item.ID),
+			TripID:      id,
+			SortOrder:   i,
+			Title:       title,
+			Description: strings.TrimSpace(item.Description),
+			Category:    normalizeReadinessCategory(item.Category),
+			IsDone:      item.IsDone,
+		})
+	}
+
+	saved, err := s.repo.ReplaceSharedTripReadiness(id, uid, items)
+	if err != nil {
+		return nil, err
+	}
+	if saved == nil {
+		saved = make([]models.OpenTripReadinessItem, 0)
+	}
+
+	return &SharedTripReadinessResponse{
+		TripID:     id,
+		HostUserID: uid,
+		Readiness:  saved,
+		Summary:    computeReadinessSummary(saved),
+	}, nil
 }
 

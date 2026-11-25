@@ -2301,5 +2301,183 @@ func TestRepositoryReadinessLifecycle(t *testing.T) {
 	}
 }
 
+func TestReadinessEndpointsHostOnly(t *testing.T) {
+	r, _ := setupTestRouter()
+
+	// Buat trip baru oleh Host "usr-host-rdy"
+	createBody, _ := json.Marshal(CreateSharedTripRequest{
+		UserID:           "usr-host-rdy",
+		Title:            "Open Trip Mandeh Kesiapan",
+		DestinationRoute: "Padang -> Kawasan Mandeh",
+		DepartureDate:    "2026-12-15",
+		AvailableSeats:   6,
+		CostPerPerson:    150000,
+		ContactWA:        "628123450000",
+	})
+	createReq := httptest.NewRequest(http.MethodPost, "/api/v1/community/shared-trips", bytes.NewReader(createBody))
+	createReq.Header.Set("Content-Type", "application/json")
+	createW := httptest.NewRecorder()
+	r.ServeHTTP(createW, createReq)
+	if createW.Code != http.StatusCreated {
+		t.Fatalf("Setup CreateSharedTrip failed: %d %s", createW.Code, createW.Body.String())
+	}
+	var createResp common.ResponseStandar
+	_ = json.Unmarshal(createW.Body.Bytes(), &createResp)
+	tripID := createResp.Data.(map[string]interface{})["trip"].(map[string]interface{})["id"].(string)
+
+	// 1. GET .../readiness pada trip baru -> 200, readiness: [], summary.percent == 0
+	getReq := httptest.NewRequest(http.MethodGet, "/api/v1/community/shared-trips/"+tripID+"/readiness", nil)
+	getW := httptest.NewRecorder()
+	r.ServeHTTP(getW, getReq)
+	if getW.Code != http.StatusOK {
+		t.Fatalf("Expected 200 on initial GET readiness, got %d. Body: %s", getW.Code, getW.Body.String())
+	}
+	var getResp common.ResponseStandar
+	_ = json.Unmarshal(getW.Body.Bytes(), &getResp)
+	getData := getResp.Data.(map[string]interface{})
+	rawList, ok := getData["readiness"].([]interface{})
+	if !ok || len(rawList) != 0 {
+		t.Fatalf("Expected non-null empty readiness array, got %#v", getData["readiness"])
+	}
+	getSummary := getData["summary"].(map[string]interface{})
+	if int(getSummary["percent"].(float64)) != 0 {
+		t.Fatalf("Expected initial percent 0, got %v", getSummary["percent"])
+	}
+
+	// 2. PUT .../readiness oleh Host dengan 2 item (1 done, 1 not done, 1 kategori "Random" -> "Logistik") -> 200
+	putBody, _ := json.Marshal(UpdateReadinessRequest{
+		UserID: "usr-host-rdy",
+		Items: []ReadinessItemInput{
+			{
+				Title:       "Sewa Kapal Hopping Island",
+				Description: "Kapal kayu 10 penumpang + life jacket",
+				Category:    "Transportasi",
+				IsDone:      true,
+			},
+			{
+				Title:       "Kotak P3K & Air Mineral",
+				Description: "Stok cadangan di dermaga Carocok",
+				Category:    "Random",
+				IsDone:      false,
+			},
+		},
+	})
+	putReq := httptest.NewRequest(http.MethodPut, "/api/v1/community/shared-trips/"+tripID+"/readiness", bytes.NewReader(putBody))
+	putReq.Header.Set("Content-Type", "application/json")
+	putW := httptest.NewRecorder()
+	r.ServeHTTP(putW, putReq)
+	if putW.Code != http.StatusOK {
+		t.Fatalf("Expected 200 on Host PUT readiness, got %d. Body: %s", putW.Code, putW.Body.String())
+	}
+	var putResp common.ResponseStandar
+	_ = json.Unmarshal(putW.Body.Bytes(), &putResp)
+	putData := putResp.Data.(map[string]interface{})
+	putItems := putData["readiness"].([]interface{})
+	if len(putItems) != 2 {
+		t.Fatalf("Expected 2 items returned, got %d", len(putItems))
+	}
+	secondItem := putItems[1].(map[string]interface{})
+	if secondItem["category"] != "Logistik" {
+		t.Fatalf("Expected unknown category 'Random' normalized to 'Logistik', got %v", secondItem["category"])
+	}
+	putSummary := putData["summary"].(map[string]interface{})
+	if int(putSummary["done_count"].(float64)) != 1 ||
+		int(putSummary["total_count"].(float64)) != 2 ||
+		int(putSummary["percent"].(float64)) != 50 {
+		t.Fatalf("Expected summary {1, 2, 50}, got %+v", putSummary)
+	}
+
+	// 3. PUT .../readiness oleh Non-Host -> 403 Forbidden (data tetap aman)
+	nonHostBody, _ := json.Marshal(UpdateReadinessRequest{
+		UserID: "usr-participant-01",
+		Items: []ReadinessItemInput{
+			{Title: "Ubah tanpa izin", Category: "Keamanan", IsDone: true},
+		},
+	})
+	nonHostReq := httptest.NewRequest(http.MethodPut, "/api/v1/community/shared-trips/"+tripID+"/readiness", bytes.NewReader(nonHostBody))
+	nonHostReq.Header.Set("Content-Type", "application/json")
+	nonHostW := httptest.NewRecorder()
+	r.ServeHTTP(nonHostW, nonHostReq)
+	if nonHostW.Code != http.StatusForbidden {
+		t.Fatalf("Expected 403 Forbidden for non-host PUT, got %d. Body: %s", nonHostW.Code, nonHostW.Body.String())
+	}
+
+	verifyReq := httptest.NewRequest(http.MethodGet, "/api/v1/community/shared-trips/"+tripID+"/readiness", nil)
+	verifyW := httptest.NewRecorder()
+	r.ServeHTTP(verifyW, verifyReq)
+	var verifyResp common.ResponseStandar
+	_ = json.Unmarshal(verifyW.Body.Bytes(), &verifyResp)
+	verifyItems := verifyResp.Data.(map[string]interface{})["readiness"].([]interface{})
+	if len(verifyItems) != 2 {
+		t.Fatalf("Expected stored readiness items untouched (2 items) after 403, got %d", len(verifyItems))
+	}
+
+	// 4. PUT .../readiness tanpa user_id -> 400 Bad Request
+	noUserBody, _ := json.Marshal(UpdateReadinessRequest{
+		UserID: "   ",
+		Items:  []ReadinessItemInput{{Title: "Tes"}},
+	})
+	noUserReq := httptest.NewRequest(http.MethodPut, "/api/v1/community/shared-trips/"+tripID+"/readiness", bytes.NewReader(noUserBody))
+	noUserReq.Header.Set("Content-Type", "application/json")
+	noUserW := httptest.NewRecorder()
+	r.ServeHTTP(noUserW, noUserReq)
+	if noUserW.Code != http.StatusBadRequest {
+		t.Fatalf("Expected 400 for missing user_id, got %d. Body: %s", noUserW.Code, noUserW.Body.String())
+	}
+
+	// 5. PUT .../readiness dengan item title kosong/whitespace -> 400 Bad Request
+	emptyTitleBody, _ := json.Marshal(UpdateReadinessRequest{
+		UserID: "usr-host-rdy",
+		Items:  []ReadinessItemInput{{Title: "   ", Category: "Akomodasi"}},
+	})
+	emptyTitleReq := httptest.NewRequest(http.MethodPut, "/api/v1/community/shared-trips/"+tripID+"/readiness", bytes.NewReader(emptyTitleBody))
+	emptyTitleReq.Header.Set("Content-Type", "application/json")
+	emptyTitleW := httptest.NewRecorder()
+	r.ServeHTTP(emptyTitleW, emptyTitleReq)
+	if emptyTitleW.Code != http.StatusBadRequest {
+		t.Fatalf("Expected 400 for whitespace-only title, got %d. Body: %s", emptyTitleW.Code, emptyTitleW.Body.String())
+	}
+
+	// 6. PUT .../readiness oleh Host dengan items: [] -> 200, readiness: [], summary.percent == 0
+	clearBody, _ := json.Marshal(UpdateReadinessRequest{
+		UserID: "usr-host-rdy",
+		Items:  []ReadinessItemInput{},
+	})
+	clearReq := httptest.NewRequest(http.MethodPut, "/api/v1/community/shared-trips/"+tripID+"/readiness", bytes.NewReader(clearBody))
+	clearReq.Header.Set("Content-Type", "application/json")
+	clearW := httptest.NewRecorder()
+	r.ServeHTTP(clearW, clearReq)
+	if clearW.Code != http.StatusOK {
+		t.Fatalf("Expected 200 when Host clears readiness items, got %d. Body: %s", clearW.Code, clearW.Body.String())
+	}
+	var clearResp common.ResponseStandar
+	_ = json.Unmarshal(clearW.Body.Bytes(), &clearResp)
+	clearData := clearResp.Data.(map[string]interface{})
+	clearList, ok := clearData["readiness"].([]interface{})
+	if !ok || len(clearList) != 0 {
+		t.Fatalf("Expected empty non-null readiness slice after clear, got %#v", clearData["readiness"])
+	}
+	clearSummary := clearData["summary"].(map[string]interface{})
+	if int(clearSummary["percent"].(float64)) != 0 {
+		t.Fatalf("Expected percent 0 after clear, got %v", clearSummary["percent"])
+	}
+
+	// 7. GET & PUT .../readiness pada trip ID tidak ada -> 404 Not Found
+	notFoundGetReq := httptest.NewRequest(http.MethodGet, "/api/v1/community/shared-trips/st-missing-404/readiness", nil)
+	notFoundGetW := httptest.NewRecorder()
+	r.ServeHTTP(notFoundGetW, notFoundGetReq)
+	if notFoundGetW.Code != http.StatusNotFound {
+		t.Fatalf("Expected 404 on GET unknown trip readiness, got %d", notFoundGetW.Code)
+	}
+
+	notFoundPutReq := httptest.NewRequest(http.MethodPut, "/api/v1/community/shared-trips/st-missing-404/readiness", bytes.NewReader(clearBody))
+	notFoundPutReq.Header.Set("Content-Type", "application/json")
+	notFoundPutW := httptest.NewRecorder()
+	r.ServeHTTP(notFoundPutW, notFoundPutReq)
+	if notFoundPutW.Code != http.StatusNotFound {
+		t.Fatalf("Expected 404 on PUT unknown trip readiness, got %d", notFoundPutW.Code)
+	}
+}
+
 
 
