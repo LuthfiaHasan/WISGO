@@ -39,11 +39,174 @@ type CreateSharedTripRequest struct {
 
 // JoinSharedTripRequest payload bergabung ke Open Trip
 type JoinSharedTripRequest struct {
-	UserID string `json:"user_id"`
+	UserID      string `json:"user_id"`
+	FullName    string `json:"full_name"`
+	PhoneNumber string `json:"phone_number"`
 }
 
 // DeleteSharedTripRequest payload penghapusan Open Trip oleh Host
 type DeleteSharedTripRequest struct {
 	UserID string `json:"user_id"`
+}
+
+// UpdateSharedTripRequest payload pembaruan Open Trip oleh Host (PUT /api/v1/community/shared-trips/:id)
+type UpdateSharedTripRequest struct {
+	UserID           string   `json:"user_id"`
+	Title            string   `json:"title"`
+	DestinationID    string   `json:"destination_id"`
+	Category         string   `json:"category"`
+	DestinationRoute string   `json:"destination_route"`
+	DepartureDate    string   `json:"departure_date"`
+	AvailableSeats   *int     `json:"available_seats"`
+	CostPerPerson    *float64 `json:"cost_per_person"`
+	ContactWA        string   `json:"contact_wa"`
+}
+
+// SharedTripDetailResponse payload respon GET /api/v1/community/shared-trips/:id
+type SharedTripDetailResponse struct {
+	Trip              models.SharedTrip            `json:"trip"`
+	Participants      []models.OpenTripParticipant `json:"participants"`
+	TotalParticipants int                          `json:"total_participants"`
+}
+
+// RundownItemInput item payload saat Host mengganti/menyimpan rundown resmi Open Trip
+type RundownItemInput struct {
+	ID       string `json:"id"`
+	Time     string `json:"time"`
+	Activity string `json:"activity"`
+	Location string `json:"location"`
+	Notes    string `json:"notes"`
+	Status   string `json:"status"`
+}
+
+// UpdateRundownRequest payload pembaruan rundown resmi Open Trip (Khusus Host)
+type UpdateRundownRequest struct {
+	UserID  string             `json:"user_id"`
+	Rundown []RundownItemInput `json:"rundown"`
+}
+
+// CreateRundownProposalRequest payload pengajuan usulan rundown oleh peserta terdaftar
+type CreateRundownProposalRequest struct {
+	UserID       string `json:"user_id"`
+	ProposerName string `json:"proposer_name"`
+	Time         string `json:"time"`
+	Activity     string `json:"activity"`
+	Location     string `json:"location"`
+	Notes        string `json:"notes"`
+}
+
+// ReviewRundownProposalRequest payload review (approve/reject) usulan rundown oleh Host
+type ReviewRundownProposalRequest struct {
+	UserID string `json:"user_id"`
+	Action string `json:"action"` // "approve" | "reject"
+}
+
+// SharedTripRundownResponse payload respon GET /api/v1/community/shared-trips/:id/rundown
+type SharedTripRundownResponse struct {
+	TripID       string                           `json:"trip_id"`
+	HostUserID   string                           `json:"host_user_id"`
+	Rundown      []models.OpenTripRundown         `json:"rundown"`
+	Proposals    []models.OpenTripRundownProposal `json:"proposals"`
+	Participants []models.OpenTripParticipant     `json:"participants"`
+}
+
+// ReadinessItemInput item payload saat Host menyimpan daftar Kesiapan Trip
+type ReadinessItemInput struct {
+	ID          string `json:"id"`
+	SortOrder   int    `json:"sort_order,omitempty"`
+	Title       string `json:"title"`
+	Description string `json:"description"`
+	Category    string `json:"category"`
+	IsDone      bool   `json:"is_done"`
+}
+
+// UpdateReadinessRequest payload pembaruan Kesiapan Trip (Khusus Host)
+type UpdateReadinessRequest struct {
+	UserID string               `json:"user_id"`
+	Items  []ReadinessItemInput `json:"items"`
+}
+
+// ReadinessSummary ringkasan progres Kesiapan Trip
+type ReadinessSummary struct {
+	DoneCount  int `json:"done_count"`
+	TotalCount int `json:"total_count"`
+	Percent    int `json:"percent"`
+}
+
+// SharedTripReadinessResponse payload respon GET/PUT /api/v1/community/shared-trips/:id/readiness
+type SharedTripReadinessResponse struct {
+	TripID     string                         `json:"trip_id"`
+	HostUserID string                         `json:"host_user_id"`
+	Readiness  []models.OpenTripReadinessItem `json:"readiness"`
+	Summary    ReadinessSummary               `json:"summary"`
+}
+
+// CreateOpenTripPaymentRequest payload checkout pembayaran Open Trip (POST /api/v1/community/shared-trips/:id/payments)
+type CreateOpenTripPaymentRequest struct {
+	UserID        string `json:"user_id"`
+	FullName      string `json:"full_name"`
+	PhoneNumber   string `json:"phone_number"`
+	Seats         *int   `json:"seats"`
+	PaymentMethod string `json:"payment_method"`
+}
+
+// ConfirmOpenTripPaymentRequest payload konfirmasi pembayaran simulasi -> ESCROW_LOCKED
+type ConfirmOpenTripPaymentRequest struct {
+	UserID string `json:"user_id"`
+}
+
+// RedeemOpenTripEscrowRequest payload validasi E-Ticket QR & pencairan Escrow oleh Host -> RELEASED
+type RedeemOpenTripEscrowRequest struct {
+	UserID       string `json:"user_id"`
+	QRTicketCode string `json:"qr_ticket_code"`
+}
+
+// RefundOpenTripPaymentRequest payload pembatalan & refund pembayaran Open Trip -> REFUNDED
+type RefundOpenTripPaymentRequest struct {
+	UserID string `json:"user_id"`
+	Reason string `json:"reason"`
+}
+
+// SubmitHostArrivalRequest payload laporan lokasi GPS kedatangan Host (POST /api/v1/community/shared-trips/:id/host-arrival)
+type SubmitHostArrivalRequest struct {
+	UserID    string   `json:"user_id"`
+	Latitude  *float64 `json:"latitude"`
+	Longitude *float64 `json:"longitude"`
+	Notes     string   `json:"notes"`
+	PhotoURL  string   `json:"photo_url"`
+}
+
+// SubmitHostArrivalResponse respon setelah Host melaporkan kedatangan di lokasi
+type SubmitHostArrivalResponse struct {
+	ArrivalReport   *models.OpenTripArrivalReport `json:"arrival_report"`
+	TargetLatitude  float64                       `json:"target_latitude"`
+	TargetLongitude float64                       `json:"target_longitude"`
+}
+
+// ConfirmHostArrivalRequest payload konfirmasi kehadiran Host oleh peserta ESCROW_LOCKED (POST /api/v1/community/shared-trips/:id/confirm-host-arrival)
+type ConfirmHostArrivalRequest struct {
+	UserID   string `json:"user_id"`
+	FullName string `json:"full_name"`
+}
+
+// ConfirmHostArrivalResponse respon pencairan 100% dana Escrow setelah konfirmasi peserta
+type ConfirmHostArrivalResponse struct {
+	ArrivalReport  *models.OpenTripArrivalReport `json:"arrival_report"`
+	ReleasedCount  int                           `json:"released_count"`
+	ReleasedAmount float64                       `json:"released_amount"`
+	Payments       []models.OpenTripPayment      `json:"payments"`
+}
+
+// HostArrivalStatusResponse respon status laporan kedatangan Host & ringkasan escrow (GET /api/v1/community/shared-trips/:id/host-arrival)
+type HostArrivalStatusResponse struct {
+	TripID             string                        `json:"trip_id"`
+	ArrivalReport      *models.OpenTripArrivalReport `json:"arrival_report"`
+	TargetLatitude     float64                       `json:"target_latitude"`
+	TargetLongitude    float64                       `json:"target_longitude"`
+	TargetName         string                        `json:"target_name"`
+	EscrowLockedCount  int                           `json:"escrow_locked_count"`
+	EscrowLockedAmount float64                       `json:"escrow_locked_amount"`
+	ReleasedCount      int                           `json:"released_count"`
+	ReleasedAmount     float64                       `json:"released_amount"`
 }
 

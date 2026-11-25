@@ -479,6 +479,95 @@ type SharedTrip struct {
 	CreatedAt        time.Time `json:"created_at"`
 }
 
+// OpenTripParticipant peserta terdaftar pada Open Trip
+type OpenTripParticipant struct {
+	ID          string    `json:"-"`
+	TripID      string    `json:"-"`
+	UserID      string    `json:"user_id"`
+	FullName    string    `json:"full_name"`
+	PhoneNumber string    `json:"phone_number"`
+	JoinedAt    time.Time `json:"joined_at"`
+}
+
+// OpenTripRundown item jadwal rundown resmi pada Open Trip (dikelola Host)
+type OpenTripRundown struct {
+	ID        string    `json:"id"`
+	TripID    string    `json:"trip_id,omitempty"`
+	SortOrder int       `json:"sort_order"`
+	TimeSlot  string    `json:"time"`
+	Activity  string    `json:"activity"`
+	Location  string    `json:"location"`
+	Notes     string    `json:"notes"`
+	Status    string    `json:"status"`
+	CreatedAt time.Time `json:"created_at,omitempty"`
+	UpdatedAt time.Time `json:"updated_at,omitempty"`
+}
+
+// OpenTripRundownProposal usulan rundown dari peserta terdaftar yang menunggu review Host
+type OpenTripRundownProposal struct {
+	ID           string     `json:"id"`
+	TripID       string     `json:"trip_id"`
+	ProposerID   string     `json:"proposer_id"`
+	ProposerName string     `json:"proposer_name"`
+	TimeSlot     string     `json:"time"`
+	Activity     string     `json:"activity"`
+	Location     string     `json:"location"`
+	Notes        string     `json:"notes"`
+	Status       string     `json:"status"` // PENDING, APPROVED, REJECTED
+	CreatedAt    time.Time  `json:"created_at"`
+	ReviewedAt   *time.Time `json:"reviewed_at,omitempty"`
+}
+
+// OpenTripPayment transaksi pembayaran & ledger escrow Open Trip
+type OpenTripPayment struct {
+	ID            string     `json:"id"`
+	BookingCode   string     `json:"booking_code"`
+	TripID        string     `json:"trip_id"`
+	UserID        string     `json:"user_id"`
+	FullName      string     `json:"full_name"`
+	PhoneNumber   string     `json:"phone_number"`
+	Seats         int        `json:"seats"`
+	Amount        float64    `json:"amount"`
+	PaymentMethod string     `json:"payment_method"`
+	Status        string     `json:"status"`
+	QRTicketCode  string     `json:"qr_ticket_code"`
+	PaidAt        *time.Time `json:"paid_at,omitempty"`
+	RedeemedAt    *time.Time `json:"redeemed_at,omitempty"`
+	RefundedAt    *time.Time `json:"refunded_at,omitempty"`
+	CreatedAt     time.Time  `json:"created_at"`
+}
+
+// OpenTripArrivalReport laporan lokasi kedatangan Host & konfirmasi peserta untuk pencairan 100% dana Escrow
+type OpenTripArrivalReport struct {
+	TripID            string     `json:"trip_id"`
+	HostUserID        string     `json:"host_user_id"`
+	Latitude          float64    `json:"latitude"`
+	Longitude         float64    `json:"longitude"`
+	DistanceMeters    float64    `json:"distance_meters"`
+	Notes             string     `json:"notes"`
+	PhotoURL          string     `json:"photo_url"`
+	Status            string     `json:"status"`
+	ConfirmedByUserID string     `json:"confirmed_by_user_id"`
+	ConfirmedByName   string     `json:"confirmed_by_name"`
+	ReleasedAmount    float64    `json:"released_amount"`
+	ReleasedCount     int        `json:"released_count"`
+	ReportedAt        time.Time  `json:"reported_at"`
+	ConfirmedAt       *time.Time `json:"confirmed_at,omitempty"`
+}
+
+// OpenTripReadinessItem item kesiapan operasional perjalanan Open Trip (dikelola Host)
+type OpenTripReadinessItem struct {
+	ID          string    `json:"id"`
+	TripID      string    `json:"trip_id"`
+	SortOrder   int       `json:"sort_order"`
+	Title       string    `json:"title"`
+	Description string    `json:"description"`
+	Category    string    `json:"category"`
+	IsDone      bool      `json:"is_done"`
+	CreatedAt   time.Time `json:"created_at,omitempty"`
+	UpdatedAt   time.Time `json:"updated_at,omitempty"`
+}
+
 // DigitalPassport stempel check-in anti-fake GPS (radius <= 200m)
 type DigitalPassport struct {
 	ID            string    `json:"id"`
