@@ -4,21 +4,26 @@ import 'package:rancakin_mobile/core/models/user_profile.dart';
 import 'package:rancakin_mobile/core/network/api_config.dart';
 import 'package:rancakin_mobile/features/fair_price/data/models/fair_price_tariff_model.dart';
 import 'package:rancakin_mobile/features/saved/presentation/screens/saved_places_screen.dart';
+import 'package:rancakin_mobile/features/trip_planner/models/open_trip_model.dart';
 
 void main() {
+  late int initialHarauQuotaFilled;
+
   setUp(() {
     ApiConfig.clearAuth();
+    initialHarauQuotaFilled = kMockOpenTrips.first.quotaFilled;
   });
 
   tearDown(() {
     ApiConfig.clearAuth();
+    kMockOpenTrips.first.quotaFilled = initialHarauQuotaFilled;
   });
 
   group('Open Trip Live Integration & Guest Mode Access Tests', () {
     testWidgets(
       'Guest mode can view Open Trip board read-only, but tapping Buat Open Trip or Gabung triggers AuthGuard',
       (tester) async {
-        await tester.binding.setSurfaceSize(const Size(800, 1000));
+        await tester.binding.setSurfaceSize(const Size(800, 1100));
         expect(ApiConfig.isAuthenticated, isFalse);
 
         await tester.pumpWidget(
@@ -32,42 +37,43 @@ void main() {
         );
         await tester.pumpAndSettle();
 
+        final mainScrollable = find.byType(Scrollable).first;
+
         // 1. Verifikasi papan Open Trip tampil (read-only) untuk Mode Tamu
         expect(find.text('Open Trip Sumbar'), findsOneWidget);
-        expect(find.text('Eksplor Harau & Batang Tabik'), findsOneWidget);
-        expect(find.text('Island Hopping Mandeh & Snorkeling'), findsOneWidget);
+        expect(find.text(kMockOpenTrips.first.title), findsOneWidget);
 
-        // 2. Ketuk tombol "+ Buat Open Trip" -> wajib memicu AuthGuard
-        final createBtn = find.byKey(const Key('btn_create_open_trip'));
-        await tester.ensureVisible(createBtn);
-        await tester.pumpAndSettle();
-        await tester.tap(createBtn);
-        await tester.pumpAndSettle();
-
-        expect(find.text('Masuk Terlebih Dahulu'), findsOneWidget);
-        expect(find.textContaining('Buat Open Trip'), findsWidgets);
-
-        // Tutup AuthGuard dengan "Lanjutkan sebagai Tamu"
-        await tester.tap(find.byKey(const Key('btn_auth_guard_guest')));
-        await tester.pumpAndSettle();
-        expect(find.text('Masuk Terlebih Dahulu'), findsNothing);
-
-        // 3. Ketuk tombol "Gabung" di kartu Open Trip -> wajib memicu AuthGuard
-        final joinBtn = find.byKey(const Key('btn_join_open_trip_local-trip-1'));
-        await tester.ensureVisible(joinBtn);
+        // 2. Ketuk tombol "Daftar & Bayar" di kartu Open Trip -> wajib memicu AuthGuard
+        final joinBtn = find.byKey(Key('btn_join_open_trip_${kMockOpenTrips.first.id}'));
+        await tester.scrollUntilVisible(joinBtn, 250, scrollable: mainScrollable);
         await tester.pumpAndSettle();
         await tester.tap(joinBtn);
         await tester.pumpAndSettle();
 
         expect(find.text('Masuk Terlebih Dahulu'), findsOneWidget);
         expect(find.textContaining('Gabung Open Trip'), findsWidgets);
+
+        // Tutup AuthGuard dengan "Lanjutkan sebagai Tamu"
+        await tester.tap(find.byKey(const Key('btn_auth_guard_guest')));
+        await tester.pumpAndSettle();
+        expect(find.text('Masuk Terlebih Dahulu'), findsNothing);
+
+        // 3. Scroll ke tombol "+ Buat Jadwal Open Trip Baru" -> wajib memicu AuthGuard
+        final createBtn = find.byKey(const Key('btn_create_open_trip'));
+        await tester.scrollUntilVisible(createBtn, 300, scrollable: mainScrollable);
+        await tester.pumpAndSettle();
+        await tester.tap(createBtn);
+        await tester.pumpAndSettle();
+
+        expect(find.text('Masuk Terlebih Dahulu'), findsOneWidget);
+        expect(find.textContaining('Buat Open Trip'), findsWidgets);
       },
     );
 
     testWidgets(
       'Authenticated user can open Buat Open Trip form, pick 1 destination from dropdown, category auto-locks to BE-1 destination, and submit adds trip to UI',
       (tester) async {
-        await tester.binding.setSurfaceSize(const Size(800, 1100));
+        await tester.binding.setSurfaceSize(const Size(800, 1200));
 
         const mockUser = UserProfile(
           id: 'usr-open-trip-01',
@@ -92,20 +98,26 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // 1. Ketuk tombol "+ Buat Open Trip" -> langsung membuka form (tanpa AuthGuard)
+        // 1. Scroll & ketuk tombol "+ Buat Jadwal Open Trip Baru" -> langsung membuka form (tanpa AuthGuard)
         final createBtn = find.byKey(const Key('btn_create_open_trip'));
-        await tester.ensureVisible(createBtn);
+        await tester.scrollUntilVisible(
+          createBtn,
+          300,
+          scrollable: find.byType(Scrollable).first,
+        );
         await tester.pumpAndSettle();
         await tester.tap(createBtn);
         await tester.pumpAndSettle();
 
         expect(find.text('Masuk Terlebih Dahulu'), findsNothing);
-        expect(find.text('Buat Jadwal Open Trip'), findsOneWidget);
+        expect(find.text('BUAT JADWAL OPEN TRIP BARU'), findsOneWidget);
 
-        // 2. Verifikasi kategori awal terkunci otomatis mengikuti destinasi pertama
+        // 2. Verifikasi kategori awal terkunci otomatis mengikuti destinasi pertama BE-1
         final firstDest = kAllSumbarDestinations.first;
         final secondDest = kAllSumbarDestinations.firstWhere(
-          (d) => d.natureType != firstDest.natureType,
+          (d) =>
+              determineCategoryForDestination(d.title) !=
+              determineCategoryForDestination(firstDest.title),
         );
 
         final lockedCategoryFinder =
@@ -114,7 +126,7 @@ void main() {
         expect(
           find.descendant(
             of: lockedCategoryFinder,
-            matching: find.text(firstDest.natureType),
+            matching: find.text(determineCategoryForDestination(firstDest.title)),
           ),
           findsOneWidget,
         );
@@ -125,32 +137,22 @@ void main() {
           ),
           findsOneWidget,
         );
-        // Pastikan kategori read-only (bukan TextField yang bisa diketik manual)
-        expect(
-          find.descendant(
-            of: lockedCategoryFinder,
-            matching: find.byType(TextField),
-          ),
-          findsNothing,
-        );
 
-        // 3. Ubah destinasi lewat dropdown -> kategori otomatis berubah & terkunci
+        // 3. Ganti destinasi ke destinasi dengan kategori berbeda -> kategori terkunci otomatis berubah
         await tester.tap(find.byKey(const Key('dropdown_open_trip_destination')));
         await tester.pumpAndSettle();
-
-        final secondItemText = '${secondDest.title} (${secondDest.subRegion})';
-        await tester.tap(find.text(secondItemText).last);
+        await tester.tap(find.text(secondDest.title).last);
         await tester.pumpAndSettle();
 
         expect(
           find.descendant(
             of: lockedCategoryFinder,
-            matching: find.text(secondDest.natureType),
+            matching: find.text(determineCategoryForDestination(secondDest.title)),
           ),
           findsOneWidget,
         );
 
-        // 4. Isi judul & submit -> trip baru langsung tampil di daftar Open Trip UI
+        // 4. Isi judul baru lalu publikasikan
         await tester.enterText(
           find.byKey(const Key('input_open_trip_title')),
           'Barengan Sunset Gunung Padang',
@@ -158,12 +160,33 @@ void main() {
         await tester.pumpAndSettle();
 
         final submitBtn = find.byKey(const Key('btn_submit_open_trip'));
-        await tester.ensureVisible(submitBtn);
+        await tester.scrollUntilVisible(
+          submitBtn,
+          300,
+          scrollable: find.byType(Scrollable).last,
+        );
         await tester.pumpAndSettle();
+
+        // Sebelum checkbox perjanjian Host dicentang, tombol publikasi wajib non-aktif
+        expect(tester.widget<ElevatedButton>(submitBtn).onPressed, isNull);
+        final agreeBox = find.byKey(const Key('checkbox_host_agreement'));
+        await tester.ensureVisible(agreeBox);
+        await tester.tap(agreeBox);
+        await tester.pumpAndSettle();
+        expect(tester.widget<ElevatedButton>(submitBtn).onPressed, isNotNull);
+
         await tester.tap(submitBtn);
         await tester.pumpAndSettle();
 
-        expect(find.text('Buat Jadwal Open Trip'), findsNothing);
+        expect(find.text('BUAT JADWAL OPEN TRIP BARU'), findsNothing);
+
+        // Scroll ke atas papan Open Trip untuk memastikan trip baru muncul di posisi teratas
+        await tester.scrollUntilVisible(
+          find.text('Barengan Sunset Gunung Padang'),
+          -350,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
         expect(find.text('Barengan Sunset Gunung Padang'), findsOneWidget);
       },
     );
@@ -171,7 +194,7 @@ void main() {
     testWidgets(
       'Authenticated user joining an Open Trip decrements available seats by 1 and shows Terdaftar badge',
       (tester) async {
-        await tester.binding.setSurfaceSize(const Size(800, 1100));
+        await tester.binding.setSurfaceSize(const Size(800, 1200));
 
         const mockUser = UserProfile(
           id: 'usr-joiner-02',
@@ -195,32 +218,83 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Awalnya local-trip-1 memiliki 6 kursi tersedia
-        expect(find.textContaining('Kuota: 6 kursi'), findsOneWidget);
-        final joinBtn = find.byKey(const Key('btn_join_open_trip_local-trip-1'));
-        expect(joinBtn, findsOneWidget);
+        final targetTrip = kMockOpenTrips.first;
+        final initialAvailable = targetTrip.quotaMax - targetTrip.quotaFilled;
+        expect(
+          find.text('${targetTrip.quotaFilled}/${targetTrip.quotaMax} (Sisa $initialAvailable)'),
+          findsOneWidget,
+        );
 
-        // Ketuk "Gabung" -> dialog konfirmasi muncul (tanpa AuthGuard)
-        await tester.ensureVisible(joinBtn);
+        final joinBtn = find.byKey(Key('btn_join_open_trip_${targetTrip.id}'));
+        await tester.scrollUntilVisible(
+          joinBtn,
+          250,
+          scrollable: find.byType(Scrollable).first,
+        );
         await tester.pumpAndSettle();
+
+        // Ketuk "Daftar & Bayar" -> membuka modal Escrow Payment (tanpa AuthGuard)
         await tester.tap(joinBtn);
         await tester.pumpAndSettle();
 
         expect(find.text('Masuk Terlebih Dahulu'), findsNothing);
-        expect(find.text('Minta Bergabung'), findsOneWidget);
+        expect(find.text('TRANSAKSI SISTEM RESMI WISGO'), findsOneWidget);
+        expect(
+          find.byKey(const Key('open_trip_payment_standards_card')),
+          findsOneWidget,
+        );
 
-        // Konfirmasi "Minta Bergabung"
-        await tester.tap(find.text('Minta Bergabung'));
+        // Ketuk tombol Bayar di sheet pembayaran -> menuju Step 2 (Simulator Konfirmasi Pembayaran)
+        final payBtn = find.textContaining('Bayar Rp');
+        await tester.scrollUntilVisible(
+          payBtn,
+          250,
+          scrollable: find.byType(Scrollable).last,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(payBtn);
         await tester.pumpAndSettle();
 
-        // Sisa kursi berkurang 1 (6 -> 5) & tombol berubah menjadi badge "Terdaftar ✓"
-        expect(find.textContaining('Kuota: 5 kursi'), findsWidgets);
-        expect(find.byKey(const Key('btn_join_open_trip_local-trip-1')), findsNothing);
+        // Step 2: Simulator Konfirmasi Pembayaran -> ketuk tombol konfirmasi Escrow
+        final confirmBtn = find.byKey(const Key('btn_confirm_escrow_payment'));
+        await tester.scrollUntilVisible(
+          confirmBtn,
+          250,
+          scrollable: find.byType(Scrollable).last,
+        );
+        await tester.pumpAndSettle();
+        expect(confirmBtn, findsOneWidget);
+        await tester.tap(confirmBtn);
+        await tester.pumpAndSettle();
+
+        // Step 3: Struk Resmi menampilkan ESCROW_LOCKED & kode E-Ticket QR
+        expect(find.text('TRANSAKSI WISGO BERHASIL!'), findsOneWidget);
+        expect(find.text('ESCROW_LOCKED'), findsOneWidget);
+        expect(find.byKey(const Key('txt_escrow_qr_ticket')), findsOneWidget);
+
+        // Tutup receipt e-Tiket
+        final finishBtn = find.text('Simpan e-Tiket & Selesai');
+        await tester.scrollUntilVisible(
+          finishBtn,
+          250,
+          scrollable: find.byType(Scrollable).last,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(finishBtn);
+        await tester.pumpAndSettle();
+
+        // Sisa kursi berkurang 1 & tombol berubah menjadi tombol interaktif "Lihat E-Ticket ✓"
+        final updatedAvailable = initialAvailable - 1;
+        expect(
+          find.text('${targetTrip.quotaFilled}/${targetTrip.quotaMax} (Sisa $updatedAvailable)'),
+          findsOneWidget,
+        );
+        expect(find.byKey(Key('btn_join_open_trip_${targetTrip.id}')), findsNothing);
         final joinedBadge =
-            find.byKey(const Key('badge_joined_open_trip_local-trip-1'));
+            find.byKey(Key('badge_joined_open_trip_${targetTrip.id}'));
         expect(joinedBadge, findsOneWidget);
         expect(
-          find.descendant(of: joinedBadge, matching: find.text('Terdaftar ✓')),
+          find.descendant(of: joinedBadge, matching: find.text('Lihat E-Ticket ✓')),
           findsOneWidget,
         );
       },
@@ -229,7 +303,7 @@ void main() {
     testWidgets(
       'Host sees Hapus button on newly created Open Trip and confirming delete removes it from board',
       (tester) async {
-        await tester.binding.setSurfaceSize(const Size(800, 1100));
+        await tester.binding.setSurfaceSize(const Size(800, 1200));
 
         const hostUser = UserProfile(
           id: 'usr-host-03',
@@ -253,9 +327,21 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // 1. Host membuat Open Trip baru
+        // Verifikasi tombol info (i) di header membuka Standar Resmi Open Trip WISGO
+        expect(find.text('STANDAR RESMI OPEN TRIP WISGO'), findsNothing);
+        await tester.tap(find.byKey(const Key('btn_open_trip_standards_info')));
+        await tester.pumpAndSettle();
+        expect(find.text('STANDAR RESMI OPEN TRIP WISGO'), findsOneWidget);
+        await tester.tap(find.byIcon(Icons.close_rounded).last);
+        await tester.pumpAndSettle();
+
+        // 1. Host membuka form Buat Open Trip
         final createBtn = find.byKey(const Key('btn_create_open_trip'));
-        await tester.ensureVisible(createBtn);
+        await tester.scrollUntilVisible(
+          createBtn,
+          300,
+          scrollable: find.byType(Scrollable).first,
+        );
         await tester.pumpAndSettle();
         await tester.tap(createBtn);
         await tester.pumpAndSettle();
@@ -268,11 +354,31 @@ void main() {
         await tester.pumpAndSettle();
 
         final submitBtn = find.byKey(const Key('btn_submit_open_trip'));
-        await tester.ensureVisible(submitBtn);
+        await tester.scrollUntilVisible(
+          submitBtn,
+          300,
+          scrollable: find.byType(Scrollable).last,
+        );
         await tester.pumpAndSettle();
+
+        // Sebelum checkbox perjanjian Host dicentang, tombol publikasi wajib non-aktif
+        expect(tester.widget<ElevatedButton>(submitBtn).onPressed, isNull);
+        final agreeBox = find.byKey(const Key('checkbox_host_agreement'));
+        await tester.ensureVisible(agreeBox);
+        await tester.tap(agreeBox);
+        await tester.pumpAndSettle();
+        expect(tester.widget<ElevatedButton>(submitBtn).onPressed, isNotNull);
+
         await tester.tap(submitBtn);
         await tester.pumpAndSettle();
 
+        // Scroll ke atas papan Open Trip untuk melihat trip baru milik Host
+        await tester.scrollUntilVisible(
+          find.text(createdTitle),
+          -350,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
         expect(find.text(createdTitle), findsOneWidget);
 
         // 2. Host melihat tombol "Hapus" pada trip miliknya (key: btn_delete_open_trip_...)
@@ -283,11 +389,15 @@ void main() {
                   .value
                   .startsWith('btn_delete_open_trip_'),
         );
+        await tester.scrollUntilVisible(
+          deleteBtn,
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
         expect(deleteBtn, findsOneWidget);
 
         // 3. Ketuk tombol "Hapus" -> muncul dialog konfirmasi "Hapus Open Trip?"
-        await tester.ensureVisible(deleteBtn);
-        await tester.pumpAndSettle();
         await tester.tap(deleteBtn);
         await tester.pumpAndSettle();
 

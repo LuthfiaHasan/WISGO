@@ -234,7 +234,11 @@ void main() {
         );
 
         // Scroll kembali ke atas untuk memverifikasi profil tetap utuh
-        await tester.drag(find.byType(ListView), const Offset(0, 800));
+        await tester.scrollUntilVisible(
+          find.text('Ahmad Fauzi'),
+          -300,
+          scrollable: find.byType(Scrollable).first,
+        );
         await tester.pumpAndSettle();
         expect(find.text('Ahmad Fauzi'), findsOneWidget);
       },

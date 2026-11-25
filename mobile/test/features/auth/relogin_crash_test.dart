@@ -104,12 +104,21 @@ void main() {
         await tester.tap(find.text('Profil'));
         await tester.pumpAndSettle();
 
+        // Scroll back to top of Profile ListView in case prior cycle scrolled down
+        await tester.scrollUntilVisible(
+          find.text('Wisatawan $cycle'),
+          -300,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
+
         expect(find.text('Wisatawan $cycle'), findsOneWidget);
         expect(find.text('Terverifikasi'), findsOneWidget);
 
         // Logout -> pushes LoginScreen
         final logoutBtn = find.widgetWithText(TextButton, 'Keluar dari Akun');
         await tester.scrollUntilVisible(logoutBtn, 200, scrollable: find.byType(Scrollable).first);
+        await tester.drag(find.byType(Scrollable).first, const Offset(0, -150));
         await tester.pumpAndSettle();
         await tester.tap(logoutBtn);
         await tester.pumpAndSettle();
@@ -123,6 +132,9 @@ void main() {
 
         // Pop LoginScreen back to SavedPlacesScreen (Beranda)
         await tester.tap(find.text('Kembali'));
+        await tester.pumpAndSettle();
+        // Wait for the 3-second logout SnackBar to dismiss before starting the next cycle
+        await tester.pump(const Duration(seconds: 4));
         await tester.pumpAndSettle();
         expect(find.byType(SavedPlacesScreen), findsOneWidget);
         expect(find.text('Jelajah Sumbar'), findsOneWidget);

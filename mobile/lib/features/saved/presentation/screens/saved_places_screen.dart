@@ -6,14 +6,18 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:panorama_viewer/panorama_viewer.dart';
 import '../../../../core/localization/app_locale.dart';
+import '../../../../core/network/api_config.dart';
+import '../../../../core/services/api_service.dart';
 import '../../../../core/theme/app_colors.dart';
-import '../../../auth/presentation/screens/splash_screen.dart';
+import '../../../../core/widgets/auth_guard_dialog.dart';
+import '../../../auth/presentation/screens/login_screen.dart';
 import '../../../fair_price/data/models/fair_price_tariff_model.dart';
 import '../../../proposal/presentation/widgets/usul_destinasi_sheet.dart';
 import '../../../qr_scanner/presentation/widgets/qr_scanner_sheet.dart';
 import '../../../trip_planner/models/open_trip_model.dart';
 import '../../../trip_planner/presentation/widgets/open_trip_card.dart';
 import '../../../trip_planner/presentation/widgets/open_trip_create_sheet.dart';
+import '../../../trip_planner/presentation/widgets/open_trip_payment_sheet.dart';
 import '../../../trip_planner/presentation/widgets/trip_planner_detail_sheet.dart';
 import '../../../reports/presentation/widgets/lapor_pungli_sheet.dart';
 import '../../../fe1_visual_map/audio_guide_culture/audio_culture_screen.dart';
@@ -32,7 +36,6 @@ import '../../../trip_planner/models/travel_experience_model.dart';
 import '../../../trip_planner/presentation/widgets/travel_experience_sheet.dart';
 import '../../../trip_planner/presentation/widgets/travel_share_card_sheet.dart';
 import '../widgets/offline_banner.dart';
-import '../widgets/saved_empty_state.dart';
 
 /// Extension untuk menjembatani model FE-2 dengan layar detail FE-1
 extension SavedDestinationModelFe1Bridge on SavedDestinationModel {
@@ -127,6 +130,8 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
   late bool _isOfflineMode;
 
   // View 0: Explore Region, Nature Type, Search & Sort
+  List<SavedDestinationModel> _destinations =
+      List<SavedDestinationModel>.from(kAllSumbarDestinations);
   String _currentExploreRegion = 'ALL';
   String _currentExploreType = 'ALL';
   final TextEditingController _searchController = TextEditingController();
@@ -252,26 +257,30 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
 
   // Open Trip & Trip Planner State
   String _openTripFilterCategory = 'Semua';
-  late final List<OpenTripItem> _activeOpenTrips = List<OpenTripItem>.from(kMockOpenTrips);
-
-
+  List<OpenTripItem> _activeOpenTrips = List<OpenTripItem>.from(kMockOpenTrips);
+  final Set<String> _joinedOpenTripIds = <String>{};
+  final Map<String, OpenTripPaymentItem> _userOpenTripPayments =
+      <String, OpenTripPaymentItem>{};
+  bool _isLoadingOpenTrips = false;
 
   // Profile Editable State (nullable agar aman saat Hot Reload)
+  bool _isGuestMode = false;
   String? _profileName = 'Ahmad Fauzi';
   String? _profilePhone = '+62 812-7578-953';
   String? _profileRole = 'Wisatawan Nusantara';
   String? _profileOrigin = 'Padang, Sumatera Barat';
 
   String get _safeProfileName =>
-      (_profileName?.trim().isNotEmpty ?? false) ? _profileName!.trim() : 'Ahmad Fauzi';
+      _isGuestMode ? 'Tamu (Guest)' : ((_profileName?.trim().isNotEmpty ?? false) ? _profileName!.trim() : 'Ahmad Fauzi');
   String get _safeProfilePhone =>
-      (_profilePhone?.trim().isNotEmpty ?? false) ? _profilePhone!.trim() : '+62 812-7578-953';
+      _isGuestMode ? '' : ((_profilePhone?.trim().isNotEmpty ?? false) ? _profilePhone!.trim() : '+62 812-7578-953');
   String get _safeProfileRole =>
-      (_profileRole?.trim().isNotEmpty ?? false) ? _profileRole!.trim() : 'Wisatawan Nusantara';
+      _isGuestMode ? 'Mode Tamu' : ((_profileRole?.trim().isNotEmpty ?? false) ? _profileRole!.trim() : 'Wisatawan Nusantara');
   String get _safeProfileOrigin =>
-      (_profileOrigin?.trim().isNotEmpty ?? false) ? _profileOrigin!.trim() : 'Padang, Sumatera Barat';
+      _isGuestMode ? 'Sumatera Barat' : ((_profileOrigin?.trim().isNotEmpty ?? false) ? _profileOrigin!.trim() : 'Padang, Sumatera Barat');
 
   String get _safeProfileInitials {
+    if (_isGuestMode) return 'TG';
     final parts = _safeProfileName.split(RegExp(r'\s+')).where((e) => e.isNotEmpty).toList();
     if (parts.isEmpty) return 'AF';
     if (parts.length == 1) return parts.first.substring(0, parts.first.length >= 2 ? 2 : 1).toUpperCase();
@@ -331,18 +340,19 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
     ];
     final picked = <SavedDestinationModel>[];
     for (final id in heroIds) {
-      for (final item in kAllSumbarDestinations) {
+      for (final item in _destinations) {
         if (item.id == id) {
           picked.add(item);
           break;
         }
       }
     }
-    return picked.isNotEmpty ? picked : kAllSumbarDestinations.take(5).toList();
+    return picked.isNotEmpty ? picked : _destinations.take(5).toList();
   }
 
   @override
   void dispose() {
+    ApiConfig.authNotifier.removeListener(_handleAuthSessionChanged);
     _heroSliderTimer?.cancel();
     _heroPageController?.dispose();
     _exploreScrollController?.dispose();
@@ -350,14 +360,57 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
     super.dispose();
   }
 
+  void _handleAuthSessionChanged() {
+    if (!mounted) return;
+    final user = ApiConfig.authNotifier.value;
+    setState(() {
+      if (user != null) {
+        _profileName = user.fullName;
+        _profilePhone = user.phoneNumber;
+        _profileRole = user.role;
+        _profileOrigin = 'Padang, Sumatera Barat';
+        _isGuestMode = false;
+      } else {
+        _isGuestMode = true;
+        _profileName = 'Tamu (Guest)';
+        _profilePhone = '';
+        _profileRole = 'Mode Tamu';
+        _profileOrigin = 'Sumatera Barat';
+        if (_activeTabIndex == 4) {
+          _activeTabIndex = 0;
+        }
+        // Sembunyikan daftar simpanan di tampilan Mode Tamu; data di database cloud tetap utuh
+        _savedIds.clear();
+        _joinedOpenTripIds.clear();
+        _userOpenTripPayments.clear();
+      }
+    });
+    if (user != null) {
+      _fetchSavedPlacesFromBackend();
+      _fetchOpenTripsFromBackend();
+    }
+  }
+
   @override
   void initState() {
     super.initState();
-    _activeTabIndex = widget.initialTabIndex;
+    ApiConfig.authNotifier.addListener(_handleAuthSessionChanged);
+    _activeTabIndex =
+        (widget.initialTabIndex == 4 && !ApiConfig.isAuthenticated)
+            ? 0
+            : widget.initialTabIndex;
     _isOfflineMode = widget.initialOfflineMode;
-    _savedIds = List<String>.from(kDefaultSavedIds);
+    _savedIds = <String>[];
     if (widget.initialLoading) {
       _savedViewState = 'shimmer';
+    }
+    if (ApiConfig.currentUser != null) {
+      _profileName = ApiConfig.currentUser!.fullName;
+      _profilePhone = ApiConfig.currentUser!.phoneNumber;
+      _profileRole = ApiConfig.currentUser!.role;
+      _isGuestMode = false;
+    } else {
+      _isGuestMode = !ApiConfig.isAuthenticated;
     }
     _heroSliderTimer = Timer.periodic(const Duration(seconds: 5), (_) {
       final ctrl = _heroPageController;
@@ -370,6 +423,313 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
         duration: const Duration(milliseconds: 480),
         curve: Curves.easeInOutCubic,
       );
+    });
+    _fetchDestinationsFromBackend();
+    _fetchOpenTripsFromBackend();
+    if (ApiConfig.isAuthenticated) {
+      _fetchSavedPlacesFromBackend();
+    }
+  }
+
+  /// Menarik daftar destinasi tersimpan milik akun aktif dari database (`GET /api/v1/users/saved`)
+  Future<void> _fetchSavedPlacesFromBackend({bool showFeedback = false}) async {
+    if (!ApiConfig.isAuthenticated || _isOfflineMode) return;
+    try {
+      final response = await ApiService.getSavedPlaces();
+      if (!mounted || !ApiConfig.isAuthenticated) return;
+      if (response.isSuccess && response.data is List) {
+        final rawList = response.data as List<dynamic>;
+        final cloudIds = <String>[];
+        for (final item in rawList) {
+          if (item is Map<String, dynamic>) {
+            final destId = (item['destination_id'] ?? '').toString().trim();
+            final destSlug = item['destination'] is Map<String, dynamic>
+                ? ((item['destination'] as Map<String, dynamic>)['slug'] ?? '').toString().trim()
+                : '';
+            final resolved = destId.isNotEmpty ? destId : destSlug;
+            if (resolved.isNotEmpty && !cloudIds.contains(resolved)) {
+              cloudIds.add(resolved);
+            }
+          } else if (item is String && item.trim().isNotEmpty) {
+            if (!cloudIds.contains(item.trim())) cloudIds.add(item.trim());
+          }
+        }
+        setState(() {
+          _savedIds = cloudIds;
+        });
+        if (showFeedback) {
+          _showAppToast('Tersinkronisasi dengan cloud (${cloudIds.length} destinasi tersimpan)');
+        }
+      }
+    } catch (_) {
+      if (mounted && showFeedback) {
+        _showAppToast('Gagal menyinkronkan daftar tersimpan ke server');
+      }
+    }
+  }
+
+  /// Menarik katalog destinasi dinamis dari backend Go (Supabase PostgreSQL)
+  /// dengan fallback mulus ke katalog luring (`kAllSumbarDestinations`) saat tanpa sinyal.
+  Future<void> _fetchDestinationsFromBackend({bool showFeedback = false}) async {
+    if (_isOfflineMode) {
+      if (showFeedback) {
+        _showAppToast('Mode Luring aktif · Menampilkan katalog tersimpan di perangkat');
+      }
+      return;
+    }
+    try {
+      final response = await ApiService.getDestinations();
+      if (!mounted) return;
+      if (response.isSuccess &&
+          response.data is List &&
+          (response.data as List).isNotEmpty) {
+        final liveList =
+            SavedDestinationModel.fromBackendList(response.data as List<dynamic>);
+        setState(() {
+          _destinations = liveList;
+        });
+        if (showFeedback) {
+          _showAppToast(
+            'Katalog diperbarui dari database (${liveList.length} destinasi)',
+          );
+        }
+      } else if (showFeedback) {
+        _showAppToast('Mode Luring: Menggunakan katalog tersimpan di perangkat');
+      }
+    } catch (_) {
+      if (mounted && showFeedback) {
+        _showAppToast('Gagal terhubung ke server · Menggunakan katalog luring');
+      }
+    }
+  }
+
+  /// Menarik daftar Open Trip live dari backend (`GET /api/v1/community/shared-trips`)
+  /// dengan fallback mulus ke daftar lokal saat offline / API tidak terjangkau.
+  Future<void> _fetchOpenTripsFromBackend({bool showFeedback = false}) async {
+    if (_isOfflineMode) {
+      if (showFeedback) {
+        _showAppToast('Mode Luring aktif · Menampilkan daftar Open Trip lokal');
+      }
+      return;
+    }
+    if (mounted) {
+      setState(() => _isLoadingOpenTrips = true);
+    }
+    try {
+      final response = await ApiService.getSharedTrips();
+      if (!mounted) return;
+      final dynamic rawData = response.data;
+      final List<dynamic>? rawList = rawData is List
+          ? rawData
+          : (rawData is Map<String, dynamic> && rawData['trips'] is List
+              ? rawData['trips'] as List<dynamic>
+              : null);
+      if (response.isSuccess && rawList != null) {
+        final parsed = <OpenTripItem>[];
+        for (int i = 0; i < rawList.length; i++) {
+          final item = rawList[i];
+          if (item is Map<String, dynamic>) {
+            parsed.add(
+              OpenTripItem.fromBackendJson(
+                item,
+                destinations: _destinations,
+                fallbackIndex: i + 1,
+              ),
+            );
+          }
+        }
+        final syncedJoinedIds = <String>{};
+        final syncedPayments = <String, OpenTripPaymentItem>{};
+        bool hasParticipationSync = false;
+        if (rawData is Map<String, dynamic>) {
+          if (rawData['joined_trip_ids'] is List) {
+            hasParticipationSync = true;
+            for (final rawId in rawData['joined_trip_ids'] as List<dynamic>) {
+              final tid = rawId?.toString().trim() ?? '';
+              if (tid.isNotEmpty) {
+                syncedJoinedIds.add(tid);
+              }
+            }
+          }
+          if (rawData['user_payments'] is List) {
+            hasParticipationSync = true;
+            for (final rawPay in rawData['user_payments'] as List<dynamic>) {
+              if (rawPay is Map<String, dynamic>) {
+                final payment = OpenTripPaymentItem.fromJson(rawPay);
+                if (payment.tripId.isNotEmpty) {
+                  syncedPayments.putIfAbsent(payment.tripId, () => payment);
+                  syncedJoinedIds.add(payment.tripId);
+                }
+              }
+            }
+          }
+        }
+        setState(() {
+          if (parsed.isNotEmpty) {
+            _activeOpenTrips = parsed;
+          }
+          if (hasParticipationSync) {
+            _joinedOpenTripIds
+              ..clear()
+              ..addAll(syncedJoinedIds);
+            _userOpenTripPayments
+              ..clear()
+              ..addAll(syncedPayments);
+          } else if (!ApiConfig.isAuthenticated) {
+            _joinedOpenTripIds.clear();
+            _userOpenTripPayments.clear();
+          }
+          _isLoadingOpenTrips = false;
+        });
+        if (showFeedback) {
+          _showAppToast(
+            parsed.isNotEmpty
+                ? 'Daftar Open Trip diperbarui (${parsed.length} trip live)'
+                : 'Belum ada trip di server · Menampilkan daftar lokal',
+          );
+        }
+      } else {
+        setState(() => _isLoadingOpenTrips = false);
+        if (showFeedback) {
+          _showAppToast('Menggunakan daftar Open Trip lokal');
+        }
+      }
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _isLoadingOpenTrips = false);
+      if (showFeedback) {
+        _showAppToast('Gagal terhubung ke server · Menggunakan daftar lokal');
+      }
+    }
+  }
+
+  void _handleDeleteOpenTrip(OpenTripItem trip) {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text(
+          'Hapus Open Trip?',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+        ),
+        content: Text(
+          'Open Trip "${trip.title}" akan dihapus secara permanen dari daftar. Lanjutkan?',
+          style: const TextStyle(fontSize: 12.5, color: AppColors.muted),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Batal'),
+          ),
+          ElevatedButton(
+            key: const Key('btn_confirm_delete_open_trip'),
+            onPressed: () {
+              Navigator.pop(ctx);
+              _confirmDeleteOpenTrip(trip);
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFDC2626),
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Hapus'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _confirmDeleteOpenTrip(OpenTripItem trip) async {
+    if (!_isOfflineMode && trip.isLive) {
+      try {
+        final response = await ApiService.deleteSharedTrip(tripId: trip.id);
+        if (!mounted) return;
+        if (!response.isSuccess &&
+            response.statusCode >= 400 &&
+            response.statusCode < 500 &&
+            response.statusCode != 408) {
+          _showAppToast(
+            response.message.isNotEmpty
+                ? response.message
+                : 'Gagal menghapus Open Trip',
+          );
+          return;
+        }
+      } catch (_) {
+        // Tetap hapus dari tampilan lokal bila jaringan tidak terjangkau
+      }
+    }
+    if (!mounted) return;
+    setState(() {
+      _activeOpenTrips.removeWhere((t) => t.id == trip.id);
+      _joinedOpenTripIds.remove(trip.id);
+      _userOpenTripPayments.remove(trip.id);
+    });
+    _showAppToast('Open Trip "${trip.title}" berhasil dihapus');
+  }
+
+  void _openOpenTripPaymentModal(
+    OpenTripItem trip, {
+    OpenTripPaymentItem? existingPayment,
+  }) {
+    final resolvedExisting = existingPayment ??
+        (_joinedOpenTripIds.contains(trip.id)
+            ? OpenTripPaymentItem(
+                id: '',
+                bookingCode: 'WISGO-OT-${trip.id}',
+                tripId: trip.id,
+                userId: ApiConfig.currentUserId,
+                fullName: ApiConfig.currentUserName,
+                phoneNumber: ApiConfig.currentUserPhone,
+                seats: 1,
+                amount: trip.pricePerPerson,
+                paymentMethod: 'QRIS',
+                status: 'ESCROW_LOCKED',
+                qrTicketCode: 'WISGO-QR-${trip.id}',
+              )
+            : null);
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => OpenTripPaymentSheet(
+        trip: trip,
+        isOfflineMode: _isOfflineMode,
+        existingPayment: resolvedExisting,
+        onJoinedSuccess: () {
+          if (!mounted) return;
+          setState(() {
+            _joinedOpenTripIds.add(trip.id);
+          });
+        },
+        onPaymentCompleted: (p) {
+          if (!mounted) return;
+          setState(() {
+            _joinedOpenTripIds.add(trip.id);
+            _userOpenTripPayments[trip.id] = p;
+          });
+        },
+        onRefundSuccess: () {
+          if (!mounted) return;
+          setState(() {
+            _joinedOpenTripIds.remove(trip.id);
+            _userOpenTripPayments.remove(trip.id);
+          });
+        },
+        onEscrowReleased: () {
+          if (!mounted) return;
+          setState(() {
+            final existing = _userOpenTripPayments[trip.id];
+            if (existing != null) {
+              existing.status = 'RELEASED';
+            }
+          });
+        },
+      ),
+    ).then((_) {
+      if (mounted) {
+        setState(() {});
+      }
     });
   }
 
@@ -414,33 +774,35 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
   }
 
   void _toggleBookmark(String id) {
-    setState(() {
-      if (_savedIds.contains(id)) {
-        _savedIds.remove(id);
-        if (_savedIds.isEmpty && _activeTabIndex == 1) {
-          _savedViewState = 'empty';
+    AuthGuard.check(
+      context,
+      featureName: 'Simpan Destinasi Favorit',
+      onAuthenticated: () {
+        final bool wasSaved = _savedIds.contains(id);
+        setState(() {
+          if (wasSaved) {
+            _savedIds.remove(id);
+            if (_savedIds.isEmpty && _activeTabIndex == 1) {
+              _savedViewState = 'empty';
+            }
+          } else {
+            _savedIds.add(id);
+            if (_savedViewState == 'empty') {
+              _savedViewState = 'loaded';
+            }
+          }
+        });
+        _showAppToast(
+          wasSaved
+              ? 'Dihapus dari daftar tersimpan'
+              : 'Disimpan ke cloud (Destinasi Tersimpan)',
+        );
+        // Sinkronisasi permanen ke database Supabase (POST /api/v1/users/saved/:id)
+        if (!_isOfflineMode) {
+          ApiService.toggleSavedPlace(destinationId: id);
         }
-        _showAppToast('Dihapus dari daftar tersimpan');
-      } else {
-        _savedIds.add(id);
-        if (_savedViewState == 'empty') {
-          _savedViewState = 'loaded';
-        }
-        _showAppToast('Disimpan ke memori perangkat (Tersimpan)');
-      }
-    });
-  }
-
-  void _restoreDefaultBookmarks() {
-    setState(() {
-      _savedIds = List<String>.from(kDefaultSavedIds);
-      _savedViewState = 'shimmer';
-    });
-    Future.delayed(const Duration(milliseconds: 600), () {
-      if (!mounted) return;
-      setState(() => _savedViewState = 'loaded');
-      _showAppToast('4 destinasi unggulan Sumbar berhasil dimuat');
-    });
+      },
+    );
   }
 
   void _openPlaceBarometer(int baroIndex) {
@@ -790,45 +1152,52 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(20),
-                  child: BackdropFilter(
-                    filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.28),
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(
-                          color: Colors.white.withValues(alpha: 0.22),
-                          width: 0.8,
+                Flexible(
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(20),
+                    child: BackdropFilter(
+                      filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 5,
                         ),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(
-                            Icons.location_on_rounded,
-                            size: 12,
-                            color: Colors.white,
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.28),
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.22),
+                            width: 0.8,
                           ),
-                          const SizedBox(width: 4),
-                          Text(
-                            '${hero.region}, Sumbar',
-                            style: const TextStyle(
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w600,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.location_on_rounded,
+                              size: 12,
                               color: Colors.white,
                             ),
-                          ),
-                        ],
+                            const SizedBox(width: 4),
+                            Flexible(
+                              child: Text(
+                                '${hero.region}, Sumbar',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
                 ),
+                const SizedBox(width: 8),
                 ClipRRect(
                   borderRadius: BorderRadius.circular(20),
                   child: BackdropFilter(
@@ -1076,7 +1445,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
               context,
               MaterialPageRoute(
                 builder: (_) => VirtualTour360GalleryScreen(
-                  destinations: kAllSumbarDestinations
+                  destinations: _destinations
                       .map((d) => d.toFe1Destination())
                       .toList(),
                 ),
@@ -1092,6 +1461,8 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
         ),
         'section': 'Eksplorasi & Navigasi',
         'icon': Icons.bookmark_rounded,
+        'showDotBadge': ApiConfig.isAuthenticated && _savedIds.isNotEmpty,
+        'badgeKey': const Key('saved_icon_badge_dot'),
         'onTap': _openSavedPlacesModal,
       },
       {
@@ -1349,10 +1720,33 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(
-                          item['icon'] as IconData,
-                          size: 23,
-                          color: const Color(0xFF475049),
+                        Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            Icon(
+                              item['icon'] as IconData,
+                              size: 23,
+                              color: const Color(0xFF475049),
+                            ),
+                            if (item['showDotBadge'] == true)
+                              Positioned(
+                                key: item['badgeKey'] as Key?,
+                                top: -2,
+                                right: -3,
+                                child: Container(
+                                  width: 9,
+                                  height: 9,
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFDC2626),
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: AppColors.cream,
+                                      width: 1.5,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
                         ),
                         const SizedBox(height: 6),
                         Text(
@@ -1385,7 +1779,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
   }
 
   Widget _buildNearestRecommendationPair() {
-    final nearest = List<SavedDestinationModel>.from(kAllSumbarDestinations)
+    final nearest = List<SavedDestinationModel>.from(_destinations)
       ..sort((a, b) => a.distanceKm.compareTo(b.distanceKm));
     final topTwo = nearest.take(2).toList();
 
@@ -1507,23 +1901,26 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                               Positioned(
                                 top: 8,
                                 right: 8,
-                                child: GestureDetector(
-                                  onTap: () => _toggleBookmark(place.id),
-                                  child: Container(
-                                    width: 26,
-                                    height: 26,
-                                    decoration: BoxDecoration(
-                                      color: Colors.white.withValues(alpha: 0.9),
-                                      shape: BoxShape.circle,
-                                    ),
-                                    child: Icon(
-                                      isBookmarked
-                                          ? Icons.bookmark_rounded
-                                          : Icons.bookmark_border_rounded,
-                                      size: 14,
-                                      color: isBookmarked
-                                          ? const Color(0xFFD97706)
-                                          : AppColors.ink,
+                                child: MouseRegion(
+                                  cursor: SystemMouseCursors.click,
+                                  child: GestureDetector(
+                                    onTap: () => _toggleBookmark(place.id),
+                                    child: Container(
+                                      width: 26,
+                                      height: 26,
+                                      decoration: BoxDecoration(
+                                        color: Colors.white.withValues(alpha: 0.9),
+                                        shape: BoxShape.circle,
+                                      ),
+                                      child: Icon(
+                                        isBookmarked
+                                            ? Icons.bookmark_rounded
+                                            : Icons.bookmark_border_rounded,
+                                        size: 14,
+                                        color: isBookmarked
+                                            ? const Color(0xFFD97706)
+                                            : AppColors.ink,
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -1853,7 +2250,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
   }
 
   Widget _buildExploreView() {
-    var filtered = kAllSumbarDestinations.where((item) {
+    var filtered = _destinations.where((item) {
       final regMatch = _currentExploreRegion == 'ALL' ||
           item.region == _currentExploreRegion;
       final typeMatch = _currentExploreType == 'ALL' ||
@@ -1901,12 +2298,16 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
 
     return Stack(
       children: [
-        CustomScrollView(
-          controller: _safeExploreScrollController,
-          physics: const BouncingScrollPhysics(
-            parent: AlwaysScrollableScrollPhysics(),
-          ),
-          slivers: [
+        RefreshIndicator(
+          color: AppColors.forest,
+          backgroundColor: AppColors.cream,
+          onRefresh: () => _fetchDestinationsFromBackend(showFeedback: true),
+          child: CustomScrollView(
+            controller: _safeExploreScrollController,
+            physics: const BouncingScrollPhysics(
+              parent: AlwaysScrollableScrollPhysics(),
+            ),
+            slivers: [
             // Pinned Frosted Glass App Bar Header
             SliverAppBar(
               pinned: true,
@@ -2621,7 +3022,8 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                 child: _buildTahukahKamuCard(),
               ),
             ),
-          ],
+            ],
+          ),
         ),
 
         // Floating Action Button bergaya Frosted Glass Blur di atas floating bottom bar transparan
@@ -2697,6 +3099,120 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
   // ===========================================================================
   // VIEW 1: TAB PETA RUTE (NAVIGASI, RENCANA TRIP & PANTAU ROMBONGAN)
   // ===========================================================================
+  void _showOpenTripStandardsModal() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) {
+        return Container(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+          decoration: const BoxDecoration(
+            color: AppColors.cream,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  margin: const EdgeInsets.only(bottom: 14),
+                  decoration: BoxDecoration(
+                    color: AppColors.warmBorder,
+                    borderRadius: BorderRadius.circular(99),
+                  ),
+                ),
+              ),
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(7),
+                    decoration: BoxDecoration(
+                      color: AppColors.forest.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Icon(Icons.verified_user_rounded, size: 18, color: AppColors.forest),
+                  ),
+                  const SizedBox(width: 10),
+                  const Expanded(
+                    child: Text(
+                      'STANDAR RESMI OPEN TRIP WISGO',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w900,
+                        color: AppColors.forest,
+                        letterSpacing: 0.4,
+                      ),
+                    ),
+                  ),
+                  MouseRegion(
+                    cursor: SystemMouseCursors.click,
+                    child: GestureDetector(
+                      onTap: () => Navigator.pop(ctx),
+                      child: const Icon(Icons.close_rounded, size: 22, color: AppColors.muted),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: AppColors.sageBorder),
+                ),
+                child: const Text(
+                  '• 1 Destinasi Tunggal per perjalanan untuk kenyamanan maksimal.\n'
+                  '• Kategori otomatis diklasifikasi sesuai destinasi pilihan.\n'
+                  '• Transaksi langsung aman via sistem pembayaran Escrow resmi WISGO.\n'
+                  '• Titik kumpul presisi terintegrasi langsung dengan Google Maps.\n'
+                  '• Penyelenggara terverifikasi identitas, lisensi kepanduan, dan rating.\n'
+                  '• Ketentuan aktivitas luar aplikasi (SOP, asuransi & toleransi 15 mnt) jelas.',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    color: Color(0xFF4B5563),
+                    height: 1.5,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFEFF6FF),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFFBFDBFE)),
+                ),
+                child: const Row(
+                  children: [
+                    Icon(Icons.shield_outlined, color: Color(0xFF1D4ED8), size: 18),
+                    SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Kebijakan Transaksi WISGO: Sistem pembayaran & penjaminan Escrow HANYA digunakan pada layanan Open Trip resmi. Fitur perjalanan lainnya bebas biaya & non-transaksi.',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: Color(0xFF1E40AF),
+                          fontWeight: FontWeight.w600,
+                          height: 1.4,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
   Widget _buildOpenTripView() {
     final filteredTrips = _openTripFilterCategory == 'Semua'
         ? _activeOpenTrips
@@ -2749,28 +3265,59 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                   ],
                 ),
               ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFE8F1F8),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: const Color(0xFF1E5B82).withValues(alpha: 0.3)),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(Icons.groups_rounded, size: 14, color: Color(0xFF1E5B82)),
-                    const SizedBox(width: 4),
-                    Text(
-                      '${_activeOpenTrips.length} Trip Aktif',
-                      style: const TextStyle(
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w800,
-                        color: Color(0xFF1E5B82),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFE8F1F8),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: const Color(0xFF1E5B82).withValues(alpha: 0.3)),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.groups_rounded, size: 14, color: Color(0xFF1E5B82)),
+                        const SizedBox(width: 4),
+                        Text(
+                          '${_activeOpenTrips.length} Trip Aktif',
+                          style: const TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w800,
+                            color: Color(0xFF1E5B82),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Tooltip(
+                    message: 'Standar Resmi & Kebijakan Open Trip WISGO',
+                    child: MouseRegion(
+                      cursor: SystemMouseCursors.click,
+                      child: InkWell(
+                        key: const Key('btn_open_trip_standards_info'),
+                        onTap: _showOpenTripStandardsModal,
+                        borderRadius: BorderRadius.circular(20),
+                        child: Container(
+                          width: 28,
+                          height: 28,
+                          decoration: BoxDecoration(
+                            color: AppColors.sage,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: AppColors.sageBorder),
+                          ),
+                          child: const Icon(
+                            Icons.info_outline_rounded,
+                            size: 16,
+                            color: AppColors.forest,
+                          ),
+                        ),
                       ),
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ],
           ),
@@ -2778,112 +3325,23 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
 
         // Scrollable Body
         Expanded(
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 116),
-            children: [
-              // 1. STANDAR KEAMANAN OPEN TRIP WISGO (Item 1-7 Open Trip)
-              Container(
-                margin: const EdgeInsets.only(bottom: 12),
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: AppColors.sageBorder),
-                  boxShadow: [
-                    BoxShadow(
-                      color: AppColors.forest.withValues(alpha: 0.05),
-                      blurRadius: 10,
-                      offset: const Offset(0, 3),
+          child: RefreshIndicator(
+            color: AppColors.forest,
+            backgroundColor: AppColors.cream,
+            onRefresh: () => _fetchOpenTripsFromBackend(showFeedback: true),
+            child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 116),
+              children: [
+                if (_isLoadingOpenTrips)
+                  const Padding(
+                    padding: EdgeInsets.only(bottom: 10),
+                    child: LinearProgressIndicator(
+                      color: AppColors.forest,
+                      backgroundColor: AppColors.sage,
+                      minHeight: 3,
                     ),
-                  ],
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(6),
-                          decoration: BoxDecoration(
-                            color: AppColors.forest.withValues(alpha: 0.1),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: const Icon(Icons.verified_user_rounded, size: 16, color: AppColors.forest),
-                        ),
-                        const SizedBox(width: 8),
-                        const Expanded(
-                          child: Text(
-                            'STANDAR RESMI OPEN TRIP WISGO',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w900,
-                              color: AppColors.forest,
-                              letterSpacing: 0.5,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFF0FDF4),
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(color: const Color(0xFF22C55E).withValues(alpha: 0.3)),
-                          ),
-                          child: const Text(
-                            'Escrow Terjamin',
-                            style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, color: Color(0xFF15803D)),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    const Text(
-                      '• 1 Destinasi Tunggal per perjalanan untuk kenyamanan maksimal.\n'
-                      '• Kategori otomatis diklasifikasi sesuai destinasi pilihan.\n'
-                      '• Transaksi langsung aman via sistem pembayaran resmi WISGO.\n'
-                      '• Titik kumpul presisi terintegrasi langsung dengan Google Maps.\n'
-                      '• Penyelenggara terverifikasi identitas, lisensi kepanduan, dan rating.\n'
-                      '• Ketentuan aktivitas luar aplikasi (SOP, asuransi & toleransi 15 mnt) jelas.',
-                      style: TextStyle(
-                        fontSize: 10.5,
-                        color: Color(0xFF4B5563),
-                        height: 1.45,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-
-              // Banner Kebijakan Transaksi Resmi WISGO (Item 5 Audit Transaksi)
-              Container(
-                margin: const EdgeInsets.only(bottom: 12),
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFEFF6FF),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: const Color(0xFFBFDBFE)),
-                ),
-                child: const Row(
-                  children: [
-                    Icon(Icons.shield_outlined, color: Color(0xFF1D4ED8), size: 18),
-                    SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'Kebijakan Transaksi WISGO: Sistem pembayaran & penjaminan Escrow HANYA digunakan pada layanan Open Trip resmi. Fitur perjalanan lainnya bebas biaya & non-transaksi.',
-                        style: TextStyle(
-                          fontSize: 10.5,
-                          color: Color(0xFF1E40AF),
-                          fontWeight: FontWeight.w600,
-                          height: 1.35,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+                  ),
 
               // Filter Kategori Perjalanan Terstruktur (5 Kluster Utama)
               SizedBox(
@@ -2969,30 +3427,83 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                 )
               else
                 ...filteredTrips.map((trip) {
+                  final isHost = ApiConfig.isAuthenticated &&
+                      trip.hostUserId.isNotEmpty &&
+                      trip.hostUserId == ApiConfig.currentUserId;
                   return OpenTripCard(
                     trip: trip,
+                    isJoined: _joinedOpenTripIds.contains(trip.id),
+                    isHost: isHost,
+                    isOfflineMode: _isOfflineMode,
+                    userPayment: _userOpenTripPayments[trip.id],
+                    onViewETicket: () => _openOpenTripPaymentModal(
+                      trip,
+                      existingPayment: _userOpenTripPayments[trip.id],
+                    ),
+                    onJoinedSuccess: () {
+                      if (!mounted) return;
+                      setState(() {
+                        _joinedOpenTripIds.add(trip.id);
+                      });
+                    },
+                    onPaymentCompleted: (p) {
+                      if (!mounted) return;
+                      setState(() {
+                        _joinedOpenTripIds.add(trip.id);
+                        _userOpenTripPayments[trip.id] = p;
+                      });
+                    },
+                    onRefundSuccess: () {
+                      if (!mounted) return;
+                      setState(() {
+                        _joinedOpenTripIds.remove(trip.id);
+                        _userOpenTripPayments.remove(trip.id);
+                      });
+                    },
+                    onEscrowReleased: () {
+                      if (!mounted) return;
+                      setState(() {
+                        final existing = _userOpenTripPayments[trip.id];
+                        if (existing != null) {
+                          existing.status = 'RELEASED';
+                        }
+                      });
+                    },
+                    onDeletePressed: () => _handleDeleteOpenTrip(trip),
                     onTripUpdated: () => setState(() {}),
                   );
                 }),
 
               const SizedBox(height: 6),
 
-              // 3. Tombol Tambah Open Trip Baru (1 Destinasi Tunggal & Kategori Otomatis)
+              // 3. Tombol Tambah Open Trip Baru (1 Destinasi Tunggal & Kategori Otomatis, terpagari AuthGuard)
               SizedBox(
                 width: double.infinity,
                 child: OutlinedButton.icon(
+                  key: const Key('btn_create_open_trip'),
                   onPressed: () {
-                    showModalBottomSheet(
-                      context: context,
-                      isScrollControlled: true,
-                      backgroundColor: Colors.transparent,
-                      builder: (_) => OpenTripCreateSheet(
-                        onTripCreated: (newTrip) {
-                          setState(() {
-                            _activeOpenTrips.insert(0, newTrip);
-                          });
-                        },
-                      ),
+                    AuthGuard.check(
+                      context,
+                      featureName: 'Buat Open Trip',
+                      onAuthenticated: () {
+                        showModalBottomSheet(
+                          context: context,
+                          isScrollControlled: true,
+                          backgroundColor: Colors.transparent,
+                          builder: (_) => OpenTripCreateSheet(
+                            destinations: _destinations,
+                            isOfflineMode: _isOfflineMode,
+                            defaultContactWa: _safeProfilePhone.isNotEmpty
+                                ? _safeProfilePhone
+                                : '628127578953',
+                            onTripCreated: (newTrip) {
+                              setState(() {
+                                _activeOpenTrips.insert(0, newTrip);
+                              });
+                            },
+                          ),
+                        );
+                      },
                     );
                   },
                   icon: const Icon(Icons.add_rounded, size: 16),
@@ -3103,7 +3614,8 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                   ],
                 ),
               ),
-            ],
+              ],
+            ),
           ),
         ),
       ],
@@ -3119,9 +3631,12 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
       builder: (ctx) {
         return StatefulBuilder(
           builder: (context, setModalState) {
-            final savedPlaces = kAllSumbarDestinations
-                .where((d) => _savedIds.contains(d.id))
-                .toList();
+            final isAuthed = ApiConfig.isAuthenticated;
+            final savedPlaces = isAuthed
+                ? _destinations
+                    .where((d) => _savedIds.contains(d.id))
+                    .toList()
+                : <SavedDestinationModel>[];
 
             return Container(
               height: MediaQuery.of(context).size.height * 0.85,
@@ -3145,57 +3660,255 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text(
-                              'MEMORI PERANGKAT (LURING)',
-                              style: TextStyle(
-                                fontSize: 9.5,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: 1.1,
-                                color: AppColors.brush,
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                isAuthed ? 'TERSINKRONISASI CLOUD' : 'AKUN BELUM MASUK',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 9.5,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 1.1,
+                                  color: AppColors.brush,
+                                ),
                               ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              'Destinasi Tersimpan (${savedPlaces.length})',
-                              style: const TextStyle(
-                                fontSize: 17,
-                                fontWeight: FontWeight.w800,
-                                color: AppColors.ink,
+                              const SizedBox(height: 2),
+                              Text(
+                                isAuthed
+                                    ? 'Destinasi Tersimpan (${savedPlaces.length})'
+                                    : 'Destinasi Tersimpan',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.ink,
+                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
-                        GestureDetector(
-                          onTap: () => Navigator.pop(ctx),
-                          child: const Icon(Icons.close_rounded, size: 22, color: AppColors.muted),
+                        const SizedBox(width: 8),
+                        MouseRegion(
+                          cursor: SystemMouseCursors.click,
+                          child: GestureDetector(
+                            onTap: () => Navigator.pop(ctx),
+                            child: const Icon(Icons.close_rounded, size: 22, color: AppColors.muted),
+                          ),
                         ),
                       ],
                     ),
                   ),
+                  if (isAuthed)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(18, 0, 18, 10),
+                      child: InkWell(
+                        key: const Key('btn_sync_saved_places'),
+                        onTap: () async {
+                          await _fetchSavedPlacesFromBackend(showFeedback: true);
+                          if (context.mounted) setModalState(() {});
+                        },
+                        borderRadius: BorderRadius.circular(12),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: AppColors.sage,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: AppColors.sageBorder),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.cloud_done_rounded,
+                                size: 16,
+                                color: AppColors.forest,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  'Tersinkronisasi ke cloud (${ApiConfig.currentUserName})',
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.forest,
+                                  ),
+                                ),
+                              ),
+                              const Icon(Icons.refresh_rounded, size: 14, color: AppColors.forest),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
                   const Divider(height: 1, color: AppColors.warmBorder),
                   Expanded(
-                    child: savedPlaces.isEmpty
-                        ? SavedEmptyState(
-                            onRestoreDefaultPressed: () {
-                              _restoreDefaultBookmarks();
-                              setModalState(() {});
-                            },
-                            onOpenExplorePressed: () => Navigator.pop(ctx),
+                    child: !isAuthed
+                        ? Center(
+                            key: const Key('saved_places_guest_locked'),
+                            child: SingleChildScrollView(
+                              padding: const EdgeInsets.all(24),
+                              child: Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.all(24),
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(24),
+                                  border: Border.all(color: AppColors.sageBorder),
+                                ),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Container(
+                                      width: 58,
+                                      height: 58,
+                                      decoration: BoxDecoration(
+                                        color: AppColors.sage,
+                                        shape: BoxShape.circle,
+                                        border: Border.all(color: AppColors.sageBorder),
+                                      ),
+                                      child: const Icon(
+                                        Icons.lock_outline_rounded,
+                                        size: 28,
+                                        color: AppColors.forest,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 16),
+                                    const Text(
+                                      'Simpan Destinasi Favorit Anda',
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.w800,
+                                        color: AppColors.ink,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 8),
+                                    const Text(
+                                      'Masuk dengan akun WhatsApp untuk menyimpan dan melihat daftar destinasi favorit Anda. Data tersimpan tetap aman di cloud meskipun Anda keluar akun.',
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        height: 1.5,
+                                        color: AppColors.muted,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 20),
+                                    SizedBox(
+                                      width: double.infinity,
+                                      child: ElevatedButton.icon(
+                                        key: const Key('btn_saved_modal_login'),
+                                        onPressed: () {
+                                          Navigator.pop(ctx);
+                                          Navigator.push(
+                                            context,
+                                            MaterialPageRoute<void>(
+                                              builder: (_) => const LoginScreen(),
+                                            ),
+                                          );
+                                        },
+                                        icon: const Icon(Icons.login_rounded, size: 18),
+                                        label: const Text(
+                                          'Masuk dengan WhatsApp',
+                                          style: TextStyle(
+                                            fontSize: 13.5,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                        style: ElevatedButton.styleFrom(
+                                          backgroundColor: AppColors.forest,
+                                          foregroundColor: AppColors.cream,
+                                          elevation: 0,
+                                          padding: const EdgeInsets.symmetric(vertical: 13),
+                                          shape: RoundedRectangleBorder(
+                                            borderRadius: BorderRadius.circular(14),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
                           )
-                        : ListView.builder(
-                            padding: const EdgeInsets.all(16),
-                            itemCount: savedPlaces.length,
-                            itemBuilder: (context, idx) {
-                              final place = savedPlaces[idx];
-                              return Padding(
-                                padding: const EdgeInsets.only(bottom: 14),
-                                child: _buildDestinationCard(place, isSavedContext: true),
-                              );
-                            },
-                          ),
+                        : savedPlaces.isEmpty
+                            ? Center(
+                                child: SingleChildScrollView(
+                                  padding: const EdgeInsets.all(24),
+                                  child: Container(
+                                    width: double.infinity,
+                                    padding: const EdgeInsets.all(24),
+                                    decoration: BoxDecoration(
+                                      color: Colors.white,
+                                      borderRadius: BorderRadius.circular(24),
+                                      border: Border.all(color: AppColors.sageBorder),
+                                    ),
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        const Icon(
+                                          Icons.bookmark_border_rounded,
+                                          size: 44,
+                                          color: AppColors.forest,
+                                        ),
+                                        const SizedBox(height: 12),
+                                        const Text(
+                                          'Belum Ada Destinasi Disimpan',
+                                          textAlign: TextAlign.center,
+                                          style: TextStyle(
+                                            fontSize: 15.5,
+                                            fontWeight: FontWeight.w800,
+                                            color: AppColors.ink,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 6),
+                                        const Text(
+                                          'Ketuk ikon bookmark pada destinasi wisata Sumbar untuk menyimpannya ke akun cloud Anda.',
+                                          textAlign: TextAlign.center,
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            height: 1.45,
+                                            color: AppColors.muted,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 16),
+                                        ElevatedButton(
+                                          onPressed: () => Navigator.pop(ctx),
+                                          style: ElevatedButton.styleFrom(
+                                            backgroundColor: AppColors.forest,
+                                            foregroundColor: AppColors.cream,
+                                            elevation: 0,
+                                            shape: RoundedRectangleBorder(
+                                              borderRadius: BorderRadius.circular(12),
+                                            ),
+                                          ),
+                                          child: const Text(
+                                            'Jelajahi Destinasi',
+                                            style: TextStyle(fontWeight: FontWeight.w700),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              )
+                            : ListView.builder(
+                                padding: const EdgeInsets.all(16),
+                                itemCount: savedPlaces.length,
+                                itemBuilder: (context, idx) {
+                                  final place = savedPlaces[idx];
+                                  return Padding(
+                                    padding: const EdgeInsets.only(bottom: 14),
+                                    child: _buildDestinationCard(
+                                      place,
+                                      isSavedContext: true,
+                                      onBookmarkChanged: () => setModalState(() {}),
+                                    ),
+                                  );
+                                },
+                              ),
                   ),
                 ],
               ),
@@ -5282,6 +5995,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
   Widget _buildDestinationCard(
     SavedDestinationModel place, {
     required bool isSavedContext,
+    VoidCallback? onBookmarkChanged,
   }) {
     final isBookmarked = _savedIds.contains(place.id);
 
@@ -5361,24 +6075,30 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                           ),
                         ),
                         const SizedBox(width: 8),
-                        GestureDetector(
-                          onTap: () => _toggleBookmark(place.id),
-                          child: Container(
-                            width: 34,
-                            height: 34,
-                            decoration: BoxDecoration(
-                              color: Colors.black.withValues(alpha: 0.35),
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                color: Colors.white.withValues(alpha: 0.30),
-                                width: 1,
+                        MouseRegion(
+                          cursor: SystemMouseCursors.click,
+                          child: GestureDetector(
+                            onTap: () {
+                              _toggleBookmark(place.id);
+                              onBookmarkChanged?.call();
+                            },
+                            child: Container(
+                              width: 34,
+                              height: 34,
+                              decoration: BoxDecoration(
+                                color: Colors.black.withValues(alpha: 0.35),
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: Colors.white.withValues(alpha: 0.30),
+                                  width: 1,
+                                ),
                               ),
-                            ),
-                            alignment: Alignment.center,
-                            child: Icon(
-                              isBookmarked ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
-                              size: 18,
-                              color: isBookmarked ? Colors.amber : Colors.white,
+                              alignment: Alignment.center,
+                              child: Icon(
+                                isBookmarked ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
+                                size: 18,
+                                color: isBookmarked ? Colors.amber : Colors.white,
+                              ),
                             ),
                           ),
                         ),
@@ -5683,6 +6403,14 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
       backgroundColor: Colors.transparent,
       builder: (ctx) => QrScannerSheet(
         onNavigateToProfile: () {
+          if (!ApiConfig.isAuthenticated) {
+            Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const LoginScreen(),
+              ),
+            );
+            return;
+          }
           setState(() {
             _activeTabIndex = 4;
           });
@@ -5712,11 +6440,25 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
   // MODAL 6: LAYAR 06 TRIP PLANNER & KAPASITAS ORANG (ITEM 10 & 12)
   // ===========================================================================
   void _openTripPlannerModal() {
+    final firstTrip = _activeOpenTrips.first;
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (ctx) => TripPlannerDetailSheet(trip: _activeOpenTrips.first),
+      builder: (ctx) => TripPlannerDetailSheet(
+        trip: firstTrip,
+        isJoined: _joinedOpenTripIds.contains(firstTrip.id),
+        userPayment: _userOpenTripPayments[firstTrip.id],
+        onEscrowReleased: () {
+          if (!mounted) return;
+          setState(() {
+            final existing = _userOpenTripPayments[firstTrip.id];
+            if (existing != null) {
+              existing.status = 'RELEASED';
+            }
+          });
+        },
+      ),
     );
   }
 
@@ -7572,13 +8314,65 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                                       child: ElevatedButton(
                                         onPressed: () {
                                           Navigator.pop(ctx);
-                                          Navigator.of(context)
-                                              .pushAndRemoveUntil(
-                                            MaterialPageRoute(
-                                              builder: (_) =>
-                                                  const SplashScreen(),
+                                          ApiService.logout();
+                                          setState(() {
+                                            _activeTabIndex = 0;
+                                            _isGuestMode = true;
+                                            _profileName = 'Tamu (Guest)';
+                                            _profilePhone = '';
+                                            _profileRole = 'Mode Tamu';
+                                            _profileOrigin = 'Sumatera Barat';
+                                            _joinedOpenTripIds.clear();
+                                          });
+                                          if (!mounted) return;
+                                          ScaffoldMessenger.of(context).clearSnackBars();
+                                          ScaffoldMessenger.of(context).showSnackBar(
+                                            SnackBar(
+                                              backgroundColor: AppColors.ink,
+                                              behavior: SnackBarBehavior.floating,
+                                              duration: const Duration(seconds: 3),
+                                              shape: RoundedRectangleBorder(
+                                                borderRadius: BorderRadius.circular(12),
+                                              ),
+                                              content: Row(
+                                                children: [
+                                                  const Icon(
+                                                    Icons.check_circle_outline_rounded,
+                                                    color: AppColors.sage,
+                                                    size: 20,
+                                                  ),
+                                                  const SizedBox(width: 12),
+                                                  Expanded(
+                                                    child: Text(
+                                                      AppLocale.tr(
+                                                        'Berhasil keluar dari akun. Anda kini dalam Mode Tamu.',
+                                                        'Successfully signed out. You are now in Guest Mode.',
+                                                      ),
+                                                      style: const TextStyle(
+                                                        fontSize: 13,
+                                                        fontWeight: FontWeight.w600,
+                                                        color: AppColors.cream,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                  const SizedBox(width: 8),
+                                                  const Text(
+                                                    'WISGO',
+                                                    style: TextStyle(
+                                                      fontSize: 10,
+                                                      fontWeight: FontWeight.w800,
+                                                      letterSpacing: 0.8,
+                                                      color: AppColors.sage,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
                                             ),
-                                            (route) => false,
+                                          );
+                                          Navigator.of(context).push(
+                                            MaterialPageRoute<void>(
+                                              builder: (_) => const LoginScreen(),
+                                            ),
                                           );
                                         },
                                         style: ElevatedButton.styleFrom(
@@ -8369,6 +9163,14 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                                 child: GestureDetector(
                                   behavior: HitTestBehavior.opaque,
                                   onTap: () {
+                                    if (idx == 4 && !ApiConfig.isAuthenticated) {
+                                      Navigator.of(context).push(
+                                        MaterialPageRoute<void>(
+                                          builder: (_) => const LoginScreen(),
+                                        ),
+                                      );
+                                      return;
+                                    }
                                     setState(() => _activeTabIndex = idx);
                                   },
                                   child: Column(

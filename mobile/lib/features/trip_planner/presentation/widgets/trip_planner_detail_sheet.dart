@@ -48,6 +48,11 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
   bool _isJoinedLive = false;
   bool _isConfirmingHostArrival = false;
   bool _isConfirmingPacking = false;
+  bool _readinessSyncWarning = false;
+  int _readinessMutationSeq = 0;
+  bool _isPersistingReadiness = false;
+  bool _hasQueuedReadinessPersist = false;
+  String _selectedReadinessCategoryFilter = 'Semua';
 
   OpenTripArrivalReport? _arrivalReport;
   OpenTripPaymentItem? _userPayment;
@@ -813,6 +818,16 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
     });
   }
 
+  List<MasterCategoryOption> _parseMasterCategories(ApiResponse<dynamic> resp) {
+    if (!resp.isSuccess || resp.data is! Map<String, dynamic>) return const [];
+    final raw = (resp.data as Map<String, dynamic>)['categories'];
+    if (raw is! List) return const [];
+    return [
+      for (final item in raw)
+        if (item is Map<String, dynamic>) MasterCategoryOption.fromJson(item),
+    ];
+  }
+
   /// Muat kategori dinamis dari tabel master `categories` BE-2 (non-blocking, fallback lokal saat offline)
   Future<void> _syncCategoryOptionsFromBackend() async {
     try {
@@ -821,29 +836,11 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
         ApiService.getCommunityCategories('trip_packing'),
       ]);
       if (!mounted) return;
-      final rdyResp = results[0];
-      final pckResp = results[1];
+      final rdyCats = _parseMasterCategories(results[0]);
+      final pckCats = _parseMasterCategories(results[1]);
       setState(() {
-        if (rdyResp.isSuccess && rdyResp.data is Map<String, dynamic>) {
-          final raw = (rdyResp.data as Map<String, dynamic>)['categories'];
-          if (raw is List && raw.isNotEmpty) {
-            final parsed = <MasterCategoryOption>[
-              for (final item in raw)
-                if (item is Map<String, dynamic>) MasterCategoryOption.fromJson(item),
-            ];
-            if (parsed.isNotEmpty) _readinessCategories = parsed;
-          }
-        }
-        if (pckResp.isSuccess && pckResp.data is Map<String, dynamic>) {
-          final raw = (pckResp.data as Map<String, dynamic>)['categories'];
-          if (raw is List && raw.isNotEmpty) {
-            final parsed = <MasterCategoryOption>[
-              for (final item in raw)
-                if (item is Map<String, dynamic>) MasterCategoryOption.fromJson(item),
-            ];
-            if (parsed.isNotEmpty) _packingCategories = parsed;
-          }
-        }
+        if (rdyCats.isNotEmpty) _readinessCategories = rdyCats;
+        if (pckCats.isNotEmpty) _packingCategories = pckCats;
       });
     } catch (_) {
       // Tetap gunakan fallback kategori lokal saat offline
@@ -894,6 +891,13 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
     List<TripReadinessItem>? previousItems,
   }) async {
     if (!_isHost || widget.trip.id.isEmpty) return;
+    final mySeq = ++_readinessMutationSeq;
+    if (_isPersistingReadiness) {
+      _hasQueuedReadinessPersist = true;
+      return;
+    }
+
+    _isPersistingReadiness = true;
     try {
       final payload = <Map<String, dynamic>>[
         for (int i = 0; i < widget.trip.readinessChecklist.length; i++)
@@ -906,19 +910,22 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
       if (!mounted) return;
       if (response.isSuccess && response.data is Map<String, dynamic>) {
         final rawList = (response.data as Map<String, dynamic>)['readiness'];
-        if (rawList is List) {
+        if (mySeq == _readinessMutationSeq && rawList is List) {
           final parsed = <TripReadinessItem>[
             for (final item in rawList)
               if (item is Map<String, dynamic>) TripReadinessItem.fromBackendJson(item),
           ];
           setState(() {
+            _readinessSyncWarning = false;
             widget.trip.readinessChecklist
               ..clear()
               ..addAll(parsed);
           });
+        } else {
+          setState(() => _readinessSyncWarning = false);
         }
       } else if (_isBusinessRejection4xx(response)) {
-        if (previousItems != null) {
+        if (mySeq == _readinessMutationSeq && previousItems != null) {
           setState(() {
             widget.trip.readinessChecklist
               ..clear()
@@ -935,10 +942,57 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
             ),
           ),
         );
+      } else if (widget.trip.isLive) {
+        setState(() => _readinessSyncWarning = true);
       }
     } catch (_) {
-      // Fallback lokal saat offline
+      if (mounted && widget.trip.isLive) {
+        setState(() => _readinessSyncWarning = true);
+      }
+    } finally {
+      _isPersistingReadiness = false;
+      if (_hasQueuedReadinessPersist && mounted) {
+        _hasQueuedReadinessPersist = false;
+        _persistHostReadinessToBackend();
+      }
     }
+  }
+
+  Future<void> _confirmDeleteReadinessItem(int index, TripReadinessItem item) async {
+    if (!_isHost) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        key: const Key('dialog_confirm_delete_readiness'),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: const Text(
+          'Hapus Item Kesiapan?',
+          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.forest),
+        ),
+        content: Text(
+          'Item "${item.title}" akan dihapus dari daftar kesiapan operasional perjalanan ini.',
+          style: const TextStyle(fontSize: 12, color: AppColors.ink),
+        ),
+        actions: [
+          TextButton(
+            key: const Key('btn_cancel_delete_readiness'),
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Batal', style: TextStyle(color: AppColors.muted)),
+          ),
+          ElevatedButton(
+            key: const Key('btn_confirm_delete_readiness'),
+            onPressed: () => Navigator.pop(ctx, true),
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.red.shade700),
+            child: const Text('Hapus', style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    if (index < 0 || index >= widget.trip.readinessChecklist.length) return;
+    final prev = _snapshotReadiness();
+    setState(() => widget.trip.readinessChecklist.removeAt(index));
+    _persistHostReadinessToBackend(previousItems: prev);
   }
 
   /// Sinkronisasi daftar Barang Bawaan, centang & bukti konfirmasi peserta, serta rekap Host
@@ -2812,9 +2866,13 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
   // TAB 2: KESIAPAN TRIP (Host-Only Operasional — Sinkron BE-2)
   // ===========================================================================
   Widget _buildReadinessChecklistTab(int doneCount, int totalCount, double percent) {
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
-      children: [
+    return RefreshIndicator(
+      color: AppColors.forest,
+      onRefresh: _syncReadinessFromBackend,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
+        children: [
         // Progress Card
         Container(
           padding: const EdgeInsets.all(14),
@@ -2934,6 +2992,94 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
         ),
         const SizedBox(height: 8),
 
+        // Banner peringatan sinkronisasi bila server gagal menyimpan (5xx / jaringan terputus)
+        if (_isHost && _readinessSyncWarning)
+          Container(
+            key: const Key('banner_readiness_sync_warning'),
+            margin: const EdgeInsets.only(bottom: 10),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFEF3C7),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: const Color(0xFFF59E0B)),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.cloud_off_rounded, color: Color(0xFFB45309), size: 18),
+                const SizedBox(width: 8),
+                const Expanded(
+                  child: Text(
+                    'Perubahan belum tersinkron ke server. Periksa koneksi atau coba simpan ulang.',
+                    style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: Color(0xFF92400E)),
+                  ),
+                ),
+                TextButton(
+                  key: const Key('btn_retry_readiness_sync'),
+                  onPressed: () => _persistHostReadinessToBackend(),
+                  style: TextButton.styleFrom(
+                    foregroundColor: const Color(0xFF92400E),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  child: const Text('Simpan Ulang', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w900)),
+                ),
+              ],
+            ),
+          ),
+
+        // Filter Chip per Kategori (muncul saat ada item)
+        if (widget.trip.readinessChecklist.isNotEmpty) ...[
+          Builder(
+            builder: (_) {
+              final filterOptions = <String>['Semua'];
+              final cats = _readinessCategories.isNotEmpty
+                  ? _readinessCategories
+                  : kDefaultReadinessCategories;
+              for (final c in cats) {
+                if (!filterOptions.contains(c.name)) filterOptions.add(c.name);
+              }
+              for (final item in widget.trip.readinessChecklist) {
+                if (item.category.isNotEmpty && !filterOptions.contains(item.category)) {
+                  filterOptions.add(item.category);
+                }
+              }
+              final activeFilter = filterOptions.contains(_selectedReadinessCategoryFilter)
+                  ? _selectedReadinessCategoryFilter
+                  : 'Semua';
+
+              return SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: filterOptions.map((catName) {
+                    final selected = activeFilter == catName;
+                    return Padding(
+                      padding: const EdgeInsets.only(right: 6, bottom: 10),
+                      child: ChoiceChip(
+                        key: Key('chip_readiness_filter_$catName'),
+                        label: Text(
+                          catName,
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                            color: selected ? Colors.white : AppColors.forest,
+                          ),
+                        ),
+                        selected: selected,
+                        selectedColor: AppColors.forest,
+                        backgroundColor: Colors.white,
+                        side: BorderSide(color: selected ? AppColors.forest : AppColors.sageBorder),
+                        visualDensity: VisualDensity.compact,
+                        onSelected: (_) {
+                          setState(() => _selectedReadinessCategoryFilter = catName);
+                        },
+                      ),
+                    );
+                  }).toList(),
+                ),
+              );
+            },
+          ),
+        ],
+
         if (widget.trip.readinessChecklist.isEmpty)
           Container(
             padding: const EdgeInsets.all(20),
@@ -2952,137 +3098,231 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
               ),
             ),
           )
-        else
-          ...widget.trip.readinessChecklist.asMap().entries.map((entry) {
-            final index = entry.key;
-            final item = entry.value;
+        else ...[
+          Builder(
+            builder: (_) {
+              final indexedItems = widget.trip.readinessChecklist.asMap().entries.where((e) {
+                if (_selectedReadinessCategoryFilter == 'Semua') return true;
+                return e.value.category.toLowerCase() ==
+                    _selectedReadinessCategoryFilter.toLowerCase();
+              }).toList();
 
-            if (_isHost) {
-              return Container(
-                margin: const EdgeInsets.only(bottom: 8),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: item.isDone ? const Color(0xFF22C55E).withValues(alpha: 0.45) : AppColors.sageBorder,
+              if (indexedItems.isEmpty) {
+                return Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: AppColors.sageBorder),
                   ),
-                ),
-                child: Column(
-                  children: [
-                    Material(
-                      color: Colors.transparent,
-                      child: CheckboxListTile(
-                        value: item.isDone,
-                        activeColor: AppColors.forest,
-                        onChanged: (val) {
-                          final prev = _snapshotReadiness();
-                          setState(() => item.isDone = val ?? false);
-                          _persistHostReadinessToBackend(previousItems: prev);
-                        },
-                        title: Text(
-                          item.title,
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w800,
-                            decoration: item.isDone ? TextDecoration.lineThrough : null,
-                            color: item.isDone ? AppColors.muted : AppColors.ink,
-                          ),
-                        ),
-                        subtitle: Text(
-                          '${item.category} • ${item.description}',
-                          style: const TextStyle(fontSize: 10.5, color: AppColors.muted),
+                  child: Center(
+                    child: Text(
+                      'Tidak ada item kesiapan pada kategori "$_selectedReadinessCategoryFilter".',
+                      style: const TextStyle(fontSize: 11, color: AppColors.muted),
+                    ),
+                  ),
+                );
+              }
+
+              final canReorder = _selectedReadinessCategoryFilter == 'Semua';
+
+              return Column(
+                children: indexedItems.map((entry) {
+                  final index = entry.key;
+                  final item = entry.value;
+
+                  if (_isHost) {
+                    return Container(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: item.isDone
+                              ? const Color(0xFF22C55E).withValues(alpha: 0.45)
+                              : AppColors.sageBorder,
                         ),
                       ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 0, 8, 8),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.end,
+                      child: Column(
                         children: [
-                          TextButton.icon(
-                            onPressed: () => _showAddOrEditReadinessDialog(
-                              editIndex: index,
-                              editingItem: item,
+                          Material(
+                            color: Colors.transparent,
+                            child: CheckboxListTile(
+                              value: item.isDone,
+                              activeColor: AppColors.forest,
+                              onChanged: (val) {
+                                final prev = _snapshotReadiness();
+                                setState(() => item.isDone = val ?? false);
+                                _persistHostReadinessToBackend(previousItems: prev);
+                              },
+                              title: Text(
+                                item.title,
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w800,
+                                  decoration: item.isDone ? TextDecoration.lineThrough : null,
+                                  color: item.isDone ? AppColors.muted : AppColors.ink,
+                                ),
+                              ),
+                              subtitle: Text(
+                                '${item.category} • ${item.description}',
+                                style: const TextStyle(fontSize: 10.5, color: AppColors.muted),
+                              ),
                             ),
-                            icon: const Icon(Icons.edit_rounded, size: 14, color: AppColors.forest),
-                            label: const Text('Ubah', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: AppColors.forest)),
-                            style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
                           ),
-                          TextButton.icon(
-                            onPressed: () {
-                              final prev = _snapshotReadiness();
-                              setState(() => widget.trip.readinessChecklist.removeAt(index));
-                              _persistHostReadinessToBackend(previousItems: prev);
-                            },
-                            icon: const Icon(Icons.delete_outline_rounded, size: 14, color: Colors.red),
-                            label: const Text('Hapus', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: Colors.red)),
-                            style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                if (canReorder)
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      IconButton(
+                                        key: Key('btn_readiness_up_$index'),
+                                        icon: Icon(
+                                          Icons.arrow_upward_rounded,
+                                          size: 16,
+                                          color: index > 0 ? AppColors.forest : Colors.grey.shade300,
+                                        ),
+                                        visualDensity: VisualDensity.compact,
+                                        padding: EdgeInsets.zero,
+                                        constraints: const BoxConstraints(),
+                                        tooltip: 'Naikkan Urutan',
+                                        onPressed: index > 0
+                                            ? () {
+                                                final prev = _snapshotReadiness();
+                                                setState(() {
+                                                  final moved = widget.trip.readinessChecklist.removeAt(index);
+                                                  widget.trip.readinessChecklist.insert(index - 1, moved);
+                                                });
+                                                _persistHostReadinessToBackend(previousItems: prev);
+                                              }
+                                            : null,
+                                      ),
+                                      const SizedBox(width: 8),
+                                      IconButton(
+                                        key: Key('btn_readiness_down_$index'),
+                                        icon: Icon(
+                                          Icons.arrow_downward_rounded,
+                                          size: 16,
+                                          color: index < widget.trip.readinessChecklist.length - 1
+                                              ? AppColors.forest
+                                              : Colors.grey.shade300,
+                                        ),
+                                        visualDensity: VisualDensity.compact,
+                                        padding: EdgeInsets.zero,
+                                        constraints: const BoxConstraints(),
+                                        tooltip: 'Turunkan Urutan',
+                                        onPressed: index < widget.trip.readinessChecklist.length - 1
+                                            ? () {
+                                                final prev = _snapshotReadiness();
+                                                setState(() {
+                                                  final moved = widget.trip.readinessChecklist.removeAt(index);
+                                                  widget.trip.readinessChecklist.insert(index + 1, moved);
+                                                });
+                                                _persistHostReadinessToBackend(previousItems: prev);
+                                              }
+                                            : null,
+                                      ),
+                                    ],
+                                  )
+                                else
+                                  const SizedBox.shrink(),
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    TextButton.icon(
+                                      onPressed: () => _showAddOrEditReadinessDialog(
+                                        editIndex: index,
+                                        editingItem: item,
+                                      ),
+                                      icon: const Icon(Icons.edit_rounded, size: 14, color: AppColors.forest),
+                                      label: const Text('Ubah', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: AppColors.forest)),
+                                      style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                                    ),
+                                    TextButton.icon(
+                                      key: Key('btn_readiness_delete_$index'),
+                                      onPressed: () => _confirmDeleteReadinessItem(index, item),
+                                      icon: const Icon(Icons.delete_outline_rounded, size: 14, color: Colors.red),
+                                      label: const Text('Hapus', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: Colors.red)),
+                                      style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
                           ),
                         ],
                       ),
-                    ),
-                  ],
-                ),
-              );
-            }
+                    );
+                  }
 
-            // Read-Only Card untuk Peserta & Tamu
-            return Container(
-              margin: const EdgeInsets.only(bottom: 8),
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: item.isDone ? const Color(0xFF22C55E).withValues(alpha: 0.45) : AppColors.sageBorder,
-                ),
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(
-                    item.isDone ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
-                    size: 20,
-                    color: item.isDone ? const Color(0xFF15803D) : AppColors.muted,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
+                  // Read-Only Card untuk Peserta & Tamu
+                  return Container(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: item.isDone
+                            ? const Color(0xFF22C55E).withValues(alpha: 0.45)
+                            : AppColors.sageBorder,
+                      ),
+                    ),
+                    child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          item.title,
-                          style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: AppColors.ink),
+                        Icon(
+                          item.isDone ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
+                          size: 20,
+                          color: item.isDone ? const Color(0xFF15803D) : AppColors.muted,
                         ),
-                        const SizedBox(height: 2),
-                        Text(
-                          '${item.category} • ${item.description}',
-                          style: const TextStyle(fontSize: 10.5, color: AppColors.muted),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                item.title,
+                                style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: AppColors.ink),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                '${item.category} • ${item.description}',
+                                style: const TextStyle(fontSize: 10.5, color: AppColors.muted),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: item.isDone ? const Color(0xFFDCFCE7) : const Color(0xFFF3F4F6),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            item.isDone ? 'Siap' : 'Belum',
+                            style: TextStyle(
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w800,
+                              color: item.isDone ? const Color(0xFF15803D) : AppColors.muted,
+                            ),
+                          ),
                         ),
                       ],
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: item.isDone ? const Color(0xFFDCFCE7) : const Color(0xFFF3F4F6),
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Text(
-                      item.isDone ? 'Siap' : 'Belum',
-                      style: TextStyle(
-                        fontSize: 9.5,
-                        fontWeight: FontWeight.w800,
-                        color: item.isDone ? const Color(0xFF15803D) : AppColors.muted,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            );
-          }),
+                  );
+                }).toList(),
+              );
+            },
+          ),
+        ],
       ],
+      ),
     );
   }
 

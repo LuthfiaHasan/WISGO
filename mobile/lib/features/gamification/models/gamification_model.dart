@@ -242,9 +242,112 @@ class CheckInActivity {
   });
 }
 
+/// Spot Ikonik Paspor Digital Minang (sinkron dengan tabel `passport_iconic_spots` + `destinations`)
+class PassportSpotItem {
+  final String id;
+  final String name;
+  final String regency;
+  final double latitude;
+  final double longitude;
+  final String badgeName;
+  final String qrPlacardCode;
+  final bool isCompleted;
+  final DateTime? completedAt;
+  final double? distanceMeters;
+
+  const PassportSpotItem({
+    required this.id,
+    required this.name,
+    required this.regency,
+    required this.latitude,
+    required this.longitude,
+    required this.badgeName,
+    this.qrPlacardCode = '',
+    this.isCompleted = false,
+    this.completedAt,
+    this.distanceMeters,
+  });
+
+  factory PassportSpotItem.fromJson(Map<String, dynamic> json) {
+    final completedRaw = json['completed_at'];
+    DateTime? parsedDate;
+    if (completedRaw is String && completedRaw.trim().isNotEmpty) {
+      parsedDate = DateTime.tryParse(completedRaw);
+    }
+    return PassportSpotItem(
+      id: (json['id'] ?? '').toString().trim(),
+      name: (json['name'] ?? '').toString().trim(),
+      regency: (json['regency'] ?? '').toString().trim(),
+      latitude: (json['latitude'] is num) ? (json['latitude'] as num).toDouble() : 0.0,
+      longitude: (json['longitude'] is num) ? (json['longitude'] as num).toDouble() : 0.0,
+      badgeName: (json['badge_name'] ?? '').toString().trim(),
+      qrPlacardCode: (json['qr_placard_code'] ?? '').toString().trim(),
+      isCompleted: json['is_completed'] == true,
+      completedAt: parsedDate,
+    );
+  }
+
+  PassportSpotItem copyWith({
+    bool? isCompleted,
+    DateTime? completedAt,
+    double? distanceMeters,
+  }) {
+    return PassportSpotItem(
+      id: id,
+      name: name,
+      regency: regency,
+      latitude: latitude,
+      longitude: longitude,
+      badgeName: badgeName,
+      qrPlacardCode: qrPlacardCode,
+      isCompleted: isCompleted ?? this.isCompleted,
+      completedAt: completedAt ?? this.completedAt,
+      distanceMeters: distanceMeters ?? this.distanceMeters,
+    );
+  }
+}
+
+/// Sertifikat Digital Resmi Gubernur Sumatera Barat (persisten di `governor_certificates`)
+class GovernorCertificateModel {
+  final String certificateId;
+  final String recipientName;
+  final DateTime issuedAt;
+  final int totalSpotsVisited;
+  final String signatoryTitle;
+  final String signatoryName;
+  final String verificationUrl;
+
+  const GovernorCertificateModel({
+    required this.certificateId,
+    required this.recipientName,
+    required this.issuedAt,
+    required this.totalSpotsVisited,
+    required this.signatoryTitle,
+    required this.signatoryName,
+    required this.verificationUrl,
+  });
+
+  factory GovernorCertificateModel.fromJson(Map<String, dynamic> json) {
+    final issuedRaw = json['issued_at'];
+    return GovernorCertificateModel(
+      certificateId: (json['certificate_id'] ?? '').toString().trim(),
+      recipientName: (json['recipient_name'] ?? '').toString().trim(),
+      issuedAt: (issuedRaw is String ? DateTime.tryParse(issuedRaw) : null) ?? DateTime.now(),
+      totalSpotsVisited: (json['total_spots_visited'] is num)
+          ? (json['total_spots_visited'] as num).toInt()
+          : 10,
+      signatoryTitle: (json['signatory_title'] ?? 'Gubernur Sumatera Barat').toString(),
+      signatoryName: (json['signatory_name'] ?? 'H. Mahyeldi Ansharullah, S.P.').toString(),
+      verificationUrl: (json['verification_url'] ?? '').toString(),
+    );
+  }
+}
+
 /// Hasil Eksekusi Check-In
 class CheckInResult {
   final bool success;
+  final bool alreadyCheckedIn;
+  final double? distanceMeters;
   final String destinationTitle;
   final String region;
   final int xpEarned;
@@ -258,6 +361,8 @@ class CheckInResult {
 
   const CheckInResult({
     required this.success,
+    this.alreadyCheckedIn = false,
+    this.distanceMeters,
     required this.destinationTitle,
     required this.region,
     required this.xpEarned,

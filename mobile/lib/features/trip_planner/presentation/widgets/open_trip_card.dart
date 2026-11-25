@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/widgets/auth_guard_dialog.dart';
 import '../../models/open_trip_model.dart';
 import 'destination_weather_sheet.dart';
 import 'ground_condition_sheet.dart';
 import 'destination_panorama_sheet.dart';
 import 'google_maps_meeting_point_sheet.dart';
+import 'host_escrow_sheet.dart';
 import 'open_trip_offline_rules_sheet.dart';
 import 'open_trip_payment_sheet.dart';
 import 'trip_planner_detail_sheet.dart';
@@ -22,11 +24,33 @@ import 'verified_organizer_sheet.dart';
 class OpenTripCard extends StatelessWidget {
   final OpenTripItem trip;
   final VoidCallback? onTripUpdated;
+  final bool isJoined;
+  final bool isHost;
+  final bool isOfflineMode;
+  final OpenTripPaymentItem? userPayment;
+  final VoidCallback? onViewETicket;
+  final VoidCallback? onJoinedSuccess;
+  final void Function(OpenTripPaymentItem payment)? onPaymentCompleted;
+  final VoidCallback? onRefundSuccess;
+  final VoidCallback? onEscrowReleased;
+  final VoidCallback? onManageHostEscrow;
+  final VoidCallback? onDeletePressed;
 
   const OpenTripCard({
     super.key,
     required this.trip,
     this.onTripUpdated,
+    this.isJoined = false,
+    this.isHost = false,
+    this.isOfflineMode = false,
+    this.userPayment,
+    this.onViewETicket,
+    this.onJoinedSuccess,
+    this.onPaymentCompleted,
+    this.onRefundSuccess,
+    this.onEscrowReleased,
+    this.onManageHostEscrow,
+    this.onDeletePressed,
   });
 
   String _formatRupiah(int number) {
@@ -491,8 +515,10 @@ class OpenTripCard extends StatelessWidget {
                 // Harga & Status Transaksi Sistem WISGO
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
                     Expanded(
+                      flex: 5,
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -500,42 +526,94 @@ class OpenTripCard extends StatelessWidget {
                             'Transaksi Khusus Open Trip (Escrow):',
                             style: TextStyle(fontSize: 10, color: AppColors.muted, fontWeight: FontWeight.w600),
                           ),
-                          Row(
-                            children: [
-                              Text(
-                                'Rp ${_formatRupiah(trip.pricePerPerson)}',
-                                style: const TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w900,
-                                  color: AppColors.forest,
+                          Text.rich(
+                            TextSpan(
+                              children: [
+                                TextSpan(
+                                  text: 'Rp ${_formatRupiah(trip.pricePerPerson)}',
+                                  style: const TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w900,
+                                    color: AppColors.forest,
+                                  ),
                                 ),
-                              ),
-                              const Text(
-                                ' / org',
-                                style: TextStyle(fontSize: 11, color: AppColors.muted),
-                              ),
-                            ],
+                                const TextSpan(
+                                  text: ' / org',
+                                  style: TextStyle(fontSize: 11, color: AppColors.muted),
+                                ),
+                              ],
+                            ),
                           ),
                         ],
                       ),
                     ),
-                    const SizedBox(width: 6),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: AppColors.forest.withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: const Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.lock_rounded, size: 11, color: AppColors.forest),
-                          SizedBox(width: 4),
-                          Text(
-                            'Escrow',
-                            style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, color: AppColors.forest),
-                          ),
-                        ],
+                    const SizedBox(width: 8),
+                    Flexible(
+                      flex: 4,
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          alignment: WrapAlignment.end,
+                          children: [
+                            if (isHost)
+                              Container(
+                                key: Key('badge_host_open_trip_${trip.id}'),
+                                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFFEF3C7),
+                                  borderRadius: BorderRadius.circular(6),
+                                  border: Border.all(color: const Color(0xFFF59E0B)),
+                                ),
+                                child: const Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.verified_user_rounded,
+                                      size: 11,
+                                      color: Color(0xFFB45309),
+                                    ),
+                                    SizedBox(width: 4),
+                                    Flexible(
+                                      child: Text(
+                                        'Trip Anda (Host)',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 9.5,
+                                          fontWeight: FontWeight.w800,
+                                          color: Color(0xFFB45309),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: AppColors.forest.withValues(alpha: 0.1),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: const Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(Icons.lock_rounded, size: 11, color: AppColors.forest),
+                                  SizedBox(width: 4),
+                                  Text(
+                                    'Escrow',
+                                    style: TextStyle(
+                                      fontSize: 9.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: AppColors.forest,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ],
@@ -558,6 +636,20 @@ class OpenTripCard extends StatelessWidget {
                         );
                       },
                     ),
+                    // Tombol Hapus Khusus Host (Pembuat Trip)
+                    if (isHost && onDeletePressed != null) ...[
+                      const SizedBox(width: 4),
+                      IconButton(
+                        key: Key('btn_delete_open_trip_${trip.id}'),
+                        tooltip: 'Hapus Open Trip',
+                        icon: const Icon(
+                          Icons.delete_outline_rounded,
+                          size: 21,
+                          color: Color(0xFFDC2626),
+                        ),
+                        onPressed: onDeletePressed,
+                      ),
+                    ],
                     const SizedBox(width: 4),
 
                     // Tombol Trip Planner (5 Fitur: Itinerary, Checklist, Jobdesk, Packing, Chat)
@@ -568,7 +660,12 @@ class OpenTripCard extends StatelessWidget {
                             context: context,
                             isScrollControlled: true,
                             backgroundColor: Colors.transparent,
-                            builder: (_) => TripPlannerDetailSheet(trip: trip),
+                            builder: (_) => TripPlannerDetailSheet(
+                              trip: trip,
+                              isJoined: isJoined || userPayment != null,
+                              userPayment: userPayment,
+                              onEscrowReleased: onEscrowReleased,
+                            ),
                           );
                         },
                         icon: const Icon(Icons.alt_route_rounded, size: 15),
@@ -586,32 +683,151 @@ class OpenTripCard extends StatelessWidget {
                     ),
                     const SizedBox(width: 8),
 
-                    // Tombol Transaksi Langsung Sistem WISGO
+                    // Tombol Aksi Utama per Role:
+                    // 1. Host: "Peserta & Dana" -> buka modal HostEscrowSheet (tanpa tombol bayar)
+                    // 2. Peserta terdaftar: "Lihat E-Ticket ✓"
+                    // 3. Tamu / Non-peserta: "Daftar & Bayar" (atau "Penuh")
                     Expanded(
-                      child: ElevatedButton.icon(
-                        onPressed: isQuotaFull
-                            ? null
-                            : () {
-                                showModalBottomSheet(
-                                  context: context,
-                                  isScrollControlled: true,
-                                  backgroundColor: Colors.transparent,
-                                  builder: (_) => OpenTripPaymentSheet(trip: trip),
-                                ).then((_) => onTripUpdated?.call());
+                      child: isHost
+                          ? ElevatedButton.icon(
+                              key: Key('btn_host_escrow_open_trip_${trip.id}'),
+                              onPressed: () {
+                                if (onManageHostEscrow != null) {
+                                  onManageHostEscrow!.call();
+                                } else {
+                                  showModalBottomSheet(
+                                    context: context,
+                                    isScrollControlled: true,
+                                    backgroundColor: Colors.transparent,
+                                    builder: (_) => HostEscrowSheet(
+                                      trip: trip,
+                                      onTripUpdated: onTripUpdated,
+                                    ),
+                                  ).then((_) => onTripUpdated?.call());
+                                }
                               },
-                        icon: const Icon(Icons.payment_rounded, size: 15),
-                        label: Text(
-                          isQuotaFull ? 'Penuh' : 'Daftar & Bayar',
-                          style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
-                        ),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.forest,
-                          foregroundColor: Colors.white,
-                          elevation: 1,
-                          padding: const EdgeInsets.symmetric(vertical: 9),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                        ),
-                      ),
+                              icon: const Icon(Icons.groups_rounded, size: 15),
+                              label: const Text(
+                                'Peserta & Dana',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800),
+                              ),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: AppColors.terracotta,
+                                foregroundColor: Colors.white,
+                                elevation: 1,
+                                padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 6),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                              ),
+                            )
+                          : (isJoined || userPayment != null)
+                              ? MouseRegion(
+                              cursor: SystemMouseCursors.click,
+                              child: Material(
+                                color: AppColors.sage,
+                                borderRadius: BorderRadius.circular(10),
+                                child: InkWell(
+                                  key: Key('btn_view_eticket_open_trip_${trip.id}'),
+                                  borderRadius: BorderRadius.circular(10),
+                                  onTap: () {
+                                    if (onViewETicket != null) {
+                                      onViewETicket!.call();
+                                    } else {
+                                      showModalBottomSheet(
+                                        context: context,
+                                        isScrollControlled: true,
+                                        backgroundColor: Colors.transparent,
+                                        builder: (_) => OpenTripPaymentSheet(
+                                          trip: trip,
+                                          isOfflineMode: isOfflineMode,
+                                          existingPayment: userPayment,
+                                          onJoinedSuccess: onJoinedSuccess,
+                                          onPaymentCompleted: onPaymentCompleted,
+                                          onRefundSuccess: onRefundSuccess,
+                                          onEscrowReleased: onEscrowReleased,
+                                        ),
+                                      ).then((_) => onTripUpdated?.call());
+                                    }
+                                  },
+                                  child: Container(
+                                    key: Key('badge_joined_open_trip_${trip.id}'),
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 9,
+                                      horizontal: 6,
+                                    ),
+                                    alignment: Alignment.center,
+                                    decoration: BoxDecoration(
+                                      borderRadius: BorderRadius.circular(10),
+                                      border: Border.all(
+                                        color: AppColors.forest.withValues(alpha: 0.35),
+                                      ),
+                                    ),
+                                    child: const Row(
+                                      mainAxisAlignment: MainAxisAlignment.center,
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          Icons.confirmation_num_outlined,
+                                          size: 14,
+                                          color: AppColors.forest,
+                                        ),
+                                        SizedBox(width: 4),
+                                        Flexible(
+                                          child: Text(
+                                            'Lihat E-Ticket ✓',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w800,
+                                              color: AppColors.forest,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            )
+                          : ElevatedButton.icon(
+                              key: Key('btn_join_open_trip_${trip.id}'),
+                              onPressed: isQuotaFull
+                                  ? null
+                                  : () {
+                                      AuthGuard.check(
+                                        context,
+                                        featureName: 'Gabung Open Trip',
+                                        onAuthenticated: () {
+                                          showModalBottomSheet(
+                                            context: context,
+                                            isScrollControlled: true,
+                                            backgroundColor: Colors.transparent,
+                                            builder: (_) => OpenTripPaymentSheet(
+                                              trip: trip,
+                                              isOfflineMode: isOfflineMode,
+                                              onJoinedSuccess: onJoinedSuccess,
+                                              onPaymentCompleted: onPaymentCompleted,
+                                              onRefundSuccess: onRefundSuccess,
+                                            ),
+                                          ).then((_) => onTripUpdated?.call());
+                                        },
+                                      );
+                                    },
+                              icon: const Icon(Icons.payment_rounded, size: 15),
+                              label: Text(
+                                isQuotaFull ? 'Penuh' : 'Daftar & Bayar',
+                                style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
+                              ),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: AppColors.forest,
+                                foregroundColor: Colors.white,
+                                elevation: 1,
+                                padding: const EdgeInsets.symmetric(vertical: 9),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                              ),
+                            ),
                     ),
                   ],
                 ),

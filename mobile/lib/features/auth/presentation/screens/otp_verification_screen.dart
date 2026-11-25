@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../../../../core/network/api_config.dart';
+import '../../../../core/services/api_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../saved/presentation/screens/saved_places_screen.dart';
 
@@ -16,11 +18,15 @@ import '../../../saved/presentation/screens/saved_places_screen.dart';
 class OtpVerificationScreen extends StatefulWidget {
   final String phoneNumber;
   final String? userName;
+  final String? canonicalPhone;
+  final String? devOtpCode;
 
   const OtpVerificationScreen({
     super.key,
     required this.phoneNumber,
     this.userName,
+    this.canonicalPhone,
+    this.devOtpCode,
   });
 
   @override
@@ -31,11 +37,10 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
   late final List<TextEditingController> _controllers;
   late final List<FocusNode> _focusNodes;
 
-  bool _showWaBanner = false;
+  final bool _showWaBanner = false;
   bool _isVerifying = false;
   int _otpSecondsLeft = 57;
   Timer? _countdownTimer;
-  Timer? _bannerDelayTimer;
   bool _isButtonPressed = false;
 
   @override
@@ -70,13 +75,6 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
         _focusNodes[0].requestFocus();
       }
     });
-
-    // Munculkan simulasi banner pesan WhatsApp resmi setelah 600ms
-    _bannerDelayTimer = Timer(const Duration(milliseconds: 600), () {
-      if (mounted) {
-        setState(() => _showWaBanner = true);
-      }
-    });
   }
 
   void _startOtpCountdown() {
@@ -91,12 +89,32 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
     });
   }
 
-  void _triggerOtpNotification() {
-    setState(() {
-      _showWaBanner = true;
-      _otpSecondsLeft = 57;
-    });
+  Future<void> _triggerOtpNotification() async {
     _startOtpCountdown();
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppColors.forest,
+          behavior: SnackBarBehavior.floating,
+          margin: const EdgeInsets.all(16),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          content: const Row(
+            children: [
+              Icon(Icons.info_outline_rounded, color: Colors.white, size: 20),
+              SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  'Kode OTP baru telah dicetak di Log Terminal backend Go.',
+                  style: TextStyle(fontWeight: FontWeight.w600, color: Colors.white, fontSize: 13),
+                ),
+              ),
+            ],
+          ),
+          duration: const Duration(seconds: 3),
+        ),
+      );
+    }
+    await ApiService.requestOtp(phoneNumber: widget.phoneNumber);
   }
 
   void _onDigitChanged(int index, String value) {
@@ -108,9 +126,6 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
       }
       if (digits.length >= 4) {
         _focusNodes.last.unfocus();
-        setState(() {});
-        _verifyOtpAndFinish();
-        return;
       } else {
         final nextIndex = digits.length.clamp(0, 3);
         _focusNodes[nextIndex].requestFocus();
@@ -128,27 +143,20 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
     }
 
     setState(() {});
-
-    if (_isComplete) {
-      _verifyOtpAndFinish();
-    }
-  }
-
-  void _autoFillOtp(String code) {
-    final chars = code.split('');
-    for (int i = 0; i < 4; i++) {
-      _controllers[i].text = i < chars.length ? chars[i] : '';
-    }
-    _focusNodes.last.unfocus();
-    setState(() {
-      _showWaBanner = false;
-    });
-    _verifyOtpAndFinish();
   }
 
   bool get _isComplete => _controllers.every((c) => c.text.isNotEmpty);
 
-  void _verifyOtpAndFinish() {
+  void _clearOtpInputs() {
+    for (final c in _controllers) {
+      c.clear();
+    }
+    if (mounted) {
+      _focusNodes[0].requestFocus();
+    }
+  }
+
+  Future<void> _verifyOtpAndFinish() async {
     if (!_isComplete || _isVerifying) return;
     setState(() => _isVerifying = true);
 
@@ -156,22 +164,126 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
       f.unfocus();
     }
 
-    Future.delayed(const Duration(milliseconds: 400), () {
-      if (!mounted) return;
-      setState(() => _isVerifying = false);
-      Navigator.of(context).pushAndRemoveUntil(
-        MaterialPageRoute(
-          builder: (_) => const SavedPlacesScreen(),
-        ),
-        (route) => false,
+    final otpCode = _controllers.map((c) => c.text).join();
+    try {
+      final response = await ApiService.verifyOtp(
+        phoneNumber: widget.phoneNumber,
+        otpCode: otpCode,
+        fullName: widget.userName,
       );
-    });
+
+      if (!mounted) return;
+
+      if (response.isSuccess) {
+        _countdownTimer?.cancel();
+        setState(() => _isVerifying = false);
+
+        final displayName = ApiConfig.currentUser?.fullName.isNotEmpty == true
+            ? ApiConfig.currentUser!.fullName
+            : (widget.userName?.trim().isNotEmpty == true
+                ? widget.userName!.trim()
+                : 'Wisatawan');
+
+        final messenger = ScaffoldMessenger.of(context);
+        messenger.clearSnackBars();
+        messenger.showSnackBar(
+          SnackBar(
+            backgroundColor: AppColors.forest,
+            behavior: SnackBarBehavior.floating,
+            margin: const EdgeInsets.all(16),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            content: Row(
+              children: [
+                const Icon(Icons.check_circle_outline_rounded, color: Colors.white, size: 20),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    'Selamat Datang, $displayName!',
+                    style: const TextStyle(fontWeight: FontWeight.w700, color: Colors.white, fontSize: 14),
+                  ),
+                ),
+              ],
+            ),
+            duration: const Duration(seconds: 2),
+          ),
+        );
+
+        if (Navigator.of(context).canPop()) {
+          Navigator.of(context).pop(true);
+        } else {
+          Navigator.of(context).pushReplacement(
+            MaterialPageRoute(
+              builder: (_) => const SavedPlacesScreen(
+                initialOfflineMode: false,
+                initialLoading: false,
+              ),
+            ),
+          );
+        }
+      } else {
+        setState(() {
+          _clearOtpInputs();
+          _isVerifying = false;
+        });
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: Colors.red.shade800,
+            behavior: SnackBarBehavior.floating,
+            margin: const EdgeInsets.all(16),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            content: Row(
+              children: [
+                const Icon(Icons.error_outline_rounded, color: Colors.white, size: 20),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    response.message.isNotEmpty
+                        ? response.message
+                        : 'Kode OTP tidak valid atau telah kadaluarsa. Silakan periksa log terminal backend.',
+                    style: const TextStyle(fontWeight: FontWeight.w600, color: Colors.white, fontSize: 13),
+                  ),
+                ),
+              ],
+            ),
+            duration: const Duration(seconds: 3),
+          ),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _clearOtpInputs();
+        _isVerifying = false;
+      });
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: Colors.red.shade800,
+          behavior: SnackBarBehavior.floating,
+          margin: const EdgeInsets.all(16),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          content: Row(
+            children: [
+              const Icon(Icons.wifi_off_rounded, color: Colors.white, size: 20),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  'Gagal memverifikasi OTP: $e',
+                  style: const TextStyle(fontWeight: FontWeight.w600, color: Colors.white, fontSize: 13),
+                ),
+              ),
+            ],
+          ),
+          duration: const Duration(seconds: 3),
+        ),
+      );
+    }
   }
 
   @override
   void dispose() {
     _countdownTimer?.cancel();
-    _bannerDelayTimer?.cancel();
     for (final c in _controllers) {
       c.dispose();
     }
@@ -463,6 +575,11 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
                                       ),
                                       onChanged: (val) =>
                                           _onDigitChanged(index, val),
+                                      onFieldSubmitted: (_) {
+                                        if (_isComplete && !_isVerifying) {
+                                          _verifyOtpAndFinish();
+                                        }
+                                      },
                                     ),
                                   ),
                                 ),
@@ -620,37 +737,14 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
                             ),
                             SizedBox(height: 2),
                             Text(
-                              'Kode OTP Anda: 2486',
+                              'Cek Kode OTP di Terminal Log Server Go',
                               style: TextStyle(
                                 color: Colors.white,
-                                fontSize: 14,
-                                fontWeight: FontWeight.w800,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
                               ),
                             ),
                           ],
-                        ),
-                      ),
-                      ElevatedButton(
-                        onPressed: () => _autoFillOtp('2486'),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.cream,
-                          foregroundColor: AppColors.forest,
-                          elevation: 0,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 6,
-                          ),
-                          minimumSize: Size.zero,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                        ),
-                        child: const Text(
-                          'Gunakan Kode',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w800,
-                          ),
                         ),
                       ),
                     ],

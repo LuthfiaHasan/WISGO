@@ -1,5 +1,6 @@
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
+import '../../../../core/services/api_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/wisgo_logo.dart';
 import '../../../saved/presentation/screens/saved_places_screen.dart';
@@ -33,6 +34,7 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _showError = false;
   String _errorMessage = '';
   bool _isButtonPressed = false;
+  bool _isLoading = false;
   bool _isGoogleLoading = false;
   bool _isGoogleButtonPressed = false;
 
@@ -96,7 +98,9 @@ class _LoginScreenState extends State<LoginScreen> {
     setState(() => _showError = false);
   }
 
-  void _submitAuthAndSendOtp() {
+  Future<void> _submitAuthAndSendOtp() async {
+    if (_isLoading) return;
+
     final rawPhone = _phoneController.text.replaceAll(RegExp(r'\D'), '');
     if (_isSignUp && _nameController.text.trim().isEmpty) {
       setState(() {
@@ -122,19 +126,109 @@ class _LoginScreenState extends State<LoginScreen> {
       return;
     }
 
-    final formattedPhone = '+62 ${_phoneController.text.trim()}';
-    Navigator.of(context).push(
-      PageRouteBuilder(
-        transitionDuration: const Duration(milliseconds: 380),
-        pageBuilder: (_, __, ___) => OtpVerificationScreen(
-          phoneNumber: formattedPhone,
-          userName: _isSignUp ? _nameController.text.trim() : null,
+    setState(() {
+      _isLoading = true;
+      _showError = false;
+    });
+
+    try {
+      final response = await ApiService.requestOtp(phoneNumber: rawPhone);
+
+      if (!mounted) return;
+
+      if (!response.isSuccess) {
+        setState(() {
+          _showError = true;
+          _errorMessage = response.message;
+        });
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: AppColors.terracotta,
+            behavior: SnackBarBehavior.floating,
+            margin: const EdgeInsets.all(16),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
+            content: Row(
+              children: [
+                const Icon(
+                  Icons.wifi_off_rounded,
+                  color: Colors.white,
+                  size: 20,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    response.message,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w600,
+                      color: Colors.white,
+                      fontSize: 13,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            duration: const Duration(seconds: 4),
+          ),
+        );
+        return; // STRICT REAL-ONLY: Menolak navigasi jika backend offline/gagal
+      }
+
+      final formattedPhone = '+62 ${_phoneController.text.trim()}';
+      final verified = await Navigator.of(context).push<bool>(
+        PageRouteBuilder(
+          transitionDuration: const Duration(milliseconds: 380),
+          pageBuilder: (_, __, ___) => OtpVerificationScreen(
+            phoneNumber: formattedPhone,
+            userName: _isSignUp ? _nameController.text.trim() : null,
+          ),
+          transitionsBuilder: (_, animation, __, child) {
+            return FadeTransition(opacity: animation, child: child);
+          },
         ),
-        transitionsBuilder: (_, animation, __, child) {
-          return FadeTransition(opacity: animation, child: child);
-        },
-      ),
-    );
+      );
+
+      if (verified == true && mounted) {
+        if (Navigator.of(context).canPop()) {
+          Navigator.of(context).pop(true);
+        } else {
+          Navigator.of(context).pushReplacement(
+            MaterialPageRoute(
+              builder: (_) => const SavedPlacesScreen(
+                initialOfflineMode: false,
+                initialLoading: false,
+              ),
+            ),
+          );
+        }
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _showError = true;
+        _errorMessage = 'Terjadi kesalahan: $e';
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppColors.terracotta,
+          behavior: SnackBarBehavior.floating,
+          margin: const EdgeInsets.all(16),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+          content: Text(
+            'Koneksi gagal: $e',
+            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
+    }
   }
 
   void _handleGoogleSignIn() {
@@ -420,12 +514,15 @@ class _LoginScreenState extends State<LoginScreen> {
     Future.delayed(const Duration(milliseconds: 750), () {
       if (!mounted) return;
       setState(() => _isGoogleLoading = false);
-      Navigator.of(context).pushAndRemoveUntil(
-        MaterialPageRoute(
-          builder: (_) => const SavedPlacesScreen(),
-        ),
-        (route) => false,
-      );
+      if (Navigator.of(context).canPop()) {
+        Navigator.of(context).pop(true);
+      } else {
+        Navigator.of(context).pushReplacement(
+          MaterialPageRoute(
+            builder: (_) => const SavedPlacesScreen(),
+          ),
+        );
+      }
     });
   }
 
@@ -477,11 +574,15 @@ class _LoginScreenState extends State<LoginScreen> {
                     // Tombol Kembali (Pill Glassmorphic Seragam)
                     GestureDetector(
                       onTap: () {
-                        Navigator.of(context).pushReplacement(
-                          MaterialPageRoute(
-                            builder: (_) => const LocationOnboardingScreen(),
-                          ),
-                        );
+                        if (Navigator.of(context).canPop()) {
+                          Navigator.of(context).pop();
+                        } else {
+                          Navigator.of(context).pushReplacement(
+                            MaterialPageRoute(
+                              builder: (_) => const LocationOnboardingScreen(),
+                            ),
+                          );
+                        }
                       },
                       behavior: HitTestBehavior.opaque,
                       child: Container(
@@ -527,12 +628,15 @@ class _LoginScreenState extends State<LoginScreen> {
                     // Tombol Lewati / Tamu
                     GestureDetector(
                       onTap: () {
-                        Navigator.of(context).pushAndRemoveUntil(
-                          MaterialPageRoute(
-                            builder: (_) => const SavedPlacesScreen(),
-                          ),
-                          (route) => false,
-                        );
+                        if (Navigator.of(context).canPop()) {
+                          Navigator.of(context).pop();
+                        } else {
+                          Navigator.of(context).pushReplacement(
+                            MaterialPageRoute(
+                              builder: (_) => const SavedPlacesScreen(),
+                            ),
+                          );
+                        }
                       },
                       behavior: HitTestBehavior.opaque,
                       child: Container(
@@ -779,7 +883,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                       ),
                                     ),
                                     onFieldSubmitted: (_) =>
-                                        _submitAuthAndSendOtp(),
+                                        _isLoading ? null : _submitAuthAndSendOtp(),
                                   ),
                                 ),
                                 if (_phoneController.text.isNotEmpty)
@@ -897,11 +1001,14 @@ class _LoginScreenState extends State<LoginScreen> {
                               child: SizedBox(
                                 height: 54,
                                 child: ElevatedButton(
-                                  onPressed: _submitAuthAndSendOtp,
+                                  onPressed:
+                                      _isLoading ? null : _submitAuthAndSendOtp,
                                   style: ElevatedButton.styleFrom(
                                     backgroundColor: AppColors.forest,
+                                    disabledBackgroundColor:
+                                        AppColors.forest.withValues(alpha: 0.65),
                                     foregroundColor: AppColors.cream,
-                                    elevation: 3,
+                                    elevation: _isLoading ? 0 : 3,
                                     shadowColor:
                                         Colors.black.withValues(alpha: 0.35),
                                     shape: RoundedRectangleBorder(
@@ -912,17 +1019,26 @@ class _LoginScreenState extends State<LoginScreen> {
                                       ),
                                     ),
                                   ),
-                                  child: Text(
-                                    _isSignUp
-                                        ? 'Daftar & Kirim Kode OTP'
-                                        : 'Kirim Kode OTP WhatsApp',
-                                    style: const TextStyle(
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.w700,
-                                      color: Colors.white,
-                                      letterSpacing: 0.3,
-                                    ),
-                                  ),
+                                  child: _isLoading
+                                      ? const SizedBox(
+                                          width: 22,
+                                          height: 22,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2.2,
+                                            color: Colors.white,
+                                          ),
+                                        )
+                                      : Text(
+                                          _isSignUp
+                                              ? 'Daftar & Kirim Kode OTP'
+                                              : 'Kirim Kode OTP WhatsApp',
+                                          style: const TextStyle(
+                                            fontSize: 16,
+                                            fontWeight: FontWeight.w700,
+                                            color: Colors.white,
+                                            letterSpacing: 0.3,
+                                          ),
+                                        ),
                                 ),
                               ),
                             ),
@@ -1081,12 +1197,15 @@ class _LoginScreenState extends State<LoginScreen> {
                           Center(
                             child: TextButton(
                               onPressed: () {
-                                Navigator.of(context).pushAndRemoveUntil(
-                                  MaterialPageRoute(
-                                    builder: (_) => const SavedPlacesScreen(),
-                                  ),
-                                  (route) => false,
-                                );
+                                if (Navigator.of(context).canPop()) {
+                                  Navigator.of(context).pop();
+                                } else {
+                                  Navigator.of(context).pushReplacement(
+                                    MaterialPageRoute(
+                                      builder: (_) => const SavedPlacesScreen(),
+                                    ),
+                                  );
+                                }
                               },
                               style: TextButton.styleFrom(
                                 padding: const EdgeInsets.symmetric(vertical: 6),

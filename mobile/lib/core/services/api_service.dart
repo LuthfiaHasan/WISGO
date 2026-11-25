@@ -906,6 +906,22 @@ class ApiService {
     );
   }
 
+  /// Ambil papan peringkat penjelajah Paspor Digital langsung dari database
+  static Future<ApiResponse<dynamic>> getGamificationLeaderboard({int limit = 20}) async {
+    return await ApiClient.get(
+      '/gamification/leaderboard',
+      queryParams: {'limit': limit.toString()},
+    );
+  }
+
+  /// URL halaman cetak/PDF resmi Sertifikat Digital Gubernur Sumatera Barat
+  static String getGovernorCertificateDownloadUrl({String? userId}) {
+    final effectiveUserId = (userId != null && userId.trim().isNotEmpty)
+        ? userId.trim()
+        : ApiConfig.currentUserId;
+    return '${ApiConfig.baseUrl}/gamification/certificate/download?user_id=${Uri.encodeQueryComponent(effectiveUserId)}';
+  }
+
   // ============================================================================
   // 12. BUDAYA, JALUR EKSTREM & ANTI-PUNGLI (BE-1 · PILAR 1, 3, 7)
   // ============================================================================

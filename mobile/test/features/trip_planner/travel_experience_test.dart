@@ -542,5 +542,176 @@ void main() {
       expect(find.byKey(const Key('btn_participant_confirm_packing')), findsNothing);
       expect(find.byKey(const Key('banner_packing_guest_readonly')), findsOneWidget);
     });
+
+    testWidgets('12. Tab Kesiapan Trip supports category filter chips and Host reorder up/down', (tester) async {
+      tester.view.physicalSize = const Size(1080, 2400);
+      tester.view.devicePixelRatio = 2.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        ApiConfig.clearAuth();
+      });
+
+      ApiConfig.setAuthSession(
+        token: 'jwt-host',
+        user: const UserProfile(id: 'host-001', phoneNumber: '0812', fullName: 'Host'),
+      );
+
+      final base = kMockOpenTrips.first;
+      final trip = OpenTripItem(
+        id: 'TRIP-RDY-POLISH',
+        hostUserId: 'host-001',
+        title: base.title,
+        singleDestination: base.singleDestination,
+        coverUrl: base.coverUrl,
+        departureDate: base.departureDate,
+        returnDate: base.returnDate,
+        departureTime: base.departureTime,
+        duration: base.duration,
+        meetingPointName: base.meetingPointName,
+        meetingPointAddress: base.meetingPointAddress,
+        meetingPointLat: base.meetingPointLat,
+        meetingPointLng: base.meetingPointLng,
+        googleMapsUrl: base.googleMapsUrl,
+        pricePerPerson: base.pricePerPerson,
+        quotaMax: base.quotaMax,
+        quotaFilled: base.quotaFilled,
+        organizer: base.organizer,
+        offlineRules: base.offlineRules,
+        itinerary: List<TripItineraryStep>.from(base.itinerary),
+        readinessChecklist: [
+          TripReadinessItem(
+            id: 'r1',
+            title: 'Armada Hiace',
+            description: 'Vendor',
+            category: 'Transportasi',
+            isDone: false,
+          ),
+          TripReadinessItem(
+            id: 'r2',
+            title: 'Cek Cuaca BMKG',
+            description: 'Radar Sumbar',
+            category: 'Keamanan',
+            isDone: false,
+          ),
+        ],
+        jobdeskList: base.jobdeskList,
+        packingList: <TripPackingItem>[],
+        messages: base.messages,
+        whatsappGroupLink: base.whatsappGroupLink,
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(home: Scaffold(body: TripPlannerDetailSheet(trip: trip))),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.textContaining('Kesiapan Trip'));
+      await tester.pumpAndSettle();
+
+      // Reorder: tekan tombol turun pada item indeks 0 -> urutan bertukar
+      expect(trip.readinessChecklist.first.id, 'r1');
+      await tester.tap(find.byKey(const Key('btn_readiness_down_0')));
+      await tester.pumpAndSettle();
+      expect(trip.readinessChecklist.first.id, 'r2');
+
+      // Filter chip kategori: pilih 'Transportasi' -> hanya 'Armada Hiace' tampil
+      await tester.tap(find.byKey(const Key('chip_readiness_filter_Transportasi')));
+      await tester.pumpAndSettle();
+      expect(find.text('Armada Hiace'), findsOneWidget);
+      expect(find.text('Cek Cuaca BMKG'), findsNothing);
+    });
+
+    testWidgets('13. Tab Kesiapan Trip supports rapid double-tap, delete confirmation dialog, and RefreshIndicator', (tester) async {
+      tester.view.physicalSize = const Size(1080, 2400);
+      tester.view.devicePixelRatio = 2.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        ApiConfig.clearAuth();
+      });
+
+      ApiConfig.setAuthSession(
+        token: 'jwt-host',
+        user: const UserProfile(id: 'host-001', phoneNumber: '0812', fullName: 'Host'),
+      );
+
+      final base = kMockOpenTrips.first;
+      final trip = OpenTripItem(
+        id: 'TRIP-RDY-HARDEN',
+        hostUserId: 'host-001',
+        title: base.title,
+        singleDestination: base.singleDestination,
+        coverUrl: base.coverUrl,
+        departureDate: base.departureDate,
+        returnDate: base.returnDate,
+        departureTime: base.departureTime,
+        duration: base.duration,
+        meetingPointName: base.meetingPointName,
+        meetingPointAddress: base.meetingPointAddress,
+        meetingPointLat: base.meetingPointLat,
+        meetingPointLng: base.meetingPointLng,
+        googleMapsUrl: base.googleMapsUrl,
+        pricePerPerson: base.pricePerPerson,
+        quotaMax: base.quotaMax,
+        quotaFilled: base.quotaFilled,
+        organizer: base.organizer,
+        offlineRules: base.offlineRules,
+        itinerary: List<TripItineraryStep>.from(base.itinerary),
+        readinessChecklist: [
+          TripReadinessItem(
+            id: 'r1',
+            title: 'Armada Hiace',
+            description: 'Vendor',
+            category: 'Transportasi',
+            isDone: false,
+          ),
+          TripReadinessItem(
+            id: 'r2',
+            title: 'Cek Cuaca BMKG',
+            description: 'Radar Sumbar',
+            category: 'Keamanan',
+            isDone: false,
+          ),
+        ],
+        jobdeskList: base.jobdeskList,
+        packingList: <TripPackingItem>[],
+        messages: base.messages,
+        whatsappGroupLink: base.whatsappGroupLink,
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(home: Scaffold(body: TripPlannerDetailSheet(trip: trip))),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.textContaining('Kesiapan Trip'));
+      await tester.pumpAndSettle();
+
+      // RefreshIndicator tersedia
+      expect(find.byType(RefreshIndicator), findsOneWidget);
+
+      // Rapid double-tap dua checkbox berbeda tanpa jeda -> keduanya tetap true
+      final checkboxes = find.byType(CheckboxListTile);
+      await tester.tap(checkboxes.at(0));
+      await tester.tap(checkboxes.at(1));
+      await tester.pumpAndSettle();
+      expect(trip.readinessChecklist[0].isDone, isTrue);
+      expect(trip.readinessChecklist[1].isDone, isTrue);
+
+      // Klik Hapus -> dialog konfirmasi muncul -> Batal mempertahankan item
+      await tester.tap(find.byKey(const Key('btn_readiness_delete_0')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('dialog_confirm_delete_readiness')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('btn_cancel_delete_readiness')));
+      await tester.pumpAndSettle();
+      expect(trip.readinessChecklist.length, 2);
+
+      // Klik Hapus lagi -> Konfirmasi Hapus -> item terhapus
+      await tester.tap(find.byKey(const Key('btn_readiness_delete_0')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('btn_confirm_delete_readiness')));
+      await tester.pumpAndSettle();
+      expect(trip.readinessChecklist.length, 1);
+    });
   });
 }

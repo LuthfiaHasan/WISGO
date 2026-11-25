@@ -43,14 +43,16 @@ void main() {
       // Enforce manual mode: 'Isi Otomatis' must not exist
       expect(find.text('Isi Otomatis'), findsNothing);
 
-      // Enter digits manually using the on-screen numpad
-      await tester.tap(find.widgetWithText(InkWell, '2'), warnIfMissed: false);
+      // Enter digits manually using the 4 native-keyboard TextFormField slots
+      final otpFields = find.byType(TextFormField);
+      expect(otpFields, findsNWidgets(4));
+      await tester.enterText(otpFields.at(0), '2');
       await tester.pump();
-      await tester.tap(find.widgetWithText(InkWell, '4'), warnIfMissed: false);
+      await tester.enterText(otpFields.at(1), '4');
       await tester.pump();
-      await tester.tap(find.widgetWithText(InkWell, '8'), warnIfMissed: false);
+      await tester.enterText(otpFields.at(2), '8');
       await tester.pump();
-      await tester.tap(find.widgetWithText(InkWell, '6'), warnIfMissed: false);
+      await tester.enterText(otpFields.at(3), '6');
       await tester.pump();
 
       // Digits 2, 4, 8, 6 should be present
@@ -60,7 +62,9 @@ void main() {
       expect(find.text('6'), findsWidgets);
 
       // Verify action button is enabled and displays label
-      expect(find.text('Verifikasi & Masuk Aplikasi'), findsOneWidget);
+      final verifyBtn = find.widgetWithText(ElevatedButton, 'Verifikasi & Masuk Aplikasi');
+      expect(verifyBtn, findsOneWidget);
+      expect(tester.widget<ElevatedButton>(verifyBtn).onPressed, isNotNull);
     });
 
     testWidgets('ApiConfig and ApiService session management reacts dynamically to auth changes', (tester) async {
