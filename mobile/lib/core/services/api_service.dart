@@ -841,6 +841,39 @@ class ApiService {
   }
 
   // ============================================================================
+  // 10b. OPEN TRIP / SHARED TRIPS DETAIL & MANAGEMENT (BE-2 · PILAR 6)
+  // ============================================================================
+
+  /// Ambil detail Open Trip beserta daftar peserta terdaftar
+  /// GET /api/v1/community/shared-trips/:id
+  static Future<ApiResponse<dynamic>> getSharedTripDetail(String tripId) async {
+    return await ApiClient.get('/community/shared-trips/$tripId');
+  }
+
+  /// Perbarui Open Trip oleh Host
+  /// PUT /api/v1/community/shared-trips/:id
+  static Future<ApiResponse<dynamic>> updateSharedTrip({
+    required String tripId,
+    required String userId,
+    required String title,
+    required String destinationId,
+    required DateTime departureDate,
+    required int availableSeats,
+    required double costPerPerson,
+    required String contactWa,
+  }) async {
+    return await ApiClient.put('/community/shared-trips/$tripId', body: {
+      'user_id': userId,
+      'title': title,
+      'destination_id': destinationId,
+      'departure_date': departureDate.toUtc().toIso8601String(),
+      'available_seats': availableSeats,
+      'cost_per_person': costPerPerson,
+      'contact_wa': contactWa,
+    });
+  }
+
+  // ============================================================================
   // 11. GAMIFIKASI: PASPOR DIGITAL MINANG & SERTIFIKAT (BE-2 · PILAR 6)
   // ============================================================================
 
@@ -920,6 +953,30 @@ class ApiService {
         ? userId.trim()
         : ApiConfig.currentUserId;
     return '${ApiConfig.baseUrl}/gamification/certificate/download?user_id=${Uri.encodeQueryComponent(effectiveUserId)}';
+  }
+
+  /// Ambil daftar riwayat Jejak WISGO milik akun wisatawan (BE-2)
+  /// GET /api/v1/gamification/trips?user_id=<uid>
+  static Future<ApiResponse<dynamic>> getGamificationTrips({String? userId}) async {
+    final uid = userId ?? ApiConfig.currentUserId;
+    return await ApiClient.get('/gamification/trips', queryParams: {'user_id': uid});
+  }
+
+  /// Catat / Generate Share Card Jejak WISGO (BE-2)
+  /// POST /api/v1/gamification/share-card
+  static Future<ApiResponse<dynamic>> createShareCard({
+    String? userId,
+    required String tripId,
+    required String mode, // 'transparent_sticker' | 'full_card'
+    required String caption,
+  }) async {
+    final uid = userId ?? ApiConfig.currentUserId;
+    return await ApiClient.post('/gamification/share-card', body: {
+      'user_id': uid,
+      'trip_id': tripId,
+      'mode': mode,
+      'caption': caption,
+    });
   }
 
   // ============================================================================

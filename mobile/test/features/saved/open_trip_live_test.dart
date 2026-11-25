@@ -39,8 +39,8 @@ void main() {
 
         final mainScrollable = find.byType(Scrollable).first;
 
-        // 1. Verifikasi papan Open Trip tampil (read-only) untuk Mode Tamu
-        expect(find.text('Open Trip Sumbar'), findsOneWidget);
+        // 1. Verifikasi papan Open Trip / Trip Go tampil (read-only) untuk Mode Tamu
+        expect(find.text('Trip Go Sumbar'), findsOneWidget);
         expect(find.text(kMockOpenTrips.first.title), findsOneWidget);
 
         // 2. Ketuk tombol "Daftar & Bayar" di kartu Open Trip -> wajib memicu AuthGuard

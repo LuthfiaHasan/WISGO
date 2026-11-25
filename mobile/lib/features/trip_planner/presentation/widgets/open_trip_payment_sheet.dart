@@ -574,7 +574,7 @@ class _OpenTripPaymentSheetState extends State<OpenTripPaymentSheet> {
                     Text(
                       'TRANSAKSI SISTEM RESMI WISGO',
                       style: TextStyle(
-                        fontSize: 10,
+                        fontSize: 11,
                         fontWeight: FontWeight.w800,
                         letterSpacing: 0.6,
                         color: AppColors.forest,
@@ -600,9 +600,9 @@ class _OpenTripPaymentSheetState extends State<OpenTripPaymentSheet> {
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: const Color(0xFFF9FAFB),
+              color: AppColors.creamSubtle,
               borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: const Color(0xFFE5E7EB)),
+              border: Border.all(color: AppColors.divider),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -626,7 +626,7 @@ class _OpenTripPaymentSheetState extends State<OpenTripPaymentSheet> {
                       ),
                       child: Text(
                         'Destinasi Tunggal: ${widget.trip.singleDestination}',
-                        style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: AppColors.forest),
+                        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.forest),
                       ),
                     ),
                   ],
@@ -724,21 +724,80 @@ class _OpenTripPaymentSheetState extends State<OpenTripPaymentSheet> {
           ),
           const SizedBox(height: 14),
 
+          // 1. Rincian Fasilitas & Layanan (Include & Exclude - Item 1 Spesifikasi Trip Go)
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: AppColors.creamSubtle,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: AppColors.divider),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Rincian Fasilitas Termasuk (Include):',
+                  style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: AppColors.success),
+                ),
+                const SizedBox(height: 4),
+                ...widget.trip.includes.map((inc) => Padding(
+                  padding: const EdgeInsets.only(bottom: 2),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Icon(Icons.check_circle_rounded, size: 13, color: AppColors.success),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          inc,
+                          style: const TextStyle(fontSize: 11, color: AppColors.ink),
+                        ),
+                      ),
+                    ],
+                  ),
+                )),
+                const SizedBox(height: 8),
+                const Text(
+                  'Tidak Termasuk (Exclude):',
+                  style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: AppColors.danger),
+                ),
+                const SizedBox(height: 4),
+                ...widget.trip.excludes.map((exc) => Padding(
+                  padding: const EdgeInsets.only(bottom: 2),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Icon(Icons.cancel_rounded, size: 13, color: AppColors.danger),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          exc,
+                          style: const TextStyle(fontSize: 11, color: AppColors.muted),
+                        ),
+                      ),
+                    ],
+                  ),
+                )),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+
           // Rincian Biaya Transparan
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: const Color(0xFFF9FAFB),
+              color: AppColors.creamSubtle,
               borderRadius: BorderRadius.circular(14),
             ),
             child: Column(
               children: [
-                _buildFeeRow('Tarif Trip (${_participantCount}x)', 'Rp ${_formatRupiah(_totalAmount)}'),
+                _buildFeeRow('Tarif Trip Go (${_participantCount}x)', 'Rp ${_formatRupiah(_totalAmount)}'),
                 const SizedBox(height: 6),
                 _buildFeeRow('Asuransi Keselamatan Rekreasi', 'Termasuk (Rp 0)'),
                 const SizedBox(height: 6),
-                _buildFeeRow('Proteksi Escrow Rekening Bersama', 'Gratis Resmi WISGO'),
-                const Divider(height: 16, color: Color(0xFFE5E7EB)),
+                _buildFeeRow('Proteksi Escrow Rekening Penampung', 'Gratis Resmi WISGO'),
+                const Divider(height: 16, color: AppColors.divider),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
@@ -756,24 +815,24 @@ class _OpenTripPaymentSheetState extends State<OpenTripPaymentSheet> {
             key: const Key('open_trip_payment_standards_card'),
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: const Color(0xFFF0FDF4),
+              color: AppColors.successBg,
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: const Color(0xFF22C55E).withValues(alpha: 0.3)),
+              border: Border.all(color: AppColors.success.withValues(alpha: 0.3)),
             ),
             child: const Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
                   children: [
-                    Icon(Icons.verified_user_rounded, color: Color(0xFF15803D), size: 16),
+                    Icon(Icons.verified_user_rounded, color: AppColors.success, size: 16),
                     SizedBox(width: 6),
                     Expanded(
                       child: Text(
                         'STANDAR RESMI & ESCROW OPEN TRIP WISGO',
                         style: TextStyle(
-                          fontSize: 10.5,
+                          fontSize: 11,
                           fontWeight: FontWeight.w900,
-                          color: Color(0xFF15803D),
+                          color: AppColors.success,
                           letterSpacing: 0.4,
                         ),
                       ),
@@ -787,15 +846,15 @@ class _OpenTripPaymentSheetState extends State<OpenTripPaymentSheet> {
                   '• Penyelenggara terverifikasi, SOP jelas & toleransi keterlambatan 15 mnt.\n'
                   '• Pembayaran Escrow hanya berlaku pada layanan Open Trip resmi.',
                   style: TextStyle(
-                    fontSize: 10.5,
-                    color: Color(0xFF166534),
+                    fontSize: 11,
+                    color: AppColors.forest,
                     height: 1.4,
                   ),
                 ),
               ],
             ),
           ),
-          const SizedBox(height: 18),
+          const SizedBox(height: 14),
 
           // Tombol Bayar -> Step 2 (Simulator Konfirmasi Pembayaran)
           ElevatedButton(
@@ -803,6 +862,8 @@ class _OpenTripPaymentSheetState extends State<OpenTripPaymentSheet> {
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.forest,
               foregroundColor: Colors.white,
+              disabledBackgroundColor: Colors.grey.shade300,
+              disabledForegroundColor: Colors.grey.shade500,
               padding: const EdgeInsets.symmetric(vertical: 14),
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
             ),
@@ -814,7 +875,7 @@ class _OpenTripPaymentSheetState extends State<OpenTripPaymentSheet> {
                   )
                 : Text(
                     'Bayar Rp ${_formatRupiah(_totalAmount)} via Sistem WISGO',
-                    style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800),
+                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
                   ),
           ),
         ],
@@ -1365,16 +1426,16 @@ class _OpenTripPaymentSheetState extends State<OpenTripPaymentSheet> {
         margin: const EdgeInsets.only(bottom: 8),
         padding: const EdgeInsets.all(11),
         decoration: BoxDecoration(
-          color: isSelected ? const Color(0xFFF0FDF4) : Colors.white,
+          color: isSelected ? AppColors.successBg : Colors.white,
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
-            color: isSelected ? const Color(0xFF10B981) : const Color(0xFFE5E7EB),
+            color: isSelected ? AppColors.success : AppColors.divider,
             width: isSelected ? 1.5 : 1.0,
           ),
         ),
         child: Row(
           children: [
-            Icon(icon, size: 22, color: isSelected ? const Color(0xFF059669) : AppColors.muted),
+            Icon(icon, size: 22, color: isSelected ? AppColors.success : AppColors.muted),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
@@ -1390,14 +1451,14 @@ class _OpenTripPaymentSheetState extends State<OpenTripPaymentSheet> {
                   ),
                   Text(
                     desc,
-                    style: const TextStyle(fontSize: 10.5, color: AppColors.muted),
+                    style: const TextStyle(fontSize: 11, color: AppColors.muted),
                   ),
                 ],
               ),
             ),
             Icon(
               isSelected ? Icons.check_circle_rounded : Icons.radio_button_off_rounded,
-              color: isSelected ? const Color(0xFF10B981) : AppColors.muted,
+              color: isSelected ? AppColors.success : AppColors.muted,
               size: 20,
             ),
           ],
@@ -1415,7 +1476,7 @@ class _OpenTripPaymentSheetState extends State<OpenTripPaymentSheet> {
             label,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 11.5, color: Color(0xFF4B5563)),
+            style: const TextStyle(fontSize: 11.5, color: AppColors.muted),
           ),
         ),
         const SizedBox(width: 8),
@@ -1425,7 +1486,7 @@ class _OpenTripPaymentSheetState extends State<OpenTripPaymentSheet> {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             textAlign: TextAlign.right,
-            style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: Color(0xFF1F2937)),
+            style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: AppColors.ink),
           ),
         ),
       ],

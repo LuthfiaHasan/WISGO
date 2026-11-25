@@ -8,6 +8,7 @@ import 'package:geolocator/geolocator.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_config.dart';
 import '../../../core/services/api_service.dart';
+import '../../../core/theme/app_colors.dart';
 import '../models/gamification_model.dart';
 
 /// Service Gamifikasi WISGO terpusat (ChangeNotifier Singleton):
@@ -256,8 +257,8 @@ class GamificationService extends ChangeNotifier {
         title: 'Lencana Beginner',
         subtitle: 'Level 1 – Awal Penjelajahan',
         category: 'Grade',
-        icon: Icons.explore_outlined,
-        color: Color(0xFF6B7280),
+        icon: Icons.hiking_rounded,
+        color: AppColors.muted,
         isUnlocked: true,
         requirementDescription: 'Mulai perjalanan dan check-in GPS pertama di Sumatera Barat',
       ),
@@ -266,29 +267,32 @@ class GamificationService extends ChangeNotifier {
         title: 'Lencana Explorer',
         subtitle: 'Level 2 – Penjelajah Aktif',
         category: 'Grade',
-        icon: Icons.hiking_rounded,
-        color: Color(0xFF16A34A),
+        icon: Icons.explore_rounded,
+        color: AppColors.pinNavigasiBiru,
         isUnlocked: false,
+        xpReward: 200,
         requirementDescription: 'Raih minimal 300 XP dari check-in & misi destinasi',
       ),
       const GamificationBadge(
         id: 'badge_grade_3',
-        title: 'Lencana Pathfinder',
-        subtitle: 'Level 3 – Perintis Jalur',
+        title: 'Lencana Adventurer',
+        subtitle: 'Level 3 – Penakluk Medan',
         category: 'Grade',
-        icon: Icons.route_rounded,
-        color: Color(0xFF0D9488),
+        icon: Icons.terrain_rounded,
+        color: AppColors.success,
         isUnlocked: false,
+        xpReward: 300,
         requirementDescription: 'Raih minimal 700 XP penjelajahan',
       ),
       const GamificationBadge(
         id: 'badge_grade_4',
         title: 'Lencana Trailblazer',
-        subtitle: 'Level 4 – Penakluk Alam Minang',
+        subtitle: 'Level 4 – Perintis Rute',
         category: 'Grade',
-        icon: Icons.terrain_rounded,
-        color: Color(0xFFD97706),
+        icon: Icons.stars_rounded,
+        color: AppColors.warning,
         isUnlocked: false,
+        xpReward: 400,
         requirementDescription: 'Raih minimal 1.200 XP penjelajahan',
       ),
       const GamificationBadge(
@@ -297,7 +301,7 @@ class GamificationService extends ChangeNotifier {
         subtitle: 'Level 5 – Maestro Ranah Minang',
         category: 'Grade',
         icon: Icons.auto_awesome_rounded,
-        color: Color(0xFF7C3AED),
+        color: AppColors.forest,
         isUnlocked: false,
         requirementDescription: 'Raih 2.000+ XP dan tuntaskan 10/10 Paspor Digital',
       ),
@@ -307,8 +311,9 @@ class GamificationService extends ChangeNotifier {
         subtitle: '10/10 Destinasi Ikonik Tuntas',
         category: 'Tantangan',
         icon: Icons.workspace_premium_rounded,
-        color: Color(0xFFC89242),
+        color: AppColors.goldMinang,
         isUnlocked: false,
+        xpReward: 500,
         requirementDescription: 'Kumpulkan seluruh 10 stempel Paspor Digital Minang',
       ),
     ];
@@ -486,7 +491,7 @@ class GamificationService extends ChangeNotifier {
             pointsEarned: 100,
             note: 'Stempel Paspor Digital Terverifikasi (≤ 200m) • ${s.badgeName}',
             icon: Icons.verified_rounded,
-            iconColor: const Color(0xFF16A34A),
+            iconColor: AppColors.success,
           ),
         )
         .toList();

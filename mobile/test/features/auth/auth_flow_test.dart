@@ -74,9 +74,11 @@ void main() {
       expect(ApiConfig.currentUser, isNull);
 
       UserProfile? observedUser;
-      ApiConfig.authNotifier.addListener(() {
+      void listener() {
         observedUser = ApiConfig.currentUser;
-      });
+      }
+
+      ApiConfig.authNotifier.addListener(listener);
 
       // Authenticate via setAuthSession
       const mockProfile = UserProfile(
@@ -101,6 +103,8 @@ void main() {
       expect(ApiConfig.authToken, isNull);
       expect(ApiConfig.currentUser, isNull);
       expect(observedUser, isNull);
+
+      ApiConfig.authNotifier.removeListener(listener);
     });
   });
 }

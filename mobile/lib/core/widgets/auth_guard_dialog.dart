@@ -5,7 +5,7 @@ import '../../features/auth/presentation/screens/login_screen.dart';
 
 /// Helper terpusat untuk memagari fitur yang memerlukan akun terautentikasi (Auth Guard)
 /// - Menjalankan callback langsung jika pengguna sudah login (`ApiConfig.isAuthenticated == true`)
-/// - Menampilkan bottom sheet bernuansa Minangkabau jika pengguna masih dalam Mode Tamu
+/// - Menampilkan bottom sheet bernuansa Minangkabau (desain.md Section 07.1, Radius 28px) jika masih Mode Tamu
 class AuthGuard {
   /// Periksa status autentikasi sebelum mengeksekusi aksi
   static void check(
@@ -49,7 +49,7 @@ Future<void> showAuthGuardDialog(
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
-    barrierColor: Colors.black.withOpacity(0.55),
+    barrierColor: Colors.black.withValues(alpha: 0.55),
     builder: (sheetContext) => AuthGuardDialog(
       featureName: featureName,
       onAuthenticated: onAuthenticated,
@@ -57,8 +57,7 @@ Future<void> showAuthGuardDialog(
   );
 }
 
-/// Komponen Bottom Sheet Elegan dengan Palet Minangkabau Resmi
-/// (Forest #193D22, Cream #FAF3E6, Terracotta #E65F2B, Radius 28px)
+/// Komponen Bottom Sheet Elegan dengan Palet Minangkabau Resmi (AppColors, Radius 28px)
 class AuthGuardDialog extends StatelessWidget {
   final String featureName;
   final VoidCallback? onAuthenticated;
@@ -90,7 +89,6 @@ class AuthGuardDialog extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          // Drag handle Minang
           Center(
             child: Container(
               width: 44,
@@ -102,15 +100,16 @@ class AuthGuardDialog extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 22),
-
-          // Lencana Khas Minang (Rumah Gadang / Shield Icon)
           Container(
             width: 68,
             height: 68,
             decoration: BoxDecoration(
               color: AppColors.coralTint,
               shape: BoxShape.circle,
-              border: Border.all(color: AppColors.terracotta.withOpacity(0.35), width: 2),
+              border: Border.all(
+                color: AppColors.terracotta.withValues(alpha: 0.35),
+                width: 2,
+              ),
             ),
             child: const Center(
               child: Icon(
@@ -121,8 +120,6 @@ class AuthGuardDialog extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 18),
-
-          // Judul Utama
           const Text(
             'Masuk Terlebih Dahulu',
             textAlign: TextAlign.center,
@@ -134,8 +131,6 @@ class AuthGuardDialog extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 10),
-
-          // Deskripsi Kontekstual Fitur
           Text(
             'Fitur $featureName memerlukan akun WhatsApp terverifikasi agar data dan stempel tersimpan aman ke cloud.',
             textAlign: TextAlign.center,
@@ -147,8 +142,6 @@ class AuthGuardDialog extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 20),
-
-          // Manfaat Akun Terverifikasi
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             decoration: BoxDecoration(
@@ -176,8 +169,6 @@ class AuthGuardDialog extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 24),
-
-          // Tombol Aksi 1: Masuk dengan WhatsApp (Hijau Hutan Minang #193D22)
           SizedBox(
             width: double.infinity,
             height: 52,
@@ -217,8 +208,6 @@ class AuthGuardDialog extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 12),
-
-          // Tombol Aksi 2: Lanjutkan sebagai Tamu / Nanti Saja (Outlined)
           SizedBox(
             width: double.infinity,
             height: 48,

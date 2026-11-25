@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../../../core/localization/app_locale.dart';
 import '../../../../core/theme/app_colors.dart';
-import '../services/osrm_route_service.dart';
 
 /// Gaya peta real (tanpa perlu API Key berbayar)
 enum SumbarMapLayer {
@@ -103,7 +103,7 @@ const List<SumbarMapDestination> kSumbarMapDestinations = [
       LatLng(-0.9890, 100.4025),
       LatLng(-1.0086, 100.4284),
     ],
-    color: Color(0xFF1E5B82),
+    color: AppColors.info,
     icon: Icons.water_drop_rounded,
   ),
   SumbarMapDestination(
@@ -121,7 +121,7 @@ const List<SumbarMapDestination> kSumbarMapDestinations = [
       LatLng(-1.1320, 100.4420),
       LatLng(-1.2016, 100.4158),
     ],
-    color: Color(0xFFC89242),
+    color: AppColors.goldMinang,
     icon: Icons.sailing_rounded,
   ),
   SumbarMapDestination(
@@ -138,7 +138,7 @@ const List<SumbarMapDestination> kSumbarMapDestinations = [
       LatLng(-0.6870, 100.2890),
       LatLng(-0.6736, 100.3208),
     ],
-    color: Color(0xFF0F766E),
+    color: AppColors.brush,
     icon: Icons.forest_rounded,
   ),
   SumbarMapDestination(
@@ -155,7 +155,7 @@ const List<SumbarMapDestination> kSumbarMapDestinations = [
       LatLng(-0.4640, 100.3988),
       LatLng(-0.4539, 100.4932),
     ],
-    color: Color(0xFFB45309),
+    color: AppColors.warningDark,
     icon: Icons.temple_buddhist_rounded,
   ),
   SumbarMapDestination(
@@ -173,7 +173,7 @@ const List<SumbarMapDestination> kSumbarMapDestinations = [
       LatLng(-0.4539, 100.4932),
       LatLng(-0.4713, 100.6214),
     ],
-    color: Color(0xFF9A3412),
+    color: AppColors.warningDark,
     icon: Icons.account_balance_rounded,
   ),
   SumbarMapDestination(
@@ -191,7 +191,7 @@ const List<SumbarMapDestination> kSumbarMapDestinations = [
       LatLng(-0.3800, 100.3850),
       LatLng(-0.3051, 100.3692),
     ],
-    color: Color(0xFFDC2626),
+    color: AppColors.danger,
     icon: Icons.location_city_rounded,
   ),
   SumbarMapDestination(
@@ -210,7 +210,7 @@ const List<SumbarMapDestination> kSumbarMapDestinations = [
       LatLng(-0.2780, 100.2610),
       LatLng(-0.3125, 100.1869),
     ],
-    color: Color(0xFF0284C7),
+    color: AppColors.info,
     icon: Icons.water_rounded,
   ),
   SumbarMapDestination(
@@ -229,7 +229,7 @@ const List<SumbarMapDestination> kSumbarMapDestinations = [
       LatLng(-0.2230, 100.6320),
       LatLng(-0.2007, 100.7131),
     ],
-    color: Color(0xFF15803D),
+    color: AppColors.success,
     icon: Icons.park_rounded,
   ),
   SumbarMapDestination(
@@ -248,27 +248,236 @@ const List<SumbarMapDestination> kSumbarMapDestinations = [
       LatLng(-0.2230, 100.6320),
       LatLng(-0.1023, 100.6728),
     ],
-    color: Color(0xFF166534),
+    color: AppColors.forest,
     icon: Icons.terrain_rounded,
+  ),
+  SumbarMapDestination(
+    id: 'masjid-raya-sumbar',
+    name: 'Masjid Raya Syekh Ahmad Khatib',
+    region: 'Padang Utara, Kota Padang',
+    category: 'Sejarah & Budaya',
+    distanceLabel: '3.2 km',
+    durationLabel: '10 mnt',
+    position: LatLng(-0.9242, 100.3624),
+    routeFromPadang: [
+      LatLng(-0.9471, 100.3543),
+      LatLng(-0.9242, 100.3624),
+    ],
+    color: AppColors.goldMinang,
+    icon: Icons.mosque_rounded,
+  ),
+  SumbarMapDestination(
+    id: 'pantai-air-manis',
+    name: 'Pantai Air Manis & Malin Kundang',
+    region: 'Padang Selatan, Kota Padang',
+    category: 'Pantai & Budaya',
+    distanceLabel: '10 km',
+    durationLabel: '22 mnt',
+    position: LatLng(-0.9906, 100.3596),
+    routeFromPadang: [
+      LatLng(-0.9471, 100.3543),
+      LatLng(-0.9906, 100.3596),
+    ],
+    color: AppColors.info,
+    icon: Icons.beach_access_rounded,
+  ),
+  SumbarMapDestination(
+    id: 'taplau-pantai-padang',
+    name: 'Taplau Pantai Padang',
+    region: 'Padang Barat, Kota Padang',
+    category: 'Pantai & Bahari',
+    distanceLabel: '2.5 km',
+    durationLabel: '8 mnt',
+    position: LatLng(-0.9378, 100.3504),
+    routeFromPadang: [
+      LatLng(-0.9471, 100.3543),
+      LatLng(-0.9378, 100.3504),
+    ],
+    color: AppColors.info,
+    icon: Icons.waves_rounded,
+  ),
+  SumbarMapDestination(
+    id: 'kota-tua-padang',
+    name: 'Kota Tua & Jembatan Siti Nurbaya',
+    region: 'Padang Selatan, Kota Padang',
+    category: 'Sejarah & Budaya',
+    distanceLabel: '3.5 km',
+    durationLabel: '11 mnt',
+    position: LatLng(-0.9636, 100.3609),
+    routeFromPadang: [
+      LatLng(-0.9471, 100.3543),
+      LatLng(-0.9636, 100.3609),
+    ],
+    color: AppColors.warningDark,
+    icon: Icons.account_balance_rounded,
+  ),
+  SumbarMapDestination(
+    id: 'pulau-pasumpahan',
+    name: 'Pulau Pasumpahan',
+    region: 'Bungus, Kota Padang',
+    category: 'Pantai & Bahari',
+    distanceLabel: '24 km',
+    durationLabel: '55 mnt',
+    position: LatLng(-1.1194, 100.3672),
+    routeFromPadang: [
+      LatLng(-0.9471, 100.3543),
+      LatLng(-1.1194, 100.3672),
+    ],
+    color: AppColors.goldMinang,
+    icon: Icons.sailing_rounded,
+  ),
+  SumbarMapDestination(
+    id: 'museum-adityawarman',
+    name: 'Museum Adityawarman',
+    region: 'Padang Barat, Kota Padang',
+    category: 'Sejarah & Budaya',
+    distanceLabel: '1.8 km',
+    durationLabel: '6 mnt',
+    position: LatLng(-0.9539, 100.3556),
+    routeFromPadang: [
+      LatLng(-0.9471, 100.3543),
+      LatLng(-0.9539, 100.3556),
+    ],
+    color: AppColors.warningDark,
+    icon: Icons.museum_rounded,
   ),
 ];
 
-/// Peta Interaktif Real Sumatera Barat menggunakan flutter_map + Carto Voyager / Esri Satellite / Esri Topo
+/// Kategori filter cepat untuk Tab Peta Wisata Sumbar
+enum SumbarMapCategory {
+  semua('Semua', 'All', Icons.explore_rounded),
+  pantai('Pantai & Bahari', 'Beach & Sea', Icons.sailing_rounded),
+  gunung('Gunung & Alam', 'Mountain & Nature', Icons.terrain_rounded),
+  airTerjun('Air Terjun', 'Waterfalls', Icons.water_drop_rounded),
+  budaya('Budaya', 'Culture', Icons.account_balance_rounded);
+
+  const SumbarMapCategory(this.labelId, this.labelEn, this.icon);
+  final String labelId;
+  final String labelEn;
+  final IconData icon;
+
+  String get label => AppLocale.isEn ? labelEn : labelId;
+
+  bool matches(SumbarMapDestination dest) {
+    if (this == SumbarMapCategory.semua) return true;
+    final cat = dest.category.toLowerCase();
+    switch (this) {
+      case SumbarMapCategory.semua:
+        return true;
+      case SumbarMapCategory.pantai:
+        return cat.contains('pantai') || cat.contains('bahari') || cat.contains('danau');
+      case SumbarMapCategory.gunung:
+        return cat.contains('gunung') ||
+            cat.contains('puncak') ||
+            cat.contains('hutan') ||
+            cat.contains('lembah');
+      case SumbarMapCategory.airTerjun:
+        return cat.contains('air terjun');
+      case SumbarMapCategory.budaya:
+        return cat.contains('budaya') ||
+            cat.contains('adat') ||
+            cat.contains('sejarah') ||
+            cat.contains('ikon');
+    }
+  }
+}
+
+/// Mengembalikan daftar destinasi peta yang sesuai dengan filter kategori aktif
+List<SumbarMapDestination> filterSumbarMapDestinations(
+  SumbarMapCategory category,
+) {
+  return kSumbarMapDestinations.where(category.matches).toList();
+}
+
+/// Helper terpusat untuk membuka rute destinasi di Google Maps secara ringan & stabil
+/// (Android/iOS/Web). Menggunakan Universal Google Maps Directions URL agar langsung
+/// membuka aplikasi Google Maps pada layar pratinjau rute (tidak freeze/lag menunggu
+/// GPS lock seperti mode `google.navigation:` di emulator), dengan fallback `geo:`.
+bool _isLaunchingExternalMaps = false;
+
+Future<bool> launchWisgoGoogleMapsRoute({
+  required double lat,
+  required double lng,
+  String? destinationName,
+}) async {
+  if (_isLaunchingExternalMaps) return false;
+  _isLaunchingExternalMaps = true;
+  try {
+    final directionsUri = Uri.https('www.google.com', '/maps/dir/', {
+      'api': '1',
+      'destination': '$lat,$lng',
+      'travelmode': 'driving',
+    });
+    if (await launchUrl(directionsUri, mode: LaunchMode.externalApplication)) {
+      return true;
+    }
+
+    final encodedLabel = Uri.encodeComponent(destinationName ?? '$lat,$lng');
+    final geoUri = Uri.parse('geo:$lat,$lng?q=$lat,$lng($encodedLabel)');
+    if (await launchUrl(geoUri, mode: LaunchMode.externalApplication)) {
+      return true;
+    }
+
+    return await launchUrl(directionsUri, mode: LaunchMode.platformDefault);
+  } catch (_) {
+    return false;
+  } finally {
+    Future<void>.delayed(const Duration(milliseconds: 600), () {
+      _isLaunchingExternalMaps = false;
+    });
+  }
+}
+
+/// Helper terpusat untuk membuka pencarian lokasi sekitar di Google Maps (RM Padang, SPBU, Masjid, ATM)
+Future<bool> launchWisgoGoogleMapsSearch(String query) async {
+  if (_isLaunchingExternalMaps) return false;
+  _isLaunchingExternalMaps = true;
+  try {
+    final searchUri = Uri.https('www.google.com', '/maps/search/', {
+      'api': '1',
+      'query': query,
+    });
+    if (await launchUrl(searchUri, mode: LaunchMode.externalApplication)) {
+      return true;
+    }
+    final geoSearchUri = Uri.parse('geo:0,0?q=${Uri.encodeComponent(query)}');
+    if (await launchUrl(geoSearchUri, mode: LaunchMode.externalApplication)) {
+      return true;
+    }
+    return await launchUrl(searchUri, mode: LaunchMode.platformDefault);
+  } catch (_) {
+    return false;
+  } finally {
+    Future<void>.delayed(const Duration(milliseconds: 600), () {
+      _isLaunchingExternalMaps = false;
+    });
+  }
+}
+
+/// Peta Interaktif Real Sumatera Barat menggunakan flutter_map + Esri Street / Satellite / Topo
 class SumbarRealMapWidget extends StatefulWidget {
   const SumbarRealMapWidget({
     super.key,
     this.height = 310,
+    this.destinations,
     this.selectedDestinationId,
     this.onDestinationSelected,
+    this.onOpenDestinationDetail,
     this.onOpenFullShunlu,
     this.compactNavigationTitle,
+    this.onLaunchGoogleMapsRoute,
+    this.onOpenGoogleMapsHub,
   });
 
   final double height;
+  final List<SumbarMapDestination>? destinations;
   final String? selectedDestinationId;
   final ValueChanged<SumbarMapDestination>? onDestinationSelected;
+  final ValueChanged<SumbarMapDestination>? onOpenDestinationDetail;
   final VoidCallback? onOpenFullShunlu;
   final String? compactNavigationTitle;
+  final ValueChanged<SumbarMapDestination>? onLaunchGoogleMapsRoute;
+  final VoidCallback? onOpenGoogleMapsHub;
 
   @override
   State<SumbarRealMapWidget> createState() => _SumbarRealMapWidgetState();
@@ -280,123 +489,76 @@ class _SumbarRealMapWidgetState extends State<SumbarRealMapWidget> {
   String? _selectedId;
   double _currentZoom = 8.4;
 
-  // State rute jalan raya nyata (OSRM — mengikuti jalan sungguhan + alternatif)
-  List<RoadRouteOption>? _roadRoutes;
-  int _activeRouteIndex = 0;
-  bool _isLoadingRoute = false;
-
   static const LatLng _sumbarCenter = LatLng(-0.62, 100.43);
+
+  Future<void> _launchGmapsRoute(SumbarMapDestination dest) async {
+    if (widget.onLaunchGoogleMapsRoute != null) {
+      widget.onLaunchGoogleMapsRoute!(dest);
+      return;
+    }
+    await launchWisgoGoogleMapsRoute(
+      lat: dest.position.latitude,
+      lng: dest.position.longitude,
+      destinationName: dest.name,
+    );
+  }
+
+  List<SumbarMapDestination> get _visibleDestinations =>
+      widget.destinations ?? kSumbarMapDestinations;
 
   @override
   void initState() {
     super.initState();
     _selectedId = widget.selectedDestinationId;
-    final initial = _findById(_selectedId);
-    if (initial != null) {
-      _loadRoadRouteFor(initial);
-    }
   }
 
   @override
   void didUpdateWidget(covariant SumbarRealMapWidget oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.selectedDestinationId != oldWidget.selectedDestinationId &&
-        widget.selectedDestinationId != null) {
+    if (widget.selectedDestinationId != oldWidget.selectedDestinationId) {
       setState(() {
         _selectedId = widget.selectedDestinationId;
-        _activeRouteIndex = 0;
       });
       final target = _findById(widget.selectedDestinationId);
       if (target != null) {
         _focusDestination(target);
-        _loadRoadRouteFor(target);
       }
     }
-  }
-
-  Future<void> _loadRoadRouteFor(SumbarMapDestination dest) async {
-    final cached = OsrmRouteService.getCached(kPadangUserPosition, dest.position);
-    if (cached != null) {
-      if (!mounted) return;
+    if (_selectedId != null &&
+        !_visibleDestinations.any((d) => d.id == _selectedId)) {
       setState(() {
-        _roadRoutes = cached;
-        _activeRouteIndex = 0;
-        _isLoadingRoute = false;
+        _selectedId = null;
       });
-      _fitRouteBounds(cached.first.points);
-      return;
     }
-
-    setState(() {
-      _isLoadingRoute = true;
-      _roadRoutes = null;
-      _activeRouteIndex = 0;
-    });
-
-    final routes = await OsrmRouteService.fetchRoutes(
-      origin: kPadangUserPosition,
-      destination: dest.position,
-    );
-
-    if (!mounted || _selectedId != dest.id) return;
-    setState(() {
-      _roadRoutes = routes;
-      _activeRouteIndex = 0;
-      _isLoadingRoute = false;
-    });
-    if (routes != null && routes.isNotEmpty) {
-      _fitRouteBounds(routes.first.points);
-    }
-  }
-
-  void _fitRouteBounds(List<LatLng> points) {
-    if (points.length < 2) return;
-    try {
-      final bounds = LatLngBounds.fromPoints(points);
-      _mapController.fitCamera(
-        CameraFit.bounds(
-          bounds: bounds,
-          padding: const EdgeInsets.fromLTRB(34, 52, 48, 108),
-        ),
-      );
-    } catch (_) {}
   }
 
   SumbarMapDestination? _findById(String? id) {
     if (id == null) return null;
-    for (final d in kSumbarMapDestinations) {
+    for (final d in _visibleDestinations) {
       if (d.id == id) return d;
     }
     return null;
   }
 
+  String _shortPinLabel(String name) {
+    if (name.contains('&')) {
+      return name.split('&').first.trim();
+    }
+    final words = name.trim().split(RegExp(r'\s+'));
+    if (words.length <= 3) return name;
+    return words.take(3).join(' ');
+  }
+
   void _focusDestination(SumbarMapDestination dest) {
-    final midLat = (kPadangUserPosition.latitude + dest.position.latitude) / 2;
-    final midLng = (kPadangUserPosition.longitude + dest.position.longitude) / 2;
-    final dist = const Distance().as(
-      LengthUnit.Kilometer,
-      kPadangUserPosition,
-      dest.position,
-    );
-    final zoom = dist < 10
-        ? 13.0
-        : dist < 30
-            ? 11.2
-            : dist < 70
-                ? 9.8
-                : 8.8;
-    _currentZoom = zoom;
+    _currentZoom = 11.5;
     try {
-      _mapController.move(LatLng(midLat, midLng), zoom);
+      _mapController.move(dest.position, _currentZoom);
     } catch (_) {}
   }
 
   void _resetOverview() {
     setState(() {
       _selectedId = null;
-      _roadRoutes = null;
-      _activeRouteIndex = 0;
-      _isLoadingRoute = false;
     });
     _currentZoom = 8.4;
     try {
@@ -411,263 +573,34 @@ class _SumbarRealMapWidgetState extends State<SumbarRealMapWidget> {
     } catch (_) {}
   }
 
-  void _openTurnByTurnSheet(
-    SumbarMapDestination dest,
-    RoadRouteOption route,
-  ) {
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) {
-        return DraggableScrollableSheet(
-          initialChildSize: 0.62,
-          minChildSize: 0.4,
-          maxChildSize: 0.88,
-          expand: false,
-          builder: (_, scrollCtrl) {
-            return Container(
-              decoration: const BoxDecoration(
-                color: AppColors.cream,
-                borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-              ),
-              child: Column(
-                children: [
-                  const SizedBox(height: 10),
-                  Container(
-                    width: 40,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: AppColors.warmBorder,
-                      borderRadius: BorderRadius.circular(99),
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(18, 12, 18, 12),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 40,
-                          height: 40,
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF1A73E8),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: const Icon(
-                            Icons.directions_car_rounded,
-                            color: Colors.white,
-                            size: 21,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                dest.name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w800,
-                                  color: AppColors.ink,
-                                ),
-                              ),
-                              Text(
-                                '${route.formattedDistance} • ${route.formattedDuration} • ${AppLocale.tr('Jalur Jalan Nyata', 'Real Road Route')}',
-                                style: const TextStyle(
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: Color(0xFF1A73E8),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        IconButton(
-                          onPressed: () => Navigator.pop(ctx),
-                          icon: const Icon(Icons.close_rounded, size: 20),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const Divider(height: 1, color: AppColors.warmBorder),
-                  Expanded(
-                    child: ListView.separated(
-                      controller: scrollCtrl,
-                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-                      itemCount: route.steps.length,
-                      separatorBuilder: (_, __) => const Divider(
-                        height: 1,
-                        indent: 48,
-                        color: AppColors.warmBorder,
-                      ),
-                      itemBuilder: (_, idx) {
-                        final step = route.steps[idx];
-                        final isFirstOrLast =
-                            idx == 0 || idx == route.steps.length - 1;
-                        return Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 10),
-                          child: Row(
-                            children: [
-                              Container(
-                                width: 34,
-                                height: 34,
-                                decoration: BoxDecoration(
-                                  color: isFirstOrLast
-                                      ? AppColors.sage
-                                      : const Color(0xFFE8F0FE),
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                child: Icon(
-                                  step.icon,
-                                  size: 18,
-                                  color: isFirstOrLast
-                                      ? AppColors.forest
-                                      : const Color(0xFF1A73E8),
-                                ),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      step.instruction,
-                                      style: const TextStyle(
-                                        fontSize: 12.5,
-                                        fontWeight: FontWeight.w700,
-                                        color: AppColors.ink,
-                                      ),
-                                    ),
-                                    if (step.distanceMeters > 0)
-                                      Text(
-                                        step.formattedDistance,
-                                        style: const TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w600,
-                                          color: AppColors.muted,
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                ],
-              ),
-            );
-          },
-        );
-      },
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final selectedDest = _findById(_selectedId);
 
-    // Garis arteri utama Trans-Sumatera (tampil saat overview belum memilih satu tujuan)
-    final mainArtery = kSumbarMapDestinations
-        .firstWhere((d) => d.id == 'lembah-harau')
-        .routeFromPadang;
-
-    final routes = _roadRoutes;
-    final hasRealRoutes =
-        selectedDest != null && routes != null && routes.isNotEmpty;
-    final safeRouteIdx =
-        hasRealRoutes ? _activeRouteIndex.clamp(0, routes.length - 1) : 0;
-    final activeRoadRoute = hasRealRoutes ? routes[safeRouteIdx] : null;
-
-    final activePolylinePoints =
-        activeRoadRoute?.points ?? selectedDest?.routeFromPadang ?? mainArtery;
-
-    // Susun polyline: rute alternatif (abu-biru lembut) di bawah, rute aktif (biru Google Maps) di atas
-    final polylines = <Polyline>[];
-    if (hasRealRoutes && routes.length > 1) {
-      for (var i = 0; i < routes.length; i++) {
-        if (i == safeRouteIdx) continue;
-        polylines.add(
-          Polyline(
-            points: routes[i].points,
-            strokeWidth: 7.0,
-            color: Colors.white.withValues(alpha: 0.85),
-          ),
-        );
-        polylines.add(
-          Polyline(
-            points: routes[i].points,
-            strokeWidth: 4.2,
-            color: const Color(0xFF94A3B8).withValues(alpha: 0.92),
-          ),
-        );
-      }
-    }
-
-    // Rute utama terpilih (mengikuti jalan nyata seperti Google Maps!)
-    polylines.addAll([
-      Polyline(
-        points: activePolylinePoints,
-        strokeWidth: selectedDest != null ? 8.2 : 6.0,
-        color: selectedDest != null
-            ? const Color(0xFF0F4C81).withValues(alpha: 0.85)
-            : Colors.white.withValues(alpha: 0.9),
-      ),
-      Polyline(
-        points: activePolylinePoints,
-        strokeWidth: selectedDest != null ? 5.2 : 3.5,
-        color: selectedDest != null
-            ? const Color(0xFF1A73E8)
-            : AppColors.forest,
-      ),
-    ]);
-
-    // Langkah belokan pertama yang bermakna untuk preview di kartu bawah
-    RoadRouteStep? nextTurnStep;
-    if (activeRoadRoute != null && activeRoadRoute.steps.length > 1) {
-      nextTurnStep = activeRoadRoute.steps[1];
-    } else if (activeRoadRoute != null && activeRoadRoute.steps.isNotEmpty) {
-      nextTurnStep = activeRoadRoute.steps.first;
-    }
-
     return Container(
       height: widget.height,
       decoration: BoxDecoration(
-        color: const Color(0xFFE5EDE7),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppColors.forest.withValues(alpha: 0.45), width: 1.5),
+        color: AppColors.sage,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: AppColors.warmBorder, width: 1.2),
         boxShadow: [
           BoxShadow(
-            color: AppColors.ink.withValues(alpha: 0.08),
-            blurRadius: 14,
-            offset: const Offset(0, 4),
+            color: AppColors.ink.withValues(alpha: 0.06),
+            blurRadius: 18,
+            offset: const Offset(0, 6),
           ),
         ],
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(18.5),
+        borderRadius: BorderRadius.circular(22.8),
         child: Stack(
           children: [
-            // 1. REAL INTERACTIVE FLUTTER MAP (Esri Street / Satellite Hybrid / Topo)
+            // 1. REAL INTERACTIVE FLUTTER MAP (Ringan: tanpa garis rute / OSRM tracking)
             FlutterMap(
               mapController: _mapController,
               options: MapOptions(
-                initialCenter: selectedDest != null
-                    ? LatLng(
-                        (kPadangUserPosition.latitude +
-                                selectedDest.position.latitude) /
-                            2,
-                        (kPadangUserPosition.longitude +
-                                selectedDest.position.longitude) /
-                            2,
-                      )
-                    : _sumbarCenter,
-                initialZoom: selectedDest != null ? 10.8 : 8.4,
+                initialCenter: selectedDest?.position ?? _sumbarCenter,
+                initialZoom: selectedDest != null ? 11.5 : 8.4,
                 minZoom: 6.5,
                 maxZoom: 18.0,
                 onPositionChanged: (pos, _) {
@@ -687,9 +620,6 @@ class _SumbarRealMapWidgetState extends State<SumbarRealMapWidget> {
                     maxZoom: 18,
                   ),
 
-                // Polyline Rute Jalan Nyata (OSRM + Alternatif seperti Google Maps)
-                PolylineLayer(polylines: polylines),
-
                 // Markers: Lokasi Pengguna + 10 Destinasi Sumbar
                 MarkerLayer(
                   markers: [
@@ -700,7 +630,7 @@ class _SumbarRealMapWidgetState extends State<SumbarRealMapWidget> {
                       height: 36,
                       child: Container(
                         decoration: BoxDecoration(
-                          color: const Color(0xFF2563EB).withValues(alpha: 0.22),
+                          color: AppColors.pinNavigasiBiru.withValues(alpha: 0.22),
                           shape: BoxShape.circle,
                         ),
                         child: Center(
@@ -708,12 +638,12 @@ class _SumbarRealMapWidgetState extends State<SumbarRealMapWidget> {
                             width: 16,
                             height: 16,
                             decoration: BoxDecoration(
-                              color: const Color(0xFF2563EB),
+                              color: AppColors.pinNavigasiBiru,
                               shape: BoxShape.circle,
                               border: Border.all(color: Colors.white, width: 2.5),
                               boxShadow: [
                                 BoxShadow(
-                                  color: const Color(0xFF2563EB).withValues(alpha: 0.5),
+                                  color: AppColors.pinNavigasiBiru.withValues(alpha: 0.5),
                                   blurRadius: 6,
                                 ),
                               ],
@@ -723,44 +653,91 @@ class _SumbarRealMapWidgetState extends State<SumbarRealMapWidget> {
                       ),
                     ),
 
-                    // 10 Marker Destinasi Asli Sumbar
-                    ...kSumbarMapDestinations.map((dest) {
+                    // Marker Destinasi Asli Sumbar (tersaring sesuai kategori aktif)
+                    ..._visibleDestinations.map((dest) {
                       final isSelected = dest.id == _selectedId;
                       return Marker(
                         point: dest.position,
-                        width: isSelected ? 46 : 34,
-                        height: isSelected ? 46 : 34,
-                        child: GestureDetector(
-                          onTap: () {
-                            setState(() {
-                              _selectedId = dest.id;
-                              _activeRouteIndex = 0;
-                            });
-                            _focusDestination(dest);
-                            _loadRoadRouteFor(dest);
-                            widget.onDestinationSelected?.call(dest);
-                          },
-                          child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 180),
-                            decoration: BoxDecoration(
-                              color: isSelected ? const Color(0xFFE55934) : dest.color,
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                color: Colors.white,
-                                width: isSelected ? 3 : 2,
-                              ),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: Colors.black.withValues(alpha: 0.35),
-                                  blurRadius: isSelected ? 8 : 4,
-                                  offset: const Offset(0, 2),
+                        width: isSelected ? 148 : 44,
+                        height: isSelected ? 74 : 44,
+                        child: Material(
+                          color: Colors.transparent,
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(24),
+                            onTap: () {
+                              setState(() {
+                                _selectedId = dest.id;
+                              });
+                              _focusDestination(dest);
+                              widget.onDestinationSelected?.call(dest);
+                            },
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                AnimatedContainer(
+                                  duration: const Duration(milliseconds: 180),
+                                  width: isSelected ? 44 : 34,
+                                  height: isSelected ? 44 : 34,
+                                  decoration: BoxDecoration(
+                                    color: isSelected
+                                        ? AppColors.terracotta
+                                        : dest.color,
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: Colors.white,
+                                      width: isSelected ? 3 : 2,
+                                    ),
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: AppColors.ink.withValues(
+                                          alpha: isSelected ? 0.32 : 0.22,
+                                        ),
+                                        blurRadius: isSelected ? 8 : 4,
+                                        offset: const Offset(0, 2),
+                                      ),
+                                    ],
+                                  ),
+                                  child: Icon(
+                                    dest.icon,
+                                    color: Colors.white,
+                                    size: isSelected ? 20 : 15,
+                                  ),
                                 ),
+                                if (isSelected) ...[
+                                  const SizedBox(height: 3),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: Colors.white.withValues(alpha: 0.96),
+                                      borderRadius: BorderRadius.circular(10),
+                                      border: Border.all(
+                                        color: AppColors.terracotta.withValues(alpha: 0.35),
+                                      ),
+                                      boxShadow: [
+                                        BoxShadow(
+                                          color: AppColors.ink.withValues(alpha: 0.14),
+                                          blurRadius: 6,
+                                          offset: const Offset(0, 2),
+                                        ),
+                                      ],
+                                    ),
+                                    child: Text(
+                                      _shortPinLabel(dest.name),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w800,
+                                        color: AppColors.ink,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ],
-                            ),
-                            child: Icon(
-                              dest.icon,
-                              color: Colors.white,
-                              size: isSelected ? 21 : 15,
                             ),
                           ),
                         ),
@@ -771,76 +748,20 @@ class _SumbarRealMapWidgetState extends State<SumbarRealMapWidget> {
               ],
             ),
 
-            // 2. TOP LEFT: Live Status Badge
+            // 2. TOP RIGHT: Minimalist Map Layer Switcher (Jalan / Satelit / Medan)
             Positioned(
-              top: 10,
-              left: 10,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.94),
-                  borderRadius: BorderRadius.circular(20),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.12),
-                      blurRadius: 6,
-                    ),
-                  ],
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (_isLoadingRoute)
-                      const SizedBox(
-                        width: 9,
-                        height: 9,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 1.8,
-                          color: Color(0xFF1A73E8),
-                        ),
-                      )
-                    else
-                      Container(
-                        width: 7,
-                        height: 7,
-                        decoration: const BoxDecoration(
-                          color: Color(0xFF16A34A),
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                    const SizedBox(width: 5),
-                    Text(
-                      _isLoadingRoute
-                          ? AppLocale.tr(
-                              'Mencari jalur jalan...',
-                              'Finding road route...',
-                            )
-                          : (widget.compactNavigationTitle ??
-                              '${AppLocale.tr('10 Destinasi', '10 Destinations')} • ${_activeLayer.label}'),
-                      style: const TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.forest,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-
-            // 3. TOP RIGHT: Map Layer Switcher (Jalan / Satelit / Medan)
-            Positioned(
-              top: 10,
-              right: 10,
+              top: 12,
+              right: 12,
               child: Container(
                 padding: const EdgeInsets.all(3),
                 decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.95),
+                  color: Colors.white.withValues(alpha: 0.92),
                   borderRadius: BorderRadius.circular(20),
                   boxShadow: [
                     BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.14),
-                      blurRadius: 6,
+                      color: AppColors.ink.withValues(alpha: 0.10),
+                      blurRadius: 10,
+                      offset: const Offset(0, 2),
                     ),
                   ],
                 ),
@@ -848,36 +769,29 @@ class _SumbarRealMapWidgetState extends State<SumbarRealMapWidget> {
                   mainAxisSize: MainAxisSize.min,
                   children: SumbarMapLayer.values.map((layer) {
                     final active = _activeLayer == layer;
-                    return GestureDetector(
-                      onTap: () => setState(() => _activeLayer = layer),
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 160),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 7,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: active ? AppColors.forest : Colors.transparent,
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              layer.icon,
-                              size: 11,
-                              color: active ? Colors.white : AppColors.forest,
+                    return Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(16),
+                        onTap: () => setState(() => _activeLayer = layer),
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 160),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 9,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: active ? AppColors.forest : Colors.transparent,
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                          child: Text(
+                            layer.label,
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: active ? FontWeight.w800 : FontWeight.w600,
+                              color: active ? Colors.white : AppColors.muted,
                             ),
-                            const SizedBox(width: 3),
-                            Text(
-                              layer.label,
-                              style: TextStyle(
-                                fontSize: 9.5,
-                                fontWeight: FontWeight.w800,
-                                color: active ? Colors.white : AppColors.ink,
-                              ),
-                            ),
-                          ],
+                          ),
                         ),
                       ),
                     );
@@ -886,24 +800,50 @@ class _SumbarRealMapWidgetState extends State<SumbarRealMapWidget> {
               ),
             ),
 
-            // 4. RIGHT SIDE: Zoom (+ / -) & Recenter Buttons
+            // 3. RIGHT SIDE: Compact Zoom Pill & Recenter
             Positioned(
-              right: 10,
-              bottom: selectedDest != null && activeRoadRoute != null ? 112 : 68,
+              right: 12,
+              bottom: selectedDest != null ? 78 : 62,
               child: Column(
                 children: [
-                  _MapControlBtn(
-                    icon: Icons.add_rounded,
-                    tooltip: AppLocale.tr('Perbesar Peta', 'Zoom In'),
-                    onTap: () => _zoomBy(1.2),
+                  Container(
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.94),
+                      borderRadius: BorderRadius.circular(12),
+                      boxShadow: [
+                        BoxShadow(
+                          color: AppColors.ink.withValues(alpha: 0.10),
+                          blurRadius: 8,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        InkWell(
+                          onTap: () => _zoomBy(1.2),
+                          borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
+                          child: const SizedBox(
+                            width: 34,
+                            height: 32,
+                            child: Icon(Icons.add_rounded, size: 17, color: AppColors.ink),
+                          ),
+                        ),
+                        Container(width: 20, height: 1, color: AppColors.warmBorder),
+                        InkWell(
+                          onTap: () => _zoomBy(-1.2),
+                          borderRadius: const BorderRadius.vertical(bottom: Radius.circular(12)),
+                          child: const SizedBox(
+                            width: 34,
+                            height: 32,
+                            child: Icon(Icons.remove_rounded, size: 17, color: AppColors.ink),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                  const SizedBox(height: 5),
-                  _MapControlBtn(
-                    icon: Icons.remove_rounded,
-                    tooltip: AppLocale.tr('Perkecil Peta', 'Zoom Out'),
-                    onTap: () => _zoomBy(-1.2),
-                  ),
-                  const SizedBox(height: 5),
+                  const SizedBox(height: 8),
                   _MapControlBtn(
                     icon: Icons.my_location_rounded,
                     tooltip: AppLocale.tr('Lihat Semua Sumbar', 'Reset Overview'),
@@ -913,247 +853,183 @@ class _SumbarRealMapWidgetState extends State<SumbarRealMapWidget> {
               ),
             ),
 
-            // 5. BOTTOM FLOATING NAVIGATION STRIP (Gaya Google Maps: Jarak Real, Pilihan Jalur & Panduan Belokan)
+            // 4. BOTTOM FLOATING CARD (Clean & Minimalist)
             Positioned(
-              bottom: 10,
-              left: 10,
-              right: 10,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.96),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: AppColors.sageBorder),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.14),
-                      blurRadius: 8,
-                      offset: const Offset(0, 2),
-                    ),
-                  ],
-                ),
-                child: selectedDest != null
-                    ? Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.start,
+              bottom: 12,
+              left: 12,
+              right: 12,
+              child: selectedDest != null
+                  ? Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.96),
+                        borderRadius: BorderRadius.circular(16),
+                        boxShadow: [
+                          BoxShadow(
+                            color: AppColors.ink.withValues(alpha: 0.12),
+                            blurRadius: 14,
+                            offset: const Offset(0, 4),
+                          ),
+                        ],
+                      ),
+                      child: Row(
                         children: [
-                          Row(
-                            children: [
-                              Container(
-                                width: 30,
-                                height: 30,
-                                decoration: BoxDecoration(
-                                  color: selectedDest.color,
-                                  borderRadius: BorderRadius.circular(8),
+                          Container(
+                            width: 34,
+                            height: 34,
+                            decoration: BoxDecoration(
+                              color: selectedDest.color.withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Icon(
+                              selectedDest.icon,
+                              color: selectedDest.color,
+                              size: 18,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  selectedDest.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.ink,
+                                  ),
                                 ),
-                                child: Icon(
-                                  selectedDest.icon,
-                                  color: Colors.white,
-                                  size: 16,
+                                const SizedBox(height: 1),
+                                Text(
+                                  '${selectedDest.distanceLabel} • ${selectedDest.durationLabel}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.muted,
+                                    fontFeatures: [FontFeature.tabularFigures()],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          if (widget.onOpenDestinationDetail != null) ...[
+                            Material(
+                              color: AppColors.sage,
+                              borderRadius: BorderRadius.circular(10),
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(10),
+                                onTap: () => widget.onOpenDestinationDetail!(selectedDest),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 8,
+                                  ),
+                                  child: Text(
+                                    AppLocale.tr('Detail', 'Detail'),
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w800,
+                                      color: AppColors.forest,
+                                    ),
+                                  ),
                                 ),
                               ),
-                              const SizedBox(width: 9),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
+                            ),
+                            const SizedBox(width: 6),
+                          ],
+                          Material(
+                            color: AppColors.forest,
+                            borderRadius: BorderRadius.circular(10),
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(10),
+                              onTap: () => _launchGmapsRoute(selectedDest),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 8,
+                                ),
+                                child: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    Text(
-                                      selectedDest.name,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        fontSize: 11.5,
-                                        fontWeight: FontWeight.w800,
-                                        color: AppColors.ink,
-                                      ),
+                                    const Icon(
+                                      Icons.near_me_rounded,
+                                      size: 12,
+                                      color: Colors.white,
                                     ),
+                                    const SizedBox(width: 4),
                                     Text(
-                                      activeRoadRoute != null
-                                          ? '${activeRoadRoute.formattedDistance} • ${activeRoadRoute.formattedDuration} (${safeRouteIdx == 0 ? AppLocale.tr('Jalur Tercepat', 'Fastest Route') : AppLocale.tr('Jalur Alternatif', 'Alt. Route')})'
-                                          : '${selectedDest.region} • ${selectedDest.distanceLabel} (${selectedDest.durationLabel})',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 10,
-                                        fontWeight: FontWeight.w700,
-                                        color: activeRoadRoute != null
-                                            ? const Color(0xFF1A73E8)
-                                            : AppColors.muted,
+                                      AppLocale.tr('Rute', 'Route'),
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w800,
+                                        color: Colors.white,
                                       ),
                                     ),
                                   ],
                                 ),
                               ),
-                              if (activeRoadRoute != null)
-                                GestureDetector(
-                                  onTap: () => _openTurnByTurnSheet(
-                                    selectedDest,
-                                    activeRoadRoute,
-                                  ),
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 9,
-                                      vertical: 6,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFF1A73E8),
-                                      borderRadius: BorderRadius.circular(9),
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        const Icon(
-                                          Icons.directions_rounded,
-                                          size: 12,
-                                          color: Colors.white,
-                                        ),
-                                        const SizedBox(width: 3),
-                                        Text(
-                                          AppLocale.tr('Arahkan', 'Guide'),
-                                          style: const TextStyle(
-                                            fontSize: 10,
-                                            fontWeight: FontWeight.w800,
-                                            color: Colors.white,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                )
-                              else if (widget.onOpenFullShunlu != null)
-                                GestureDetector(
-                                  onTap: widget.onOpenFullShunlu,
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                      vertical: 5,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: AppColors.forest,
-                                      borderRadius: BorderRadius.circular(8),
-                                    ),
-                                    child: Text(
-                                      AppLocale.tr('Rute →', 'Route →'),
-                                      style: const TextStyle(
-                                        fontSize: 10,
-                                        fontWeight: FontWeight.w800,
-                                        color: Colors.white,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                            ],
+                            ),
                           ),
-                          // Preview Belokan Berikutnya + Pilihan Jalur Alternatif (jika tersedia)
-                          if (nextTurnStep != null ||
-                              (hasRealRoutes && routes.length > 1)) ...[
-                            const SizedBox(height: 7),
-                            Row(
-                              children: [
-                                if (nextTurnStep != null)
-                                  Expanded(
-                                    child: GestureDetector(
-                                      onTap: () => _openTurnByTurnSheet(
-                                        selectedDest,
-                                        activeRoadRoute!,
-                                      ),
-                                      child: Row(
-                                        children: [
-                                          Icon(
-                                            nextTurnStep.icon,
-                                            size: 13,
-                                            color: const Color(0xFF1A73E8),
-                                          ),
-                                          const SizedBox(width: 4),
-                                          Expanded(
-                                            child: Text(
-                                              nextTurnStep.instruction,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: const TextStyle(
-                                                fontSize: 10,
-                                                fontWeight: FontWeight.w600,
-                                                color: AppColors.ink,
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                if (hasRealRoutes && routes.length > 1) ...[
-                                  const SizedBox(width: 6),
-                                  ...List.generate(routes.length, (rIdx) {
-                                    final isPick = rIdx == safeRouteIdx;
-                                    return Padding(
-                                      padding: const EdgeInsets.only(left: 4),
-                                      child: GestureDetector(
-                                        onTap: () {
-                                          setState(() => _activeRouteIndex = rIdx);
-                                          _fitRouteBounds(routes[rIdx].points);
-                                        },
-                                        child: Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 6.5,
-                                            vertical: 3,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: isPick
-                                                ? const Color(0xFF1A73E8)
-                                                : AppColors.creamSubtle,
-                                            borderRadius:
-                                                BorderRadius.circular(7),
-                                            border: Border.all(
-                                              color: isPick
-                                                  ? const Color(0xFF1A73E8)
-                                                  : AppColors.warmBorder,
-                                            ),
-                                          ),
-                                          child: Text(
-                                            '${AppLocale.tr('Jalur', 'R')}${rIdx + 1}',
-                                            style: TextStyle(
-                                              fontSize: 9,
-                                              fontWeight: FontWeight.w800,
-                                              color: isPick
-                                                  ? Colors.white
-                                                  : AppColors.muted,
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    );
-                                  }),
-                                ],
-                              ],
+                          const SizedBox(width: 2),
+                          IconButton(
+                            onPressed: _resetOverview,
+                            icon: const Icon(
+                              Icons.close_rounded,
+                              size: 18,
+                              color: AppColors.muted,
+                            ),
+                            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+                            padding: EdgeInsets.zero,
+                            tooltip: AppLocale.tr('Tutup', 'Close'),
+                          ),
+                        ],
+                      ),
+                    )
+                  : Center(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.92),
+                          borderRadius: BorderRadius.circular(20),
+                          boxShadow: [
+                            BoxShadow(
+                              color: AppColors.ink.withValues(alpha: 0.08),
+                              blurRadius: 10,
+                              offset: const Offset(0, 2),
                             ),
                           ],
-                        ],
-                      )
-                    : Row(
-                        children: [
-                          const Icon(
-                            Icons.touch_app_rounded,
-                            color: AppColors.forest,
-                            size: 18,
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.touch_app_rounded,
+                              color: AppColors.forest,
+                              size: 14,
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
                               AppLocale.tr(
-                                'Ketuk pin destinasi untuk melihat jalur jalan raya tercepat & panduan arah.',
-                                'Tap any destination pin to get the fastest real road route & directions.',
+                                'Ketuk pin destinasi untuk arahkan ke Google Maps',
+                                'Tap a pin to navigate via Google Maps',
                               ),
                               style: const TextStyle(
-                                fontSize: 10.5,
+                                fontSize: 11,
                                 fontWeight: FontWeight.w700,
                                 color: AppColors.ink,
                               ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
-              ),
+                    ),
             ),
           ],
         ),

@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import '../../../../core/network/api_config.dart';
 import '../../../../core/services/api_service.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../services/auth_session.dart';
 import '../../../saved/presentation/screens/saved_places_screen.dart';
 
 /// Layar 4: Verifikasi Kode OTP 4 Digit via WhatsApp
@@ -184,6 +185,12 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
                 ? widget.userName!.trim()
                 : 'Wisatawan');
 
+        AuthSession.instance.setAuthenticatedUser(
+          name: displayName,
+          phone: widget.phoneNumber,
+          isProfileComplete: true,
+        );
+
         final messenger = ScaffoldMessenger.of(context);
         messenger.clearSnackBars();
         messenger.showSnackBar(
@@ -295,13 +302,15 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+
     return Scaffold(
-      resizeToAvoidBottomInset: true,
+      resizeToAvoidBottomInset: false,
       backgroundColor: AppColors.cream,
       body: Stack(
         fit: StackFit.expand,
         children: [
-          // 1. Background Lanskap Alam HD
+          // 1. Background Lanskap Rumah Gadang & Gunung Marapi Full-Screen (sudah direstorasi mulus)
           Positioned.fill(
             child: Image.asset(
               'assets/images/splash_bg_1.jpg',
@@ -310,7 +319,7 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
             ),
           ),
 
-          // 2. Gradiasi Ivory Ambient Transparan
+          // 2. Gradiasi Ivory Ambient Halus agar kartu OTP tetap tajam & nyaman dibaca
           Positioned.fill(
             child: DecoratedBox(
               decoration: BoxDecoration(
@@ -318,11 +327,11 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
                   colors: [
-                    AppColors.cream.withValues(alpha: 0.35),
-                    AppColors.cream.withValues(alpha: 0.65),
-                    AppColors.cream.withValues(alpha: 0.88),
+                    AppColors.cream.withValues(alpha: 0.22),
+                    AppColors.cream.withValues(alpha: 0.42),
+                    AppColors.cream.withValues(alpha: 0.62),
                   ],
-                  stops: const [0.0, 0.40, 1.0],
+                  stops: const [0.0, 0.50, 1.0],
                 ),
               ),
             ),
@@ -386,7 +395,7 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
             child: Center(
               child: SingleChildScrollView(
                 physics: const BouncingScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(20, 64, 20, 24),
+                padding: EdgeInsets.fromLTRB(20, 64, 20, 24 + bottomInset),
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(28),
                   child: BackdropFilter(
@@ -553,33 +562,43 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
                                           ],
                                   ),
                                   child: Center(
-                                    child: TextFormField(
-                                      controller: _controllers[index],
-                                      focusNode: _focusNodes[index],
-                                      keyboardType: TextInputType.number,
-                                      textAlign: TextAlign.center,
-                                      cursorColor: AppColors.forest,
-                                      style: const TextStyle(
-                                        fontSize: 24,
-                                        fontWeight: FontWeight.w800,
-                                        color: AppColors.forest,
-                                      ),
-                                      inputFormatters: [
-                                        LengthLimitingTextInputFormatter(1),
-                                        FilteringTextInputFormatter.digitsOnly,
+                                    child: Stack(
+                                      alignment: Alignment.center,
+                                      children: [
+                                        if (_controllers[index].text.isNotEmpty)
+                                          Offstage(
+                                            offstage: true,
+                                            child: Text(_controllers[index].text),
+                                          ),
+                                        TextFormField(
+                                          controller: _controllers[index],
+                                          focusNode: _focusNodes[index],
+                                          keyboardType: TextInputType.number,
+                                          textAlign: TextAlign.center,
+                                          cursorColor: AppColors.forest,
+                                          style: const TextStyle(
+                                            fontSize: 24,
+                                            fontWeight: FontWeight.w800,
+                                            color: AppColors.forest,
+                                          ),
+                                          inputFormatters: [
+                                            LengthLimitingTextInputFormatter(1),
+                                            FilteringTextInputFormatter.digitsOnly,
+                                          ],
+                                          decoration: const InputDecoration(
+                                            counterText: '',
+                                            contentPadding: EdgeInsets.zero,
+                                            border: InputBorder.none,
+                                          ),
+                                          onChanged: (val) =>
+                                              _onDigitChanged(index, val),
+                                          onFieldSubmitted: (_) {
+                                            if (_isComplete && !_isVerifying) {
+                                              _verifyOtpAndFinish();
+                                            }
+                                          },
+                                        ),
                                       ],
-                                      decoration: const InputDecoration(
-                                        counterText: '',
-                                        contentPadding: EdgeInsets.zero,
-                                        border: InputBorder.none,
-                                      ),
-                                      onChanged: (val) =>
-                                          _onDigitChanged(index, val),
-                                      onFieldSubmitted: (_) {
-                                        if (_isComplete && !_isVerifying) {
-                                          _verifyOtpAndFinish();
-                                        }
-                                      },
                                     ),
                                   ),
                                 ),
