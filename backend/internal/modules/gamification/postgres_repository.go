@@ -2,129 +2,235 @@ package gamification
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
+	"log"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/LuthfiaHasan/WISGO/backend/internal/models"
 )
 
 type postgresRepository struct {
-	db           *sql.DB
-	mu           sync.RWMutex
-	iconicSpots  []models.IconicSpotItem
-	certificates map[string]CertificateResponse
+	db            *sql.DB
+	fallbackSpots []models.IconicSpotItem
 }
 
 // NewPostgresRepository membuat instance repository berbasis PostgreSQL (Supabase)
 func NewPostgresRepository(db *sql.DB) Repository {
 	repo := &postgresRepository{
-		db:           db,
-		iconicSpots:  make([]models.IconicSpotItem, 0),
-		certificates: make(map[string]CertificateResponse),
+		db:            db,
+		fallbackSpots: defaultIconicSpots(),
 	}
-	repo.seedIconicSpots()
+	repo.ensureTables()
 	return repo
 }
 
-func (r *postgresRepository) seedIconicSpots() {
-	r.iconicSpots = []models.IconicSpotItem{
-		{
-			ID:        "spot-jam-gadang",
-			Name:      "Jam Gadang Bukittinggi",
-			Regency:   "Kota Bukittinggi",
-			Latitude:  -0.3051,
-			Longitude: 100.3695,
-			BadgeName: "Lencana Penjaga Waktu Minang",
-		},
-		{
-			ID:        "spot-pagaruyung",
-			Name:      "Istano Basa Pagaruyung",
-			Regency:   "Kab. Tanah Datar",
-			Latitude:  -0.4712,
-			Longitude: 100.6214,
-			BadgeName: "Lencana Pusaka Pagaruyung",
-		},
-		{
-			ID:        "spot-lembah-harau",
-			Name:      "Lembah Harau & Kelok 9",
-			Regency:   "Kab. Lima Puluh Kota",
-			Latitude:  -0.1023,
-			Longitude: 100.6728,
-			BadgeName: "Lencana Geopark Lembah Harau",
-		},
-		{
-			ID:        "spot-danau-maninjau",
-			Name:      "Danau Maninjau & Kelok 44",
-			Regency:   "Kab. Agam",
-			Latitude:  -0.2974,
-			Longitude: 100.1983,
-			BadgeName: "Lencana Danau Vulkanik Purba",
-		},
-		{
-			ID:        "spot-pulau-mandeh",
-			Name:      "Kawasan Bahari Terpadu Mandeh",
-			Regency:   "Kab. Pesisir Selatan",
-			Latitude:  -1.2833,
-			Longitude: 100.4167,
-			BadgeName: "Lencana Raja Ampat Ranah Minang",
-		},
+func (r *postgresRepository) ensureTables() {
+	if r.db == nil {
+		return
+	}
+
+	_, err := r.db.Exec(`
+		CREATE TABLE IF NOT EXISTS passport_iconic_spots (
+			destination_id VARCHAR(64) PRIMARY KEY REFERENCES destinations(id) ON DELETE CASCADE,
+			badge_name VARCHAR(120) NOT NULL,
+			sort_order INT NOT NULL DEFAULT 0,
+			is_active BOOLEAN NOT NULL DEFAULT TRUE,
+			updated_by VARCHAR(64) NOT NULL DEFAULT 'admin',
+			updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+		);
+	`)
+	if err != nil {
+		log.Printf("[Gamification WARN] Gagal ensure tabel passport_iconic_spots: %v", err)
+	}
+
+	_, err = r.db.Exec(`
+		CREATE TABLE IF NOT EXISTS governor_certificates (
+			user_id VARCHAR(64) PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+			certificate_id VARCHAR(64) NOT NULL UNIQUE,
+			recipient_name VARCHAR(160) NOT NULL,
+			total_spots_visited INT NOT NULL DEFAULT 10,
+			signatory_title VARCHAR(200) NOT NULL,
+			signatory_name VARCHAR(200) NOT NULL,
+			verification_url TEXT NOT NULL,
+			qr_code_url TEXT NOT NULL,
+			pdf_download_url TEXT NOT NULL,
+			issued_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+		);
+	`)
+	if err != nil {
+		log.Printf("[Gamification WARN] Gagal ensure tabel governor_certificates: %v", err)
+	}
+
+	var count int
+	if scanErr := r.db.QueryRow(`SELECT COUNT(*) FROM passport_iconic_spots WHERE is_active = TRUE;`).Scan(&count); scanErr == nil && count == 0 {
+		for idx, s := range r.fallbackSpots {
+			_, _ = r.db.Exec(`
+				INSERT INTO passport_iconic_spots (destination_id, badge_name, sort_order, is_active, updated_by)
+				SELECT d.id, $2, $3, TRUE, 'system_seed'
+				FROM destinations d
+				WHERE d.id = $1
+				ON CONFLICT (destination_id) DO NOTHING;
+			`, s.ID, s.BadgeName, idx+1)
+		}
 	}
 }
 
 func (r *postgresRepository) GetIconicSpots() []models.IconicSpotItem {
-	return r.iconicSpots
+	rows, err := r.db.Query(`
+		SELECT d.id, d.name, COALESCE(d.city_regency, ''), d.latitude, d.longitude, p.badge_name, COALESCE(d.qr_placard_code, '')
+		FROM passport_iconic_spots p
+		INNER JOIN destinations d ON d.id = p.destination_id
+		WHERE p.is_active = TRUE
+		ORDER BY p.sort_order ASC, d.id ASC;
+	`)
+	if err != nil {
+		log.Printf("[Gamification WARN] GetIconicSpots fallback ke default: %v", err)
+		out := make([]models.IconicSpotItem, len(r.fallbackSpots))
+		copy(out, r.fallbackSpots)
+		return out
+	}
+	defer rows.Close()
+
+	spots := make([]models.IconicSpotItem, 0, 10)
+	for rows.Next() {
+		var s models.IconicSpotItem
+		if scanErr := rows.Scan(&s.ID, &s.Name, &s.Regency, &s.Latitude, &s.Longitude, &s.BadgeName, &s.QRPlacardCode); scanErr == nil {
+			spots = append(spots, s)
+		}
+	}
+	if len(spots) == 0 {
+		out := make([]models.IconicSpotItem, len(r.fallbackSpots))
+		copy(out, r.fallbackSpots)
+		return out
+	}
+	return spots
 }
 
 func (r *postgresRepository) GetSpotByID(id string) (*models.IconicSpotItem, bool) {
-	normID := strings.ToLower(strings.TrimSpace(id))
-	destMap := map[string]string{
-		"dest-001": "spot-lembah-harau",
-		"dest-002": "spot-jam-gadang",
-		"dest-003": "spot-pagaruyung",
-		"dest-004": "spot-danau-maninjau",
-		"dest-005": "spot-pulau-mandeh",
-	}
-	if mapped, ok := destMap[normID]; ok {
-		normID = mapped
-	}
-
-	for i := range r.iconicSpots {
-		if strings.ToLower(r.iconicSpots[i].ID) == normID || strings.EqualFold(r.iconicSpots[i].Name, id) {
-			spot := r.iconicSpots[i]
+	trimmed := strings.TrimSpace(id)
+	normID := normalizeSpotLookupID(trimmed)
+	spots := r.GetIconicSpots()
+	for i := range spots {
+		if strings.ToLower(spots[i].ID) == normID ||
+			(spots[i].QRPlacardCode != "" && strings.EqualFold(spots[i].QRPlacardCode, trimmed)) ||
+			strings.EqualFold(spots[i].Name, trimmed) {
+			spot := spots[i]
 			return &spot, true
 		}
 	}
 	return nil, false
 }
 
-func (r *postgresRepository) AddPassportStamp(userID, spotID string, t time.Time) {
-	// Pastikan user terdaftar
-	_, _ = r.db.Exec(`
-		INSERT INTO users (id, phone_number, full_name, role, created_at)
-		VALUES ($1, '628120000001', 'Penjelajah Ranah Minang', 'tourist', NOW())
-		ON CONFLICT (id) DO NOTHING;
-	`, userID)
+func (r *postgresRepository) SetIconicSpots(spots []AdminIconicSpotInput, updatedBy string) ([]models.IconicSpotItem, error) {
+	if len(spots) == 0 {
+		return nil, fmt.Errorf("minimal 1 destinasi ikonik harus dipilih")
+	}
+	actor := strings.TrimSpace(updatedBy)
+	if actor == "" {
+		actor = "admin"
+	}
 
-	passID := fmt.Sprintf("pass-%d", time.Now().UnixNano()%100000)
-	// Migrated to v2: stemp_visit
-	_, _ = r.db.Exec(`
+	tx, err := r.db.Begin()
+	if err != nil {
+		return nil, fmt.Errorf("gagal memulai transaksi database: %w", err)
+	}
+	defer func() {
+		_ = tx.Rollback()
+	}()
+
+	if _, err := tx.Exec(`UPDATE passport_iconic_spots SET is_active = FALSE, updated_at = NOW();`); err != nil {
+		return nil, fmt.Errorf("gagal mereset daftar destinasi ikonik: %w", err)
+	}
+
+	seen := make(map[string]struct{}, len(spots))
+	for i, in := range spots {
+		destID := normalizeSpotLookupID(in.DestinationID)
+		if destID == "" {
+			return nil, fmt.Errorf("destination_id wajib diisi")
+		}
+		if _, dup := seen[destID]; dup {
+			continue
+		}
+		seen[destID] = struct{}{}
+
+		var destName string
+		if err := tx.QueryRow(`SELECT name FROM destinations WHERE id = $1;`, destID).Scan(&destName); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return nil, fmt.Errorf("destinasi '%s' tidak ditemukan di tabel destinations", in.DestinationID)
+			}
+			return nil, fmt.Errorf("gagal memverifikasi destinasi '%s': %w", in.DestinationID, err)
+		}
+
+		badge := strings.TrimSpace(in.BadgeName)
+		if badge == "" {
+			badge = fmt.Sprintf("Lencana %s", destName)
+		}
+		sortOrder := in.SortOrder
+		if sortOrder <= 0 {
+			sortOrder = i + 1
+		}
+
+		_, err := tx.Exec(`
+			INSERT INTO passport_iconic_spots (destination_id, badge_name, sort_order, is_active, updated_by, updated_at)
+			VALUES ($1, $2, $3, TRUE, $4, NOW())
+			ON CONFLICT (destination_id) DO UPDATE SET
+				badge_name = EXCLUDED.badge_name,
+				sort_order = EXCLUDED.sort_order,
+				is_active = TRUE,
+				updated_by = EXCLUDED.updated_by,
+				updated_at = NOW();
+		`, destID, badge, sortOrder, actor)
+		if err != nil {
+			return nil, fmt.Errorf("gagal menyimpan destinasi ikonik '%s': %w", destID, err)
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("gagal commit destinasi ikonik: %w", err)
+	}
+
+	return r.GetIconicSpots(), nil
+}
+
+func (r *postgresRepository) AddPassportStamp(userID, spotID string, t time.Time) (bool, error) {
+	// Verifikasi user benar-benar terdaftar di tabel users (tanpa auto-insert akun fiktif)
+	var exists int
+	if err := r.db.QueryRow(`SELECT 1 FROM users WHERE id = $1;`, userID).Scan(&exists); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, fmt.Errorf("pengguna '%s' tidak ditemukan, silakan login terlebih dahulu", userID)
+		}
+		return false, fmt.Errorf("gagal memverifikasi akun pengguna di database: %w", err)
+	}
+
+	passID := fmt.Sprintf("pass-%d", time.Now().UnixNano())
+	var insertedID string
+	err := r.db.QueryRow(`
 		INSERT INTO stemp_visit (id, user_id, destination_id, checked_in_at, is_gps_valid)
 		VALUES ($1, $2, $3, $4, TRUE)
-		ON CONFLICT (user_id, destination_id) DO UPDATE SET checked_in_at = EXCLUDED.checked_in_at;
-	`, passID, userID, spotID, t)
+		ON CONFLICT (user_id, destination_id) DO NOTHING
+		RETURNING id;
+	`, passID, userID, spotID, t).Scan(&insertedID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, nil
+		}
+		return false, fmt.Errorf("gagal menyimpan stempel kunjungan ke database: %w", err)
+	}
+
+	return true, nil
 }
 
 func (r *postgresRepository) GetUserPassportStamps(userID string) map[string]time.Time {
 	result := make(map[string]time.Time)
-	// Migrated to v2: stemp_visit
 	rows, err := r.db.Query(`
 		SELECT destination_id, checked_in_at
 		FROM stemp_visit
 		WHERE user_id = $1;
 	`, userID)
 	if err != nil {
+		log.Printf("[Gamification ERROR] GetUserPassportStamps(%s): %v", userID, err)
 		return result
 	}
 	defer rows.Close()
@@ -132,32 +238,83 @@ func (r *postgresRepository) GetUserPassportStamps(userID string) map[string]tim
 	for rows.Next() {
 		var spotID string
 		var checkIn time.Time
-		if err := rows.Scan(&spotID, &checkIn); err == nil {
+		if scanErr := rows.Scan(&spotID, &checkIn); scanErr == nil {
 			result[spotID] = checkIn
 		}
 	}
 	return result
 }
 
-func (r *postgresRepository) SaveCertificate(userID string, cert CertificateResponse) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.certificates[userID] = cert
+func (r *postgresRepository) SaveCertificate(userID string, cert CertificateResponse) error {
+	_, err := r.db.Exec(`
+		INSERT INTO governor_certificates (
+			user_id, certificate_id, recipient_name, total_spots_visited,
+			signatory_title, signatory_name, verification_url, qr_code_url, pdf_download_url, issued_at
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+		ON CONFLICT (user_id) DO NOTHING;
+	`, userID, cert.CertificateID, cert.RecipientName, cert.TotalSpotsVisited,
+		cert.SignatoryTitle, cert.SignatoryName, cert.VerificationURL,
+		cert.QRCodeURL, cert.PDFDownloadURL, cert.IssuedAt)
+	if err != nil {
+		return fmt.Errorf("gagal menyimpan sertifikat gubernur: %w", err)
+	}
+	return nil
 }
 
 func (r *postgresRepository) GetCertificate(userID string) (*CertificateResponse, bool) {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	cert, ok := r.certificates[userID]
-	if !ok {
+	var cert CertificateResponse
+	err := r.db.QueryRow(`
+		SELECT certificate_id, recipient_name, issued_at, total_spots_visited,
+		       signatory_title, signatory_name, verification_url, qr_code_url, pdf_download_url
+		FROM governor_certificates
+		WHERE user_id = $1;
+	`, userID).Scan(
+		&cert.CertificateID, &cert.RecipientName, &cert.IssuedAt, &cert.TotalSpotsVisited,
+		&cert.SignatoryTitle, &cert.SignatoryName, &cert.VerificationURL, &cert.QRCodeURL, &cert.PDFDownloadURL,
+	)
+	if err != nil {
 		return nil, false
 	}
 	return &cert, true
 }
 
-func (r *postgresRepository) GetTotalStampsCount() int {
-	var count int
-	// Migrated to v2: stemp_visit
-	_ = r.db.QueryRow(`SELECT COUNT(*) FROM stemp_visit;`).Scan(&count)
-	return count
+func (r *postgresRepository) GetLeaderboard(limit int) ([]LeaderboardEntry, error) {
+	if limit <= 0 {
+		limit = 20
+	}
+	required := len(r.GetIconicSpots())
+	if required == 0 {
+		required = 10
+	}
+
+	rows, err := r.db.Query(`
+		SELECT sv.user_id,
+		       COALESCE(NULLIF(TRIM(u.full_name), ''), 'Penjelajah Ranah Minang') AS full_name,
+		       COUNT(DISTINCT sv.destination_id) AS total_stamps,
+		       MAX(sv.checked_in_at) AS last_checkin_at
+		FROM stemp_visit sv
+		LEFT JOIN users u ON u.id = sv.user_id
+		GROUP BY sv.user_id, u.full_name
+		ORDER BY total_stamps DESC, last_checkin_at ASC, sv.user_id ASC
+		LIMIT $1;
+	`, limit)
+	if err != nil {
+		return nil, fmt.Errorf("gagal memuat papan peringkat penjelajah: %w", err)
+	}
+	defer rows.Close()
+
+	entries := make([]LeaderboardEntry, 0, limit)
+	rank := 1
+	for rows.Next() {
+		var e LeaderboardEntry
+		if scanErr := rows.Scan(&e.UserID, &e.FullName, &e.TotalStamps, &e.LastCheckInAt); scanErr == nil {
+			e.Rank = rank
+			e.RequiredStamps = required
+			e.GeodePoints = computeGeodePoints(e.TotalStamps, required)
+			e.Tier = computeGeodeTier(e.TotalStamps, required)
+			entries = append(entries, e)
+			rank++
+		}
+	}
+	return entries, nil
 }

@@ -555,6 +555,18 @@ type OpenTripArrivalReport struct {
 	ConfirmedAt       *time.Time `json:"confirmed_at,omitempty"`
 }
 
+// MasterCategory kategori terpusat dari tabel master categories (dikelola Admin per module_type)
+type MasterCategory struct {
+	ID          string `json:"id"`
+	Slug        string `json:"slug"`
+	Name        string `json:"name"`
+	ModuleType  string `json:"module_type"`
+	Description string `json:"description,omitempty"`
+	ColorHex    string `json:"color_hex,omitempty"`
+	SortOrder   int    `json:"sort_order"`
+	IsActive    bool   `json:"is_active"`
+}
+
 // OpenTripReadinessItem item kesiapan operasional perjalanan Open Trip (dikelola Host)
 type OpenTripReadinessItem struct {
 	ID          string    `json:"id"`
@@ -562,10 +574,45 @@ type OpenTripReadinessItem struct {
 	SortOrder   int       `json:"sort_order"`
 	Title       string    `json:"title"`
 	Description string    `json:"description"`
+	CategoryID  string    `json:"category_id,omitempty"`
 	Category    string    `json:"category"`
 	IsDone      bool      `json:"is_done"`
 	CreatedAt   time.Time `json:"created_at,omitempty"`
 	UpdatedAt   time.Time `json:"updated_at,omitempty"`
+}
+
+// OpenTripPackingItem item daftar barang bawaan resmi dari Host (Wajib / Opsional)
+type OpenTripPackingItem struct {
+	ID          string    `json:"id"`
+	TripID      string    `json:"trip_id"`
+	SortOrder   int       `json:"sort_order"`
+	ItemName    string    `json:"item_name"`
+	CategoryID  string    `json:"category_id,omitempty"`
+	Category    string    `json:"category"`
+	Notes       string    `json:"notes"`
+	IsRequired  bool      `json:"is_required"`
+	CreatedAt   time.Time `json:"created_at,omitempty"`
+	UpdatedAt   time.Time `json:"updated_at,omitempty"`
+}
+
+// OpenTripPackingCheck bukti centang barang bawaan per item per peserta
+type OpenTripPackingCheck struct {
+	ItemID    string    `json:"item_id"`
+	TripID    string    `json:"trip_id"`
+	UserID    string    `json:"user_id"`
+	IsPacked  bool      `json:"is_packed"`
+	CheckedAt time.Time `json:"checked_at"`
+}
+
+// OpenTripPackingConfirmation bukti resmi konfirmasi kelengkapan barang bawaan peserta
+type OpenTripPackingConfirmation struct {
+	TripID         string     `json:"trip_id"`
+	UserID         string     `json:"user_id"`
+	FullName       string     `json:"full_name"`
+	Status         string     `json:"status"` // CONFIRMED | NEEDS_RECONFIRM
+	DisclaimerText string     `json:"disclaimer_text"`
+	ConfirmedAt    *time.Time `json:"confirmed_at,omitempty"`
+	UpdatedAt      time.Time  `json:"updated_at"`
 }
 
 // DigitalPassport stempel check-in anti-fake GPS (radius <= 200m)
@@ -742,14 +789,15 @@ type CheckInResponse struct {
 
 // IconicSpotItem data titik ikonik paspor digital Minang
 type IconicSpotItem struct {
-	ID          string     `json:"id"`
-	Name        string     `json:"name"`
-	Regency     string     `json:"regency"`
-	Latitude    float64    `json:"latitude"`
-	Longitude   float64    `json:"longitude"`
-	BadgeName   string     `json:"badge_name"`
-	IsCompleted bool       `json:"is_completed"`
-	CompletedAt *time.Time `json:"completed_at,omitempty"`
+	ID            string     `json:"id"`
+	Name          string     `json:"name"`
+	Regency       string     `json:"regency"`
+	Latitude      float64    `json:"latitude"`
+	Longitude     float64    `json:"longitude"`
+	BadgeName     string     `json:"badge_name"`
+	QRPlacardCode string     `json:"qr_placard_code,omitempty"`
+	IsCompleted   bool       `json:"is_completed"`
+	CompletedAt   *time.Time `json:"completed_at,omitempty"`
 }
 
 // PassportSummaryResponse rekap stempel paspor digital wisatawan

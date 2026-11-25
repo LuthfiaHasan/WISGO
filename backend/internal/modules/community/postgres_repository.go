@@ -1,4 +1,4 @@
-package community
+﻿package community
 
 import (
 	"database/sql"
@@ -102,19 +102,78 @@ func NewPostgresRepository(db *sql.DB) Repository {
 			);
 		`)
 		_, _ = db.Exec(`
+			INSERT INTO categories (id, slug, name, module_type, description, color_hex, sort_order) VALUES
+				('cat_rdy_transportasi', 'transportasi', 'Transportasi', 'trip_readiness', 'Armada, driver, bahan bakar, dan koordinasi titik kumpul', '#1565C0', 1),
+				('cat_rdy_perizinan', 'perizinan', 'Perizinan', 'trip_readiness', 'Tiket masuk resmi Perda, izin Pokdarwis, dan administrasi', '#6A1B9A', 2),
+				('cat_rdy_akomodasi', 'akomodasi', 'Akomodasi', 'trip_readiness', 'Homestay, tenda, basecamp, dan fasilitas istirahat', '#2E7D32', 3),
+				('cat_rdy_logistik', 'logistik', 'Logistik', 'trip_readiness', 'Konsumsi, air minum, perlengkapan rombongan, dan P3K umum', '#EF6C00', 4),
+				('cat_rdy_keamanan', 'keamanan', 'Keamanan', 'trip_readiness', 'Cek cuaca BMKG, briefing keselamatan, dan kontak darurat', '#C62828', 5)
+			ON CONFLICT (id) DO NOTHING;
+		`)
+		_, _ = db.Exec(`
 			CREATE TABLE IF NOT EXISTS open_trip_readiness_items (
 				id VARCHAR(100) PRIMARY KEY,
 				trip_id VARCHAR(100) NOT NULL REFERENCES open_trips(id) ON DELETE CASCADE,
 				sort_order INT NOT NULL DEFAULT 0,
 				title VARCHAR(200) NOT NULL,
 				description TEXT DEFAULT '',
-				category VARCHAR(60) NOT NULL DEFAULT 'Logistik',
+				category_id VARCHAR(64) REFERENCES categories(id) ON DELETE SET NULL,
+				category VARCHAR(100) NOT NULL DEFAULT 'Logistik',
 				is_done BOOLEAN NOT NULL DEFAULT FALSE,
 				created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
 				updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 			);
 		`)
+		_, _ = db.Exec(`ALTER TABLE open_trip_readiness_items ADD COLUMN IF NOT EXISTS category_id VARCHAR(64) REFERENCES categories(id) ON DELETE SET NULL;`)
 		_, _ = db.Exec(`CREATE INDEX IF NOT EXISTS idx_open_trip_readiness_trip_order ON open_trip_readiness_items (trip_id, sort_order);`)
+		_, _ = db.Exec(`
+			INSERT INTO categories (id, slug, name, module_type, description, color_hex, sort_order) VALUES
+				('cat_pck_pakaian', 'pakaian-alas-kaki', 'Pakaian & Alas Kaki', 'trip_packing', 'Jaket, pakaian ganti, sepatu trekking, dan sandal gunung', '#1565C0', 1),
+				('cat_pck_kesehatan', 'kesehatan-p3k', 'Kesehatan & P3K', 'trip_packing', 'Obat pribadi, sunscreen, minyak kayu putih, dan P3K pribadi', '#C62828', 2),
+				('cat_pck_elektronik', 'elektronik-gadget', 'Elektronik & Gadget', 'trip_packing', 'Powerbank, kabel charger, senter/headlamp, dan kamera', '#6A1B9A', 3),
+				('cat_pck_dokumen', 'dokumen-ibadah', 'Dokumen & Ibadah', 'trip_packing', 'e-KTP, perlengkapan ibadah, tumbler, dan kantong sampah pribadi', '#2E7D32', 4),
+				('cat_pck_lainnya', 'lainnya', 'Lainnya', 'trip_packing', 'Perlengkapan tambahan lain yang direkomendasikan Host', '#546E7A', 5)
+			ON CONFLICT (id) DO NOTHING;
+		`)
+		_, _ = db.Exec(`
+			CREATE TABLE IF NOT EXISTS open_trip_packing_items (
+				id VARCHAR(100) PRIMARY KEY,
+				trip_id VARCHAR(100) NOT NULL REFERENCES open_trips(id) ON DELETE CASCADE,
+				sort_order INT NOT NULL DEFAULT 0,
+				item_name VARCHAR(200) NOT NULL,
+				category_id VARCHAR(64) REFERENCES categories(id) ON DELETE SET NULL,
+				category VARCHAR(100) NOT NULL DEFAULT 'Lainnya',
+				notes TEXT DEFAULT '',
+				is_required BOOLEAN NOT NULL DEFAULT TRUE,
+				created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+				updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+			);
+		`)
+		_, _ = db.Exec(`CREATE INDEX IF NOT EXISTS idx_open_trip_packing_items_trip_order ON open_trip_packing_items (trip_id, sort_order);`)
+		_, _ = db.Exec(`
+			CREATE TABLE IF NOT EXISTS open_trip_packing_checks (
+				item_id VARCHAR(100) NOT NULL REFERENCES open_trip_packing_items(id) ON DELETE CASCADE,
+				trip_id VARCHAR(100) NOT NULL REFERENCES open_trips(id) ON DELETE CASCADE,
+				user_id VARCHAR(100) NOT NULL,
+				is_packed BOOLEAN NOT NULL DEFAULT FALSE,
+				checked_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+				PRIMARY KEY (item_id, user_id)
+			);
+		`)
+		_, _ = db.Exec(`CREATE INDEX IF NOT EXISTS idx_open_trip_packing_checks_trip_user ON open_trip_packing_checks (trip_id, user_id);`)
+		_, _ = db.Exec(`
+			CREATE TABLE IF NOT EXISTS open_trip_packing_confirmations (
+				trip_id VARCHAR(100) NOT NULL REFERENCES open_trips(id) ON DELETE CASCADE,
+				user_id VARCHAR(100) NOT NULL,
+				full_name VARCHAR(150) DEFAULT '',
+				status VARCHAR(30) NOT NULL DEFAULT 'CONFIRMED',
+				disclaimer_text TEXT NOT NULL DEFAULT '',
+				confirmed_at TIMESTAMP,
+				updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+				PRIMARY KEY (trip_id, user_id)
+			);
+		`)
+		_, _ = db.Exec(`CREATE INDEX IF NOT EXISTS idx_open_trip_packing_confirmations_trip ON open_trip_packing_confirmations (trip_id);`)
 	}
 	return &postgresRepository{db: db}
 }
@@ -539,6 +598,7 @@ func (r *postgresRepository) ReplaceSharedTripRundown(tripID, userID string, ite
 
 	return saved, nil
 }
+
 
 func (r *postgresRepository) CreateRundownProposal(tripID, userID string, proposal models.OpenTripRundownProposal) (*models.OpenTripRundownProposal, error) {
 	var ownerID string
@@ -1567,6 +1627,50 @@ func (r *postgresRepository) GetHostArrivalData(tripID string) (*models.SharedTr
 	return &trip, reportPtr, payments, nil
 }
 
+func (r *postgresRepository) ListCategoriesByModule(moduleType string) ([]models.MasterCategory, error) {
+	mt := strings.ToLower(strings.TrimSpace(moduleType))
+	if mt == "" {
+		return []models.MasterCategory{}, nil
+	}
+
+	rows, err := r.db.Query(`
+		SELECT id, slug, name, module_type, COALESCE(description, ''), COALESCE(color_hex, ''), sort_order, is_active
+		FROM categories
+		WHERE module_type = $1 AND is_active = TRUE
+		ORDER BY sort_order ASC, name ASC;
+	`, mt)
+	if err != nil {
+		return defaultMasterCategories(mt), nil
+	}
+	defer rows.Close()
+
+	list := make([]models.MasterCategory, 0)
+	for rows.Next() {
+		var c models.MasterCategory
+		if scanErr := rows.Scan(
+			&c.ID, &c.Slug, &c.Name, &c.ModuleType,
+			&c.Description, &c.ColorHex, &c.SortOrder, &c.IsActive,
+		); scanErr != nil {
+			return nil, scanErr
+		}
+		list = append(list, c)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(list) == 0 {
+		return defaultMasterCategories(mt), nil
+	}
+	return list, nil
+}
+
+func nullableString(raw string) interface{} {
+	if strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	return strings.TrimSpace(raw)
+}
+
 func (r *postgresRepository) GetSharedTripReadiness(tripID string) (*SharedTripReadinessResponse, error) {
 	var hostUserID string
 	err := r.db.QueryRow(`
@@ -1583,11 +1687,13 @@ func (r *postgresRepository) GetSharedTripReadiness(tripID string) (*SharedTripR
 
 	items := make([]models.OpenTripReadinessItem, 0)
 	rows, err := r.db.Query(`
-		SELECT id, trip_id, sort_order, title, COALESCE(description, ''),
-		       COALESCE(category, 'Logistik'), is_done, created_at, updated_at
-		FROM open_trip_readiness_items
-		WHERE trip_id = $1
-		ORDER BY sort_order ASC, created_at ASC;
+		SELECT r.id, r.trip_id, r.sort_order, r.title, COALESCE(r.description, ''),
+		       COALESCE(r.category_id, ''), COALESCE(c.name, r.category, 'Logistik'),
+		       r.is_done, r.created_at, r.updated_at
+		FROM open_trip_readiness_items r
+		LEFT JOIN categories c ON c.id = r.category_id
+		WHERE r.trip_id = $1
+		ORDER BY r.sort_order ASC, r.created_at ASC;
 	`, tripID)
 	if err != nil {
 		return nil, err
@@ -1598,7 +1704,7 @@ func (r *postgresRepository) GetSharedTripReadiness(tripID string) (*SharedTripR
 		var item models.OpenTripReadinessItem
 		if scanErr := rows.Scan(
 			&item.ID, &item.TripID, &item.SortOrder, &item.Title,
-			&item.Description, &item.Category, &item.IsDone,
+			&item.Description, &item.CategoryID, &item.Category, &item.IsDone,
 			&item.CreatedAt, &item.UpdatedAt,
 		); scanErr != nil {
 			return nil, scanErr
@@ -1646,11 +1752,27 @@ func (r *postgresRepository) ReplaceSharedTripReadiness(tripID, userID string, i
 	}
 
 	now := time.Now()
+	seenInBatch := make(map[string]bool, len(items))
 	saved := make([]models.OpenTripReadinessItem, 0, len(items))
 	for i, item := range items {
-		if strings.TrimSpace(item.ID) == "" {
+		item.ID = strings.TrimSpace(item.ID)
+		if item.ID == "" || seenInBatch[item.ID] {
 			item.ID = generateID("rdy")
+		} else {
+			var collides bool
+			if err := tx.QueryRow(`
+				SELECT EXISTS(
+					SELECT 1 FROM open_trip_readiness_items
+					WHERE id = $1 AND trip_id <> $2
+				);
+			`, item.ID, tripID).Scan(&collides); err != nil {
+				return nil, err
+			}
+			if collides {
+				item.ID = generateID("rdy")
+			}
 		}
+		seenInBatch[item.ID] = true
 		item.TripID = tripID
 		item.SortOrder = i
 		if strings.TrimSpace(item.Category) == "" {
@@ -1663,10 +1785,10 @@ func (r *postgresRepository) ReplaceSharedTripReadiness(tripID, userID string, i
 
 		_, err = tx.Exec(`
 			INSERT INTO open_trip_readiness_items (
-				id, trip_id, sort_order, title, description, category, is_done, created_at, updated_at
-			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9);
+				id, trip_id, sort_order, title, description, category_id, category, is_done, created_at, updated_at
+			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10);
 		`, item.ID, item.TripID, item.SortOrder, item.Title, item.Description,
-			item.Category, item.IsDone, item.CreatedAt, item.UpdatedAt)
+			nullableString(item.CategoryID), item.Category, item.IsDone, item.CreatedAt, item.UpdatedAt)
 		if err != nil {
 			return nil, err
 		}
@@ -1678,4 +1800,550 @@ func (r *postgresRepository) ReplaceSharedTripReadiness(tripID, userID string, i
 	}
 
 	return saved, nil
+}
+
+func (r *postgresRepository) isPostgresTripParticipant(q interface {
+	QueryRow(query string, args ...any) *sql.Row
+}, tripID, userID string) (bool, string) {
+	var fullName string
+	err := q.QueryRow(`
+		SELECT COALESCE(full_name, '')
+		FROM open_trip_participants
+		WHERE trip_id = $1 AND user_id = $2
+		LIMIT 1;
+	`, tripID, userID).Scan(&fullName)
+	if err == nil {
+		return true, fullName
+	}
+
+	err = q.QueryRow(`
+		SELECT COALESCE(full_name, '')
+		FROM open_trip_payments
+		WHERE trip_id = $1 AND user_id = $2 AND status IN ('ESCROW_LOCKED', 'RELEASED')
+		ORDER BY created_at DESC
+		LIMIT 1;
+	`, tripID, userID).Scan(&fullName)
+	if err == nil {
+		return true, fullName
+	}
+	return false, ""
+}
+
+func (r *postgresRepository) GetSharedTripPackingData(tripID, viewerUserID string) (*SharedTripPackingResponse, error) {
+	var hostUserID string
+	err := r.db.QueryRow(`SELECT user_id FROM open_trips WHERE id = $1;`, tripID).Scan(&hostUserID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrSharedTripNotFound
+		}
+		return nil, err
+	}
+
+	items := make([]models.OpenTripPackingItem, 0)
+	rows, err := r.db.Query(`
+		SELECT p.id, p.trip_id, p.sort_order, p.item_name,
+		       COALESCE(p.category_id, ''), COALESCE(c.name, p.category, 'Lainnya'),
+		       COALESCE(p.notes, ''), p.is_required, p.created_at, p.updated_at
+		FROM open_trip_packing_items p
+		LEFT JOIN categories c ON c.id = p.category_id
+		WHERE p.trip_id = $1
+		ORDER BY p.sort_order ASC, p.created_at ASC;
+	`, tripID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var item models.OpenTripPackingItem
+		if scanErr := rows.Scan(
+			&item.ID, &item.TripID, &item.SortOrder, &item.ItemName,
+			&item.CategoryID, &item.Category, &item.Notes, &item.IsRequired,
+			&item.CreatedAt, &item.UpdatedAt,
+		); scanErr != nil {
+			return nil, scanErr
+		}
+		items = append(items, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	myChecks := make([]models.OpenTripPackingCheck, 0)
+	var myConfirm *models.OpenTripPackingConfirmation
+	if viewerUserID != "" {
+		chkRows, err := r.db.Query(`
+			SELECT item_id, trip_id, user_id, is_packed, checked_at
+			FROM open_trip_packing_checks
+			WHERE trip_id = $1 AND user_id = $2;
+		`, tripID, viewerUserID)
+		if err != nil {
+			return nil, err
+		}
+		defer chkRows.Close()
+		for chkRows.Next() {
+			var chk models.OpenTripPackingCheck
+			if scanErr := chkRows.Scan(&chk.ItemID, &chk.TripID, &chk.UserID, &chk.IsPacked, &chk.CheckedAt); scanErr == nil {
+				myChecks = append(myChecks, chk)
+			}
+		}
+
+		var conf models.OpenTripPackingConfirmation
+		var confirmedAt sql.NullTime
+		err = r.db.QueryRow(`
+			SELECT trip_id, user_id, COALESCE(full_name, ''), status, COALESCE(disclaimer_text, ''), confirmed_at, updated_at
+			FROM open_trip_packing_confirmations
+			WHERE trip_id = $1 AND user_id = $2;
+		`, tripID, viewerUserID).Scan(
+			&conf.TripID, &conf.UserID, &conf.FullName, &conf.Status,
+			&conf.DisclaimerText, &confirmedAt, &conf.UpdatedAt,
+		)
+		if err == nil {
+			if confirmedAt.Valid {
+				t := confirmedAt.Time
+				conf.ConfirmedAt = &t
+			}
+			myConfirm = &conf
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return nil, err
+		}
+	}
+
+	resp := &SharedTripPackingResponse{
+		TripID:         tripID,
+		HostUserID:     hostUserID,
+		Items:          items,
+		MyChecks:       myChecks,
+		MyConfirmation: myConfirm,
+	}
+
+	if viewerUserID != "" && viewerUserID == hostUserID {
+		totalReq, totalOpt := 0, 0
+		reqMap := make(map[string]bool, len(items))
+		for _, item := range items {
+			reqMap[item.ID] = item.IsRequired
+			if item.IsRequired {
+				totalReq++
+			} else {
+				totalOpt++
+			}
+		}
+
+		// Kumpulkan seluruh peserta terdaftar (participants + payments aktif)
+		type pInfo struct {
+			userID   string
+			fullName string
+		}
+		pOrder := make([]string, 0)
+		pSeen := make(map[string]pInfo)
+
+		partRows, err := r.db.Query(`
+			SELECT user_id, COALESCE(full_name, '')
+			FROM open_trip_participants
+			WHERE trip_id = $1
+			ORDER BY joined_at ASC;
+		`, tripID)
+		if err == nil {
+			defer partRows.Close()
+			for partRows.Next() {
+				var uid, name string
+				if partRows.Scan(&uid, &name) == nil && uid != "" {
+					if _, exists := pSeen[uid]; !exists {
+						pSeen[uid] = pInfo{userID: uid, fullName: name}
+						pOrder = append(pOrder, uid)
+					}
+				}
+			}
+		}
+
+		payPartRows, err := r.db.Query(`
+			SELECT user_id, COALESCE(full_name, '')
+			FROM open_trip_payments
+			WHERE trip_id = $1 AND status IN ('ESCROW_LOCKED', 'RELEASED')
+			ORDER BY created_at ASC;
+		`, tripID)
+		if err == nil {
+			defer payPartRows.Close()
+			for payPartRows.Next() {
+				var uid, name string
+				if payPartRows.Scan(&uid, &name) == nil && uid != "" {
+					if _, exists := pSeen[uid]; !exists {
+						pSeen[uid] = pInfo{userID: uid, fullName: name}
+						pOrder = append(pOrder, uid)
+					}
+				}
+			}
+		}
+
+		// Ambil semua centang is_packed = TRUE untuk trip ini
+		checksByUser := make(map[string]map[string]bool)
+		allChkRows, err := r.db.Query(`
+			SELECT user_id, item_id
+			FROM open_trip_packing_checks
+			WHERE trip_id = $1 AND is_packed = TRUE;
+		`, tripID)
+		if err == nil {
+			defer allChkRows.Close()
+			for allChkRows.Next() {
+				var uid, itemID string
+				if allChkRows.Scan(&uid, &itemID) == nil {
+					if checksByUser[uid] == nil {
+						checksByUser[uid] = make(map[string]bool)
+					}
+					checksByUser[uid][itemID] = true
+				}
+			}
+		}
+
+		// Ambil semua konfirmasi untuk trip ini
+		confByUser := make(map[string]models.OpenTripPackingConfirmation)
+		allConfRows, err := r.db.Query(`
+			SELECT user_id, COALESCE(full_name, ''), status, confirmed_at
+			FROM open_trip_packing_confirmations
+			WHERE trip_id = $1;
+		`, tripID)
+		if err == nil {
+			defer allConfRows.Close()
+			for allConfRows.Next() {
+				var c models.OpenTripPackingConfirmation
+				var confirmedAt sql.NullTime
+				if allConfRows.Scan(&c.UserID, &c.FullName, &c.Status, &confirmedAt) == nil {
+					if confirmedAt.Valid {
+						t := confirmedAt.Time
+						c.ConfirmedAt = &t
+					}
+					confByUser[c.UserID] = c
+				}
+			}
+		}
+
+		summaries := make([]ParticipantPackingSummary, 0, len(pOrder))
+		for _, uid := range pOrder {
+			info := pSeen[uid]
+			checkedReq, checkedOpt := 0, 0
+			for itemID := range checksByUser[uid] {
+				if isReq, exists := reqMap[itemID]; exists {
+					if isReq {
+						checkedReq++
+					} else {
+						checkedOpt++
+					}
+				}
+			}
+			status := PackingConfirmStatusIncomplete
+			var confirmedAt *time.Time
+			name := strings.TrimSpace(info.fullName)
+			if c, ok := confByUser[uid]; ok {
+				status = c.Status
+				confirmedAt = c.ConfirmedAt
+				if name == "" {
+					name = strings.TrimSpace(c.FullName)
+				}
+			}
+			if name == "" {
+				name = uid
+			}
+			summaries = append(summaries, ParticipantPackingSummary{
+				UserID:          uid,
+				FullName:        name,
+				CheckedRequired: checkedReq,
+				TotalRequired:   totalReq,
+				CheckedOptional: checkedOpt,
+				TotalOptional:   totalOpt,
+				Status:          status,
+				ConfirmedAt:     confirmedAt,
+			})
+		}
+		resp.ParticipantSummaries = summaries
+	}
+
+	return resp, nil
+}
+
+func (r *postgresRepository) UpsertSharedTripPackingItems(tripID, hostUserID string, items []models.OpenTripPackingItem) ([]models.OpenTripPackingItem, error) {
+	tx, err := r.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var ownerID string
+	err = tx.QueryRow(`SELECT user_id FROM open_trips WHERE id = $1 FOR UPDATE;`, tripID).Scan(&ownerID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrSharedTripNotFound
+		}
+		return nil, err
+	}
+	if ownerID != hostUserID {
+		return nil, ErrUnauthorizedPackingManage
+	}
+
+	// Kumpulkan ID eksisting untuk preservasi centang peserta
+	existingIDs := make(map[string]bool)
+	exRows, err := tx.Query(`SELECT id FROM open_trip_packing_items WHERE trip_id = $1;`, tripID)
+	if err != nil {
+		return nil, err
+	}
+	for exRows.Next() {
+		var eid string
+		if exRows.Scan(&eid) == nil {
+			existingIDs[eid] = true
+		}
+	}
+	exRows.Close()
+
+	now := time.Now()
+	keptIDs := make(map[string]bool, len(items))
+	saved := make([]models.OpenTripPackingItem, 0, len(items))
+	for i, item := range items {
+		itemID := strings.TrimSpace(item.ID)
+		if itemID == "" {
+			itemID = generateID("pck")
+		}
+		item.ID = itemID
+		item.TripID = tripID
+		item.SortOrder = i
+		if strings.TrimSpace(item.Category) == "" {
+			item.Category = "Lainnya"
+		}
+		if item.CreatedAt.IsZero() {
+			item.CreatedAt = now
+		}
+		item.UpdatedAt = now
+		keptIDs[itemID] = true
+
+		if existingIDs[itemID] {
+			_, err = tx.Exec(`
+				UPDATE open_trip_packing_items
+				SET sort_order = $1, item_name = $2, category_id = $3, category = $4,
+				    notes = $5, is_required = $6, updated_at = $7
+				WHERE id = $8 AND trip_id = $9;
+			`, item.SortOrder, item.ItemName, nullableString(item.CategoryID), item.Category,
+				item.Notes, item.IsRequired, item.UpdatedAt, item.ID, tripID)
+		} else {
+			_, err = tx.Exec(`
+				INSERT INTO open_trip_packing_items (
+					id, trip_id, sort_order, item_name, category_id, category, notes, is_required, created_at, updated_at
+				) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10);
+			`, item.ID, item.TripID, item.SortOrder, item.ItemName, nullableString(item.CategoryID),
+				item.Category, item.Notes, item.IsRequired, item.CreatedAt, item.UpdatedAt)
+		}
+		if err != nil {
+			return nil, err
+		}
+		saved = append(saved, item)
+	}
+
+	// Hapus HANYA item yang dihapus oleh Host
+	for oldID := range existingIDs {
+		if !keptIDs[oldID] {
+			if _, err := tx.Exec(`DELETE FROM open_trip_packing_items WHERE id = $1 AND trip_id = $2;`, oldID, tripID); err != nil {
+				return nil, err
+			}
+		}
+	}
+
+	// Turunkan status CONFIRMED -> NEEDS_RECONFIRM untuk peserta yang belum mencentang item Wajib baru
+	_, err = tx.Exec(`
+		UPDATE open_trip_packing_confirmations conf
+		SET status = $1, updated_at = $2
+		WHERE conf.trip_id = $3
+		  AND conf.status = $4
+		  AND EXISTS (
+			SELECT 1
+			FROM open_trip_packing_items pi
+			WHERE pi.trip_id = conf.trip_id
+			  AND pi.is_required = TRUE
+			  AND NOT EXISTS (
+				SELECT 1
+				FROM open_trip_packing_checks pc
+				WHERE pc.item_id = pi.id
+				  AND pc.user_id = conf.user_id
+				  AND pc.is_packed = TRUE
+			  )
+		  );
+	`, PackingConfirmStatusNeedsReconf, now, tripID, PackingConfirmStatusConfirmed)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+
+	return saved, nil
+}
+
+func (r *postgresRepository) ToggleParticipantPackingCheck(tripID, userID, itemID string, isPacked bool) (*models.OpenTripPackingCheck, *models.OpenTripPackingConfirmation, error) {
+	tx, err := r.db.Begin()
+	if err != nil {
+		return nil, nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var hostUserID string
+	err = tx.QueryRow(`SELECT user_id FROM open_trips WHERE id = $1;`, tripID).Scan(&hostUserID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil, ErrSharedTripNotFound
+		}
+		return nil, nil, err
+	}
+	if hostUserID == userID {
+		return nil, nil, ErrHostCannotCheckPacking
+	}
+	if ok, _ := r.isPostgresTripParticipant(tx, tripID, userID); !ok {
+		return nil, nil, ErrPackingNotParticipant
+	}
+
+	var isRequired bool
+	err = tx.QueryRow(`SELECT is_required FROM open_trip_packing_items WHERE id = $1 AND trip_id = $2;`, itemID, tripID).Scan(&isRequired)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil, ErrPackingItemNotFound
+		}
+		return nil, nil, err
+	}
+
+	now := time.Now()
+	_, err = tx.Exec(`
+		INSERT INTO open_trip_packing_checks (item_id, trip_id, user_id, is_packed, checked_at)
+		VALUES ($1, $2, $3, $4, $5)
+		ON CONFLICT (item_id, user_id) DO UPDATE
+		SET is_packed = EXCLUDED.is_packed, checked_at = EXCLUDED.checked_at;
+	`, itemID, tripID, userID, isPacked, now)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	if !isPacked && isRequired {
+		_, err = tx.Exec(`
+			UPDATE open_trip_packing_confirmations
+			SET status = $1, updated_at = $2
+			WHERE trip_id = $3 AND user_id = $4 AND status = $5;
+		`, PackingConfirmStatusNeedsReconf, now, tripID, userID, PackingConfirmStatusConfirmed)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+
+	var confPtr *models.OpenTripPackingConfirmation
+	var conf models.OpenTripPackingConfirmation
+	var confirmedAt sql.NullTime
+	err = tx.QueryRow(`
+		SELECT trip_id, user_id, COALESCE(full_name, ''), status, COALESCE(disclaimer_text, ''), confirmed_at, updated_at
+		FROM open_trip_packing_confirmations
+		WHERE trip_id = $1 AND user_id = $2;
+	`, tripID, userID).Scan(
+		&conf.TripID, &conf.UserID, &conf.FullName, &conf.Status,
+		&conf.DisclaimerText, &confirmedAt, &conf.UpdatedAt,
+	)
+	if err == nil {
+		if confirmedAt.Valid {
+			t := confirmedAt.Time
+			conf.ConfirmedAt = &t
+		}
+		confPtr = &conf
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return nil, nil, err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, nil, err
+	}
+
+	return &models.OpenTripPackingCheck{
+		ItemID:    itemID,
+		TripID:    tripID,
+		UserID:    userID,
+		IsPacked:  isPacked,
+		CheckedAt: now,
+	}, confPtr, nil
+}
+
+func (r *postgresRepository) ConfirmParticipantPacking(tripID, userID, fullName, disclaimer string) (*models.OpenTripPackingConfirmation, error) {
+	tx, err := r.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var hostUserID string
+	err = tx.QueryRow(`SELECT user_id FROM open_trips WHERE id = $1;`, tripID).Scan(&hostUserID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrSharedTripNotFound
+		}
+		return nil, err
+	}
+	if hostUserID == userID {
+		return nil, ErrHostCannotCheckPacking
+	}
+	ok, knownName := r.isPostgresTripParticipant(tx, tripID, userID)
+	if !ok {
+		return nil, ErrPackingNotParticipant
+	}
+
+	var totalItems int
+	if err := tx.QueryRow(`SELECT COUNT(*) FROM open_trip_packing_items WHERE trip_id = $1;`, tripID).Scan(&totalItems); err != nil {
+		return nil, err
+	}
+	if totalItems == 0 {
+		return nil, ErrPackingListEmpty
+	}
+
+	var uncheckedRequired int
+	err = tx.QueryRow(`
+		SELECT COUNT(*)
+		FROM open_trip_packing_items pi
+		WHERE pi.trip_id = $1
+		  AND pi.is_required = TRUE
+		  AND NOT EXISTS (
+			SELECT 1
+			FROM open_trip_packing_checks pc
+			WHERE pc.item_id = pi.id
+			  AND pc.user_id = $2
+			  AND pc.is_packed = TRUE
+		  );
+	`, tripID, userID).Scan(&uncheckedRequired)
+	if err != nil {
+		return nil, err
+	}
+	if uncheckedRequired > 0 {
+		return nil, ErrPackingIncompleteRequired
+	}
+
+	resolvedName := strings.TrimSpace(fullName)
+	if resolvedName == "" {
+		resolvedName = knownName
+	}
+	now := time.Now()
+	_, err = tx.Exec(`
+		INSERT INTO open_trip_packing_confirmations (trip_id, user_id, full_name, status, disclaimer_text, confirmed_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)
+		ON CONFLICT (trip_id, user_id) DO UPDATE
+		SET full_name = EXCLUDED.full_name,
+		    status = EXCLUDED.status,
+		    disclaimer_text = EXCLUDED.disclaimer_text,
+		    confirmed_at = EXCLUDED.confirmed_at,
+		    updated_at = EXCLUDED.updated_at;
+	`, tripID, userID, resolvedName, PackingConfirmStatusConfirmed, disclaimer, now, now)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+
+	return &models.OpenTripPackingConfirmation{
+		TripID:         tripID,
+		UserID:         userID,
+		FullName:       resolvedName,
+		Status:         PackingConfirmStatusConfirmed,
+		DisclaimerText: disclaimer,
+		ConfirmedAt:    &now,
+		UpdatedAt:      now,
+	}, nil
 }

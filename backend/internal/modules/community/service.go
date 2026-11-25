@@ -39,8 +39,13 @@ type Service interface {
 	SubmitHostArrival(tripID string, req SubmitHostArrivalRequest) (*SubmitHostArrivalResponse, error)
 	ConfirmHostArrival(tripID string, req ConfirmHostArrivalRequest) (*ConfirmHostArrivalResponse, error)
 	GetHostArrivalStatus(tripID string) (*HostArrivalStatusResponse, error)
+	ListCategories(moduleType string) ([]models.MasterCategory, error)
 	GetSharedTripReadiness(tripID string) (*SharedTripReadinessResponse, error)
 	UpdateSharedTripReadiness(tripID string, req UpdateReadinessRequest) (*SharedTripReadinessResponse, error)
+	GetSharedTripPacking(tripID, viewerUserID string) (*SharedTripPackingResponse, error)
+	UpdateSharedTripPacking(tripID string, req UpdatePackingListRequest) (*SharedTripPackingResponse, error)
+	TogglePackingCheck(tripID string, req TogglePackingCheckRequest) (*models.OpenTripPackingCheck, *models.OpenTripPackingConfirmation, error)
+	ConfirmPacking(tripID string, req ConfirmPackingRequest) (*models.OpenTripPackingConfirmation, error)
 }
 
 type service struct {
@@ -174,7 +179,7 @@ func (s *service) CreateSharedTrip(req CreateSharedTripRequest) (*models.SharedT
 	}
 
 	newTrip := models.SharedTrip{
-		ID:               fmt.Sprintf("st-%d", time.Now().UnixNano()%100000),
+		ID:               generateID("st"),
 		UserID:           userID,
 		Title:            title,
 		DestinationID:    destID,
@@ -738,21 +743,56 @@ func (s *service) GetHostArrivalStatus(tripID string) (*HostArrivalStatusRespons
 	}, nil
 }
 
-func normalizeReadinessCategory(raw string) string {
-	switch strings.ToLower(strings.TrimSpace(raw)) {
-	case "transportasi":
-		return "Transportasi"
-	case "perizinan":
-		return "Perizinan"
-	case "akomodasi":
-		return "Akomodasi"
-	case "logistik":
-		return "Logistik"
-	case "keamanan":
-		return "Keamanan"
-	default:
-		return "Logistik"
+func (s *service) ListCategories(moduleType string) ([]models.MasterCategory, error) {
+	mt := strings.ToLower(strings.TrimSpace(moduleType))
+	if mt == "" {
+		return nil, errors.New("module_type wajib diisi (contoh: trip_readiness atau trip_packing)")
 	}
+	list, err := s.repo.ListCategoriesByModule(mt)
+	if err != nil {
+		return nil, err
+	}
+	if list == nil {
+		list = make([]models.MasterCategory, 0)
+	}
+	return list, nil
+}
+
+func resolveCategoryFromList(cats []models.MasterCategory, categoryID, categoryName, fallbackName string) (string, string) {
+	cid := strings.TrimSpace(categoryID)
+	cname := strings.TrimSpace(categoryName)
+
+	if cid != "" {
+		for _, c := range cats {
+			if strings.EqualFold(c.ID, cid) {
+				return c.ID, c.Name
+			}
+		}
+	}
+	if cname != "" {
+		for _, c := range cats {
+			if strings.EqualFold(c.Name, cname) || strings.EqualFold(c.Slug, cname) {
+				return c.ID, c.Name
+			}
+		}
+	}
+	for _, c := range cats {
+		if strings.EqualFold(c.Name, fallbackName) {
+			return c.ID, c.Name
+		}
+	}
+	if len(cats) > 0 {
+		return cats[0].ID, cats[0].Name
+	}
+	return "", fallbackName
+}
+
+func (s *service) loadCategoriesForModule(moduleType string) []models.MasterCategory {
+	cats, err := s.repo.ListCategoriesByModule(moduleType)
+	if err != nil || len(cats) == 0 {
+		return defaultMasterCategories(moduleType)
+	}
+	return cats
 }
 
 func (s *service) GetSharedTripReadiness(tripID string) (*SharedTripReadinessResponse, error) {
@@ -780,19 +820,22 @@ func (s *service) UpdateSharedTripReadiness(tripID string, req UpdateReadinessRe
 		return nil, ErrSharedTripNotFound
 	}
 
+	cats := s.loadCategoriesForModule("trip_readiness")
 	items := make([]models.OpenTripReadinessItem, 0, len(req.Items))
 	for i, item := range req.Items {
 		title := strings.TrimSpace(item.Title)
 		if title == "" {
 			return nil, ErrReadinessTitleRequired
 		}
+		resolvedCatID, resolvedCatName := resolveCategoryFromList(cats, item.CategoryID, item.Category, "Logistik")
 		items = append(items, models.OpenTripReadinessItem{
 			ID:          strings.TrimSpace(item.ID),
 			TripID:      id,
 			SortOrder:   i,
 			Title:       title,
 			Description: strings.TrimSpace(item.Description),
-			Category:    normalizeReadinessCategory(item.Category),
+			CategoryID:  resolvedCatID,
+			Category:    resolvedCatName,
 			IsDone:      item.IsDone,
 		})
 	}
@@ -811,5 +854,97 @@ func (s *service) UpdateSharedTripReadiness(tripID string, req UpdateReadinessRe
 		Readiness:  saved,
 		Summary:    computeReadinessSummary(saved),
 	}, nil
+}
+
+const defaultPackingDisclaimerText = "Saya menyatakan telah memeriksa dan memastikan seluruh barang bawaan wajib sudah saya persiapkan. Kekurangan perlengkapan pribadi menjadi tanggung jawab saya sendiri."
+
+func (s *service) GetSharedTripPacking(tripID, viewerUserID string) (*SharedTripPackingResponse, error) {
+	id := strings.TrimSpace(tripID)
+	if id == "" {
+		return nil, ErrSharedTripNotFound
+	}
+	res, err := s.repo.GetSharedTripPackingData(id, strings.TrimSpace(viewerUserID))
+	if err != nil {
+		return nil, err
+	}
+	if res.Items == nil {
+		res.Items = make([]models.OpenTripPackingItem, 0)
+	}
+	if res.MyChecks == nil {
+		res.MyChecks = make([]models.OpenTripPackingCheck, 0)
+	}
+	return res, nil
+}
+
+func (s *service) UpdateSharedTripPacking(tripID string, req UpdatePackingListRequest) (*SharedTripPackingResponse, error) {
+	id := strings.TrimSpace(tripID)
+	uid := strings.TrimSpace(req.UserID)
+	if uid == "" {
+		return nil, ErrPackingUserIDRequired
+	}
+	if id == "" {
+		return nil, ErrSharedTripNotFound
+	}
+
+	cats := s.loadCategoriesForModule("trip_packing")
+	items := make([]models.OpenTripPackingItem, 0, len(req.Items))
+	for i, item := range req.Items {
+		name := strings.TrimSpace(item.ItemName)
+		if name == "" {
+			return nil, ErrPackingItemNameRequired
+		}
+		isReq := true
+		if item.IsRequired != nil {
+			isReq = *item.IsRequired
+		}
+		resolvedCatID, resolvedCatName := resolveCategoryFromList(cats, item.CategoryID, item.Category, "Lainnya")
+		items = append(items, models.OpenTripPackingItem{
+			ID:         strings.TrimSpace(item.ID),
+			TripID:     id,
+			SortOrder:  i,
+			ItemName:   name,
+			CategoryID: resolvedCatID,
+			Category:   resolvedCatName,
+			Notes:      strings.TrimSpace(item.Notes),
+			IsRequired: isReq,
+		})
+	}
+
+	if _, err := s.repo.UpsertSharedTripPackingItems(id, uid, items); err != nil {
+		return nil, err
+	}
+	return s.GetSharedTripPacking(id, uid)
+}
+
+func (s *service) TogglePackingCheck(tripID string, req TogglePackingCheckRequest) (*models.OpenTripPackingCheck, *models.OpenTripPackingConfirmation, error) {
+	id := strings.TrimSpace(tripID)
+	uid := strings.TrimSpace(req.UserID)
+	itemID := strings.TrimSpace(req.ItemID)
+	if id == "" {
+		return nil, nil, ErrSharedTripNotFound
+	}
+	if uid == "" {
+		return nil, nil, ErrPackingUserIDRequired
+	}
+	if itemID == "" {
+		return nil, nil, ErrPackingItemNotFound
+	}
+	return s.repo.ToggleParticipantPackingCheck(id, uid, itemID, req.IsPacked)
+}
+
+func (s *service) ConfirmPacking(tripID string, req ConfirmPackingRequest) (*models.OpenTripPackingConfirmation, error) {
+	id := strings.TrimSpace(tripID)
+	uid := strings.TrimSpace(req.UserID)
+	if id == "" {
+		return nil, ErrSharedTripNotFound
+	}
+	if uid == "" {
+		return nil, ErrPackingUserIDRequired
+	}
+	disclaimer := strings.TrimSpace(req.DisclaimerText)
+	if disclaimer == "" {
+		disclaimer = defaultPackingDisclaimerText
+	}
+	return s.repo.ConfirmParticipantPacking(id, uid, strings.TrimSpace(req.FullName), disclaimer)
 }
 

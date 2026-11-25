@@ -1,11 +1,12 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
+import '../../../core/network/api_config.dart';
 import '../models/destination_model.dart';
 
 /// Repository Destinasi Wisata Sumatera Barat (FE-1)
 /// Mendukung Mock Data (untuk pengembangan mandiri) & integrasi REST API BE-1 (`/api/v1/destinations`)
 class DestinationRepository {
-  static const String baseUrl = 'http://localhost:8080/api/v1';
+  static String get baseUrl => ApiConfig.baseUrl;
 
   /// Mengambil semua destinasi (terhubung ke BE-1 dengan fallback otomatis ke Mock)
   Future<List<DestinationModel>> getDestinations({

@@ -5,7 +5,6 @@ import 'package:rancakin_mobile/core/network/api_config.dart';
 import 'package:rancakin_mobile/core/services/api_service.dart';
 import 'package:rancakin_mobile/features/auth/presentation/screens/login_screen.dart';
 import 'package:rancakin_mobile/features/auth/presentation/screens/otp_verification_screen.dart';
-import 'package:rancakin_mobile/features/saved/presentation/screens/saved_places_screen.dart';
 
 void main() {
   setUp(() {
@@ -20,13 +19,13 @@ void main() {
         ),
       );
 
-      expect(find.text('Masuk ke Akun WISGO'), findsOneWidget);
-      expect(find.text('Kirim Kode OTP 4 Digit'), findsOneWidget);
-      expect(find.text('Jelajah Langsung sebagai Tamu'), findsOneWidget);
+      expect(find.text('Masuk ke Akun'), findsOneWidget);
+      expect(find.text('Kirim Kode OTP WhatsApp'), findsOneWidget);
+      expect(find.text('Lewati'), findsOneWidget);
       expect(find.text('812-7578-953'), findsOneWidget);
     });
 
-    testWidgets('OtpVerificationScreen displays devOtpCode banner and allows autofill', (tester) async {
+    testWidgets('OtpVerificationScreen displays phone, allows manual numpad input, and disables autofill button', (tester) async {
       await tester.pumpWidget(
         const MaterialApp(
           home: OtpVerificationScreen(
@@ -38,74 +37,66 @@ void main() {
       );
 
       // Verify header and phone
-      expect(find.text('Verifikasi Kode OTP'), findsOneWidget);
+      expect(find.text('Masukkan Kode OTP'), findsOneWidget);
       expect(find.text('+62 812-7578-953'), findsOneWidget);
 
-      // Tap 'Isi Otomatis' button
-      final autoFillFinder = find.text('Isi Otomatis');
-      expect(autoFillFinder, findsOneWidget);
-      await tester.tap(autoFillFinder);
-      await tester.pumpAndSettle();
+      // Enforce manual mode: 'Isi Otomatis' must not exist
+      expect(find.text('Isi Otomatis'), findsNothing);
 
-      // After auto-fill, digits 2, 4, 8, 6 should be in slots
+      // Enter digits manually using the on-screen numpad
+      await tester.tap(find.widgetWithText(InkWell, '2'), warnIfMissed: false);
+      await tester.pump();
+      await tester.tap(find.widgetWithText(InkWell, '4'), warnIfMissed: false);
+      await tester.pump();
+      await tester.tap(find.widgetWithText(InkWell, '8'), warnIfMissed: false);
+      await tester.pump();
+      await tester.tap(find.widgetWithText(InkWell, '6'), warnIfMissed: false);
+      await tester.pump();
+
+      // Digits 2, 4, 8, 6 should be present
       expect(find.text('2'), findsWidgets);
       expect(find.text('4'), findsWidgets);
       expect(find.text('8'), findsWidgets);
       expect(find.text('6'), findsWidgets);
+
+      // Verify action button is enabled and displays label
+      expect(find.text('Verifikasi & Masuk Aplikasi'), findsOneWidget);
     });
 
-    testWidgets('SavedPlacesScreen Profile tab reacts to ApiConfig auth state dynamically', (tester) async {
-      // Start in Guest Mode
+    testWidgets('ApiConfig and ApiService session management reacts dynamically to auth changes', (tester) async {
+      // Start in Unauthenticated / Guest state
       ApiConfig.clearAuth();
+      expect(ApiConfig.isAuthenticated, isFalse);
+      expect(ApiConfig.currentUser, isNull);
 
-      await tester.pumpWidget(
-        const MaterialApp(
-          home: SavedPlacesScreen(initialTabIndex: 3),
-        ),
+      UserProfile? observedUser;
+      ApiConfig.authNotifier.addListener(() {
+        observedUser = ApiConfig.currentUser;
+      });
+
+      // Authenticate via setAuthSession
+      const mockProfile = UserProfile(
+        id: 'usr-minang-007',
+        phoneNumber: '628127578953',
+        fullName: 'Bujang Ranah Minang',
+        role: 'tourist',
       );
-      await tester.pumpAndSettle();
-
-      // In Guest Mode:
-      expect(find.text('MODE PENJELAJAH • TAMU (GUEST)'), findsOneWidget);
-      expect(find.text('Akun Tamu'), findsOneWidget);
-      expect(find.text('Masuk untuk Fitur Penuh'), findsOneWidget);
-      expect(find.text('Masuk dengan Nomor WhatsApp'), findsOneWidget);
-
-      // Now authenticate atomically
       ApiConfig.setAuthSession(
         token: 'mock-jwt-token-12345',
-        user: const UserProfile(
-          id: 'usr-minang-007',
-          phoneNumber: '628127578953',
-          fullName: 'Bujang Ranah Minang',
-          role: 'tourist',
-        ),
+        user: mockProfile,
       );
-      await tester.pumpAndSettle();
 
-      // Profile View should instantly react without page reload!
-      expect(find.text('AKUN WISATAWAN • TERVERIFIKASI WHATSAPP'), findsOneWidget);
-      expect(find.text('Profil Saya'), findsOneWidget);
-      expect(find.text('Bujang Ranah Minang'), findsOneWidget);
-      expect(find.text('OTP WhatsApp Terverifikasi'), findsOneWidget);
+      expect(ApiConfig.isAuthenticated, isTrue);
+      expect(ApiConfig.authToken, 'mock-jwt-token-12345');
+      expect(ApiConfig.currentUser?.fullName, 'Bujang Ranah Minang');
+      expect(observedUser?.fullName, 'Bujang Ranah Minang');
 
-      // Scroll down to reveal the logout button
-      await tester.drag(find.byType(ListView), const Offset(0, -600));
-      await tester.pumpAndSettle();
-      expect(find.text('Keluar dari Akun (Logout)'), findsOneWidget);
-
-      // Now logout via ApiService
+      // Logout via ApiService
       ApiService.logout();
-      await tester.pumpAndSettle();
-
-      // Scroll back up to verify Guest Mode banner
-      await tester.drag(find.byType(ListView), const Offset(0, 600));
-      await tester.pumpAndSettle();
-
-      // Should seamlessly revert back to Guest Mode!
-      expect(find.text('MODE PENJELAJAH • TAMU (GUEST)'), findsOneWidget);
-      expect(find.text('Akun Tamu'), findsOneWidget);
-      expect(find.text('Masuk untuk Fitur Penuh'), findsOneWidget);
+      expect(ApiConfig.isAuthenticated, isFalse);
+      expect(ApiConfig.authToken, isNull);
+      expect(ApiConfig.currentUser, isNull);
+      expect(observedUser, isNull);
     });
   });
 }

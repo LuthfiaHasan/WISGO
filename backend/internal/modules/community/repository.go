@@ -24,6 +24,10 @@ const (
 
 	ArrivalStatusPendingConfirm = "PENDING_PARTICIPANT_CONFIRM"
 	ArrivalStatusReleased       = "RELEASED"
+
+	PackingConfirmStatusConfirmed    = "CONFIRMED"
+	PackingConfirmStatusNeedsReconf  = "NEEDS_RECONFIRM"
+	PackingConfirmStatusIncomplete   = "BELUM_LENGKAP"
 )
 
 // GeofenceError menandakan lokasi GPS Host berada di luar radius geofence <= 200m
@@ -80,6 +84,14 @@ var (
 	ErrReadinessUserIDRequired      = errors.New("user_id wajib diisi untuk mengubah kesiapan Open Trip")
 	ErrUnauthorizedReadiness        = errors.New("Hanya Host yang dapat mengubah kesiapan Open Trip ini")
 	ErrReadinessTitleRequired       = errors.New("Judul (title) pada setiap item kesiapan wajib diisi")
+	ErrPackingUserIDRequired        = errors.New("user_id wajib diisi untuk fitur barang bawaan Open Trip")
+	ErrUnauthorizedPackingManage    = errors.New("Hanya Host yang dapat mengelola daftar barang bawaan Open Trip ini")
+	ErrPackingItemNameRequired      = errors.New("item_name pada setiap barang bawaan wajib diisi")
+	ErrPackingNotParticipant        = errors.New("Hanya peserta yang sudah bergabung ke Open Trip ini yang dapat mencentang atau mengonfirmasi barang bawaan")
+	ErrHostCannotCheckPacking       = errors.New("Host bertugas menyusun daftar barang bawaan; checklist dan konfirmasi dilakukan oleh peserta")
+	ErrPackingItemNotFound          = errors.New("Item barang bawaan tidak ditemukan pada Open Trip ini")
+	ErrPackingListEmpty             = errors.New("Daftar barang bawaan dari Host belum tersedia untuk dikonfirmasi")
+	ErrPackingIncompleteRequired    = errors.New("Seluruh barang bawaan Wajib harus dicentang terlebih dahulu sebelum konfirmasi kelengkapan")
 )
 
 var idSequence atomic.Uint64
@@ -121,8 +133,36 @@ type Repository interface {
 	UpsertHostArrivalReport(report models.OpenTripArrivalReport) (*models.OpenTripArrivalReport, error)
 	ConfirmHostArrival(tripID, userID, fullName string) (*models.OpenTripArrivalReport, []models.OpenTripPayment, error)
 	GetHostArrivalData(tripID string) (*models.SharedTrip, *models.OpenTripArrivalReport, []models.OpenTripPayment, error)
+	ListCategoriesByModule(moduleType string) ([]models.MasterCategory, error)
 	GetSharedTripReadiness(tripID string) (*SharedTripReadinessResponse, error)
 	ReplaceSharedTripReadiness(tripID, userID string, items []models.OpenTripReadinessItem) ([]models.OpenTripReadinessItem, error)
+	GetSharedTripPackingData(tripID, viewerUserID string) (*SharedTripPackingResponse, error)
+	UpsertSharedTripPackingItems(tripID, hostUserID string, items []models.OpenTripPackingItem) ([]models.OpenTripPackingItem, error)
+	ToggleParticipantPackingCheck(tripID, userID, itemID string, isPacked bool) (*models.OpenTripPackingCheck, *models.OpenTripPackingConfirmation, error)
+	ConfirmParticipantPacking(tripID, userID, fullName, disclaimer string) (*models.OpenTripPackingConfirmation, error)
+}
+
+func defaultMasterCategories(moduleType string) []models.MasterCategory {
+	switch strings.ToLower(strings.TrimSpace(moduleType)) {
+	case "trip_readiness":
+		return []models.MasterCategory{
+			{ID: "cat_rdy_transportasi", Slug: "transportasi", Name: "Transportasi", ModuleType: "trip_readiness", Description: "Armada, driver, bahan bakar, dan koordinasi titik kumpul", ColorHex: "#1565C0", SortOrder: 1, IsActive: true},
+			{ID: "cat_rdy_perizinan", Slug: "perizinan", Name: "Perizinan", ModuleType: "trip_readiness", Description: "Tiket masuk resmi Perda, izin Pokdarwis, dan administrasi", ColorHex: "#6A1B9A", SortOrder: 2, IsActive: true},
+			{ID: "cat_rdy_akomodasi", Slug: "akomodasi", Name: "Akomodasi", ModuleType: "trip_readiness", Description: "Homestay, tenda, basecamp, dan fasilitas istirahat", ColorHex: "#2E7D32", SortOrder: 3, IsActive: true},
+			{ID: "cat_rdy_logistik", Slug: "logistik", Name: "Logistik", ModuleType: "trip_readiness", Description: "Konsumsi, air minum, perlengkapan rombongan, dan P3K umum", ColorHex: "#EF6C00", SortOrder: 4, IsActive: true},
+			{ID: "cat_rdy_keamanan", Slug: "keamanan", Name: "Keamanan", ModuleType: "trip_readiness", Description: "Cek cuaca BMKG, briefing keselamatan, dan kontak darurat", ColorHex: "#C62828", SortOrder: 5, IsActive: true},
+		}
+	case "trip_packing":
+		return []models.MasterCategory{
+			{ID: "cat_pck_pakaian", Slug: "pakaian-alas-kaki", Name: "Pakaian & Alas Kaki", ModuleType: "trip_packing", Description: "Jaket, pakaian ganti, sepatu trekking, dan sandal gunung", ColorHex: "#1565C0", SortOrder: 1, IsActive: true},
+			{ID: "cat_pck_kesehatan", Slug: "kesehatan-p3k", Name: "Kesehatan & P3K", ModuleType: "trip_packing", Description: "Obat pribadi, sunscreen, minyak kayu putih, dan P3K pribadi", ColorHex: "#C62828", SortOrder: 2, IsActive: true},
+			{ID: "cat_pck_elektronik", Slug: "elektronik-gadget", Name: "Elektronik & Gadget", ModuleType: "trip_packing", Description: "Powerbank, kabel charger, senter/headlamp, dan kamera", ColorHex: "#6A1B9A", SortOrder: 3, IsActive: true},
+			{ID: "cat_pck_dokumen", Slug: "dokumen-ibadah", Name: "Dokumen & Ibadah", ModuleType: "trip_packing", Description: "e-KTP, perlengkapan ibadah, tumbler, dan kantong sampah pribadi", ColorHex: "#2E7D32", SortOrder: 4, IsActive: true},
+			{ID: "cat_pck_lainnya", Slug: "lainnya", Name: "Lainnya", ModuleType: "trip_packing", Description: "Perlengkapan tambahan lain yang direkomendasikan Host", ColorHex: "#546E7A", SortOrder: 5, IsActive: true},
+		}
+	default:
+		return []models.MasterCategory{}
+	}
 }
 
 func computeReadinessSummary(items []models.OpenTripReadinessItem) ReadinessSummary {
@@ -144,28 +184,34 @@ func computeReadinessSummary(items []models.OpenTripReadinessItem) ReadinessSumm
 }
 
 type inMemoryRepository struct {
-	mu              sync.RWMutex
-	communityPlaces []models.CommunityPlace
-	sharedTrips     []models.SharedTrip
-	participants    map[string][]models.OpenTripParticipant
-	rundowns        map[string][]models.OpenTripRundown
-	proposals       map[string][]models.OpenTripRundownProposal
-	payments        map[string][]models.OpenTripPayment
-	arrivalReports  map[string]models.OpenTripArrivalReport
-	readinessByTrip map[string][]models.OpenTripReadinessItem
+	mu                   sync.RWMutex
+	communityPlaces      []models.CommunityPlace
+	sharedTrips          []models.SharedTrip
+	participants         map[string][]models.OpenTripParticipant
+	rundowns             map[string][]models.OpenTripRundown
+	proposals            map[string][]models.OpenTripRundownProposal
+	payments             map[string][]models.OpenTripPayment
+	arrivalReports       map[string]models.OpenTripArrivalReport
+	readinessByTrip      map[string][]models.OpenTripReadinessItem
+	packingItemsByTrip   map[string][]models.OpenTripPackingItem
+	packingChecksByTrip  map[string]map[string]map[string]models.OpenTripPackingCheck // tripID -> userID -> itemID -> check
+	packingConfirmByTrip map[string]map[string]models.OpenTripPackingConfirmation      // tripID -> userID -> confirmation
 }
 
 // NewRepository membuat instance repository baru dengan initial seeder
 func NewRepository() Repository {
 	repo := &inMemoryRepository{
-		communityPlaces: make([]models.CommunityPlace, 0),
-		sharedTrips:     make([]models.SharedTrip, 0),
-		participants:    make(map[string][]models.OpenTripParticipant),
-		rundowns:        make(map[string][]models.OpenTripRundown),
-		proposals:       make(map[string][]models.OpenTripRundownProposal),
-		payments:        make(map[string][]models.OpenTripPayment),
-		arrivalReports:  make(map[string]models.OpenTripArrivalReport),
-		readinessByTrip: make(map[string][]models.OpenTripReadinessItem),
+		communityPlaces:      make([]models.CommunityPlace, 0),
+		sharedTrips:          make([]models.SharedTrip, 0),
+		participants:         make(map[string][]models.OpenTripParticipant),
+		rundowns:             make(map[string][]models.OpenTripRundown),
+		proposals:            make(map[string][]models.OpenTripRundownProposal),
+		payments:             make(map[string][]models.OpenTripPayment),
+		arrivalReports:       make(map[string]models.OpenTripArrivalReport),
+		readinessByTrip:      make(map[string][]models.OpenTripReadinessItem),
+		packingItemsByTrip:   make(map[string][]models.OpenTripPackingItem),
+		packingChecksByTrip:  make(map[string]map[string]map[string]models.OpenTripPackingCheck),
+		packingConfirmByTrip: make(map[string]map[string]models.OpenTripPackingConfirmation),
 	}
 	repo.seedData()
 	return repo
@@ -302,7 +348,16 @@ func (r *inMemoryRepository) DeleteSharedTrip(id, userID string) error {
 	delete(r.payments, id)
 	delete(r.arrivalReports, id)
 	delete(r.readinessByTrip, id)
+	delete(r.packingItemsByTrip, id)
+	delete(r.packingChecksByTrip, id)
+	delete(r.packingConfirmByTrip, id)
 	return nil
+}
+
+func (r *inMemoryRepository) ListCategoriesByModule(moduleType string) ([]models.MasterCategory, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return defaultMasterCategories(moduleType), nil
 }
 
 func (r *inMemoryRepository) GetSharedTripReadiness(tripID string) (*SharedTripReadinessResponse, error) {
@@ -341,12 +396,26 @@ func (r *inMemoryRepository) ReplaceSharedTripReadiness(tripID, userID string, i
 		return nil, ErrUnauthorizedReadiness
 	}
 
+	// Kumpulkan ID yang sudah dipakai trip lain untuk mencegah tabrakan Primary Key lintas trip
+	otherTripIDs := make(map[string]bool)
+	for otherTrip, list := range r.readinessByTrip {
+		if otherTrip == tripID {
+			continue
+		}
+		for _, it := range list {
+			otherTripIDs[it.ID] = true
+		}
+	}
+
 	now := time.Now()
+	seenInBatch := make(map[string]bool, len(items))
 	saved := make([]models.OpenTripReadinessItem, 0, len(items))
 	for i, item := range items {
-		if strings.TrimSpace(item.ID) == "" {
+		item.ID = strings.TrimSpace(item.ID)
+		if item.ID == "" || otherTripIDs[item.ID] || seenInBatch[item.ID] {
 			item.ID = generateID("rdy")
 		}
+		seenInBatch[item.ID] = true
 		item.TripID = tripID
 		item.SortOrder = i
 		if strings.TrimSpace(item.Category) == "" {
@@ -364,6 +433,339 @@ func (r *inMemoryRepository) ReplaceSharedTripReadiness(tripID, userID string, i
 	out := make([]models.OpenTripReadinessItem, len(saved))
 	copy(out, saved)
 	return out, nil
+}
+
+func (r *inMemoryRepository) isTripParticipantLocked(tripID, userID string) (bool, string) {
+	for _, p := range r.participants[tripID] {
+		if p.UserID == userID {
+			return true, p.FullName
+		}
+	}
+	for _, pay := range r.payments[tripID] {
+		if pay.UserID == userID && (pay.Status == PaymentStatusEscrowLocked || pay.Status == PaymentStatusReleased) {
+			return true, pay.FullName
+		}
+	}
+	return false, ""
+}
+
+func (r *inMemoryRepository) collectTripParticipantsLocked(tripID string) []models.OpenTripParticipant {
+	seen := make(map[string]models.OpenTripParticipant)
+	order := make([]string, 0)
+	for _, p := range r.participants[tripID] {
+		if _, ok := seen[p.UserID]; !ok {
+			seen[p.UserID] = p
+			order = append(order, p.UserID)
+		}
+	}
+	for _, pay := range r.payments[tripID] {
+		if pay.Status == PaymentStatusEscrowLocked || pay.Status == PaymentStatusReleased {
+			if _, ok := seen[pay.UserID]; !ok {
+				seen[pay.UserID] = models.OpenTripParticipant{
+					TripID:      tripID,
+					UserID:      pay.UserID,
+					FullName:    pay.FullName,
+					PhoneNumber: pay.PhoneNumber,
+				}
+				order = append(order, pay.UserID)
+			}
+		}
+	}
+	res := make([]models.OpenTripParticipant, 0, len(order))
+	for _, uid := range order {
+		res = append(res, seen[uid])
+	}
+	return res
+}
+
+func (r *inMemoryRepository) GetSharedTripPackingData(tripID, viewerUserID string) (*SharedTripPackingResponse, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	idx := r.findTripIndexLocked(tripID)
+	if idx == -1 {
+		return nil, ErrSharedTripNotFound
+	}
+	hostID := r.sharedTrips[idx].UserID
+
+	storedItems := r.packingItemsByTrip[tripID]
+	items := make([]models.OpenTripPackingItem, len(storedItems))
+	copy(items, storedItems)
+	sort.SliceStable(items, func(i, j int) bool {
+		return items[i].SortOrder < items[j].SortOrder
+	})
+
+	myChecks := make([]models.OpenTripPackingCheck, 0)
+	var myConfirm *models.OpenTripPackingConfirmation
+	if viewerUserID != "" {
+		if userMap, ok := r.packingChecksByTrip[tripID][viewerUserID]; ok {
+			for _, item := range items {
+				if chk, exists := userMap[item.ID]; exists {
+					myChecks = append(myChecks, chk)
+				}
+			}
+		}
+		if conf, ok := r.packingConfirmByTrip[tripID][viewerUserID]; ok {
+			cCopy := conf
+			myConfirm = &cCopy
+		}
+	}
+
+	resp := &SharedTripPackingResponse{
+		TripID:         tripID,
+		HostUserID:     hostID,
+		Items:          items,
+		MyChecks:       myChecks,
+		MyConfirmation: myConfirm,
+	}
+
+	if viewerUserID != "" && viewerUserID == hostID {
+		totalReq, totalOpt := 0, 0
+		for _, item := range items {
+			if item.IsRequired {
+				totalReq++
+			} else {
+				totalOpt++
+			}
+		}
+		participants := r.collectTripParticipantsLocked(tripID)
+		summaries := make([]ParticipantPackingSummary, 0, len(participants))
+		for _, p := range participants {
+			checkedReq, checkedOpt := 0, 0
+			userChecks := r.packingChecksByTrip[tripID][p.UserID]
+			for _, item := range items {
+				if chk, ok := userChecks[item.ID]; ok && chk.IsPacked {
+					if item.IsRequired {
+						checkedReq++
+					} else {
+						checkedOpt++
+					}
+				}
+			}
+			status := PackingConfirmStatusIncomplete
+			var confirmedAt *time.Time
+			fullName := p.FullName
+			if conf, ok := r.packingConfirmByTrip[tripID][p.UserID]; ok {
+				status = conf.Status
+				confirmedAt = conf.ConfirmedAt
+				if strings.TrimSpace(fullName) == "" {
+					fullName = conf.FullName
+				}
+			}
+			if strings.TrimSpace(fullName) == "" {
+				fullName = p.UserID
+			}
+			summaries = append(summaries, ParticipantPackingSummary{
+				UserID:          p.UserID,
+				FullName:        fullName,
+				CheckedRequired: checkedReq,
+				TotalRequired:   totalReq,
+				CheckedOptional: checkedOpt,
+				TotalOptional:   totalOpt,
+				Status:          status,
+				ConfirmedAt:     confirmedAt,
+			})
+		}
+		resp.ParticipantSummaries = summaries
+	}
+
+	return resp, nil
+}
+
+func (r *inMemoryRepository) UpsertSharedTripPackingItems(tripID, hostUserID string, items []models.OpenTripPackingItem) ([]models.OpenTripPackingItem, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	idx := r.findTripIndexLocked(tripID)
+	if idx == -1 {
+		return nil, ErrSharedTripNotFound
+	}
+	if r.sharedTrips[idx].UserID != hostUserID {
+		return nil, ErrUnauthorizedPackingManage
+	}
+
+	existingByID := make(map[string]models.OpenTripPackingItem)
+	for _, old := range r.packingItemsByTrip[tripID] {
+		existingByID[old.ID] = old
+	}
+
+	now := time.Now()
+	keptIDs := make(map[string]bool, len(items))
+	saved := make([]models.OpenTripPackingItem, 0, len(items))
+	for i, item := range items {
+		itemID := strings.TrimSpace(item.ID)
+		if itemID == "" {
+			itemID = generateID("pck")
+		}
+		item.ID = itemID
+		item.TripID = tripID
+		item.SortOrder = i
+		if strings.TrimSpace(item.Category) == "" {
+			item.Category = "Lainnya"
+		}
+		if old, exists := existingByID[itemID]; exists && !old.CreatedAt.IsZero() {
+			item.CreatedAt = old.CreatedAt
+		} else if item.CreatedAt.IsZero() {
+			item.CreatedAt = now
+		}
+		item.UpdatedAt = now
+		keptIDs[itemID] = true
+		saved = append(saved, item)
+	}
+
+	r.packingItemsByTrip[tripID] = saved
+
+	// Hapus centang hanya untuk item yang benar-benar dihapus Host (pertahankan centang item lama!)
+	if userChecksMap, ok := r.packingChecksByTrip[tripID]; ok {
+		for uid, itemChecks := range userChecksMap {
+			for itemID := range itemChecks {
+				if !keptIDs[itemID] {
+					delete(itemChecks, itemID)
+				}
+			}
+			userChecksMap[uid] = itemChecks
+		}
+	}
+
+	// Jika ada item Wajib baru yang belum dicentang peserta berstatus CONFIRMED -> NEEDS_RECONFIRM
+	if confirmMap, ok := r.packingConfirmByTrip[tripID]; ok {
+		for uid, conf := range confirmMap {
+			if conf.Status != PackingConfirmStatusConfirmed {
+				continue
+			}
+			userChecks := r.packingChecksByTrip[tripID][uid]
+			allReqChecked := true
+			for _, item := range saved {
+				if item.IsRequired {
+					if chk, exists := userChecks[item.ID]; !exists || !chk.IsPacked {
+						allReqChecked = false
+						break
+					}
+				}
+			}
+			if !allReqChecked {
+				conf.Status = PackingConfirmStatusNeedsReconf
+				conf.UpdatedAt = now
+				confirmMap[uid] = conf
+			}
+		}
+	}
+
+	out := make([]models.OpenTripPackingItem, len(saved))
+	copy(out, saved)
+	return out, nil
+}
+
+func (r *inMemoryRepository) ToggleParticipantPackingCheck(tripID, userID, itemID string, isPacked bool) (*models.OpenTripPackingCheck, *models.OpenTripPackingConfirmation, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	idx := r.findTripIndexLocked(tripID)
+	if idx == -1 {
+		return nil, nil, ErrSharedTripNotFound
+	}
+	if r.sharedTrips[idx].UserID == userID {
+		return nil, nil, ErrHostCannotCheckPacking
+	}
+	if ok, _ := r.isTripParticipantLocked(tripID, userID); !ok {
+		return nil, nil, ErrPackingNotParticipant
+	}
+
+	var targetItem *models.OpenTripPackingItem
+	for i := range r.packingItemsByTrip[tripID] {
+		if r.packingItemsByTrip[tripID][i].ID == itemID {
+			targetItem = &r.packingItemsByTrip[tripID][i]
+			break
+		}
+	}
+	if targetItem == nil {
+		return nil, nil, ErrPackingItemNotFound
+	}
+
+	now := time.Now()
+	if r.packingChecksByTrip[tripID] == nil {
+		r.packingChecksByTrip[tripID] = make(map[string]map[string]models.OpenTripPackingCheck)
+	}
+	if r.packingChecksByTrip[tripID][userID] == nil {
+		r.packingChecksByTrip[tripID][userID] = make(map[string]models.OpenTripPackingCheck)
+	}
+
+	chk := models.OpenTripPackingCheck{
+		ItemID:    itemID,
+		TripID:    tripID,
+		UserID:    userID,
+		IsPacked:  isPacked,
+		CheckedAt: now,
+	}
+	r.packingChecksByTrip[tripID][userID][itemID] = chk
+
+	var updatedConfirm *models.OpenTripPackingConfirmation
+	if confMap, ok := r.packingConfirmByTrip[tripID]; ok {
+		if conf, exists := confMap[userID]; exists {
+			if !isPacked && targetItem.IsRequired && conf.Status == PackingConfirmStatusConfirmed {
+				conf.Status = PackingConfirmStatusNeedsReconf
+				conf.UpdatedAt = now
+				confMap[userID] = conf
+			}
+			cCopy := conf
+			updatedConfirm = &cCopy
+		}
+	}
+
+	return &chk, updatedConfirm, nil
+}
+
+func (r *inMemoryRepository) ConfirmParticipantPacking(tripID, userID, fullName, disclaimer string) (*models.OpenTripPackingConfirmation, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	idx := r.findTripIndexLocked(tripID)
+	if idx == -1 {
+		return nil, ErrSharedTripNotFound
+	}
+	if r.sharedTrips[idx].UserID == userID {
+		return nil, ErrHostCannotCheckPacking
+	}
+	isParticipant, knownName := r.isTripParticipantLocked(tripID, userID)
+	if !isParticipant {
+		return nil, ErrPackingNotParticipant
+	}
+
+	items := r.packingItemsByTrip[tripID]
+	if len(items) == 0 {
+		return nil, ErrPackingListEmpty
+	}
+
+	userChecks := r.packingChecksByTrip[tripID][userID]
+	for _, item := range items {
+		if item.IsRequired {
+			if chk, ok := userChecks[item.ID]; !ok || !chk.IsPacked {
+				return nil, ErrPackingIncompleteRequired
+			}
+		}
+	}
+
+	resolvedName := strings.TrimSpace(fullName)
+	if resolvedName == "" {
+		resolvedName = knownName
+	}
+	now := time.Now()
+	if r.packingConfirmByTrip[tripID] == nil {
+		r.packingConfirmByTrip[tripID] = make(map[string]models.OpenTripPackingConfirmation)
+	}
+	conf := models.OpenTripPackingConfirmation{
+		TripID:         tripID,
+		UserID:         userID,
+		FullName:       resolvedName,
+		Status:         PackingConfirmStatusConfirmed,
+		DisclaimerText: disclaimer,
+		ConfirmedAt:    &now,
+		UpdatedAt:      now,
+	}
+	r.packingConfirmByTrip[tripID][userID] = conf
+
+	cCopy := conf
+	return &cCopy, nil
 }
 
 func (r *inMemoryRepository) GetSharedTripRundownData(tripID string) (*SharedTripRundownResponse, error) {

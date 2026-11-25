@@ -1,6 +1,8 @@
 package community
 
 import (
+	"time"
+
 	"github.com/LuthfiaHasan/WISGO/backend/internal/models"
 )
 
@@ -113,9 +115,9 @@ type SharedTripRundownResponse struct {
 // ReadinessItemInput item payload saat Host menyimpan daftar Kesiapan Trip
 type ReadinessItemInput struct {
 	ID          string `json:"id"`
-	SortOrder   int    `json:"sort_order,omitempty"`
 	Title       string `json:"title"`
 	Description string `json:"description"`
+	CategoryID  string `json:"category_id,omitempty"`
 	Category    string `json:"category"`
 	IsDone      bool   `json:"is_done"`
 }
@@ -139,6 +141,59 @@ type SharedTripReadinessResponse struct {
 	HostUserID string                         `json:"host_user_id"`
 	Readiness  []models.OpenTripReadinessItem `json:"readiness"`
 	Summary    ReadinessSummary               `json:"summary"`
+}
+
+// PackingItemInput item payload saat Host menyimpan daftar Barang Bawaan Open Trip
+type PackingItemInput struct {
+	ID         string `json:"id"`
+	SortOrder  int    `json:"sort_order,omitempty"`
+	ItemName   string `json:"item_name"`
+	CategoryID string `json:"category_id,omitempty"`
+	Category   string `json:"category"`
+	Notes      string `json:"notes"`
+	IsRequired *bool  `json:"is_required"`
+}
+
+// UpdatePackingListRequest payload pembaruan daftar Barang Bawaan (Khusus Host)
+type UpdatePackingListRequest struct {
+	UserID string             `json:"user_id"`
+	Items  []PackingItemInput `json:"items"`
+}
+
+// TogglePackingCheckRequest payload centang barang bawaan oleh Peserta Terdaftar
+type TogglePackingCheckRequest struct {
+	UserID   string `json:"user_id"`
+	ItemID   string `json:"item_id"`
+	IsPacked bool   `json:"is_packed"`
+}
+
+// ConfirmPackingRequest payload konfirmasi kelengkapan barang bawaan oleh Peserta Terdaftar
+type ConfirmPackingRequest struct {
+	UserID         string `json:"user_id"`
+	FullName       string `json:"full_name"`
+	DisclaimerText string `json:"disclaimer_text"`
+}
+
+// ParticipantPackingSummary ringkasan kepatuhan barang bawaan per peserta (khusus tampilan Host)
+type ParticipantPackingSummary struct {
+	UserID          string     `json:"user_id"`
+	FullName        string     `json:"full_name"`
+	CheckedRequired int        `json:"checked_required"`
+	TotalRequired   int        `json:"total_required"`
+	CheckedOptional int        `json:"checked_optional"`
+	TotalOptional   int        `json:"total_optional"`
+	Status          string     `json:"status"` // CONFIRMED | NEEDS_RECONFIRM | BELUM_LENGKAP
+	ConfirmedAt     *time.Time `json:"confirmed_at,omitempty"`
+}
+
+// SharedTripPackingResponse payload respon GET /api/v1/community/shared-trips/:id/packing
+type SharedTripPackingResponse struct {
+	TripID               string                              `json:"trip_id"`
+	HostUserID           string                              `json:"host_user_id"`
+	Items                []models.OpenTripPackingItem        `json:"items"`
+	MyChecks             []models.OpenTripPackingCheck       `json:"my_checks"`
+	MyConfirmation       *models.OpenTripPackingConfirmation `json:"my_confirmation"`
+	ParticipantSummaries []ParticipantPackingSummary         `json:"participant_summaries,omitempty"`
 }
 
 // CreateOpenTripPaymentRequest payload checkout pembayaran Open Trip (POST /api/v1/community/shared-trips/:id/payments)

@@ -22,6 +22,7 @@ func NewHandler(service Service) *Handler {
 
 // RegisterRoutes mendaftarkan rute-rute komunitas ke Gin RouterGroup
 func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
+	rg.GET("/community/categories", h.GetCommunityCategories)
 	rg.GET("/community/places", h.GetCommunityPlaces)
 	rg.POST("/community/places", h.CreateCommunityPlace)
 	rg.GET("/community/shared-trips", h.GetSharedTrips)
@@ -44,6 +45,10 @@ func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	rg.GET("/community/shared-trips/:id/host-arrival", h.GetHostArrivalStatus)
 	rg.GET("/community/shared-trips/:id/readiness", h.GetSharedTripReadiness)
 	rg.PUT("/community/shared-trips/:id/readiness", h.UpdateSharedTripReadiness)
+	rg.GET("/community/shared-trips/:id/packing", h.GetSharedTripPacking)
+	rg.PUT("/community/shared-trips/:id/packing", h.UpdateSharedTripPacking)
+	rg.PUT("/community/shared-trips/:id/packing/checks", h.TogglePackingCheck)
+	rg.POST("/community/shared-trips/:id/packing/confirm", h.ConfirmPacking)
 }
 
 // GetCommunityPlaces menangani GET /api/v1/community/places
@@ -623,6 +628,22 @@ func (h *Handler) GetHostArrivalStatus(c *gin.Context) {
 	common.Success(c, http.StatusOK, "Status kedatangan Host dan ringkasan Escrow berhasil dimuat", res)
 }
 
+// GetCommunityCategories menangani GET /api/v1/community/categories?module_type=trip_readiness|trip_packing
+func (h *Handler) GetCommunityCategories(c *gin.Context) {
+	moduleType := strings.TrimSpace(c.Query("module_type"))
+	list, err := h.service.ListCategories(moduleType)
+	if err != nil {
+		common.Error(c, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	common.Success(c, http.StatusOK, "Daftar kategori berhasil dimuat", map[string]interface{}{
+		"module_type": strings.ToLower(moduleType),
+		"total":       len(list),
+		"categories":  list,
+	})
+}
+
 // GetSharedTripReadiness menangani GET /api/v1/community/shared-trips/:id/readiness
 func (h *Handler) GetSharedTripReadiness(c *gin.Context) {
 	id := strings.TrimSpace(c.Param("id"))
@@ -640,6 +661,35 @@ func (h *Handler) GetSharedTripReadiness(c *gin.Context) {
 	common.Success(c, http.StatusOK, "Data kesiapan Open Trip berhasil dimuat", res)
 }
 
+// extractUserIDFromBearer mengekstrak user_id dari header Authorization Bearer format token WISGO
+func extractUserIDFromBearer(authHeader string) string {
+	h := strings.TrimSpace(authHeader)
+	if !strings.HasPrefix(h, "Bearer ") {
+		return ""
+	}
+	token := strings.TrimSpace(strings.TrimPrefix(h, "Bearer "))
+	var rest string
+	switch {
+	case strings.HasPrefix(token, "jwt-wisgo-vendor-"):
+		rest = strings.TrimPrefix(token, "jwt-wisgo-vendor-")
+	case strings.HasPrefix(token, "jwt-wisgo-"):
+		rest = strings.TrimPrefix(token, "jwt-wisgo-")
+	default:
+		return ""
+	}
+	lastDash := strings.LastIndex(rest, "-")
+	if lastDash <= 0 || lastDash >= len(rest)-1 {
+		return ""
+	}
+	suffix := rest[lastDash+1:]
+	for _, r := range suffix {
+		if r < '0' || r > '9' {
+			return ""
+		}
+	}
+	return strings.TrimSpace(rest[:lastDash])
+}
+
 // UpdateSharedTripReadiness menangani PUT /api/v1/community/shared-trips/:id/readiness (Khusus Host)
 func (h *Handler) UpdateSharedTripReadiness(c *gin.Context) {
 	id := strings.TrimSpace(c.Param("id"))
@@ -651,6 +701,14 @@ func (h *Handler) UpdateSharedTripReadiness(c *gin.Context) {
 	}
 	if strings.TrimSpace(req.UserID) == "" {
 		req.UserID = strings.TrimSpace(c.Query("user_id"))
+	}
+	if tokenUID := extractUserIDFromBearer(c.GetHeader("Authorization")); tokenUID != "" {
+		if strings.TrimSpace(req.UserID) == "" {
+			req.UserID = tokenUID
+		} else if strings.TrimSpace(req.UserID) != tokenUID {
+			common.Error(c, http.StatusForbidden, ErrUnauthorizedReadiness.Error())
+			return
+		}
 	}
 
 	res, err := h.service.UpdateSharedTripReadiness(id, req)
@@ -670,5 +728,125 @@ func (h *Handler) UpdateSharedTripReadiness(c *gin.Context) {
 	}
 
 	common.Success(c, http.StatusOK, "Kesiapan Open Trip berhasil diperbarui", res)
+}
+
+// GetSharedTripPacking menangani GET /api/v1/community/shared-trips/:id/packing?user_id=...
+func (h *Handler) GetSharedTripPacking(c *gin.Context) {
+	id := strings.TrimSpace(c.Param("id"))
+	viewerID := strings.TrimSpace(c.Query("user_id"))
+
+	res, err := h.service.GetSharedTripPacking(id, viewerID)
+	if err != nil {
+		if errors.Is(err, ErrSharedTripNotFound) {
+			common.Error(c, http.StatusNotFound, err.Error())
+			return
+		}
+		common.Error(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	common.Success(c, http.StatusOK, "Data barang bawaan Open Trip berhasil dimuat", res)
+}
+
+// UpdateSharedTripPacking menangani PUT /api/v1/community/shared-trips/:id/packing (Khusus Host)
+func (h *Handler) UpdateSharedTripPacking(c *gin.Context) {
+	id := strings.TrimSpace(c.Param("id"))
+
+	var req UpdatePackingListRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		common.Error(c, http.StatusBadRequest, "Payload barang bawaan Open Trip tidak valid")
+		return
+	}
+	if strings.TrimSpace(req.UserID) == "" {
+		req.UserID = strings.TrimSpace(c.Query("user_id"))
+	}
+
+	res, err := h.service.UpdateSharedTripPacking(id, req)
+	if err != nil {
+		switch {
+		case errors.Is(err, ErrSharedTripNotFound):
+			common.Error(c, http.StatusNotFound, err.Error())
+		case errors.Is(err, ErrUnauthorizedPackingManage):
+			common.Error(c, http.StatusForbidden, err.Error())
+		case errors.Is(err, ErrPackingUserIDRequired),
+			errors.Is(err, ErrPackingItemNameRequired):
+			common.Error(c, http.StatusBadRequest, err.Error())
+		default:
+			common.Error(c, http.StatusInternalServerError, err.Error())
+		}
+		return
+	}
+
+	common.Success(c, http.StatusOK, "Daftar barang bawaan Open Trip berhasil diperbarui", res)
+}
+
+// TogglePackingCheck menangani PUT /api/v1/community/shared-trips/:id/packing/checks (Khusus Peserta Terdaftar)
+func (h *Handler) TogglePackingCheck(c *gin.Context) {
+	id := strings.TrimSpace(c.Param("id"))
+
+	var req TogglePackingCheckRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		common.Error(c, http.StatusBadRequest, "Payload checklist barang bawaan tidak valid")
+		return
+	}
+	if strings.TrimSpace(req.UserID) == "" {
+		req.UserID = strings.TrimSpace(c.Query("user_id"))
+	}
+
+	chk, conf, err := h.service.TogglePackingCheck(id, req)
+	if err != nil {
+		switch {
+		case errors.Is(err, ErrSharedTripNotFound), errors.Is(err, ErrPackingItemNotFound):
+			common.Error(c, http.StatusNotFound, err.Error())
+		case errors.Is(err, ErrPackingNotParticipant):
+			common.Error(c, http.StatusForbidden, err.Error())
+		case errors.Is(err, ErrPackingUserIDRequired), errors.Is(err, ErrHostCannotCheckPacking):
+			common.Error(c, http.StatusBadRequest, err.Error())
+		default:
+			common.Error(c, http.StatusInternalServerError, err.Error())
+		}
+		return
+	}
+
+	common.Success(c, http.StatusOK, "Status checklist barang bawaan berhasil disimpan", map[string]interface{}{
+		"check":           chk,
+		"my_confirmation": conf,
+	})
+}
+
+// ConfirmPacking menangani POST /api/v1/community/shared-trips/:id/packing/confirm (Khusus Peserta Terdaftar)
+func (h *Handler) ConfirmPacking(c *gin.Context) {
+	id := strings.TrimSpace(c.Param("id"))
+
+	var req ConfirmPackingRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		common.Error(c, http.StatusBadRequest, "Payload konfirmasi kelengkapan barang bawaan tidak valid")
+		return
+	}
+	if strings.TrimSpace(req.UserID) == "" {
+		req.UserID = strings.TrimSpace(c.Query("user_id"))
+	}
+
+	conf, err := h.service.ConfirmPacking(id, req)
+	if err != nil {
+		switch {
+		case errors.Is(err, ErrSharedTripNotFound):
+			common.Error(c, http.StatusNotFound, err.Error())
+		case errors.Is(err, ErrPackingNotParticipant):
+			common.Error(c, http.StatusForbidden, err.Error())
+		case errors.Is(err, ErrPackingUserIDRequired),
+			errors.Is(err, ErrHostCannotCheckPacking),
+			errors.Is(err, ErrPackingListEmpty),
+			errors.Is(err, ErrPackingIncompleteRequired):
+			common.Error(c, http.StatusBadRequest, err.Error())
+		default:
+			common.Error(c, http.StatusInternalServerError, err.Error())
+		}
+		return
+	}
+
+	common.Success(c, http.StatusOK, "Kelengkapan barang bawaan berhasil dikonfirmasi dan tersimpan sebagai bukti", map[string]interface{}{
+		"my_confirmation": conf,
+	})
 }
 

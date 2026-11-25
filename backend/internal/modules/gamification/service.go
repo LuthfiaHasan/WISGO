@@ -11,6 +11,11 @@ import (
 	"github.com/LuthfiaHasan/WISGO/backend/internal/models"
 )
 
+const (
+	CheckInXPBonus     = 50
+	CheckInPointsBonus = 100
+)
+
 // GPSCheckInError error saat jarak GPS melampaui batas maksimal radius validasi 200m
 type GPSCheckInError struct {
 	Distance float64
@@ -33,9 +38,13 @@ func (e *IneligibleCertificateError) Error() string {
 
 // Service antarmuka logika bisnis Paspor Digital Minang, Anti-Fake GPS, dan Sertifikat Gubernur
 type Service interface {
+	GetIconicSpots() []models.IconicSpotItem
+	UpdateIconicSpots(req UpdateIconicSpotsRequest) ([]models.IconicSpotItem, error)
 	ValidateGPSCheckIn(req CheckInRequest) (*CheckInResponse, error)
 	GetDigitalPassport(userID string) (*PassportSummaryResponse, error)
 	GenerateGovernorCertificate(req CertificateRequest) (*CertificateResponse, bool, error) // bool isAlreadyIssued
+	GetIssuedCertificate(userID string) (*CertificateResponse, bool)
+	GetLeaderboard(limit int) ([]LeaderboardEntry, error)
 }
 
 type service struct {
@@ -47,9 +56,25 @@ func NewService(repo Repository) Service {
 	return &service{repo: repo}
 }
 
+func (s *service) GetIconicSpots() []models.IconicSpotItem {
+	return s.repo.GetIconicSpots()
+}
+
+func (s *service) UpdateIconicSpots(req UpdateIconicSpotsRequest) ([]models.IconicSpotItem, error) {
+	if len(req.Spots) == 0 {
+		return nil, errors.New("daftar destinasi ikonik tidak boleh kosong")
+	}
+	return s.repo.SetIconicSpots(req.Spots, req.UpdatedBy)
+}
+
 func (s *service) ValidateGPSCheckIn(req CheckInRequest) (*CheckInResponse, error) {
-	if req.UserID == "" || req.DestinationID == "" {
-		return nil, errors.New("user_id dan destination_id wajib diisi")
+	userID := strings.TrimSpace(req.UserID)
+	destID := strings.TrimSpace(req.DestinationID)
+	if destID == "" {
+		destID = strings.TrimSpace(req.QRPlacardCode)
+	}
+	if userID == "" || destID == "" {
+		return nil, errors.New("user_id dan destination_id atau qr_placard_code wajib diisi")
 	}
 
 	// Normalisasi koordinat jika dikirim sebagai user_latitude / user_longitude
@@ -64,9 +89,9 @@ func (s *service) ValidateGPSCheckIn(req CheckInRequest) (*CheckInResponse, erro
 		return nil, errors.New("koordinat GPS (latitude dan longitude) wajib disertakan")
 	}
 
-	targetSpot, exists := s.repo.GetSpotByID(req.DestinationID)
+	targetSpot, exists := s.repo.GetSpotByID(destID)
 	if !exists {
-		return nil, fmt.Errorf("titik destinasi '%s' tidak ditemukan dalam daftar Paspor Digital Minang", req.DestinationID)
+		return nil, fmt.Errorf("titik destinasi '%s' tidak ditemukan dalam daftar Paspor Digital Minang", destID)
 	}
 
 	// Hitung jarak Haversine dalam meter
@@ -81,42 +106,72 @@ func (s *service) ValidateGPSCheckIn(req CheckInRequest) (*CheckInResponse, erro
 	}
 
 	now := time.Now()
-	s.repo.AddPassportStamp(req.UserID, targetSpot.ID, now)
-	userStamps := s.repo.GetUserPassportStamps(req.UserID)
+	isNew, err := s.repo.AddPassportStamp(userID, targetSpot.ID, now)
+	if err != nil {
+		return nil, err
+	}
+
+	userStamps := s.repo.GetUserPassportStamps(userID)
 	allSpots := s.repo.GetIconicSpots()
+	activeStampCount := countActiveStamps(allSpots, userStamps)
+
+	xpEarned := 0
+	pointsEarned := 0
+	checkedInAt := now
+	if isNew {
+		xpEarned = CheckInXPBonus
+		pointsEarned = CheckInPointsBonus
+	} else if existingTime, ok := userStamps[targetSpot.ID]; ok {
+		checkedInAt = existingTime
+	}
 
 	return &CheckInResponse{
-		DestinationID:   targetSpot.ID,
-		DestinationName: targetSpot.Name,
-		DistanceMeters:  math.Round(distance*10) / 10,
-		IsWithinRadius:  true,
-		CheckedInAt:     now,
-		BadgeEarned:     targetSpot.BadgeName,
-		TotalStamps:     len(userStamps),
-		MaxStamps:       len(allSpots),
+		DestinationID:    targetSpot.ID,
+		DestinationName:  targetSpot.Name,
+		DistanceMeters:   math.Round(distance*10) / 10,
+		IsWithinRadius:   true,
+		AlreadyCheckedIn: !isNew,
+		XPEarned:         xpEarned,
+		PointsEarned:     pointsEarned,
+		CheckedInAt:      checkedInAt,
+		BadgeEarned:      targetSpot.BadgeName,
+		TotalStamps:      activeStampCount,
+		MaxStamps:        len(allSpots),
 	}, nil
 }
 
+func countActiveStamps(allSpots []models.IconicSpotItem, userStamps map[string]time.Time) int {
+	count := 0
+	for _, spot := range allSpots {
+		if _, ok := userStamps[spot.ID]; ok {
+			count++
+		}
+	}
+	return count
+}
+
 func (s *service) GetDigitalPassport(userID string) (*PassportSummaryResponse, error) {
-	if userID == "" {
-		userID = "usr-001"
+	uid := strings.TrimSpace(userID)
+	if uid == "" {
+		return nil, errors.New("user_id wajib disertakan untuk memuat Paspor Digital")
 	}
 
 	allSpots := s.repo.GetIconicSpots()
-	userStamps := s.repo.GetUserPassportStamps(userID)
-	totalStamps := len(userStamps)
+	userStamps := s.repo.GetUserPassportStamps(uid)
 	totalRequired := len(allSpots)
 	if totalRequired == 0 {
 		totalRequired = 10
 	}
 
 	spots := make([]models.IconicSpotItem, len(allSpots))
+	totalStamps := 0
 	for i, spot := range allSpots {
 		item := spot
 		if stampTime, ok := userStamps[spot.ID]; ok {
 			item.IsCompleted = true
 			t := stampTime
 			item.CompletedAt = &t
+			totalStamps++
 		} else {
 			item.IsCompleted = false
 			item.CompletedAt = nil
@@ -130,7 +185,7 @@ func (s *service) GetDigitalPassport(userID string) (*PassportSummaryResponse, e
 	}
 
 	return &PassportSummaryResponse{
-		UserID:                   userID,
+		UserID:                   uid,
 		TotalStamps:              totalStamps,
 		RequiredStamps:           totalRequired,
 		CompletionPercentage:     math.Round(percent*10) / 10,
@@ -140,9 +195,9 @@ func (s *service) GetDigitalPassport(userID string) (*PassportSummaryResponse, e
 }
 
 func (s *service) GenerateGovernorCertificate(req CertificateRequest) (*CertificateResponse, bool, error) {
-	userID := req.UserID
+	userID := strings.TrimSpace(req.UserID)
 	if userID == "" {
-		userID = "usr-001"
+		return nil, false, errors.New("user_id wajib disertakan untuk menerbitkan sertifikat")
 	}
 
 	fullName := strings.TrimSpace(req.FullName)
@@ -156,14 +211,14 @@ func (s *service) GenerateGovernorCertificate(req CertificateRequest) (*Certific
 	}
 
 	userStamps := s.repo.GetUserPassportStamps(userID)
-	totalStamps := len(userStamps)
 	allSpots := s.repo.GetIconicSpots()
+	totalStamps := countActiveStamps(allSpots, userStamps)
 	requiredStamps := len(allSpots)
 	if requiredStamps == 0 {
 		requiredStamps = 10
 	}
 
-	// Validasi kelayakan: harus sudah mengumpulkan seluruh 10 stempel
+	// Validasi kelayakan: harus sudah mengumpulkan seluruh titik ikonik aktif
 	if totalStamps < requiredStamps {
 		return nil, false, &IneligibleCertificateError{
 			Collected: totalStamps,
@@ -183,10 +238,29 @@ func (s *service) GenerateGovernorCertificate(req CertificateRequest) (*Certific
 		SignatoryName:     "H. Mahyeldi Ansharullah, S.P. (Gubernur Sumbar)",
 		VerificationURL:   fmt.Sprintf("https://wisgo.sumbarprov.go.id/verify/cert/%s", certID),
 		QRCodeURL:         fmt.Sprintf("https://api.wisgo.sumbarprov.go.id/api/v1/certificates/verify-qr?id=%s", certID),
-		PDFDownloadURL:    fmt.Sprintf("https://api.wisgo.sumbarprov.go.id/api/v1/certificates/download-pdf?id=%s", certID),
+		PDFDownloadURL:    fmt.Sprintf("/api/v1/gamification/certificate/download?user_id=%s", userID),
 	}
 
-	s.repo.SaveCertificate(userID, cert)
+	if err := s.repo.SaveCertificate(userID, cert); err != nil {
+		return nil, false, err
+	}
 	return &cert, false, nil
 }
 
+func (s *service) GetIssuedCertificate(userID string) (*CertificateResponse, bool) {
+	uid := strings.TrimSpace(userID)
+	if uid == "" {
+		return nil, false
+	}
+	return s.repo.GetCertificate(uid)
+}
+
+func (s *service) GetLeaderboard(limit int) ([]LeaderboardEntry, error) {
+	if limit <= 0 {
+		limit = 20
+	}
+	if limit > 50 {
+		limit = 50
+	}
+	return s.repo.GetLeaderboard(limit)
+}

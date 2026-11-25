@@ -4,6 +4,8 @@ import (
 	"database/sql"
 	"fmt"
 	"log"
+	"net/url"
+	"strings"
 	"sync"
 	"time"
 
@@ -19,21 +21,59 @@ var (
 	mu          sync.RWMutex
 )
 
+// NormalizePostgresDSN menambahkan binary_parameters=yes bila belum ada
+// agar lib/pq aman melewati PgBouncer Transaction Pooler (Supabase port 6543)
+// tanpa error "pq: unnamed prepared statement does not exist (26000)".
+func NormalizePostgresDSN(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return raw
+	}
+
+	lower := strings.ToLower(trimmed)
+	if strings.HasPrefix(lower, "postgres://") || strings.HasPrefix(lower, "postgresql://") {
+		parsed, err := url.Parse(trimmed)
+		if err != nil {
+			if strings.Contains(lower, "binary_parameters=") {
+				return trimmed
+			}
+			sep := "?"
+			if strings.Contains(trimmed, "?") {
+				sep = "&"
+			}
+			return trimmed + sep + "binary_parameters=yes"
+		}
+		q := parsed.Query()
+		if !q.Has("binary_parameters") {
+			q.Set("binary_parameters", "yes")
+			parsed.RawQuery = q.Encode()
+		}
+		return parsed.String()
+	}
+
+	if strings.Contains(lower, "binary_parameters=") {
+		return trimmed
+	}
+	return trimmed + " binary_parameters=yes"
+}
+
 // InitDB menginisialisasi koneksi PostgreSQL + PostGIS ke Supabase
 func InitDB(cfg *config.Config) (*sql.DB, error) {
 	mu.Lock()
 	defer mu.Unlock()
 
-	log.Printf("[Database] Menghubungkan ke PostgreSQL: %s ...", maskURL(cfg.DatabaseURL))
+	dsn := NormalizePostgresDSN(cfg.DatabaseURL)
+	log.Printf("[Database] Menghubungkan ke PostgreSQL: %s ...", maskURL(dsn))
 
-	db, err := sql.Open("postgres", cfg.DatabaseURL)
+	db, err := sql.Open("postgres", dsn)
 	if err != nil {
 		isConnected = false
 		log.Printf("[Database ERROR] Gagal membuka driver PostgreSQL: %v", err)
 		return nil, err
 	}
 
-	db.SetConnMaxLifetime(5 * time.Minute)
+	db.SetConnMaxLifetime(3 * time.Minute)
+	db.SetConnMaxIdleTime(30 * time.Second)
 	db.SetMaxOpenConns(15)
 	db.SetMaxIdleConns(5)
 

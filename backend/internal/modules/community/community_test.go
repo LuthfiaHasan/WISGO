@@ -2479,5 +2479,332 @@ func TestReadinessEndpointsHostOnly(t *testing.T) {
 	}
 }
 
+func TestCommunityCategoriesEndpointAndReadinessCategoryID(t *testing.T) {
+	r, _ := setupTestRouter()
+
+	// 1. GET /categories?module_type=trip_readiness -> 200 (5 kategori)
+	req1 := httptest.NewRequest(http.MethodGet, "/api/v1/community/categories?module_type=trip_readiness", nil)
+	w1 := httptest.NewRecorder()
+	r.ServeHTTP(w1, req1)
+	if w1.Code != http.StatusOK {
+		t.Fatalf("Expected 200 on GET trip_readiness categories, got %d. Body: %s", w1.Code, w1.Body.String())
+	}
+	var resp1 common.ResponseStandar
+	_ = json.Unmarshal(w1.Body.Bytes(), &resp1)
+	d1 := resp1.Data.(map[string]interface{})
+	if int(d1["total"].(float64)) != 5 {
+		t.Fatalf("Expected 5 trip_readiness categories, got %v", d1["total"])
+	}
+
+	// 2. GET /categories?module_type=trip_packing -> 200 (5 kategori)
+	req2 := httptest.NewRequest(http.MethodGet, "/api/v1/community/categories?module_type=trip_packing", nil)
+	w2 := httptest.NewRecorder()
+	r.ServeHTTP(w2, req2)
+	if w2.Code != http.StatusOK {
+		t.Fatalf("Expected 200 on GET trip_packing categories, got %d. Body: %s", w2.Code, w2.Body.String())
+	}
+	var resp2 common.ResponseStandar
+	_ = json.Unmarshal(w2.Body.Bytes(), &resp2)
+	d2 := resp2.Data.(map[string]interface{})
+	if int(d2["total"].(float64)) != 5 {
+		t.Fatalf("Expected 5 trip_packing categories, got %v", d2["total"])
+	}
+
+	// 3. GET /categories tanpa module_type -> 400
+	req3 := httptest.NewRequest(http.MethodGet, "/api/v1/community/categories", nil)
+	w3 := httptest.NewRecorder()
+	r.ServeHTTP(w3, req3)
+	if w3.Code != http.StatusBadRequest {
+		t.Fatalf("Expected 400 when module_type missing, got %d", w3.Code)
+	}
+
+	// 4. PUT .../readiness pakai category_id -> auto resolve nama kategori
+	putBody, _ := json.Marshal(UpdateReadinessRequest{
+		UserID: "usr-002",
+		Items: []ReadinessItemInput{
+			{Title: "Cek Armada Hiace", CategoryID: "cat_rdy_transportasi", IsDone: true},
+		},
+	})
+	req4 := httptest.NewRequest(http.MethodPut, "/api/v1/community/shared-trips/st-001/readiness", bytes.NewReader(putBody))
+	req4.Header.Set("Content-Type", "application/json")
+	w4 := httptest.NewRecorder()
+	r.ServeHTTP(w4, req4)
+	if w4.Code != http.StatusOK {
+		t.Fatalf("Expected 200 on PUT readiness with category_id, got %d. Body: %s", w4.Code, w4.Body.String())
+	}
+	var resp4 common.ResponseStandar
+	_ = json.Unmarshal(w4.Body.Bytes(), &resp4)
+	d4 := resp4.Data.(map[string]interface{})
+	items4 := d4["readiness"].([]interface{})
+	first := items4[0].(map[string]interface{})
+	if first["category_id"] != "cat_rdy_transportasi" || first["category"] != "Transportasi" {
+		t.Fatalf("Expected resolved category_id=cat_rdy_transportasi & category=Transportasi, got %#v", first)
+	}
+}
+
+func TestPackingEndpointsFullFlow(t *testing.T) {
+	r, _ := setupTestRouter()
+	const tripID = "st-001"
+	const hostID = "usr-002"
+	const participantID = "usr-peserta-pack"
+	const guestID = "usr-tamu-pack"
+
+	boolPtr := func(b bool) *bool { return &b }
+
+	// 0. Peserta bergabung ke st-001
+	joinBody, _ := json.Marshal(JoinSharedTripRequest{
+		UserID:      participantID,
+		FullName:    "Budi Santoso",
+		PhoneNumber: "6281234567890",
+	})
+	joinReq := httptest.NewRequest(http.MethodPost, "/api/v1/community/shared-trips/"+tripID+"/join", bytes.NewReader(joinBody))
+	joinReq.Header.Set("Content-Type", "application/json")
+	joinW := httptest.NewRecorder()
+	r.ServeHTTP(joinW, joinReq)
+	if joinW.Code != http.StatusOK {
+		t.Fatalf("Expected 200 on join trip, got %d. Body: %s", joinW.Code, joinW.Body.String())
+	}
+
+	// 1. Non-Host PUT .../packing -> 403 Forbidden
+	unauthPut, _ := json.Marshal(UpdatePackingListRequest{
+		UserID: participantID,
+		Items:  []PackingItemInput{{ItemName: "Jaket"}},
+	})
+	unauthReq := httptest.NewRequest(http.MethodPut, "/api/v1/community/shared-trips/"+tripID+"/packing", bytes.NewReader(unauthPut))
+	unauthReq.Header.Set("Content-Type", "application/json")
+	unauthW := httptest.NewRecorder()
+	r.ServeHTTP(unauthW, unauthReq)
+	if unauthW.Code != http.StatusForbidden {
+		t.Fatalf("Expected 403 for non-host PUT packing, got %d", unauthW.Code)
+	}
+
+	// 2. Host PUT .../packing (2 Wajib + 1 Opsional) -> 200 OK
+	hostPut, _ := json.Marshal(UpdatePackingListRequest{
+		UserID: hostID,
+		Items: []PackingItemInput{
+			{ID: "pck-1", ItemName: "Sepatu Trekking Antiselip", CategoryID: "cat_pck_pakaian", Notes: "Jalur licin", IsRequired: boolPtr(true)},
+			{ID: "pck-2", ItemName: "e-KTP Asli", Category: "Dokumen & Ibadah", Notes: "Registrasi Perda", IsRequired: boolPtr(true)},
+			{ID: "pck-3", ItemName: "Kamera Mirrorless", Category: "Kategori Tidak Dikenal", Notes: "Opsional", IsRequired: boolPtr(false)},
+		},
+	})
+	hostPutReq := httptest.NewRequest(http.MethodPut, "/api/v1/community/shared-trips/"+tripID+"/packing", bytes.NewReader(hostPut))
+	hostPutReq.Header.Set("Content-Type", "application/json")
+	hostPutW := httptest.NewRecorder()
+	r.ServeHTTP(hostPutW, hostPutReq)
+	if hostPutW.Code != http.StatusOK {
+		t.Fatalf("Expected 200 for Host PUT packing, got %d. Body: %s", hostPutW.Code, hostPutW.Body.String())
+	}
+	var hostPutResp common.ResponseStandar
+	_ = json.Unmarshal(hostPutW.Body.Bytes(), &hostPutResp)
+	itemsResp := hostPutResp.Data.(map[string]interface{})["items"].([]interface{})
+	if len(itemsResp) != 3 {
+		t.Fatalf("Expected 3 packing items, got %d", len(itemsResp))
+	}
+	if itemsResp[2].(map[string]interface{})["category"] != "Lainnya" {
+		t.Fatalf("Expected unknown category fallback to Lainnya, got %v", itemsResp[2].(map[string]interface{})["category"])
+	}
+
+	// 3. Pengunjung (belum join) PUT .../packing/checks -> 403; Host -> 400
+	guestChk, _ := json.Marshal(TogglePackingCheckRequest{UserID: guestID, ItemID: "pck-1", IsPacked: true})
+	guestChkReq := httptest.NewRequest(http.MethodPut, "/api/v1/community/shared-trips/"+tripID+"/packing/checks", bytes.NewReader(guestChk))
+	guestChkReq.Header.Set("Content-Type", "application/json")
+	guestChkW := httptest.NewRecorder()
+	r.ServeHTTP(guestChkW, guestChkReq)
+	if guestChkW.Code != http.StatusForbidden {
+		t.Fatalf("Expected 403 for guest toggle packing check, got %d", guestChkW.Code)
+	}
+
+	hostChk, _ := json.Marshal(TogglePackingCheckRequest{UserID: hostID, ItemID: "pck-1", IsPacked: true})
+	hostChkReq := httptest.NewRequest(http.MethodPut, "/api/v1/community/shared-trips/"+tripID+"/packing/checks", bytes.NewReader(hostChk))
+	hostChkReq.Header.Set("Content-Type", "application/json")
+	hostChkW := httptest.NewRecorder()
+	r.ServeHTTP(hostChkW, hostChkReq)
+	if hostChkW.Code != http.StatusBadRequest {
+		t.Fatalf("Expected 400 for host toggle packing check, got %d", hostChkW.Code)
+	}
+
+	// 4. Peserta centang baru 1 dari 2 Wajib lalu coba konfirmasi -> 400 Bad Request
+	chk1, _ := json.Marshal(TogglePackingCheckRequest{UserID: participantID, ItemID: "pck-1", IsPacked: true})
+	chk1Req := httptest.NewRequest(http.MethodPut, "/api/v1/community/shared-trips/"+tripID+"/packing/checks", bytes.NewReader(chk1))
+	chk1Req.Header.Set("Content-Type", "application/json")
+	chk1W := httptest.NewRecorder()
+	r.ServeHTTP(chk1W, chk1Req)
+	if chk1W.Code != http.StatusOK {
+		t.Fatalf("Expected 200 on check pck-1, got %d. Body: %s", chk1W.Code, chk1W.Body.String())
+	}
+
+	confBody, _ := json.Marshal(ConfirmPackingRequest{UserID: participantID, FullName: "Budi Santoso"})
+	confFailReq := httptest.NewRequest(http.MethodPost, "/api/v1/community/shared-trips/"+tripID+"/packing/confirm", bytes.NewReader(confBody))
+	confFailReq.Header.Set("Content-Type", "application/json")
+	confFailW := httptest.NewRecorder()
+	r.ServeHTTP(confFailW, confFailReq)
+	if confFailW.Code != http.StatusBadRequest {
+		t.Fatalf("Expected 400 when confirming with incomplete required items, got %d", confFailW.Code)
+	}
+
+	// 5. Peserta centang item Wajib ke-2 -> konfirmasi sukses (CONFIRMED)
+	chk2, _ := json.Marshal(TogglePackingCheckRequest{UserID: participantID, ItemID: "pck-2", IsPacked: true})
+	chk2Req := httptest.NewRequest(http.MethodPut, "/api/v1/community/shared-trips/"+tripID+"/packing/checks", bytes.NewReader(chk2))
+	chk2Req.Header.Set("Content-Type", "application/json")
+	chk2W := httptest.NewRecorder()
+	r.ServeHTTP(chk2W, chk2Req)
+	if chk2W.Code != http.StatusOK {
+		t.Fatalf("Expected 200 on check pck-2, got %d", chk2W.Code)
+	}
+
+	confOkReq := httptest.NewRequest(http.MethodPost, "/api/v1/community/shared-trips/"+tripID+"/packing/confirm", bytes.NewReader(confBody))
+	confOkReq.Header.Set("Content-Type", "application/json")
+	confOkW := httptest.NewRecorder()
+	r.ServeHTTP(confOkW, confOkReq)
+	if confOkW.Code != http.StatusOK {
+		t.Fatalf("Expected 200 on packing confirm, got %d. Body: %s", confOkW.Code, confOkW.Body.String())
+	}
+	var confOkResp common.ResponseStandar
+	_ = json.Unmarshal(confOkW.Body.Bytes(), &confOkResp)
+	myConf := confOkResp.Data.(map[string]interface{})["my_confirmation"].(map[string]interface{})
+	if myConf["status"] != PackingConfirmStatusConfirmed || myConf["confirmed_at"] == nil {
+		t.Fatalf("Expected CONFIRMED with confirmed_at, got %#v", myConf)
+	}
+
+	// 6. Host GET .../packing -> melihat participant_summaries (Budi CONFIRMED 2/2)
+	hostGetReq := httptest.NewRequest(http.MethodGet, "/api/v1/community/shared-trips/"+tripID+"/packing?user_id="+hostID, nil)
+	hostGetW := httptest.NewRecorder()
+	r.ServeHTTP(hostGetW, hostGetReq)
+	if hostGetW.Code != http.StatusOK {
+		t.Fatalf("Expected 200 on Host GET packing, got %d", hostGetW.Code)
+	}
+	var hostGetResp common.ResponseStandar
+	_ = json.Unmarshal(hostGetW.Body.Bytes(), &hostGetResp)
+	summaries := hostGetResp.Data.(map[string]interface{})["participant_summaries"].([]interface{})
+	if len(summaries) != 1 || summaries[0].(map[string]interface{})["status"] != PackingConfirmStatusConfirmed {
+		t.Fatalf("Expected 1 CONFIRMED participant summary, got %#v", summaries)
+	}
+
+	// 7. Host menambah 1 item Wajib baru (pck-4) sambil mempertahankan pck-1 & pck-2
+	//    -> centang lama peserta HARUS tetap ada, dan status konfirmasi berubah jadi NEEDS_RECONFIRM!
+	hostAddReqBody, _ := json.Marshal(UpdatePackingListRequest{
+		UserID: hostID,
+		Items: []PackingItemInput{
+			{ID: "pck-1", ItemName: "Sepatu Trekking Antiselip", CategoryID: "cat_pck_pakaian", IsRequired: boolPtr(true)},
+			{ID: "pck-2", ItemName: "e-KTP Asli", CategoryID: "cat_pck_dokumen", IsRequired: boolPtr(true)},
+			{ID: "pck-4", ItemName: "Jas Hujan Ponco", CategoryID: "cat_pck_pakaian", Notes: "Prediksi hujan BMKG", IsRequired: boolPtr(true)},
+		},
+	})
+	hostAddReq := httptest.NewRequest(http.MethodPut, "/api/v1/community/shared-trips/"+tripID+"/packing", bytes.NewReader(hostAddReqBody))
+	hostAddReq.Header.Set("Content-Type", "application/json")
+	hostAddW := httptest.NewRecorder()
+	r.ServeHTTP(hostAddW, hostAddReq)
+	if hostAddW.Code != http.StatusOK {
+		t.Fatalf("Expected 200 when Host adds new required item, got %d. Body: %s", hostAddW.Code, hostAddW.Body.String())
+	}
+
+	partGetReq := httptest.NewRequest(http.MethodGet, "/api/v1/community/shared-trips/"+tripID+"/packing?user_id="+participantID, nil)
+	partGetW := httptest.NewRecorder()
+	r.ServeHTTP(partGetW, partGetReq)
+	var partGetResp common.ResponseStandar
+	_ = json.Unmarshal(partGetW.Body.Bytes(), &partGetResp)
+	partData := partGetResp.Data.(map[string]interface{})
+	if _, hasSummaries := partData["participant_summaries"]; hasSummaries {
+		t.Fatalf("Participant should not receive participant_summaries")
+	}
+	myChecksAfter := partData["my_checks"].([]interface{})
+	if len(myChecksAfter) != 2 {
+		t.Fatalf("Expected 2 preserved checks on old items, got %d", len(myChecksAfter))
+	}
+	myConfAfter := partData["my_confirmation"].(map[string]interface{})
+	if myConfAfter["status"] != PackingConfirmStatusNeedsReconf {
+		t.Fatalf("Expected status NEEDS_RECONFIRM after Host added new required item, got %v", myConfAfter["status"])
+	}
+}
+
+func TestReadinessNoPKCollisionAcrossTrips(t *testing.T) {
+	r, _ := setupTestRouter()
+
+	// Buat Trip A dan Trip B
+	createTrip := func(title, hostID string) string {
+		t.Helper()
+		b, _ := json.Marshal(CreateSharedTripRequest{
+			UserID:           hostID,
+			Title:            title,
+			DestinationRoute: "Lembah Harau",
+			AvailableSeats:   4,
+			CostPerPerson:    100000,
+			ContactWA:        "6281234567890",
+		})
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/community/shared-trips", bytes.NewReader(b))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		if w.Code != http.StatusCreated {
+			t.Fatalf("Expected 201 create trip, got %d. Body: %s", w.Code, w.Body.String())
+		}
+		var resp common.ResponseStandar
+		_ = json.Unmarshal(w.Body.Bytes(), &resp)
+		return resp.Data.(map[string]interface{})["trip"].(map[string]interface{})["id"].(string)
+	}
+
+	tripA := createTrip("Trip A Harau", "usr-host-A")
+	tripB := createTrip("Trip B Harau", "usr-host-B")
+
+	putSameID := func(tripID, hostID string) string {
+		t.Helper()
+		b, _ := json.Marshal(UpdateReadinessRequest{
+			UserID: hostID,
+			Items: []ReadinessItemInput{
+				{ID: "ready_1", Title: "Armada Hiace", Category: "Transportasi"},
+			},
+		})
+		req := httptest.NewRequest(http.MethodPut, "/api/v1/community/shared-trips/"+tripID+"/readiness", bytes.NewReader(b))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		if w.Code != http.StatusOK {
+			t.Fatalf("Expected 200 on PUT readiness, got %d. Body: %s", w.Code, w.Body.String())
+		}
+		var resp common.ResponseStandar
+		_ = json.Unmarshal(w.Body.Bytes(), &resp)
+		items := resp.Data.(map[string]interface{})["readiness"].([]interface{})
+		return items[0].(map[string]interface{})["id"].(string)
+	}
+
+	idA := putSameID(tripA, "usr-host-A")
+	idB := putSameID(tripB, "usr-host-B")
+	if idA == idB {
+		t.Fatalf("Expected distinct readiness IDs across trips to prevent PK collision, both got %q", idA)
+	}
+}
+
+func TestReadinessBearerTokenConsistency(t *testing.T) {
+	r, _ := setupTestRouter()
+	const tripID = "st-001" // Host = "usr-002"
+
+	// 1. Spoofing: Bearer milik peserta, body user_id milik Host -> 403 Forbidden
+	spoofBody, _ := json.Marshal(UpdateReadinessRequest{
+		UserID: "usr-002",
+		Items:  []ReadinessItemInput{{Title: "Coba Spoof", Category: "Logistik"}},
+	})
+	spoofReq := httptest.NewRequest(http.MethodPut, "/api/v1/community/shared-trips/"+tripID+"/readiness", bytes.NewReader(spoofBody))
+	spoofReq.Header.Set("Content-Type", "application/json")
+	spoofReq.Header.Set("Authorization", "Bearer jwt-wisgo-usr-peserta-1700000000")
+	spoofW := httptest.NewRecorder()
+	r.ServeHTTP(spoofW, spoofReq)
+	if spoofW.Code != http.StatusForbidden {
+		t.Fatalf("Expected 403 when Bearer user mismatches body user_id, got %d. Body: %s", spoofW.Code, spoofW.Body.String())
+	}
+
+	// 2. Bearer Host valid, body user_id kosong -> auto-extract dari Bearer -> 200 OK
+	validBody, _ := json.Marshal(UpdateReadinessRequest{
+		Items: []ReadinessItemInput{{Title: "Cek Armada via Bearer", Category: "Transportasi", IsDone: true}},
+	})
+	validReq := httptest.NewRequest(http.MethodPut, "/api/v1/community/shared-trips/"+tripID+"/readiness", bytes.NewReader(validBody))
+	validReq.Header.Set("Content-Type", "application/json")
+	validReq.Header.Set("Authorization", "Bearer jwt-wisgo-usr-002-1700000000")
+	validW := httptest.NewRecorder()
+	r.ServeHTTP(validW, validReq)
+	if validW.Code != http.StatusOK {
+		t.Fatalf("Expected 200 when valid Host Bearer is provided, got %d. Body: %s", validW.Code, validW.Body.String())
+	}
+}
+
 
 

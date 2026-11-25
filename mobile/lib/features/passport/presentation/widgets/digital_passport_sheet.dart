@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import '../../../../core/network/api_config.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/widgets/auth_guard_dialog.dart';
 
 /// Model Lencana Tantangan Menaklukkan Destinasi (10 Wisata Sumbar Input Admin)
 class PassportBadge {
@@ -176,6 +178,7 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
   bool get _isChallengeCompleted => _unlockedCount == _badges.length;
 
   void _verifyGpsCheckIn() {
+    if (!mounted) return;
     setState(() => _isCheckingGps = true);
     Future.delayed(const Duration(milliseconds: 1000), () {
       if (mounted) {
@@ -536,7 +539,14 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
         ),
         actions: [
           ElevatedButton(
-            onPressed: () => Navigator.pop(ctx),
+            onPressed: () {
+              Navigator.pop(ctx);
+              AuthGuard.check(
+                context,
+                featureName: 'Cetak Sertifikat Gubernur',
+                onAuthenticated: _showDigitalCertificateModal,
+              );
+            },
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.forest,
               foregroundColor: Colors.white,
@@ -550,6 +560,7 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
   }
 
   void _showDigitalCertificateModal() {
+    if (!mounted) return;
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -633,9 +644,11 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                           style: TextStyle(fontSize: 11, fontStyle: FontStyle.italic, color: AppColors.muted),
                         ),
                         const SizedBox(height: 6),
-                        const Text(
-                          'Wisatawan Teladan WisGo',
-                          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppColors.ink),
+                        Text(
+                          ApiConfig.isAuthenticated && ApiConfig.currentUser?.fullName.isNotEmpty == true
+                              ? ApiConfig.currentUser!.fullName
+                              : (ApiConfig.currentUserName.isNotEmpty ? ApiConfig.currentUserName : 'Wisatawan Teladan WisGo'),
+                          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppColors.ink),
                         ),
                         const SizedBox(height: 10),
                         const Text(
@@ -878,7 +891,14 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                     // Check-in GPS Button
                     Expanded(
                       child: ElevatedButton.icon(
-                        onPressed: _isCheckingGps ? null : _verifyGpsCheckIn,
+                        key: const Key('btn_checkin_gps'),
+                        onPressed: _isCheckingGps
+                            ? null
+                            : () => AuthGuard.check(
+                                  context,
+                                  featureName: 'Klaim Stempel GPS Paspor Minang',
+                                  onAuthenticated: _verifyGpsCheckIn,
+                                ),
                         icon: _isCheckingGps
                             ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                             : const Icon(Icons.pin_drop_rounded, size: 16),
@@ -932,7 +952,12 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                           children: [
                             Expanded(
                               child: ElevatedButton.icon(
-                                onPressed: _showDigitalCertificateModal,
+                                key: const Key('btn_open_digital_certificate'),
+                                onPressed: () => AuthGuard.check(
+                                  context,
+                                  featureName: 'Cetak Sertifikat Gubernur',
+                                  onAuthenticated: _showDigitalCertificateModal,
+                                ),
                                 icon: const Icon(Icons.workspace_premium_rounded, size: 16),
                                 label: const Text('Buka Sertifikat Digital', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
                                 style: ElevatedButton.styleFrom(

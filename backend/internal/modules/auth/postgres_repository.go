@@ -118,7 +118,7 @@ func (r *postgresRepository) GetSavedPlaces(userID string) ([]models.SavedPlace,
 	}
 	defer rows.Close()
 
-	var results []models.SavedPlace
+	results := make([]models.SavedPlace, 0)
 	for rows.Next() {
 		var sp models.SavedPlace
 		if err := rows.Scan(&sp.ID, &sp.UserID, &sp.DestinationID, &sp.CreatedAt); err == nil {

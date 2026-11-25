@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rancakin_mobile/core/models/user_profile.dart';
+import 'package:rancakin_mobile/core/network/api_config.dart';
+import 'package:rancakin_mobile/features/auth/presentation/screens/login_screen.dart';
 import 'package:rancakin_mobile/features/saved/presentation/screens/saved_places_screen.dart';
 
 void main() {
@@ -107,4 +110,79 @@ void main() {
     expect(find.text('USUL DESTINASI WISATA BARU'), findsOneWidget);
     expect(find.text('Isi Contoh Narasi'), findsOneWidget);
   });
+
+  testWidgets(
+    'SavedPlacesScreen logout flow clears auth session atomically, transitions to Guest Mode, and shows SnackBar',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(800, 1000));
+      addTearDown(() => ApiConfig.clearAuth());
+
+      const mockUser = UserProfile(
+        id: 'usr-fauzi-01',
+        phoneNumber: '+62 812-7578-953',
+        fullName: 'Ahmad Fauzi',
+        role: 'Wisatawan Nusantara',
+      );
+      ApiConfig.setAuthSession(
+        token: 'mock-jwt-token-active-999',
+        user: mockUser,
+      );
+      expect(ApiConfig.isAuthenticated, isTrue);
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: SavedPlacesScreen(
+            initialTabIndex: 4,
+            initialLoading: false,
+            initialOfflineMode: false,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(SavedPlacesScreen), findsOneWidget);
+      expect(find.text('Ahmad Fauzi'), findsOneWidget);
+      expect(find.text('Terverifikasi'), findsOneWidget);
+
+      final logoutButtonFinder = find.widgetWithText(TextButton, 'Keluar dari Akun');
+      await tester.scrollUntilVisible(
+        logoutButtonFinder,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      expect(logoutButtonFinder, findsOneWidget);
+
+      await tester.tap(logoutButtonFinder);
+      await tester.pumpAndSettle();
+      expect(find.byType(Dialog), findsOneWidget);
+      expect(find.text('Keluar dari Akun?'), findsOneWidget);
+
+      final confirmLogoutButton = find.widgetWithText(ElevatedButton, 'Keluar');
+      await tester.tap(confirmLogoutButton);
+      await tester.pumpAndSettle();
+
+      expect(ApiConfig.isAuthenticated, isFalse);
+      expect(ApiConfig.authToken, isNull);
+      expect(ApiConfig.currentUser, isNull);
+
+      expect(find.byType(SnackBar), findsOneWidget);
+      expect(
+        find.text('Berhasil keluar dari akun. Anda kini dalam Mode Tamu.'),
+        findsOneWidget,
+      );
+      expect(find.byType(LoginScreen), findsOneWidget);
+      expect(
+        find.byType(SavedPlacesScreen, skipOffstage: false),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.text('Kembali'));
+      await tester.pumpAndSettle();
+      expect(find.byType(LoginScreen), findsNothing);
+      expect(find.byType(SavedPlacesScreen), findsOneWidget);
+      expect(find.text('Jelajah Sumbar'), findsOneWidget);
+      expect(find.text('Terverifikasi'), findsNothing);
+    },
+  );
 }

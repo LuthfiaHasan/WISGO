@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"log"
 	"net/http"
 	"strings"
 
@@ -89,6 +90,7 @@ func (h *Handler) GetSavedPlaces(c *gin.Context) {
 
 	list, err := h.service.GetSavedPlaces(userID)
 	if err != nil {
+		log.Printf("[Auth ERROR] GetSavedPlaces(user_id=%s): %v", userID, err)
 		common.Error(c, http.StatusInternalServerError, "Gagal memuat tempat tersimpan")
 		return
 	}

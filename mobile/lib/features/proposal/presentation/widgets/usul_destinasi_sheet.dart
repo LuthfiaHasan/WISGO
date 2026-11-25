@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import '../../../../core/network/api_config.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/widgets/auth_guard_dialog.dart';
 
 /// Formulir Usulan Destinasi Wisata Baru (Hidden Gem)
 /// Desain bersih & rapi sesuai standar UI/UX WisGo
@@ -14,17 +16,39 @@ class UsulDestinasiSheet extends StatefulWidget {
 
 class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
   // Controllers
-  final TextEditingController _nameController = TextEditingController();
-  final TextEditingController _descController = TextEditingController();
-  final TextEditingController _proposerController =
-      TextEditingController(text: 'Ahmad Fauzi (Wisatawan)');
-  final TextEditingController _ownerWhatsAppController =
-      TextEditingController(text: '+62 812-7578-953');
-  final TextEditingController _gpsController =
-      TextEditingController(text: '-0.098412, 100.672195');
-  final TextEditingController _feeInfoController = TextEditingController(
-    text: 'Karcis Masuk: Rp 5.000 / orang, Parkir Motor: Rp 2.000, Mobil: Rp 5.000',
-  );
+  late final TextEditingController _nameController;
+  late final TextEditingController _descController;
+  late final TextEditingController _proposerController;
+  late final TextEditingController _ownerWhatsAppController;
+  late final TextEditingController _gpsController;
+  late final TextEditingController _feeInfoController;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameController = TextEditingController();
+    _descController = TextEditingController();
+
+    // Autofill identitas pengusul dari ApiConfig.currentUser jika sedang login
+    final user = ApiConfig.currentUser;
+    final defaultProposer = user != null && user.fullName.isNotEmpty
+        ? user.fullName
+        : (ApiConfig.isAuthenticated ? ApiConfig.currentUserName : '');
+    final defaultPhone = user != null && user.phoneNumber.isNotEmpty
+        ? user.phoneNumber
+        : (ApiConfig.isAuthenticated ? ApiConfig.currentUserPhone : '');
+
+    _proposerController = TextEditingController(
+      text: defaultProposer.isNotEmpty ? defaultProposer : 'Ahmad Fauzi (Wisatawan)',
+    );
+    _ownerWhatsAppController = TextEditingController(
+      text: defaultPhone.isNotEmpty ? defaultPhone : '+62 812-7578-953',
+    );
+    _gpsController = TextEditingController(text: '-0.098412, 100.672195');
+    _feeInfoController = TextEditingController(
+      text: 'Karcis Masuk: Rp 5.000 / orang, Parkir Motor: Rp 2.000, Mobil: Rp 5.000',
+    );
+  }
 
   String _selectedRegion = 'Kab. Lima Puluh Kota';
   String _selectedCategory = 'Air Terjun';
@@ -596,14 +620,22 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
                   width: double.infinity,
                   height: 48,
                   child: ElevatedButton.icon(
+                    key: const Key('btn_submit_proposal'),
                     onPressed: () {
-                      final name = _nameController.text.trim().isNotEmpty
-                          ? _nameController.text.trim()
-                          : 'Sarasah Murai Indah';
-                      Navigator.pop(context);
-                      if (widget.onSubmitSuccess != null) {
-                        widget.onSubmitSuccess!(name);
-                      }
+                      AuthGuard.check(
+                        context,
+                        featureName: 'Pengusulan Destinasi Baru',
+                        onAuthenticated: () {
+                          if (!mounted) return;
+                          final name = _nameController.text.trim().isNotEmpty
+                              ? _nameController.text.trim()
+                              : 'Sarasah Murai Indah';
+                          Navigator.pop(context);
+                          if (widget.onSubmitSuccess != null) {
+                            widget.onSubmitSuccess!(name);
+                          }
+                        },
+                      );
                     },
                     icon: const Icon(Icons.send_rounded, size: 16),
                     label: const Text(

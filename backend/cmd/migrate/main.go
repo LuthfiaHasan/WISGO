@@ -12,6 +12,7 @@ import (
 
 	_ "github.com/lib/pq"
 
+	"github.com/LuthfiaHasan/WISGO/backend/internal/database"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/modules/destination"
 )
 
@@ -54,7 +55,7 @@ func main() {
 	}
 
 	log.Printf("Menghubungkan ke Supabase PostgreSQL...")
-	db, err := sql.Open("postgres", dbURL)
+	db, err := sql.Open("postgres", database.NormalizePostgresDSN(dbURL))
 	if err != nil {
 		log.Fatalf("Gagal inisialisasi koneksi driver: %v", err)
 	}
