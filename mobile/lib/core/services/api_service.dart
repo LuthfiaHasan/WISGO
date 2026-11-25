@@ -442,13 +442,21 @@ class ApiService {
     required int availableSeats,
     required double costPerPerson,
     required String contactWa,
-    String userId = 'usr-001',
+    String? destinationId,
+    String? category,
+    String? userId,
   }) async {
-    return await ApiClient.post('/shared-trips', body: {
-      'user_id': userId,
+    final uid = (userId != null && userId.isNotEmpty)
+        ? userId
+        : ApiConfig.currentUserId;
+    return await ApiClient.post('/community/shared-trips', body: {
+      'user_id': uid,
       'title': title,
+      if (destinationId != null && destinationId.isNotEmpty)
+        'destination_id': destinationId,
+      if (category != null && category.isNotEmpty) 'category': category,
       'destination_route': destinationRoute,
-      'departure_date': departureDate.toIso8601String(),
+      'departure_date': departureDate.toUtc().toIso8601String(),
       'available_seats': availableSeats,
       'cost_per_person': costPerPerson,
       'contact_wa': contactWa,
@@ -456,42 +464,446 @@ class ApiService {
   }
 
   /// Ambil daftar tebengan / cari barengan yang tersedia
-  static Future<ApiResponse<dynamic>> getSharedTrips() async {
-    return await ApiClient.get('/shared-trips');
+  /// Jika pengguna sedang login (atau `userId` diberikan), kirim `?user_id=<uid>`
+  /// untuk menyinkronkan status pendaftaran & E-Ticket pembayaran Escrow user.
+  static Future<ApiResponse<dynamic>> getSharedTrips({String? userId}) async {
+    final uid = (userId ?? (ApiConfig.isAuthenticated ? ApiConfig.currentUserId : '')).trim();
+    return await ApiClient.get(
+      '/community/shared-trips',
+      queryParams: uid.isNotEmpty ? {'user_id': uid} : null,
+    );
+  }
+
+  /// Gabung ke Open Trip dan kurangi sisa kuota kursi secara live
+  static Future<ApiResponse<dynamic>> joinSharedTrip({
+    required String tripId,
+    String? userId,
+    String? fullName,
+    String? phoneNumber,
+  }) async {
+    final uid = (userId != null && userId.isNotEmpty)
+        ? userId
+        : ApiConfig.currentUserId;
+    final resolvedName = (fullName != null && fullName.trim().isNotEmpty)
+        ? fullName.trim()
+        : ApiConfig.currentUserName;
+    final resolvedPhone = (phoneNumber != null && phoneNumber.trim().isNotEmpty)
+        ? phoneNumber.trim()
+        : ApiConfig.currentUserPhone;
+    return await ApiClient.post(
+      '/community/shared-trips/$tripId/join',
+      body: {
+        'user_id': uid,
+        'full_name': resolvedName,
+        'phone_number': resolvedPhone,
+      },
+    );
+  }
+
+  /// Ambil rundown resmi, usulan peserta, dan daftar peserta terdaftar untuk Open Trip
+  static Future<ApiResponse<dynamic>> getOpenTripRundown(String tripId) async {
+    return await ApiClient.get('/community/shared-trips/$tripId/rundown');
+  }
+
+  /// Perbarui seluruh rundown resmi Open Trip (khusus Host)
+  static Future<ApiResponse<dynamic>> updateOpenTripRundown({
+    required String tripId,
+    required List<Map<String, dynamic>> rundown,
+    String? userId,
+  }) async {
+    final uid = (userId != null && userId.isNotEmpty)
+        ? userId
+        : ApiConfig.currentUserId;
+    return await ApiClient.put(
+      '/community/shared-trips/$tripId/rundown',
+      body: {
+        'user_id': uid,
+        'rundown': rundown,
+      },
+    );
+  }
+
+  /// Ambil daftar kategori dinamis dari tabel master `categories` (module_type: trip_readiness | trip_packing)
+  static Future<ApiResponse<dynamic>> getCommunityCategories(String moduleType) async {
+    return await ApiClient.get(
+      '/community/categories?module_type=${Uri.encodeQueryComponent(moduleType)}',
+    );
+  }
+
+  /// Ambil daftar Kesiapan Trip resmi dari Host
+  static Future<ApiResponse<dynamic>> getOpenTripReadiness(String tripId) async {
+    return await ApiClient.get('/community/shared-trips/$tripId/readiness');
+  }
+
+  /// Perbarui seluruh daftar Kesiapan Trip (khusus Host)
+  static Future<ApiResponse<dynamic>> updateOpenTripReadiness({
+    required String tripId,
+    required List<Map<String, dynamic>> items,
+    String? userId,
+  }) async {
+    final uid = (userId != null && userId.isNotEmpty)
+        ? userId
+        : ApiConfig.currentUserId;
+    return await ApiClient.put(
+      '/community/shared-trips/$tripId/readiness',
+      body: {
+        'user_id': uid,
+        'items': items,
+      },
+    );
+  }
+
+  /// Ambil daftar Barang Bawaan, centang & status bukti peserta, serta rekap peserta (khusus Host)
+  static Future<ApiResponse<dynamic>> getOpenTripPacking(
+    String tripId, {
+    String? userId,
+  }) async {
+    final uid = (userId != null && userId.isNotEmpty)
+        ? userId
+        : ApiConfig.currentUserId;
+    final query = uid.isNotEmpty ? '?user_id=${Uri.encodeQueryComponent(uid)}' : '';
+    return await ApiClient.get('/community/shared-trips/$tripId/packing$query');
+  }
+
+  /// Perbarui daftar Barang Bawaan resmi Open Trip (khusus Host; upsert mempertahankan centang peserta lama)
+  static Future<ApiResponse<dynamic>> updateOpenTripPacking({
+    required String tripId,
+    required List<Map<String, dynamic>> items,
+    String? userId,
+  }) async {
+    final uid = (userId != null && userId.isNotEmpty)
+        ? userId
+        : ApiConfig.currentUserId;
+    return await ApiClient.put(
+      '/community/shared-trips/$tripId/packing',
+      body: {
+        'user_id': uid,
+        'items': items,
+      },
+    );
+  }
+
+  /// Centang / lepas centang 1 item barang bawaan (khusus Peserta Terdaftar)
+  static Future<ApiResponse<dynamic>> toggleOpenTripPackingCheck({
+    required String tripId,
+    required String itemId,
+    required bool isPacked,
+    String? userId,
+  }) async {
+    final uid = (userId != null && userId.isNotEmpty)
+        ? userId
+        : ApiConfig.currentUserId;
+    return await ApiClient.put(
+      '/community/shared-trips/$tripId/packing/checks',
+      body: {
+        'user_id': uid,
+        'item_id': itemId,
+        'is_packed': isPacked,
+      },
+    );
+  }
+
+  /// Konfirmasi & kunci bukti kelengkapan barang bawaan (khusus Peserta Terdaftar)
+  static Future<ApiResponse<dynamic>> confirmOpenTripPacking({
+    required String tripId,
+    String? userId,
+    String? fullName,
+    String? disclaimerText,
+  }) async {
+    final uid = (userId != null && userId.isNotEmpty)
+        ? userId
+        : ApiConfig.currentUserId;
+    final resolvedName = (fullName != null && fullName.trim().isNotEmpty)
+        ? fullName.trim()
+        : ApiConfig.currentUserName;
+    return await ApiClient.post(
+      '/community/shared-trips/$tripId/packing/confirm',
+      body: {
+        'user_id': uid,
+        'full_name': resolvedName,
+        if (disclaimerText != null && disclaimerText.trim().isNotEmpty)
+          'disclaimer_text': disclaimerText.trim(),
+      },
+    );
+  }
+
+  /// Ajukan usulan rundown baru oleh peserta terdaftar
+  static Future<ApiResponse<dynamic>> proposeOpenTripRundown({
+    required String tripId,
+    required String time,
+    required String activity,
+    String location = '',
+    String notes = '',
+    String? userId,
+    String? proposerName,
+  }) async {
+    final uid = (userId != null && userId.isNotEmpty)
+        ? userId
+        : ApiConfig.currentUserId;
+    final resolvedName = (proposerName != null && proposerName.trim().isNotEmpty)
+        ? proposerName.trim()
+        : ApiConfig.currentUserName;
+    return await ApiClient.post(
+      '/community/shared-trips/$tripId/rundown/proposals',
+      body: {
+        'user_id': uid,
+        'proposer_name': resolvedName,
+        'time': time,
+        'activity': activity,
+        'location': location,
+        'notes': notes,
+      },
+    );
+  }
+
+  /// Setujui atau tolak usulan rundown peserta (khusus Host)
+  static Future<ApiResponse<dynamic>> reviewOpenTripRundownProposal({
+    required String tripId,
+    required String proposalId,
+    required String action,
+    String? userId,
+  }) async {
+    final uid = (userId != null && userId.isNotEmpty)
+        ? userId
+        : ApiConfig.currentUserId;
+    return await ApiClient.post(
+      '/community/shared-trips/$tripId/rundown/proposals/$proposalId/review',
+      body: {
+        'user_id': uid,
+        'action': action,
+      },
+    );
+  }
+
+  /// Hapus Open Trip milik Host (pembuat trip)
+  static Future<ApiResponse<dynamic>> deleteSharedTrip({
+    required String tripId,
+    String? userId,
+  }) async {
+    final uid = (userId != null && userId.isNotEmpty)
+        ? userId
+        : ApiConfig.currentUserId;
+    return await ApiClient.delete(
+      '/community/shared-trips/$tripId',
+      queryParams: {'user_id': uid},
+      body: {'user_id': uid},
+    );
+  }
+
+  /// Buat transaksi pembayaran Escrow Open Trip (Checkout -> PENDING_PAYMENT)
+  static Future<ApiResponse<dynamic>> createOpenTripPayment({
+    required String tripId,
+    int seats = 1,
+    String paymentMethod = 'QRIS',
+    String? userId,
+    String? fullName,
+    String? phoneNumber,
+  }) async {
+    final uid = (userId != null && userId.isNotEmpty)
+        ? userId
+        : ApiConfig.currentUserId;
+    final resolvedName = (fullName != null && fullName.trim().isNotEmpty)
+        ? fullName.trim()
+        : ApiConfig.currentUserName;
+    final resolvedPhone = (phoneNumber != null && phoneNumber.trim().isNotEmpty)
+        ? phoneNumber.trim()
+        : ApiConfig.currentUserPhone;
+    return await ApiClient.post(
+      '/community/shared-trips/$tripId/payments',
+      body: {
+        'user_id': uid,
+        'full_name': resolvedName,
+        'phone_number': resolvedPhone,
+        'seats': seats,
+        'payment_method': paymentMethod,
+      },
+    );
+  }
+
+  /// Konfirmasi pembayaran Open Trip (Simulasi -> ESCROW_LOCKED & kurangi kursi)
+  static Future<ApiResponse<dynamic>> confirmOpenTripPayment({
+    required String tripId,
+    required String paymentId,
+    String? userId,
+  }) async {
+    final uid = (userId != null && userId.isNotEmpty)
+        ? userId
+        : ApiConfig.currentUserId;
+    return await ApiClient.post(
+      '/community/shared-trips/$tripId/payments/$paymentId/confirm',
+      body: {
+        'user_id': uid,
+      },
+    );
+  }
+
+  /// Validasi QR E-Ticket & cairkan dana Escrow oleh Host (ESCROW_LOCKED -> RELEASED)
+  static Future<ApiResponse<dynamic>> redeemOpenTripEscrow({
+    required String tripId,
+    required String paymentId,
+    required String qrTicketCode,
+    String? userId,
+  }) async {
+    final uid = (userId != null && userId.isNotEmpty)
+        ? userId
+        : ApiConfig.currentUserId;
+    return await ApiClient.post(
+      '/community/shared-trips/$tripId/payments/$paymentId/redeem',
+      body: {
+        'user_id': uid,
+        'qr_ticket_code': qrTicketCode.trim(),
+      },
+    );
+  }
+
+  /// Batalkan pembayaran & ajukan Refund Open Trip (ESCROW_LOCKED/PENDING -> REFUNDED)
+  static Future<ApiResponse<dynamic>> refundOpenTripPayment({
+    required String tripId,
+    required String paymentId,
+    String reason = '',
+    String? userId,
+  }) async {
+    final uid = (userId != null && userId.isNotEmpty)
+        ? userId
+        : ApiConfig.currentUserId;
+    return await ApiClient.post(
+      '/community/shared-trips/$tripId/payments/$paymentId/refund',
+      body: {
+        'user_id': uid,
+        if (reason.trim().isNotEmpty) 'reason': reason.trim(),
+      },
+    );
+  }
+
+  /// Ambil daftar transaksi pembayaran & ledger Escrow Open Trip
+  static Future<ApiResponse<dynamic>> getOpenTripPayments(
+    String tripId, {
+    String? userId,
+  }) async {
+    final params = <String, String>{};
+    if (userId != null && userId.trim().isNotEmpty) {
+      params['user_id'] = userId.trim();
+    }
+    return await ApiClient.get(
+      '/community/shared-trips/$tripId/payments',
+      queryParams: params.isNotEmpty ? params : null,
+    );
+  }
+
+  /// Lapor kedatangan Host di titik lokasi wisata (GPS <= 200m) -> PENDING_PARTICIPANT_CONFIRM
+  static Future<ApiResponse<dynamic>> submitHostArrivalReport({
+    required String tripId,
+    required double latitude,
+    required double longitude,
+    required String notes,
+    String photoUrl = '',
+    String? userId,
+  }) async {
+    final uid = (userId != null && userId.isNotEmpty)
+        ? userId
+        : ApiConfig.currentUserId;
+    return await ApiClient.post(
+      '/community/shared-trips/$tripId/host-arrival',
+      body: {
+        'user_id': uid,
+        'latitude': latitude,
+        'longitude': longitude,
+        'notes': notes.trim(),
+        'photo_url': photoUrl.trim(),
+      },
+    );
+  }
+
+  /// Konfirmasi kehadiran Host oleh minimal 1 peserta ESCROW_LOCKED -> cairkan 100% dana Escrow
+  static Future<ApiResponse<dynamic>> confirmHostArrival({
+    required String tripId,
+    String? userId,
+    String? fullName,
+  }) async {
+    final uid = (userId != null && userId.isNotEmpty)
+        ? userId
+        : ApiConfig.currentUserId;
+    final resolvedName = (fullName != null && fullName.trim().isNotEmpty)
+        ? fullName.trim()
+        : ApiConfig.currentUserName;
+    return await ApiClient.post(
+      '/community/shared-trips/$tripId/confirm-host-arrival',
+      body: {
+        'user_id': uid,
+        if (resolvedName.isNotEmpty) 'full_name': resolvedName,
+      },
+    );
+  }
+
+  /// Ambil status laporan kedatangan Host, koordinat target, dan ringkasan Escrow trip
+  static Future<ApiResponse<dynamic>> getHostArrivalStatus(String tripId) async {
+    return await ApiClient.get('/community/shared-trips/$tripId/host-arrival');
   }
 
   // ============================================================================
   // 11. GAMIFIKASI: PASPOR DIGITAL MINANG & SERTIFIKAT (BE-2 · PILAR 6)
   // ============================================================================
 
-  /// Ambil daftar spot ikonik bersejarah untuk stempel paspor digital
+  /// Ambil daftar spot ikonik aktif pilihan Admin untuk Paspor Digital
   static Future<ApiResponse<dynamic>> getPassportSpots() async {
     return await ApiClient.get('/gamification/spots');
   }
 
   /// Lakukan stempel check-in GPS valid (radius <= 200m Anti-Fake GPS)
   static Future<ApiResponse<dynamic>> checkInPassport({
-    required String spotId,
-    required double userLat,
-    required double userLng,
-    String userId = 'usr-001',
+    required String destinationId,
+    required double latitude,
+    required double longitude,
+    String? userId,
   }) async {
-    return await ApiClient.post('/gamification/check-in', body: {
-      'user_id': userId,
-      'spot_id': spotId,
-      'user_lat': userLat,
-      'user_lng': userLng,
+    final effectiveUserId = (userId != null && userId.trim().isNotEmpty)
+        ? userId.trim()
+        : ApiConfig.currentUserId;
+    return await ApiClient.post('/gamification/checkin', body: {
+      'user_id': effectiveUserId,
+      'destination_id': destinationId,
+      'latitude': latitude,
+      'longitude': longitude,
     });
   }
 
-  /// Ambil rekap stempel paspor digital milik wisatawan
-  static Future<ApiResponse<dynamic>> getUserPassport({String userId = 'usr-001'}) async {
-    return await ApiClient.get('/gamification/passport/$userId');
+  /// Ambil rekap stempel paspor digital milik wisatawan (0/10 s.d. 10/10)
+  static Future<ApiResponse<dynamic>> getUserPassport({String? userId}) async {
+    final effectiveUserId = (userId != null && userId.trim().isNotEmpty)
+        ? userId.trim()
+        : ApiConfig.currentUserId;
+    return await ApiClient.get(
+      '/gamification/passport',
+      queryParams: {'user_id': effectiveUserId},
+    );
   }
 
-  /// Klaim / unduh Sertifikat Digital Resmi Gubernur Sumatera Barat
-  static Future<ApiResponse<dynamic>> getGovernorCertificate({String userId = 'usr-001'}) async {
-    return await ApiClient.get('/gamification/certificate/$userId');
+  /// Klaim / terbitkan Sertifikat Digital Resmi Gubernur Sumatera Barat (persisten DB)
+  static Future<ApiResponse<dynamic>> generateGovernorCertificate({
+    String? userId,
+    String? fullName,
+  }) async {
+    final effectiveUserId = (userId != null && userId.trim().isNotEmpty)
+        ? userId.trim()
+        : ApiConfig.currentUserId;
+    final effectiveName = (fullName != null && fullName.trim().isNotEmpty)
+        ? fullName.trim()
+        : ApiConfig.currentUserName;
+    return await ApiClient.post('/gamification/certificate', body: {
+      'user_id': effectiveUserId,
+      'full_name': effectiveName,
+    });
+  }
+
+  /// Ambil Sertifikat Digital Resmi Gubernur Sumatera Barat jika sudah terbit
+  static Future<ApiResponse<dynamic>> getGovernorCertificate({String? userId}) async {
+    final effectiveUserId = (userId != null && userId.trim().isNotEmpty)
+        ? userId.trim()
+        : ApiConfig.currentUserId;
+    return await ApiClient.get(
+      '/gamification/certificate',
+      queryParams: {'user_id': effectiveUserId},
+    );
   }
 
   // ============================================================================
