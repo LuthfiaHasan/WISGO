@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net/url"
 	"strings"
 	"time"
 
@@ -64,6 +65,14 @@ type Service interface {
 	ClaimChallenge(challengeID, userID string) (*UserChallengeRewardItem, bool, error)
 	ListChallengeClaims() ([]UserChallengeRewardItem, error)
 	ApproveChallengeClaim(claimID string, req ApproveClaimRequest) (*UserChallengeRewardItem, bool, error)
+
+	// Tab 2, 3, 4: Adventurer Levels, Jejak Profiles + Verify XP, & Share Templates
+	GetAdventurerLevels() ([]AdventurerLevelItem, error)
+	UpdateAdventurerLevel(level int, req UpdateAdventurerLevelRequest) (*AdventurerLevelItem, error)
+	ListAdminProfiles() ([]AdminUserProfileItem, error)
+	VerifyUserXP(userID, verifiedBy string, req VerifyUserXPRequest) (*AdminUserProfileItem, error)
+	ListShareTemplates() ([]PostingShareTemplateItem, error)
+	UpdateShareTemplate(id string, req UpdateShareTemplateRequest) (*PostingShareTemplateItem, error)
 }
 
 type service struct {
@@ -203,12 +212,38 @@ func (s *service) GetDigitalPassport(userID string) (*PassportSummaryResponse, e
 		percent = 100.0
 	}
 
+	levels, err := s.repo.GetAdventurerLevels()
+	if err != nil {
+		return nil, err
+	}
+	if levels == nil {
+		levels = []AdventurerLevelItem{}
+	}
+
+	approvedChallengeXP, manualBonusXP, err := s.repo.GetUserXPExtras(uid)
+	if err != nil {
+		return nil, err
+	}
+
+	stampXP := len(userStamps) * CheckInXPBonus
+	stampPoints := len(userStamps) * CheckInPointsBonus
+	totalXP := stampXP + approvedChallengeXP + manualBonusXP
+	totalPoints := stampPoints + approvedChallengeXP
+	currentLevel, levelName := computeAdventurerLevel(totalXP, levels)
+
 	return &PassportSummaryResponse{
 		UserID:                   uid,
 		TotalStamps:              totalStamps,
 		RequiredStamps:           totalRequired,
 		CompletionPercentage:     math.Round(percent*10) / 10,
 		IsEligibleForCertificate: totalStamps >= totalRequired,
+		TotalXP:                  totalXP,
+		TotalPoints:              totalPoints,
+		ApprovedChallengeXP:      approvedChallengeXP,
+		ManualBonusXP:            manualBonusXP,
+		CurrentLevel:             currentLevel,
+		LevelName:                levelName,
+		Levels:                   levels,
 		Spots:                    spots,
 	}, nil
 }
@@ -559,4 +594,88 @@ func (s *service) ApproveChallengeClaim(claimID string, req ApproveClaimRequest)
 		return nil, false, ErrClaimNotFound
 	}
 	return s.repo.ApproveChallengeClaim(id, req.RewardNotes)
+}
+
+func (s *service) GetAdventurerLevels() ([]AdventurerLevelItem, error) {
+	levels, err := s.repo.GetAdventurerLevels()
+	if err != nil {
+		return nil, err
+	}
+	if levels == nil {
+		return []AdventurerLevelItem{}, nil
+	}
+	return levels, nil
+}
+
+func (s *service) UpdateAdventurerLevel(level int, req UpdateAdventurerLevelRequest) (*AdventurerLevelItem, error) {
+	if level < 1 || level > 5 {
+		return nil, &ChallengeValidationError{Msg: "level petualang harus berada di antara 1 sampai 5"}
+	}
+	if req.MinXP < 0 || req.MaxXP < 0 || req.MinTrips < 0 || req.MinCheckpoints < 0 {
+		return nil, &ChallengeValidationError{Msg: "min_xp, max_xp, min_trips, dan min_checkpoints tidak boleh negatif"}
+	}
+	if level < 5 && req.MaxXP <= req.MinXP {
+		return nil, &ChallengeValidationError{Msg: "untuk level 1 sampai 4, max_xp harus lebih besar dari min_xp"}
+	}
+	return s.repo.UpdateAdventurerLevel(level, req)
+}
+
+func (s *service) ListAdminProfiles() ([]AdminUserProfileItem, error) {
+	profiles, err := s.repo.ListAdminProfiles()
+	if err != nil {
+		return nil, err
+	}
+	if profiles == nil {
+		return []AdminUserProfileItem{}, nil
+	}
+	return profiles, nil
+}
+
+func (s *service) VerifyUserXP(userID, verifiedBy string, req VerifyUserXPRequest) (*AdminUserProfileItem, error) {
+	uid := strings.TrimSpace(userID)
+	if uid == "" {
+		return nil, &ChallengeValidationError{Msg: "user_id wajib disertakan"}
+	}
+	if req.XPDelta <= 0 || req.XPDelta > 10000 {
+		return nil, &ChallengeValidationError{Msg: "xp_delta harus bernilai antara 1 hingga 10000"}
+	}
+	if strings.TrimSpace(req.DestinationName) == "" {
+		req.DestinationName = "Verifikasi Jejak Manual Admin"
+	}
+	return s.repo.VerifyUserXP(uid, verifiedBy, req)
+}
+
+func (s *service) ListShareTemplates() ([]PostingShareTemplateItem, error) {
+	templates, err := s.repo.ListShareTemplates()
+	if err != nil {
+		return nil, err
+	}
+	if templates == nil {
+		return []PostingShareTemplateItem{}, nil
+	}
+	return templates, nil
+}
+
+func isValidHTTPURL(raw string) bool {
+	trimmed := strings.TrimSpace(raw)
+	lower := strings.ToLower(trimmed)
+	if !strings.HasPrefix(lower, "http://") && !strings.HasPrefix(lower, "https://") {
+		return false
+	}
+	parsed, err := url.Parse(trimmed)
+	return err == nil && parsed != nil && parsed.Host != ""
+}
+
+func (s *service) UpdateShareTemplate(id string, req UpdateShareTemplateRequest) (*PostingShareTemplateItem, error) {
+	tid := strings.TrimSpace(id)
+	if tid == "" {
+		return nil, ErrShareTemplateNotFound
+	}
+	if strings.TrimSpace(req.WatermarkText) == "" {
+		return nil, &ChallengeValidationError{Msg: "watermark_text wajib diisi"}
+	}
+	if !isValidHTTPURL(req.QRDownloadURL) {
+		return nil, &ChallengeValidationError{Msg: "qr_download_url wajib berupa URL http:// atau https:// yang valid"}
+	}
+	return s.repo.UpdateShareTemplate(tid, req)
 }

@@ -3,6 +3,7 @@ package gamification
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"sort"
 	"strings"
 	"sync"
@@ -13,11 +14,13 @@ import (
 )
 
 var (
-	ErrChallengeNotFound = errors.New("tantangan tidak ditemukan")
-	ErrChallengeInactive = errors.New("tantangan sedang tidak aktif atau masa berlaku telah berakhir")
-	ErrUserNotFound      = errors.New("pengguna tidak ditemukan di database")
-	ErrClaimNotFound     = errors.New("data klaim hadiah tantangan tidak ditemukan")
-	ErrClaimNotReady     = errors.New("klaim belum berstatus SIAP_KLAIM sehingga tidak dapat disetujui")
+	ErrChallengeNotFound     = errors.New("tantangan tidak ditemukan")
+	ErrChallengeInactive     = errors.New("tantangan sedang tidak aktif atau masa berlaku telah berakhir")
+	ErrUserNotFound          = errors.New("pengguna tidak ditemukan di database")
+	ErrClaimNotFound         = errors.New("data klaim hadiah tantangan tidak ditemukan")
+	ErrClaimNotReady         = errors.New("klaim belum berstatus SIAP_KLAIM sehingga tidak dapat disetujui")
+	ErrLevelNotFound         = errors.New("konfigurasi level petualang tidak ditemukan")
+	ErrShareTemplateNotFound = errors.New("template share Jejak WISGO tidak ditemukan")
 )
 
 // IneligibleChallengeClaimError error saat progres destinasi belum memenuhi target tantangan
@@ -44,6 +47,307 @@ func generateChallengeID(now time.Time) string {
 func generateClaimID(now time.Time) string {
 	seq := challengeIDSeq.Add(1)
 	return fmt.Sprintf("ucr-%d-%d", now.UnixNano(), seq)
+}
+
+func generateXPAdjustmentID(now time.Time) string {
+	seq := challengeIDSeq.Add(1)
+	return fmt.Sprintf("xpa-%d-%d", now.UnixNano(), seq)
+}
+
+func buildQRImageURL(downloadURL string) string {
+	trimmed := strings.TrimSpace(downloadURL)
+	if trimmed == "" {
+		return ""
+	}
+	return "https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=" + url.QueryEscape(trimmed)
+}
+
+func defaultAdventurerLevels() []AdventurerLevelItem {
+	return []AdventurerLevelItem{
+		{
+			Level:           1,
+			Name:            "Beginner",
+			Title:           "Level 1 – Beginner",
+			MinTrips:        1,
+			MinCheckpoints:  1,
+			MinXP:           0,
+			MaxXP:           300,
+			BadgeIcon:       "Compass",
+			BadgeColor:      "#64748B",
+			PerkDescription: "Akses Peta Wisata & Check-in GPS Pertama",
+		},
+		{
+			Level:           2,
+			Name:            "Explorer",
+			Title:           "Level 2 – Explorer",
+			MinTrips:        3,
+			MinCheckpoints:  5,
+			MinXP:           300,
+			MaxXP:           700,
+			BadgeIcon:       "MapPin",
+			BadgeColor:      "#2563EB",
+			PerkDescription: "Stempel Paspor Digital & Diskon Tiket Nagari 5%",
+		},
+		{
+			Level:           3,
+			Name:            "Adventurer",
+			Title:           "Level 3 – Adventurer",
+			MinTrips:        6,
+			MinCheckpoints:  12,
+			MinXP:           700,
+			MaxXP:           1200,
+			BadgeIcon:       "Mountain",
+			BadgeColor:      "#16A34A",
+			PerkDescription: "Kamus Budaya Audio & Lencana Khusus Geotourist",
+		},
+		{
+			Level:           4,
+			Name:            "Trailblazer",
+			Title:           "Level 4 – Trailblazer",
+			MinTrips:        12,
+			MinCheckpoints:  25,
+			MinXP:           1200,
+			MaxXP:           2000,
+			BadgeIcon:       "Flame",
+			BadgeColor:      "#D97706",
+			PerkDescription: "Tier Platinum Gaode Ranking & Rekomendasi Khusus Dispar",
+		},
+		{
+			Level:           5,
+			Name:            "Wanderer",
+			Title:           "Level 5 – Wanderer",
+			MinTrips:        20,
+			MinCheckpoints:  40,
+			MinXP:           2000,
+			MaxXP:           3000,
+			BadgeIcon:       "Award",
+			BadgeColor:      "#8B5CF6",
+			PerkDescription: "Apresiasi Pemprov Sumbar, Paspor Emas & Peringkat Elit",
+		},
+	}
+}
+
+func defaultShareTemplates() []PostingShareTemplateItem {
+	dl := "https://wisgo.sumbarprov.go.id/download"
+	qr := buildQRImageURL(dl)
+	return []PostingShareTemplateItem{
+		{
+			ID:                   "tpl-transparent",
+			TemplateName:         "Jejak WISGO — Stiker Transparan PNG (IG Story / TikTok)",
+			WatermarkText:        "Dijelajahi bersama WISGO",
+			QRDownloadURL:        dl,
+			QRImageURL:           qr,
+			BackgroundBannerURL:  "https://images.unsplash.com/photo-1596401057633-54a8fe8ef647?auto=format&fit=crop&w=1000&q=80",
+			BadgePlaceholderText: "Stiker Tipografi 3-Blok Transparan + QR Unduh WISGO",
+			PreviewMode:          "transparent_sticker",
+		},
+		{
+			ID:                   "tpl-fullcard",
+			TemplateName:         "Jejak WISGO — Kartu Penuh (Full Card Feed Komunitas)",
+			WatermarkText:        "Dijelajahi bersama WISGO",
+			QRDownloadURL:        dl,
+			QRImageURL:           qr,
+			BackgroundBannerURL:  "https://images.unsplash.com/photo-1548013146-72479768bada?auto=format&fit=crop&w=1000&q=80",
+			BadgePlaceholderText: "Kartu Foto Destinasi + Lencana Paspor Digital Sumbar",
+			PreviewMode:          "full_card",
+		},
+	}
+}
+
+func computeAdventurerLevel(totalXP int, levels []AdventurerLevelItem) (int, string) {
+	if len(levels) == 0 {
+		return 1, "Beginner"
+	}
+	sorted := make([]AdventurerLevelItem, len(levels))
+	copy(sorted, levels)
+	sort.Slice(sorted, func(i, j int) bool {
+		return sorted[i].Level < sorted[j].Level
+	})
+
+	currentLevel := sorted[0].Level
+	levelName := sorted[0].Name
+	for _, lvl := range sorted {
+		if totalXP >= lvl.MinXP {
+			currentLevel = lvl.Level
+			levelName = lvl.Name
+		}
+	}
+	return currentLevel, levelName
+}
+
+type stampRecord struct {
+	ID              string
+	DestinationID   string
+	DestinationName string
+	CityRegency     string
+	BadgeTitle      string
+	CheckedInAt     time.Time
+}
+
+type approvedRewardRecord struct {
+	ID             string
+	ChallengeTitle string
+	RewardPoints   int
+	RewardTitle    string
+	RewardNotes    string
+	ApprovedAt     time.Time
+}
+
+type xpAdjustmentRecord struct {
+	ID              string
+	UserID          string
+	DestinationID   string
+	DestinationName string
+	XPDelta         int
+	Source          string
+	BadgeTitle      string
+	Notes           string
+	VerifiedBy      string
+	CreatedAt       time.Time
+}
+
+type profileAssemblyInput struct {
+	UserID           string
+	FullName         string
+	PhoneNumber      string
+	FallbackActiveAt time.Time
+	Stamps           []stampRecord
+	ApprovedRewards  []approvedRewardRecord
+	Adjustments      []xpAdjustmentRecord
+}
+
+type datedHistoryItem struct {
+	item JejakHistoryItem
+	ts   time.Time
+}
+
+func assembleAdminUserProfile(in profileAssemblyInput, levels []AdventurerLevelItem) AdminUserProfileItem {
+	stamps := make([]stampRecord, len(in.Stamps))
+	copy(stamps, in.Stamps)
+	sort.Slice(stamps, func(i, j int) bool {
+		if !stamps[i].CheckedInAt.Equal(stamps[j].CheckedInAt) {
+			return stamps[i].CheckedInAt.Before(stamps[j].CheckedInAt)
+		}
+		return stamps[i].DestinationID < stamps[j].DestinationID
+	})
+
+	entries := make([]datedHistoryItem, 0, len(stamps)+len(in.ApprovedRewards)+len(in.Adjustments))
+	var lastActive time.Time
+	recordTS := func(t time.Time) {
+		if t.After(lastActive) {
+			lastActive = t
+		}
+	}
+
+	for idx, st := range stamps {
+		ts := st.CheckedInAt.UTC()
+		recordTS(ts)
+		entries = append(entries, datedHistoryItem{
+			ts: ts,
+			item: JejakHistoryItem{
+				ID:              st.ID,
+				Date:            ts.Format(time.RFC3339),
+				DestinationID:   st.DestinationID,
+				DestinationName: st.DestinationName,
+				CityRegency:     st.CityRegency,
+				Source:          "GPS_CHECKIN",
+				StampNumber:     idx + 1,
+				XPEarned:        CheckInXPBonus,
+				BadgeTitle:      st.BadgeTitle,
+				Status:          "verified",
+			},
+		})
+	}
+
+	approvedXP := 0
+	for _, rw := range in.ApprovedRewards {
+		approvedXP += rw.RewardPoints
+		ts := rw.ApprovedAt.UTC()
+		recordTS(ts)
+		entries = append(entries, datedHistoryItem{
+			ts: ts,
+			item: JejakHistoryItem{
+				ID:              rw.ID,
+				Date:            ts.Format(time.RFC3339),
+				DestinationName: rw.ChallengeTitle,
+				Source:          "CHALLENGE_REWARD",
+				StampNumber:     0,
+				XPEarned:        rw.RewardPoints,
+				BadgeTitle:      rw.RewardTitle,
+				Notes:           rw.RewardNotes,
+				Status:          "verified",
+			},
+		})
+	}
+
+	manualXP := 0
+	for _, adj := range in.Adjustments {
+		manualXP += adj.XPDelta
+		ts := adj.CreatedAt.UTC()
+		recordTS(ts)
+		src := strings.TrimSpace(adj.Source)
+		if src == "" {
+			src = "ADMIN_VERIFY"
+		}
+		entries = append(entries, datedHistoryItem{
+			ts: ts,
+			item: JejakHistoryItem{
+				ID:              adj.ID,
+				Date:            ts.Format(time.RFC3339),
+				DestinationID:   adj.DestinationID,
+				DestinationName: adj.DestinationName,
+				Source:          src,
+				StampNumber:     0,
+				XPEarned:        adj.XPDelta,
+				BadgeTitle:      adj.BadgeTitle,
+				Notes:           adj.Notes,
+				Status:          "verified",
+			},
+		})
+	}
+
+	sort.Slice(entries, func(i, j int) bool {
+		if !entries[i].ts.Equal(entries[j].ts) {
+			return entries[i].ts.After(entries[j].ts)
+		}
+		return entries[i].item.ID > entries[j].item.ID
+	})
+
+	history := make([]JejakHistoryItem, len(entries))
+	for i := range entries {
+		history[i] = entries[i].item
+	}
+
+	if lastActive.IsZero() {
+		if !in.FallbackActiveAt.IsZero() {
+			lastActive = in.FallbackActiveAt.UTC()
+		} else {
+			lastActive = time.Now().UTC()
+		}
+	}
+
+	totalXP := len(stamps)*CheckInXPBonus + approvedXP + manualXP
+	currentLevel, levelName := computeAdventurerLevel(totalXP, levels)
+	fullName := strings.TrimSpace(in.FullName)
+	if fullName == "" {
+		fullName = "Penjelajah " + in.UserID
+	}
+
+	return AdminUserProfileItem{
+		ID:                in.UserID,
+		UserID:            in.UserID,
+		FullName:          fullName,
+		Email:             "",
+		PhoneNumber:       in.PhoneNumber,
+		CurrentLevel:      currentLevel,
+		LevelName:         levelName,
+		VisitedCount:      len(stamps),
+		TotalTrips:        len(stamps),
+		TotalCheckpoints:  len(stamps),
+		TotalXP:           totalXP,
+		LastActiveAt:      lastActive.Format(time.RFC3339),
+		ExperienceHistory: history,
+	}
 }
 
 func generateChallengeCertCode(now time.Time) string {
@@ -124,6 +428,15 @@ type Repository interface {
 	SubmitChallengeClaim(challenge ChallengeItem, userID string, progressCount int) (*UserChallengeRewardItem, bool, error)
 	ListChallengeClaims() ([]UserChallengeRewardItem, error)
 	ApproveChallengeClaim(claimID, rewardNotes string) (*UserChallengeRewardItem, bool, error)
+
+	// Tab 2, 3, 4 & Live Passport XP
+	GetAdventurerLevels() ([]AdventurerLevelItem, error)
+	UpdateAdventurerLevel(level int, req UpdateAdventurerLevelRequest) (*AdventurerLevelItem, error)
+	GetUserXPExtras(userID string) (approvedChallengeXP int, manualBonusXP int, err error)
+	ListAdminProfiles() ([]AdminUserProfileItem, error)
+	VerifyUserXP(userID, verifiedBy string, req VerifyUserXPRequest) (*AdminUserProfileItem, error)
+	ListShareTemplates() ([]PostingShareTemplateItem, error)
+	UpdateShareTemplate(id string, req UpdateShareTemplateRequest) (*PostingShareTemplateItem, error)
 }
 
 func computeGeodeTier(stamps, required int) string {
@@ -281,6 +594,9 @@ type inMemoryRepository struct {
 	challenges         map[string]ChallengeItem           // key: challenge_id
 	challengeRewards   map[string]UserChallengeRewardItem // key: claim_id
 	userChallengeIndex map[string]string                  // key: challenge_id::user_id -> claim_id
+	levels             map[int]AdventurerLevelItem        // key: level 1..5
+	xpAdjustments      map[string][]xpAdjustmentRecord    // key: user_id
+	shareTemplates     map[string]PostingShareTemplateItem
 }
 
 // NewRepository membuat instance repository gamifikasi in-memory
@@ -293,6 +609,9 @@ func NewRepository() Repository {
 		challenges:         make(map[string]ChallengeItem),
 		challengeRewards:   make(map[string]UserChallengeRewardItem),
 		userChallengeIndex: make(map[string]string),
+		levels:             make(map[int]AdventurerLevelItem),
+		xpAdjustments:      make(map[string][]xpAdjustmentRecord),
+		shareTemplates:     make(map[string]PostingShareTemplateItem),
 	}
 	repo.seedData()
 	return repo
@@ -373,6 +692,13 @@ func (r *inMemoryRepository) seedData() {
 		exp := ch.CreatedAt.Add(time.Duration(ch.DurationDays) * 24 * time.Hour)
 		ch.ExpiresAt = &exp
 		r.challenges[ch.ID] = ch
+	}
+
+	for _, lvl := range defaultAdventurerLevels() {
+		r.levels[lvl.Level] = lvl
+	}
+	for _, tpl := range defaultShareTemplates() {
+		r.shareTemplates[tpl.ID] = tpl
 	}
 }
 
@@ -766,4 +1092,277 @@ func (r *inMemoryRepository) ApproveChallengeClaim(claimID, rewardNotes string) 
 	r.challengeRewards[claimID] = rw
 	cp := cloneRewardItem(rw)
 	return &cp, false, nil
+}
+
+func (r *inMemoryRepository) sortedLevelsLocked() []AdventurerLevelItem {
+	levels := make([]AdventurerLevelItem, 0, len(r.levels))
+	for _, lvl := range r.levels {
+		levels = append(levels, lvl)
+	}
+	sort.Slice(levels, func(i, j int) bool {
+		return levels[i].Level < levels[j].Level
+	})
+	return levels
+}
+
+func (r *inMemoryRepository) GetAdventurerLevels() ([]AdventurerLevelItem, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	return r.sortedLevelsLocked(), nil
+}
+
+func (r *inMemoryRepository) UpdateAdventurerLevel(level int, req UpdateAdventurerLevelRequest) (*AdventurerLevelItem, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	existing, ok := r.levels[level]
+	if !ok {
+		return nil, ErrLevelNotFound
+	}
+	if s := strings.TrimSpace(req.Name); s != "" {
+		existing.Name = s
+	}
+	if s := strings.TrimSpace(req.Title); s != "" {
+		existing.Title = s
+	}
+	if s := strings.TrimSpace(req.BadgeIcon); s != "" {
+		existing.BadgeIcon = s
+	}
+	if s := strings.TrimSpace(req.BadgeColor); s != "" {
+		existing.BadgeColor = s
+	}
+	if s := strings.TrimSpace(req.PerkDescription); s != "" {
+		existing.PerkDescription = s
+	}
+	existing.MinTrips = req.MinTrips
+	existing.MinCheckpoints = req.MinCheckpoints
+	existing.MinXP = req.MinXP
+	existing.MaxXP = req.MaxXP
+
+	r.levels[level] = existing
+	cp := existing
+	return &cp, nil
+}
+
+func (r *inMemoryRepository) GetUserXPExtras(userID string) (int, int, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	approvedXP := 0
+	for _, rw := range r.challengeRewards {
+		if rw.UserID == userID && rw.Status == ClaimStatusDelivered {
+			if ch, ok := r.challenges[rw.ChallengeID]; ok {
+				approvedXP += ch.RewardPoints
+			}
+		}
+	}
+
+	manualXP := 0
+	for _, adj := range r.xpAdjustments[userID] {
+		manualXP += adj.XPDelta
+	}
+	return approvedXP, manualXP, nil
+}
+
+func (r *inMemoryRepository) buildAdminProfileLocked(userID string, levels []AdventurerLevelItem) AdminUserProfileItem {
+	stampsMap := r.passports[userID]
+	stamps := make([]stampRecord, 0, len(stampsMap))
+	for destID, checkedAt := range stampsMap {
+		destName := destID
+		city := ""
+		badge := ""
+		if spot, ok := r.allCatalog[strings.ToLower(destID)]; ok {
+			destName = spot.Name
+			city = spot.Regency
+			badge = spot.BadgeName
+		} else {
+			for _, sp := range r.iconicSpots {
+				if strings.EqualFold(sp.ID, destID) {
+					destName = sp.Name
+					city = sp.Regency
+					badge = sp.BadgeName
+					break
+				}
+			}
+		}
+		stamps = append(stamps, stampRecord{
+			ID:              fmt.Sprintf("gps-%s-%s", userID, destID),
+			DestinationID:   destID,
+			DestinationName: destName,
+			CityRegency:     city,
+			BadgeTitle:      badge,
+			CheckedInAt:     checkedAt,
+		})
+	}
+
+	approved := make([]approvedRewardRecord, 0)
+	for _, rw := range r.challengeRewards {
+		if rw.UserID != userID || rw.Status != ClaimStatusDelivered {
+			continue
+		}
+		pts := 0
+		title := rw.ChallengeTitle
+		if ch, ok := r.challenges[rw.ChallengeID]; ok {
+			pts = ch.RewardPoints
+			if title == "" {
+				title = ch.Title
+			}
+		}
+		ts := time.Now().UTC()
+		if rw.ApprovedAt != nil {
+			ts = *rw.ApprovedAt
+		} else if rw.ClaimedAt != nil {
+			ts = *rw.ClaimedAt
+		} else if rw.CompletedAt != nil {
+			ts = *rw.CompletedAt
+		}
+		approved = append(approved, approvedRewardRecord{
+			ID:             rw.ID,
+			ChallengeTitle: title,
+			RewardPoints:   pts,
+			RewardTitle:    rw.Reward,
+			RewardNotes:    rw.RewardNotes,
+			ApprovedAt:     ts,
+		})
+	}
+
+	adjs := append([]xpAdjustmentRecord{}, r.xpAdjustments[userID]...)
+
+	fullName := "Penjelajah " + userID
+	if cert, ok := r.certificates[userID]; ok && strings.TrimSpace(cert.RecipientName) != "" {
+		fullName = cert.RecipientName
+	}
+
+	return assembleAdminUserProfile(profileAssemblyInput{
+		UserID:          userID,
+		FullName:        fullName,
+		PhoneNumber:     "",
+		Stamps:          stamps,
+		ApprovedRewards: approved,
+		Adjustments:     adjs,
+	}, levels)
+}
+
+func (r *inMemoryRepository) ListAdminProfiles() ([]AdminUserProfileItem, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	userSet := make(map[string]struct{})
+	for uid := range r.passports {
+		userSet[uid] = struct{}{}
+	}
+	for _, rw := range r.challengeRewards {
+		userSet[rw.UserID] = struct{}{}
+	}
+	for uid := range r.xpAdjustments {
+		userSet[uid] = struct{}{}
+	}
+	for uid := range r.certificates {
+		userSet[uid] = struct{}{}
+	}
+
+	levels := r.sortedLevelsLocked()
+	profiles := make([]AdminUserProfileItem, 0, len(userSet))
+	for uid := range userSet {
+		profiles = append(profiles, r.buildAdminProfileLocked(uid, levels))
+	}
+
+	sort.Slice(profiles, func(i, j int) bool {
+		if profiles[i].TotalXP != profiles[j].TotalXP {
+			return profiles[i].TotalXP > profiles[j].TotalXP
+		}
+		if profiles[i].LastActiveAt != profiles[j].LastActiveAt {
+			return profiles[i].LastActiveAt > profiles[j].LastActiveAt
+		}
+		return profiles[i].UserID < profiles[j].UserID
+	})
+	return profiles, nil
+}
+
+func (r *inMemoryRepository) VerifyUserXP(userID, verifiedBy string, req VerifyUserXPRequest) (*AdminUserProfileItem, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	now := time.Now().UTC()
+	actor := strings.TrimSpace(verifiedBy)
+	if actor == "" {
+		actor = "admin"
+	}
+	rec := xpAdjustmentRecord{
+		ID:              generateXPAdjustmentID(now),
+		UserID:          userID,
+		DestinationID:   strings.TrimSpace(req.DestinationID),
+		DestinationName: strings.TrimSpace(req.DestinationName),
+		XPDelta:         req.XPDelta,
+		Source:          "ADMIN_VERIFY",
+		BadgeTitle:      strings.TrimSpace(req.BadgeTitle),
+		Notes:           strings.TrimSpace(req.Notes),
+		VerifiedBy:      actor,
+		CreatedAt:       now,
+	}
+	r.xpAdjustments[userID] = append(r.xpAdjustments[userID], rec)
+
+	levels := r.sortedLevelsLocked()
+	profile := r.buildAdminProfileLocked(userID, levels)
+	return &profile, nil
+}
+
+func (r *inMemoryRepository) ListShareTemplates() ([]PostingShareTemplateItem, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	out := make([]PostingShareTemplateItem, 0, len(r.shareTemplates))
+	for _, tpl := range r.shareTemplates {
+		cp := tpl
+		if strings.TrimSpace(cp.QRImageURL) == "" {
+			cp.QRImageURL = buildQRImageURL(cp.QRDownloadURL)
+		}
+		out = append(out, cp)
+	}
+
+	sort.Slice(out, func(i, j int) bool {
+		rank := func(id string) int {
+			switch id {
+			case "tpl-transparent":
+				return 0
+			case "tpl-fullcard":
+				return 1
+			default:
+				return 2
+			}
+		}
+		ri, rj := rank(out[i].ID), rank(out[j].ID)
+		if ri != rj {
+			return ri < rj
+		}
+		return out[i].ID < out[j].ID
+	})
+	return out, nil
+}
+
+func (r *inMemoryRepository) UpdateShareTemplate(id string, req UpdateShareTemplateRequest) (*PostingShareTemplateItem, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	existing, ok := r.shareTemplates[id]
+	if !ok {
+		return nil, ErrShareTemplateNotFound
+	}
+	if s := strings.TrimSpace(req.TemplateName); s != "" {
+		existing.TemplateName = s
+	}
+	existing.WatermarkText = strings.TrimSpace(req.WatermarkText)
+	existing.QRDownloadURL = strings.TrimSpace(req.QRDownloadURL)
+	existing.QRImageURL = buildQRImageURL(existing.QRDownloadURL)
+	if s := strings.TrimSpace(req.BackgroundBannerURL); s != "" {
+		existing.BackgroundBannerURL = s
+	}
+	if s := strings.TrimSpace(req.BadgePlaceholderText); s != "" {
+		existing.BadgePlaceholderText = s
+	}
+
+	r.shareTemplates[id] = existing
+	cp := existing
+	return &cp, nil
 }

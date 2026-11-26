@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"sort"
 	"strings"
 	"time"
 
@@ -1132,4 +1133,440 @@ func (r *postgresRepository) ApproveChallengeClaim(claimID, rewardNotes string) 
 	}
 
 	return &item, false, nil
+}
+
+func (r *postgresRepository) GetAdventurerLevels() ([]AdventurerLevelItem, error) {
+	rows, err := r.db.Query(`
+		SELECT level, name, title, min_trips, min_checkpoints, min_xp, max_xp,
+		       COALESCE(badge_icon, ''), COALESCE(badge_color, ''), COALESCE(perk_description, '')
+		FROM adventurer_levels
+		ORDER BY level ASC;
+	`)
+	if err != nil {
+		return nil, fmt.Errorf("gagal memuat konfigurasi level petualang: %w", err)
+	}
+	defer rows.Close()
+
+	levels := make([]AdventurerLevelItem, 0, 5)
+	for rows.Next() {
+		var lvl AdventurerLevelItem
+		if scanErr := rows.Scan(
+			&lvl.Level,
+			&lvl.Name,
+			&lvl.Title,
+			&lvl.MinTrips,
+			&lvl.MinCheckpoints,
+			&lvl.MinXP,
+			&lvl.MaxXP,
+			&lvl.BadgeIcon,
+			&lvl.BadgeColor,
+			&lvl.PerkDescription,
+		); scanErr != nil {
+			return nil, fmt.Errorf("gagal membaca baris level petualang: %w", scanErr)
+		}
+		levels = append(levels, lvl)
+	}
+	if rowsErr := rows.Err(); rowsErr != nil {
+		return nil, fmt.Errorf("gagal menyelesaikan pembacaan level petualang: %w", rowsErr)
+	}
+	return levels, nil
+}
+
+func (r *postgresRepository) UpdateAdventurerLevel(level int, req UpdateAdventurerLevelRequest) (*AdventurerLevelItem, error) {
+	var updated AdventurerLevelItem
+	err := r.db.QueryRow(`
+		UPDATE adventurer_levels
+		SET name = COALESCE(NULLIF($2, ''), name),
+		    title = COALESCE(NULLIF($3, ''), title),
+		    min_trips = $4,
+		    min_checkpoints = $5,
+		    min_xp = $6,
+		    max_xp = $7,
+		    badge_icon = COALESCE(NULLIF($8, ''), badge_icon),
+		    badge_color = COALESCE(NULLIF($9, ''), badge_color),
+		    perk_description = COALESCE(NULLIF($10, ''), perk_description),
+		    updated_at = NOW()
+		WHERE level = $1
+		RETURNING level, name, title, min_trips, min_checkpoints, min_xp, max_xp,
+		          COALESCE(badge_icon, ''), COALESCE(badge_color, ''), COALESCE(perk_description, '');
+	`,
+		level,
+		strings.TrimSpace(req.Name),
+		strings.TrimSpace(req.Title),
+		req.MinTrips,
+		req.MinCheckpoints,
+		req.MinXP,
+		req.MaxXP,
+		strings.TrimSpace(req.BadgeIcon),
+		strings.TrimSpace(req.BadgeColor),
+		strings.TrimSpace(req.PerkDescription),
+	).Scan(
+		&updated.Level,
+		&updated.Name,
+		&updated.Title,
+		&updated.MinTrips,
+		&updated.MinCheckpoints,
+		&updated.MinXP,
+		&updated.MaxXP,
+		&updated.BadgeIcon,
+		&updated.BadgeColor,
+		&updated.PerkDescription,
+	)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrLevelNotFound
+		}
+		return nil, fmt.Errorf("gagal memperbarui level petualang %d: %w", level, err)
+	}
+	return &updated, nil
+}
+
+func (r *postgresRepository) GetUserXPExtras(userID string) (int, int, error) {
+	var approvedXP int
+	if err := r.db.QueryRow(`
+		SELECT COALESCE(SUM(c.reward_points), 0)
+		FROM user_challenge_rewards ucr
+		INNER JOIN challenges c ON c.id = ucr.challenge_id
+		WHERE ucr.user_id = $1 AND ucr.status = 'HADIAH_TERKIRIM';
+	`, userID).Scan(&approvedXP); err != nil {
+		return 0, 0, fmt.Errorf("gagal menghitung XP tantangan pengguna: %w", err)
+	}
+
+	var manualXP int
+	if err := r.db.QueryRow(`
+		SELECT COALESCE(SUM(xp_delta), 0)
+		FROM user_xp_adjustments
+		WHERE user_id = $1;
+	`, userID).Scan(&manualXP); err != nil {
+		return 0, 0, fmt.Errorf("gagal menghitung bonus XP manual pengguna: %w", err)
+	}
+
+	return approvedXP, manualXP, nil
+}
+
+func (r *postgresRepository) loadAdminProfiles(targetUserID string) ([]AdminUserProfileItem, error) {
+	levels, err := r.GetAdventurerLevels()
+	if err != nil {
+		return nil, err
+	}
+
+	type userRow struct {
+		id          string
+		fullName    string
+		phoneNumber string
+		createdAt   time.Time
+	}
+
+	users := make([]userRow, 0)
+	if err := func() error {
+		var (
+			rows *sql.Rows
+			qErr error
+		)
+		if targetUserID == "" {
+			rows, qErr = r.db.Query(`
+				SELECT u.id,
+				       COALESCE(NULLIF(TRIM(u.full_name), ''), 'Penjelajah Ranah Minang'),
+				       COALESCE(u.phone_number, ''),
+				       u.created_at
+				FROM users u
+				WHERE u.role = 'tourist'
+				   OR EXISTS (SELECT 1 FROM stemp_visit sv WHERE sv.user_id = u.id)
+				   OR EXISTS (SELECT 1 FROM user_challenge_rewards ucr WHERE ucr.user_id = u.id)
+				   OR EXISTS (SELECT 1 FROM user_xp_adjustments uxa WHERE uxa.user_id = u.id)
+				ORDER BY u.created_at DESC, u.id ASC;
+			`)
+		} else {
+			rows, qErr = r.db.Query(`
+				SELECT u.id,
+				       COALESCE(NULLIF(TRIM(u.full_name), ''), 'Penjelajah Ranah Minang'),
+				       COALESCE(u.phone_number, ''),
+				       u.created_at
+				FROM users u
+				WHERE u.id = $1;
+			`, targetUserID)
+		}
+		if qErr != nil {
+			return fmt.Errorf("gagal memuat daftar profil wisatawan: %w", qErr)
+		}
+		defer rows.Close()
+
+		for rows.Next() {
+			var u userRow
+			var createdAt sql.NullTime
+			if scanErr := rows.Scan(&u.id, &u.fullName, &u.phoneNumber, &createdAt); scanErr != nil {
+				return fmt.Errorf("gagal membaca baris profil pengguna: %w", scanErr)
+			}
+			if createdAt.Valid {
+				u.createdAt = createdAt.Time
+			}
+			users = append(users, u)
+		}
+		if rowsErr := rows.Err(); rowsErr != nil {
+			return fmt.Errorf("gagal menyelesaikan pembacaan profil pengguna: %w", rowsErr)
+		}
+		return nil
+	}(); err != nil {
+		return nil, err
+	}
+
+	if targetUserID != "" && len(users) == 0 {
+		return nil, ErrUserNotFound
+	}
+	if len(users) == 0 {
+		return []AdminUserProfileItem{}, nil
+	}
+
+	stampsByUser := make(map[string][]stampRecord)
+	if err := func() error {
+		rows, qErr := r.db.Query(`
+			SELECT sv.id, sv.user_id, sv.destination_id,
+			       COALESCE(d.name, sv.destination_id),
+			       COALESCE(d.city_regency, ''),
+			       COALESCE(p.badge_name, ''),
+			       sv.checked_in_at
+			FROM stemp_visit sv
+			LEFT JOIN destinations d ON d.id = sv.destination_id
+			LEFT JOIN passport_iconic_spots p ON p.destination_id = sv.destination_id
+			WHERE ($1 = '' OR sv.user_id = $1)
+			ORDER BY sv.checked_in_at ASC, sv.destination_id ASC;
+		`, targetUserID)
+		if qErr != nil {
+			return fmt.Errorf("gagal memuat riwayat check-in GPS wisatawan: %w", qErr)
+		}
+		defer rows.Close()
+
+		for rows.Next() {
+			var uid string
+			var st stampRecord
+			var checkedAt sql.NullTime
+			if scanErr := rows.Scan(&st.ID, &uid, &st.DestinationID, &st.DestinationName, &st.CityRegency, &st.BadgeTitle, &checkedAt); scanErr != nil {
+				return fmt.Errorf("gagal membaca baris stemp_visit: %w", scanErr)
+			}
+			if checkedAt.Valid {
+				st.CheckedInAt = checkedAt.Time
+			} else {
+				st.CheckedInAt = time.Now().UTC()
+			}
+			stampsByUser[uid] = append(stampsByUser[uid], st)
+		}
+		if rowsErr := rows.Err(); rowsErr != nil {
+			return fmt.Errorf("gagal menyelesaikan pembacaan stemp_visit: %w", rowsErr)
+		}
+		return nil
+	}(); err != nil {
+		return nil, err
+	}
+
+	rewardsByUser := make(map[string][]approvedRewardRecord)
+	if err := func() error {
+		rows, qErr := r.db.Query(`
+			SELECT ucr.id, ucr.user_id, COALESCE(c.title, ''), COALESCE(c.reward_points, 0),
+			       COALESCE(ucr.reward, ''), COALESCE(ucr.reward_notes, ''),
+			       COALESCE(ucr.approved_at, ucr.claimed_at, ucr.completed_at, NOW())
+			FROM user_challenge_rewards ucr
+			INNER JOIN challenges c ON c.id = ucr.challenge_id
+			WHERE ucr.status = 'HADIAH_TERKIRIM'
+			  AND ($1 = '' OR ucr.user_id = $1)
+			ORDER BY ucr.approved_at DESC NULLS LAST, ucr.id DESC;
+		`, targetUserID)
+		if qErr != nil {
+			return fmt.Errorf("gagal memuat riwayat hadiah tantangan wisatawan: %w", qErr)
+		}
+		defer rows.Close()
+
+		for rows.Next() {
+			var uid string
+			var rw approvedRewardRecord
+			if scanErr := rows.Scan(&rw.ID, &uid, &rw.ChallengeTitle, &rw.RewardPoints, &rw.RewardTitle, &rw.RewardNotes, &rw.ApprovedAt); scanErr != nil {
+				return fmt.Errorf("gagal membaca baris hadiah tantangan: %w", scanErr)
+			}
+			rewardsByUser[uid] = append(rewardsByUser[uid], rw)
+		}
+		if rowsErr := rows.Err(); rowsErr != nil {
+			return fmt.Errorf("gagal menyelesaikan pembacaan hadiah tantangan: %w", rowsErr)
+		}
+		return nil
+	}(); err != nil {
+		return nil, err
+	}
+
+	adjsByUser := make(map[string][]xpAdjustmentRecord)
+	if err := func() error {
+		rows, qErr := r.db.Query(`
+			SELECT id, user_id, COALESCE(destination_id, ''), destination_name, xp_delta,
+			       COALESCE(NULLIF(TRIM(source), ''), 'ADMIN_VERIFY'),
+			       COALESCE(badge_title, ''), COALESCE(notes, ''), created_at
+			FROM user_xp_adjustments
+			WHERE ($1 = '' OR user_id = $1)
+			ORDER BY created_at DESC, id DESC;
+		`, targetUserID)
+		if qErr != nil {
+			return fmt.Errorf("gagal memuat riwayat penyesuaian XP wisatawan: %w", qErr)
+		}
+		defer rows.Close()
+
+		for rows.Next() {
+			var adj xpAdjustmentRecord
+			if scanErr := rows.Scan(&adj.ID, &adj.UserID, &adj.DestinationID, &adj.DestinationName, &adj.XPDelta, &adj.Source, &adj.BadgeTitle, &adj.Notes, &adj.CreatedAt); scanErr != nil {
+				return fmt.Errorf("gagal membaca baris penyesuaian XP: %w", scanErr)
+			}
+			adjsByUser[adj.UserID] = append(adjsByUser[adj.UserID], adj)
+		}
+		if rowsErr := rows.Err(); rowsErr != nil {
+			return fmt.Errorf("gagal menyelesaikan pembacaan penyesuaian XP: %w", rowsErr)
+		}
+		return nil
+	}(); err != nil {
+		return nil, err
+	}
+
+	profiles := make([]AdminUserProfileItem, 0, len(users))
+	for _, u := range users {
+		profiles = append(profiles, assembleAdminUserProfile(profileAssemblyInput{
+			UserID:           u.id,
+			FullName:         u.fullName,
+			PhoneNumber:      u.phoneNumber,
+			FallbackActiveAt: u.createdAt,
+			Stamps:           stampsByUser[u.id],
+			ApprovedRewards:  rewardsByUser[u.id],
+			Adjustments:      adjsByUser[u.id],
+		}, levels))
+	}
+
+	sort.Slice(profiles, func(i, j int) bool {
+		if profiles[i].TotalXP != profiles[j].TotalXP {
+			return profiles[i].TotalXP > profiles[j].TotalXP
+		}
+		if profiles[i].LastActiveAt != profiles[j].LastActiveAt {
+			return profiles[i].LastActiveAt > profiles[j].LastActiveAt
+		}
+		return profiles[i].UserID < profiles[j].UserID
+	})
+	return profiles, nil
+}
+
+func (r *postgresRepository) ListAdminProfiles() ([]AdminUserProfileItem, error) {
+	return r.loadAdminProfiles("")
+}
+
+func (r *postgresRepository) VerifyUserXP(userID, verifiedBy string, req VerifyUserXPRequest) (*AdminUserProfileItem, error) {
+	var exists int
+	if err := r.db.QueryRow(`SELECT 1 FROM users WHERE id = $1;`, userID).Scan(&exists); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrUserNotFound
+		}
+		return nil, fmt.Errorf("gagal memverifikasi pengguna di database: %w", err)
+	}
+
+	now := time.Now().UTC()
+	adjID := generateXPAdjustmentID(now)
+	actor := strings.TrimSpace(verifiedBy)
+	if actor == "" {
+		actor = "admin"
+	}
+
+	if _, err := r.db.Exec(`
+		INSERT INTO user_xp_adjustments (
+			id, user_id, destination_id, destination_name, xp_delta,
+			source, badge_title, notes, verified_by, created_at
+		) VALUES ($1, $2, $3, $4, $5, 'ADMIN_VERIFY', $6, $7, $8, $9);
+	`,
+		adjID,
+		userID,
+		strings.TrimSpace(req.DestinationID),
+		strings.TrimSpace(req.DestinationName),
+		req.XPDelta,
+		strings.TrimSpace(req.BadgeTitle),
+		strings.TrimSpace(req.Notes),
+		actor,
+		now,
+	); err != nil {
+		return nil, fmt.Errorf("gagal menyimpan verifikasi XP manual: %w", err)
+	}
+
+	profiles, err := r.loadAdminProfiles(userID)
+	if err != nil {
+		return nil, err
+	}
+	if len(profiles) == 0 {
+		return nil, ErrUserNotFound
+	}
+	return &profiles[0], nil
+}
+
+func (r *postgresRepository) ListShareTemplates() ([]PostingShareTemplateItem, error) {
+	rows, err := r.db.Query(`
+		SELECT id, template_name, watermark_text, qr_download_url,
+		       COALESCE(background_banner_url, ''), COALESCE(badge_placeholder_text, ''),
+		       COALESCE(preview_mode, 'transparent_sticker')
+		FROM posting_share_templates
+		ORDER BY CASE WHEN id = 'tpl-transparent' THEN 0 WHEN id = 'tpl-fullcard' THEN 1 ELSE 2 END, id ASC;
+	`)
+	if err != nil {
+		return nil, fmt.Errorf("gagal memuat template share Jejak WISGO: %w", err)
+	}
+	defer rows.Close()
+
+	templates := make([]PostingShareTemplateItem, 0, 2)
+	for rows.Next() {
+		var tpl PostingShareTemplateItem
+		if scanErr := rows.Scan(
+			&tpl.ID,
+			&tpl.TemplateName,
+			&tpl.WatermarkText,
+			&tpl.QRDownloadURL,
+			&tpl.BackgroundBannerURL,
+			&tpl.BadgePlaceholderText,
+			&tpl.PreviewMode,
+		); scanErr != nil {
+			return nil, fmt.Errorf("gagal membaca baris template share: %w", scanErr)
+		}
+		tpl.QRImageURL = buildQRImageURL(tpl.QRDownloadURL)
+		templates = append(templates, tpl)
+	}
+	if rowsErr := rows.Err(); rowsErr != nil {
+		return nil, fmt.Errorf("gagal menyelesaikan pembacaan template share: %w", rowsErr)
+	}
+	return templates, nil
+}
+
+func (r *postgresRepository) UpdateShareTemplate(id string, req UpdateShareTemplateRequest) (*PostingShareTemplateItem, error) {
+	var updated PostingShareTemplateItem
+	err := r.db.QueryRow(`
+		UPDATE posting_share_templates
+		SET template_name = COALESCE(NULLIF($2, ''), template_name),
+		    watermark_text = $3,
+		    qr_download_url = $4,
+		    background_banner_url = COALESCE(NULLIF($5, ''), background_banner_url),
+		    badge_placeholder_text = COALESCE(NULLIF($6, ''), badge_placeholder_text),
+		    updated_at = NOW()
+		WHERE id = $1
+		RETURNING id, template_name, watermark_text, qr_download_url,
+		          COALESCE(background_banner_url, ''), COALESCE(badge_placeholder_text, ''),
+		          COALESCE(preview_mode, 'transparent_sticker');
+	`,
+		id,
+		strings.TrimSpace(req.TemplateName),
+		strings.TrimSpace(req.WatermarkText),
+		strings.TrimSpace(req.QRDownloadURL),
+		strings.TrimSpace(req.BackgroundBannerURL),
+		strings.TrimSpace(req.BadgePlaceholderText),
+	).Scan(
+		&updated.ID,
+		&updated.TemplateName,
+		&updated.WatermarkText,
+		&updated.QRDownloadURL,
+		&updated.BackgroundBannerURL,
+		&updated.BadgePlaceholderText,
+		&updated.PreviewMode,
+	)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrShareTemplateNotFound
+		}
+		return nil, fmt.Errorf("gagal memperbarui template share '%s': %w", id, err)
+	}
+	updated.QRImageURL = buildQRImageURL(updated.QRDownloadURL)
+	return &updated, nil
 }

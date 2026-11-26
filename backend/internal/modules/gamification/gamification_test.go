@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gin-gonic/gin"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/common"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/middleware"
+	"github.com/gin-gonic/gin"
 )
 
 func setupTestRouter() (*gin.Engine, *Handler) {
@@ -937,4 +937,396 @@ func TestChallenges_StrictTargetsAndTwoStageClaimFlow(t *testing.T) {
 	}
 }
 
+func TestGamification_LevelsProfilesAndShareTemplates(t *testing.T) {
+	r, _ := setupTestRouter()
 
+	adminUtamaHeader := "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9." +
+		base64.RawURLEncoding.EncodeToString([]byte(`{"sub":"usr-admin-komando-01","role":"admin_utama"}`)) +
+		".wisgo_sig_komando_2026"
+
+	// 1. GET /gamification/levels mengembalikan 5 level default
+	wLevels0 := httptest.NewRecorder()
+	r.ServeHTTP(wLevels0, httptest.NewRequest(http.MethodGet, "/api/v1/gamification/levels", nil))
+	if wLevels0.Code != http.StatusOK {
+		t.Fatalf("Expected 200 OK on GET /gamification/levels, got %d; body=%s", wLevels0.Code, wLevels0.Body.String())
+	}
+	var respLevels0 common.ResponseStandar
+	_ = json.Unmarshal(wLevels0.Body.Bytes(), &respLevels0)
+	levelsData0 := respLevels0.Data.(map[string]interface{})
+	if int(levelsData0["total"].(float64)) != 5 {
+		t.Fatalf("Expected 5 adventurer levels, got %v", levelsData0["total"])
+	}
+	levelsArr0 := levelsData0["levels"].([]interface{})
+	if len(levelsArr0) != 5 {
+		t.Fatalf("Expected 5 levels in array, got %d", len(levelsArr0))
+	}
+
+	// 2. PUT /gamification/admin/levels/2 dengan tourist JWT -> 403 Forbidden
+	levelUpdatePayload, _ := json.Marshal(UpdateAdventurerLevelRequest{
+		Title:           "Level 2 – Explorer Sumbar",
+		MinTrips:        2,
+		MinCheckpoints:  3,
+		MinXP:           50,
+		MaxXP:           700,
+		PerkDescription: "Stempel Paspor Digital & Diskon Tiket Nagari 10%",
+	})
+	wLvlForbidden := httptest.NewRecorder()
+	reqLvlForbidden := httptest.NewRequest(http.MethodPut, "/api/v1/gamification/admin/levels/2", bytes.NewReader(levelUpdatePayload))
+	reqLvlForbidden.Header.Set("Content-Type", "application/json")
+	reqLvlForbidden.Header.Set("Authorization", "Bearer "+middleware.TokenTourist)
+	r.ServeHTTP(wLvlForbidden, reqLvlForbidden)
+	if wLvlForbidden.Code != http.StatusForbidden {
+		t.Fatalf("Expected 403 Forbidden for tourist updating level, got %d; body=%s", wLvlForbidden.Code, wLvlForbidden.Body.String())
+	}
+
+	// 2b. PUT /gamification/admin/levels/2 dengan max_xp <= min_xp -> 400 Bad Request
+	invalidRangePayload, _ := json.Marshal(UpdateAdventurerLevelRequest{
+		Title:           "Invalid Explorer",
+		MinTrips:        2,
+		MinCheckpoints:  3,
+		MinXP:           500,
+		MaxXP:           500,
+		PerkDescription: "Invalid range",
+	})
+	wLvlBadRange := httptest.NewRecorder()
+	reqLvlBadRange := httptest.NewRequest(http.MethodPut, "/api/v1/gamification/admin/levels/2", bytes.NewReader(invalidRangePayload))
+	reqLvlBadRange.Header.Set("Content-Type", "application/json")
+	reqLvlBadRange.Header.Set("Authorization", "Bearer "+adminUtamaHeader)
+	r.ServeHTTP(wLvlBadRange, reqLvlBadRange)
+	if wLvlBadRange.Code != http.StatusBadRequest {
+		t.Fatalf("Expected 400 Bad Request for max_xp <= min_xp, got %d; body=%s", wLvlBadRange.Code, wLvlBadRange.Body.String())
+	}
+
+	// 2c. PUT /gamification/admin/levels/6 (out of 1..5) -> 400 Bad Request
+	wLvlOutRange := httptest.NewRecorder()
+	reqLvlOutRange := httptest.NewRequest(http.MethodPut, "/api/v1/gamification/admin/levels/6", bytes.NewReader(levelUpdatePayload))
+	reqLvlOutRange.Header.Set("Content-Type", "application/json")
+	reqLvlOutRange.Header.Set("Authorization", "Bearer "+adminUtamaHeader)
+	r.ServeHTTP(wLvlOutRange, reqLvlOutRange)
+	if wLvlOutRange.Code != http.StatusBadRequest {
+		t.Fatalf("Expected 400 Bad Request for level 6, got %d; body=%s", wLvlOutRange.Code, wLvlOutRange.Body.String())
+	}
+
+	// 2d. PUT /gamification/admin/levels/2 dengan admin_utama JWT -> 200 OK
+	wLvlOK := httptest.NewRecorder()
+	reqLvlOK := httptest.NewRequest(http.MethodPut, "/api/v1/gamification/admin/levels/2", bytes.NewReader(levelUpdatePayload))
+	reqLvlOK.Header.Set("Content-Type", "application/json")
+	reqLvlOK.Header.Set("Authorization", "Bearer "+adminUtamaHeader)
+	r.ServeHTTP(wLvlOK, reqLvlOK)
+	if wLvlOK.Code != http.StatusOK {
+		t.Fatalf("Expected 200 OK updating level 2, got %d; body=%s", wLvlOK.Code, wLvlOK.Body.String())
+	}
+	var respLvlOK common.ResponseStandar
+	_ = json.Unmarshal(wLvlOK.Body.Bytes(), &respLvlOK)
+	lvl2Data := respLvlOK.Data.(map[string]interface{})
+	if int(lvl2Data["min_xp"].(float64)) != 50 || lvl2Data["perk_description"] != "Stempel Paspor Digital & Diskon Tiket Nagari 10%" {
+		t.Fatalf("Unexpected updated level 2 payload: %+v", lvl2Data)
+	}
+
+	// 3. User check-in di 1 spot (50 XP) -> GET /gamification/passport mencerminkan total_xp=50, current_level=2, level_name="Explorer", plus levels array
+	userID := "usr-tab234-01"
+	ciBody, _ := json.Marshal(CheckInRequest{
+		UserID:        userID,
+		DestinationID: "dest-001",
+		Latitude:      -0.1023,
+		Longitude:     100.6728,
+	})
+	wCI := httptest.NewRecorder()
+	reqCI := httptest.NewRequest(http.MethodPost, "/api/v1/gamification/checkin", bytes.NewReader(ciBody))
+	reqCI.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(wCI, reqCI)
+	if wCI.Code != http.StatusOK {
+		t.Fatalf("Expected 200 OK for check-in, got %d; body=%s", wCI.Code, wCI.Body.String())
+	}
+
+	wPass1 := httptest.NewRecorder()
+	r.ServeHTTP(wPass1, httptest.NewRequest(http.MethodGet, "/api/v1/gamification/passport?user_id="+userID, nil))
+	if wPass1.Code != http.StatusOK {
+		t.Fatalf("Expected 200 OK on GET /passport, got %d; body=%s", wPass1.Code, wPass1.Body.String())
+	}
+	var respPass1 common.ResponseStandar
+	_ = json.Unmarshal(wPass1.Body.Bytes(), &respPass1)
+	pass1 := respPass1.Data.(map[string]interface{})
+	if int(pass1["total_xp"].(float64)) != 50 || int(pass1["total_points"].(float64)) != 100 ||
+		int(pass1["current_level"].(float64)) != 2 || pass1["level_name"] != "Explorer" {
+		t.Fatalf("Expected 50 XP, 100 points, level 2 Explorer using dynamic threshold, got %+v", pass1)
+	}
+	if lvls, ok := pass1["levels"].([]interface{}); !ok || len(lvls) != 5 {
+		t.Fatalf("Expected 5 dynamic levels embedded in passport response, got %v", pass1["levels"])
+	}
+
+	// 4. Admin POST /gamification/admin/profiles/:userId/verify-xp -> 201 Created; GET /passport reflects total_xp=170 (manual_bonus_xp=120)
+	badVerifyBody, _ := json.Marshal(VerifyUserXPRequest{
+		DestinationName: "Test Invalid XP",
+		XPDelta:         0,
+	})
+	wVerifyBad := httptest.NewRecorder()
+	reqVerifyBad := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/v1/gamification/admin/profiles/%s/verify-xp", userID), bytes.NewReader(badVerifyBody))
+	reqVerifyBad.Header.Set("Content-Type", "application/json")
+	reqVerifyBad.Header.Set("Authorization", "Bearer "+adminUtamaHeader)
+	r.ServeHTTP(wVerifyBad, reqVerifyBad)
+	if wVerifyBad.Code != http.StatusBadRequest {
+		t.Fatalf("Expected 400 Bad Request for xp_delta=0, got %d; body=%s", wVerifyBad.Code, wVerifyBad.Body.String())
+	}
+
+	verifyBody, _ := json.Marshal(VerifyUserXPRequest{
+		DestinationID:   "dest-002",
+		DestinationName: "Jam Gadang Bukittinggi",
+		XPDelta:         120,
+		BadgeTitle:      "Bonus Jejak Manual Admin",
+		Notes:           "Verifikasi bukti kunjungan manual via WhatsApp Dispar",
+	})
+	wVerifyForbidden := httptest.NewRecorder()
+	reqVerifyForbidden := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/v1/gamification/admin/profiles/%s/verify-xp", userID), bytes.NewReader(verifyBody))
+	reqVerifyForbidden.Header.Set("Content-Type", "application/json")
+	reqVerifyForbidden.Header.Set("Authorization", "Bearer "+middleware.TokenTourist)
+	r.ServeHTTP(wVerifyForbidden, reqVerifyForbidden)
+	if wVerifyForbidden.Code != http.StatusForbidden {
+		t.Fatalf("Expected 403 Forbidden for tourist verify-xp, got %d", wVerifyForbidden.Code)
+	}
+
+	wVerifyOK := httptest.NewRecorder()
+	reqVerifyOK := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/v1/gamification/admin/profiles/%s/verify-xp", userID), bytes.NewReader(verifyBody))
+	reqVerifyOK.Header.Set("Content-Type", "application/json")
+	reqVerifyOK.Header.Set("Authorization", "Bearer "+adminUtamaHeader)
+	r.ServeHTTP(wVerifyOK, reqVerifyOK)
+	if wVerifyOK.Code != http.StatusCreated {
+		t.Fatalf("Expected 201 Created for verify-xp, got %d; body=%s", wVerifyOK.Code, wVerifyOK.Body.String())
+	}
+	var respVerifyOK common.ResponseStandar
+	_ = json.Unmarshal(wVerifyOK.Body.Bytes(), &respVerifyOK)
+	verifyProfile := respVerifyOK.Data.(map[string]interface{})
+	if verifyProfile["user_id"] != userID || int(verifyProfile["total_xp"].(float64)) != 170 {
+		t.Fatalf("Expected updated profile total_xp=170 for %s, got %+v", userID, verifyProfile)
+	}
+
+	wPass2 := httptest.NewRecorder()
+	r.ServeHTTP(wPass2, httptest.NewRequest(http.MethodGet, "/api/v1/gamification/passport?user_id="+userID, nil))
+	if wPass2.Code != http.StatusOK {
+		t.Fatalf("Expected 200 OK on GET /passport after verify-xp, got %d", wPass2.Code)
+	}
+	var respPass2 common.ResponseStandar
+	_ = json.Unmarshal(wPass2.Body.Bytes(), &respPass2)
+	pass2 := respPass2.Data.(map[string]interface{})
+	if int(pass2["total_xp"].(float64)) != 170 || int(pass2["manual_bonus_xp"].(float64)) != 120 {
+		t.Fatalf("Expected total_xp=170 and manual_bonus_xp=120, got %+v", pass2)
+	}
+
+	// 4b. GET /gamification/admin/profiles memuat user beserta experience_history (ADMIN_VERIFY & GPS_CHECKIN)
+	wProfiles := httptest.NewRecorder()
+	reqProfiles := httptest.NewRequest(http.MethodGet, "/api/v1/gamification/admin/profiles", nil)
+	reqProfiles.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+	r.ServeHTTP(wProfiles, reqProfiles)
+	if wProfiles.Code != http.StatusOK {
+		t.Fatalf("Expected 200 OK on GET /admin/profiles, got %d; body=%s", wProfiles.Code, wProfiles.Body.String())
+	}
+	var respProfiles common.ResponseStandar
+	_ = json.Unmarshal(wProfiles.Body.Bytes(), &respProfiles)
+	profilesData := respProfiles.Data.(map[string]interface{})
+	profilesArr := profilesData["profiles"].([]interface{})
+	var foundUserProfile map[string]interface{}
+	for _, raw := range profilesArr {
+		p := raw.(map[string]interface{})
+		if p["user_id"] == userID {
+			foundUserProfile = p
+			break
+		}
+	}
+	if foundUserProfile == nil {
+		t.Fatalf("Expected user %s in GET /admin/profiles, got %+v", userID, profilesArr)
+	}
+	historyArr, ok := foundUserProfile["experience_history"].([]interface{})
+	if !ok || len(historyArr) < 2 {
+		t.Fatalf("Expected >= 2 experience_history items, got %v", foundUserProfile["experience_history"])
+	}
+	hasAdminVerify := false
+	for _, raw := range historyArr {
+		h := raw.(map[string]interface{})
+		if h["source"] == "ADMIN_VERIFY" && int(h["xp_earned"].(float64)) == 120 && h["status"] == "verified" {
+			hasAdminVerify = true
+		}
+	}
+	if !hasAdminVerify {
+		t.Fatalf("Expected ADMIN_VERIFY history item with 120 XP, got %+v", historyArr)
+	}
+
+	// 5. GET /gamification/share-templates mengembalikan 2 templates; PUT update watermark & QR URL; validasi error -> 400/404
+	wTpl0 := httptest.NewRecorder()
+	r.ServeHTTP(wTpl0, httptest.NewRequest(http.MethodGet, "/api/v1/gamification/share-templates", nil))
+	if wTpl0.Code != http.StatusOK {
+		t.Fatalf("Expected 200 OK on GET /share-templates, got %d; body=%s", wTpl0.Code, wTpl0.Body.String())
+	}
+	var respTpl0 common.ResponseStandar
+	_ = json.Unmarshal(wTpl0.Body.Bytes(), &respTpl0)
+	tplData0 := respTpl0.Data.(map[string]interface{})
+	if int(tplData0["total"].(float64)) != 2 {
+		t.Fatalf("Expected 2 share templates, got %v", tplData0["total"])
+	}
+
+	badTplPayload, _ := json.Marshal(UpdateShareTemplateRequest{
+		WatermarkText: "Dijelajahi bersama WISGO v2",
+		QRDownloadURL: "ftp://invalid-url",
+	})
+	wTplBad := httptest.NewRecorder()
+	reqTplBad := httptest.NewRequest(http.MethodPut, "/api/v1/gamification/admin/share-templates/tpl-transparent", bytes.NewReader(badTplPayload))
+	reqTplBad.Header.Set("Content-Type", "application/json")
+	reqTplBad.Header.Set("Authorization", "Bearer "+adminUtamaHeader)
+	r.ServeHTTP(wTplBad, reqTplBad)
+	if wTplBad.Code != http.StatusBadRequest {
+		t.Fatalf("Expected 400 Bad Request for non-http(s) qr_download_url, got %d; body=%s", wTplBad.Code, wTplBad.Body.String())
+	}
+
+	validTplPayload, _ := json.Marshal(UpdateShareTemplateRequest{
+		WatermarkText: "Pesona Ranah Minang • WISGO 2026",
+		QRDownloadURL: "https://wisgo.sumbarprov.go.id/app?ref=sticker",
+	})
+	wTplMissing := httptest.NewRecorder()
+	reqTplMissing := httptest.NewRequest(http.MethodPut, "/api/v1/gamification/admin/share-templates/tpl-does-not-exist", bytes.NewReader(validTplPayload))
+	reqTplMissing.Header.Set("Content-Type", "application/json")
+	reqTplMissing.Header.Set("Authorization", "Bearer "+adminUtamaHeader)
+	r.ServeHTTP(wTplMissing, reqTplMissing)
+	if wTplMissing.Code != http.StatusNotFound {
+		t.Fatalf("Expected 404 Not Found for unknown template ID, got %d; body=%s", wTplMissing.Code, wTplMissing.Body.String())
+	}
+
+	wTplOK := httptest.NewRecorder()
+	reqTplOK := httptest.NewRequest(http.MethodPut, "/api/v1/gamification/admin/share-templates/tpl-transparent", bytes.NewReader(validTplPayload))
+	reqTplOK.Header.Set("Content-Type", "application/json")
+	reqTplOK.Header.Set("Authorization", "Bearer "+adminUtamaHeader)
+	r.ServeHTTP(wTplOK, reqTplOK)
+	if wTplOK.Code != http.StatusOK {
+		t.Fatalf("Expected 200 OK updating share template, got %d; body=%s", wTplOK.Code, wTplOK.Body.String())
+	}
+	var respTplOK common.ResponseStandar
+	_ = json.Unmarshal(wTplOK.Body.Bytes(), &respTplOK)
+	tplUpdated := respTplOK.Data.(map[string]interface{})
+	if tplUpdated["watermark_text"] != "Pesona Ranah Minang • WISGO 2026" ||
+		!strings.Contains(tplUpdated["qr_image_url"].(string), "https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=") {
+		t.Fatalf("Unexpected updated share template: %+v", tplUpdated)
+	}
+
+	// Subsequent GET reflects updated watermark
+	wTpl1 := httptest.NewRecorder()
+	r.ServeHTTP(wTpl1, httptest.NewRequest(http.MethodGet, "/api/v1/gamification/share-templates", nil))
+	if wTpl1.Code != http.StatusOK {
+		t.Fatalf("Expected 200 OK on subsequent GET /share-templates, got %d", wTpl1.Code)
+	}
+	var respTpl1 common.ResponseStandar
+	_ = json.Unmarshal(wTpl1.Body.Bytes(), &respTpl1)
+	tplList1 := respTpl1.Data.(map[string]interface{})["templates"].([]interface{})
+	foundUpdated := false
+	for _, raw := range tplList1 {
+		m := raw.(map[string]interface{})
+		if m["id"] == "tpl-transparent" && m["watermark_text"] == "Pesona Ranah Minang • WISGO 2026" {
+			foundUpdated = true
+			break
+		}
+	}
+	if !foundUpdated {
+		t.Fatalf("Expected updated watermark in subsequent GET /share-templates, got %+v", tplList1)
+	}
+
+	// 6. Approved challenge reward XP mengalir ke GET /passport (approved_challenge_xp) & GET /admin/profiles (CHALLENGE_REWARD), hanya setelah HADIAH_TERKIRIM
+	// User check-in 2 spot lagi (dest-002, dest-013) untuk menuntaskan chl-luhak-nan-tuo (dest-002, dest-003, dest-013)
+	for _, s := range []struct {
+		id  string
+		lat float64
+		lon float64
+	}{
+		{"dest-002", -0.30519, 100.36947},
+		{"dest-003", -0.47126, 100.62142},
+		{"dest-013", -0.4578, 100.4936},
+	} {
+		b, _ := json.Marshal(CheckInRequest{
+			UserID:        userID,
+			DestinationID: s.id,
+			Latitude:      s.lat,
+			Longitude:     s.lon,
+		})
+		wExtra := httptest.NewRecorder()
+		reqExtra := httptest.NewRequest(http.MethodPost, "/api/v1/gamification/checkin", bytes.NewReader(b))
+		reqExtra.Header.Set("Content-Type", "application/json")
+		r.ServeHTTP(wExtra, reqExtra)
+		if wExtra.Code != http.StatusOK {
+			t.Fatalf("Failed extra checkin at %s: %d %s", s.id, wExtra.Code, wExtra.Body.String())
+		}
+	}
+
+	claimReq, _ := json.Marshal(ClaimChallengeRequest{UserID: userID})
+	wClaim := httptest.NewRecorder()
+	reqClaim := httptest.NewRequest(http.MethodPost, "/api/v1/gamification/challenges/chl-luhak-nan-tuo/claim", bytes.NewReader(claimReq))
+	reqClaim.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(wClaim, reqClaim)
+	if wClaim.Code != http.StatusCreated {
+		t.Fatalf("Expected 201 Created claiming chl-luhak-nan-tuo, got %d; body=%s", wClaim.Code, wClaim.Body.String())
+	}
+	var respClaim common.ResponseStandar
+	_ = json.Unmarshal(wClaim.Body.Bytes(), &respClaim)
+	claimID := respClaim.Data.(map[string]interface{})["id"].(string)
+
+	// Sebelum approve: approved_challenge_xp masih 0, total_xp = 4*50 + 120 = 320
+	wPassPreApprove := httptest.NewRecorder()
+	r.ServeHTTP(wPassPreApprove, httptest.NewRequest(http.MethodGet, "/api/v1/gamification/passport?user_id="+userID, nil))
+	var respPre common.ResponseStandar
+	_ = json.Unmarshal(wPassPreApprove.Body.Bytes(), &respPre)
+	preData := respPre.Data.(map[string]interface{})
+	if int(preData["approved_challenge_xp"].(float64)) != 0 || int(preData["total_xp"].(float64)) != 320 {
+		t.Fatalf("Expected approved_challenge_xp=0 and total_xp=320 prior to approve, got %+v", preData)
+	}
+
+	// Approve claim -> +300 XP dari chl-luhak-nan-tuo -> total_xp = 620, total_points = 4*100 + 300 = 700
+	approveBody, _ := json.Marshal(ApproveClaimRequest{RewardNotes: "Voucher Tenun diterbitkan"})
+	wApprove := httptest.NewRecorder()
+	reqApprove := httptest.NewRequest(http.MethodPut, fmt.Sprintf("/api/v1/gamification/admin/challenge-claims/%s/approve", claimID), bytes.NewReader(approveBody))
+	reqApprove.Header.Set("Content-Type", "application/json")
+	reqApprove.Header.Set("Authorization", "Bearer "+adminUtamaHeader)
+	r.ServeHTTP(wApprove, reqApprove)
+	if wApprove.Code != http.StatusOK {
+		t.Fatalf("Expected 200 OK approving claim, got %d; body=%s", wApprove.Code, wApprove.Body.String())
+	}
+
+	wPassPostApprove := httptest.NewRecorder()
+	r.ServeHTTP(wPassPostApprove, httptest.NewRequest(http.MethodGet, "/api/v1/gamification/passport?user_id="+userID, nil))
+	var respPost common.ResponseStandar
+	_ = json.Unmarshal(wPassPostApprove.Body.Bytes(), &respPost)
+	postData := respPost.Data.(map[string]interface{})
+	if int(postData["approved_challenge_xp"].(float64)) != 300 ||
+		int(postData["total_xp"].(float64)) != 620 ||
+		int(postData["total_points"].(float64)) != 700 {
+		t.Fatalf("Expected approved_challenge_xp=300, total_xp=620, total_points=700, got %+v", postData)
+	}
+
+	// Verify GET /admin/profiles has CHALLENGE_REWARD history item & tourist RBAC returns 403
+	wProfilesForbidden := httptest.NewRecorder()
+	reqProfilesForbidden := httptest.NewRequest(http.MethodGet, "/api/v1/gamification/admin/profiles", nil)
+	reqProfilesForbidden.Header.Set("Authorization", "Bearer "+middleware.TokenTourist)
+	r.ServeHTTP(wProfilesForbidden, reqProfilesForbidden)
+	if wProfilesForbidden.Code != http.StatusForbidden {
+		t.Fatalf("Expected 403 Forbidden for tourist GET /admin/profiles, got %d", wProfilesForbidden.Code)
+	}
+
+	wProfilesPost := httptest.NewRecorder()
+	reqProfilesPost := httptest.NewRequest(http.MethodGet, "/api/v1/gamification/admin/profiles", nil)
+	reqProfilesPost.Header.Set("Authorization", "Bearer "+adminUtamaHeader)
+	r.ServeHTTP(wProfilesPost, reqProfilesPost)
+	var respProfilesPost common.ResponseStandar
+	_ = json.Unmarshal(wProfilesPost.Body.Bytes(), &respProfilesPost)
+	hasChallengeReward := false
+	for _, raw := range respProfilesPost.Data.(map[string]interface{})["profiles"].([]interface{}) {
+		p := raw.(map[string]interface{})
+		if p["user_id"] == userID {
+			if int(p["total_xp"].(float64)) != 620 {
+				t.Fatalf("Expected total_xp=620 in admin profiles, got %v", p["total_xp"])
+			}
+			for _, hRaw := range p["experience_history"].([]interface{}) {
+				h := hRaw.(map[string]interface{})
+				if h["source"] == "CHALLENGE_REWARD" && int(h["xp_earned"].(float64)) == 300 {
+					hasChallengeReward = true
+				}
+			}
+		}
+	}
+	if !hasChallengeReward {
+		t.Fatalf("Expected CHALLENGE_REWARD item with 300 XP in admin profiles")
+	}
+}

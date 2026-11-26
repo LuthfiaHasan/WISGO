@@ -11,9 +11,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/gin-gonic/gin"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/common"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/middleware"
+	"github.com/gin-gonic/gin"
 )
 
 // Handler menangani request HTTP untuk domain Paspor Digital Minang, Anti-Fake GPS, dan Sertifikat Gubernur (Gin Framework)
@@ -47,6 +47,14 @@ func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	rg.DELETE("/gamification/admin/challenges/:id", adminOnly, h.DeleteChallenge)
 	rg.GET("/gamification/admin/challenge-claims", adminOnly, h.ListChallengeClaims)
 	rg.PUT("/gamification/admin/challenge-claims/:id/approve", adminOnly, h.ApproveChallengeClaim)
+
+	// Tab 2, 3, 4: Adventurer Levels, Jejak Profiles + Verify XP, & Share Templates
+	rg.GET("/gamification/levels", h.GetAdventurerLevels)
+	rg.PUT("/gamification/admin/levels/:level", adminOnly, h.UpdateAdventurerLevel)
+	rg.GET("/gamification/admin/profiles", adminOnly, h.ListAdminProfiles)
+	rg.POST("/gamification/admin/profiles/:userId/verify-xp", adminOnly, h.VerifyUserXP)
+	rg.GET("/gamification/share-templates", h.ListShareTemplates)
+	rg.PUT("/gamification/admin/share-templates/:id", adminOnly, h.UpdateShareTemplate)
 }
 
 // extractBearerUserID mengekstrak user_id dari Bearer token WISGO jika tersedia.
@@ -413,7 +421,7 @@ func respondChallengeError(c *gin.Context, err error) {
 		})
 		return
 	}
-	if errors.Is(err, ErrChallengeNotFound) || errors.Is(err, ErrUserNotFound) || errors.Is(err, ErrClaimNotFound) {
+	if errors.Is(err, ErrChallengeNotFound) || errors.Is(err, ErrUserNotFound) || errors.Is(err, ErrClaimNotFound) || errors.Is(err, ErrLevelNotFound) || errors.Is(err, ErrShareTemplateNotFound) {
 		common.Error(c, http.StatusNotFound, err.Error())
 		return
 	}
@@ -591,4 +599,112 @@ func (h *Handler) ApproveChallengeClaim(c *gin.Context) {
 		msg = "Hadiah tantangan sudah diterbitkan sebelumnya"
 	}
 	common.Success(c, http.StatusOK, msg, claim)
+}
+
+// GetAdventurerLevels menangani GET /api/v1/gamification/levels
+func (h *Handler) GetAdventurerLevels(c *gin.Context) {
+	levels, err := h.service.GetAdventurerLevels()
+	if err != nil {
+		respondChallengeError(c, err)
+		return
+	}
+
+	common.Success(c, http.StatusOK, fmt.Sprintf("Daftar %d tingkatan level petualang berhasil dimuat", len(levels)), map[string]interface{}{
+		"total":  len(levels),
+		"levels": levels,
+	})
+}
+
+// UpdateAdventurerLevel menangani PUT /api/v1/gamification/admin/levels/:level
+func (h *Handler) UpdateAdventurerLevel(c *gin.Context) {
+	levelNum, err := strconv.Atoi(strings.TrimSpace(c.Param("level")))
+	if err != nil || levelNum < 1 || levelNum > 5 {
+		common.Error(c, http.StatusBadRequest, "Parameter level harus berupa angka 1 sampai 5")
+		return
+	}
+
+	var req UpdateAdventurerLevelRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		common.Error(c, http.StatusBadRequest, "Payload pembaruan kriteria level petualang tidak valid")
+		return
+	}
+
+	updated, err := h.service.UpdateAdventurerLevel(levelNum, req)
+	if err != nil {
+		respondChallengeError(c, err)
+		return
+	}
+
+	common.Success(c, http.StatusOK, fmt.Sprintf("Kriteria Level %d (%s) berhasil diperbarui", updated.Level, updated.Name), updated)
+}
+
+// ListAdminProfiles menangani GET /api/v1/gamification/admin/profiles
+func (h *Handler) ListAdminProfiles(c *gin.Context) {
+	profiles, err := h.service.ListAdminProfiles()
+	if err != nil {
+		respondChallengeError(c, err)
+		return
+	}
+
+	common.Success(c, http.StatusOK, fmt.Sprintf("Daftar %d profil Jejak WISGO berhasil dimuat", len(profiles)), map[string]interface{}{
+		"total":    len(profiles),
+		"profiles": profiles,
+	})
+}
+
+// VerifyUserXP menangani POST /api/v1/gamification/admin/profiles/:userId/verify-xp
+func (h *Handler) VerifyUserXP(c *gin.Context) {
+	userID := strings.TrimSpace(c.Param("userId"))
+
+	var req VerifyUserXPRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		common.Error(c, http.StatusBadRequest, "Payload verifikasi XP manual tidak valid")
+		return
+	}
+
+	adminID := strings.TrimSpace(c.GetString("user_id"))
+	if adminID == "" {
+		adminID = "admin"
+	}
+
+	profile, err := h.service.VerifyUserXP(userID, adminID, req)
+	if err != nil {
+		respondChallengeError(c, err)
+		return
+	}
+
+	common.Success(c, http.StatusCreated, fmt.Sprintf("Verifikasi jejak manual (+%d XP) berhasil dicatat untuk %s", req.XPDelta, profile.FullName), profile)
+}
+
+// ListShareTemplates menangani GET /api/v1/gamification/share-templates
+func (h *Handler) ListShareTemplates(c *gin.Context) {
+	templates, err := h.service.ListShareTemplates()
+	if err != nil {
+		respondChallengeError(c, err)
+		return
+	}
+
+	common.Success(c, http.StatusOK, fmt.Sprintf("Daftar %d template share Jejak WISGO berhasil dimuat", len(templates)), map[string]interface{}{
+		"total":     len(templates),
+		"templates": templates,
+	})
+}
+
+// UpdateShareTemplate menangani PUT /api/v1/gamification/admin/share-templates/:id
+func (h *Handler) UpdateShareTemplate(c *gin.Context) {
+	id := strings.TrimSpace(c.Param("id"))
+
+	var req UpdateShareTemplateRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		common.Error(c, http.StatusBadRequest, "Payload pembaruan template share Jejak WISGO tidak valid")
+		return
+	}
+
+	updated, err := h.service.UpdateShareTemplate(id, req)
+	if err != nil {
+		respondChallengeError(c, err)
+		return
+	}
+
+	common.Success(c, http.StatusOK, fmt.Sprintf("Template '%s' berhasil diperbarui", updated.TemplateName), updated)
 }

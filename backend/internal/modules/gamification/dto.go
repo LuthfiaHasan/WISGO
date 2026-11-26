@@ -8,11 +8,11 @@ import (
 
 // CheckInRequest payload check-in validasi Anti-Fake GPS (radius <= 200m)
 type CheckInRequest struct {
-	UserID         string  `json:"user_id" binding:"required"`
-	DestinationID  string  `json:"destination_id"`
-	QRPlacardCode  string  `json:"qr_placard_code,omitempty"`
-	Latitude       float64 `json:"latitude"`
-	Longitude      float64 `json:"longitude"`
+	UserID        string  `json:"user_id" binding:"required"`
+	DestinationID string  `json:"destination_id"`
+	QRPlacardCode string  `json:"qr_placard_code,omitempty"`
+	Latitude      float64 `json:"latitude"`
+	Longitude     float64 `json:"longitude"`
 	UserLatitude  float64 `json:"user_latitude,omitempty"`
 	UserLongitude float64 `json:"user_longitude,omitempty"`
 }
@@ -52,6 +52,13 @@ type PassportSummaryResponse struct {
 	RequiredStamps           int                     `json:"required_stamps"`
 	CompletionPercentage     float64                 `json:"completion_percentage"`
 	IsEligibleForCertificate bool                    `json:"is_eligible_for_certificate"`
+	TotalXP                  int                     `json:"total_xp"`
+	TotalPoints              int                     `json:"total_points"`
+	ApprovedChallengeXP      int                     `json:"approved_challenge_xp"`
+	ManualBonusXP            int                     `json:"manual_bonus_xp"`
+	CurrentLevel             int                     `json:"current_level"`
+	LevelName                string                  `json:"level_name"`
+	Levels                   []AdventurerLevelItem   `json:"levels"`
 	Spots                    []models.IconicSpotItem `json:"spots"`
 }
 
@@ -172,4 +179,93 @@ type UserChallengeRewardItem struct {
 // ApproveClaimRequest payload PUT /api/v1/gamification/admin/challenge-claims/:id/approve
 type ApproveClaimRequest struct {
 	RewardNotes string `json:"reward_notes"`
+}
+
+// AdventurerLevelItem konfigurasi 5 tingkatan level petualang WISGO (Tab 2)
+type AdventurerLevelItem struct {
+	Level           int    `json:"level"`
+	Name            string `json:"name"`
+	Title           string `json:"title"`
+	MinTrips        int    `json:"min_trips"`
+	MinCheckpoints  int    `json:"min_checkpoints"`
+	MinXP           int    `json:"min_xp"`
+	MaxXP           int    `json:"max_xp"`
+	BadgeIcon       string `json:"badge_icon"`
+	BadgeColor      string `json:"badge_color"`
+	PerkDescription string `json:"perk_description"`
+}
+
+// UpdateAdventurerLevelRequest payload PUT /api/v1/gamification/admin/levels/:level
+type UpdateAdventurerLevelRequest struct {
+	Name            string `json:"name"`
+	Title           string `json:"title"`
+	MinTrips        int    `json:"min_trips"`
+	MinCheckpoints  int    `json:"min_checkpoints"`
+	MinXP           int    `json:"min_xp"`
+	MaxXP           int    `json:"max_xp"`
+	BadgeIcon       string `json:"badge_icon"`
+	BadgeColor      string `json:"badge_color"`
+	PerkDescription string `json:"perk_description"`
+}
+
+// JejakHistoryItem entri riwayat aktivitas Jejak WISGO wisatawan (GPS, Challenge, Verifikasi Admin)
+type JejakHistoryItem struct {
+	ID              string `json:"id"`
+	Date            string `json:"date"`
+	DestinationID   string `json:"destination_id,omitempty"`
+	DestinationName string `json:"destination_name"`
+	CityRegency     string `json:"city_regency,omitempty"`
+	Source          string `json:"source"`
+	StampNumber     int    `json:"stamp_number"`
+	XPEarned        int    `json:"xp_earned"`
+	BadgeTitle      string `json:"badge_title,omitempty"`
+	Notes           string `json:"notes,omitempty"`
+	Status          string `json:"status"`
+}
+
+// AdminUserProfileItem profil agregat Jejak WISGO wisatawan untuk Tab 3 Admin
+type AdminUserProfileItem struct {
+	ID                string             `json:"id"`
+	UserID            string             `json:"user_id"`
+	FullName          string             `json:"full_name"`
+	Email             string             `json:"email"`
+	PhoneNumber       string             `json:"phone_number"`
+	CurrentLevel      int                `json:"current_level"`
+	LevelName         string             `json:"level_name"`
+	VisitedCount      int                `json:"visited_count"`
+	TotalTrips        int                `json:"total_trips"`
+	TotalCheckpoints  int                `json:"total_checkpoints"`
+	TotalXP           int                `json:"total_xp"`
+	LastActiveAt      string             `json:"last_active_at"`
+	ExperienceHistory []JejakHistoryItem `json:"experience_history"`
+}
+
+// VerifyUserXPRequest payload POST /api/v1/gamification/admin/profiles/:userId/verify-xp
+type VerifyUserXPRequest struct {
+	DestinationID   string `json:"destination_id"`
+	DestinationName string `json:"destination_name"`
+	XPDelta         int    `json:"xp_delta"`
+	BadgeTitle      string `json:"badge_title"`
+	Notes           string `json:"notes"`
+}
+
+// PostingShareTemplateItem konfigurasi stiker/kartu berbagi Jejak WISGO (Tab 4)
+type PostingShareTemplateItem struct {
+	ID                   string `json:"id"`
+	TemplateName         string `json:"template_name"`
+	WatermarkText        string `json:"watermark_text"`
+	QRDownloadURL        string `json:"qr_download_url"`
+	QRImageURL           string `json:"qr_image_url"`
+	BackgroundBannerURL  string `json:"background_banner_url"`
+	BadgePlaceholderText string `json:"badge_placeholder_text"`
+	PreviewMode          string `json:"preview_mode"`
+}
+
+// UpdateShareTemplateRequest payload PUT /api/v1/gamification/admin/share-templates/:id
+type UpdateShareTemplateRequest struct {
+	TemplateName         string `json:"template_name"`
+	WatermarkText        string `json:"watermark_text"`
+	QRDownloadURL        string `json:"qr_download_url"`
+	BackgroundBannerURL  string `json:"background_banner_url"`
+	BadgePlaceholderText string `json:"badge_placeholder_text"`
 }
