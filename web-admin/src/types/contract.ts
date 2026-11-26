@@ -63,7 +63,12 @@ export type SosStatus =
   | 'Evakuasi Selesai'
   | string;
 
-export type JejakWisgoSource = 'GPS_CHECKIN' | 'TRIP_GO' | 'TICKET_SCAN';
+export type JejakWisgoSource =
+  | 'GPS_CHECKIN'
+  | 'CHALLENGE_REWARD'
+  | 'ADMIN_VERIFY'
+  | 'TRIP_GO'
+  | 'TICKET_SCAN';
 
 export type MinangPolitenessLevel =
   | 'Kato Mandaki'
