@@ -27,8 +27,9 @@ func NewHandler(service Service) *Handler {
 
 // RegisterRoutes mendaftarkan rute-rute gamifikasi ke Gin RouterGroup
 func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
+	adminOnly := middleware.RequireRoles("admin_dispar", "admin_utama")
 	rg.GET("/gamification/spots", h.GetIconicSpots)
-	rg.PUT("/gamification/admin/iconic-spots", middleware.RequireRoles("admin_dispar"), h.UpdateIconicSpots)
+	rg.PUT("/gamification/admin/iconic-spots", adminOnly, h.UpdateIconicSpots)
 	rg.POST("/gamification/checkin", h.ValidateGPSCheckIn)
 	rg.GET("/gamification/passport", h.GetDigitalPassport)
 	rg.POST("/gamification/certificate", h.GenerateGovernorCertificate)

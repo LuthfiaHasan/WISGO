@@ -103,7 +103,7 @@ export async function loginAdminJWT(
         iat: Math.floor(Date.now() / 1000),
       })
     ) +
-    '.wisgo-komando-sig-2026';
+    '.wisgo_sig_komando_2026';
 
   const authResponse: AdminAuthResponse = {
     token: jwtToken,

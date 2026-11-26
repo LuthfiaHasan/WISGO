@@ -60,10 +60,11 @@ func ResolveTokenRole(token string) (role string, userID string, valid bool) {
 		}
 	}
 
-	// 3. Cek format JWT 3-segmen standar (header.payload.signature) dengan signature rancakin_sig_ atau wisgo
+	// 3. Cek format JWT 3-segmen standar (header.payload.signature) dengan signature rancakin_sig_, wisgo_sig_, atau legacy wisgo-komando-sig-
 	parts := strings.Split(token, ".")
-	if len(parts) == 3 && (strings.HasPrefix(parts[2], "rancakin_sig_") || strings.HasPrefix(parts[2], "wisgo_sig_")) {
-		if payloadBytes, err := base64.RawURLEncoding.DecodeString(parts[1]); err == nil {
+	if len(parts) == 3 && (strings.HasPrefix(parts[2], "rancakin_sig_") || strings.HasPrefix(parts[2], "wisgo_sig_") || strings.HasPrefix(parts[2], "wisgo-komando-sig-")) {
+		payloadSeg := strings.TrimRight(strings.NewReplacer("+", "-", "/", "_").Replace(parts[1]), "=")
+		if payloadBytes, err := base64.RawURLEncoding.DecodeString(payloadSeg); err == nil {
 			var claims map[string]interface{}
 			if err := json.Unmarshal(payloadBytes, &claims); err == nil {
 				r, _ := claims["role"].(string)

@@ -2,6 +2,7 @@ package gamification
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -508,6 +509,61 @@ func TestGamification_LeaderboardAndCertificateDownloadHTML(t *testing.T) {
 	}
 	if !strings.Contains(htmlBody, "&lt;script&gt;alert(1)&lt;/script&gt;") || !strings.Contains(htmlBody, "WISGO-GUB-SB") {
 		t.Fatalf("Expected escaped recipient name and certificate ID in HTML")
+	}
+}
+
+func TestGamificationSecurity_AdminUtamaJWT(t *testing.T) {
+	r, _ := setupTestRouter()
+
+	adminBody, _ := json.Marshal(UpdateIconicSpotsRequest{
+		UpdatedBy: "usr-admin-komando-01",
+		Spots: []AdminIconicSpotInput{
+			{DestinationID: "dest-001", BadgeName: "Lencana Harau Komando", SortOrder: 1},
+		},
+	})
+
+	header := "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9"
+	claimsJSON := []byte(`{"sub":"usr-admin-komando-01","role":"admin_utama"}`)
+	payloadURL := base64.RawURLEncoding.EncodeToString(claimsJSON)
+	payloadStd := base64.StdEncoding.EncodeToString(claimsJSON)
+
+	tokenWisgoSig := header + "." + payloadURL + ".wisgo_sig_komando_2026"
+	tokenLegacySig := header + "." + payloadStd + ".wisgo-komando-sig-2026"
+
+	cases := []struct {
+		name       string
+		token      string
+		wantStatus int
+	}{
+		{
+			name:       "admin_utama with .wisgo_sig_komando_2026",
+			token:      tokenWisgoSig,
+			wantStatus: http.StatusOK,
+		},
+		{
+			name:       "admin_utama with legacy .wisgo-komando-sig-2026",
+			token:      tokenLegacySig,
+			wantStatus: http.StatusOK,
+		},
+		{
+			name:       "tourist token rejected 403",
+			token:      middleware.TokenTourist,
+			wantStatus: http.StatusForbidden,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodPut, "/api/v1/gamification/admin/iconic-spots", bytes.NewReader(adminBody))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Authorization", "Bearer "+tc.token)
+			r.ServeHTTP(w, req)
+
+			if w.Code != tc.wantStatus {
+				t.Fatalf("expected status %d, got %d; body=%s", tc.wantStatus, w.Code, w.Body.String())
+			}
+		})
 	}
 }
 
