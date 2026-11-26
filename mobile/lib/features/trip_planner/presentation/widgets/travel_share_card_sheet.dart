@@ -2,16 +2,20 @@ import 'package:flutter/material.dart';
 import '../../../../core/network/auth_guard.dart';
 import '../../../../core/services/api_service.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../gamification/models/gamification_model.dart';
+import '../../../gamification/services/gamification_service.dart';
 import '../../models/travel_experience_model.dart';
 
 /// Painter untuk Merender QR Code Promosi WISGO secara Tajam & Bersih (Offline)
 class WisgoQrCodePainter extends CustomPainter {
   final Color darkColor;
   final Color lightColor;
+  final String qrData;
 
   WisgoQrCodePainter({
     this.darkColor = AppColors.forest,
     this.lightColor = Colors.white,
+    this.qrData = 'https://wisgo.sumbarprov.go.id/download',
   });
 
   @override
@@ -68,33 +72,40 @@ class WisgoQrCodePainter extends CustomPainter {
     drawFinderPattern(padding + moduleSize * 14, padding);
     drawFinderPattern(padding, padding + moduleSize * 14);
 
-    final pattern = [
-      [8, 2], [8, 4], [8, 5], [9, 8], [11, 8], [13, 8],
-      [15, 8], [17, 8], [19, 8], [2, 8], [4, 8], [5, 8],
-      [9, 10], [10, 10], [11, 10], [12, 10], [10, 9], [10, 11],
-      [14, 14], [15, 14], [16, 14], [14, 15], [16, 15], [15, 16],
-      [18, 14], [19, 15], [20, 14], [14, 18], [15, 19], [14, 20],
-      [9, 14], [10, 15], [11, 14], [12, 15], [13, 14],
-      [14, 9], [15, 10], [14, 11], [15, 12], [14, 13],
-      [9, 2], [9, 4], [11, 2], [11, 4], [12, 3], [13, 5],
-      [2, 14], [3, 15], [4, 14], [5, 16], [2, 18], [4, 19],
-    ];
+    // Hasilkan matriks modul deterministik dari qrData (menghindari area finder)
+    int seed = 0x811C9DC5;
+    for (final unit in qrData.codeUnits) {
+      seed ^= unit;
+      seed = (seed * 0x01000193) & 0x7FFFFFFF;
+    }
+    for (int row = 0; row < matrixSize; row++) {
+      for (int col = 0; col < matrixSize; col++) {
+        final inTopLeft = row < 8 && col < 8;
+        final inTopRight = row < 8 && col >= matrixSize - 8;
+        final inBottomLeft = row >= matrixSize - 8 && col < 8;
+        if (inTopLeft || inTopRight || inBottomLeft) continue;
 
-    for (final dot in pattern) {
-      final double x = padding + dot[0] * moduleSize;
-      final double y = padding + dot[1] * moduleSize;
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromLTWH(x, y, moduleSize * 0.95, moduleSize * 0.95),
-          Radius.circular(moduleSize * 0.3),
-        ),
-        darkPaint,
-      );
+        final bitHash = (seed ^ (row * 31 + col * 17)) & 0x7FFFFFFF;
+        if (bitHash % 3 == 0 || (row == 6 && col.isEven) || (col == 6 && row.isEven)) {
+          final double x = padding + col * moduleSize;
+          final double y = padding + row * moduleSize;
+          canvas.drawRRect(
+            RRect.fromRectAndRadius(
+              Rect.fromLTWH(x, y, moduleSize * 0.95, moduleSize * 0.95),
+              Radius.circular(moduleSize * 0.3),
+            ),
+            darkPaint,
+          );
+        }
+      }
     }
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+  bool shouldRepaint(covariant WisgoQrCodePainter oldDelegate) =>
+      oldDelegate.qrData != qrData ||
+      oldDelegate.darkColor != darkColor ||
+      oldDelegate.lightColor != lightColor;
 }
 
 /// Modal Lembar Template Posting Berbagi Sosial Media: Jejak WISGO
@@ -159,6 +170,20 @@ class _TravelShareCardSheetState extends State<TravelShareCardSheet>
     },
   ];
 
+  void _onGamificationUpdated() {
+    if (mounted) setState(() {});
+  }
+
+  PostingShareTemplate get _activeTemplate {
+    final service = GamificationService.instance;
+    final targetMode =
+        _isTransparentSticker ? 'transparent_sticker' : 'full_card';
+    for (final tpl in service.shareTemplates) {
+      if (tpl.previewMode == targetMode) return tpl;
+    }
+    return service.primaryShareTemplate;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -167,10 +192,13 @@ class _TravelShareCardSheetState extends State<TravelShareCardSheet>
     _captionText =
         'Jelajah ${widget.experience.destinationName} bareng WISGO! Stempel #${widget.experience.stampNumber} (${widget.experience.visitedCount}/${widget.experience.totalDestinations} destinasi). Gelar: ${widget.experience.levelTitle}. Dijelajahi bersama WISGO 🏔️✨\n\n#JejakWISGO #WisataSumbar #Minangkabau #WonderfulIndonesia';
     _likesCount = widget.experience.likesCount + 88;
+    GamificationService.instance.addListener(_onGamificationUpdated);
+    GamificationService.instance.syncShareTemplatesFromBackend();
   }
 
   @override
   void dispose() {
+    GamificationService.instance.removeListener(_onGamificationUpdated);
     _tabController.dispose();
     super.dispose();
   }
@@ -927,6 +955,13 @@ class _TravelShareCardSheetState extends State<TravelShareCardSheet>
   // ================= TAB 1: KARTU & STIKER JEJAK WISGO CREATOR =================
   Widget _buildJejakWisgoCardCreatorTab() {
     final exp = widget.experience;
+    final activeTemplate = _activeTemplate;
+    final watermarkText = activeTemplate.watermarkText.isNotEmpty
+        ? activeTemplate.watermarkText
+        : 'Dijelajahi bersama WISGO';
+    final qrDownloadUrl = activeTemplate.qrDownloadUrl.isNotEmpty
+        ? activeTemplate.qrDownloadUrl
+        : 'https://wisgo.sumbarprov.go.id/download';
 
     return SingleChildScrollView(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
@@ -1149,6 +1184,18 @@ class _TravelShareCardSheetState extends State<TravelShareCardSheet>
               borderRadius: BorderRadius.circular(22),
               child: Stack(
                 children: [
+                  if (activeTemplate.backgroundBannerUrl.isNotEmpty)
+                    Positioned.fill(
+                      child: Opacity(
+                        opacity: _isTransparentSticker ? 0.10 : 0.16,
+                        child: Image.network(
+                          activeTemplate.backgroundBannerUrl,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                        ),
+                      ),
+                    ),
+
                   // Mode Stiker indicator badge
                   if (_isTransparentSticker)
                     Positioned(
@@ -1505,11 +1552,11 @@ class _TravelShareCardSheetState extends State<TravelShareCardSheet>
                                 ),
                               ),
                               const SizedBox(width: 10),
-                              const Expanded(
+                              Expanded(
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Text(
+                                    const Text(
                                       'WISGO',
                                       style: TextStyle(
                                         fontSize: 14,
@@ -1518,10 +1565,10 @@ class _TravelShareCardSheetState extends State<TravelShareCardSheet>
                                         letterSpacing: 1.2,
                                       ),
                                     ),
-                                    SizedBox(height: 1),
+                                    const SizedBox(height: 1),
                                     Text(
-                                      'Dijelajahi bersama WISGO',
-                                      style: TextStyle(
+                                      watermarkText,
+                                      style: const TextStyle(
                                         fontSize: 11,
                                         fontWeight: FontWeight.w600,
                                         color: AppColors.successBorder,
@@ -1535,10 +1582,12 @@ class _TravelShareCardSheetState extends State<TravelShareCardSheet>
                               if (_showQrCode) ...[
                                 const SizedBox(width: 8),
                                 CustomPaint(
+                                  key: const Key('qr_share_code_paint'),
                                   size: const Size(42, 42),
                                   painter: WisgoQrCodePainter(
                                     darkColor: AppColors.forest,
                                     lightColor: Colors.white,
+                                    qrData: qrDownloadUrl,
                                   ),
                                 ),
                               ],
