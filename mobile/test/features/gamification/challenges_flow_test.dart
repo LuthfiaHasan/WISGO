@@ -1,6 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:rancakin_mobile/core/models/user_profile.dart';
+import 'package:rancakin_mobile/core/network/api_client.dart';
+import 'package:rancakin_mobile/core/network/api_config.dart';
 import 'package:rancakin_mobile/features/gamification/models/gamification_model.dart';
+import 'package:rancakin_mobile/features/gamification/services/gamification_service.dart';
 
 void main() {
   group('ChallengeMission.fromJson & claim status helpers', () {
@@ -241,5 +247,339 @@ void main() {
       );
       expect(tpl.previewMode, 'transparent_sticker');
     });
+  });
+
+  group('GamificationService Live Multi-Challenge, XP & Claim 2-Tahap', () {
+    setUp(() {
+      ApiClient.testHttpClient = MockClient((_) async => http.Response('', 503));
+      ApiConfig.clearAuth();
+      GamificationService.instance.allowLocalCheckInFallback = false;
+      GamificationService.instance.resetToBaseline();
+    });
+
+    tearDown(() {
+      ApiClient.testHttpClient = null;
+      ApiConfig.clearAuth();
+      GamificationService.instance.allowLocalCheckInFallback = false;
+      GamificationService.instance.resetToBaseline();
+    });
+
+    test(
+      'syncPassportFromBackend reconciles dynamic server levels, server XP, and multiple challenges',
+      () async {
+        final service = GamificationService.instance;
+        ApiConfig.setAuthSession(
+          token: 'jwt-tdd-sync',
+          user: const UserProfile(
+            id: 'usr-tdd-01',
+            phoneNumber: '08120000001',
+            fullName: 'Rina Penjelajah',
+          ),
+        );
+
+        service.passportFetcherOverride = ({String? userId}) async {
+          return ApiResponse.success(
+            message: 'OK',
+            data: {
+              'total_xp': 50,
+              'total_points': 100,
+              'approved_challenge_xp': 0,
+              'manual_bonus_xp': 0,
+              'levels': [
+                {
+                  'level': 1,
+                  'name': 'Beginner',
+                  'min_xp': 0,
+                  'max_xp': 50,
+                },
+                {
+                  'level': 2,
+                  'name': 'Explorer',
+                  'min_xp': 50,
+                  'max_xp': 200,
+                },
+                {
+                  'level': 3,
+                  'name': 'Adventurer',
+                  'min_xp': 200,
+                  'max_xp': 500,
+                },
+              ],
+              'spots': [
+                {
+                  'id': 'dest-001',
+                  'name': 'Lembah Harau',
+                  'regency': 'Kab. Lima Puluh Kota',
+                  'latitude': -0.1023,
+                  'longitude': 100.6728,
+                  'badge_name': 'Lencana Lembah Harau',
+                  'is_completed': true,
+                },
+                {
+                  'id': 'dest-002',
+                  'name': 'Jam Gadang',
+                  'regency': 'Kota Bukittinggi',
+                  'latitude': -0.30519,
+                  'longitude': 100.36947,
+                  'badge_name': 'Lencana Jam Gadang',
+                  'is_completed': false,
+                },
+              ],
+            },
+          );
+        };
+
+        service.challengesFetcherOverride = ({String? userId}) async {
+          return ApiResponse.success(
+            message: 'OK',
+            data: {
+              'challenges': [
+                {
+                  'id': 'chl-progres',
+                  'title': 'Ekspedisi Alam',
+                  'target_destination_count': 3,
+                  'target_destination_ids': ['dest-001', 'dest-002', 'dest-003'],
+                  'progress_count': 1,
+                  'matched_destination_ids': ['dest-001'],
+                  'reward_points': 200,
+                  'claim_status': 'DALAM_PROGRES',
+                },
+                {
+                  'id': 'chl-siap',
+                  'title': 'Jejak Budaya',
+                  'target_destination_count': 2,
+                  'target_destination_ids': ['dest-003', 'dest-013'],
+                  'progress_count': 2,
+                  'matched_destination_ids': ['dest-003', 'dest-013'],
+                  'reward_points': 300,
+                  'claim_status': 'SIAP_KLAIM',
+                },
+                {
+                  'id': 'chl-terkirim',
+                  'title': 'Rute Geopark',
+                  'target_destination_count': 1,
+                  'target_destination_ids': ['dest-001'],
+                  'progress_count': 1,
+                  'matched_destination_ids': ['dest-001'],
+                  'reward_points': 150,
+                  'claim_status': 'HADIAH_TERKIRIM',
+                  'certificate_code': 'CERT-GEO-01',
+                },
+              ],
+            },
+          );
+        };
+
+        await service.syncPassportFromBackend();
+
+        expect(service.currentXp, 50);
+        expect(service.currentPoints, 100);
+        expect(service.approvedChallengeXp, 0);
+        expect(service.manualBonusXp, 0);
+        expect(service.grades.length, 3);
+        expect(service.currentGrade.level, 2);
+        expect(service.currentGrade.name, 'Explorer');
+        expect(service.nextGrade?.level, 3);
+        expect(service.nextLevelMinXp, 200);
+        expect(service.xpIntoCurrentLevel, 0);
+        expect(service.xpSpanForCurrentLevel, 150);
+
+        expect(service.challenges.length, 3);
+        expect(service.challenges[0].claimStatus, 'DALAM_PROGRES');
+        expect(service.challenges[1].claimStatus, 'SIAP_KLAIM');
+        expect(service.challenges[2].claimStatus, 'HADIAH_TERKIRIM');
+        expect(service.challenges[2].isRewardDelivered, isTrue);
+      },
+    );
+
+    test(
+      'claimChallengeReward enforces 2-stage flow: rejects 400 cleanly and transitions to SIAP_KLAIM without premature XP',
+      () async {
+        final service = GamificationService.instance;
+        service.allowLocalCheckInFallback = false;
+        ApiConfig.setAuthSession(
+          token: 'jwt-tdd-claim',
+          user: const UserProfile(
+            id: 'usr-tdd-02',
+            phoneNumber: '08120000002',
+            fullName: 'Budi Klaim',
+          ),
+        );
+
+        service.challengesFetcherOverride = ({String? userId}) async {
+          return ApiResponse.success(
+            message: 'OK',
+            data: {
+              'challenges': [
+                {
+                  'id': 'chl-alam',
+                  'title': 'Misi Lembah & Air Terjun',
+                  'target_destination_count': 2,
+                  'target_destination_ids': ['dest-001', 'dest-019'],
+                  'progress_count': 1,
+                  'matched_destination_ids': ['dest-001'],
+                  'reward_points': 250,
+                  'claim_status': 'DALAM_PROGRES',
+                },
+              ],
+            },
+          );
+        };
+        await service.syncChallengesFromBackend();
+
+        // 1. Server error 400 -> gagal, status tetap DALAM_PROGRES, pesan error tersimpan
+        service.claimChallengeFetcherOverride = ({
+          required String challengeId,
+          String? userId,
+        }) async {
+          return ApiResponse.error(
+            statusCode: 400,
+            message: 'Progres destinasi belum memenuhi target tantangan.',
+          );
+        };
+
+        final errResult = await service.claimChallengeReward('chl-alam');
+        expect(errResult.success, isFalse);
+        expect(
+          errResult.message,
+          'Progres destinasi belum memenuhi target tantangan.',
+        );
+        expect(
+          service.lastChallengeSyncError,
+          'Progres destinasi belum memenuhi target tantangan.',
+        );
+        expect(service.challenges.first.claimStatus, 'DALAM_PROGRES');
+        expect(service.currentXp, 0);
+
+        // 2. Server sukses SIAP_KLAIM -> menunggu verifikasi Admin Dispar, XP belum ditambah
+        service.claimChallengeFetcherOverride = ({
+          required String challengeId,
+          String? userId,
+        }) async {
+          return ApiResponse.success(
+            message: 'Klaim dikirim dan menunggu verifikasi Admin Dispar.',
+            data: {
+              'status': 'SIAP_KLAIM',
+              'claimed_at': '2026-11-26T09:00:00Z',
+            },
+          );
+        };
+
+        final okResult = await service.claimChallengeReward('chl-alam');
+        expect(okResult.success, isTrue);
+        expect(okResult.challenge?.claimStatus, 'SIAP_KLAIM');
+        expect(service.challenges.first.claimStatus, 'SIAP_KLAIM');
+        expect(service.challenges.first.isWaitingAdminApproval, isTrue);
+        expect(service.challenges.first.isRewardDelivered, isFalse);
+        expect(service.currentXp, 0);
+      },
+    );
+
+    test(
+      'syncShareTemplatesFromBackend updates shareTemplates and primaryShareTemplate',
+      () async {
+        final service = GamificationService.instance;
+
+        expect(service.primaryShareTemplate.id, 'tpl-transparent');
+        expect(
+          service.primaryShareTemplate.watermarkText,
+          'Dijelajahi bersama WISGO',
+        );
+        expect(
+          service.primaryShareTemplate.qrDownloadUrl,
+          'https://wisgo.sumbarprov.go.id/download',
+        );
+
+        service.shareTemplatesFetcherOverride = () async {
+          return ApiResponse.success(
+            message: 'OK',
+            data: {
+              'templates': [
+                {
+                  'id': 'tpl-custom-sumbar',
+                  'template_name': 'Stiker Jejak Sumbar 2026',
+                  'watermark_text': 'Jelajah Sumbar • WISGO Official',
+                  'qr_download_url': 'https://wisgo.sumbarprov.go.id/unduh',
+                  'qr_image_url':
+                      'https://api.qrserver.com/v1/create-qr-code/?data=wisgo',
+                  'preview_mode': 'transparent_sticker',
+                },
+              ],
+            },
+          );
+        };
+
+        final templates = await service.syncShareTemplatesFromBackend();
+        expect(templates.length, 1);
+        expect(service.shareTemplates.length, 1);
+        expect(
+          service.primaryShareTemplate.watermarkText,
+          'Jelajah Sumbar • WISGO Official',
+        );
+        expect(
+          service.primaryShareTemplate.qrDownloadUrl,
+          'https://wisgo.sumbarprov.go.id/unduh',
+        );
+      },
+    );
+
+    test(
+      'submitCheckInToBackend increments only challenges targeting the checked-in destination',
+      () async {
+        final service = GamificationService.instance;
+        service.allowLocalCheckInFallback = true;
+        ApiConfig.setAuthSession(
+          token: 'jwt-tdd-checkin-target',
+          user: const UserProfile(
+            id: 'usr-tdd-03',
+            phoneNumber: '08120000003',
+            fullName: 'Citra Checkin',
+          ),
+        );
+
+        service.challengesFetcherOverride = ({String? userId}) async {
+          return ApiResponse.success(
+            message: 'OK',
+            data: {
+              'challenges': [
+                {
+                  'id': 'chl-harau',
+                  'title': 'Jejak Harau',
+                  'target_destination_count': 2,
+                  'target_destination_ids': ['dest-001', 'dest-002'],
+                  'progress_count': 0,
+                  'matched_destination_ids': <String>[],
+                  'claim_status': 'DALAM_PROGRES',
+                },
+                {
+                  'id': 'chl-mandeh',
+                  'title': 'Jejak Mandeh',
+                  'target_destination_count': 1,
+                  'target_destination_ids': ['dest-005'],
+                  'progress_count': 0,
+                  'matched_destination_ids': <String>[],
+                  'claim_status': 'DALAM_PROGRES',
+                },
+              ],
+            },
+          );
+        };
+        await service.syncChallengesFromBackend();
+
+        final harauSpot =
+            service.passportSpots.firstWhere((s) => s.id == 'dest-001');
+        final res = await service.submitCheckInToBackend(
+          spot: harauSpot,
+          latitude: harauSpot.latitude,
+          longitude: harauSpot.longitude,
+        );
+
+        expect(res.success, isTrue);
+        expect(service.challenges[0].currentCheckpoints, 1);
+        expect(service.challenges[0].matchedDestinationIds, ['dest-001']);
+        expect(service.challenges[1].currentCheckpoints, 0);
+        expect(service.challenges[1].matchedDestinationIds, isEmpty);
+      },
+    );
   });
 }

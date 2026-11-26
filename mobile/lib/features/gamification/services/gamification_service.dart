@@ -11,12 +11,33 @@ import '../../../core/services/api_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../models/gamification_model.dart';
 
+/// Hasil pengajuan klaim hadiah tantangan 2-tahap (DALAM_PROGRES -> SIAP_KLAIM -> HADIAH_TERKIRIM)
+class ChallengeClaimResult {
+  final bool success;
+  final String message;
+  final ChallengeMission? challenge;
+
+  const ChallengeClaimResult({
+    required this.success,
+    required this.message,
+    this.challenge,
+  });
+}
+
 /// Service Gamifikasi WISGO terpusat (ChangeNotifier Singleton):
 /// Satu sumber kebenaran untuk Paspor Digital Minang (10 Destinasi Ikonik Admin),
 /// Validasi Anti-Fake GPS (<= 200m), Akumulasi XP/Level, Lencana, dan Sertifikat Gubernur.
 class GamificationService extends ChangeNotifier {
   static final GamificationService _instance = GamificationService._internal();
   static GamificationService get instance => _instance;
+
+  static const PostingShareTemplate _fallbackShareTemplate = PostingShareTemplate(
+    id: 'tpl-transparent',
+    templateName: 'Jejak WISGO — Stiker Transparan PNG (IG Story / TikTok)',
+    watermarkText: 'Dijelajahi bersama WISGO',
+    qrDownloadUrl: 'https://wisgo.sumbarprov.go.id/download',
+    qrImageUrl: '',
+  );
 
   GamificationService._internal() {
     _initializeData();
@@ -28,12 +49,22 @@ class GamificationService extends ChangeNotifier {
   late int _currentPoints;
   late int _totalTrips;
   late int _totalCheckpoints;
+  int _approvedChallengeXp = 0;
+  int _manualBonusXp = 0;
+  List<AdventurerGrade> _dynamicGrades =
+      List<AdventurerGrade>.from(AdventurerGrade.allGrades);
+  List<PostingShareTemplate> _shareTemplates = const [];
   late List<ChallengeMission> _challenges;
   late List<GamificationBadge> _badges;
   late List<CheckInActivity> _activityHistory;
   late List<PassportSpotItem> _passportSpots;
   GovernorCertificateModel? _governorCertificate;
   bool _isSyncingPassport = false;
+  bool _isSyncingChallenges = false;
+  bool _hasLoadedLiveChallenges = false;
+  int _passportSyncEpoch = 0;
+  int _challengesSyncEpoch = 0;
+  String? _lastChallengeSyncError;
   String _lastSyncedUserId = '';
 
   /// Khusus unit/widget test tanpa server aktif. Di produksi selalu `false`
@@ -41,43 +72,91 @@ class GamificationService extends ChangeNotifier {
   @visibleForTesting
   bool allowLocalCheckInFallback = false;
 
+  @visibleForTesting
+  Future<ApiResponse<dynamic>> Function({String? userId})? passportFetcherOverride;
+
+  @visibleForTesting
+  Future<ApiResponse<dynamic>> Function({String? userId})?
+      challengesFetcherOverride;
+
+  @visibleForTesting
+  Future<ApiResponse<dynamic>> Function()? levelsFetcherOverride;
+
+  @visibleForTesting
+  Future<ApiResponse<dynamic>> Function()? shareTemplatesFetcherOverride;
+
+  @visibleForTesting
+  Future<ApiResponse<dynamic>> Function({
+    required String challengeId,
+    String? userId,
+  })? claimChallengeFetcherOverride;
+
   // --- GETTERS ---
   int get currentXp => _currentXp;
   int get currentPoints => _currentPoints;
   int get totalTrips => _totalTrips;
   int get totalCheckpoints => _totalCheckpoints;
+  int get approvedChallengeXp => _approvedChallengeXp;
+  int get manualBonusXp => _manualBonusXp;
+  List<AdventurerGrade> get grades => List.unmodifiable(_dynamicGrades);
+  List<PostingShareTemplate> get shareTemplates =>
+      List.unmodifiable(_shareTemplates);
+  PostingShareTemplate get primaryShareTemplate =>
+      _shareTemplates.isNotEmpty ? _shareTemplates.first : _fallbackShareTemplate;
   List<ChallengeMission> get challenges => List.unmodifiable(_challenges);
   List<GamificationBadge> get badges => List.unmodifiable(_badges);
   List<CheckInActivity> get activityHistory => List.unmodifiable(_activityHistory);
   List<PassportSpotItem> get passportSpots => List.unmodifiable(_passportSpots);
   GovernorCertificateModel? get governorCertificate => _governorCertificate;
   bool get isSyncingPassport => _isSyncingPassport;
+  bool get isSyncingChallenges => _isSyncingChallenges;
+  String? get lastChallengeSyncError => _lastChallengeSyncError;
 
   int get completedStampsCount => _passportSpots.where((s) => s.isCompleted).length;
   int get requiredStampsCount => _passportSpots.isEmpty ? 10 : _passportSpots.length;
   bool get isEligibleForCertificate =>
       requiredStampsCount > 0 && completedStampsCount >= requiredStampsCount;
 
-  ChallengeMission get primaryChallenge => _challenges.first;
-  AdventurerGrade get currentGrade => AdventurerGrade.fromXp(_currentXp);
+  ChallengeMission get primaryChallenge => _challenges.isNotEmpty
+      ? _challenges.first
+      : const ChallengeMission(
+          id: 'chl-empty',
+          title: 'Belum Ada Tantangan Aktif',
+          description: 'Pantau tantangan terbaru dari Admin Dispar Sumbar.',
+          targetCheckpoints: 1,
+          currentCheckpoints: 0,
+        );
+
+  AdventurerGrade get currentGrade =>
+      AdventurerGrade.fromXpWithLevels(_currentXp, _dynamicGrades);
 
   AdventurerGrade? get nextGrade {
+    final sorted = List<AdventurerGrade>.from(_dynamicGrades)
+      ..sort((a, b) => a.level.compareTo(b.level));
     final curLevel = currentGrade.level;
-    if (curLevel >= 5) return null;
-    return AdventurerGrade.allGrades[curLevel];
+    for (final grade in sorted) {
+      if (grade.level > curLevel) return grade;
+    }
+    return null;
   }
 
-  int get xpIntoCurrentLevel => _currentXp - currentGrade.minXp;
+  int get nextLevelMinXp => nextGrade?.minXp ?? currentGrade.maxXp;
+
+  int get xpIntoCurrentLevel => math.max(0, _currentXp - currentGrade.minXp);
 
   int get xpSpanForCurrentLevel {
     final next = nextGrade;
-    if (next == null) return 1000;
-    return next.minXp - currentGrade.minXp;
+    if (next == null) {
+      final span = currentGrade.maxXp - currentGrade.minXp;
+      return span > 0 ? span : 1000;
+    }
+    return math.max(1, next.minXp - currentGrade.minXp);
   }
 
-  int get targetXpForNextLevel => nextGrade?.minXp ?? 3000;
+  int get targetXpForNextLevel => nextLevelMinXp;
 
   double get levelProgressRatio {
+    if (nextGrade == null) return 1.0;
     final span = xpSpanForCurrentLevel;
     if (span <= 0) return 1.0;
     return (xpIntoCurrentLevel / span).clamp(0.0, 1.0);
@@ -230,6 +309,13 @@ class GamificationService extends ChangeNotifier {
     _currentPoints = 0;
     _totalTrips = 0;
     _totalCheckpoints = 0;
+    _approvedChallengeXp = 0;
+    _manualBonusXp = 0;
+    _dynamicGrades = List<AdventurerGrade>.from(AdventurerGrade.allGrades);
+    _shareTemplates = const [];
+    _isSyncingChallenges = false;
+    _hasLoadedLiveChallenges = false;
+    _lastChallengeSyncError = null;
     _governorCertificate = null;
     _passportSpots = List<PassportSpotItem>.from(defaultIconicSpots());
 
@@ -438,6 +524,32 @@ class GamificationService extends ChangeNotifier {
     }
   }
 
+  void _applyDynamicLevels(dynamic rawLevels) {
+    if (rawLevels is! List || rawLevels.isEmpty) return;
+    final parsed = <AdventurerGrade>[
+      for (final item in rawLevels)
+        if (item is Map)
+          AdventurerGrade.fromJson(Map<String, dynamic>.from(item)),
+    ];
+    if (parsed.isEmpty) return;
+    parsed.sort((a, b) => a.level.compareTo(b.level));
+    _dynamicGrades = parsed;
+  }
+
+  void _syncGradeBadges({bool? isPassportCompleted}) {
+    final currentLvl = currentGrade.level;
+    final passportDone = isPassportCompleted ?? isEligibleForCertificate;
+    for (int i = 0; i < _badges.length; i++) {
+      final b = _badges[i];
+      if (b.id.startsWith('badge_grade_')) {
+        final lvl = int.tryParse(b.id.replaceFirst('badge_grade_', '')) ?? 1;
+        _badges[i] = b.copyWith(isUnlocked: lvl <= currentLvl);
+      } else if (b.id == 'badge_wanderer_master') {
+        _badges[i] = b.copyWith(isUnlocked: passportDone);
+      }
+    }
+  }
+
   void _rebuildDerivedProgressFromSpots() {
     final completedSpots = _passportSpots.where((s) => s.isCompleted).toList();
     final completedCount = completedSpots.length;
@@ -446,10 +558,17 @@ class GamificationService extends ChangeNotifier {
 
     _totalCheckpoints = completedCount;
     _totalTrips = completedCount;
-    _currentXp = (completedCount * 50) + (isNowCompleted ? 500 : 0);
+    _currentXp = (completedCount * 50) +
+        (isNowCompleted ? 500 : 0) +
+        _approvedChallengeXp +
+        _manualBonusXp;
     _currentPoints = (completedCount * 100) + (isNowCompleted ? 500 : 0);
 
-    if (_challenges.isNotEmpty) {
+    final isLegacyBaselineChallenge = !_hasLoadedLiveChallenges &&
+        _challenges.length == 1 &&
+        _challenges[0].id == 'chl-10-destinasi' &&
+        _challenges[0].targetDestinationIds.isEmpty;
+    if (isLegacyBaselineChallenge) {
       final base = _challenges[0];
       _challenges[0] = ChallengeMission(
         id: base.id,
@@ -467,16 +586,7 @@ class GamificationService extends ChangeNotifier {
       );
     }
 
-    final currentLvl = currentGrade.level;
-    for (int i = 0; i < _badges.length; i++) {
-      final b = _badges[i];
-      if (b.id.startsWith('badge_grade_')) {
-        final lvl = int.tryParse(b.id.replaceFirst('badge_grade_', '')) ?? 1;
-        _badges[i] = b.copyWith(isUnlocked: lvl <= currentLvl);
-      } else if (b.id == 'badge_wanderer_master') {
-        _badges[i] = b.copyWith(isUnlocked: isNowCompleted);
-      }
-    }
+    _syncGradeBadges(isPassportCompleted: isNowCompleted);
 
     final sortedCompleted = List<PassportSpotItem>.from(completedSpots)
       ..sort((a, b) => (b.completedAt ?? DateTime(2000)).compareTo(a.completedAt ?? DateTime(2000)));
@@ -497,29 +607,248 @@ class GamificationService extends ChangeNotifier {
         .toList();
   }
 
-  /// Sinkronkan 10 destinasi ikonik & progres stempel dari PostgreSQL backend
+  /// Sinkronkan konfigurasi tingkatan (Adventurer Levels) dinamis dari server
+  Future<void> syncLevelsFromBackend() async {
+    try {
+      final fetcher = levelsFetcherOverride ?? ApiService.getAdventurerLevels;
+      final resp = await fetcher();
+      if (resp.isSuccess && resp.data is Map) {
+        final data = Map<String, dynamic>.from(resp.data as Map);
+        _applyDynamicLevels(data['levels']);
+        _syncGradeBadges();
+        notifyListeners();
+      }
+    } catch (_) {
+      // Tetap gunakan daftar level lokal / terakhir saat offline
+    }
+  }
+
+  /// Sinkronkan seluruh tantangan aktif beserta progres & status klaim 2-tahap dari backend
+  Future<void> syncChallengesFromBackend() async {
+    if (_isSyncingChallenges && challengesFetcherOverride == null) return;
+    final syncEpoch = ++_challengesSyncEpoch;
+    _isSyncingChallenges = true;
+    notifyListeners();
+
+    try {
+      final fetcher = challengesFetcherOverride ?? ApiService.getChallenges;
+      final res = await fetcher(userId: ApiConfig.currentUserId);
+      if (syncEpoch != _challengesSyncEpoch) return;
+      if (res.isSuccess &&
+          res.data is Map &&
+          (res.data as Map)['challenges'] is List) {
+        final rawList = (res.data as Map)['challenges'] as List;
+        _challenges = [
+          for (final item in rawList)
+            if (item is Map)
+              ChallengeMission.fromJson(Map<String, dynamic>.from(item)),
+        ];
+        _hasLoadedLiveChallenges = true;
+        _lastChallengeSyncError = null;
+      } else {
+        _lastChallengeSyncError = res.message.isNotEmpty
+            ? res.message
+            : 'Gagal menyinkronkan daftar tantangan.';
+        if (!_hasLoadedLiveChallenges && !allowLocalCheckInFallback) {
+          _challenges = [];
+        }
+      }
+    } catch (_) {
+      if (syncEpoch != _challengesSyncEpoch) return;
+      _lastChallengeSyncError =
+          'Gagal terhubung ke server untuk memuat daftar tantangan.';
+      if (!_hasLoadedLiveChallenges && !allowLocalCheckInFallback) {
+        _challenges = [];
+      }
+    } finally {
+      if (syncEpoch == _challengesSyncEpoch) {
+        _isSyncingChallenges = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  /// Sinkronkan daftar template Stiker & Kartu Bagikan Jejak WISGO dari backend
+  Future<List<PostingShareTemplate>> syncShareTemplatesFromBackend() async {
+    try {
+      final fetcher =
+          shareTemplatesFetcherOverride ?? ApiService.getShareTemplates;
+      final res = await fetcher();
+      if (res.isSuccess && res.data is Map) {
+        final rawTemplates = (res.data as Map)['templates'];
+        if (rawTemplates is List) {
+          _shareTemplates = [
+            for (final item in rawTemplates)
+              if (item is Map)
+                PostingShareTemplate.fromJson(Map<String, dynamic>.from(item)),
+          ];
+          notifyListeners();
+        }
+      }
+    } catch (_) {
+      // Tetap gunakan template fallback atau data tersimpan saat offline
+    }
+    return shareTemplates;
+  }
+
+  /// Ajukan klaim hadiah tantangan 2-tahap (`DALAM_PROGRES` -> `SIAP_KLAIM` -> `HADIAH_TERKIRIM`).
+  /// XP hadiah tantangan baru masuk saat Admin Dispar menyetujui (`HADIAH_TERKIRIM`).
+  Future<ChallengeClaimResult> claimChallengeReward(String challengeId) async {
+    if (!ApiConfig.isAuthenticated) {
+      return const ChallengeClaimResult(
+        success: false,
+        message:
+            'Silakan masuk terlebih dahulu untuk mengklaim hadiah tantangan.',
+      );
+    }
+
+    final existingIdx = _challenges.indexWhere((c) => c.id == challengeId);
+    final ChallengeMission? existing =
+        existingIdx != -1 ? _challenges[existingIdx] : null;
+
+    try {
+      final fetcher =
+          claimChallengeFetcherOverride ?? ApiService.claimChallengeReward;
+      final res = await fetcher(
+        challengeId: challengeId,
+        userId: ApiConfig.currentUserId,
+      );
+
+      if (!res.isSuccess) {
+        final errMsg = res.message.isNotEmpty
+            ? res.message
+            : 'Gagal mengirim klaim hadiah tantangan.';
+        _lastChallengeSyncError = errMsg;
+        notifyListeners();
+        return ChallengeClaimResult(
+          success: false,
+          message: errMsg,
+          challenge: existing,
+        );
+      }
+
+      final data = res.data is Map
+          ? Map<String, dynamic>.from(res.data as Map)
+          : <String, dynamic>{};
+      final rawStatus =
+          (data['status'] ?? data['claim_status'] ?? 'SIAP_KLAIM')
+              .toString()
+              .trim()
+              .toUpperCase();
+      final updatedStatus = rawStatus.isEmpty ? 'SIAP_KLAIM' : rawStatus;
+
+      final certCode = (data['certificate_code'] ?? '').toString().trim();
+      final certUrl = (data['certificate_url'] ?? '').toString().trim();
+      final rewardNotes = (data['reward_notes'] ?? '').toString().trim();
+      final claimedAtRaw = data['claimed_at'];
+      final approvedAtRaw = data['approved_at'];
+      final claimedAt = claimedAtRaw is String && claimedAtRaw.trim().isNotEmpty
+          ? DateTime.tryParse(claimedAtRaw.trim())
+          : null;
+      final approvedAt =
+          approvedAtRaw is String && approvedAtRaw.trim().isNotEmpty
+              ? DateTime.tryParse(approvedAtRaw.trim())
+              : null;
+
+      ChallengeMission? updatedChallenge = existing;
+      if (existingIdx != -1) {
+        updatedChallenge = _challenges[existingIdx].copyWith(
+          claimStatus: updatedStatus,
+          isRewardClaimed: updatedStatus == 'HADIAH_TERKIRIM',
+          certificateCode: certCode.isNotEmpty ? certCode : null,
+          certificateUrl: certUrl.isNotEmpty ? certUrl : null,
+          rewardNotes: rewardNotes.isNotEmpty ? rewardNotes : null,
+          claimedAt: claimedAt,
+          approvedAt: approvedAt,
+        );
+        _challenges[existingIdx] = updatedChallenge;
+      }
+
+      _lastChallengeSyncError = null;
+      notifyListeners();
+
+      if (updatedStatus == 'HADIAH_TERKIRIM' &&
+          (claimChallengeFetcherOverride == null ||
+              passportFetcherOverride != null)) {
+        await syncPassportFromBackend();
+        if (existingIdx != -1 && existingIdx < _challenges.length) {
+          updatedChallenge = _challenges[existingIdx];
+        }
+      }
+
+      return ChallengeClaimResult(
+        success: true,
+        challenge: updatedChallenge,
+        message: res.message.isNotEmpty
+            ? res.message
+            : 'Klaim hadiah dikirim dan menunggu verifikasi Admin Dispar.',
+      );
+    } catch (_) {
+      const errMsg =
+          'Gagal terhubung ke server untuk mengklaim hadiah tantangan.';
+      _lastChallengeSyncError = errMsg;
+      notifyListeners();
+      return ChallengeClaimResult(
+        success: false,
+        message: errMsg,
+        challenge: existing,
+      );
+    }
+  }
+
+  /// Sinkronkan 10 destinasi ikonik, progres stempel, level, XP server, & tantangan dari PostgreSQL backend
   Future<void> syncPassportFromBackend() async {
-    if (_isSyncingPassport) return;
+    if (_isSyncingPassport && passportFetcherOverride == null) return;
+    final syncEpoch = ++_passportSyncEpoch;
     _isSyncingPassport = true;
     notifyListeners();
 
     try {
       if (ApiConfig.isAuthenticated && ApiConfig.currentUserId.isNotEmpty) {
         _lastSyncedUserId = ApiConfig.currentUserId;
-        final response = await ApiService.getUserPassport(userId: ApiConfig.currentUserId);
-        if (response.isSuccess && response.data is Map<String, dynamic>) {
-          final rawSpots = (response.data as Map<String, dynamic>)['spots'];
+        final fetcher = passportFetcherOverride ?? ApiService.getUserPassport;
+        final response = await fetcher(userId: ApiConfig.currentUserId);
+        if (syncEpoch != _passportSyncEpoch) return;
+        if (response.isSuccess && response.data is Map) {
+          final data = Map<String, dynamic>.from(response.data as Map);
+          final rawSpots = data['spots'];
           if (rawSpots is List && rawSpots.isNotEmpty) {
             _passportSpots = [
               for (final item in rawSpots)
-                if (item is Map<String, dynamic>) PassportSpotItem.fromJson(item),
+                if (item is Map)
+                  PassportSpotItem.fromJson(Map<String, dynamic>.from(item)),
             ];
             _rebuildDerivedProgressFromSpots();
           }
+
+          final rawLevels = data['levels'];
+          if (rawLevels is List && rawLevels.isNotEmpty) {
+            _applyDynamicLevels(rawLevels);
+          } else {
+            await syncLevelsFromBackend();
+            if (syncEpoch != _passportSyncEpoch) return;
+          }
+
+          if (data['total_xp'] is num) {
+            _currentXp = (data['total_xp'] as num).toInt();
+          }
+          if (data['total_points'] is num) {
+            _currentPoints = (data['total_points'] as num).toInt();
+          }
+          if (data['approved_challenge_xp'] is num) {
+            _approvedChallengeXp =
+                (data['approved_challenge_xp'] as num).toInt();
+          }
+          if (data['manual_bonus_xp'] is num) {
+            _manualBonusXp = (data['manual_bonus_xp'] as num).toInt();
+          }
+          _syncGradeBadges();
+
           if (isEligibleForCertificate) {
             final certResp = await ApiService.getGovernorCertificate(
               userId: ApiConfig.currentUserId,
             );
+            if (syncEpoch != _passportSyncEpoch) return;
             if (certResp.isSuccess && certResp.data is Map<String, dynamic>) {
               _governorCertificate = GovernorCertificateModel.fromJson(
                 certResp.data as Map<String, dynamic>,
@@ -530,6 +859,7 @@ class GamificationService extends ChangeNotifier {
       } else {
         // Tamu tetap bisa melihat 10 destinasi ikonik aktif pilihan Admin (0/10)
         final spotsResp = await ApiService.getPassportSpots();
+        if (syncEpoch != _passportSyncEpoch) return;
         if (spotsResp.isSuccess && spotsResp.data is Map<String, dynamic>) {
           final rawSpots = (spotsResp.data as Map<String, dynamic>)['spots'];
           if (rawSpots is List && rawSpots.isNotEmpty) {
@@ -540,12 +870,20 @@ class GamificationService extends ChangeNotifier {
             _rebuildDerivedProgressFromSpots();
           }
         }
+        await syncLevelsFromBackend();
+        if (syncEpoch != _passportSyncEpoch) return;
+      }
+
+      if (syncEpoch == _passportSyncEpoch) {
+        await syncChallengesFromBackend();
       }
     } catch (_) {
       // Tetap gunakan daftar spot lokal saat offline / jaringan tidak terjangkau
     } finally {
-      _isSyncingPassport = false;
-      notifyListeners();
+      if (syncEpoch == _passportSyncEpoch) {
+        _isSyncingPassport = false;
+        notifyListeners();
+      }
     }
   }
 
@@ -595,7 +933,7 @@ class GamificationService extends ChangeNotifier {
             ? (DateTime.tryParse(data['checked_in_at'] as String) ?? DateTime.now())
             : DateTime.now();
 
-        return _applyLocalCheckInState(
+        final result = _applyLocalCheckInState(
           spotId: spot.id,
           spotName: spot.name,
           regency: spot.regency,
@@ -607,6 +945,10 @@ class GamificationService extends ChangeNotifier {
           oldGrade: oldGrade,
           serverMessage: response.message,
         );
+        if (!allowLocalCheckInFallback) {
+          await syncChallengesFromBackend();
+        }
+        return result;
       }
     } catch (_) {
       // Tangani kegagalan jaringan di bawah
@@ -685,6 +1027,26 @@ class GamificationService extends ChangeNotifier {
     }
 
     _rebuildDerivedProgressFromSpots();
+    if (!alreadyCheckedIn) {
+      for (int i = 0; i < _challenges.length; i++) {
+        final challenge = _challenges[i];
+        final isLegacyBaseline = !_hasLoadedLiveChallenges &&
+            _challenges.length == 1 &&
+            challenge.id == 'chl-10-destinasi' &&
+            challenge.targetDestinationIds.isEmpty;
+        if (isLegacyBaseline) continue;
+
+        final matchesTarget = challenge.targetDestinationIds.isEmpty ||
+            challenge.targetDestinationIds.contains(spotId);
+        if (matchesTarget && !challenge.matchedDestinationIds.contains(spotId)) {
+          _challenges[i] = challenge.copyWith(
+            currentCheckpoints: challenge.currentCheckpoints + 1,
+            matchedDestinationIds: [...challenge.matchedDestinationIds, spotId],
+          );
+        }
+      }
+    }
+
     final newGrade = currentGrade;
     final leveledUp = !alreadyCheckedIn && newGrade.level > oldGrade.level;
     GamificationBadge? newlyUnlocked;
@@ -750,9 +1112,17 @@ class GamificationService extends ChangeNotifier {
     return _governorCertificate;
   }
 
-  /// Reset data ke kondisi awal (0/10)
+  /// Reset data ke kondisi awal (0/10) dan bersihkan override khusus pengujian
   void resetToBaseline() {
+    _passportSyncEpoch++;
+    _challengesSyncEpoch++;
+    _isSyncingPassport = false;
     _lastSyncedUserId = '';
+    passportFetcherOverride = null;
+    challengesFetcherOverride = null;
+    levelsFetcherOverride = null;
+    shareTemplatesFetcherOverride = null;
+    claimChallengeFetcherOverride = null;
     _initializeData();
     notifyListeners();
   }
