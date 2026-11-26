@@ -993,13 +993,26 @@ func (r *postgresRepository) SubmitChallengeClaim(challenge ChallengeItem, userI
 	claimID := existing.ID
 	if claimID == "" {
 		claimID = generateClaimID(now)
-		_, execErr := tx.Exec(`
+		var insertedID string
+		execErr := tx.QueryRow(`
 			INSERT INTO user_challenge_rewards (
 				id, challenge_id, user_id, progress_count, status,
 				jenis_reward, reward, claimed_at, completed_at
-			) VALUES ($1, $2, $3, $4, 'SIAP_KLAIM', $5, $6, $7, $7);
-		`, claimID, challenge.ID, userID, progressCount, jenisReward, reward, now)
+			) VALUES ($1, $2, $3, $4, 'SIAP_KLAIM', $5, $6, $7, $7)
+			ON CONFLICT (challenge_id, user_id) DO NOTHING
+			RETURNING id;
+		`, claimID, challenge.ID, userID, progressCount, jenisReward, reward, now).Scan(&insertedID)
 		if execErr != nil {
+			if errors.Is(execErr, sql.ErrNoRows) {
+				_ = tx.Rollback()
+				racedExisting, raceErr := scanUserChallengeRewardRow(
+					r.db.QueryRow(challengeRewardBaseSelect+` WHERE ucr.challenge_id = $1 AND ucr.user_id = $2;`, challenge.ID, userID),
+				)
+				if raceErr != nil {
+					return nil, false, fmt.Errorf("gagal memuat ulang klaim hadiah tantangan: %w", raceErr)
+				}
+				return &racedExisting, true, nil
+			}
 			return nil, false, fmt.Errorf("gagal mengajukan klaim hadiah tantangan: %w", execErr)
 		}
 	} else {
