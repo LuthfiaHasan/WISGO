@@ -1,6 +1,88 @@
 import 'package:flutter/material.dart';
 import '../../../core/theme/app_colors.dart';
 
+String _parseString(dynamic value, {String fallback = ''}) {
+  if (value == null) return fallback;
+  final text = value.toString().trim();
+  return text.isEmpty ? fallback : text;
+}
+
+int _parseInt(dynamic value, {int fallback = 0}) {
+  if (value is num) return value.toInt();
+  if (value is String) {
+    return int.tryParse(value.trim()) ?? fallback;
+  }
+  return fallback;
+}
+
+List<String> _parseStringList(dynamic value) {
+  if (value is! List) return const [];
+  return value
+      .map((item) => item?.toString().trim() ?? '')
+      .where((item) => item.isNotEmpty)
+      .toList();
+}
+
+DateTime? _parseOptionalDateTime(dynamic value) {
+  if (value is DateTime) return value;
+  if (value is String && value.trim().isNotEmpty) {
+    return DateTime.tryParse(value.trim());
+  }
+  return null;
+}
+
+Color? _parseHexColor(String hex) {
+  final cleaned = hex.trim().replaceFirst('#', '');
+  if (cleaned.length != 6 && cleaned.length != 8) return null;
+  final normalized = cleaned.length == 6 ? 'FF$cleaned' : cleaned;
+  final parsed = int.tryParse(normalized, radix: 16);
+  return parsed != null ? Color(parsed) : null;
+}
+
+IconData _parseGradeIcon(String iconName, int level, IconData fallback) {
+  switch (iconName.trim().toLowerCase()) {
+    case 'hiking':
+    case 'footprint':
+    case 'footprints':
+      return Icons.hiking_rounded;
+    case 'compass':
+    case 'explore':
+      return Icons.explore_rounded;
+    case 'terrain':
+    case 'mountain':
+    case 'map':
+      return Icons.terrain_rounded;
+    case 'stars':
+    case 'star':
+    case 'award':
+    case 'medal':
+      return Icons.stars_rounded;
+    case 'crown':
+    case 'trophy':
+    case 'workspace_premium':
+      return Icons.workspace_premium_rounded;
+    case 'shield':
+      return Icons.verified_user_rounded;
+    case 'flag':
+      return Icons.flag_rounded;
+    default:
+      switch (level) {
+        case 1:
+          return Icons.hiking_rounded;
+        case 2:
+          return Icons.explore_rounded;
+        case 3:
+          return Icons.terrain_rounded;
+        case 4:
+          return Icons.stars_rounded;
+        case 5:
+          return Icons.workspace_premium_rounded;
+        default:
+          return fallback;
+      }
+  }
+}
+
 /// 5 Tingkatan (Grade) Petualang WISGO:
 /// Level 1 – Beginner: 0–299 XP (awal / 1 perjalanan atau check-in pertama)
 /// Level 2 – Explorer: 300–699 XP
@@ -12,25 +94,35 @@ class AdventurerGrade {
   final String name;
   final String title;
   final int minXp;
-  final int maxXp; // Nilai batas atas level ini, atau 2000 untuk Wanderer
+  final int maxXp; // Nilai batas atas level ini, atau 3000 untuk Wanderer
   final IconData icon;
   final Color primaryColor;
   final Color accentColor;
   final String description;
   final String perks;
+  final int minTrips;
+  final int minCheckpoints;
+  final String badgeIconName;
+  final String badgeColorHex;
+  final String perkDescription;
 
   const AdventurerGrade({
     required this.level,
     required this.name,
-    required this.title,
+    this.title = '',
     required this.minXp,
-    required this.maxXp,
+    this.maxXp = 0,
     required this.icon,
     required this.primaryColor,
     required this.accentColor,
-    required this.description,
-    required this.perks,
-  });
+    this.description = '',
+    this.perks = '',
+    this.minTrips = 0,
+    this.minCheckpoints = 0,
+    this.badgeIconName = '',
+    this.badgeColorHex = '',
+    String? perkDescription,
+  }) : perkDescription = perkDescription ?? perks;
 
   static const AdventurerGrade level1Beginner = AdventurerGrade(
     level: 1,
@@ -105,12 +197,74 @@ class AdventurerGrade {
     level5Wanderer,
   ];
 
+  static List<AdventurerGrade> get grades => allGrades;
+
+  factory AdventurerGrade.fromJson(Map<String, dynamic> json) {
+    final level = _parseInt(json['level'], fallback: 1);
+    final fallbackGrade = allGrades.firstWhere(
+      (g) => g.level == level,
+      orElse: () => level1Beginner,
+    );
+    final name = _parseString(json['name'], fallback: fallbackGrade.name);
+    final title = _parseString(
+      json['title'],
+      fallback: 'Level $level – $name',
+    );
+    final minXp = _parseInt(json['min_xp'], fallback: fallbackGrade.minXp);
+    final maxXp = _parseInt(json['max_xp'], fallback: fallbackGrade.maxXp);
+    final minTrips = _parseInt(json['min_trips'], fallback: 0);
+    final minCheckpoints = _parseInt(json['min_checkpoints'], fallback: 0);
+    final badgeIconName = _parseString(json['badge_icon']);
+    final badgeColorHex = _parseString(json['badge_color']);
+    final perkDesc = _parseString(
+      json['perk_description'],
+      fallback: fallbackGrade.perks,
+    );
+    final parsedColor = _parseHexColor(badgeColorHex);
+    final resolvedPrimary = parsedColor ?? fallbackGrade.primaryColor;
+    final resolvedAccent = parsedColor ?? fallbackGrade.accentColor;
+
+    return AdventurerGrade(
+      level: level,
+      name: name,
+      title: title,
+      minXp: minXp,
+      maxXp: maxXp,
+      icon: _parseGradeIcon(badgeIconName, level, fallbackGrade.icon),
+      primaryColor: resolvedPrimary,
+      accentColor: resolvedAccent,
+      description: _parseString(
+        json['description'],
+        fallback: fallbackGrade.description,
+      ),
+      perks: perkDesc,
+      minTrips: minTrips,
+      minCheckpoints: minCheckpoints,
+      badgeIconName: badgeIconName,
+      badgeColorHex: badgeColorHex,
+      perkDescription: perkDesc,
+    );
+  }
+
   static AdventurerGrade fromXp(int xp) {
     if (xp >= 2000) return level5Wanderer;
     if (xp >= 1200) return level4Trailblazer;
     if (xp >= 700) return level3Adventurer;
     if (xp >= 300) return level2Explorer;
     return level1Beginner;
+  }
+
+  static AdventurerGrade fromXpWithLevels(int xp, List<AdventurerGrade> levels) {
+    if (levels.isEmpty) return fromXp(xp);
+    final sorted = List<AdventurerGrade>.from(levels)
+      ..sort((a, b) => a.level.compareTo(b.level));
+    var current = sorted.first;
+    for (final item in sorted) {
+      if (xp >= item.minXp) {
+        current = item;
+      }
+    }
+    return current;
   }
 }
 
@@ -170,24 +324,78 @@ class ChallengeMission {
   final int currentCheckpoints;
   final int xpReward;
   final int pointsReward;
-  final bool isCompleted;
+  final bool _isCompletedOverride;
   final String badgeRewardId;
   final List<String> checkpointLocations;
+  final String rewardLabel;
+  final bool isRewardClaimed;
+  final String checkinTagline;
+  final String category;
+  final List<String> targetDestinationIds;
+  final List<String> targetDestinations;
+  final List<String> matchedDestinationIds;
+  final String rewardType;
+  final int durationDays;
+  final int participantCount;
+  final int completedCount;
+  final bool isActive;
+  final String claimStatus; // 'DALAM_PROGRES' | 'SIAP_KLAIM' | 'HADIAH_TERKIRIM'
+  final String certificateCode;
+  final String certificateUrl;
+  final String rewardNotes;
+  final DateTime? claimedAt;
+  final DateTime? approvedAt;
 
   const ChallengeMission({
     required this.id,
     required this.title,
-    required this.tagline,
+    this.tagline = '',
     required this.description,
-    required this.region,
+    this.region = 'Sumatera Barat',
     required this.targetCheckpoints,
     required this.currentCheckpoints,
-    required this.xpReward,
-    required this.pointsReward,
-    this.isCompleted = false,
-    required this.badgeRewardId,
-    required this.checkpointLocations,
-  });
+    int xpReward = 0,
+    int? rewardXp,
+    this.pointsReward = 0,
+    bool isCompleted = false,
+    this.badgeRewardId = '',
+    this.checkpointLocations = const [],
+    this.rewardLabel = '',
+    this.isRewardClaimed = false,
+    this.checkinTagline = '',
+    this.category = 'Semua',
+    this.targetDestinationIds = const [],
+    this.targetDestinations = const [],
+    this.matchedDestinationIds = const [],
+    this.rewardType = 'XP',
+    this.durationDays = 90,
+    this.participantCount = 0,
+    this.completedCount = 0,
+    this.isActive = true,
+    this.claimStatus = 'DALAM_PROGRES',
+    this.certificateCode = '',
+    this.certificateUrl = '',
+    this.rewardNotes = '',
+    this.claimedAt,
+    this.approvedAt,
+  })  : xpReward = rewardXp ?? xpReward,
+        _isCompletedOverride = isCompleted;
+
+  int get rewardXp => xpReward;
+
+  bool get isTargetMet =>
+      targetCheckpoints > 0 && currentCheckpoints >= targetCheckpoints;
+
+  bool get isCompleted =>
+      _isCompletedOverride ||
+      isTargetMet ||
+      claimStatus == 'SIAP_KLAIM' ||
+      claimStatus == 'HADIAH_TERKIRIM';
+
+  bool get isWaitingAdminApproval => claimStatus == 'SIAP_KLAIM';
+
+  bool get isRewardDelivered =>
+      claimStatus == 'HADIAH_TERKIRIM' || isRewardClaimed;
 
   double get progressRatio => targetCheckpoints > 0
       ? (currentCheckpoints / targetCheckpoints).clamp(0.0, 1.0)
@@ -195,12 +403,98 @@ class ChallengeMission {
 
   int get progressPercent => (progressRatio * 100).toInt();
 
+  factory ChallengeMission.fromJson(Map<String, dynamic> json) {
+    final targetIds = _parseStringList(json['target_destination_ids']);
+    final targetNames = _parseStringList(json['target_destinations']);
+    final matchedIds = _parseStringList(json['matched_destination_ids']);
+
+    final rawTargetCount = _parseInt(json['target_destination_count'], fallback: 0);
+    final targetCount = rawTargetCount > 0
+        ? rawTargetCount
+        : (targetIds.isNotEmpty ? targetIds.length : 1);
+
+    final progressCount = _parseInt(
+      json['progress_count'],
+      fallback: matchedIds.length,
+    );
+
+    final checkinTagline = _parseString(json['checkin_tagline']);
+    final tagline = checkinTagline.isNotEmpty
+        ? checkinTagline
+        : _parseString(json['tagline']);
+    final category = _parseString(json['category'], fallback: 'Semua');
+    final rewardLabel = _parseString(
+      json['reward_title'],
+      fallback: _parseString(json['reward_label']),
+    );
+    final rewardPoints = _parseInt(
+      json['reward_points'],
+      fallback: _parseInt(json['reward_xp'], fallback: 0),
+    );
+
+    final rawClaimStatus = _parseString(json['claim_status']).toUpperCase();
+    final claimStatus = rawClaimStatus.isNotEmpty
+        ? rawClaimStatus
+        : (progressCount >= targetCount ? 'SIAP_KLAIM' : 'DALAM_PROGRES');
+
+    return ChallengeMission(
+      id: _parseString(json['id']),
+      title: _parseString(json['title']),
+      tagline: tagline,
+      checkinTagline: checkinTagline,
+      category: category,
+      description: _parseString(json['description']),
+      region: _parseString(
+        json['region'],
+        fallback: category.isNotEmpty ? category : 'Sumatera Barat',
+      ),
+      targetCheckpoints: targetCount,
+      currentCheckpoints: progressCount,
+      xpReward: rewardPoints,
+      pointsReward: rewardPoints,
+      badgeRewardId: _parseString(json['badge_reward_id']),
+      checkpointLocations: targetNames.isNotEmpty ? targetNames : targetIds,
+      rewardLabel: rewardLabel,
+      isRewardClaimed: claimStatus == 'HADIAH_TERKIRIM',
+      targetDestinationIds: targetIds,
+      targetDestinations: targetNames,
+      matchedDestinationIds: matchedIds,
+      rewardType: _parseString(json['reward_type'], fallback: 'XP'),
+      durationDays: _parseInt(json['duration_days'], fallback: 90),
+      participantCount: _parseInt(json['participant_count'], fallback: 0),
+      completedCount: _parseInt(json['completed_count'], fallback: 0),
+      isActive: json['is_active'] is bool ? json['is_active'] as bool : true,
+      claimStatus: claimStatus,
+      certificateCode: _parseString(json['certificate_code']),
+      certificateUrl: _parseString(json['certificate_url']),
+      rewardNotes: _parseString(json['reward_notes']),
+      claimedAt: _parseOptionalDateTime(json['claimed_at']),
+      approvedAt: _parseOptionalDateTime(json['approved_at']),
+    );
+  }
+
   ChallengeMission copyWith({
     int? currentCheckpoints,
     bool? isCompleted,
+    bool? isRewardClaimed,
+    List<String>? matchedDestinationIds,
+    String? claimStatus,
+    String? certificateCode,
+    String? certificateUrl,
+    String? rewardNotes,
+    DateTime? claimedAt,
+    DateTime? approvedAt,
+    int? participantCount,
+    int? completedCount,
+    bool? isActive,
   }) {
     final newCount = currentCheckpoints ?? this.currentCheckpoints;
-    final done = isCompleted ?? (newCount >= targetCheckpoints);
+    final nextClaimStatus = claimStatus ?? this.claimStatus;
+    final done = isCompleted ??
+        (_isCompletedOverride ||
+            (targetCheckpoints > 0 && newCount >= targetCheckpoints) ||
+            nextClaimStatus == 'SIAP_KLAIM' ||
+            nextClaimStatus == 'HADIAH_TERKIRIM');
     return ChallengeMission(
       id: id,
       title: title,
@@ -214,6 +508,64 @@ class ChallengeMission {
       isCompleted: done,
       badgeRewardId: badgeRewardId,
       checkpointLocations: checkpointLocations,
+      rewardLabel: rewardLabel,
+      isRewardClaimed:
+          isRewardClaimed ?? (nextClaimStatus == 'HADIAH_TERKIRIM' || this.isRewardClaimed),
+      checkinTagline: checkinTagline,
+      category: category,
+      targetDestinationIds: targetDestinationIds,
+      targetDestinations: targetDestinations,
+      matchedDestinationIds: matchedDestinationIds ?? this.matchedDestinationIds,
+      rewardType: rewardType,
+      durationDays: durationDays,
+      participantCount: participantCount ?? this.participantCount,
+      completedCount: completedCount ?? this.completedCount,
+      isActive: isActive ?? this.isActive,
+      claimStatus: nextClaimStatus,
+      certificateCode: certificateCode ?? this.certificateCode,
+      certificateUrl: certificateUrl ?? this.certificateUrl,
+      rewardNotes: rewardNotes ?? this.rewardNotes,
+      claimedAt: claimedAt ?? this.claimedAt,
+      approvedAt: approvedAt ?? this.approvedAt,
+    );
+  }
+}
+
+/// Template Kartu Bagikan / Stiker Jejak WISGO (sinkron dengan `/gamification/share-templates`)
+class PostingShareTemplate {
+  final String id;
+  final String templateName;
+  final String watermarkText;
+  final String qrDownloadUrl;
+  final String qrImageUrl;
+  final String backgroundBannerUrl;
+  final String badgePlaceholderText;
+  final String previewMode; // 'transparent_sticker' | 'full_card'
+
+  const PostingShareTemplate({
+    required this.id,
+    required this.templateName,
+    required this.watermarkText,
+    required this.qrDownloadUrl,
+    required this.qrImageUrl,
+    this.backgroundBannerUrl = '',
+    this.badgePlaceholderText = '',
+    this.previewMode = 'transparent_sticker',
+  });
+
+  factory PostingShareTemplate.fromJson(Map<String, dynamic> json) {
+    return PostingShareTemplate(
+      id: _parseString(json['id']),
+      templateName: _parseString(json['template_name']),
+      watermarkText: _parseString(json['watermark_text']),
+      qrDownloadUrl: _parseString(json['qr_download_url']),
+      qrImageUrl: _parseString(json['qr_image_url']),
+      backgroundBannerUrl: _parseString(json['background_banner_url']),
+      badgePlaceholderText: _parseString(json['badge_placeholder_text']),
+      previewMode: _parseString(
+        json['preview_mode'],
+        fallback: 'transparent_sticker',
+      ),
     );
   }
 }
