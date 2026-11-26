@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
+	"io"
 	"math"
 	"net/http"
 	"strconv"
@@ -36,6 +37,16 @@ func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	rg.GET("/gamification/certificate", h.GenerateGovernorCertificate)
 	rg.GET("/gamification/certificate/download", h.DownloadGovernorCertificateHTML)
 	rg.GET("/gamification/leaderboard", h.GetLeaderboard)
+
+	// Tab 1: Challenges CRUD, Progres & Klaim 2-Tahap
+	rg.GET("/gamification/challenges", h.GetChallenges)
+	rg.POST("/gamification/challenges/:id/claim", h.ClaimChallenge)
+	rg.GET("/gamification/admin/challenges", adminOnly, h.ListAdminChallenges)
+	rg.POST("/gamification/admin/challenges", adminOnly, h.CreateChallenge)
+	rg.PUT("/gamification/admin/challenges/:id", adminOnly, h.UpdateChallenge)
+	rg.DELETE("/gamification/admin/challenges/:id", adminOnly, h.DeleteChallenge)
+	rg.GET("/gamification/admin/challenge-claims", adminOnly, h.ListChallengeClaims)
+	rg.PUT("/gamification/admin/challenge-claims/:id/approve", adminOnly, h.ApproveChallengeClaim)
 }
 
 // extractBearerUserID mengekstrak user_id dari Bearer token WISGO jika tersedia.
@@ -381,4 +392,203 @@ func (h *Handler) DownloadGovernorCertificateHTML(c *gin.Context) {
 	}
 
 	c.Data(http.StatusOK, "text/html; charset=utf-8", buf.Bytes())
+}
+
+func respondChallengeError(c *gin.Context, err error) {
+	var valErr *ChallengeValidationError
+	if errors.As(err, &valErr) {
+		common.Error(c, http.StatusBadRequest, valErr.Error())
+		return
+	}
+	var ineligErr *IneligibleChallengeClaimError
+	if errors.As(err, &ineligErr) {
+		remaining := ineligErr.Required - ineligErr.Collected
+		if remaining < 0 {
+			remaining = 0
+		}
+		common.Error(c, http.StatusBadRequest, ineligErr.Error(), map[string]interface{}{
+			"progress_count":           ineligErr.Collected,
+			"target_destination_count": ineligErr.Required,
+			"remaining_destinations":   remaining,
+		})
+		return
+	}
+	if errors.Is(err, ErrChallengeNotFound) || errors.Is(err, ErrUserNotFound) || errors.Is(err, ErrClaimNotFound) {
+		common.Error(c, http.StatusNotFound, err.Error())
+		return
+	}
+	if errors.Is(err, ErrChallengeInactive) || errors.Is(err, ErrClaimNotReady) {
+		common.Error(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	common.Error(c, http.StatusInternalServerError, err.Error())
+}
+
+// GetChallenges menangani GET /api/v1/gamification/challenges
+func (h *Handler) GetChallenges(c *gin.Context) {
+	userID, statusCode, errMsg := resolveVerifiedUserID(c, c.Query("user_id"))
+	if statusCode != 0 {
+		common.Error(c, statusCode, errMsg, gin.H{"code": "USER_ID_MISMATCH"})
+		return
+	}
+
+	challenges, err := h.service.GetChallengesForUser(userID)
+	if err != nil {
+		respondChallengeError(c, err)
+		return
+	}
+
+	common.Success(c, http.StatusOK, fmt.Sprintf("Daftar %d tantangan Paspor Digital berhasil dimuat", len(challenges)), map[string]interface{}{
+		"total":      len(challenges),
+		"challenges": challenges,
+	})
+}
+
+// ClaimChallenge menangani POST /api/v1/gamification/challenges/:id/claim
+func (h *Handler) ClaimChallenge(c *gin.Context) {
+	challengeID := strings.TrimSpace(c.Param("id"))
+
+	var req ClaimChallengeRequest
+	if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
+		common.Error(c, http.StatusBadRequest, "Payload klaim tantangan tidak valid")
+		return
+	}
+	if strings.TrimSpace(req.UserID) == "" {
+		req.UserID = strings.TrimSpace(c.Query("user_id"))
+	}
+
+	verifiedUID, statusCode, errMsg := resolveVerifiedUserID(c, req.UserID)
+	if statusCode != 0 {
+		common.Error(c, statusCode, errMsg, gin.H{"code": "USER_ID_MISMATCH"})
+		return
+	}
+	if strings.TrimSpace(verifiedUID) == "" {
+		common.Error(c, http.StatusBadRequest, "user_id wajib disertakan untuk mengklaim hadiah tantangan", gin.H{
+			"code": "MISSING_USER_ID",
+		})
+		return
+	}
+
+	claim, alreadyClaimed, err := h.service.ClaimChallenge(challengeID, verifiedUID)
+	if err != nil {
+		respondChallengeError(c, err)
+		return
+	}
+
+	if alreadyClaimed {
+		msg := "Klaim hadiah sudah diajukan dan menunggu verifikasi Admin Dispar"
+		if claim.Status == ClaimStatusDelivered {
+			msg = "Hadiah sudah diterbitkan oleh Admin Dispar"
+		}
+		common.Success(c, http.StatusOK, msg, claim)
+		return
+	}
+
+	common.Success(c, http.StatusCreated, "Klaim hadiah berhasil diajukan, menunggu verifikasi Admin Dispar", claim)
+}
+
+// ListAdminChallenges menangani GET /api/v1/gamification/admin/challenges
+func (h *Handler) ListAdminChallenges(c *gin.Context) {
+	challenges, err := h.service.ListAdminChallenges()
+	if err != nil {
+		respondChallengeError(c, err)
+		return
+	}
+
+	common.Success(c, http.StatusOK, fmt.Sprintf("Daftar %d tantangan admin berhasil dimuat", len(challenges)), map[string]interface{}{
+		"total":      len(challenges),
+		"challenges": challenges,
+	})
+}
+
+// CreateChallenge menangani POST /api/v1/gamification/admin/challenges
+func (h *Handler) CreateChallenge(c *gin.Context) {
+	var req UpsertChallengeRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		common.Error(c, http.StatusBadRequest, "Payload pembuatan tantangan tidak valid")
+		return
+	}
+
+	adminID := strings.TrimSpace(c.GetString("user_id"))
+	if adminID == "" {
+		adminID = "usr-admin-01"
+	}
+
+	created, err := h.service.CreateChallenge(adminID, req)
+	if err != nil {
+		respondChallengeError(c, err)
+		return
+	}
+
+	common.Success(c, http.StatusCreated, fmt.Sprintf("Tantangan '%s' berhasil dibuat", created.Title), created)
+}
+
+// UpdateChallenge menangani PUT /api/v1/gamification/admin/challenges/:id
+func (h *Handler) UpdateChallenge(c *gin.Context) {
+	id := strings.TrimSpace(c.Param("id"))
+
+	var req UpsertChallengeRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		common.Error(c, http.StatusBadRequest, "Payload pembaruan tantangan tidak valid")
+		return
+	}
+
+	updated, err := h.service.UpdateChallenge(id, req)
+	if err != nil {
+		respondChallengeError(c, err)
+		return
+	}
+
+	common.Success(c, http.StatusOK, fmt.Sprintf("Tantangan '%s' berhasil diperbarui", updated.Title), updated)
+}
+
+// DeleteChallenge menangani DELETE /api/v1/gamification/admin/challenges/:id
+func (h *Handler) DeleteChallenge(c *gin.Context) {
+	id := strings.TrimSpace(c.Param("id"))
+
+	if err := h.service.DeleteChallenge(id); err != nil {
+		respondChallengeError(c, err)
+		return
+	}
+
+	common.Success(c, http.StatusOK, "Tantangan berhasil dihapus", map[string]interface{}{
+		"deleted_id": id,
+	})
+}
+
+// ListChallengeClaims menangani GET /api/v1/gamification/admin/challenge-claims
+func (h *Handler) ListChallengeClaims(c *gin.Context) {
+	claims, err := h.service.ListChallengeClaims()
+	if err != nil {
+		respondChallengeError(c, err)
+		return
+	}
+
+	common.Success(c, http.StatusOK, fmt.Sprintf("Daftar %d klaim hadiah tantangan berhasil dimuat", len(claims)), map[string]interface{}{
+		"total":  len(claims),
+		"claims": claims,
+	})
+}
+
+// ApproveChallengeClaim menangani PUT /api/v1/gamification/admin/challenge-claims/:id/approve
+func (h *Handler) ApproveChallengeClaim(c *gin.Context) {
+	claimID := strings.TrimSpace(c.Param("id"))
+
+	var req ApproveClaimRequest
+	if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
+		common.Error(c, http.StatusBadRequest, "Payload persetujuan klaim hadiah tidak valid")
+		return
+	}
+
+	claim, alreadyApproved, err := h.service.ApproveChallengeClaim(claimID, req)
+	if err != nil {
+		respondChallengeError(c, err)
+		return
+	}
+
+	msg := "Hadiah tantangan berhasil disetujui dan diterbitkan (HADIAH_TERKIRIM)"
+	if alreadyApproved {
+		msg = "Hadiah tantangan sudah diterbitkan sebelumnya"
+	}
+	common.Success(c, http.StatusOK, msg, claim)
 }

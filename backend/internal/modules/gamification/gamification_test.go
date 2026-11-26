@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -566,4 +567,374 @@ func TestGamificationSecurity_AdminUtamaJWT(t *testing.T) {
 		})
 	}
 }
+
+func TestChallenges_StrictTargetsAndTwoStageClaimFlow(t *testing.T) {
+	r, _ := setupTestRouter()
+
+	adminUtamaHeader := "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9." +
+		base64.RawURLEncoding.EncodeToString([]byte(`{"sub":"usr-admin-komando-01","role":"admin_utama"}`)) +
+		".wisgo_sig_komando_2026"
+
+	// 0. Guest GET /gamification/challenges tanpa user_id mengembalikan 3 starter challenges aktif dengan progress 0
+	wGuest := httptest.NewRecorder()
+	r.ServeHTTP(wGuest, httptest.NewRequest(http.MethodGet, "/api/v1/gamification/challenges", nil))
+	if wGuest.Code != http.StatusOK {
+		t.Fatalf("Expected 200 OK for guest GET /challenges, got %d; body=%s", wGuest.Code, wGuest.Body.String())
+	}
+	var respGuest common.ResponseStandar
+	_ = json.Unmarshal(wGuest.Body.Bytes(), &respGuest)
+	guestData, ok := respGuest.Data.(map[string]interface{})
+	if !ok {
+		t.Fatalf("Expected map data on GET /challenges, got %T", respGuest.Data)
+	}
+	guestChallenges, ok := guestData["challenges"].([]interface{})
+	if !ok || len(guestChallenges) < 3 {
+		t.Fatalf("Expected >= 3 seeded starter challenges, got %v", guestData["challenges"])
+	}
+
+	// 1. Admin mencoba membuat challenge dengan destinasi non-paspor (dest-999 / Objek Tak Ada) -> 400 Bad Request
+	invalidByID, _ := json.Marshal(UpsertChallengeRequest{
+		Title:                  "Tantangan Ilegal ID",
+		Category:               "Alam & Geopark",
+		Description:            "Mengandung destinasi di luar 10 spot paspor",
+		TargetDestinationCount: 1,
+		TargetDestinationIDs:   []string{"dest-999"},
+		RewardTitle:            "100 XP",
+		RewardType:             "Badge Khusus",
+		RewardPoints:           100,
+		DurationDays:           30,
+	})
+	wInvalidID := httptest.NewRecorder()
+	reqInvalidID := httptest.NewRequest(http.MethodPost, "/api/v1/gamification/admin/challenges", bytes.NewReader(invalidByID))
+	reqInvalidID.Header.Set("Content-Type", "application/json")
+	reqInvalidID.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+	r.ServeHTTP(wInvalidID, reqInvalidID)
+	if wInvalidID.Code != http.StatusBadRequest {
+		t.Fatalf("Expected 400 Bad Request for non-passport target ID dest-999, got %d; body=%s", wInvalidID.Code, wInvalidID.Body.String())
+	}
+
+	invalidByName, _ := json.Marshal(UpsertChallengeRequest{
+		Title:                  "Tantangan Ilegal Nama",
+		Category:               "Alam & Geopark",
+		Description:            "Mengandung nama destinasi non-paspor",
+		TargetDestinationCount: 1,
+		TargetDestinations:     []string{"Objek Tak Ada"},
+		RewardTitle:            "100 XP",
+		RewardType:             "Badge Khusus",
+		RewardPoints:           100,
+		DurationDays:           30,
+	})
+	wInvalidName := httptest.NewRecorder()
+	reqInvalidName := httptest.NewRequest(http.MethodPost, "/api/v1/gamification/admin/challenges", bytes.NewReader(invalidByName))
+	reqInvalidName.Header.Set("Content-Type", "application/json")
+	reqInvalidName.Header.Set("Authorization", "Bearer "+adminUtamaHeader)
+	r.ServeHTTP(wInvalidName, reqInvalidName)
+	if wInvalidName.Code != http.StatusBadRequest {
+		t.Fatalf("Expected 400 Bad Request for non-passport target name, got %d; body=%s", wInvalidName.Code, wInvalidName.Body.String())
+	}
+
+	// 1b. Non-admin (tourist) ditolak 403 pada admin endpoint
+	validCreateBody, _ := json.Marshal(UpsertChallengeRequest{
+		Title:                  "Misi 2 Ikon Harau & Jam Gadang",
+		CheckinTagline:         "Selesaikan 2 spot ikonik utama",
+		Category:               "Alam & Geopark",
+		Description:            "Kunjungi Lembah Harau dan Jam Gadang Bukittinggi.",
+		TargetDestinationCount: 2,
+		TargetDestinationIDs:   []string{"dest-001", "dest-002"},
+		RewardTitle:            "250 XP + Lencana Dwi Ikon Minang",
+		RewardType:             "Badge Khusus",
+		RewardPoints:           250,
+		DurationDays:           30,
+	})
+	wTourist := httptest.NewRecorder()
+	reqTourist := httptest.NewRequest(http.MethodPost, "/api/v1/gamification/admin/challenges", bytes.NewReader(validCreateBody))
+	reqTourist.Header.Set("Content-Type", "application/json")
+	reqTourist.Header.Set("Authorization", "Bearer "+middleware.TokenTourist)
+	r.ServeHTTP(wTourist, reqTourist)
+	if wTourist.Code != http.StatusForbidden {
+		t.Fatalf("Expected 403 Forbidden for tourist creating challenge, got %d", wTourist.Code)
+	}
+
+	// 2. Admin membuat challenge valid dengan 2 spot aktif (dest-001, dest-002) -> 201 Created
+	wCreate := httptest.NewRecorder()
+	reqCreate := httptest.NewRequest(http.MethodPost, "/api/v1/gamification/admin/challenges", bytes.NewReader(validCreateBody))
+	reqCreate.Header.Set("Content-Type", "application/json")
+	reqCreate.Header.Set("Authorization", "Bearer "+adminUtamaHeader)
+	r.ServeHTTP(wCreate, reqCreate)
+	if wCreate.Code != http.StatusCreated {
+		t.Fatalf("Expected 201 Created for valid challenge, got %d; body=%s", wCreate.Code, wCreate.Body.String())
+	}
+	var respCreate common.ResponseStandar
+	_ = json.Unmarshal(wCreate.Body.Bytes(), &respCreate)
+	createdMap := respCreate.Data.(map[string]interface{})
+	challengeID, _ := createdMap["id"].(string)
+	if challengeID == "" {
+		t.Fatalf("Expected non-empty created challenge id, got %+v", createdMap)
+	}
+
+	// Cek GET /gamification/challenges?user_id=usr-chl-1 menunjukkan 0/2 & DALAM_PROGRES
+	wUserList0 := httptest.NewRecorder()
+	r.ServeHTTP(wUserList0, httptest.NewRequest(http.MethodGet, "/api/v1/gamification/challenges?user_id=usr-chl-1", nil))
+	if wUserList0.Code != http.StatusOK {
+		t.Fatalf("Expected 200 OK on GET /challenges?user_id=usr-chl-1, got %d", wUserList0.Code)
+	}
+	var respList0 common.ResponseStandar
+	_ = json.Unmarshal(wUserList0.Body.Bytes(), &respList0)
+	list0 := respList0.Data.(map[string]interface{})["challenges"].([]interface{})
+	var found0 map[string]interface{}
+	for _, raw := range list0 {
+		m := raw.(map[string]interface{})
+		if m["id"] == challengeID {
+			found0 = m
+			break
+		}
+	}
+	if found0 == nil {
+		t.Fatalf("Created challenge %s not found in GET /challenges", challengeID)
+	}
+	if int(found0["progress_count"].(float64)) != 0 || int(found0["target_destination_count"].(float64)) != 2 || found0["claim_status"] != "DALAM_PROGRES" {
+		t.Fatalf("Expected 0/2 DALAM_PROGRES for usr-chl-1, got %+v", found0)
+	}
+
+	// 3. Klaim tanpa user_id -> 400 MISSING_USER_ID; klaim sebelum 2/2 terpenuhi -> 400 Bad Request
+	wMissingUID := httptest.NewRecorder()
+	reqMissingUID := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/v1/gamification/challenges/%s/claim", challengeID), bytes.NewReader([]byte(`{}`)))
+	reqMissingUID.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(wMissingUID, reqMissingUID)
+	if wMissingUID.Code != http.StatusBadRequest {
+		t.Fatalf("Expected 400 Bad Request for missing user_id on claim, got %d; body=%s", wMissingUID.Code, wMissingUID.Body.String())
+	}
+
+	claimBody, _ := json.Marshal(ClaimChallengeRequest{UserID: "usr-chl-1"})
+	wEarlyClaim := httptest.NewRecorder()
+	reqEarlyClaim := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/v1/gamification/challenges/%s/claim", challengeID), bytes.NewReader(claimBody))
+	reqEarlyClaim.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(wEarlyClaim, reqEarlyClaim)
+	if wEarlyClaim.Code != http.StatusBadRequest {
+		t.Fatalf("Expected 400 Bad Request for claiming before 2/2, got %d; body=%s", wEarlyClaim.Code, wEarlyClaim.Body.String())
+	}
+
+	// 4. Check-in GPS valid di dest-001 dan dest-002
+	for _, s := range []struct {
+		id  string
+		lat float64
+		lon float64
+	}{
+		{"dest-001", -0.1023, 100.6728},
+		{"dest-002", -0.30519, 100.36947},
+	} {
+		b, _ := json.Marshal(CheckInRequest{
+			UserID:        "usr-chl-1",
+			DestinationID: s.id,
+			Latitude:      s.lat,
+			Longitude:     s.lon,
+		})
+		wCI := httptest.NewRecorder()
+		reqCI := httptest.NewRequest(http.MethodPost, "/api/v1/gamification/checkin", bytes.NewReader(b))
+		reqCI.Header.Set("Content-Type", "application/json")
+		r.ServeHTTP(wCI, reqCI)
+		if wCI.Code != http.StatusOK {
+			t.Fatalf("Failed GPS check-in at %s: %d %s", s.id, wCI.Code, wCI.Body.String())
+		}
+	}
+
+	// 4a. Sebelum claim dipanggil, GET /challenges tetap berstatus DALAM_PROGRES dengan progress_count=2
+	wReadyCheck := httptest.NewRecorder()
+	r.ServeHTTP(wReadyCheck, httptest.NewRequest(http.MethodGet, "/api/v1/gamification/challenges?user_id=usr-chl-1", nil))
+	var respReadyCheck common.ResponseStandar
+	_ = json.Unmarshal(wReadyCheck.Body.Bytes(), &respReadyCheck)
+	for _, raw := range respReadyCheck.Data.(map[string]interface{})["challenges"].([]interface{}) {
+		m := raw.(map[string]interface{})
+		if m["id"] == challengeID {
+			if int(m["progress_count"].(float64)) != 2 || m["claim_status"] != "DALAM_PROGRES" {
+				t.Fatalf("Expected 2/2 still DALAM_PROGRES prior to claim, got %+v", m)
+			}
+		}
+	}
+
+	// 4b. Klaim dengan spoofed Bearer user_id -> 403 Forbidden
+	wSpoof := httptest.NewRecorder()
+	reqSpoof := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/v1/gamification/challenges/%s/claim", challengeID), bytes.NewReader(claimBody))
+	reqSpoof.Header.Set("Content-Type", "application/json")
+	reqSpoof.Header.Set("Authorization", "Bearer jwt-wisgo-usr-attacker-1700000000")
+	r.ServeHTTP(wSpoof, reqSpoof)
+	if wSpoof.Code != http.StatusForbidden {
+		t.Fatalf("Expected 403 Forbidden on spoofed Bearer user_id claim, got %d; body=%s", wSpoof.Code, wSpoof.Body.String())
+	}
+
+	// 4c. Klaim sah setelah 2/2 -> 201 Created dengan status SIAP_KLAIM
+	wClaim1 := httptest.NewRecorder()
+	reqClaim1 := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/v1/gamification/challenges/%s/claim", challengeID), bytes.NewReader(claimBody))
+	reqClaim1.Header.Set("Content-Type", "application/json")
+	reqClaim1.Header.Set("Authorization", "Bearer jwt-wisgo-usr-chl-1-1700000000")
+	r.ServeHTTP(wClaim1, reqClaim1)
+	if wClaim1.Code != http.StatusCreated {
+		t.Fatalf("Expected 201 Created on valid challenge claim, got %d; body=%s", wClaim1.Code, wClaim1.Body.String())
+	}
+	var respClaim1 common.ResponseStandar
+	_ = json.Unmarshal(wClaim1.Body.Bytes(), &respClaim1)
+	claimData1 := respClaim1.Data.(map[string]interface{})
+	claimID, _ := claimData1["id"].(string)
+	if claimID == "" || claimData1["status"] != "SIAP_KLAIM" {
+		t.Fatalf("Expected SIAP_KLAIM claim with non-empty id, got %+v", claimData1)
+	}
+
+	// 4d. Repeat claim -> 200 OK idempotent
+	wClaim2 := httptest.NewRecorder()
+	reqClaim2 := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/v1/gamification/challenges/%s/claim", challengeID), bytes.NewReader(claimBody))
+	reqClaim2.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(wClaim2, reqClaim2)
+	if wClaim2.Code != http.StatusOK {
+		t.Fatalf("Expected 200 OK for repeat claim, got %d; body=%s", wClaim2.Code, wClaim2.Body.String())
+	}
+	var respClaim2 common.ResponseStandar
+	_ = json.Unmarshal(wClaim2.Body.Bytes(), &respClaim2)
+	claimData2 := respClaim2.Data.(map[string]interface{})
+	if claimData2["id"] != claimID || claimData2["status"] != "SIAP_KLAIM" {
+		t.Fatalf("Expected identical SIAP_KLAIM row on repeat claim, got %+v", claimData2)
+	}
+
+	// 5. Admin GET /gamification/admin/challenge-claims berisi baris SIAP_KLAIM
+	wClaimsList := httptest.NewRecorder()
+	reqClaimsList := httptest.NewRequest(http.MethodGet, "/api/v1/gamification/admin/challenge-claims", nil)
+	reqClaimsList.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+	r.ServeHTTP(wClaimsList, reqClaimsList)
+	if wClaimsList.Code != http.StatusOK {
+		t.Fatalf("Expected 200 OK on GET /admin/challenge-claims, got %d; body=%s", wClaimsList.Code, wClaimsList.Body.String())
+	}
+	var respClaimsList common.ResponseStandar
+	_ = json.Unmarshal(wClaimsList.Body.Bytes(), &respClaimsList)
+	claimsArr := respClaimsList.Data.(map[string]interface{})["claims"].([]interface{})
+	foundClaimInAdmin := false
+	for _, raw := range claimsArr {
+		m := raw.(map[string]interface{})
+		if m["id"] == claimID && m["status"] == "SIAP_KLAIM" && m["challenge_id"] == challengeID {
+			foundClaimInAdmin = true
+			break
+		}
+	}
+	if !foundClaimInAdmin {
+		t.Fatalf("Expected claim %s with SIAP_KLAIM in /admin/challenge-claims, got %+v", claimID, claimsArr)
+	}
+
+	// 6. Admin PUT /gamification/admin/challenge-claims/:claimId/approve -> 200 HADIAH_TERKIRIM + certificate_code
+	approveBody, _ := json.Marshal(ApproveClaimRequest{
+		RewardNotes: "Hadiah dan sertifikat resmi diterbitkan Dispar.",
+	})
+	wApprove1 := httptest.NewRecorder()
+	reqApprove1 := httptest.NewRequest(http.MethodPut, fmt.Sprintf("/api/v1/gamification/admin/challenge-claims/%s/approve", claimID), bytes.NewReader(approveBody))
+	reqApprove1.Header.Set("Content-Type", "application/json")
+	reqApprove1.Header.Set("Authorization", "Bearer "+adminUtamaHeader)
+	r.ServeHTTP(wApprove1, reqApprove1)
+	if wApprove1.Code != http.StatusOK {
+		t.Fatalf("Expected 200 OK on approve claim, got %d; body=%s", wApprove1.Code, wApprove1.Body.String())
+	}
+	var respApprove1 common.ResponseStandar
+	_ = json.Unmarshal(wApprove1.Body.Bytes(), &respApprove1)
+	approveData1 := respApprove1.Data.(map[string]interface{})
+	certCode, _ := approveData1["certificate_code"].(string)
+	if approveData1["status"] != "HADIAH_TERKIRIM" || certCode == "" {
+		t.Fatalf("Expected HADIAH_TERKIRIM and non-empty certificate_code, got %+v", approveData1)
+	}
+
+	// 6b. Repeat approve -> 200 OK dengan certificate_code identik (idempoten)
+	wApprove2 := httptest.NewRecorder()
+	reqApprove2 := httptest.NewRequest(http.MethodPut, fmt.Sprintf("/api/v1/gamification/admin/challenge-claims/%s/approve", claimID), bytes.NewReader(approveBody))
+	reqApprove2.Header.Set("Content-Type", "application/json")
+	reqApprove2.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+	r.ServeHTTP(wApprove2, reqApprove2)
+	if wApprove2.Code != http.StatusOK {
+		t.Fatalf("Expected 200 OK on repeat approve, got %d; body=%s", wApprove2.Code, wApprove2.Body.String())
+	}
+	var respApprove2 common.ResponseStandar
+	_ = json.Unmarshal(wApprove2.Body.Bytes(), &respApprove2)
+	approveData2 := respApprove2.Data.(map[string]interface{})
+	if approveData2["status"] != "HADIAH_TERKIRIM" || approveData2["certificate_code"] != certCode {
+		t.Fatalf("Expected identical certificate_code %q on repeat approve, got %+v", certCode, approveData2)
+	}
+
+	// 6c. GET /gamification/challenges?user_id=usr-chl-1 merefleksikan HADIAH_TERKIRIM & certificate_code
+	wUserList1 := httptest.NewRecorder()
+	r.ServeHTTP(wUserList1, httptest.NewRequest(http.MethodGet, "/api/v1/gamification/challenges?user_id=usr-chl-1", nil))
+	if wUserList1.Code != http.StatusOK {
+		t.Fatalf("Expected 200 OK on GET /challenges?user_id=usr-chl-1 post-approve, got %d", wUserList1.Code)
+	}
+	var respList1 common.ResponseStandar
+	_ = json.Unmarshal(wUserList1.Body.Bytes(), &respList1)
+	list1 := respList1.Data.(map[string]interface{})["challenges"].([]interface{})
+	var found1 map[string]interface{}
+	for _, raw := range list1 {
+		m := raw.(map[string]interface{})
+		if m["id"] == challengeID {
+			found1 = m
+			break
+		}
+	}
+	if found1 == nil || int(found1["progress_count"].(float64)) != 2 || found1["claim_status"] != "HADIAH_TERKIRIM" || found1["certificate_code"] != certCode {
+		t.Fatalf("Expected 2/2 HADIAH_TERKIRIM with cert %q, got %+v", certCode, found1)
+	}
+
+	// 7. Admin PUT update & DELETE challenge lifecycle
+	updateBody, _ := json.Marshal(UpsertChallengeRequest{
+		Title:                  "Misi 2 Ikon Harau & Jam Gadang (Revisi)",
+		CheckinTagline:         "Tagline diperbarui",
+		Category:               "Budaya & Nagari",
+		Description:            "Deskripsi diperbarui",
+		TargetDestinationCount: 2,
+		TargetDestinationIDs:   []string{"dest-001", "dest-002"},
+		RewardTitle:            "250 XP + Sertifikat",
+		RewardType:             "Sertifikat & XP",
+		RewardPoints:           250,
+		DurationDays:           45,
+	})
+	wUpdate := httptest.NewRecorder()
+	reqUpdate := httptest.NewRequest(http.MethodPut, fmt.Sprintf("/api/v1/gamification/admin/challenges/%s", challengeID), bytes.NewReader(updateBody))
+	reqUpdate.Header.Set("Content-Type", "application/json")
+	reqUpdate.Header.Set("Authorization", "Bearer "+adminUtamaHeader)
+	r.ServeHTTP(wUpdate, reqUpdate)
+	if wUpdate.Code != http.StatusOK {
+		t.Fatalf("Expected 200 OK on PUT /admin/challenges/:id, got %d; body=%s", wUpdate.Code, wUpdate.Body.String())
+	}
+
+	// GET /admin/challenges harus memuat participant_count >= 1 & completed_count >= 1
+	wAdminList := httptest.NewRecorder()
+	reqAdminList := httptest.NewRequest(http.MethodGet, "/api/v1/gamification/admin/challenges", nil)
+	reqAdminList.Header.Set("Authorization", "Bearer "+adminUtamaHeader)
+	r.ServeHTTP(wAdminList, reqAdminList)
+	if wAdminList.Code != http.StatusOK {
+		t.Fatalf("Expected 200 OK on GET /admin/challenges, got %d; body=%s", wAdminList.Code, wAdminList.Body.String())
+	}
+	var respAdminList common.ResponseStandar
+	_ = json.Unmarshal(wAdminList.Body.Bytes(), &respAdminList)
+	adminChs := respAdminList.Data.(map[string]interface{})["challenges"].([]interface{})
+	var adminFound map[string]interface{}
+	for _, raw := range adminChs {
+		m := raw.(map[string]interface{})
+		if m["id"] == challengeID {
+			adminFound = m
+			break
+		}
+	}
+	if adminFound == nil || int(adminFound["participant_count"].(float64)) < 1 || int(adminFound["completed_count"].(float64)) < 1 {
+		t.Fatalf("Expected updated challenge with participant_count>=1 and completed_count>=1, got %+v", adminFound)
+	}
+
+	// DELETE challenge & pastikan setelah dihapus mengembalikan 404
+	wDel := httptest.NewRecorder()
+	reqDel := httptest.NewRequest(http.MethodDelete, fmt.Sprintf("/api/v1/gamification/admin/challenges/%s", challengeID), nil)
+	reqDel.Header.Set("Authorization", "Bearer "+adminUtamaHeader)
+	r.ServeHTTP(wDel, reqDel)
+	if wDel.Code != http.StatusOK {
+		t.Fatalf("Expected 200 OK on DELETE /admin/challenges/:id, got %d; body=%s", wDel.Code, wDel.Body.String())
+	}
+
+	wAfterDel := httptest.NewRecorder()
+	reqAfterDel := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/v1/gamification/challenges/%s/claim", challengeID), bytes.NewReader(claimBody))
+	reqAfterDel.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(wAfterDel, reqAfterDel)
+	if wAfterDel.Code != http.StatusNotFound {
+		t.Fatalf("Expected 404 Not Found after deleting challenge, got %d", wAfterDel.Code)
+	}
+}
+
 

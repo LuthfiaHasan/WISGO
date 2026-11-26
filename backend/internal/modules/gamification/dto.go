@@ -85,3 +85,91 @@ type LeaderboardEntry struct {
 	Tier           string    `json:"tier"`
 	LastCheckInAt  time.Time `json:"last_checkin_at"`
 }
+
+const (
+	ClaimStatusInProgress = "DALAM_PROGRES"
+	ClaimStatusReady      = "SIAP_KLAIM"
+	ClaimStatusDelivered  = "HADIAH_TERKIRIM"
+)
+
+// ChallengeItem entitas misi tantangan resmi Paspor Digital Sumbar
+type ChallengeItem struct {
+	ID                     string     `json:"id"`
+	CreatedByAdminID       string     `json:"created_by_admin_id"`
+	Title                  string     `json:"title"`
+	CheckinTagline         string     `json:"checkin_tagline"`
+	Category               string     `json:"category"`
+	Description            string     `json:"description"`
+	TargetDestinationCount int        `json:"target_destination_count"`
+	TargetDestinationIDs   []string   `json:"target_destination_ids"`
+	TargetDestinations     []string   `json:"target_destinations"`
+	RewardTitle            string     `json:"reward_title"`
+	RewardType             string     `json:"reward_type"`
+	RewardPoints           int        `json:"reward_points"`
+	DurationDays           int        `json:"duration_days"`
+	ParticipantCount       int        `json:"participant_count"`
+	CompletedCount         int        `json:"completed_count"`
+	IsActive               bool       `json:"is_active"`
+	CreatedAt              time.Time  `json:"created_at"`
+	ExpiresAt              *time.Time `json:"expires_at,omitempty"`
+}
+
+// UserChallengeView tantangan aktif beserta progres dinamis dan status klaim wisatawan
+type UserChallengeView struct {
+	ChallengeItem
+	ProgressCount         int        `json:"progress_count"`
+	MatchedDestinationIDs []string   `json:"matched_destination_ids"`
+	ClaimStatus           string     `json:"claim_status"`
+	CertificateCode       string     `json:"certificate_code,omitempty"`
+	CertificateURL        string     `json:"certificate_url,omitempty"`
+	RewardNotes           string     `json:"reward_notes,omitempty"`
+	ClaimedAt             *time.Time `json:"claimed_at,omitempty"`
+	ApprovedAt            *time.Time `json:"approved_at,omitempty"`
+}
+
+// UpsertChallengeRequest payload POST/PUT /api/v1/gamification/admin/challenges
+type UpsertChallengeRequest struct {
+	Title                  string   `json:"title"`
+	CheckinTagline         string   `json:"checkin_tagline"`
+	Category               string   `json:"category"`
+	Description            string   `json:"description"`
+	TargetDestinationCount int      `json:"target_destination_count"`
+	TargetDestinationIDs   []string `json:"target_destination_ids"`
+	TargetDestinations     []string `json:"target_destinations"`
+	RewardTitle            string   `json:"reward_title"`
+	RewardType             string   `json:"reward_type"`
+	RewardPoints           int      `json:"reward_points"`
+	DurationDays           int      `json:"duration_days"`
+	IsActive               *bool    `json:"is_active,omitempty"`
+}
+
+// ClaimChallengeRequest payload POST /api/v1/gamification/challenges/:id/claim
+type ClaimChallengeRequest struct {
+	UserID string `json:"user_id"`
+}
+
+// UserChallengeRewardItem data klaim & penerbitan hadiah tantangan wisatawan
+type UserChallengeRewardItem struct {
+	ID                     string     `json:"id"`
+	ChallengeID            string     `json:"challenge_id"`
+	ChallengeTitle         string     `json:"challenge_title"`
+	UserID                 string     `json:"user_id"`
+	TouristName            string     `json:"tourist_name"`
+	TouristPhone           string     `json:"tourist_phone"`
+	ProgressCount          int        `json:"progress_count"`
+	TargetDestinationCount int        `json:"target_destination_count"`
+	Status                 string     `json:"status"`
+	JenisReward            string     `json:"jenis_reward"`
+	Reward                 string     `json:"reward"`
+	CertificateCode        string     `json:"certificate_code,omitempty"`
+	CertificateURL         string     `json:"certificate_url,omitempty"`
+	CompletedAt            *time.Time `json:"completed_at,omitempty"`
+	ClaimedAt              *time.Time `json:"claimed_at,omitempty"`
+	ApprovedAt             *time.Time `json:"approved_at,omitempty"`
+	RewardNotes            string     `json:"reward_notes,omitempty"`
+}
+
+// ApproveClaimRequest payload PUT /api/v1/gamification/admin/challenge-claims/:id/approve
+type ApproveClaimRequest struct {
+	RewardNotes string `json:"reward_notes"`
+}

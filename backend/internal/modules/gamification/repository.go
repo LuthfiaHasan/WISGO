@@ -1,16 +1,109 @@
 package gamification
 
 import (
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/LuthfiaHasan/WISGO/backend/internal/models"
 )
 
-// Repository antarmuka penyimpanan data stempel paspor digital, titik ikonik, dan sertifikat
+var (
+	ErrChallengeNotFound = errors.New("tantangan tidak ditemukan")
+	ErrChallengeInactive = errors.New("tantangan sedang tidak aktif atau masa berlaku telah berakhir")
+	ErrUserNotFound      = errors.New("pengguna tidak ditemukan di database")
+	ErrClaimNotFound     = errors.New("data klaim hadiah tantangan tidak ditemukan")
+	ErrClaimNotReady     = errors.New("klaim belum berstatus SIAP_KLAIM sehingga tidak dapat disetujui")
+)
+
+// IneligibleChallengeClaimError error saat progres destinasi belum memenuhi target tantangan
+type IneligibleChallengeClaimError struct {
+	Collected int
+	Required  int
+}
+
+func (e *IneligibleChallengeClaimError) Error() string {
+	remaining := e.Required - e.Collected
+	if remaining < 0 {
+		remaining = 0
+	}
+	return fmt.Sprintf("Progres tantangan belum mencukupi (%d dari %d destinasi). Kunjungi %d destinasi target lagi untuk klaim hadiah.", e.Collected, e.Required, remaining)
+}
+
+var challengeIDSeq atomic.Int64
+
+func generateChallengeID(now time.Time) string {
+	seq := challengeIDSeq.Add(1)
+	return fmt.Sprintf("chl-%d-%d", now.UnixNano(), seq)
+}
+
+func generateClaimID(now time.Time) string {
+	seq := challengeIDSeq.Add(1)
+	return fmt.Sprintf("ucr-%d-%d", now.UnixNano(), seq)
+}
+
+func generateChallengeCertCode(now time.Time) string {
+	seq := challengeIDSeq.Add(1)
+	suffix := ((now.UnixNano() / 1000) + seq) % 100000
+	if suffix < 0 {
+		suffix = -suffix
+	}
+	return fmt.Sprintf("WG-CERT-%d-%05d", now.Year(), suffix)
+}
+
+func challengeCertURL(userID string) string {
+	return fmt.Sprintf("/api/v1/gamification/certificate/download?user_id=%s", userID)
+}
+
+func defaultRewardNotes(notes string) string {
+	trimmed := strings.TrimSpace(notes)
+	if trimmed != "" {
+		return trimmed
+	}
+	return "E-Sertifikat & hadiah tantangan telah diterbitkan resmi oleh Admin Dispar Sumbar."
+}
+
+func normalizeChallengeRewardFields(ch ChallengeItem) (string, string) {
+	jenisReward := strings.TrimSpace(ch.RewardType)
+	if jenisReward == "" {
+		jenisReward = "Hadiah Tantangan"
+	}
+	reward := strings.TrimSpace(ch.RewardTitle)
+	if reward == "" {
+		reward = strings.TrimSpace(ch.Title)
+	}
+	return jenisReward, reward
+}
+
+func cloneTimePtr(t *time.Time) *time.Time {
+	if t == nil {
+		return nil
+	}
+	cp := *t
+	return &cp
+}
+
+func cloneChallengeItem(ch ChallengeItem) ChallengeItem {
+	cp := ch
+	cp.TargetDestinationIDs = append([]string{}, ch.TargetDestinationIDs...)
+	cp.TargetDestinations = append([]string{}, ch.TargetDestinations...)
+	cp.ExpiresAt = cloneTimePtr(ch.ExpiresAt)
+	return cp
+}
+
+func cloneRewardItem(rw UserChallengeRewardItem) UserChallengeRewardItem {
+	cp := rw
+	cp.CompletedAt = cloneTimePtr(rw.CompletedAt)
+	cp.ClaimedAt = cloneTimePtr(rw.ClaimedAt)
+	cp.ApprovedAt = cloneTimePtr(rw.ApprovedAt)
+	return cp
+}
+
+// Repository antarmuka penyimpanan data stempel paspor digital, titik ikonik, sertifikat, dan tantangan
 type Repository interface {
 	GetIconicSpots() []models.IconicSpotItem
 	GetSpotByID(id string) (*models.IconicSpotItem, bool)
@@ -20,6 +113,17 @@ type Repository interface {
 	SaveCertificate(userID string, cert CertificateResponse) error
 	GetCertificate(userID string) (*CertificateResponse, bool)
 	GetLeaderboard(limit int) ([]LeaderboardEntry, error)
+
+	// Tab 1: Challenges CRUD, Progres & Klaim 2-Tahap
+	ListChallenges(includeInactive bool) ([]ChallengeItem, error)
+	GetChallengeByID(id string) (*ChallengeItem, bool, error)
+	CreateChallenge(item ChallengeItem) (*ChallengeItem, error)
+	UpdateChallenge(id string, item ChallengeItem) (*ChallengeItem, error)
+	DeleteChallenge(id string) error
+	GetUserChallengeRewards(userID string) (map[string]UserChallengeRewardItem, error)
+	SubmitChallengeClaim(challenge ChallengeItem, userID string, progressCount int) (*UserChallengeRewardItem, bool, error)
+	ListChallengeClaims() ([]UserChallengeRewardItem, error)
+	ApproveChallengeClaim(claimID, rewardNotes string) (*UserChallengeRewardItem, bool, error)
 }
 
 func computeGeodeTier(stamps, required int) string {
@@ -169,20 +273,26 @@ func normalizeSpotLookupID(id string) string {
 }
 
 type inMemoryRepository struct {
-	mu           sync.RWMutex
-	iconicSpots  []models.IconicSpotItem
-	allCatalog   map[string]models.IconicSpotItem
-	passports    map[string]map[string]time.Time // key: user_id -> destination_id -> time
-	certificates map[string]CertificateResponse  // key: user_id -> cert
+	mu                 sync.RWMutex
+	iconicSpots        []models.IconicSpotItem
+	allCatalog         map[string]models.IconicSpotItem
+	passports          map[string]map[string]time.Time    // key: user_id -> destination_id -> time
+	certificates       map[string]CertificateResponse     // key: user_id -> cert
+	challenges         map[string]ChallengeItem           // key: challenge_id
+	challengeRewards   map[string]UserChallengeRewardItem // key: claim_id
+	userChallengeIndex map[string]string                  // key: challenge_id::user_id -> claim_id
 }
 
 // NewRepository membuat instance repository gamifikasi in-memory
 func NewRepository() Repository {
 	repo := &inMemoryRepository{
-		iconicSpots:  make([]models.IconicSpotItem, 0),
-		allCatalog:   make(map[string]models.IconicSpotItem),
-		passports:    make(map[string]map[string]time.Time),
-		certificates: make(map[string]CertificateResponse),
+		iconicSpots:        make([]models.IconicSpotItem, 0),
+		allCatalog:         make(map[string]models.IconicSpotItem),
+		passports:          make(map[string]map[string]time.Time),
+		certificates:       make(map[string]CertificateResponse),
+		challenges:         make(map[string]ChallengeItem),
+		challengeRewards:   make(map[string]UserChallengeRewardItem),
+		userChallengeIndex: make(map[string]string),
 	}
 	repo.seedData()
 	return repo
@@ -192,6 +302,77 @@ func (r *inMemoryRepository) seedData() {
 	r.iconicSpots = defaultIconicSpots()
 	for _, s := range r.iconicSpots {
 		r.allCatalog[strings.ToLower(s.ID)] = s
+	}
+
+	resolveNames := func(ids []string) []string {
+		names := make([]string, 0, len(ids))
+		for _, id := range ids {
+			if s, ok := r.allCatalog[strings.ToLower(id)]; ok {
+				names = append(names, s.Name)
+			} else {
+				names = append(names, id)
+			}
+		}
+		return names
+	}
+
+	baseTime := time.Now().UTC().Add(-24 * time.Hour)
+	seeds := []ChallengeItem{
+		{
+			ID:                     "chl-10-destinasi",
+			CreatedByAdminID:       "usr-admin-01",
+			Title:                  "Tantangan 10 Destinasi Nagari",
+			CheckinTagline:         "Kumpulkan 10 Stempel Paspor Digital Sumbar",
+			Category:               "Alam & Geopark",
+			Description:            "Lakukan check-in GPS (<500m) atau scan Plang Smart QR pada 10 destinasi resmi pilihan Dispar Sumbar untuk membuka E-Sertifikat Gubernur.",
+			TargetDestinationCount: 10,
+			TargetDestinationIDs:   []string{"dest-001", "dest-002", "dest-003", "dest-005", "dest-006", "dest-007", "dest-009", "dest-013", "dest-018", "dest-019"},
+			RewardTitle:            "500 XP + E-Sertifikat Gubernur & Lencana Wanderer",
+			RewardType:             "Sertifikat & XP",
+			RewardPoints:           500,
+			DurationDays:           90,
+			IsActive:               true,
+			CreatedAt:              baseTime,
+		},
+		{
+			ID:                     "chl-rute-geotourist",
+			CreatedByAdminID:       "usr-admin-01",
+			Title:                  "Rute Geotourist Lembah & Danau",
+			CheckinTagline:         "Taklukkan 5 Ikon Geopark & Danau Vulkanik",
+			Category:               "Alam & Geopark",
+			Description:            "Selesaikan kunjungan terverifikasi di Lembah Harau, Kelok Sembilan, Danau Maninjau, Danau Singkarak, dan Lembah Anai.",
+			TargetDestinationCount: 5,
+			TargetDestinationIDs:   []string{"dest-001", "dest-006", "dest-007", "dest-018", "dest-019"},
+			RewardTitle:            "350 XP + Lencana Khusus Geotourist Sumbar",
+			RewardType:             "Badge Khusus",
+			RewardPoints:           350,
+			DurationDays:           60,
+			IsActive:               true,
+			CreatedAt:              baseTime.Add(time.Second),
+		},
+		{
+			ID:                     "chl-luhak-nan-tuo",
+			CreatedByAdminID:       "usr-admin-01",
+			Title:                  "Jejak Adat Luhak Nan Tuo",
+			CheckinTagline:         "Jelajahi 3 Warisan Sejarah & Nagari Adat",
+			Category:               "Budaya & Nagari",
+			Description:            "Kunjungi Jam Gadang Bukittinggi, Istano Basa Pagaruyung, dan Nagari Tuo Pariangan.",
+			TargetDestinationCount: 3,
+			TargetDestinationIDs:   []string{"dest-002", "dest-003", "dest-013"},
+			RewardTitle:            "300 XP + Voucher Tenun Nagari & Lencana Pariangan",
+			RewardType:             "Voucher",
+			RewardPoints:           300,
+			DurationDays:           45,
+			IsActive:               true,
+			CreatedAt:              baseTime.Add(2 * time.Second),
+		},
+	}
+
+	for _, ch := range seeds {
+		ch.TargetDestinations = resolveNames(ch.TargetDestinationIDs)
+		exp := ch.CreatedAt.Add(time.Duration(ch.DurationDays) * 24 * time.Hour)
+		ch.ExpiresAt = &exp
+		r.challenges[ch.ID] = ch
 	}
 }
 
@@ -357,4 +538,232 @@ func (r *inMemoryRepository) GetLeaderboard(limit int) ([]LeaderboardEntry, erro
 		entries[i].Rank = i + 1
 	}
 	return entries, nil
+}
+
+func (r *inMemoryRepository) challengeStatsLocked(challengeID string) (int, int) {
+	participants := 0
+	completed := 0
+	for _, rw := range r.challengeRewards {
+		if rw.ChallengeID != challengeID {
+			continue
+		}
+		participants++
+		if rw.Status == ClaimStatusReady || rw.Status == ClaimStatusDelivered {
+			completed++
+		}
+	}
+	return participants, completed
+}
+
+func (r *inMemoryRepository) ListChallenges(includeInactive bool) ([]ChallengeItem, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	items := make([]ChallengeItem, 0, len(r.challenges))
+	for _, ch := range r.challenges {
+		if !includeInactive && !ch.IsActive {
+			continue
+		}
+		cp := cloneChallengeItem(ch)
+		cp.ParticipantCount, cp.CompletedCount = r.challengeStatsLocked(ch.ID)
+		items = append(items, cp)
+	}
+
+	sort.Slice(items, func(i, j int) bool {
+		if !items[i].CreatedAt.Equal(items[j].CreatedAt) {
+			return items[i].CreatedAt.Before(items[j].CreatedAt)
+		}
+		return items[i].ID < items[j].ID
+	})
+	return items, nil
+}
+
+func (r *inMemoryRepository) GetChallengeByID(id string) (*ChallengeItem, bool, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	ch, ok := r.challenges[id]
+	if !ok {
+		return nil, false, nil
+	}
+	cp := cloneChallengeItem(ch)
+	cp.ParticipantCount, cp.CompletedCount = r.challengeStatsLocked(ch.ID)
+	return &cp, true, nil
+}
+
+func (r *inMemoryRepository) CreateChallenge(item ChallengeItem) (*ChallengeItem, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	cp := cloneChallengeItem(item)
+	r.challenges[cp.ID] = cp
+	res := cloneChallengeItem(cp)
+	return &res, nil
+}
+
+func (r *inMemoryRepository) UpdateChallenge(id string, item ChallengeItem) (*ChallengeItem, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	existing, ok := r.challenges[id]
+	if !ok {
+		return nil, ErrChallengeNotFound
+	}
+	cp := cloneChallengeItem(item)
+	cp.ID = existing.ID
+	cp.CreatedByAdminID = existing.CreatedByAdminID
+	cp.CreatedAt = existing.CreatedAt
+	r.challenges[id] = cp
+
+	res := cloneChallengeItem(cp)
+	res.ParticipantCount, res.CompletedCount = r.challengeStatsLocked(id)
+	return &res, nil
+}
+
+func (r *inMemoryRepository) DeleteChallenge(id string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if _, ok := r.challenges[id]; !ok {
+		return ErrChallengeNotFound
+	}
+	delete(r.challenges, id)
+	for claimID, rw := range r.challengeRewards {
+		if rw.ChallengeID == id {
+			delete(r.challengeRewards, claimID)
+			delete(r.userChallengeIndex, id+"::"+rw.UserID)
+		}
+	}
+	return nil
+}
+
+func (r *inMemoryRepository) GetUserChallengeRewards(userID string) (map[string]UserChallengeRewardItem, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	out := make(map[string]UserChallengeRewardItem)
+	for _, rw := range r.challengeRewards {
+		if rw.UserID == userID {
+			out[rw.ChallengeID] = cloneRewardItem(rw)
+		}
+	}
+	return out, nil
+}
+
+func (r *inMemoryRepository) SubmitChallengeClaim(challenge ChallengeItem, userID string, progressCount int) (*UserChallengeRewardItem, bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	key := challenge.ID + "::" + userID
+	if existingID, ok := r.userChallengeIndex[key]; ok {
+		if existing, exists := r.challengeRewards[existingID]; exists {
+			if existing.Status == ClaimStatusReady || existing.Status == ClaimStatusDelivered {
+				cp := cloneRewardItem(existing)
+				return &cp, true, nil
+			}
+		}
+	}
+
+	if progressCount < challenge.TargetDestinationCount {
+		return nil, false, &IneligibleChallengeClaimError{
+			Collected: progressCount,
+			Required:  challenge.TargetDestinationCount,
+		}
+	}
+
+	now := time.Now().UTC()
+	jenisReward, reward := normalizeChallengeRewardFields(challenge)
+	touristName := "Penjelajah " + userID
+	if cert, ok := r.certificates[userID]; ok && strings.TrimSpace(cert.RecipientName) != "" {
+		touristName = cert.RecipientName
+	}
+
+	claimID := r.userChallengeIndex[key]
+	if claimID == "" {
+		claimID = generateClaimID(now)
+	}
+	item := UserChallengeRewardItem{
+		ID:                     claimID,
+		ChallengeID:            challenge.ID,
+		ChallengeTitle:         challenge.Title,
+		UserID:                 userID,
+		TouristName:            touristName,
+		TouristPhone:           "",
+		ProgressCount:          progressCount,
+		TargetDestinationCount: challenge.TargetDestinationCount,
+		Status:                 ClaimStatusReady,
+		JenisReward:            jenisReward,
+		Reward:                 reward,
+		CompletedAt:            &now,
+		ClaimedAt:              &now,
+	}
+	r.challengeRewards[claimID] = item
+	r.userChallengeIndex[key] = claimID
+
+	cp := cloneRewardItem(item)
+	return &cp, false, nil
+}
+
+func (r *inMemoryRepository) ListChallengeClaims() ([]UserChallengeRewardItem, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	out := make([]UserChallengeRewardItem, 0, len(r.challengeRewards))
+	for _, rw := range r.challengeRewards {
+		cp := cloneRewardItem(rw)
+		if ch, ok := r.challenges[rw.ChallengeID]; ok {
+			cp.ChallengeTitle = ch.Title
+			cp.TargetDestinationCount = ch.TargetDestinationCount
+		}
+		out = append(out, cp)
+	}
+
+	sort.Slice(out, func(i, j int) bool {
+		ti := out[i].ClaimedAt
+		if ti == nil {
+			ti = out[i].CompletedAt
+		}
+		tj := out[j].ClaimedAt
+		if tj == nil {
+			tj = out[j].CompletedAt
+		}
+		if ti != nil && tj != nil && !ti.Equal(*tj) {
+			return ti.After(*tj)
+		}
+		if (ti != nil) != (tj != nil) {
+			return ti != nil
+		}
+		return out[i].ID > out[j].ID
+	})
+	return out, nil
+}
+
+func (r *inMemoryRepository) ApproveChallengeClaim(claimID, rewardNotes string) (*UserChallengeRewardItem, bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	rw, ok := r.challengeRewards[claimID]
+	if !ok {
+		return nil, false, ErrClaimNotFound
+	}
+	if rw.Status == ClaimStatusDelivered {
+		cp := cloneRewardItem(rw)
+		return &cp, true, nil
+	}
+	if rw.Status != ClaimStatusReady {
+		return nil, false, ErrClaimNotReady
+	}
+
+	now := time.Now().UTC()
+	if strings.TrimSpace(rw.CertificateCode) == "" {
+		rw.CertificateCode = generateChallengeCertCode(now)
+	}
+	rw.CertificateURL = challengeCertURL(rw.UserID)
+	rw.RewardNotes = defaultRewardNotes(rewardNotes)
+	rw.Status = ClaimStatusDelivered
+	rw.ApprovedAt = &now
+
+	r.challengeRewards[claimID] = rw
+	cp := cloneRewardItem(rw)
+	return &cp, false, nil
 }

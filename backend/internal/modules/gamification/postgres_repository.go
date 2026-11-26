@@ -521,3 +521,602 @@ func (r *postgresRepository) GetLeaderboard(limit int) ([]LeaderboardEntry, erro
 	}
 	return entries, nil
 }
+
+type challengeScanner interface {
+	Scan(dest ...interface{}) error
+}
+
+func scanChallengeRow(scanner challengeScanner) (ChallengeItem, error) {
+	var ch ChallengeItem
+	var expiresAt sql.NullTime
+	err := scanner.Scan(
+		&ch.ID,
+		&ch.CreatedByAdminID,
+		&ch.Title,
+		&ch.CheckinTagline,
+		&ch.Category,
+		&ch.Description,
+		&ch.TargetDestinationCount,
+		&ch.RewardTitle,
+		&ch.RewardType,
+		&ch.RewardPoints,
+		&ch.DurationDays,
+		&ch.IsActive,
+		&ch.CreatedAt,
+		&expiresAt,
+		&ch.ParticipantCount,
+		&ch.CompletedCount,
+	)
+	if err != nil {
+		return ChallengeItem{}, err
+	}
+	ch.TargetDestinationIDs = make([]string, 0)
+	ch.TargetDestinations = make([]string, 0)
+	if expiresAt.Valid {
+		t := expiresAt.Time
+		ch.ExpiresAt = &t
+	}
+	return ch, nil
+}
+
+func scanUserChallengeRewardRow(scanner challengeScanner) (UserChallengeRewardItem, error) {
+	var rw UserChallengeRewardItem
+	var completedAt, claimedAt, approvedAt sql.NullTime
+	err := scanner.Scan(
+		&rw.ID,
+		&rw.ChallengeID,
+		&rw.ChallengeTitle,
+		&rw.UserID,
+		&rw.TouristName,
+		&rw.TouristPhone,
+		&rw.ProgressCount,
+		&rw.TargetDestinationCount,
+		&rw.Status,
+		&rw.JenisReward,
+		&rw.Reward,
+		&rw.CertificateCode,
+		&rw.CertificateURL,
+		&completedAt,
+		&claimedAt,
+		&approvedAt,
+		&rw.RewardNotes,
+	)
+	if err != nil {
+		return UserChallengeRewardItem{}, err
+	}
+	if completedAt.Valid {
+		t := completedAt.Time
+		rw.CompletedAt = &t
+	}
+	if claimedAt.Valid {
+		t := claimedAt.Time
+		rw.ClaimedAt = &t
+	}
+	if approvedAt.Valid {
+		t := approvedAt.Time
+		rw.ApprovedAt = &t
+	}
+	return rw, nil
+}
+
+const challengeBaseSelect = `
+	SELECT
+		c.id,
+		c.created_by_admin_id,
+		c.title,
+		COALESCE(c.checkin_tagline, ''),
+		COALESCE(c.category, 'Alam & Geopark'),
+		c.description,
+		c.target_destination_count,
+		c.reward_title,
+		c.reward_type,
+		c.reward_points,
+		COALESCE(c.duration_days, 60),
+		c.is_active,
+		c.created_at,
+		c.expires_at,
+		COALESCE((SELECT COUNT(*) FROM user_challenge_rewards ucr WHERE ucr.challenge_id = c.id), 0) AS participant_count,
+		COALESCE((SELECT COUNT(*) FROM user_challenge_rewards ucr WHERE ucr.challenge_id = c.id AND ucr.status IN ('SIAP_KLAIM', 'HADIAH_TERKIRIM')), 0) AS completed_count
+	FROM challenges c
+`
+
+const challengeRewardBaseSelect = `
+	SELECT
+		ucr.id,
+		ucr.challenge_id,
+		COALESCE(c.title, ''),
+		ucr.user_id,
+		COALESCE(NULLIF(TRIM(u.full_name), ''), 'Penjelajah Ranah Minang'),
+		COALESCE(u.phone_number, ''),
+		ucr.progress_count,
+		COALESCE(c.target_destination_count, 0),
+		ucr.status,
+		ucr.jenis_reward,
+		ucr.reward,
+		COALESCE(ucr.certificate_code, ''),
+		COALESCE(ucr.certificate_url, ''),
+		ucr.completed_at,
+		ucr.claimed_at,
+		ucr.approved_at,
+		COALESCE(ucr.reward_notes, '')
+	FROM user_challenge_rewards ucr
+	INNER JOIN challenges c ON c.id = ucr.challenge_id
+	LEFT JOIN users u ON u.id = ucr.user_id
+`
+
+func (r *postgresRepository) ensureAdminUserTx(tx *sql.Tx, adminID string) error {
+	actor := strings.TrimSpace(adminID)
+	if actor == "" {
+		actor = "usr-admin-01"
+	}
+
+	var exists int
+	err := tx.QueryRow(`SELECT 1 FROM users WHERE id = $1;`, actor).Scan(&exists)
+	if err == nil {
+		return nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("gagal memeriksa akun admin '%s': %w", actor, err)
+	}
+
+	for attempt := 0; attempt < 3; attempt++ {
+		uniquePhone := fmt.Sprintf("628%013d", (time.Now().UnixNano()+int64(attempt))%10000000000000)
+		_, insErr := tx.Exec(`
+			INSERT INTO users (id, phone_number, full_name, role)
+			VALUES ($1, $2, 'Admin Dispar Sumbar', 'admin_dispar')
+			ON CONFLICT DO NOTHING;
+		`, actor, uniquePhone)
+		if insErr != nil {
+			return fmt.Errorf("gagal memastikan akun admin '%s': %w", actor, insErr)
+		}
+		if checkErr := tx.QueryRow(`SELECT 1 FROM users WHERE id = $1;`, actor).Scan(&exists); checkErr == nil {
+			return nil
+		}
+	}
+	return fmt.Errorf("gagal menyiapkan baris akun admin '%s' di tabel users", actor)
+}
+
+func (r *postgresRepository) replaceChallengeTargetsTx(tx *sql.Tx, challengeID string, targetIDs []string) error {
+	if _, err := tx.Exec(`DELETE FROM challenge_destinations WHERE challenge_id = $1;`, challengeID); err != nil {
+		return fmt.Errorf("gagal memperbarui destinasi target challenge: %w", err)
+	}
+	for idx, destID := range targetIDs {
+		_, err := tx.Exec(`
+			INSERT INTO challenge_destinations (challenge_id, destination_id, sort_order)
+			VALUES ($1, $2, $3)
+			ON CONFLICT (challenge_id, destination_id) DO UPDATE SET sort_order = EXCLUDED.sort_order;
+		`, challengeID, destID, idx+1)
+		if err != nil {
+			return fmt.Errorf("gagal menyimpan destinasi target '%s': %w", destID, err)
+		}
+	}
+	return nil
+}
+
+func (r *postgresRepository) ListChallenges(includeInactive bool) ([]ChallengeItem, error) {
+	rows, err := r.db.Query(challengeBaseSelect+`
+		WHERE ($1 = TRUE OR c.is_active = TRUE)
+		ORDER BY c.created_at ASC, c.id ASC;
+	`, includeInactive)
+	if err != nil {
+		return nil, fmt.Errorf("gagal memuat daftar tantangan: %w", err)
+	}
+
+	items := make([]ChallengeItem, 0)
+	indexByID := make(map[string]int)
+	for rows.Next() {
+		ch, scanErr := scanChallengeRow(rows)
+		if scanErr != nil {
+			rows.Close()
+			return nil, fmt.Errorf("gagal membaca baris tantangan: %w", scanErr)
+		}
+		indexByID[ch.ID] = len(items)
+		items = append(items, ch)
+	}
+	if rowsErr := rows.Err(); rowsErr != nil {
+		rows.Close()
+		return nil, fmt.Errorf("gagal membaca daftar tantangan: %w", rowsErr)
+	}
+	rows.Close()
+
+	if len(items) == 0 {
+		return items, nil
+	}
+
+	destRows, err := r.db.Query(`
+		SELECT cd.challenge_id, cd.destination_id, COALESCE(d.name, cd.destination_id)
+		FROM challenge_destinations cd
+		LEFT JOIN destinations d ON d.id = cd.destination_id
+		ORDER BY cd.challenge_id ASC, cd.sort_order ASC, cd.destination_id ASC;
+	`)
+	if err != nil {
+		return nil, fmt.Errorf("gagal memuat destinasi target tantangan: %w", err)
+	}
+	defer destRows.Close()
+
+	for destRows.Next() {
+		var challengeID, destID, destName string
+		if scanErr := destRows.Scan(&challengeID, &destID, &destName); scanErr == nil {
+			if idx, ok := indexByID[challengeID]; ok {
+				items[idx].TargetDestinationIDs = append(items[idx].TargetDestinationIDs, destID)
+				items[idx].TargetDestinations = append(items[idx].TargetDestinations, destName)
+			}
+		}
+	}
+	return items, nil
+}
+
+func (r *postgresRepository) GetChallengeByID(id string) (*ChallengeItem, bool, error) {
+	ch, err := scanChallengeRow(r.db.QueryRow(challengeBaseSelect+` WHERE c.id = $1;`, id))
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, false, nil
+		}
+		return nil, false, fmt.Errorf("gagal memuat detail tantangan: %w", err)
+	}
+
+	destRows, err := r.db.Query(`
+		SELECT cd.destination_id, COALESCE(d.name, cd.destination_id)
+		FROM challenge_destinations cd
+		LEFT JOIN destinations d ON d.id = cd.destination_id
+		WHERE cd.challenge_id = $1
+		ORDER BY cd.sort_order ASC, cd.destination_id ASC;
+	`, id)
+	if err != nil {
+		return nil, false, fmt.Errorf("gagal memuat destinasi tantangan: %w", err)
+	}
+	defer destRows.Close()
+
+	for destRows.Next() {
+		var destID, destName string
+		if scanErr := destRows.Scan(&destID, &destName); scanErr == nil {
+			ch.TargetDestinationIDs = append(ch.TargetDestinationIDs, destID)
+			ch.TargetDestinations = append(ch.TargetDestinations, destName)
+		}
+	}
+	return &ch, true, nil
+}
+
+func (r *postgresRepository) CreateChallenge(item ChallengeItem) (*ChallengeItem, error) {
+	tx, err := r.db.Begin()
+	if err != nil {
+		return nil, fmt.Errorf("gagal memulai transaksi tantangan: %w", err)
+	}
+	defer func() {
+		_ = tx.Rollback()
+	}()
+
+	actor := strings.TrimSpace(item.CreatedByAdminID)
+	if actor == "" {
+		actor = "usr-admin-01"
+	}
+	if err := r.ensureAdminUserTx(tx, actor); err != nil {
+		return nil, err
+	}
+
+	var expiresAt sql.NullTime
+	if item.ExpiresAt != nil {
+		expiresAt = sql.NullTime{Time: *item.ExpiresAt, Valid: true}
+	}
+
+	_, err = tx.Exec(`
+		INSERT INTO challenges (
+			id, created_by_admin_id, title, checkin_tagline, category, description,
+			target_destination_count, reward_title, reward_type, reward_points,
+			duration_days, is_active, created_at, expires_at
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14);
+	`, item.ID, actor, item.Title, item.CheckinTagline, item.Category, item.Description,
+		item.TargetDestinationCount, item.RewardTitle, item.RewardType, item.RewardPoints,
+		item.DurationDays, item.IsActive, item.CreatedAt, expiresAt)
+	if err != nil {
+		return nil, fmt.Errorf("gagal menyimpan tantangan baru: %w", err)
+	}
+
+	if err := r.replaceChallengeTargetsTx(tx, item.ID, item.TargetDestinationIDs); err != nil {
+		return nil, err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("gagal commit tantangan baru: %w", err)
+	}
+
+	created, _, err := r.GetChallengeByID(item.ID)
+	return created, err
+}
+
+func (r *postgresRepository) UpdateChallenge(id string, item ChallengeItem) (*ChallengeItem, error) {
+	tx, err := r.db.Begin()
+	if err != nil {
+		return nil, fmt.Errorf("gagal memulai transaksi pembaruan tantangan: %w", err)
+	}
+	defer func() {
+		_ = tx.Rollback()
+	}()
+
+	var expiresAt sql.NullTime
+	if item.ExpiresAt != nil {
+		expiresAt = sql.NullTime{Time: *item.ExpiresAt, Valid: true}
+	}
+
+	var updatedID string
+	err = tx.QueryRow(`
+		UPDATE challenges
+		SET title = $2,
+		    checkin_tagline = $3,
+		    category = $4,
+		    description = $5,
+		    target_destination_count = $6,
+		    reward_title = $7,
+		    reward_type = $8,
+		    reward_points = $9,
+		    duration_days = $10,
+		    is_active = $11,
+		    expires_at = $12
+		WHERE id = $1
+		RETURNING id;
+	`, id, item.Title, item.CheckinTagline, item.Category, item.Description,
+		item.TargetDestinationCount, item.RewardTitle, item.RewardType, item.RewardPoints,
+		item.DurationDays, item.IsActive, expiresAt).Scan(&updatedID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrChallengeNotFound
+		}
+		return nil, fmt.Errorf("gagal memperbarui tantangan: %w", err)
+	}
+
+	if err := r.replaceChallengeTargetsTx(tx, id, item.TargetDestinationIDs); err != nil {
+		return nil, err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("gagal commit pembaruan tantangan: %w", err)
+	}
+
+	updated, _, err := r.GetChallengeByID(id)
+	return updated, err
+}
+
+func (r *postgresRepository) DeleteChallenge(id string) error {
+	res, err := r.db.Exec(`DELETE FROM challenges WHERE id = $1;`, id)
+	if err != nil {
+		return fmt.Errorf("gagal menghapus tantangan: %w", err)
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return ErrChallengeNotFound
+	}
+	return nil
+}
+
+func (r *postgresRepository) GetUserChallengeRewards(userID string) (map[string]UserChallengeRewardItem, error) {
+	rows, err := r.db.Query(challengeRewardBaseSelect+` WHERE ucr.user_id = $1;`, userID)
+	if err != nil {
+		return nil, fmt.Errorf("gagal memuat status klaim tantangan pengguna: %w", err)
+	}
+	defer rows.Close()
+
+	out := make(map[string]UserChallengeRewardItem)
+	for rows.Next() {
+		rw, scanErr := scanUserChallengeRewardRow(rows)
+		if scanErr != nil {
+			return nil, fmt.Errorf("gagal membaca status klaim pengguna: %w", scanErr)
+		}
+		out[rw.ChallengeID] = rw
+	}
+	return out, nil
+}
+
+func (r *postgresRepository) SubmitChallengeClaim(challenge ChallengeItem, userID string, progressCount int) (*UserChallengeRewardItem, bool, error) {
+	tx, err := r.db.Begin()
+	if err != nil {
+		return nil, false, fmt.Errorf("gagal memulai transaksi klaim tantangan: %w", err)
+	}
+	defer func() {
+		_ = tx.Rollback()
+	}()
+
+	var touristName, touristPhone string
+	err = tx.QueryRow(`
+		SELECT COALESCE(NULLIF(TRIM(full_name), ''), 'Penjelajah Ranah Minang'),
+		       COALESCE(phone_number, '')
+		FROM users
+		WHERE id = $1;
+	`, userID).Scan(&touristName, &touristPhone)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, false, ErrUserNotFound
+		}
+		return nil, false, fmt.Errorf("gagal memverifikasi pengguna di database: %w", err)
+	}
+
+	var existing UserChallengeRewardItem
+	var completedAt, claimedAt, approvedAt sql.NullTime
+	err = tx.QueryRow(`
+		SELECT id, progress_count, status, jenis_reward, reward,
+		       COALESCE(certificate_code, ''), COALESCE(certificate_url, ''),
+		       completed_at, claimed_at, approved_at, COALESCE(reward_notes, '')
+		FROM user_challenge_rewards
+		WHERE challenge_id = $1 AND user_id = $2
+		FOR UPDATE;
+	`, challenge.ID, userID).Scan(
+		&existing.ID,
+		&existing.ProgressCount,
+		&existing.Status,
+		&existing.JenisReward,
+		&existing.Reward,
+		&existing.CertificateCode,
+		&existing.CertificateURL,
+		&completedAt,
+		&claimedAt,
+		&approvedAt,
+		&existing.RewardNotes,
+	)
+
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, false, fmt.Errorf("gagal memeriksa riwayat klaim tantangan: %w", err)
+	}
+
+	if err == nil && (existing.Status == ClaimStatusReady || existing.Status == ClaimStatusDelivered) {
+		existing.ChallengeID = challenge.ID
+		existing.ChallengeTitle = challenge.Title
+		existing.UserID = userID
+		existing.TouristName = touristName
+		existing.TouristPhone = touristPhone
+		existing.TargetDestinationCount = challenge.TargetDestinationCount
+		if completedAt.Valid {
+			t := completedAt.Time
+			existing.CompletedAt = &t
+		}
+		if claimedAt.Valid {
+			t := claimedAt.Time
+			existing.ClaimedAt = &t
+		}
+		if approvedAt.Valid {
+			t := approvedAt.Time
+			existing.ApprovedAt = &t
+		}
+		if commitErr := tx.Commit(); commitErr != nil {
+			return nil, false, fmt.Errorf("gagal menyelesaikan pemeriksaan klaim: %w", commitErr)
+		}
+		return &existing, true, nil
+	}
+
+	if progressCount < challenge.TargetDestinationCount {
+		return nil, false, &IneligibleChallengeClaimError{
+			Collected: progressCount,
+			Required:  challenge.TargetDestinationCount,
+		}
+	}
+
+	now := time.Now().UTC()
+	jenisReward, reward := normalizeChallengeRewardFields(challenge)
+	claimID := existing.ID
+	if claimID == "" {
+		claimID = generateClaimID(now)
+		_, execErr := tx.Exec(`
+			INSERT INTO user_challenge_rewards (
+				id, challenge_id, user_id, progress_count, status,
+				jenis_reward, reward, claimed_at, completed_at
+			) VALUES ($1, $2, $3, $4, 'SIAP_KLAIM', $5, $6, $7, $7);
+		`, claimID, challenge.ID, userID, progressCount, jenisReward, reward, now)
+		if execErr != nil {
+			return nil, false, fmt.Errorf("gagal mengajukan klaim hadiah tantangan: %w", execErr)
+		}
+	} else {
+		_, execErr := tx.Exec(`
+			UPDATE user_challenge_rewards
+			SET progress_count = $2,
+			    status = 'SIAP_KLAIM',
+			    jenis_reward = $3,
+			    reward = $4,
+			    claimed_at = COALESCE(claimed_at, $5),
+			    completed_at = COALESCE(completed_at, $5)
+			WHERE id = $1 AND status = 'DALAM_PROGRES';
+		`, claimID, progressCount, jenisReward, reward, now)
+		if execErr != nil {
+			return nil, false, fmt.Errorf("gagal memperbarui status klaim hadiah tantangan: %w", execErr)
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, false, fmt.Errorf("gagal commit klaim hadiah tantangan: %w", err)
+	}
+
+	item := UserChallengeRewardItem{
+		ID:                     claimID,
+		ChallengeID:            challenge.ID,
+		ChallengeTitle:         challenge.Title,
+		UserID:                 userID,
+		TouristName:            touristName,
+		TouristPhone:           touristPhone,
+		ProgressCount:          progressCount,
+		TargetDestinationCount: challenge.TargetDestinationCount,
+		Status:                 ClaimStatusReady,
+		JenisReward:            jenisReward,
+		Reward:                 reward,
+		CompletedAt:            &now,
+		ClaimedAt:              &now,
+	}
+	return &item, false, nil
+}
+
+func (r *postgresRepository) ListChallengeClaims() ([]UserChallengeRewardItem, error) {
+	rows, err := r.db.Query(challengeRewardBaseSelect + `
+		ORDER BY COALESCE(ucr.claimed_at, ucr.completed_at) DESC NULLS LAST, ucr.id DESC;
+	`)
+	if err != nil {
+		return nil, fmt.Errorf("gagal memuat daftar klaim hadiah tantangan: %w", err)
+	}
+	defer rows.Close()
+
+	out := make([]UserChallengeRewardItem, 0)
+	for rows.Next() {
+		rw, scanErr := scanUserChallengeRewardRow(rows)
+		if scanErr != nil {
+			return nil, fmt.Errorf("gagal membaca baris klaim hadiah: %w", scanErr)
+		}
+		out = append(out, rw)
+	}
+	return out, nil
+}
+
+func (r *postgresRepository) ApproveChallengeClaim(claimID, rewardNotes string) (*UserChallengeRewardItem, bool, error) {
+	tx, err := r.db.Begin()
+	if err != nil {
+		return nil, false, fmt.Errorf("gagal memulai transaksi persetujuan klaim: %w", err)
+	}
+	defer func() {
+		_ = tx.Rollback()
+	}()
+
+	item, err := scanUserChallengeRewardRow(tx.QueryRow(challengeRewardBaseSelect+` WHERE ucr.id = $1 FOR UPDATE OF ucr;`, claimID))
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, false, ErrClaimNotFound
+		}
+		return nil, false, fmt.Errorf("gagal membaca data klaim hadiah: %w", err)
+	}
+
+	if item.Status == ClaimStatusDelivered {
+		if commitErr := tx.Commit(); commitErr != nil {
+			return nil, false, fmt.Errorf("gagal menyelesaikan pemeriksaan persetujuan: %w", commitErr)
+		}
+		return &item, true, nil
+	}
+
+	if item.Status != ClaimStatusReady {
+		return nil, false, ErrClaimNotReady
+	}
+
+	now := time.Now().UTC()
+	if strings.TrimSpace(item.CertificateCode) == "" {
+		item.CertificateCode = generateChallengeCertCode(now)
+	}
+	item.CertificateURL = challengeCertURL(item.UserID)
+	item.RewardNotes = defaultRewardNotes(rewardNotes)
+	item.Status = ClaimStatusDelivered
+	item.ApprovedAt = &now
+
+	res, err := tx.Exec(`
+		UPDATE user_challenge_rewards
+		SET status = 'HADIAH_TERKIRIM',
+		    certificate_code = $2,
+		    certificate_url = $3,
+		    reward_notes = $4,
+		    approved_at = $5
+		WHERE id = $1 AND status = 'SIAP_KLAIM';
+	`, claimID, item.CertificateCode, item.CertificateURL, item.RewardNotes, now)
+	if err != nil {
+		return nil, false, fmt.Errorf("gagal menyetujui klaim hadiah: %w", err)
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return nil, false, ErrClaimNotReady
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, false, fmt.Errorf("gagal commit persetujuan klaim hadiah: %w", err)
+	}
+
+	return &item, false, nil
+}
