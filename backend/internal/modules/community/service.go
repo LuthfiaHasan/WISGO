@@ -6,6 +6,7 @@ import (
 	"math"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/LuthfiaHasan/WISGO/backend/internal/common"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/models"
@@ -40,6 +41,10 @@ type Service interface {
 	ConfirmHostArrival(tripID string, req ConfirmHostArrivalRequest) (*ConfirmHostArrivalResponse, error)
 	GetHostArrivalStatus(tripID string) (*HostArrivalStatusResponse, error)
 	ListCategories(moduleType string) ([]models.MasterCategory, error)
+	ListAdminCategories(moduleType string) ([]models.MasterCategory, error)
+	CreateCommunityCategory(req CreateCommunityCategoryRequest) (*models.MasterCategory, error)
+	UpdateCommunityCategory(id string, req UpdateCommunityCategoryRequest) (*models.MasterCategory, error)
+	DeleteCommunityCategory(id string) (*models.MasterCategory, error)
 	GetSharedTripReadiness(tripID string) (*SharedTripReadinessResponse, error)
 	UpdateSharedTripReadiness(tripID string, req UpdateReadinessRequest) (*SharedTripReadinessResponse, error)
 	GetSharedTripPacking(tripID, viewerUserID string) (*SharedTripPackingResponse, error)
@@ -756,6 +761,117 @@ func (s *service) ListCategories(moduleType string) ([]models.MasterCategory, er
 		list = make([]models.MasterCategory, 0)
 	}
 	return list, nil
+}
+
+func slugifyCategory(raw string) string {
+	var b strings.Builder
+	prevDash := true
+	for _, r := range strings.ToLower(strings.TrimSpace(raw)) {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			b.WriteRune(r)
+			prevDash = false
+		} else if !prevDash {
+			b.WriteByte('-')
+			prevDash = true
+		}
+	}
+	return strings.Trim(b.String(), "-")
+}
+
+func (s *service) ListAdminCategories(moduleType string) ([]models.MasterCategory, error) {
+	mt := strings.ToLower(strings.TrimSpace(moduleType))
+	if mt == "" {
+		rdy, err := s.repo.ListAllCategoriesByModule("trip_readiness")
+		if err != nil {
+			return nil, err
+		}
+		pck, err := s.repo.ListAllCategoriesByModule("trip_packing")
+		if err != nil {
+			return nil, err
+		}
+		out := make([]models.MasterCategory, 0, len(rdy)+len(pck))
+		out = append(out, rdy...)
+		out = append(out, pck...)
+		return out, nil
+	}
+	if !isAllowedBE2CategoryModule(mt) {
+		return nil, ErrInvalidCategoryModuleType
+	}
+	list, err := s.repo.ListAllCategoriesByModule(mt)
+	if err != nil {
+		return nil, err
+	}
+	if list == nil {
+		list = make([]models.MasterCategory, 0)
+	}
+	return list, nil
+}
+
+func (s *service) CreateCommunityCategory(req CreateCommunityCategoryRequest) (*models.MasterCategory, error) {
+	mt := strings.ToLower(strings.TrimSpace(req.ModuleType))
+	if !isAllowedBE2CategoryModule(mt) {
+		return nil, ErrInvalidCategoryModuleType
+	}
+	name := strings.TrimSpace(req.Name)
+	if name == "" {
+		return nil, ErrCategoryNameRequired
+	}
+
+	slug := slugifyCategory(req.Slug)
+	if slug == "" {
+		slug = slugifyCategory(name)
+	}
+	if slug == "" {
+		slug = generateID("cat")
+	}
+
+	prefix := "cat_rdy_"
+	if mt == "trip_packing" {
+		prefix = "cat_pck_"
+	}
+	id := prefix + slug
+	if len(id) > 64 {
+		id = id[:64]
+	}
+
+	color := strings.TrimSpace(req.ColorHex)
+	if color == "" {
+		color = "#2E7D32"
+	}
+
+	cat := models.MasterCategory{
+		ID:          id,
+		Slug:        slug,
+		Name:        name,
+		ModuleType:  mt,
+		Description: strings.TrimSpace(req.Description),
+		ColorHex:    color,
+		SortOrder:   req.SortOrder,
+		IsActive:    true,
+	}
+	return s.repo.CreateMasterCategory(cat)
+}
+
+func (s *service) UpdateCommunityCategory(id string, req UpdateCommunityCategoryRequest) (*models.MasterCategory, error) {
+	cid := strings.TrimSpace(id)
+	if cid == "" {
+		return nil, ErrCategoryNotFound
+	}
+	if req.Name != "" && strings.TrimSpace(req.Name) == "" {
+		return nil, ErrCategoryNameRequired
+	}
+	if strings.TrimSpace(req.Slug) != "" {
+		req.Slug = slugifyCategory(req.Slug)
+	}
+	return s.repo.UpdateMasterCategory(cid, req)
+}
+
+func (s *service) DeleteCommunityCategory(id string) (*models.MasterCategory, error) {
+	cid := strings.TrimSpace(id)
+	if cid == "" {
+		return nil, ErrCategoryNotFound
+	}
+	return s.repo.SoftDeleteMasterCategory(cid)
 }
 
 func resolveCategoryFromList(cats []models.MasterCategory, categoryID, categoryName, fallbackName string) (string, string) {

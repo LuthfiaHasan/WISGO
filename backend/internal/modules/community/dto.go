@@ -196,6 +196,26 @@ type SharedTripPackingResponse struct {
 	ParticipantSummaries []ParticipantPackingSummary         `json:"participant_summaries,omitempty"`
 }
 
+// CreateCommunityCategoryRequest payload Admin membuat kategori baru BE-2 (trip_readiness | trip_packing)
+type CreateCommunityCategoryRequest struct {
+	ModuleType  string `json:"module_type"`
+	Name        string `json:"name"`
+	Slug        string `json:"slug"`
+	Description string `json:"description"`
+	ColorHex    string `json:"color_hex"`
+	SortOrder   int    `json:"sort_order"`
+}
+
+// UpdateCommunityCategoryRequest payload Admin memperbarui atau mengaktifkan kembali kategori BE-2
+type UpdateCommunityCategoryRequest struct {
+	Name        string `json:"name"`
+	Slug        string `json:"slug"`
+	Description string `json:"description"`
+	ColorHex    string `json:"color_hex"`
+	SortOrder   *int   `json:"sort_order"`
+	IsActive    *bool  `json:"is_active"`
+}
+
 // CreateOpenTripPaymentRequest payload checkout pembayaran Open Trip (POST /api/v1/community/shared-trips/:id/payments)
 type CreateOpenTripPaymentRequest struct {
 	UserID        string `json:"user_id"`

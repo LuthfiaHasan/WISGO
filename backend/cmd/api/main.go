@@ -17,6 +17,7 @@ import (
 	"github.com/LuthfiaHasan/WISGO/backend/internal/modules/destination"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/modules/gamification"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/modules/pungli"
+	"github.com/LuthfiaHasan/WISGO/backend/internal/modules/reviews"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/modules/scenes360"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/modules/spatial"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/modules/system_core"
@@ -164,6 +165,17 @@ func setupRouter(cfg *config.Config) *gin.Engine {
 	analyticsService := analytics.NewService(analyticsRepo)
 	analyticsHandler := analytics.NewHandler(analyticsService)
 	analyticsHandler.RegisterRoutes(v1)
+
+	// Modul B9: Ulasan & Kondisi Lapangan Destinasi (Hybrid GPS Verification & Moderasi Admin)
+	var reviewsRepo reviews.Repository
+	if db != nil && database.IsConnected() {
+		reviewsRepo = reviews.NewPostgresRepository(db)
+	} else {
+		reviewsRepo = reviews.NewInMemoryRepository()
+	}
+	reviewsService := reviews.NewServiceWithDestinations(reviewsRepo, destRepo)
+	reviewsHandler := reviews.NewHandler(reviewsService)
+	reviewsHandler.RegisterRoutes(v1)
 
 	// --- B. MODUL NON-AKTIF / ARCHIVED (Ditiadakan Mengikuti Kesepakatan Scope DBML v2) ---
 	// Modul berikut telah selesai 100% di 'backend/internal/modules/*', namun rutenya sengaja

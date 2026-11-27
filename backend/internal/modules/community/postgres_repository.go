@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/LuthfiaHasan/WISGO/backend/internal/models"
+	"github.com/lib/pq"
 )
 
 type postgresRepository struct {
@@ -108,7 +109,7 @@ func NewPostgresRepository(db *sql.DB) Repository {
 				('cat_rdy_akomodasi', 'akomodasi', 'Akomodasi', 'trip_readiness', 'Homestay, tenda, basecamp, dan fasilitas istirahat', '#2E7D32', 3),
 				('cat_rdy_logistik', 'logistik', 'Logistik', 'trip_readiness', 'Konsumsi, air minum, perlengkapan rombongan, dan P3K umum', '#EF6C00', 4),
 				('cat_rdy_keamanan', 'keamanan', 'Keamanan', 'trip_readiness', 'Cek cuaca BMKG, briefing keselamatan, dan kontak darurat', '#C62828', 5)
-			ON CONFLICT (id) DO NOTHING;
+			ON CONFLICT DO NOTHING;
 		`)
 		_, _ = db.Exec(`
 			CREATE TABLE IF NOT EXISTS open_trip_readiness_items (
@@ -133,7 +134,7 @@ func NewPostgresRepository(db *sql.DB) Repository {
 				('cat_pck_elektronik', 'elektronik-gadget', 'Elektronik & Gadget', 'trip_packing', 'Powerbank, kabel charger, senter/headlamp, dan kamera', '#6A1B9A', 3),
 				('cat_pck_dokumen', 'dokumen-ibadah', 'Dokumen & Ibadah', 'trip_packing', 'e-KTP, perlengkapan ibadah, tumbler, dan kantong sampah pribadi', '#2E7D32', 4),
 				('cat_pck_lainnya', 'lainnya', 'Lainnya', 'trip_packing', 'Perlengkapan tambahan lain yang direkomendasikan Host', '#546E7A', 5)
-			ON CONFLICT (id) DO NOTHING;
+			ON CONFLICT DO NOTHING;
 		`)
 		_, _ = db.Exec(`
 			CREATE TABLE IF NOT EXISTS open_trip_packing_items (
@@ -191,22 +192,30 @@ func (r *postgresRepository) SaveCommunityPlace(p models.CommunityPlace) error {
 		ON CONFLICT (id) DO NOTHING;
 	`, p.UserID)
 
-	categoryID := "cat_dst_alam"
-	if p.Category != "" {
-		if len(p.Category) > 4 && p.Category[:4] == "cat_" {
-			categoryID = p.Category
-		} else {
-			switch p.Category {
-			case "Budaya", "budaya":
-				categoryID = "cat_dst_budaya"
-			case "Kuliner", "kuliner":
-				categoryID = "cat_dst_kuliner"
-			case "Bahari", "bahari":
-				categoryID = "cat_dst_bahari"
-			default:
-				categoryID = "cat_dst_alam"
+	// Resolve category_id secara dinamis dari tabel master categories (module_type = 'destination')
+	categoryID := ""
+	destCats, _ := r.ListCategoriesByModule("destination")
+	rawCat := strings.TrimSpace(p.Category)
+	lowerCat := strings.ToLower(rawCat)
+	for _, c := range destCats {
+		if rawCat != "" && (strings.EqualFold(c.ID, rawCat) || strings.EqualFold(c.Name, rawCat) || strings.EqualFold(c.Slug, rawCat)) {
+			categoryID = c.ID
+			break
+		}
+	}
+	if categoryID == "" && lowerCat != "" {
+		for _, c := range destCats {
+			if strings.Contains(strings.ToLower(c.Name), lowerCat) {
+				categoryID = c.ID
+				break
 			}
 		}
+	}
+	if categoryID == "" && len(destCats) > 0 {
+		categoryID = destCats[0].ID
+	}
+	if categoryID == "" {
+		categoryID = "cat-alam-geopark"
 	}
 
 	// Migrated to v2: new_tour
@@ -1627,6 +1636,38 @@ func (r *postgresRepository) GetHostArrivalData(tripID string) (*models.SharedTr
 	return &trip, reportPtr, payments, nil
 }
 
+func sanitizeModuleCategories(moduleType string, raw []models.MasterCategory) []models.MasterCategory {
+	hasCanonicalDest := false
+	if moduleType == "destination" {
+		for _, c := range raw {
+			if strings.HasPrefix(c.ID, "cat-") {
+				hasCanonicalDest = true
+				break
+			}
+		}
+	}
+
+	seen := make(map[string]struct{}, len(raw))
+	out := make([]models.MasterCategory, 0, len(raw))
+	for _, c := range raw {
+		if hasCanonicalDest && strings.HasPrefix(c.ID, "cat_dst_") {
+			continue
+		}
+		name := strings.TrimSpace(c.Name)
+		if name == "" {
+			continue
+		}
+		key := strings.ToLower(name)
+		if _, dup := seen[key]; dup {
+			continue
+		}
+		seen[key] = struct{}{}
+		c.Name = name
+		out = append(out, c)
+	}
+	return out
+}
+
 func (r *postgresRepository) ListCategoriesByModule(moduleType string) ([]models.MasterCategory, error) {
 	mt := strings.ToLower(strings.TrimSpace(moduleType))
 	if mt == "" {
@@ -1658,10 +1699,139 @@ func (r *postgresRepository) ListCategoriesByModule(moduleType string) ([]models
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+	list = sanitizeModuleCategories(mt, list)
 	if len(list) == 0 {
+		var totalRows int
+		if cntErr := r.db.QueryRow(`SELECT COUNT(*) FROM categories WHERE module_type = $1;`, mt).Scan(&totalRows); cntErr == nil && totalRows > 0 {
+			return []models.MasterCategory{}, nil
+		}
 		return defaultMasterCategories(mt), nil
 	}
 	return list, nil
+}
+
+func isPostgresUniqueViolation(err error) bool {
+	var pqErr *pq.Error
+	return errors.As(err, &pqErr) && string(pqErr.Code) == "23505"
+}
+
+func (r *postgresRepository) ListAllCategoriesByModule(moduleType string) ([]models.MasterCategory, error) {
+	mt := strings.ToLower(strings.TrimSpace(moduleType))
+	if mt == "" {
+		return []models.MasterCategory{}, nil
+	}
+
+	rows, err := r.db.Query(`
+		SELECT id, COALESCE(slug, ''), name, module_type, COALESCE(description, ''), COALESCE(color_hex, ''), sort_order, is_active
+		FROM categories
+		WHERE module_type = $1
+		ORDER BY sort_order ASC, name ASC;
+	`, mt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	list := make([]models.MasterCategory, 0)
+	for rows.Next() {
+		var c models.MasterCategory
+		if scanErr := rows.Scan(
+			&c.ID, &c.Slug, &c.Name, &c.ModuleType,
+			&c.Description, &c.ColorHex, &c.SortOrder, &c.IsActive,
+		); scanErr != nil {
+			return nil, scanErr
+		}
+		list = append(list, c)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return list, nil
+}
+
+func (r *postgresRepository) CreateMasterCategory(cat models.MasterCategory) (*models.MasterCategory, error) {
+	mt := strings.ToLower(strings.TrimSpace(cat.ModuleType))
+	if !isAllowedBE2CategoryModule(mt) {
+		return nil, ErrInvalidCategoryModuleType
+	}
+	cat.ModuleType = mt
+	if cat.ColorHex == "" {
+		cat.ColorHex = "#2E7D32"
+	}
+
+	_, err := r.db.Exec(`
+		INSERT INTO categories (id, slug, name, module_type, description, color_hex, sort_order, is_active, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW(), NOW());
+	`, cat.ID, cat.Slug, cat.Name, cat.ModuleType, cat.Description, cat.ColorHex, cat.SortOrder, cat.IsActive)
+	if err != nil {
+		if isPostgresUniqueViolation(err) {
+			return nil, ErrCategoryDuplicate
+		}
+		return nil, err
+	}
+
+	copyCat := cat
+	return &copyCat, nil
+}
+
+func (r *postgresRepository) UpdateMasterCategory(id string, req UpdateCommunityCategoryRequest) (*models.MasterCategory, error) {
+	targetID := strings.TrimSpace(id)
+	var current models.MasterCategory
+	err := r.db.QueryRow(`
+		SELECT id, COALESCE(slug, ''), name, module_type, COALESCE(description, ''), COALESCE(color_hex, ''), sort_order, is_active
+		FROM categories
+		WHERE id = $1;
+	`, targetID).Scan(
+		&current.ID, &current.Slug, &current.Name, &current.ModuleType,
+		&current.Description, &current.ColorHex, &current.SortOrder, &current.IsActive,
+	)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrCategoryNotFound
+		}
+		return nil, err
+	}
+	if !isAllowedBE2CategoryModule(current.ModuleType) {
+		return nil, ErrCategoryForbiddenModule
+	}
+
+	if name := strings.TrimSpace(req.Name); name != "" {
+		current.Name = name
+	}
+	if slug := strings.TrimSpace(req.Slug); slug != "" {
+		current.Slug = slug
+	}
+	if req.Description != "" {
+		current.Description = strings.TrimSpace(req.Description)
+	}
+	if req.ColorHex != "" {
+		current.ColorHex = strings.TrimSpace(req.ColorHex)
+	}
+	if req.SortOrder != nil {
+		current.SortOrder = *req.SortOrder
+	}
+	if req.IsActive != nil {
+		current.IsActive = *req.IsActive
+	}
+
+	_, err = r.db.Exec(`
+		UPDATE categories
+		SET name = $1, slug = $2, description = $3, color_hex = $4, sort_order = $5, is_active = $6, updated_at = NOW()
+		WHERE id = $7;
+	`, current.Name, current.Slug, current.Description, current.ColorHex, current.SortOrder, current.IsActive, current.ID)
+	if err != nil {
+		if isPostgresUniqueViolation(err) {
+			return nil, ErrCategoryDuplicate
+		}
+		return nil, err
+	}
+
+	return &current, nil
+}
+
+func (r *postgresRepository) SoftDeleteMasterCategory(id string) (*models.MasterCategory, error) {
+	falseVal := false
+	return r.UpdateMasterCategory(id, UpdateCommunityCategoryRequest{IsActive: &falseVal})
 }
 
 func nullableString(raw string) interface{} {

@@ -7,6 +7,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/common"
+	"github.com/LuthfiaHasan/WISGO/backend/internal/middleware"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/models"
 )
 
@@ -49,6 +50,16 @@ func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	rg.PUT("/community/shared-trips/:id/packing", h.UpdateSharedTripPacking)
 	rg.PUT("/community/shared-trips/:id/packing/checks", h.TogglePackingCheck)
 	rg.POST("/community/shared-trips/:id/packing/confirm", h.ConfirmPacking)
+
+	// Admin CMS (Diproteksi JWT RBAC: admin_dispar & pokdarwis) khusus kategori Open Trip BE-2
+	adminCat := rg.Group("/admin/community")
+	adminCat.Use(middleware.RequireRoles("admin_dispar", "pokdarwis"))
+	{
+		adminCat.GET("/categories", h.GetAdminCommunityCategories)
+		adminCat.POST("/categories", h.CreateCommunityCategory)
+		adminCat.PUT("/categories/:id", h.UpdateCommunityCategory)
+		adminCat.DELETE("/categories/:id", h.DeleteCommunityCategory)
+	}
 }
 
 // GetCommunityPlaces menangani GET /api/v1/community/places
@@ -641,6 +652,90 @@ func (h *Handler) GetCommunityCategories(c *gin.Context) {
 		"module_type": strings.ToLower(moduleType),
 		"total":       len(list),
 		"categories":  list,
+	})
+}
+
+func respondCategoryError(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, ErrInvalidCategoryModuleType), errors.Is(err, ErrCategoryNameRequired):
+		common.Error(c, http.StatusBadRequest, err.Error())
+	case errors.Is(err, ErrCategoryForbiddenModule):
+		common.Error(c, http.StatusForbidden, err.Error())
+	case errors.Is(err, ErrCategoryNotFound):
+		common.Error(c, http.StatusNotFound, err.Error())
+	case errors.Is(err, ErrCategoryDuplicate):
+		common.Error(c, http.StatusConflict, err.Error())
+	default:
+		common.Error(c, http.StatusInternalServerError, err.Error())
+	}
+}
+
+// GetAdminCommunityCategories menangani GET /api/v1/admin/community/categories?module_type=trip_readiness|trip_packing
+func (h *Handler) GetAdminCommunityCategories(c *gin.Context) {
+	moduleType := strings.TrimSpace(c.Query("module_type"))
+	list, err := h.service.ListAdminCategories(moduleType)
+	if err != nil {
+		respondCategoryError(c, err)
+		return
+	}
+
+	common.Success(c, http.StatusOK, "Daftar kategori Admin BE-2 berhasil dimuat", map[string]interface{}{
+		"module_type": strings.ToLower(moduleType),
+		"total":       len(list),
+		"categories":  list,
+	})
+}
+
+// CreateCommunityCategory menangani POST /api/v1/admin/community/categories
+func (h *Handler) CreateCommunityCategory(c *gin.Context) {
+	var req CreateCommunityCategoryRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		common.Error(c, http.StatusBadRequest, "Payload kategori tidak valid")
+		return
+	}
+
+	created, err := h.service.CreateCommunityCategory(req)
+	if err != nil {
+		respondCategoryError(c, err)
+		return
+	}
+
+	common.Success(c, http.StatusCreated, "Kategori baru berhasil ditambahkan", map[string]interface{}{
+		"category": created,
+	})
+}
+
+// UpdateCommunityCategory menangani PUT /api/v1/admin/community/categories/:id
+func (h *Handler) UpdateCommunityCategory(c *gin.Context) {
+	id := strings.TrimSpace(c.Param("id"))
+	var req UpdateCommunityCategoryRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		common.Error(c, http.StatusBadRequest, "Payload pembaruan kategori tidak valid")
+		return
+	}
+
+	updated, err := h.service.UpdateCommunityCategory(id, req)
+	if err != nil {
+		respondCategoryError(c, err)
+		return
+	}
+
+	common.Success(c, http.StatusOK, "Kategori berhasil diperbarui", map[string]interface{}{
+		"category": updated,
+	})
+}
+
+// DeleteCommunityCategory menangani DELETE /api/v1/admin/community/categories/:id (Soft-delete is_active=false)
+func (h *Handler) DeleteCommunityCategory(c *gin.Context) {
+	id := strings.TrimSpace(c.Param("id"))
+	deleted, err := h.service.DeleteCommunityCategory(id)
+	if err != nil {
+		respondCategoryError(c, err)
+		return
+	}
+
+	common.Success(c, http.StatusOK, "Kategori berhasil dinonaktifkan (soft-delete)", map[string]interface{}{
+		"category": deleted,
 	})
 }
 

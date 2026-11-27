@@ -796,6 +796,30 @@ type DigitalPassport struct {
 	IsGPSValid    bool      `json:"is_gps_valid"`
 }
 
+// DestinationReview entitas ulasan destinasi terverifikasi Hybrid GPS & moderasi admin
+type DestinationReview struct {
+	ID                    string     `json:"id"`
+	DestinationID         string     `json:"destination_id"`
+	DestinationName       string     `json:"destination_name"`
+	UserID                string     `json:"user_id"`
+	UserName              string     `json:"user_name"`
+	AuthorBadge           string     `json:"author_badge"`
+	StempVisitID          string     `json:"stemp_visit_id,omitempty"`
+	Rating                int        `json:"rating"`
+	ReviewComment         string     `json:"review_comment"`
+	RawText               string     `json:"raw_text"`
+	PhotoURL              string     `json:"photo_url,omitempty"`
+	Tags                  []string   `json:"tags"`
+	HelpfulCount          int        `json:"helpful_count"`
+	IsGPSVerified         bool       `json:"is_gps_verified"`
+	IsImportant           bool       `json:"is_important"`
+	IsHidden              bool       `json:"is_hidden"`
+	AdminModerationReason string     `json:"admin_moderation_reason,omitempty"`
+	CharacterCount        int        `json:"character_count"`
+	VisitedAt             *time.Time `json:"visited_at,omitempty"`
+	CreatedAt             time.Time  `json:"created_at"`
+}
+
 // --- DTO (Data Transfer Object) untuk API BE-2 ---
 
 // OTPRequest request kirim OTP 4 kotak

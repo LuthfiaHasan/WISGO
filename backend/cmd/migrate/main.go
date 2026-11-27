@@ -100,6 +100,8 @@ func main() {
 		"migrations/000008_passport_iconic_and_certificates.sql",
 		"migrations/000009_open_trip_readiness.sql",
 		"migrations/000010_open_trip_packing.sql",
+		"migrations/000011_destination_reviews_alignment.sql",
+		"migrations/000012_challenges_system.sql",
 	}
 
 	for _, fileRel := range migrationFiles {

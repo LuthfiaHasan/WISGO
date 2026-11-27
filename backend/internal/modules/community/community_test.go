@@ -11,6 +11,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/common"
+	"github.com/LuthfiaHasan/WISGO/backend/internal/middleware"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/models"
 )
 
@@ -2540,6 +2541,37 @@ func TestCommunityCategoriesEndpointAndReadinessCategoryID(t *testing.T) {
 	if first["category_id"] != "cat_rdy_transportasi" || first["category"] != "Transportasi" {
 		t.Fatalf("Expected resolved category_id=cat_rdy_transportasi & category=Transportasi, got %#v", first)
 	}
+
+	// 5. GET /categories?module_type=destination -> 200 (5 kategori induk destinasi untuk filter Open Trip)
+	req5 := httptest.NewRequest(http.MethodGet, "/api/v1/community/categories?module_type=destination", nil)
+	w5 := httptest.NewRecorder()
+	r.ServeHTTP(w5, req5)
+	if w5.Code != http.StatusOK {
+		t.Fatalf("Expected 200 on GET destination categories, got %d. Body: %s", w5.Code, w5.Body.String())
+	}
+	var resp5 common.ResponseStandar
+	_ = json.Unmarshal(w5.Body.Bytes(), &resp5)
+	d5 := resp5.Data.(map[string]interface{})
+	if int(d5["total"].(float64)) != 5 {
+		t.Fatalf("Expected 5 destination categories, got %v", d5["total"])
+	}
+	cats5 := d5["categories"].([]interface{})
+	firstDestCat := cats5[0].(map[string]interface{})
+	if firstDestCat["id"] != "cat-alam-geopark" || firstDestCat["name"] != "Alam & Geopark" {
+		t.Fatalf("Unexpected first destination category: %#v", firstDestCat)
+	}
+
+	// 6. Deduplikasi dan eliminasi baris legacy cat_dst_* saat kluster kanonik cat-* tersedia (+ pertahankan kategori custom DB)
+	deduped := sanitizeModuleCategories("destination", []models.MasterCategory{
+		{ID: "cat_dst_alam", Name: "Alam & Geopark"},
+		{ID: "cat_dst_bahari", Name: "Bahari & Pulau"},
+		{ID: "cat-alam-geopark", Name: "Alam & Geopark"},
+		{ID: "cat-custom-ekowisata", Name: "Ekowisata"},
+		{ID: "cat-custom-dup", Name: "  ekowisata "},
+	})
+	if len(deduped) != 2 || deduped[0].ID != "cat-alam-geopark" || deduped[1].Name != "Ekowisata" {
+		t.Fatalf("Unexpected sanitized destination categories: %#v", deduped)
+	}
 }
 
 func TestPackingEndpointsFullFlow(t *testing.T) {
@@ -2803,6 +2835,245 @@ func TestReadinessBearerTokenConsistency(t *testing.T) {
 	r.ServeHTTP(validW, validReq)
 	if validW.Code != http.StatusOK {
 		t.Fatalf("Expected 200 when valid Host Bearer is provided, got %d. Body: %s", validW.Code, validW.Body.String())
+	}
+}
+
+func TestRepositoryCommunityCategoriesCRUD(t *testing.T) {
+	repo := NewRepository()
+
+	// 1. ListAllCategoriesByModule("trip_readiness") -> 5 default aktif
+	allRdy, err := repo.ListAllCategoriesByModule("trip_readiness")
+	if err != nil || len(allRdy) != 5 {
+		t.Fatalf("Expected 5 default trip_readiness categories, got len=%d err=%v", len(allRdy), err)
+	}
+
+	// 2. CreateMasterCategory -> berhasil, duplikat nama/slug -> ErrCategoryDuplicate
+	created, err := repo.CreateMasterCategory(models.MasterCategory{
+		ID:          "cat_pck_snorkeling",
+		Slug:        "perlengkapan-snorkeling",
+		Name:        "Perlengkapan Snorkeling",
+		ModuleType:  "trip_packing",
+		Description: "Masker, fin, dan drybag",
+		ColorHex:    "#0284C7",
+		SortOrder:   6,
+		IsActive:    true,
+	})
+	if err != nil || created.ID != "cat_pck_snorkeling" {
+		t.Fatalf("Expected CreateMasterCategory success, got %#v err=%v", created, err)
+	}
+
+	if _, dupErr := repo.CreateMasterCategory(models.MasterCategory{
+		ID:         "cat_pck_snorkeling_2",
+		Slug:       "snorkeling-2",
+		Name:       "Perlengkapan Snorkeling",
+		ModuleType: "trip_packing",
+		IsActive:   true,
+	}); !errors.Is(dupErr, ErrCategoryDuplicate) {
+		t.Fatalf("Expected ErrCategoryDuplicate on duplicate name, got %v", dupErr)
+	}
+
+	// 3. SoftDeleteMasterCategory -> hilang dari ListCategoriesByModule (publik), tetap ada di ListAllCategoriesByModule (Admin)
+	deleted, err := repo.SoftDeleteMasterCategory("cat_pck_snorkeling")
+	if err != nil || deleted.IsActive {
+		t.Fatalf("Expected soft-delete is_active=false, got %#v err=%v", deleted, err)
+	}
+	pubList, _ := repo.ListCategoriesByModule("trip_packing")
+	for _, c := range pubList {
+		if c.ID == "cat_pck_snorkeling" {
+			t.Fatalf("Soft-deleted category should not appear in public ListCategoriesByModule")
+		}
+	}
+	admList, _ := repo.ListAllCategoriesByModule("trip_packing")
+	foundInAdmin := false
+	for _, c := range admList {
+		if c.ID == "cat_pck_snorkeling" && !c.IsActive {
+			foundInAdmin = true
+		}
+	}
+	if !foundInAdmin {
+		t.Fatalf("Soft-deleted category should still appear in ListAllCategoriesByModule")
+	}
+
+	// 4. UpdateMasterCategory -> aktifkan kembali & ubah nama; ubah kategori milik BE-1 -> ErrCategoryForbiddenModule
+	trueVal := true
+	updated, err := repo.UpdateMasterCategory("cat_pck_snorkeling", UpdateCommunityCategoryRequest{
+		Name:     "Alat Snorkeling",
+		IsActive: &trueVal,
+	})
+	if err != nil || updated.Name != "Alat Snorkeling" || !updated.IsActive {
+		t.Fatalf("Expected reactivated & renamed category, got %#v err=%v", updated, err)
+	}
+
+	if _, forbErr := repo.UpdateMasterCategory("cat-alam-geopark", UpdateCommunityCategoryRequest{
+		Name: "Hack BE1",
+	}); !errors.Is(forbErr, ErrCategoryForbiddenModule) {
+		t.Fatalf("Expected ErrCategoryForbiddenModule when modifying BE-1 destination category, got %v", forbErr)
+	}
+
+	// 5. Jika seluruh kategori dalam 1 modul di-soft-delete -> ListCategoriesByModule harus return [] (bukan fallback default)
+	allRdyNow, _ := repo.ListAllCategoriesByModule("trip_readiness")
+	for _, c := range allRdyNow {
+		if _, err := repo.SoftDeleteMasterCategory(c.ID); err != nil {
+			t.Fatalf("Failed to soft-delete %s: %v", c.ID, err)
+		}
+	}
+	pubRdyAfterAllOff, _ := repo.ListCategoriesByModule("trip_readiness")
+	if len(pubRdyAfterAllOff) != 0 {
+		t.Fatalf("Expected 0 public categories when all are soft-deleted, got %d", len(pubRdyAfterAllOff))
+	}
+}
+
+func TestServiceCommunityCategoriesValidation(t *testing.T) {
+	svc := NewService(NewRepository())
+
+	// 1. Tolak module_type milik BE-1 ("destination")
+	if _, err := svc.CreateCommunityCategory(CreateCommunityCategoryRequest{
+		ModuleType: "destination",
+		Name:       "Kategori Ilegal",
+	}); !errors.Is(err, ErrInvalidCategoryModuleType) {
+		t.Fatalf("Expected ErrInvalidCategoryModuleType for destination, got %v", err)
+	}
+
+	// 2. Tolak nama kosong / whitespace
+	if _, err := svc.CreateCommunityCategory(CreateCommunityCategoryRequest{
+		ModuleType: "trip_packing",
+		Name:       "   ",
+	}); !errors.Is(err, ErrCategoryNameRequired) {
+		t.Fatalf("Expected ErrCategoryNameRequired for empty name, got %v", err)
+	}
+
+	// 3. Auto-slug kebab-case jika slug kosong
+	created, err := svc.CreateCommunityCategory(CreateCommunityCategoryRequest{
+		ModuleType: "trip_packing",
+		Name:       "Perlengkapan Hujan & P3K",
+	})
+	if err != nil {
+		t.Fatalf("Expected valid CreateCommunityCategory, got %v", err)
+	}
+	if created.Slug != "perlengkapan-hujan-p3k" {
+		t.Fatalf("Expected auto slug 'perlengkapan-hujan-p3k', got %q", created.Slug)
+	}
+
+	// 4. ListAdminCategories("") mengembalikan seluruh kategori BE-2 (trip_readiness + trip_packing)
+	all, err := svc.ListAdminCategories("")
+	if err != nil || len(all) < 11 {
+		t.Fatalf("Expected >= 11 combined BE-2 categories, got len=%d err=%v", len(all), err)
+	}
+}
+
+func TestAdminCommunityCategoriesEndpoints(t *testing.T) {
+	r, _ := setupTestRouter()
+
+	// 1. Tanpa token -> 401 Unauthorized
+	noAuthReq := httptest.NewRequest(http.MethodGet, "/api/v1/admin/community/categories", nil)
+	noAuthW := httptest.NewRecorder()
+	r.ServeHTTP(noAuthW, noAuthReq)
+	if noAuthW.Code != http.StatusUnauthorized {
+		t.Fatalf("Expected 401 without token, got %d", noAuthW.Code)
+	}
+
+	// 2. Role tourist -> 403 Forbidden
+	touristReq := httptest.NewRequest(http.MethodGet, "/api/v1/admin/community/categories", nil)
+	touristReq.Header.Set("Authorization", "Bearer "+middleware.TokenTourist)
+	touristW := httptest.NewRecorder()
+	r.ServeHTTP(touristW, touristReq)
+	if touristW.Code != http.StatusForbidden {
+		t.Fatalf("Expected 403 for tourist role, got %d", touristW.Code)
+	}
+
+	// 3. POST dengan module_type BE-1 ("destination") -> 400 Bad Request
+	badModBody, _ := json.Marshal(CreateCommunityCategoryRequest{
+		ModuleType: "destination",
+		Name:       "Destinasi Baru",
+	})
+	badModReq := httptest.NewRequest(http.MethodPost, "/api/v1/admin/community/categories", bytes.NewReader(badModBody))
+	badModReq.Header.Set("Content-Type", "application/json")
+	badModReq.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+	badModW := httptest.NewRecorder()
+	r.ServeHTTP(badModW, badModReq)
+	if badModW.Code != http.StatusBadRequest {
+		t.Fatalf("Expected 400 for non-BE2 module_type, got %d. Body: %s", badModW.Code, badModW.Body.String())
+	}
+
+	// 4. POST valid trip_packing oleh Admin Dispar -> 201 Created
+	createBody, _ := json.Marshal(CreateCommunityCategoryRequest{
+		ModuleType:  "trip_packing",
+		Name:        "Perlengkapan Snorkeling",
+		Description: "Masker, snorkel, dan fin",
+		ColorHex:    "#0284C7",
+		SortOrder:   6,
+	})
+	createReq := httptest.NewRequest(http.MethodPost, "/api/v1/admin/community/categories", bytes.NewReader(createBody))
+	createReq.Header.Set("Content-Type", "application/json")
+	createReq.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+	createW := httptest.NewRecorder()
+	r.ServeHTTP(createW, createReq)
+	if createW.Code != http.StatusCreated {
+		t.Fatalf("Expected 201 Created, got %d. Body: %s", createW.Code, createW.Body.String())
+	}
+	var createResp common.ResponseStandar
+	_ = json.Unmarshal(createW.Body.Bytes(), &createResp)
+	createdID := createResp.Data.(map[string]interface{})["category"].(map[string]interface{})["id"].(string)
+
+	// 5. POST duplikat nama -> 409 Conflict
+	dupReq := httptest.NewRequest(http.MethodPost, "/api/v1/admin/community/categories", bytes.NewReader(createBody))
+	dupReq.Header.Set("Content-Type", "application/json")
+	dupReq.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+	dupW := httptest.NewRecorder()
+	r.ServeHTTP(dupW, dupReq)
+	if dupW.Code != http.StatusConflict {
+		t.Fatalf("Expected 409 Conflict on duplicate name, got %d. Body: %s", dupW.Code, dupW.Body.String())
+	}
+
+	// 6. PUT oleh Pokdarwis -> 200 OK
+	updBody, _ := json.Marshal(UpdateCommunityCategoryRequest{
+		Name: "Peralatan Snorkeling & Diving",
+	})
+	updReq := httptest.NewRequest(http.MethodPut, "/api/v1/admin/community/categories/"+createdID, bytes.NewReader(updBody))
+	updReq.Header.Set("Content-Type", "application/json")
+	updReq.Header.Set("Authorization", "Bearer "+middleware.TokenPokdarwis)
+	updW := httptest.NewRecorder()
+	r.ServeHTTP(updW, updReq)
+	if updW.Code != http.StatusOK {
+		t.Fatalf("Expected 200 OK on PUT category by pokdarwis, got %d. Body: %s", updW.Code, updW.Body.String())
+	}
+
+	// 7. PUT kategori milik BE-1 -> 403 Forbidden
+	be1UpdReq := httptest.NewRequest(http.MethodPut, "/api/v1/admin/community/categories/cat-alam-geopark", bytes.NewReader(updBody))
+	be1UpdReq.Header.Set("Content-Type", "application/json")
+	be1UpdReq.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+	be1UpdW := httptest.NewRecorder()
+	r.ServeHTTP(be1UpdW, be1UpdReq)
+	if be1UpdW.Code != http.StatusForbidden {
+		t.Fatalf("Expected 403 Forbidden when editing BE-1 category, got %d. Body: %s", be1UpdW.Code, be1UpdW.Body.String())
+	}
+
+	// 8. DELETE (soft-delete) -> 200, hilang dari GET publik, tetap ada di GET admin
+	delReq := httptest.NewRequest(http.MethodDelete, "/api/v1/admin/community/categories/"+createdID, nil)
+	delReq.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+	delW := httptest.NewRecorder()
+	r.ServeHTTP(delW, delReq)
+	if delW.Code != http.StatusOK {
+		t.Fatalf("Expected 200 OK on DELETE category, got %d. Body: %s", delW.Code, delW.Body.String())
+	}
+
+	pubReq := httptest.NewRequest(http.MethodGet, "/api/v1/community/categories?module_type=trip_packing", nil)
+	pubW := httptest.NewRecorder()
+	r.ServeHTTP(pubW, pubReq)
+	var pubResp common.ResponseStandar
+	_ = json.Unmarshal(pubW.Body.Bytes(), &pubResp)
+	if int(pubResp.Data.(map[string]interface{})["total"].(float64)) != 5 {
+		t.Fatalf("Expected 5 active public trip_packing categories after soft-delete, got %v", pubResp.Data.(map[string]interface{})["total"])
+	}
+
+	admGetReq := httptest.NewRequest(http.MethodGet, "/api/v1/admin/community/categories?module_type=trip_packing", nil)
+	admGetReq.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+	admGetW := httptest.NewRecorder()
+	r.ServeHTTP(admGetW, admGetReq)
+	var admGetResp common.ResponseStandar
+	_ = json.Unmarshal(admGetW.Body.Bytes(), &admGetResp)
+	if int(admGetResp.Data.(map[string]interface{})["total"].(float64)) != 6 {
+		t.Fatalf("Expected 6 total (active+inactive) admin trip_packing categories, got %v", admGetResp.Data.(map[string]interface{})["total"])
 	}
 }
 

@@ -92,7 +92,21 @@ var (
 	ErrPackingItemNotFound          = errors.New("Item barang bawaan tidak ditemukan pada Open Trip ini")
 	ErrPackingListEmpty             = errors.New("Daftar barang bawaan dari Host belum tersedia untuk dikonfirmasi")
 	ErrPackingIncompleteRequired    = errors.New("Seluruh barang bawaan Wajib harus dicentang terlebih dahulu sebelum konfirmasi kelengkapan")
+	ErrInvalidCategoryModuleType    = errors.New("module_type tidak valid: hanya 'trip_readiness' atau 'trip_packing' yang dikelola BE-2")
+	ErrCategoryNameRequired         = errors.New("Nama kategori wajib diisi")
+	ErrCategoryNotFound             = errors.New("Kategori tidak ditemukan")
+	ErrCategoryDuplicate            = errors.New("Nama atau slug kategori sudah digunakan")
+	ErrCategoryForbiddenModule      = errors.New("Kategori ini berada di luar cakupan modul BE-2 (Open Trip)")
 )
+
+func isAllowedBE2CategoryModule(moduleType string) bool {
+	switch strings.ToLower(strings.TrimSpace(moduleType)) {
+	case "trip_readiness", "trip_packing":
+		return true
+	default:
+		return false
+	}
+}
 
 var idSequence atomic.Uint64
 
@@ -134,6 +148,10 @@ type Repository interface {
 	ConfirmHostArrival(tripID, userID, fullName string) (*models.OpenTripArrivalReport, []models.OpenTripPayment, error)
 	GetHostArrivalData(tripID string) (*models.SharedTrip, *models.OpenTripArrivalReport, []models.OpenTripPayment, error)
 	ListCategoriesByModule(moduleType string) ([]models.MasterCategory, error)
+	ListAllCategoriesByModule(moduleType string) ([]models.MasterCategory, error)
+	CreateMasterCategory(cat models.MasterCategory) (*models.MasterCategory, error)
+	UpdateMasterCategory(id string, req UpdateCommunityCategoryRequest) (*models.MasterCategory, error)
+	SoftDeleteMasterCategory(id string) (*models.MasterCategory, error)
 	GetSharedTripReadiness(tripID string) (*SharedTripReadinessResponse, error)
 	ReplaceSharedTripReadiness(tripID, userID string, items []models.OpenTripReadinessItem) ([]models.OpenTripReadinessItem, error)
 	GetSharedTripPackingData(tripID, viewerUserID string) (*SharedTripPackingResponse, error)
@@ -144,6 +162,14 @@ type Repository interface {
 
 func defaultMasterCategories(moduleType string) []models.MasterCategory {
 	switch strings.ToLower(strings.TrimSpace(moduleType)) {
+	case "destination":
+		return []models.MasterCategory{
+			{ID: "cat-alam-geopark", Slug: "alam-geopark", Name: "Alam & Geopark", ModuleType: "destination", Description: "Wisata bentang alam, tebing granit purba, ngarai, danau pegunungan, dan geopark Sumatera Barat.", ColorHex: "#2E7D32", SortOrder: 1, IsActive: true},
+			{ID: "cat-budaya-nagari", Slug: "budaya-nagari", Name: "Budaya & Nagari", ModuleType: "destination", Description: "Wisata warisan budaya Minangkabau, rumah gadang, desa adat terindah, dan sejarah peradaban Minang.", ColorHex: "#C62828", SortOrder: 2, IsActive: true},
+			{ID: "cat-hidden-gem", Slug: "hidden-gem", Name: "Hidden Gem", ModuleType: "destination", Description: "Destinasi wisata tersembunyi yang masih asri, sepi pengunjung, dan membutuhkan edukasi kelestarian khusus.", ColorHex: "#00695C", SortOrder: 3, IsActive: true},
+			{ID: "cat-religi", Slug: "religi", Name: "Religi", ModuleType: "destination", Description: "Wisata religi, masjid berarsitektur khas Minangkabau, surau tua bersejarah, dan ziarah ulama.", ColorHex: "#1565C0", SortOrder: 4, IsActive: true},
+			{ID: "cat-kuliner", Slug: "kuliner", Name: "Kuliner", ModuleType: "destination", Description: "Sentra kuliner legendaris Minangkabau, pasar kuliner tradisional, kapau, rendang, dan sate khas darek/pesisir.", ColorHex: "#EF6C00", SortOrder: 5, IsActive: true},
+		}
 	case "trip_readiness":
 		return []models.MasterCategory{
 			{ID: "cat_rdy_transportasi", Slug: "transportasi", Name: "Transportasi", ModuleType: "trip_readiness", Description: "Armada, driver, bahan bakar, dan koordinasi titik kumpul", ColorHex: "#1565C0", SortOrder: 1, IsActive: true},
@@ -196,10 +222,16 @@ type inMemoryRepository struct {
 	packingItemsByTrip   map[string][]models.OpenTripPackingItem
 	packingChecksByTrip  map[string]map[string]map[string]models.OpenTripPackingCheck // tripID -> userID -> itemID -> check
 	packingConfirmByTrip map[string]map[string]models.OpenTripPackingConfirmation      // tripID -> userID -> confirmation
+	categoriesByModule   map[string][]models.MasterCategory
 }
 
 // NewRepository membuat instance repository baru dengan initial seeder
 func NewRepository() Repository {
+	cats := map[string][]models.MasterCategory{
+		"destination":    defaultMasterCategories("destination"),
+		"trip_readiness": defaultMasterCategories("trip_readiness"),
+		"trip_packing":   defaultMasterCategories("trip_packing"),
+	}
 	repo := &inMemoryRepository{
 		communityPlaces:      make([]models.CommunityPlace, 0),
 		sharedTrips:          make([]models.SharedTrip, 0),
@@ -212,6 +244,7 @@ func NewRepository() Repository {
 		packingItemsByTrip:   make(map[string][]models.OpenTripPackingItem),
 		packingChecksByTrip:  make(map[string]map[string]map[string]models.OpenTripPackingCheck),
 		packingConfirmByTrip: make(map[string]map[string]models.OpenTripPackingConfirmation),
+		categoriesByModule:   cats,
 	}
 	repo.seedData()
 	return repo
@@ -354,10 +387,115 @@ func (r *inMemoryRepository) DeleteSharedTrip(id, userID string) error {
 	return nil
 }
 
+func sortMasterCategories(list []models.MasterCategory) {
+	sort.SliceStable(list, func(i, j int) bool {
+		if list[i].SortOrder != list[j].SortOrder {
+			return list[i].SortOrder < list[j].SortOrder
+		}
+		return list[i].Name < list[j].Name
+	})
+}
+
 func (r *inMemoryRepository) ListCategoriesByModule(moduleType string) ([]models.MasterCategory, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	return defaultMasterCategories(moduleType), nil
+	mt := strings.ToLower(strings.TrimSpace(moduleType))
+	stored, exists := r.categoriesByModule[mt]
+	if !exists {
+		return defaultMasterCategories(mt), nil
+	}
+	out := make([]models.MasterCategory, 0, len(stored))
+	for _, c := range stored {
+		if c.IsActive {
+			out = append(out, c)
+		}
+	}
+	sortMasterCategories(out)
+	return out, nil
+}
+
+func (r *inMemoryRepository) ListAllCategoriesByModule(moduleType string) ([]models.MasterCategory, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	mt := strings.ToLower(strings.TrimSpace(moduleType))
+	stored := r.categoriesByModule[mt]
+	out := make([]models.MasterCategory, len(stored))
+	copy(out, stored)
+	sortMasterCategories(out)
+	return out, nil
+}
+
+func (r *inMemoryRepository) CreateMasterCategory(cat models.MasterCategory) (*models.MasterCategory, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	mt := strings.ToLower(strings.TrimSpace(cat.ModuleType))
+	if !isAllowedBE2CategoryModule(mt) {
+		return nil, ErrInvalidCategoryModuleType
+	}
+	cat.ModuleType = mt
+	for _, existing := range r.categoriesByModule[mt] {
+		if strings.EqualFold(existing.Name, cat.Name) || strings.EqualFold(existing.Slug, cat.Slug) || existing.ID == cat.ID {
+			return nil, ErrCategoryDuplicate
+		}
+	}
+	r.categoriesByModule[mt] = append(r.categoriesByModule[mt], cat)
+	copyCat := cat
+	return &copyCat, nil
+}
+
+func (r *inMemoryRepository) UpdateMasterCategory(id string, req UpdateCommunityCategoryRequest) (*models.MasterCategory, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	targetID := strings.TrimSpace(id)
+	for mt, list := range r.categoriesByModule {
+		for i := range list {
+			if list[i].ID != targetID {
+				continue
+			}
+			if !isAllowedBE2CategoryModule(mt) {
+				return nil, ErrCategoryForbiddenModule
+			}
+			updated := list[i]
+			if name := strings.TrimSpace(req.Name); name != "" {
+				updated.Name = name
+			}
+			if slug := strings.TrimSpace(req.Slug); slug != "" {
+				updated.Slug = slug
+			}
+			if req.Description != "" {
+				updated.Description = strings.TrimSpace(req.Description)
+			}
+			if req.ColorHex != "" {
+				updated.ColorHex = strings.TrimSpace(req.ColorHex)
+			}
+			if req.SortOrder != nil {
+				updated.SortOrder = *req.SortOrder
+			}
+			if req.IsActive != nil {
+				updated.IsActive = *req.IsActive
+			}
+			for j, other := range list {
+				if j == i {
+					continue
+				}
+				if strings.EqualFold(other.Name, updated.Name) || strings.EqualFold(other.Slug, updated.Slug) {
+					return nil, ErrCategoryDuplicate
+				}
+			}
+			list[i] = updated
+			r.categoriesByModule[mt] = list
+			copyCat := updated
+			return &copyCat, nil
+		}
+	}
+	return nil, ErrCategoryNotFound
+}
+
+func (r *inMemoryRepository) SoftDeleteMasterCategory(id string) (*models.MasterCategory, error) {
+	falseVal := false
+	return r.UpdateMasterCategory(id, UpdateCommunityCategoryRequest{IsActive: &falseVal})
 }
 
 func (r *inMemoryRepository) GetSharedTripReadiness(tripID string) (*SharedTripReadinessResponse, error) {
