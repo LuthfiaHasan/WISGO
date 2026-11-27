@@ -444,6 +444,7 @@ class OpenTripCard extends StatelessWidget {
                             isScrollControlled: true,
                             backgroundColor: Colors.transparent,
                             builder: (_) => GroundConditionSheet(
+                              destinationId: trip.destinationId,
                               destinationName: trip.singleDestination,
                             ),
                           );

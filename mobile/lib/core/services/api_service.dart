@@ -523,11 +523,32 @@ class ApiService {
     );
   }
 
-  /// Ambil daftar kategori dinamis dari tabel master `categories` (module_type: trip_readiness | trip_packing)
+  /// Ambil daftar kategori dinamis dari tabel master `categories` (module_type: destination | trip_readiness | trip_packing)
   static Future<ApiResponse<dynamic>> getCommunityCategories(String moduleType) async {
     return await ApiClient.get(
       '/community/categories?module_type=${Uri.encodeQueryComponent(moduleType)}',
     );
+  }
+
+  /// Ambil daftar nama kategori Open Trip dinamis dari tabel `categories` (`module_type=destination`).
+  static Future<List<String>> getOpenTripCategories() async {
+    final response = await getCommunityCategories('destination');
+    if (!response.isSuccess || response.data is! Map<String, dynamic>) {
+      return <String>[];
+    }
+    final rawList = (response.data as Map<String, dynamic>)['categories'];
+    if (rawList is! List) return <String>[];
+    final seen = <String>{};
+    final names = <String>[];
+    for (final item in rawList) {
+      if (item is Map<String, dynamic>) {
+        final name = (item['name'] ?? '').toString().trim();
+        if (name.isNotEmpty && seen.add(name.toLowerCase())) {
+          names.add(name);
+        }
+      }
+    }
+    return names;
   }
 
   /// Ambil daftar Kesiapan Trip resmi dari Host
@@ -979,6 +1000,45 @@ class ApiService {
     });
   }
 
+  /// Ambil daftar misi tantangan (Challenges) beserta progres & status klaim user
+  /// GET /api/v1/gamification/challenges?user_id=<uid>
+  static Future<ApiResponse<dynamic>> getChallenges({String? userId}) async {
+    final uid = (userId != null && userId.trim().isNotEmpty)
+        ? userId.trim()
+        : ApiConfig.currentUserId;
+    return await ApiClient.get(
+      '/gamification/challenges',
+      queryParams: {'user_id': uid},
+    );
+  }
+
+  /// Ajukan klaim hadiah tantangan oleh wisatawan setelah progres terpenuhi
+  /// POST /api/v1/gamification/challenges/:id/claim
+  static Future<ApiResponse<dynamic>> claimChallengeReward({
+    required String challengeId,
+    String? userId,
+  }) async {
+    final uid = (userId != null && userId.trim().isNotEmpty)
+        ? userId.trim()
+        : ApiConfig.currentUserId;
+    return await ApiClient.post(
+      '/gamification/challenges/${Uri.encodeComponent(challengeId)}/claim',
+      body: {'user_id': uid},
+    );
+  }
+
+  /// Ambil konfigurasi tingkatan (Adventurer Levels) dinamis dari server
+  /// GET /api/v1/gamification/levels
+  static Future<ApiResponse<dynamic>> getAdventurerLevels() async {
+    return await ApiClient.get('/gamification/levels');
+  }
+
+  /// Ambil daftar template Share Card / Stiker Transparan Jejak WISGO dari server
+  /// GET /api/v1/gamification/share-templates
+  static Future<ApiResponse<dynamic>> getShareTemplates() async {
+    return await ApiClient.get('/gamification/share-templates');
+  }
+
   // ============================================================================
   // 12. BUDAYA, JALUR EKSTREM & ANTI-PUNGLI (BE-1 · PILAR 1, 3, 7)
   // ============================================================================
@@ -1046,5 +1106,61 @@ class ApiService {
   /// Verifikasi keaslian Plang Smart QR Fisik di lokasi wisata
   static Future<ApiResponse<dynamic>> verifyQRPlacard(String qrCode) async {
     return await ApiClient.get('/pungli/verify-qr/$qrCode');
+  }
+
+  // ============================================================================
+  // 13. ULASAN & KONDISI NYATA DESTINASI (BE-2 · destination_reviews)
+  // ============================================================================
+
+  /// Ambil daftar ulasan publik & kondisi lapangan untuk satu destinasi
+  static Future<ApiResponse<dynamic>> getDestinationReviews(String destinationId) async {
+    final cleanId = Uri.encodeComponent(destinationId.trim());
+    return await ApiClient.get('/destinations/$cleanId/reviews');
+  }
+
+  /// Kirim ulasan destinasi baru (rating 1-5, min 30 karakter UTF-8, Hybrid GPS)
+  static Future<ApiResponse<dynamic>> createDestinationReview({
+    required String destinationId,
+    required int rating,
+    required String reviewComment,
+    String? photoUrl,
+    List<String> tags = const [],
+    String? userId,
+    String? userName,
+  }) async {
+    final cleanId = Uri.encodeComponent(destinationId.trim());
+    final uid = (userId != null && userId.trim().isNotEmpty)
+        ? userId.trim()
+        : ApiConfig.currentUserId;
+    final resolvedName = (userName != null && userName.trim().isNotEmpty)
+        ? userName.trim()
+        : ApiConfig.currentUserName;
+
+    return await ApiClient.post(
+      '/destinations/$cleanId/reviews',
+      body: {
+        'user_id': uid,
+        if (resolvedName.isNotEmpty) 'user_name': resolvedName,
+        'rating': rating,
+        'review_comment': reviewComment,
+        if (photoUrl != null && photoUrl.trim().isNotEmpty) 'photo_url': photoUrl.trim(),
+        if (tags.isNotEmpty) 'tags': tags,
+      },
+    );
+  }
+
+  /// Toggle vote bermanfaat (anti-spam per user_id & review_id)
+  static Future<ApiResponse<dynamic>> toggleReviewHelpful({
+    required String reviewId,
+    String? userId,
+  }) async {
+    final cleanId = Uri.encodeComponent(reviewId.trim());
+    final uid = (userId != null && userId.trim().isNotEmpty)
+        ? userId.trim()
+        : ApiConfig.currentUserId;
+    return await ApiClient.post(
+      '/reviews/$cleanId/helpful',
+      body: {'user_id': uid},
+    );
   }
 }

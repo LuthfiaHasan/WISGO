@@ -11,6 +11,9 @@ import '../../../../core/localization/app_locale.dart';
 import '../../../../core/services/api_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/auth_guard_dialog.dart';
+import '../../../../core/widgets/wisgo_tap.dart';
+import '../widgets/add_review_modal.dart';
+import '../widgets/review_photo_helper.dart';
 import '../../../auth/presentation/screens/login_screen.dart';
 import '../../../auth/services/auth_session.dart';
 import '../../../fair_price/data/models/fair_price_tariff_model.dart';
@@ -37,6 +40,7 @@ import '../../../group_room/presentation/widgets/live_group_tracking_sheet.dart'
 import '../../../passport/presentation/widgets/digital_passport_sheet.dart';
 import '../../../gamification/presentation/screens/activity_history_screen.dart';
 import '../../../gamification/services/gamification_service.dart';
+import '../../../gamification/widgets/challenges_list_sheet.dart';
 import '../../../trip_planner/models/travel_experience_model.dart';
 import '../../../trip_planner/presentation/widgets/travel_experience_sheet.dart';
 import '../../../trip_planner/presentation/widgets/travel_share_card_sheet.dart';
@@ -118,6 +122,7 @@ class SavedPlacesScreen extends StatefulWidget {
   final bool initialLoading;
   final int initialTabIndex;
   final bool isGuest;
+  final Future<List<String>> Function()? onLoadOpenTripCategories;
 
   const SavedPlacesScreen({
     super.key,
@@ -125,6 +130,7 @@ class SavedPlacesScreen extends StatefulWidget {
     this.initialLoading = false,
     this.initialTabIndex = 0,
     this.isGuest = false,
+    this.onLoadOpenTripCategories,
   });
 
   @override
@@ -267,6 +273,8 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
 
   // Open Trip & Trip Planner State
   String _openTripFilterCategory = 'Semua';
+  List<String> _openTripCategories =
+      kStandardTravelCategories.map((c) => c.name).toList();
   List<OpenTripItem> _activeOpenTrips = List<OpenTripItem>.from(kMockOpenTrips);
   final Set<String> _joinedOpenTripIds = <String>{};
   final Map<String, OpenTripPaymentItem> _userOpenTripPayments =
@@ -530,6 +538,40 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
     }
   }
 
+  /// Menarik daftar kategori Open Trip dinamis dari tabel `categories` (`module_type=destination`)
+  /// dengan fallback aman ke 5 kluster lokal saat luring / API kosong.
+  Future<void> _fetchOpenTripCategories() async {
+    if (_isOfflineMode && widget.onLoadOpenTripCategories == null) return;
+    try {
+      final rawNames = widget.onLoadOpenTripCategories != null
+          ? await widget.onLoadOpenTripCategories!()
+          : await ApiService.getOpenTripCategories();
+      if (!mounted) return;
+      final seen = <String>{'semua'};
+      final cleaned = <String>[];
+      for (final raw in rawNames) {
+        final name = raw.trim();
+        if (name.isNotEmpty && seen.add(name.toLowerCase())) {
+          cleaned.add(name);
+        }
+      }
+      if (cleaned.isEmpty) return;
+      setState(() {
+        _openTripCategories = cleaned;
+        if (_openTripFilterCategory != 'Semua' &&
+            !cleaned.any(
+              (c) =>
+                  c.toLowerCase() ==
+                  _openTripFilterCategory.trim().toLowerCase(),
+            )) {
+          _openTripFilterCategory = 'Semua';
+        }
+      });
+    } catch (_) {
+      // Pertahankan daftar kategori fallback / terakhir yang valid saat gagal terhubung
+    }
+  }
+
   /// Menarik daftar Open Trip live dari backend (`GET /api/v1/community/shared-trips`)
   /// dengan fallback mulus ke daftar lokal saat offline / API tidak terjangkau.
   Future<void> _fetchOpenTripsFromBackend({bool showFeedback = false}) async {
@@ -542,6 +584,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
     if (mounted) {
       setState(() => _isLoadingOpenTrips = true);
     }
+    unawaited(_fetchOpenTripCategories());
     try {
       final response = await ApiService.getSharedTrips();
       if (!mounted) return;
@@ -3276,7 +3319,13 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
   Widget _buildOpenTripView() {
     final filteredTrips = _openTripFilterCategory == 'Semua'
         ? _activeOpenTrips
-        : _activeOpenTrips.where((t) => t.category == _openTripFilterCategory).toList();
+        : _activeOpenTrips
+            .where(
+              (t) =>
+                  t.category.trim().toLowerCase() ==
+                  _openTripFilterCategory.trim().toLowerCase(),
+            )
+            .toList();
 
     return Column(
       children: [
@@ -3579,24 +3628,19 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                   ),
                 ),
 
-              // Filter Kategori Perjalanan Terstruktur (5 Kluster Utama)
+              // Filter Kategori Perjalanan Dinamis dari Database (`module_type=destination`)
               SizedBox(
                 height: 36,
                 child: ListView(
                   scrollDirection: Axis.horizontal,
-                  children: [
-                    'Semua',
-                    'Alam & Geopark',
-                    'Budaya & Nagari',
-                    'Hidden Gem',
-                    'Religi',
-                    'Kuliner',
-                  ].map((category) {
-                    final isSelected = _openTripFilterCategory == category;
+                  children: <String>['Semua', ..._openTripCategories].map((category) {
+                    final isSelected = _openTripFilterCategory.trim().toLowerCase() ==
+                        category.trim().toLowerCase();
                     return Padding(
                       padding: const EdgeInsets.only(right: 8),
                       child: FilterChip(
                         selected: isSelected,
+                        showCheckmark: false,
                         label: Text(
                           category,
                           style: TextStyle(
@@ -3607,12 +3651,11 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                         ),
                         backgroundColor: Colors.white,
                         selectedColor: AppColors.forest,
-                        checkmarkColor: Colors.white,
                         side: BorderSide(
                           color: isSelected ? AppColors.forest : AppColors.sageBorder,
                         ),
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 0),
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 0),
                         onSelected: (val) {
                           setState(() {
                             _openTripFilterCategory = category;
@@ -8506,6 +8549,12 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                       builder: (context, _) {
                         final gameService = GamificationService.instance;
                         final challenge = gameService.primaryChallenge;
+                        final challenges = gameService.challenges;
+                        final challengeSummary = challenges.length > 1
+                            ? '${challenges.where((c) => c.isTargetMet).length}/${challenges.length}'
+                            : (challenges.isEmpty
+                                ? '0/0'
+                                : '${challenge.currentCheckpoints}/${challenge.targetCheckpoints}');
                         return Row(
                           children: [
                             Expanded(
@@ -8532,9 +8581,9 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                               child: _buildProfileMetricTile(
                                 icon: Icons.task_alt_rounded,
                                 iconColor: AppColors.success,
-                                value: '${challenge.currentCheckpoints}/${challenge.targetCheckpoints}',
+                                value: challengeSummary,
                                 label: AppLocale.tr('Tantangan', 'Challenges'),
-                                onTap: _openGeodeRankingModal,
+                                onTap: () => ChallengesListSheet.show(context),
                               ),
                             ),
                             const SizedBox(width: 6),
@@ -11941,15 +11990,151 @@ class _DestinationDetailSheet extends StatefulWidget {
 class _DestinationDetailSheetState extends State<_DestinationDetailSheet> {
   late bool _bookmarked;
   late List<UserReview> _reviews;
+  List<UserReview> _remoteReviews = <UserReview>[];
+  double _summaryAvgRating = 0.0;
+  int _summaryTotalReviews = 0;
+  int _summaryVerifiedCount = 0;
+  bool _isLoadingReviews = false;
+  String? _reviewsError;
+  final Set<String> _helpfulInFlight = <String>{};
   late DestinationWeather _weather;
 
   @override
   void initState() {
     super.initState();
     _bookmarked = widget.isBookmarked;
-    _reviews = List<UserReview>.from(widget.place.reviews);
+    _rebuildCombinedReviews();
     _weather = DestinationWeather.getForDestination(widget.place.title);
     _loadLiveWeather();
+    _loadRemoteReviews();
+  }
+
+  void _rebuildCombinedReviews() {
+    _reviews = <UserReview>[
+      ..._remoteReviews,
+      ...widget.place.reviews,
+    ];
+  }
+
+  void _recalculateRemoteSummary() {
+    if (_remoteReviews.isEmpty) {
+      _summaryAvgRating = 0.0;
+      _summaryTotalReviews = 0;
+      _summaryVerifiedCount = 0;
+      return;
+    }
+    double sum = 0;
+    int verified = 0;
+    for (final rev in _remoteReviews) {
+      sum += rev.rating;
+      if (rev.isGpsVerified) verified++;
+    }
+    _summaryTotalReviews = _remoteReviews.length;
+    _summaryVerifiedCount = verified;
+    _summaryAvgRating = double.parse((sum / _remoteReviews.length).toStringAsFixed(1));
+  }
+
+  Future<void> _loadRemoteReviews() async {
+    final destId = widget.place.id.trim();
+    if (destId.isEmpty) return;
+
+    setState(() {
+      _isLoadingReviews = true;
+      _reviewsError = null;
+    });
+
+    final resp = await ApiService.getDestinationReviews(destId);
+    if (!mounted) return;
+
+    if (resp.isSuccess && resp.data is Map) {
+      final rawList = resp.data['reviews'];
+      final parsed = <UserReview>[];
+      if (rawList is List) {
+        for (final item in rawList) {
+          if (item is Map<String, dynamic>) {
+            parsed.add(UserReview.fromBackendJson(item));
+          } else if (item is Map) {
+            parsed.add(UserReview.fromBackendJson(Map<String, dynamic>.from(item)));
+          }
+        }
+      }
+      final rawSummary = resp.data['summary'];
+      setState(() {
+        _remoteReviews = parsed;
+        _rebuildCombinedReviews();
+        if (rawSummary is Map) {
+          final avg = rawSummary['avg_rating'];
+          final total = rawSummary['total_reviews'];
+          final verified = rawSummary['verified_count'];
+          _summaryAvgRating = (avg is num) ? avg.toDouble() : 0.0;
+          _summaryTotalReviews = (total is num) ? total.toInt() : parsed.length;
+          _summaryVerifiedCount = (verified is num) ? verified.toInt() : 0;
+        } else {
+          _recalculateRemoteSummary();
+        }
+        _isLoadingReviews = false;
+        _reviewsError = null;
+      });
+    } else {
+      setState(() {
+        _isLoadingReviews = false;
+        _reviewsError = resp.message.isNotEmpty
+            ? resp.message
+            : 'Gagal memuat ulasan terbaru';
+      });
+    }
+  }
+
+  void _handleHelpfulTap(UserReview rev) {
+    if (rev.id.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          duration: Duration(seconds: 2),
+          content: Text('Vote bermanfaat aktif untuk ulasan langsung dari database.'),
+        ),
+      );
+      return;
+    }
+
+    AuthGuard.check(
+      context,
+      featureName: 'Tandai Ulasan Bermanfaat',
+      onAuthenticated: () => _toggleReviewHelpful(rev.id),
+    );
+  }
+
+  Future<void> _toggleReviewHelpful(String reviewId) async {
+    if (_helpfulInFlight.contains(reviewId)) return;
+    setState(() => _helpfulInFlight.add(reviewId));
+
+    final resp = await ApiService.toggleReviewHelpful(reviewId: reviewId);
+    if (!mounted) return;
+
+    setState(() => _helpfulInFlight.remove(reviewId));
+
+    if (resp.isSuccess && resp.data is Map) {
+      final countVal = resp.data['helpful_count'];
+      final isHelpfulVal = resp.data['is_helpful'] == true;
+      final newCount = (countVal is num) ? countVal.toInt() : null;
+
+      setState(() {
+        _remoteReviews = _remoteReviews.map((item) {
+          if (item.id != reviewId) return item;
+          return item.copyWith(
+            helpfulCount: newCount ?? item.helpfulCount,
+            isHelpfulByMe: isHelpfulVal,
+          );
+        }).toList();
+        _rebuildCombinedReviews();
+      });
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppColors.terracotta,
+          content: Text(resp.message.isNotEmpty ? resp.message : 'Gagal memperbarui status bermanfaat.'),
+        ),
+      );
+    }
   }
 
   void _loadLiveWeather() async {
@@ -12595,11 +12780,11 @@ class _DestinationDetailSheetState extends State<_DestinationDetailSheet> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          const Flexible(
+                          Flexible(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(
+                                const Text(
                                   'ULASAN WISATAWAN TERVERIFIKASI',
                                   overflow: TextOverflow.ellipsis,
                                   maxLines: 1,
@@ -12610,10 +12795,12 @@ class _DestinationDetailSheetState extends State<_DestinationDetailSheet> {
                                     color: AppColors.forest,
                                   ),
                                 ),
-                                SizedBox(height: 2),
+                                const SizedBox(height: 2),
                                 Text(
-                                  'Bukti Foto Asli & Koordinat GPS',
-                                  style: TextStyle(
+                                  _remoteReviews.isNotEmpty
+                                      ? '${_remoteReviews.length} ulasan langsung • + referensi WISGO'
+                                      : 'Bukti Foto Asli & Hybrid GPS',
+                                  style: const TextStyle(
                                     fontSize: 11,
                                     color: AppColors.muted,
                                   ),
@@ -12622,6 +12809,7 @@ class _DestinationDetailSheetState extends State<_DestinationDetailSheet> {
                             ),
                           ),
                           ElevatedButton.icon(
+                            key: const Key('btn_open_add_review'),
                             onPressed: _openAddReviewSheet,
                             icon: const Icon(Icons.add_a_photo_rounded, size: 13),
                             label: const Text(
@@ -12645,9 +12833,109 @@ class _DestinationDetailSheetState extends State<_DestinationDetailSheet> {
                           ),
                         ],
                       ),
+                      if (_summaryTotalReviews > 0) ...[
+                        const SizedBox(height: 10),
+                        Container(
+                          key: const Key('card_review_summary'),
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: AppColors.creamSubtle,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: AppColors.warmBorder),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.star_rounded, size: 18, color: AppColors.warning),
+                              const SizedBox(width: 4),
+                              Text(
+                                _summaryAvgRating.toStringAsFixed(1),
+                                style: const TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.ink,
+                                  fontFeatures: [FontFeature.tabularFigures()],
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  '$_summaryTotalReviews ulasan live • $_summaryVerifiedCount Terverifikasi GPS',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.muted,
+                                    fontFeatures: [FontFeature.tabularFigures()],
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                      if (_isLoadingReviews) ...[
+                        const SizedBox(height: 8),
+                        const Row(
+                          children: [
+                            SizedBox(
+                              width: 13,
+                              height: 13,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: AppColors.forest,
+                              ),
+                            ),
+                            SizedBox(width: 8),
+                            Text(
+                              'Memuat ulasan terbaru dari server…',
+                              style: TextStyle(fontSize: 11, color: AppColors.muted),
+                            ),
+                          ],
+                        ),
+                      ] else if (_reviewsError != null) ...[
+                        const SizedBox(height: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: AppColors.warningBg,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.cloud_off_rounded, size: 14, color: AppColors.warningDark),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  'Menampilkan referensi lokal ($_reviewsError)',
+                                  style: const TextStyle(fontSize: 11, color: AppColors.warningDark),
+                                ),
+                              ),
+                              WisgoTap(
+                                tooltip: 'Muat ulang ulasan',
+                                minTouchTarget: 44,
+                                borderRadius: BorderRadius.circular(6),
+                                onTap: _loadRemoteReviews,
+                                child: const Padding(
+                                  padding: EdgeInsets.symmetric(horizontal: 4),
+                                  child: Text(
+                                    'Muat Ulang',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w800,
+                                      color: AppColors.forest,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                       const SizedBox(height: 12),
                       ...List.generate(_reviews.length, (idx) {
                         final rev = _reviews[idx];
+                        final inFlight = rev.id.isNotEmpty && _helpfulInFlight.contains(rev.id);
                         return Container(
                           padding: EdgeInsets.only(top: idx > 0 ? 12 : 0),
                           margin: EdgeInsets.only(top: idx > 0 ? 12 : 0),
@@ -12676,7 +12964,7 @@ class _DestinationDetailSheetState extends State<_DestinationDetailSheet> {
                                           ),
                                           alignment: Alignment.center,
                                           child: Text(
-                                            rev.author.isNotEmpty ? rev.author.substring(0, 1) : 'U',
+                                            rev.author.isNotEmpty ? rev.author.substring(0, 1).toUpperCase() : 'U',
                                             style: const TextStyle(
                                               fontSize: 11,
                                               fontWeight: FontWeight.w800,
@@ -12700,7 +12988,7 @@ class _DestinationDetailSheetState extends State<_DestinationDetailSheet> {
                                                 ),
                                               ),
                                               Text(
-                                                'Wisatawan Terverifikasi • ${rev.date}',
+                                                '${rev.authorBadge} • ${rev.date}',
                                                 overflow: TextOverflow.ellipsis,
                                                 maxLines: 1,
                                                 style: const TextStyle(
@@ -12722,18 +13010,30 @@ class _DestinationDetailSheetState extends State<_DestinationDetailSheet> {
                                       color: AppColors.warningBg,
                                       borderRadius: BorderRadius.circular(6),
                                     ),
-                                    child: Text(
-                                      '★ ${rev.rating.toStringAsFixed(1)}',
-                                      style: const TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w900,
-                                        color: AppColors.warningDark,
-                                      ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        const Icon(
+                                          Icons.star_rounded,
+                                          size: 12,
+                                          color: AppColors.warningDark,
+                                        ),
+                                        const SizedBox(width: 2),
+                                        Text(
+                                          '${rev.rating.round()}/5',
+                                          style: const TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w900,
+                                            color: AppColors.warningDark,
+                                            fontFeatures: [FontFeature.tabularFigures()],
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                   ),
                                 ],
                               ),
-                              if (rev.realLocation != null && rev.realLocation!.isNotEmpty) ...[
+                              if (rev.isGpsVerified && rev.realLocation != null && rev.realLocation!.isNotEmpty) ...[
                                 const SizedBox(height: 6),
                                 Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
@@ -12745,7 +13045,7 @@ class _DestinationDetailSheetState extends State<_DestinationDetailSheet> {
                                   child: Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      const Icon(Icons.location_on_rounded, size: 11, color: AppColors.forest),
+                                      const Icon(Icons.verified_rounded, size: 11, color: AppColors.forest),
                                       const SizedBox(width: 4),
                                       Flexible(
                                         child: Text(
@@ -12762,6 +13062,24 @@ class _DestinationDetailSheetState extends State<_DestinationDetailSheet> {
                                     ],
                                   ),
                                 ),
+                              ] else if (rev.id.isNotEmpty) ...[
+                                const SizedBox(height: 6),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.creamSubtle,
+                                    borderRadius: BorderRadius.circular(6),
+                                    border: Border.all(color: AppColors.warmBorder),
+                                  ),
+                                  child: const Text(
+                                    'Ulasan Wisatawan Live',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.muted,
+                                    ),
+                                  ),
+                                ),
                               ],
                               const SizedBox(height: 6),
                               Text(
@@ -12772,31 +13090,52 @@ class _DestinationDetailSheetState extends State<_DestinationDetailSheet> {
                                   color: AppColors.muted,
                                 ),
                               ),
+                              if (rev.tags.isNotEmpty) ...[
+                                const SizedBox(height: 6),
+                                Wrap(
+                                  spacing: 5,
+                                  runSpacing: 4,
+                                  children: rev.tags.map((t) {
+                                    return Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                      decoration: BoxDecoration(
+                                        color: AppColors.cream,
+                                        borderRadius: BorderRadius.circular(6),
+                                        border: Border.all(color: AppColors.warmBorder),
+                                      ),
+                                      child: Text(
+                                        t,
+                                        style: const TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w600,
+                                          color: AppColors.ink,
+                                        ),
+                                      ),
+                                    );
+                                  }).toList(),
+                                ),
+                              ],
                               if (rev.photoUrl != null && rev.photoUrl!.isNotEmpty) ...[
                                 const SizedBox(height: 8),
-                                GestureDetector(
+                                WisgoTap(
+                                  tooltip: 'Perbesar foto ulasan',
+                                  minTouchTarget: 44,
+                                  borderRadius: BorderRadius.circular(10),
                                   onTap: () => _openImagePreview(
                                     rev.photoUrl!,
                                     rev.author,
-                                    rev.realLocation ?? 'Lokasi Terverifikasi',
+                                    rev.realLocation ?? (rev.id.isNotEmpty ? 'Ulasan Wisatawan WISGO' : 'Referensi Komunitas'),
+                                    isGpsVerified: rev.isGpsVerified,
                                   ),
                                   child: ClipRRect(
                                     borderRadius: BorderRadius.circular(10),
                                     child: Stack(
                                       alignment: Alignment.bottomLeft,
                                       children: [
-                                        Image.network(
-                                          rev.photoUrl!,
+                                        ReviewPhotoImage(
+                                          photoUrl: rev.photoUrl!,
                                           height: 120,
                                           width: double.infinity,
-                                          fit: BoxFit.cover,
-                                          errorBuilder: (_, __, ___) => Container(
-                                            height: 80,
-                                            width: double.infinity,
-                                            color: AppColors.creamSubtle,
-                                            alignment: Alignment.center,
-                                            child: const Icon(Icons.image_not_supported_rounded, color: AppColors.muted),
-                                          ),
                                         ),
                                         Container(
                                           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
@@ -12805,22 +13144,28 @@ class _DestinationDetailSheetState extends State<_DestinationDetailSheet> {
                                               begin: Alignment.bottomCenter,
                                               end: Alignment.topCenter,
                                               colors: [
-                                                Colors.black.withValues(alpha: 0.75),
+                                                AppColors.ink.withValues(alpha: 0.75),
                                                 Colors.transparent,
                                               ],
                                             ),
                                           ),
                                           width: double.infinity,
-                                          child: const Row(
+                                          child: Row(
                                             children: [
-                                              Icon(Icons.photo_camera_rounded, size: 11, color: AppColors.goldSoft),
-                                              SizedBox(width: 4),
-                                              Text(
-                                                'Bukti Foto Asli di Lokasi • Ketuk Perbesar',
-                                                style: TextStyle(
-                                                  fontSize: 11,
-                                                  fontWeight: FontWeight.w700,
-                                                  color: Colors.white,
+                                              const Icon(Icons.photo_camera_rounded, size: 11, color: AppColors.goldSoft),
+                                              const SizedBox(width: 4),
+                                              Expanded(
+                                                child: Text(
+                                                  rev.isGpsVerified
+                                                      ? 'Foto Terverifikasi GPS • Ketuk Perbesar'
+                                                      : 'Foto Pengunjung • Ketuk Perbesar',
+                                                  maxLines: 1,
+                                                  overflow: TextOverflow.ellipsis,
+                                                  style: const TextStyle(
+                                                    fontSize: 11,
+                                                    fontWeight: FontWeight.w700,
+                                                    color: AppColors.cream,
+                                                  ),
                                                 ),
                                               ),
                                             ],
@@ -12831,6 +13176,49 @@ class _DestinationDetailSheetState extends State<_DestinationDetailSheet> {
                                   ),
                                 ),
                               ],
+                              const SizedBox(height: 8),
+                              Align(
+                                alignment: Alignment.centerRight,
+                                child: WisgoTap(
+                                  key: rev.id.isNotEmpty
+                                      ? Key('btn_review_helpful_${rev.id}')
+                                      : null,
+                                  minTouchTarget: 44,
+                                  tooltip: 'Tandai ulasan bermanfaat',
+                                  onTap: inFlight ? null : () => _handleHelpfulTap(rev),
+                                  borderRadius: BorderRadius.circular(8),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                                    decoration: BoxDecoration(
+                                      color: rev.isHelpfulByMe ? AppColors.forest : AppColors.cream,
+                                      borderRadius: BorderRadius.circular(8),
+                                      border: Border.all(
+                                        color: rev.isHelpfulByMe ? AppColors.forest : AppColors.warmBorder,
+                                      ),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          Icons.thumb_up_alt_rounded,
+                                          size: 12,
+                                          color: rev.isHelpfulByMe ? AppColors.cream : AppColors.forest,
+                                        ),
+                                        const SizedBox(width: 5),
+                                        Text(
+                                          'Bermanfaat (${rev.helpfulCount})',
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w700,
+                                            color: rev.isHelpfulByMe ? AppColors.cream : AppColors.ink,
+                                            fontFeatures: const [FontFeature.tabularFigures()],
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
                             ],
                           ),
                         );
@@ -13042,7 +13430,12 @@ class _DestinationDetailSheetState extends State<_DestinationDetailSheet> {
     );
   }
 
-  void _openImagePreview(String url, String author, String location) {
+  void _openImagePreview(
+    String url,
+    String author,
+    String location, {
+    bool isGpsVerified = false,
+  }) {
     showDialog(
       context: context,
       builder: (ctx) => Dialog(
@@ -13060,30 +13453,27 @@ class _DestinationDetailSheetState extends State<_DestinationDetailSheet> {
             children: [
               Stack(
                 children: [
-                  Image.network(
-                    url,
-                    fit: BoxFit.cover,
+                  ReviewPhotoImage(
+                    photoUrl: url,
                     width: double.infinity,
                     height: 260,
-                    errorBuilder: (_, __, ___) => Container(
-                      height: 200,
-                      color: Colors.black26,
-                      alignment: Alignment.center,
-                      child: const Icon(Icons.image, color: Colors.white, size: 48),
-                    ),
                   ),
                   Positioned(
-                    top: 10,
-                    right: 10,
-                    child: GestureDetector(
+                    top: 6,
+                    right: 6,
+                    child: WisgoTap(
+                      key: const Key('btn_close_review_photo_preview'),
+                      tooltip: 'Tutup pratinjau foto',
+                      minTouchTarget: 44,
+                      borderRadius: BorderRadius.circular(999),
                       onTap: () => Navigator.pop(ctx),
                       child: Container(
                         padding: const EdgeInsets.all(6),
-                        decoration: const BoxDecoration(
-                          color: Colors.black54,
+                        decoration: BoxDecoration(
+                          color: AppColors.ink.withValues(alpha: 0.65),
                           shape: BoxShape.circle,
                         ),
-                        child: const Icon(Icons.close_rounded, color: Colors.white, size: 18),
+                        child: const Icon(Icons.close_rounded, color: AppColors.cream, size: 18),
                       ),
                     ),
                   ),
@@ -13096,17 +13486,31 @@ class _DestinationDetailSheetState extends State<_DestinationDetailSheet> {
                   children: [
                     Row(
                       children: [
-                        const Icon(Icons.verified_rounded, size: 14, color: AppColors.goldSoft),
+                        Icon(
+                          isGpsVerified ? Icons.verified_rounded : Icons.photo_camera_rounded,
+                          size: 14,
+                          color: AppColors.goldSoft,
+                        ),
                         const SizedBox(width: 6),
-                        Text(
-                          'Bukti Foto Asli • $author',
-                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: AppColors.cream),
+                        Expanded(
+                          child: Text(
+                            '${isGpsVerified ? 'Foto Terverifikasi GPS' : 'Foto Pengunjung'} • $author',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.cream,
+                            ),
+                          ),
                         ),
                       ],
                     ),
                     const SizedBox(height: 4),
                     Text(
                       location,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(fontSize: 11, color: AppColors.sage.withValues(alpha: 0.9)),
                     ),
                   ],
@@ -13124,25 +13528,35 @@ class _DestinationDetailSheetState extends State<_DestinationDetailSheet> {
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (modalCtx) => _AddReviewModal(
+      builder: (modalCtx) => AddReviewModal(
         destination: widget.place,
         onReviewSubmitted: (newReview) {
           setState(() {
-            _reviews.insert(0, newReview);
+            _remoteReviews.insert(0, newReview);
+            _rebuildCombinedReviews();
+            _recalculateRemoteSummary();
           });
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               backgroundColor: AppColors.forest,
               behavior: SnackBarBehavior.floating,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-              content: const Row(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              content: Row(
                 children: [
-                  Icon(Icons.verified_rounded, color: AppColors.goldSoft, size: 20),
-                  SizedBox(width: 8),
+                  Icon(
+                    newReview.isGpsVerified
+                        ? Icons.verified_rounded
+                        : Icons.check_circle_rounded,
+                    color: AppColors.goldSoft,
+                    size: 20,
+                  ),
+                  const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      'Ulasan dengan bukti foto & koordinat GPS berhasil diterbitkan!',
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.cream),
+                      newReview.isGpsVerified
+                          ? 'Ulasan Terverifikasi Check-In GPS berhasil diterbitkan!'
+                          : 'Ulasan tersimpan! Check-In di Paspor Minang saat tiba di lokasi agar ulasan berikutnya bertanda Terverifikasi GPS.',
+                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.cream),
                     ),
                   ),
                 ],
@@ -13150,455 +13564,6 @@ class _DestinationDetailSheetState extends State<_DestinationDetailSheet> {
             ),
           );
         },
-      ),
-    );
-  }
-}
-
-class _AddReviewModal extends StatefulWidget {
-  final SavedDestinationModel destination;
-  final ValueChanged<UserReview> onReviewSubmitted;
-
-  const _AddReviewModal({
-    required this.destination,
-    required this.onReviewSubmitted,
-  });
-
-  @override
-  State<_AddReviewModal> createState() => _AddReviewModalState();
-}
-
-class _AddReviewModalState extends State<_AddReviewModal> {
-  int _rating = 5;
-  late String _photoUrl;
-  final _commentController = TextEditingController();
-
-  late final List<Map<String, String>> _samplePhotos;
-
-  @override
-  void initState() {
-    super.initState();
-    _photoUrl = widget.destination.imageUrl;
-    _samplePhotos = [
-      {
-        'label': 'Spot Utama',
-        'url': widget.destination.imageUrl,
-      },
-      {
-        'label': 'Pemandangan Alam',
-        'url': 'https://images.unsplash.com/photo-1546776310-eef45dd6d63c?auto=format&fit=crop&w=600&q=80',
-      },
-      {
-        'label': 'Pos & Loket Resmi',
-        'url': 'https://images.unsplash.com/photo-1518457607834-6e8d80c183c5?auto=format&fit=crop&w=600&q=80',
-      },
-    ];
-  }
-
-  @override
-  void dispose() {
-    _commentController.dispose();
-    super.dispose();
-  }
-
-  String _getRatingText(int stars) {
-    switch (stars) {
-      case 5:
-        return '⭐⭐⭐⭐⭐ Sangat Memuaskan (5.0)';
-      case 4:
-        return '⭐⭐⭐⭐ Bagus & Tertib (4.0)';
-      case 3:
-        return '⭐⭐⭐ Cukup Baik (3.0)';
-      case 2:
-        return '⭐⭐ Kurang Memuaskan (2.0)';
-      default:
-        return '⭐ Perlu Perbaikan (1.0)';
-    }
-  }
-
-  void _submitReview() {
-    final comment = _commentController.text.trim();
-    if (comment.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Silakan tulis ulasan atau pengalaman Anda terlebih dahulu.'),
-          backgroundColor: AppColors.terracotta,
-        ),
-      );
-      return;
-    }
-
-    final newReview = UserReview(
-      author: 'Ahmad Fauzi',
-      rating: _rating.toDouble(),
-      date: 'Baru saja',
-      comment: comment,
-      photoUrl: _photoUrl,
-      realLocation: 'GPS Terverifikasi (${widget.destination.subRegion}) • Real-time',
-      isGpsVerified: true,
-    );
-
-    Navigator.pop(context);
-    widget.onReviewSubmitted(newReview);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: EdgeInsets.only(
-        left: 18,
-        right: 18,
-        top: 16,
-        bottom: MediaQuery.of(context).viewInsets.bottom + 20,
-      ),
-      decoration: const BoxDecoration(
-        color: AppColors.cream,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-      ),
-      child: SingleChildScrollView(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Center(
-              child: Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: AppColors.warmBorder,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-            ),
-            const SizedBox(height: 14),
-
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'TULIS ULASAN WISATAWAN',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 0.8,
-                          color: AppColors.brush,
-                        ),
-                      ),
-                      SizedBox(height: 2),
-                      Text(
-                        'Ulasan Nyata & Bukti Foto',
-                        style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.ink,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                GestureDetector(
-                  onTap: () => Navigator.pop(context),
-                  child: Container(
-                    width: 30,
-                    height: 30,
-                    decoration: BoxDecoration(
-                      color: AppColors.creamSubtle,
-                      shape: BoxShape.circle,
-                      border: Border.all(color: AppColors.warmBorder),
-                    ),
-                    alignment: Alignment.center,
-                    child: const Icon(Icons.close_rounded, size: 16, color: AppColors.ink),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 14),
-
-            // 1. Lokasi Real GPS Geofence Box
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: AppColors.sage,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: AppColors.sageBorder),
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    width: 34,
-                    height: 34,
-                    decoration: const BoxDecoration(
-                      color: AppColors.forest,
-                      shape: BoxShape.circle,
-                    ),
-                    alignment: Alignment.center,
-                    child: const Icon(Icons.gps_fixed_rounded, color: AppColors.cream, size: 18),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Lokasi Real GPS Terdeteksi',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.forest,
-                          ),
-                        ),
-                        Text(
-                          '${widget.destination.title} (${widget.destination.subRegion}) • Radius < 150m',
-                          style: const TextStyle(
-                            fontSize: 11,
-                            color: AppColors.muted,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: AppColors.forest,
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: const Text(
-                      'Terverifikasi',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.cream,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 14),
-
-            // 2. Rating Bintang
-            const Text(
-              'PENILAIAN RATING:',
-              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 0.6, color: AppColors.muted),
-            ),
-            const SizedBox(height: 6),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: AppColors.warmBorder),
-              ),
-              child: Column(
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: List.generate(5, (index) {
-                      final starIndex = index + 1;
-                      return GestureDetector(
-                        onTap: () => setState(() => _rating = starIndex),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 6),
-                          child: Icon(
-                            starIndex <= _rating ? Icons.star_rounded : Icons.star_outline_rounded,
-                            size: 32,
-                            color: starIndex <= _rating ? Colors.amber : AppColors.warmBorder,
-                          ),
-                        ),
-                      );
-                    }),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    _getRatingText(_rating),
-                    style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: AppColors.forest),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 14),
-
-            // 3. Bukti Foto Asli di Lokasi
-            const Text(
-              'BUKTI FOTO KUNJUNGAN DI LOKASI:',
-              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 0.6, color: AppColors.muted),
-            ),
-            const SizedBox(height: 6),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: AppColors.warmBorder),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(10),
-                    child: Stack(
-                      alignment: Alignment.bottomLeft,
-                      children: [
-                        Image.network(
-                          _photoUrl,
-                          height: 130,
-                          width: double.infinity,
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, __, ___) => Container(
-                            height: 100,
-                            color: AppColors.creamSubtle,
-                            alignment: Alignment.center,
-                            child: const Icon(Icons.image, color: AppColors.muted),
-                          ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.bottomCenter,
-                              end: Alignment.topCenter,
-                              colors: [Colors.black.withValues(alpha: 0.75), Colors.transparent],
-                            ),
-                          ),
-                          width: double.infinity,
-                          child: const Row(
-                            children: [
-                              Icon(Icons.check_circle_rounded, size: 12, color: AppColors.goldSoft),
-                              SizedBox(width: 4),
-                              Text(
-                                'Bukti Foto Terlampir & Siap Diverifikasi',
-                                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Colors.white),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  const Text(
-                    'Pilih contoh bukti foto nyata di lokasi:',
-                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.muted),
-                  ),
-                  const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 8,
-                    children: _samplePhotos.map((sample) {
-                      final isSelected = _photoUrl == sample['url'];
-                      return ChoiceChip(
-                        label: Text(sample['label']!),
-                        selected: isSelected,
-                        onSelected: (selected) {
-                          if (selected) setState(() => _photoUrl = sample['url']!);
-                        },
-                        selectedColor: AppColors.forest,
-                        labelStyle: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: isSelected ? AppColors.cream : AppColors.ink,
-                        ),
-                        backgroundColor: AppColors.creamSubtle,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8),
-                          side: BorderSide(color: isSelected ? AppColors.forest : AppColors.warmBorder),
-                        ),
-                      );
-                    }).toList(),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 14),
-
-            // 4. Input Ulasan & Catatan Pengalaman
-            const Text(
-              'PENGALAMAN & KONDISI NYATA DI LOKASI:',
-              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 0.6, color: AppColors.muted),
-            ),
-            const SizedBox(height: 6),
-            TextField(
-              controller: _commentController,
-              maxLines: 3,
-              style: const TextStyle(fontSize: 12, color: AppColors.ink),
-              decoration: InputDecoration(
-                hintText: 'Tulis pengalaman Anda (kebersihan fasilitas, kesesuaian tiket perda, keindahan spot)...',
-                hintStyle: const TextStyle(fontSize: 11, color: AppColors.muted),
-                filled: true,
-                fillColor: Colors.white,
-                contentPadding: const EdgeInsets.all(12),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: const BorderSide(color: AppColors.warmBorder),
-                ),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: const BorderSide(color: AppColors.warmBorder),
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: const BorderSide(color: AppColors.forest, width: 1.5),
-                ),
-              ),
-            ),
-            const SizedBox(height: 8),
-
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                'Tarif resmi sesuai Perda',
-                'Fasilitas bersih & rapi',
-                'Pemandangan sangat indah',
-                'Parkir aman & tertib',
-              ].map((chipText) {
-                return GestureDetector(
-                  onTap: () {
-                    final cur = _commentController.text;
-                    _commentController.text = cur.isEmpty ? chipText : '$cur. $chipText';
-                  },
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: AppColors.sage,
-                      borderRadius: BorderRadius.circular(6),
-                      border: Border.all(color: AppColors.sageBorder),
-                    ),
-                    child: Text(
-                      '+ $chipText',
-                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.forest),
-                    ),
-                  ),
-                );
-              }).toList(),
-            ),
-            const SizedBox(height: 18),
-
-            // 5. Tombol Kirim Ulasan
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton.icon(
-                onPressed: _submitReview,
-                icon: const Icon(Icons.send_rounded, size: 16),
-                label: const Text(
-                  'Kirim Ulasan Terverifikasi',
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
-                ),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.forest,
-                  foregroundColor: AppColors.cream,
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                ),
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }

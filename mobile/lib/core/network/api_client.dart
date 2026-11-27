@@ -54,6 +54,22 @@ class ApiResponse<T> {
 
 /// Client HTTP Terpadu untuk menangani request, header JWT, timeout, dan decoding JSON
 class ApiClient {
+  /// Opsional client mock khusus unit/widget test (biarkan null pada runtime aplikasi)
+  static http.Client? testHttpClient;
+
+  static Future<http.Response> _withClient(
+    Future<http.Response> Function(http.Client client) fn,
+  ) async {
+    final client = testHttpClient ?? http.Client();
+    try {
+      return await fn(client).timeout(ApiConfig.timeout);
+    } finally {
+      if (testHttpClient == null) {
+        client.close();
+      }
+    }
+  }
+
   /// Header HTTP standar aplikasi
   static Map<String, String> _buildHeaders(Map<String, String>? customHeaders) {
     final headers = <String, String>{
@@ -91,9 +107,9 @@ class ApiClient {
   }) async {
     try {
       final uri = _buildUri(path, queryParams);
-      final response = await http
-          .get(uri, headers: _buildHeaders(headers))
-          .timeout(ApiConfig.timeout);
+      final response = await _withClient(
+        (client) => client.get(uri, headers: _buildHeaders(headers)),
+      );
 
       return _handleResponse(response);
     } catch (e) {
@@ -110,9 +126,9 @@ class ApiClient {
     try {
       final uri = _buildUri(path);
       final encodedBody = body != null ? jsonEncode(body) : null;
-      final response = await http
-          .post(uri, headers: _buildHeaders(headers), body: encodedBody)
-          .timeout(ApiConfig.timeout);
+      final response = await _withClient(
+        (client) => client.post(uri, headers: _buildHeaders(headers), body: encodedBody),
+      );
 
       return _handleResponse(response);
     } catch (e) {
@@ -129,9 +145,9 @@ class ApiClient {
     try {
       final uri = _buildUri(path);
       final encodedBody = body != null ? jsonEncode(body) : null;
-      final response = await http
-          .put(uri, headers: _buildHeaders(headers), body: encodedBody)
-          .timeout(ApiConfig.timeout);
+      final response = await _withClient(
+        (client) => client.put(uri, headers: _buildHeaders(headers), body: encodedBody),
+      );
 
       return _handleResponse(response);
     } catch (e) {
@@ -149,9 +165,9 @@ class ApiClient {
     try {
       final uri = _buildUri(path, queryParams);
       final encodedBody = body != null ? jsonEncode(body) : null;
-      final response = await http
-          .delete(uri, headers: _buildHeaders(headers), body: encodedBody)
-          .timeout(ApiConfig.timeout);
+      final response = await _withClient(
+        (client) => client.delete(uri, headers: _buildHeaders(headers), body: encodedBody),
+      );
 
       return _handleResponse(response);
     } catch (e) {

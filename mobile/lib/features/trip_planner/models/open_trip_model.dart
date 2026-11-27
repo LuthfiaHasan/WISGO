@@ -876,8 +876,7 @@ class OpenTripItem {
         : (matchedDest?.title ?? 'Destinasi Wisata Sumbar');
 
     final rawCategory = (json['category'] ?? '').toString().trim();
-    final isKnownCluster = kStandardTravelCategories.any((c) => c.name == rawCategory);
-    final resolvedCategory = isKnownCluster
+    final resolvedCategory = rawCategory.isNotEmpty
         ? rawCategory
         : determineCategoryForDestination(singleDest);
 

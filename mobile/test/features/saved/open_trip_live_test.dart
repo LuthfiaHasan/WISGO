@@ -412,5 +412,111 @@ void main() {
         expect(deleteBtn, findsNothing);
       },
     );
+
+    test(
+      'OpenTripItem.fromBackendJson preserves custom dynamic category from backend DB and falls back only when empty',
+      () {
+        final dynamicCatTrip = OpenTripItem.fromBackendJson({
+          'id': 'st-dyn-1',
+          'user_id': 'usr-host-1',
+          'title': 'Ekowisata Bahari Mentawai',
+          'destination_route': 'Pulau Sipora',
+          'category': 'Ekowisata Bahari',
+          'available_seats': 5,
+          'cost_per_person': 350000,
+          'departure_date': '2026-12-20T07:00:00Z',
+        });
+        expect(dynamicCatTrip.category, 'Ekowisata Bahari');
+
+        final emptyCatTrip = OpenTripItem.fromBackendJson({
+          'id': 'st-dyn-2',
+          'user_id': 'usr-host-1',
+          'title': 'Trip Masjid Raya',
+          'destination_route': 'Masjid Raya Sumatera Barat',
+          'category': '   ',
+          'available_seats': 5,
+          'cost_per_person': 100000,
+          'departure_date': '2026-12-20T07:00:00Z',
+        });
+        expect(emptyCatTrip.category, 'Religi');
+      },
+    );
+
+    testWidgets(
+      'Open Trip category chips load dynamically from backend callback and hide default checkmark icon',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(800, 1100));
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: SavedPlacesScreen(
+              initialTabIndex: 1,
+              initialLoading: false,
+              initialOfflineMode: false,
+              onLoadOpenTripCategories: () async => const [
+                'Alam & Geopark',
+                'Ekowisata Bahari',
+              ],
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.widgetWithText(FilterChip, 'Semua'), findsOneWidget);
+        expect(find.widgetWithText(FilterChip, 'Alam & Geopark'), findsOneWidget);
+        expect(find.widgetWithText(FilterChip, 'Ekowisata Bahari'), findsOneWidget);
+        expect(find.widgetWithText(FilterChip, 'Kuliner'), findsNothing);
+
+        final chips = tester.widgetList<FilterChip>(find.byType(FilterChip));
+        for (final chip in chips) {
+          expect(chip.showCheckmark, isFalse);
+        }
+
+        await tester.tap(find.widgetWithText(FilterChip, 'Ekowisata Bahari'));
+        await tester.pumpAndSettle();
+        expect(find.text('Belum ada Trip Go untuk kategori ini.'), findsOneWidget);
+
+        await tester.tap(find.widgetWithText(FilterChip, 'Semua'));
+        await tester.pumpAndSettle();
+        expect(find.text(kMockOpenTrips.first.title), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'Open Trip category chips fall back cleanly to 5 canonical clusters without checkmark when offline',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(800, 1100));
+
+        await tester.pumpWidget(
+          const MaterialApp(
+            home: SavedPlacesScreen(
+              initialTabIndex: 1,
+              initialLoading: false,
+              initialOfflineMode: true,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.widgetWithText(FilterChip, 'Semua'), findsOneWidget);
+        final chipListScrollable = find.byWidgetPredicate(
+          (w) => w is Scrollable && w.axisDirection == AxisDirection.right,
+        );
+        for (final cluster in kStandardTravelCategories) {
+          await tester.scrollUntilVisible(
+            find.widgetWithText(FilterChip, cluster.name),
+            120,
+            scrollable: chipListScrollable,
+          );
+          await tester.pumpAndSettle();
+          expect(find.widgetWithText(FilterChip, cluster.name), findsOneWidget);
+        }
+
+        final chips = tester.widgetList<FilterChip>(find.byType(FilterChip));
+        for (final chip in chips) {
+          expect(chip.showCheckmark, isFalse);
+        }
+      },
+    );
   });
 }

@@ -1899,7 +1899,10 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
                               context: context,
                               isScrollControlled: true,
                               backgroundColor: Colors.transparent,
-                              builder: (_) => GroundConditionSheet(destinationName: widget.trip.singleDestination),
+                              builder: (_) => GroundConditionSheet(
+                                destinationId: widget.trip.destinationId,
+                                destinationName: widget.trip.singleDestination,
+                              ),
                             );
                           },
                         ),

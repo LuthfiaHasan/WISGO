@@ -6,6 +6,8 @@
 // - Tarif Kalkulator Simulasi (`CalcRates`)
 // - Rincian Barometer Perda Vertikal (`TariffItem`)
 
+import '../../../trip_planner/models/ground_condition_model.dart';
+
 class VerticalFeeItem {
   final String label;
   final String sub;
@@ -49,23 +51,86 @@ class TariffItem {
 }
 
 class UserReview {
+  final String id;
   final String author;
+  final String authorBadge;
   final double rating;
   final String date;
   final String comment;
   final String? photoUrl;
   final String? realLocation;
+  final List<String> tags;
+  final int helpfulCount;
+  final bool isHelpfulByMe;
   final bool isGpsVerified;
+  final bool isImportant;
 
   const UserReview({
+    this.id = '',
     required this.author,
+    this.authorBadge = 'Wisatawan Terverifikasi',
     required this.rating,
     required this.date,
     required this.comment,
     this.photoUrl,
     this.realLocation,
+    this.tags = const [],
+    this.helpfulCount = 0,
+    this.isHelpfulByMe = false,
     this.isGpsVerified = true,
+    this.isImportant = false,
   });
+
+  UserReview copyWith({
+    int? helpfulCount,
+    bool? isHelpfulByMe,
+  }) {
+    return UserReview(
+      id: id,
+      author: author,
+      authorBadge: authorBadge,
+      rating: rating,
+      date: date,
+      comment: comment,
+      photoUrl: photoUrl,
+      realLocation: realLocation,
+      tags: tags,
+      helpfulCount: helpfulCount ?? this.helpfulCount,
+      isHelpfulByMe: isHelpfulByMe ?? this.isHelpfulByMe,
+      isGpsVerified: isGpsVerified,
+      isImportant: isImportant,
+    );
+  }
+
+  factory UserReview.fromBackendJson(Map<String, dynamic> json) {
+    final isGps = json['is_gps_verified'] == true;
+    final rawTags = json['tags'];
+    final parsedTags = rawTags is List
+        ? rawTags.map((e) => e.toString().trim()).where((e) => e.isNotEmpty).toList()
+        : <String>[];
+    final rawBadge = json['author_badge']?.toString().trim() ?? '';
+    final rawPhoto = json['photo_url']?.toString().trim() ?? '';
+
+    return UserReview(
+      id: json['id']?.toString() ?? '',
+      author: json['user_name']?.toString().trim().isNotEmpty == true
+          ? json['user_name'].toString().trim()
+          : 'Wisatawan WISGO',
+      authorBadge: rawBadge.isNotEmpty
+          ? rawBadge
+          : (isGps ? 'Terverifikasi GPS' : 'Wisatawan WISGO'),
+      rating: (json['rating'] is num) ? (json['rating'] as num).toDouble() : 5.0,
+      date: formatReviewTimeAgo(json['created_at']?.toString()),
+      comment: json['review_comment']?.toString() ?? '',
+      photoUrl: rawPhoto.isNotEmpty ? rawPhoto : null,
+      realLocation: isGps ? 'Terverifikasi Check-In GPS' : null,
+      tags: parsedTags,
+      helpfulCount: (json['helpful_count'] is num) ? (json['helpful_count'] as num).toInt() : 0,
+      isHelpfulByMe: false,
+      isGpsVerified: isGps,
+      isImportant: json['is_important'] == true,
+    );
+  }
 }
 
 class DenahPoint {
