@@ -1,6 +1,10 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:rancakin_mobile/core/models/user_profile.dart';
+import 'package:rancakin_mobile/core/network/api_client.dart';
 import 'package:rancakin_mobile/core/network/api_config.dart';
 import 'package:rancakin_mobile/features/auth/presentation/screens/login_screen.dart';
 import 'package:rancakin_mobile/features/saved/presentation/screens/saved_places_screen.dart';
@@ -58,37 +62,85 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Terdekat'), findsOneWidget);
 
-    // 4. Tap 'Detail' on Lembah Harau to open detail modal
+    // 4. Tap 'Detail' on Lembah Harau to navigate directly to DestinationDetailScreen (no pop-up sheet)
     final detailButtonFinder = find.widgetWithText(ElevatedButton, 'Detail').first;
     await tester.ensureVisible(detailButtonFinder);
     await tester.pumpAndSettle();
     await tester.tap(detailButtonFinder);
     await tester.pumpAndSettle();
 
-    // Check if the modal title is visible
-    expect(find.text('DETAIL & TIKET'), findsOneWidget);
+    // Verify we landed directly on clean tabbed full guide screen (no WA Vendor button)
+    expect(find.text('Pesan via WhatsApp Vendor'), findsNothing);
+    expect(find.text('Panduan'), findsOneWidget);
+    expect(find.text('Tarif & Fasilitas'), findsOneWidget);
+    expect(find.text('Kesiapan Medan Lapangan'), findsOneWidget);
 
-    // Sticky Booking Button directs to WhatsApp Vendor
-    expect(find.text('Pesan via WhatsApp Vendor'), findsOneWidget);
-
-    // Facilities section is visible in modal
-    await tester.drag(find.byType(ListView).last, const Offset(0, -350));
+    // Switch to Tarif & Fasilitas tab
+    await tester.tap(find.text('Tarif & Fasilitas'));
     await tester.pumpAndSettle();
-    expect(find.text('LINGKUP FASILITAS KAWASAN WISATA'), findsOneWidget);
+    expect(find.text('Rincian Biaya Resmi'), findsOneWidget);
 
-    // Scroll down to see Reviews & Fees
-    await tester.drag(find.byType(ListView).last, const Offset(0, -450));
+    // Switch to Ulasan tab and verify Tambah Ulasan button works
+    await tester.tap(find.textContaining('Ulasan ('));
     await tester.pumpAndSettle();
+    expect(find.text('Tambah Ulasan'), findsOneWidget);
 
-    // - Verified Reviews (REQUEST 1)
-    expect(find.text('ULASAN WISATAWAN TERVERIFIKASI'), findsOneWidget);
+    ApiClient.testHttpClient = MockClient((request) async {
+      if (request.method == 'POST' && request.url.path.contains('/reviews')) {
+        final payload = jsonDecode(request.body) as Map<String, dynamic>;
+        return http.Response(
+          jsonEncode({
+            'status': 'success',
+            'message': 'OK',
+            'data': {
+              'review': {
+                'id': 'rev-redesign-1',
+                'destination_id': 'dest-001',
+                'destination_name': 'Ngarai Sianok',
+                'user_id': payload['user_id'] ?? 'usr-redesign-1',
+                'user_name': payload['user_name'] ?? 'Ahmad Fauzi',
+                'author_badge': 'Wisatawan WISGO',
+                'rating': payload['rating'] ?? 5,
+                'review_comment': payload['review_comment'] ?? '',
+                'tags': payload['tags'] ?? <String>[],
+                'helpful_count': 0,
+                'is_gps_verified': false,
+                'is_important': false,
+                'created_at': DateTime.now().toIso8601String(),
+              },
+            },
+          }),
+          201,
+        );
+      }
+      return http.Response('{}', 404);
+    });
+    ApiConfig.setAuthSession(
+      token: 'jwt-test-redesign',
+      user: const UserProfile(
+        id: 'usr-redesign-1',
+        phoneNumber: '628127578953',
+        fullName: 'Ahmad Fauzi',
+        role: 'tourist',
+      ),
+    );
 
-    // Scroll down further to see Fees
-    await tester.drag(find.byType(ListView).last, const Offset(0, -400));
+    await tester.tap(find.text('Tambah Ulasan'));
     await tester.pumpAndSettle();
+    expect(find.byType(TextField), findsWidgets);
 
-    // - Official Perda Fees (REQUEST 1 & 4)
-    expect(find.text('RINCIAN BIAYA RESMI'), findsOneWidget);
+    await tester.enterText(
+      find.byType(TextField).last,
+      'Sangat asri, pemandangan indah, dan tarif parkir transparan!',
+    );
+    await tester.tap(find.text('Kirim Ulasan ke WISGO'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('"Sangat asri, pemandangan indah, dan tarif parkir transparan!"'),
+      findsOneWidget,
+    );
+    ApiClient.testHttpClient = null;
+    ApiConfig.clearAuth();
   });
 
   testWidgets('Usul Wisata modal opens and renders without unbounded layout error', (tester) async {
@@ -125,7 +177,37 @@ void main() {
         fullName: 'Ahmad Fauzi',
         role: 'Wisatawan Nusantara',
       );
-      ApiConfig.setAuthSession(
+      ApiClient.testHttpClient = MockClient((request) async {
+      if (request.method == 'POST' && request.url.path.contains('/reviews')) {
+        final payload = jsonDecode(request.body) as Map<String, dynamic>;
+        return http.Response(
+          jsonEncode({
+            'status': 'success',
+            'message': 'OK',
+            'data': {
+              'review': {
+                'id': 'rev-redesign-1',
+                'destination_id': 'dest-001',
+                'destination_name': 'Ngarai Sianok',
+                'user_id': payload['user_id'] ?? 'usr-redesign-1',
+                'user_name': payload['user_name'] ?? 'Ahmad Fauzi',
+                'author_badge': 'Wisatawan WISGO',
+                'rating': payload['rating'] ?? 5,
+                'review_comment': payload['review_comment'] ?? '',
+                'tags': payload['tags'] ?? <String>[],
+                'helpful_count': 0,
+                'is_gps_verified': false,
+                'is_important': false,
+                'created_at': DateTime.now().toIso8601String(),
+              },
+            },
+          }),
+          201,
+        );
+      }
+      return http.Response('{}', 404);
+    });
+    ApiConfig.setAuthSession(
         token: 'mock-jwt-token-active-999',
         user: mockUser,
       );
@@ -179,7 +261,7 @@ void main() {
         findsOneWidget,
       );
 
-      await tester.tap(find.text('Kembali'));
+      await tester.tap(find.text('Kembali').first);
       await tester.pumpAndSettle();
       expect(find.byType(LoginScreen), findsNothing);
       expect(find.byType(SavedPlacesScreen), findsOneWidget);

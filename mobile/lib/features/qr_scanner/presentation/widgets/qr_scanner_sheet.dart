@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart' show kDebugMode;
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -21,6 +22,7 @@ class QrScannerSheet extends StatefulWidget {
   final bool enableLiveCamera;
   final Future<({double? latitude, double? longitude, String? error})> Function()?
       onFetchDeviceGps;
+  final bool embedded;
 
   const QrScannerSheet({
     super.key,
@@ -28,6 +30,7 @@ class QrScannerSheet extends StatefulWidget {
     this.onNavigateToProfile,
     this.enableLiveCamera = true,
     this.onFetchDeviceGps,
+    this.embedded = false,
   });
 
   @override
@@ -78,7 +81,10 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
   }
 
   Future<void> _toggleFlash() async {
-    if (_scannerController == null) return;
+    if (_scannerController == null) {
+      setState(() => _isFlashOn = !_isFlashOn);
+      return;
+    }
     try {
       await _scannerController!.toggleTorch();
       if (mounted) {
@@ -247,7 +253,7 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
         newGrade: result.newGrade,
         totalXp: _gamification.currentXp,
         onGoToProfile: () {
-          Navigator.pop(context);
+          if (!widget.embedded) Navigator.pop(context);
           widget.onNavigateToProfile?.call();
         },
       );
@@ -269,7 +275,7 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
   }
 
   void _openPassport() {
-    Navigator.pop(context);
+    if (!widget.embedded) Navigator.pop(context);
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -279,7 +285,7 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
   }
 
   void _goToProfile() {
-    Navigator.pop(context);
+    if (!widget.embedded) Navigator.pop(context);
     widget.onNavigateToProfile?.call();
   }
 
@@ -444,97 +450,199 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final screenHeight = MediaQuery.of(context).size.height;
-
-    return Container(
-      height: screenHeight * 0.92,
-      decoration: const BoxDecoration(
-        color: AppColors.cream,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        children: [
-          // Header Bar
-          Container(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
-            decoration: const BoxDecoration(
-              color: AppColors.cream,
-              border: Border(bottom: BorderSide(color: AppColors.warmBorder)),
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                GestureDetector(
-                  onTap: () => Navigator.pop(context),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: AppColors.sageBorder),
-                    ),
-                    child: const Row(
-                      children: [
-                        Icon(Icons.arrow_back_ios_new_rounded, size: 12, color: AppColors.ink),
-                        SizedBox(width: 4),
-                        Text(
-                          'Tutup',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.ink,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+  Widget _buildFrostedCircleButton({
+    required VoidCallback onTap,
+    required Widget child,
+    Color? fillColor,
+    Color? borderColor,
+  }) {
+    return ClipOval(
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: onTap,
+            customBorder: const CircleBorder(),
+            child: Container(
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(
+                color: fillColor ?? Colors.white.withValues(alpha: 0.68),
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: borderColor ?? AppColors.warmBorder.withValues(alpha: 0.85),
                 ),
-                const Flexible(
-                  child: Column(
-                    children: [
-                      Text(
-                        'SCAN QR PLAKAT & CHECK-IN GPS',
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: 0.8,
-                          color: AppColors.forest,
-                        ),
-                      ),
-                      Text(
-                        'Deteksi Otomatis Destinasi • Anti-Fake GPS ≤ 200m',
-                        style: TextStyle(fontSize: 9, color: AppColors.muted),
-                      ),
-                    ],
-                  ),
-                ),
-                GestureDetector(
-                  onTap: _toggleFlash,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: _isFlashOn ? const Color(0xFFC89242) : Colors.white,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: AppColors.sageBorder),
-                    ),
-                    child: Icon(
-                      _isFlashOn ? Icons.flash_on_rounded : Icons.flash_off_rounded,
-                      size: 14,
-                      color: _isFlashOn ? Colors.white : AppColors.ink,
-                    ),
-                  ),
-                ),
-              ],
+              ),
+              alignment: Alignment.center,
+              child: child,
             ),
           ),
+        ),
+      ),
+    );
+  }
 
-          // Scrollable Body
-          Expanded(
-            child: ListView(
+  Widget _buildHeader() {
+    if (widget.embedded) {
+      // Header Halaman Tab Penuh (serasi dengan Beranda, Trip Go, Peta, Profil)
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(18, 12, 18, 10),
+        child: Row(
+          children: [
+            const Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'CHECK-IN GPS & QR',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 1.0,
+                      color: AppColors.brush,
+                    ),
+                  ),
+                  SizedBox(height: 2),
+                  Text(
+                    'Check-In Lokasi',
+                    style: TextStyle(
+                      fontSize: 21,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.ink,
+                      letterSpacing: -0.4,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            // Pintasan Paspor Digital
+            ClipRRect(
+              borderRadius: BorderRadius.circular(999),
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+                child: Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    onTap: _openPassport,
+                    borderRadius: BorderRadius.circular(999),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.72),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(
+                          color: AppColors.warmBorder.withValues(alpha: 0.9),
+                        ),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.verified_rounded,
+                            size: 15,
+                            color: AppColors.goldMinang,
+                          ),
+                          SizedBox(width: 5),
+                          Text(
+                            'Paspor',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.ink,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            _buildFrostedCircleButton(
+              onTap: _toggleFlash,
+              fillColor: _isFlashOn
+                  ? AppColors.warningBg.withValues(alpha: 0.92)
+                  : Colors.white.withValues(alpha: 0.72),
+              borderColor: _isFlashOn
+                  ? AppColors.goldMinang.withValues(alpha: 0.65)
+                  : AppColors.warmBorder.withValues(alpha: 0.9),
+              child: Icon(
+                _isFlashOn ? Icons.flash_on_rounded : Icons.flash_off_rounded,
+                size: 18,
+                color: _isFlashOn ? AppColors.warningDark : AppColors.ink,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    // Header fallback jika suatu saat dipanggil sebagai modal
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 8, bottom: 2),
+          child: Container(
+            width: 36,
+            height: 4,
+            decoration: BoxDecoration(
+              color: AppColors.warmBorder,
+              borderRadius: BorderRadius.circular(99),
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+          child: Row(
+            children: [
+              _buildFrostedCircleButton(
+                onTap: () => Navigator.pop(context),
+                child: const Icon(
+                  Icons.close_rounded,
+                  size: 18,
+                  color: AppColors.ink,
+                ),
+              ),
+              const Expanded(
+                child: Text(
+                  'Check-In Lokasi',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.ink,
+                    letterSpacing: -0.3,
+                  ),
+                ),
+              ),
+              _buildFrostedCircleButton(
+                onTap: _toggleFlash,
+                fillColor: _isFlashOn
+                    ? AppColors.warningBg.withValues(alpha: 0.9)
+                    : Colors.white.withValues(alpha: 0.65),
+                borderColor: _isFlashOn
+                    ? AppColors.goldMinang.withValues(alpha: 0.6)
+                    : AppColors.warmBorder.withValues(alpha: 0.85),
+                child: Icon(
+                  _isFlashOn ? Icons.flash_on_rounded : Icons.flash_off_rounded,
+                  size: 17,
+                  color: _isFlashOn ? AppColors.warningDark : AppColors.ink,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildBodyContent() {
+    return ListView(
               padding: const EdgeInsets.all(16),
               children: [
                 // Progres Challenge Gamifikasi
@@ -798,10 +906,41 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
                   ),
                 ],
               ],
-            ),
-          ),
-        ],
+    );
+  }
+  @override
+  Widget build(BuildContext context) {
+    if (widget.embedded) {
+      // Mode Halaman Tab Penuh (menyatu langsung di Tab Check-In, bukan pop-up)
+      return ColoredBox(
+        color: AppColors.cream,
+        child: Column(
+          children: [
+            _buildHeader(),
+            Expanded(child: _buildBodyContent()),
+          ],
+        ),
+      );
+    }
+
+    final screenHeight = MediaQuery.of(context).size.height;
+    return Container(
+      height: screenHeight * 0.96,
+      decoration: const BoxDecoration(
+        color: AppColors.cream,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: SafeArea(
+        top: false,
+        child: Column(
+          children: [
+            _buildHeader(),
+            Expanded(child: _buildBodyContent()),
+          ],
+        ),
       ),
     );
   }
 }
+

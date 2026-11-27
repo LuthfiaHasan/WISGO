@@ -6,7 +6,6 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/wisgo_logo.dart';
 import '../../../saved/presentation/screens/saved_places_screen.dart';
 import '../../services/auth_session.dart';
-import 'location_onboarding_screen.dart';
 import 'otp_verification_screen.dart';
 
 /// Layar 3: Masuk (Sign In) & Daftar (Sign Up) Akun WISGO
@@ -33,6 +32,8 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _isLoading = false;
   bool _isGoogleLoading = false;
   bool _isGoogleButtonPressed = false;
+  bool _isAppleLoading = false;
+  bool _isAppleButtonPressed = false;
 
   @override
   void initState() {
@@ -209,8 +210,206 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   void _handleGoogleSignIn() {
-    if (_isGoogleLoading) return;
+    if (_isGoogleLoading || _isAppleLoading) return;
     _showGoogleAccountPickerSheet();
+  }
+
+  void _handleAppleSignIn() {
+    if (_isAppleLoading || _isGoogleLoading) return;
+    _showAppleAccountPickerSheet();
+  }
+
+  void _showAppleAccountPickerSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) {
+        return Container(
+          decoration: const BoxDecoration(
+            color: AppColors.cream,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+          ),
+          padding: const EdgeInsets.fromLTRB(24, 14, 24, 26),
+          child: SafeArea(
+            top: false,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: AppColors.warmBorder,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 18),
+                Row(
+                  children: [
+                    Container(
+                      width: 36,
+                      height: 36,
+                      decoration: BoxDecoration(
+                        color: AppColors.ink,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: const Icon(
+                        Icons.apple,
+                        color: Colors.white,
+                        size: 22,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Masuk dengan Apple ID',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.ink,
+                              letterSpacing: -0.2,
+                            ),
+                          ),
+                          SizedBox(height: 2),
+                          Text(
+                            'Lanjutkan ke WISGO secara aman & privat',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: AppColors.muted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: () => Navigator.of(sheetContext).pop(),
+                      icon: const Icon(Icons.close_rounded, size: 20, color: AppColors.muted),
+                      constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                const Divider(height: 1, color: AppColors.warmBorder),
+                const SizedBox(height: 12),
+                Container(
+                  decoration: BoxDecoration(
+                    color: AppColors.bgCard,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: AppColors.warmBorder),
+                  ),
+                  child: Column(
+                    children: [
+                      _buildGoogleAccountTile(
+                        name: 'Bagikan Email Apple ID',
+                        email: 'wisatawan.sumbar@icloud.com',
+                        initialLetter: 'A',
+                        avatarColor: AppColors.ink,
+                        onTap: () {
+                          Navigator.of(sheetContext).pop();
+                          _performAppleSignInProcess(
+                            userName: 'Penjelajah Apple',
+                            userEmail: 'wisatawan.sumbar@icloud.com',
+                          );
+                        },
+                      ),
+                      const Divider(height: 1, indent: 64, color: AppColors.warmBorder),
+                      _buildGoogleAccountTile(
+                        name: 'Sembunyikan Email Saya',
+                        email: 'private.relay@privaterelay.appleid.com',
+                        initialLetter: 'P',
+                        avatarColor: AppColors.forest,
+                        onTap: () {
+                          Navigator.of(sheetContext).pop();
+                          _performAppleSignInProcess(
+                            userName: 'Wisatawan WISGO',
+                            userEmail: 'private.relay@privaterelay.appleid.com',
+                          );
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 14),
+                const Text(
+                  'Apple ID melindungi privasi Anda dan memungkinkan Anda masuk ke WISGO tanpa membagikan kata sandi.',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: AppColors.muted,
+                    height: 1.45,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  void _performAppleSignInProcess({
+    required String userName,
+    required String userEmail,
+  }) {
+    setState(() => _isAppleLoading = true);
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor: AppColors.ink,
+        behavior: SnackBarBehavior.floating,
+        margin: const EdgeInsets.all(16),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+        ),
+        content: Row(
+          children: [
+            const SizedBox(
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(
+                strokeWidth: 2.2,
+                color: Colors.white,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                'Masuk dengan Apple ID ($userName)…',
+                style: const TextStyle(
+                  fontWeight: FontWeight.w600,
+                  color: Colors.white,
+                  fontSize: 13,
+                ),
+              ),
+            ),
+          ],
+        ),
+        duration: const Duration(milliseconds: 1200),
+      ),
+    );
+
+    Future.delayed(const Duration(milliseconds: 750), () {
+      if (!mounted) return;
+      setState(() => _isAppleLoading = false);
+      AuthSession.instance.setAuthenticatedUser(
+        name: userName,
+        phone: '+62 812-7578-953',
+        email: userEmail,
+        isProfileComplete: true,
+      );
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute(
+          builder: (_) => const SavedPlacesScreen(isGuest: false),
+        ),
+        (route) => false,
+      );
+    });
   }
 
   void _showGoogleAccountPickerSheet() {
@@ -258,7 +457,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       child: Text(
                         'Pilih akun untuk melanjutkan ke WISGO',
                         style: TextStyle(
-                          fontSize: 15.5,
+                          fontSize: 16,
                           fontWeight: FontWeight.w700,
                           color: AppColors.ink,
                           letterSpacing: -0.2,
@@ -356,7 +555,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 Text(
                   'Untuk melanjutkan, Google akan membagikan nama, alamat email, dan foto profil Anda dengan WISGO. Sebelum menggunakan aplikasi, tinjau Kebijakan Privasi dan Ketentuan Layanan WISGO.',
                   style: TextStyle(
-                    fontSize: 11,
+                    fontSize: 12,
                     color: Colors.grey.shade600,
                     height: 1.45,
                   ),
@@ -402,7 +601,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   initialLetter,
                   style: const TextStyle(
                     color: Colors.white,
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w700,
                     fontSize: 16,
                   ),
                 ),
@@ -417,7 +616,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   Text(
                     name,
                     style: const TextStyle(
-                      fontSize: 14.5,
+                      fontSize: 15,
                       fontWeight: FontWeight.w700,
                       color: Color(0xFF1F2937),
                     ),
@@ -426,7 +625,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   Text(
                     email,
                     style: const TextStyle(
-                      fontSize: 12.5,
+                      fontSize: 13,
                       color: Color(0xFF6B7280),
                       fontWeight: FontWeight.w400,
                     ),
@@ -472,7 +671,7 @@ class _LoginScreenState extends State<LoginScreen> {
             const SizedBox(width: 12),
             Expanded(
               child: Text(
-                'Masuk sebagai $userName ($userEmail)...',
+                'Masuk sebagai $userName ($userEmail)…',
                 style: const TextStyle(
                   fontWeight: FontWeight.w600,
                   color: Colors.white,
@@ -544,7 +743,7 @@ class _LoginScreenState extends State<LoginScreen> {
             ),
           ),
 
-          // 3. Top Navigation Bar
+          // 3. Top Navigation Bar (Hanya tombol Kembali -> selalu kembali ke Beranda, tanpa tombol Lewati)
           Positioned(
             top: 0,
             left: 0,
@@ -553,7 +752,7 @@ class _LoginScreenState extends State<LoginScreen> {
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
                 child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  mainAxisAlignment: MainAxisAlignment.start,
                   children: [
                     // Tombol Kembali (Pill Glassmorphic Seragam)
                     GestureDetector(
@@ -561,9 +760,10 @@ class _LoginScreenState extends State<LoginScreen> {
                         if (Navigator.of(context).canPop()) {
                           Navigator.of(context).pop();
                         } else {
+                          AuthSession.instance.setGuestMode();
                           Navigator.of(context).pushReplacement(
                             MaterialPageRoute(
-                              builder: (_) => const LocationOnboardingScreen(),
+                              builder: (_) => const SavedPlacesScreen(isGuest: true),
                             ),
                           );
                         }
@@ -638,20 +838,31 @@ class _LoginScreenState extends State<LoginScreen> {
                             ),
                             boxShadow: [
                               BoxShadow(
-                                color: Colors.black.withValues(alpha: 0.08),
+                                color: AppColors.ink.withValues(alpha: 0.08),
                                 blurRadius: 8,
                                 offset: const Offset(0, 2),
                               ),
                             ],
                           ),
-                          child: const Text(
-                            'Lewati',
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.forest,
-                              letterSpacing: 0.2,
-                            ),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.arrow_back_ios_new_rounded,
+                                size: 13,
+                                color: AppColors.forest,
+                              ),
+                              SizedBox(width: 4),
+                              Text(
+                                'Kembali',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.forest,
+                                  letterSpacing: 0.2,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ),
@@ -662,18 +873,18 @@ class _LoginScreenState extends State<LoginScreen> {
             ),
           ),
 
-          // 4. Kartu Glassmorphic Utama (Sesuai Referensi Gambar 3)
+          // 4. Kartu Glassmorphic Utama (Lebih Ringkas & Proporsional tanpa judul "Masuk ke Akun WISGO")
           SafeArea(
             child: Center(
               child: SingleChildScrollView(
                 physics: const BouncingScrollPhysics(),
-                padding: EdgeInsets.fromLTRB(22, 60, 22, 24 + bottomInset),
+                padding: EdgeInsets.fromLTRB(22, 56, 22, 24 + bottomInset),
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(28),
                   child: BackdropFilter(
                     filter: ui.ImageFilter.blur(sigmaX: 18, sigmaY: 18),
                     child: Container(
-                      padding: const EdgeInsets.fromLTRB(24, 28, 24, 26),
+                      padding: const EdgeInsets.fromLTRB(22, 22, 22, 20),
                       decoration: BoxDecoration(
                         color: Colors.white.withValues(alpha: 0.82),
                         borderRadius: BorderRadius.circular(28),
@@ -688,7 +899,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             offset: const Offset(0, 10),
                           ),
                           BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.06),
+                            color: AppColors.ink.withValues(alpha: 0.06),
                             blurRadius: 12,
                             offset: const Offset(0, 4),
                           ),
@@ -701,10 +912,10 @@ class _LoginScreenState extends State<LoginScreen> {
                           // Identitas Logo WISGO Kompak
                           const Center(
                             child: WisgoLogo(
-                              width: 105,
+                              width: 96,
                             ),
                           ),
-                          const SizedBox(height: 18),
+                          const SizedBox(height: 10),
 
                           // Judul & Subjudul (Hanya Login — tanpa Register)
                           const Column(
@@ -735,7 +946,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             ],
                           ),
 
-                          const SizedBox(height: 22),
+                          const SizedBox(height: 18),
 
                           // Input Nomor WhatsApp Aktif
                           Container(
@@ -750,7 +961,7 @@ class _LoginScreenState extends State<LoginScreen> {
                               ),
                               boxShadow: [
                                 BoxShadow(
-                                  color: Colors.black.withValues(alpha: 0.03),
+                                  color: AppColors.ink.withValues(alpha: 0.03),
                                   blurRadius: 6,
                                   offset: const Offset(0, 2),
                                 ),
@@ -782,7 +993,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                         '+62',
                                         style: TextStyle(
                                           fontSize: 14,
-                                          fontWeight: FontWeight.w800,
+                                          fontWeight: FontWeight.w700,
                                           color: AppColors.forest,
                                         ),
                                       ),
@@ -827,7 +1038,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                       child: Text(
                                         'Hapus',
                                         style: TextStyle(
-                                          fontSize: 11.5,
+                                          fontSize: 12,
                                           fontWeight: FontWeight.w700,
                                           color: AppColors.muted,
                                         ),
@@ -883,7 +1094,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                   child: Text(
                                     'Isi Nomor Contoh',
                                     style: TextStyle(
-                                      fontSize: 11.5,
+                                      fontSize: 12,
                                       fontWeight: FontWeight.w700,
                                       color: AppColors.brush,
                                       decoration: TextDecoration.underline,
@@ -942,7 +1153,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                     foregroundColor: AppColors.cream,
                                     elevation: _isLoading ? 0 : 3,
                                     shadowColor:
-                                        Colors.black.withValues(alpha: 0.35),
+                                        AppColors.ink.withValues(alpha: 0.35),
                                     shape: RoundedRectangleBorder(
                                       borderRadius: BorderRadius.circular(28),
                                       side: BorderSide(
@@ -990,7 +1201,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                 child: Text(
                                   'atau',
                                   style: TextStyle(
-                                    fontSize: 12.5,
+                                    fontSize: 13,
                                     fontWeight: FontWeight.w600,
                                     color: AppColors.muted,
                                   ),
@@ -1029,7 +1240,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                     foregroundColor: AppColors.forest,
                                     elevation: 1,
                                     shadowColor:
-                                        Colors.black.withValues(alpha: 0.06),
+                                        AppColors.ink.withValues(alpha: 0.06),
                                     side: BorderSide(
                                       color: AppColors.sageBorder
                                           .withValues(alpha: 0.9),
@@ -1075,6 +1286,69 @@ class _LoginScreenState extends State<LoginScreen> {
                             ),
                           ),
 
+                          const SizedBox(height: 10),
+
+                          // Tombol Masuk dengan Apple (Wajib Setara dengan Login Google)
+                          GestureDetector(
+                            onTapDown: (_) =>
+                                setState(() => _isAppleButtonPressed = true),
+                            onTapUp: (_) =>
+                                setState(() => _isAppleButtonPressed = false),
+                            onTapCancel: () =>
+                                setState(() => _isAppleButtonPressed = false),
+                            child: AnimatedScale(
+                              scale: _isAppleButtonPressed ? 0.96 : 1.0,
+                              duration: const Duration(milliseconds: 120),
+                              curve: Curves.easeInOut,
+                              child: SizedBox(
+                                height: 52,
+                                child: ElevatedButton(
+                                  onPressed: _handleAppleSignIn,
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: AppColors.ink,
+                                    foregroundColor: Colors.white,
+                                    elevation: 1,
+                                    shadowColor:
+                                        AppColors.ink.withValues(alpha: 0.16),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(28),
+                                    ),
+                                  ),
+                                  child: _isAppleLoading
+                                      ? const SizedBox(
+                                          width: 20,
+                                          height: 20,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2.2,
+                                            color: Colors.white,
+                                          ),
+                                        )
+                                      : const Row(
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.center,
+                                          children: [
+                                            Icon(
+                                              Icons.apple,
+                                              size: 22,
+                                              color: Colors.white,
+                                            ),
+                                            SizedBox(width: 10),
+                                            Text(
+                                              'Lanjutkan dengan Apple',
+                                              style: TextStyle(
+                                                fontSize: 15,
+                                                fontWeight: FontWeight.w700,
+                                                color: Colors.white,
+                                                letterSpacing: 0.2,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                ),
+                              ),
+                            ),
+                          ),
+
                           const SizedBox(height: 12),
 
                           // 6. Opsi Jelajah sebagai Tamu
@@ -1098,7 +1372,7 @@ class _LoginScreenState extends State<LoginScreen> {
                               child: const Text(
                                 'Jelajah Langsung sebagai Tamu',
                                 style: TextStyle(
-                                  fontSize: 12.5,
+                                  fontSize: 13,
                                   fontWeight: FontWeight.w600,
                                   color: AppColors.muted,
                                 ),
@@ -1130,7 +1404,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                   child: Text(
                                     'Kode verifikasi 4 digit dikirimkan langsung melalui WhatsApp resmi WISGO.',
                                     style: TextStyle(
-                                      fontSize: 11.5,
+                                      fontSize: 12,
                                       color: AppColors.forest,
                                       height: 1.35,
                                       fontWeight: FontWeight.w500,

@@ -27,7 +27,9 @@ void main() {
       // Mode Tamu: titik merah di ikon Simpan tidak boleh tampil
       expect(find.byKey(const Key('saved_icon_badge_dot')), findsNothing);
 
-      // Buka modal Destinasi Tersimpan dari tombol kategori "Simpan"
+      // Buka modal Semua Layanan -> lalu Destinasi Tersimpan dari tombol kategori "Simpan"
+      await tester.tap(find.text('Lainnya'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Simpan'));
       await tester.pumpAndSettle();
 
@@ -99,6 +101,16 @@ void main() {
       await tester.drag(find.byType(CustomScrollView), const Offset(0, 600));
       await tester.pumpAndSettle();
 
+      // Buka panel "Lainnya" agar ikon kategori "Simpan" & titik merah indikator terlihat
+      await tester.tap(find.text('Lainnya'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('Simpan'),
+        200,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tester.pumpAndSettle();
+
       // Titik merah indikator wajib muncul saat user login & punya >= 1 simpanan
       expect(find.byKey(const Key('saved_icon_badge_dot')), findsOneWidget);
 
@@ -126,6 +138,14 @@ void main() {
       await tester.tap(bookmarkIconAgain);
       await tester.pumpAndSettle();
       await tester.drag(find.byType(CustomScrollView), const Offset(0, 600));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Lainnya'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('Simpan'),
+        200,
+        scrollable: find.byType(Scrollable).last,
+      );
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('saved_icon_badge_dot')), findsOneWidget);
 

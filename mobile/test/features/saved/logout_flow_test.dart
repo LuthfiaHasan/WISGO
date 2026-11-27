@@ -50,8 +50,7 @@ void main() {
         expect(find.byType(SavedPlacesScreen), findsOneWidget);
         expect(find.text('Ahmad Fauzi'), findsOneWidget);
         expect(find.text('Terverifikasi'), findsOneWidget);
-        expect(find.text('Wisatawan Nusantara'), findsWidgets);
-        expect(find.text('OTP WhatsApp'), findsOneWidget);
+        expect(find.text('OTP WhatsApp Terverifikasi'), findsOneWidget);
 
         // Scroll ke bawah untuk memastikan tombol "Keluar dari Akun" terlihat
         final logoutButtonFinder = find.widgetWithText(TextButton, 'Keluar dari Akun');
@@ -108,7 +107,7 @@ void main() {
         expect(Navigator.of(loginContext).canPop(), isTrue);
 
         // 9. Kembali dari LoginScreen ke SavedPlacesScreen -> tab latar belakang sudah di Beranda (index 0)
-        await tester.tap(find.text('Kembali'));
+        await tester.tap(find.text('Kembali').first);
         await tester.pumpAndSettle();
 
         expect(find.byType(LoginScreen), findsNothing);
@@ -146,7 +145,7 @@ void main() {
         expect(find.text('Masuk dengan WhatsApp'), findsNothing);
 
         // Kembali ke SavedPlacesScreen -> tetap di tab Beranda
-        await tester.tap(find.text('Kembali'));
+        await tester.tap(find.text('Kembali').first);
         await tester.pumpAndSettle();
 
         expect(find.byType(LoginScreen), findsNothing);

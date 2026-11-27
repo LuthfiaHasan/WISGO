@@ -326,6 +326,9 @@ void main() {
         await tester.tap(destTitle);
         await tester.pumpAndSettle();
 
+        await tester.tap(find.textContaining('Ulasan ('));
+        await tester.pumpAndSettle();
+
         final addReviewBtn = find.byKey(const Key('btn_open_add_review'));
         await tester.scrollUntilVisible(
           addReviewBtn,
@@ -347,6 +350,7 @@ void main() {
 
         // 2. Ketuk foto untuk pratinjau -> nama panjang tidak memicu overflow
         await tester.ensureVisible(find.byType(ReviewPhotoImage).first);
+        await tester.pumpAndSettle();
         await tester.tap(find.byType(ReviewPhotoImage).first);
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);

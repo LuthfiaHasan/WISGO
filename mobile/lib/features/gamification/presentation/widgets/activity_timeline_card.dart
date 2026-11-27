@@ -40,18 +40,54 @@ class ActivityTimelineCard extends StatelessWidget {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Icon Box
-                Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(
-                    color: activity.iconColor.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                      color: activity.iconColor.withValues(alpha: 0.25),
-                    ),
+                // Thumbnail Foto Destinasi Asli + Badge Ikon Kecil
+                SizedBox(
+                  width: 58,
+                  height: 58,
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(14),
+                        child: Image.asset(
+                          activity.resolvedImageAsset,
+                          width: 58,
+                          height: 58,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, __, ___) => Container(
+                            width: 58,
+                            height: 58,
+                            decoration: BoxDecoration(
+                              color: activity.iconColor.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: activity.iconColor.withValues(alpha: 0.25),
+                              ),
+                            ),
+                            child: Icon(activity.icon, color: activity.iconColor, size: 22),
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        right: -3,
+                        bottom: -3,
+                        child: Container(
+                          width: 22,
+                          height: 22,
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: AppColors.warmBorder),
+                          ),
+                          child: Icon(
+                            activity.icon,
+                            color: activity.iconColor,
+                            size: 12,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                  child: Icon(activity.icon, color: activity.iconColor, size: 22),
                 ),
                 const SizedBox(width: 12),
 
@@ -66,7 +102,7 @@ class ActivityTimelineCard extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                           fontSize: 14,
-                          fontWeight: FontWeight.w800,
+                          fontWeight: FontWeight.w700,
                           color: AppColors.ink,
                         ),
                       ),
@@ -79,7 +115,7 @@ class ActivityTimelineCard extends StatelessWidget {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                fontSize: 11,
+                                fontSize: 12,
                                 fontWeight: FontWeight.w600,
                                 color: AppColors.ink.withValues(alpha: 0.7),
                               ),
@@ -88,7 +124,7 @@ class ActivityTimelineCard extends StatelessWidget {
                           Text(
                             ' • $formattedTimestamp',
                             style: const TextStyle(
-                              fontSize: 11,
+                              fontSize: 12,
                               color: AppColors.muted,
                               fontFeatures: [FontFeature.tabularFigures()],
                             ),
@@ -108,7 +144,7 @@ class ActivityTimelineCard extends StatelessWidget {
                         child: Text(
                           activity.note,
                           style: const TextStyle(
-                            fontSize: 11,
+                            fontSize: 12,
                             fontWeight: FontWeight.w600,
                             color: AppColors.ink,
                           ),
@@ -137,8 +173,8 @@ class ActivityTimelineCard extends StatelessWidget {
                       child: Text(
                         '+${activity.xpEarned} XP',
                         style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w800,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
                           color: AppColors.success,
                           fontFeatures: [FontFeature.tabularFigures()],
                         ),

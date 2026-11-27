@@ -40,7 +40,7 @@ void main() {
         final mainScrollable = find.byType(Scrollable).first;
 
         // 1. Verifikasi papan Open Trip / Trip Go tampil (read-only) untuk Mode Tamu
-        expect(find.text('Trip Go Sumbar'), findsOneWidget);
+        expect(find.text('Trip Go'), findsWidgets);
         expect(find.text(kMockOpenTrips.first.title), findsOneWidget);
 
         // 2. Ketuk tombol "Daftar & Bayar" di kartu Open Trip -> wajib memicu AuthGuard
@@ -221,8 +221,8 @@ void main() {
         final targetTrip = kMockOpenTrips.first;
         final initialAvailable = targetTrip.quotaMax - targetTrip.quotaFilled;
         expect(
-          find.text('${targetTrip.quotaFilled}/${targetTrip.quotaMax} (Sisa $initialAvailable)'),
-          findsOneWidget,
+          find.text('Sisa $initialAvailable Kursi'),
+          findsWidgets,
         );
 
         final joinBtn = find.byKey(Key('btn_join_open_trip_${targetTrip.id}'));
@@ -233,9 +233,15 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Ketuk "Daftar & Bayar" -> membuka modal Escrow Payment (tanpa AuthGuard)
+        // Ketuk "Daftar & Bayar" -> setujui TripGoAgreementDialog -> membuka modal Escrow Payment
         await tester.tap(joinBtn);
         await tester.pumpAndSettle();
+        if (find.text('Setuju & Lanjutkan').evaluate().isNotEmpty) {
+          await tester.tap(find.byType(Checkbox).first);
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Setuju & Lanjutkan'));
+          await tester.pumpAndSettle();
+        }
 
         expect(find.text('Masuk Terlebih Dahulu'), findsNothing);
         expect(find.text('TRANSAKSI SISTEM RESMI WISGO'), findsOneWidget);
@@ -284,11 +290,11 @@ void main() {
         await tester.pumpAndSettle();
 
         // Sisa kursi berkurang 1 & tombol berubah menjadi tombol interaktif "Lihat E-Ticket ✓"
-        final updatedAvailable = initialAvailable - 1;
         expect(
-          find.text('${targetTrip.quotaFilled}/${targetTrip.quotaMax} (Sisa $updatedAvailable)'),
-          findsOneWidget,
+          find.text('Terdaftar'),
+          findsWidgets,
         );
+        expect(targetTrip.quotaFilled, initialHarauQuotaFilled + 1);
         expect(find.byKey(Key('btn_join_open_trip_${targetTrip.id}')), findsNothing);
         final joinedBadge =
             find.byKey(Key('badge_joined_open_trip_${targetTrip.id}'));
@@ -327,11 +333,10 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Verifikasi tombol info (i) di header membuka Standar Resmi Open Trip WISGO
-        expect(find.text('STANDAR RESMI OPEN TRIP WISGO'), findsNothing);
-        await tester.tap(find.byKey(const Key('btn_open_trip_standards_info')));
+        // Verifikasi tombol Panduan di header membuka Panduan Resmi Trip Go WISGO
+        await tester.tap(find.text('Panduan'));
         await tester.pumpAndSettle();
-        expect(find.text('STANDAR RESMI OPEN TRIP WISGO'), findsOneWidget);
+        expect(find.text('PANDUAN TRIP GO'), findsOneWidget);
         await tester.tap(find.byIcon(Icons.close_rounded).last);
         await tester.pumpAndSettle();
 
@@ -506,7 +511,7 @@ void main() {
           await tester.scrollUntilVisible(
             find.widgetWithText(FilterChip, cluster.name),
             120,
-            scrollable: chipListScrollable,
+            scrollable: chipListScrollable.first,
           );
           await tester.pumpAndSettle();
           expect(find.widgetWithText(FilterChip, cluster.name), findsOneWidget);

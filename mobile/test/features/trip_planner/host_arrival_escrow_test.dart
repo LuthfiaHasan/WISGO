@@ -566,7 +566,7 @@ void main() {
         final hostEscrowBtn = find.byKey(Key('btn_host_escrow_open_trip_${trip.id}'));
         expect(hostEscrowBtn, findsOneWidget);
         expect(find.text('Peserta & Dana'), findsOneWidget);
-        expect(find.text('Trip Planner'), findsOneWidget);
+        expect(find.text('Persiapan'), findsOneWidget);
 
         await tester.tap(hostEscrowBtn);
         await tester.pumpAndSettle();

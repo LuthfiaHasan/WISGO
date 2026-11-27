@@ -62,7 +62,7 @@ void main() {
       expect(Navigator.of(loginContext).canPop(), isTrue);
 
       // 3. Test tapping Kembali pops back to SavedPlacesScreen on Beranda tab
-      final kembaliBtn = find.text('Kembali');
+      final kembaliBtn = find.text('Kembali').first;
       expect(kembaliBtn, findsOneWidget);
       await tester.tap(kembaliBtn);
       await tester.pumpAndSettle();
@@ -131,7 +131,7 @@ void main() {
         expect(find.byType(LoginScreen), findsOneWidget);
 
         // Pop LoginScreen back to SavedPlacesScreen (Beranda)
-        await tester.tap(find.text('Kembali'));
+        await tester.tap(find.text('Kembali').first);
         await tester.pumpAndSettle();
         // Wait for the 3-second logout SnackBar to dismiss before starting the next cycle
         await tester.pump(const Duration(seconds: 4));

@@ -21,8 +21,10 @@ void main() {
 
       expect(find.text('Masuk ke Akun'), findsOneWidget);
       expect(find.text('Kirim Kode OTP WhatsApp'), findsOneWidget);
-      expect(find.text('Lewati'), findsOneWidget);
+      expect(find.text('Kembali'), findsWidgets);
       expect(find.text('812-7578-953'), findsOneWidget);
+      expect(find.text('Lanjutkan dengan Google'), findsOneWidget);
+      expect(find.text('Lanjutkan dengan Apple'), findsOneWidget);
     });
 
     testWidgets('OtpVerificationScreen displays phone, allows manual numpad input, and disables autofill button', (tester) async {

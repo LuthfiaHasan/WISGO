@@ -514,9 +514,15 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
     setActionError(null);
     setIsApprovingClaim(true);
 
+    const isCert = (selectedClaimForReward.jenis_reward || '').toLowerCase().includes('sertifikat');
+    const isVoucher = (selectedClaimForReward.jenis_reward || '').toLowerCase().includes('voucher');
     const notes =
       rewardNotesInput.trim() ||
-      'E-Sertifikat Gubernur & hadiah diterbitkan resmi oleh Dinas Pariwisata Sumbar.';
+      (isCert
+        ? 'E-Sertifikat Gubernur & hadiah diterbitkan resmi oleh Dinas Pariwisata Sumbar.'
+        : isVoucher
+          ? 'Kode voucher UMKM & hadiah resmi diterbitkan oleh Dinas Pariwisata Sumbar.'
+          : 'Hadiah lencana & XP dikonfirmasi resmi oleh Dinas Pariwisata Sumbar.');
 
     try {
       await approveChallengeClaim(selectedClaimForReward.id, notes);
@@ -529,7 +535,11 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
       setChallenges(freshChallenges);
       setUserProfiles(freshProfiles);
 
-      const msg = `E-Sertifikat & Hadiah untuk ${selectedClaimForReward.tourist_name} berhasil diterbitkan!`;
+      const msg = isCert
+        ? `E-Sertifikat & Hadiah untuk ${selectedClaimForReward.tourist_name} berhasil diterbitkan!`
+        : isVoucher
+          ? `Kode Voucher & Hadiah untuk ${selectedClaimForReward.tourist_name} berhasil dikirim!`
+          : `Hadiah Lencana & XP untuk ${selectedClaimForReward.tourist_name} berhasil dikonfirmasi!`;
       setActionSuccess(msg);
       showToast(msg, 'success');
       setSelectedClaimForReward(null);
@@ -918,7 +928,7 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
 
       {/* 4 KPI */}
       <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="p-4 sm:p-5 rounded-2xl bg-white border border-[#234B24]/10 shadow-xs">
+        <div className="p-4 sm:p-5 rounded-2xl bg-white border border-[#234B24]/10 shadow-sm">
           <div className="flex items-center justify-between">
             <span className="text-xs text-slate-500 font-semibold">Tantangan Aktif</span>
             <Trophy className="w-4 h-4 text-[#234B24]/70" />
@@ -927,7 +937,7 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
           <p className="text-xs text-slate-500">Dari {challenges.length} misi gamifikasi</p>
         </div>
 
-        <div className="p-4 sm:p-5 rounded-2xl bg-white border border-[#234B24]/10 shadow-xs">
+        <div className="p-4 sm:p-5 rounded-2xl bg-white border border-[#234B24]/10 shadow-sm">
           <div className="flex items-center justify-between">
             <span className="text-xs text-slate-500 font-semibold">Wisatawan Ikut Serta</span>
             <Users className="w-4 h-4 text-[#1E9E5A]" />
@@ -940,9 +950,9 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
           </p>
         </div>
 
-        <div className="p-4 sm:p-5 rounded-2xl bg-white border border-[#234B24]/10 shadow-xs">
+        <div className="p-4 sm:p-5 rounded-2xl bg-white border border-[#234B24]/10 shadow-sm">
           <div className="flex items-center justify-between">
-            <span className="text-xs text-slate-500 font-semibold">Siap Klaim E-Sertifikat</span>
+            <span className="text-xs text-slate-500 font-semibold">Siap Klaim Hadiah</span>
             <Sparkles className="w-4 h-4 text-[#F26B4B]" />
           </div>
           <div className="my-2 text-2xl font-bold text-[#F26B4B]">
@@ -951,7 +961,7 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
           <p className="text-xs text-slate-500">Menunggu penerbitan Dispar Sumbar</p>
         </div>
 
-        <div className="p-4 sm:p-5 rounded-2xl bg-white border border-[#234B24]/10 shadow-xs">
+        <div className="p-4 sm:p-5 rounded-2xl bg-white border border-[#234B24]/10 shadow-sm">
           <div className="flex items-center justify-between">
             <span className="text-xs text-slate-500 font-semibold">Paspor Digital Minang</span>
             <Stamp className="w-4 h-4 text-[#234B24]/70" />
@@ -966,7 +976,7 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
       {/* 4 Sub-Tab Bar */}
       <nav
         aria-label="Tab Gamifikasi"
-        className="flex overflow-x-auto no-scrollbar whitespace-nowrap shrink-0 gap-2 p-1.5 bg-white rounded-xl border border-[#234B24]/10 shadow-2xs"
+        className="flex overflow-x-auto no-scrollbar whitespace-nowrap shrink-0 gap-2 p-1.5 bg-white rounded-xl border border-[#234B24]/10 shadow-sm"
       >
         {(
           [
@@ -980,9 +990,8 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
             key={tab.key}
             type="button"
             onClick={() => setActiveTab(tab.key)}
-            className={`h-9 px-3.5 rounded-lg text-xs font-bold transition flex items-center gap-2 ${
-              activeTab === tab.key
-                ? 'bg-[#234B24] text-white shadow-xs'
+            className={`h-9 px-3.5 rounded-lg text-xs font-bold transition flex items-center gap-2 ${activeTab === tab.key
+                ? 'bg-[#234B24] text-white shadow-sm'
                 : 'text-[#4A5248] hover:text-[#234B24] hover:bg-[#234B24]/5'
             }`}
           >
@@ -1026,7 +1035,7 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
                         : 'bg-[#F6F3EC] text-[#4A5248]'
                     }`}
                   >
-                    <span>Verifikasi Klaim &amp; E-Sertifikat</span>
+                    <span>Klaim Hadiah &amp; Apresiasi</span>
                     {totalReadyToClaim > 0 && (
                       <span className="w-4 h-4 rounded-full bg-[#F26B4B] text-white text-[9px] flex items-center justify-center font-black">
                         {totalReadyToClaim}
@@ -2125,7 +2134,13 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60"
         >
           <div className="bg-white rounded-[28px] w-full max-w-md p-6 shadow-2xl space-y-4">
-            <h3 className="text-base font-extrabold">Terbitkan Hadiah &amp; E-Sertifikat</h3>
+            <h3 className="text-base font-extrabold">
+              {(selectedClaimForReward.jenis_reward || '').toLowerCase().includes('sertifikat')
+                ? 'Terbitkan E-Sertifikat & Hadiah'
+                : (selectedClaimForReward.jenis_reward || '').toLowerCase().includes('voucher')
+                  ? 'Kirim Kode Voucher & Hadiah'
+                  : 'Konfirmasi Hadiah Lencana & XP'}
+            </h3>
             <p className="text-xs text-[#4A5248]">
               Penerima: <strong>{selectedClaimForReward.tourist_name}</strong> ·{' '}
               {selectedClaimForReward.reward}
@@ -2143,7 +2158,13 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
               rows={2}
               value={rewardNotesInput}
               onChange={(e) => setRewardNotesInput(e.target.value)}
-              placeholder="Catatan penyerahan hadiah / nomor E-Sertifikat (opsional)..."
+              placeholder={
+                (selectedClaimForReward.jenis_reward || '').toLowerCase().includes('sertifikat')
+                  ? 'Catatan penyerahan / keterangan E-Sertifikat Gubernur...'
+                  : (selectedClaimForReward.jenis_reward || '').toLowerCase().includes('voucher')
+                    ? 'Kode voucher UMKM & catatan penukaran (kosongkan untuk generate otomatis)...'
+                    : 'Catatan konfirmasi hadiah lencana / XP...'
+              }
               className="w-full p-3 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] text-xs"
             />
             <div className="flex justify-end gap-2">
