@@ -27,6 +27,10 @@ dependencies:
   audioplayers: ^6.1.0
   flutter_tts: ^4.2.2
   url_launcher: ^6.3.3
+  image_picker: ^1.1.2
+  connectivity_plus: ^6.1.3
+  geolocator: ^13.0.2
+  path_provider: ^2.1.5
 
 dev_dependencies:
   flutter_test:
@@ -40,4 +44,8 @@ flutter:
   assets:
     - assets/images/
     - assets/images/gambar_asli/
+    - assets/images/ikon-fasilitas/
+    - assets/images/ikon-kategori/
+    - assets/images/ikon-peta/
+    - assets/images/ikon-detail/
     - assets/audio/

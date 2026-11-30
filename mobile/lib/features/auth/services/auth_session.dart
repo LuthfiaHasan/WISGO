@@ -1,4 +1,7 @@
+import 'dart:convert';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 import '../../../core/models/user_profile.dart';
 import '../../../core/network/api_config.dart';
 
@@ -18,10 +21,17 @@ class AuthSession extends ChangeNotifier {
   String _userPhone = '';
   String _userEmail = '';
   String _userRole = 'Wisatawan Nusantara';
-  String _userOrigin = 'Padang, Sumatera Barat';
+  String _userOrigin = 'Kota Padang, Sumatera Barat';
+  String _provinceId = '13';
+  String _provinceName = 'Sumatera Barat';
+  String _cityId = '1371';
+  String _cityName = 'Kota Padang';
   String _emergencyContactName = '';
   String _emergencyContactPhone = '';
+  String _emergencyContactRelation = 'Orang Tua';
   String _avatarMode = 'default_3d';
+  Uint8List? _avatarBytes;
+  String? _avatarUrl;
   bool _isProfileComplete = false;
 
   bool get isGuest => _isGuest && !ApiConfig.isAuthenticated;
@@ -30,13 +40,27 @@ class AuthSession extends ChangeNotifier {
   String get userEmail => isGuest ? '' : _userEmail;
   String get userRole => isGuest ? 'Mode Tamu • Belum Masuk' : _userRole;
   String get userOrigin => isGuest ? 'Ranah Minang' : _userOrigin;
+  String get provinceId => _provinceId;
+  String get provinceName => _provinceName;
+  String get cityId => _cityId;
+  String get cityName => _cityName;
   String get emergencyContactName => isGuest ? '' : _emergencyContactName;
   String get emergencyContactPhone => isGuest ? '' : _emergencyContactPhone;
+  String get emergencyContactRelation => _emergencyContactRelation;
+  bool get hasEmergencyContact =>
+      !isGuest &&
+      _emergencyContactName.trim().isNotEmpty &&
+      _emergencyContactPhone.trim().isNotEmpty;
   String get avatarMode => _avatarMode;
+  Uint8List? get avatarBytes => isGuest ? null : _avatarBytes;
+  String? get avatarUrl => isGuest ? null : _avatarUrl;
   bool get usesDefault3DAvatar => _avatarMode == 'default_3d';
+  bool get usesCustomPhoto =>
+      _avatarMode == 'custom_photo' &&
+      (_avatarBytes != null || (_avatarUrl != null && _avatarUrl!.isNotEmpty));
   bool get isProfileComplete => _isProfileComplete;
 
-  /// Persentase kelengkapan profil (5 field Opsi 2: Nama, WA, Kota Asal, Email, Kontak Darurat)
+  /// Persentase kelengkapan profil (5 field: Nama, WA, Wilayah Asal, Email, Kontak Darurat)
   int get profileCompletionPercent {
     if (isGuest) return 0;
     int filled = 0;
@@ -73,14 +97,38 @@ class AuthSession extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Menghapus data profil & akun lokal secara permanen lalu beralih ke Mode Tamu
+  void deleteAccount() {
+    _isGuest = true;
+    _userName = 'Wisatawan WISGO';
+    _userPhone = '';
+    _userEmail = '';
+    _userRole = 'Wisatawan Nusantara';
+    _userOrigin = 'Kota Padang, Sumatera Barat';
+    _provinceId = '13';
+    _provinceName = 'Sumatera Barat';
+    _cityId = '1371';
+    _cityName = 'Kota Padang';
+    _emergencyContactName = '';
+    _emergencyContactPhone = '';
+    _emergencyContactRelation = 'Orang Tua';
+    _avatarMode = 'default_3d';
+    _avatarBytes = null;
+    _avatarUrl = null;
+    _isProfileComplete = false;
+    ApiConfig.clearAuth();
+    notifyListeners();
+  }
+
   void setAuthenticatedUser({
     String name = 'Wisatawan WISGO',
     String phone = '+62 812-7578-953',
     String email = '',
     String role = 'Wisatawan Nusantara',
-    String origin = 'Padang, Sumatera Barat',
+    String origin = 'Kota Padang, Sumatera Barat',
     String emergencyContactName = '',
     String emergencyContactPhone = '',
+    String emergencyContactRelation = 'Orang Tua',
     bool isProfileComplete = false,
   }) {
     _isGuest = false;
@@ -88,9 +136,12 @@ class AuthSession extends ChangeNotifier {
     _userPhone = phone.trim();
     _userEmail = email.trim();
     _userRole = role.trim().isEmpty ? 'Wisatawan Nusantara' : role.trim();
-    _userOrigin = origin.trim().isEmpty ? 'Padang, Sumatera Barat' : origin.trim();
+    _userOrigin = origin.trim().isEmpty ? 'Kota Padang, Sumatera Barat' : origin.trim();
     _emergencyContactName = emergencyContactName.trim();
     _emergencyContactPhone = emergencyContactPhone.trim();
+    if (emergencyContactRelation.trim().isNotEmpty) {
+      _emergencyContactRelation = emergencyContactRelation.trim();
+    }
     _isProfileComplete = isProfileComplete;
 
     final canonicalPhone = _userPhone.replaceAll(RegExp(r'\D'), '');
@@ -114,24 +165,62 @@ class AuthSession extends ChangeNotifier {
     String? email,
     String? role,
     String? origin,
+    String? provinceId,
+    String? provinceName,
+    String? cityId,
+    String? cityName,
     String? emergencyContactName,
     String? emergencyContactPhone,
+    String? emergencyContactRelation,
     String? avatarMode,
+    Uint8List? avatarBytes,
+    bool clearAvatarBytes = false,
+    String? avatarUrl,
     bool? isProfileComplete,
   }) {
     if (name != null && name.trim().isNotEmpty) _userName = name.trim();
     if (phone != null && phone.trim().isNotEmpty) _userPhone = phone.trim();
     if (email != null) _userEmail = email.trim();
     if (role != null && role.trim().isNotEmpty) _userRole = role.trim();
-    if (origin != null && origin.trim().isNotEmpty) _userOrigin = origin.trim();
+    if (provinceId != null && provinceId.trim().isNotEmpty) {
+      _provinceId = provinceId.trim();
+    }
+    if (provinceName != null && provinceName.trim().isNotEmpty) {
+      _provinceName = provinceName.trim();
+    }
+    if (cityId != null && cityId.trim().isNotEmpty) {
+      _cityId = cityId.trim();
+    }
+    if (cityName != null && cityName.trim().isNotEmpty) {
+      _cityName = cityName.trim();
+    }
+    if (origin != null && origin.trim().isNotEmpty) {
+      _userOrigin = origin.trim();
+    } else if (_cityName.isNotEmpty && _provinceName.isNotEmpty) {
+      _userOrigin = '$_cityName, $_provinceName';
+    }
     if (emergencyContactName != null) {
       _emergencyContactName = emergencyContactName.trim();
     }
     if (emergencyContactPhone != null) {
       _emergencyContactPhone = emergencyContactPhone.trim();
     }
+    if (emergencyContactRelation != null &&
+        emergencyContactRelation.trim().isNotEmpty) {
+      _emergencyContactRelation = emergencyContactRelation.trim();
+    }
     if (avatarMode != null && avatarMode.trim().isNotEmpty) {
       _avatarMode = avatarMode.trim();
+    }
+    if (clearAvatarBytes) {
+      _avatarBytes = null;
+      _avatarUrl = null;
+    } else if (avatarBytes != null) {
+      _avatarBytes = avatarBytes;
+      _avatarMode = 'custom_photo';
+    }
+    if (avatarUrl != null && avatarUrl.trim().isNotEmpty) {
+      _avatarUrl = avatarUrl.trim();
     }
     if (isProfileComplete != null) {
       _isProfileComplete = isProfileComplete;
@@ -150,5 +239,45 @@ class AuthSession extends ChangeNotifier {
       );
     }
     notifyListeners();
+  }
+
+  /// Mengunggah foto profil terkompresi (`multipart/form-data`) ke Backend WISGO.
+  /// Mengembalikan URL foto dari server jika tersedia, atau `null` bila BE belum
+  /// online (foto lokal tetap tersimpan & tampil di perangkat).
+  Future<String?> uploadAvatarMultipart(Uint8List imageBytes) async {
+    try {
+      final uri = Uri.parse('${ApiConfig.baseUrl}/auth/profile/avatar');
+      final request = http.MultipartRequest('POST', uri);
+      final token = ApiConfig.authToken;
+      if (token != null && token.isNotEmpty) {
+        request.headers['Authorization'] = 'Bearer $token';
+      }
+      request.files.add(
+        http.MultipartFile.fromBytes(
+          'avatar',
+          imageBytes,
+          filename: 'wisgo_avatar_${DateTime.now().millisecondsSinceEpoch}.png',
+        ),
+      );
+      final streamed = await request.send().timeout(const Duration(seconds: 6));
+      final body = await streamed.stream.bytesToString();
+      if (streamed.statusCode >= 200 && streamed.statusCode < 300) {
+        final decoded = jsonDecode(body);
+        if (decoded is Map) {
+          final url = (decoded['avatar_url'] ??
+                  decoded['url'] ??
+                  (decoded['data'] is Map ? decoded['data']['avatar_url'] : null))
+              ?.toString();
+          if (url != null && url.isNotEmpty) {
+            _avatarUrl = url;
+            notifyListeners();
+            return url;
+          }
+        }
+      }
+    } catch (_) {
+      // Fallback mulus: foto lokal tetap aktif meski server belum online
+    }
+    return null;
   }
 }

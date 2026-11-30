@@ -1,8 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rancakin_mobile/features/auth/services/auth_session.dart';
 import 'package:rancakin_mobile/features/saved/presentation/screens/saved_places_screen.dart';
 
 void main() {
+  setUp(() {
+    AuthSession.instance.setAuthenticatedUser(
+      name: 'Tester WISGO',
+      phone: '+62 812-0000-0000',
+    );
+  });
+
   testWidgets('SavedPlacesScreen displays facilities on initial card without fee table', (tester) async {
     await tester.binding.setSurfaceSize(const Size(430, 932));
 
@@ -108,5 +116,28 @@ void main() {
 
     expect(find.text('USUL DESTINASI WISATA BARU'), findsOneWidget);
     expect(find.text('Isi Contoh Narasi'), findsOneWidget);
+  });
+
+  testWidgets('Guest mode triggers AuthGuard login popup on Usul Wisata', (tester) async {
+    AuthSession.instance.setGuestMode();
+    await tester.binding.setSurfaceSize(const Size(430, 932));
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: SavedPlacesScreen(
+          initialTabIndex: 0,
+          initialLoading: false,
+          initialOfflineMode: false,
+          isGuest: true,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Usul Wisata'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Masuk untuk Usul Wisata'), findsOneWidget);
+    expect(find.text('Masuk / Daftar Akun WISGO'), findsOneWidget);
   });
 }

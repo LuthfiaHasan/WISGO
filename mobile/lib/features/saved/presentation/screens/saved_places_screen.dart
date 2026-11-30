@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:panorama_viewer/panorama_viewer.dart';
 import '../../../../core/network/api_config.dart';
+import '../../../../core/services/network_gps_monitor_service.dart';
 import '../../../../core/models/user_profile.dart';
 import '../../../../core/localization/app_locale.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -14,7 +15,7 @@ import '../../../../core/widgets/wisgo_destination_image.dart';
 import '../../../../core/widgets/wisgo_facility_icon.dart';
 import '../../../auth/presentation/screens/edit_profile_screen.dart';
 import '../../../auth/presentation/screens/login_screen.dart';
-import '../../../auth/presentation/screens/splash_screen.dart';
+import '../../../auth/presentation/widgets/account_action_section.dart';
 import '../../../auth/services/auth_session.dart';
 import '../../../fair_price/data/models/fair_price_tariff_model.dart';
 import '../../../proposal/presentation/widgets/usul_destinasi_sheet.dart';
@@ -371,13 +372,67 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
     return _cachedHeroLandmarks!;
   }
 
+  int _lastHandledOfflineTick = 0;
+
   void _handleAuthSessionChanged() {
     if (mounted) setState(() {});
+  }
+
+  void _handleNetworkGpsChanged() {
+    if (!mounted) return;
+    final monitor = NetworkGpsMonitorService.instance;
+    final shouldAutoRedirect =
+        monitor.isOffline && monitor.wentOfflineTick != _lastHandledOfflineTick;
+
+    setState(() {
+      _isOfflineMode = monitor.isOffline;
+      if (shouldAutoRedirect) {
+        _lastHandledOfflineTick = monitor.wentOfflineTick;
+        // Auto-redirect ke Tab Peta (index 3) agar Peta Offline + GPS Satelit langsung tampil
+        _activeTabIndex = 3;
+      }
+    });
+
+    if (shouldAutoRedirect) {
+      ScaffoldMessenger.of(context).clearSnackBars();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppColors.terracotta,
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 4),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          content: Text(
+            AppLocale.tr(
+              'Sinyal terputus — Beralih otomatis ke Peta Offline (GPS Satelit aktif).',
+              'Signal lost — Auto-switched to Offline Map (Satellite GPS active).',
+            ),
+            style: const TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w700,
+              color: Colors.white,
+            ),
+          ),
+          action: SnackBarAction(
+            label: AppLocale.tr('Unduh OSM', 'Offline'),
+            textColor: AppColors.cream,
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => const OfflinePocketScreen(),
+                ),
+              );
+            },
+          ),
+        ),
+      );
+    }
   }
 
   @override
   void dispose() {
     AuthSession.instance.removeListener(_handleAuthSessionChanged);
+    NetworkGpsMonitorService.instance.removeListener(_handleNetworkGpsChanged);
     _exploreScrollController?.dispose();
     _petaScrollController.dispose();
     _searchController.dispose();
@@ -388,8 +443,12 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
   void initState() {
     super.initState();
     AuthSession.instance.addListener(_handleAuthSessionChanged);
+    _lastHandledOfflineTick = NetworkGpsMonitorService.instance.wentOfflineTick;
+    NetworkGpsMonitorService.instance.addListener(_handleNetworkGpsChanged);
+    NetworkGpsMonitorService.instance.ensureStarted();
     _activeTabIndex = widget.initialTabIndex;
-    _isOfflineMode = widget.initialOfflineMode;
+    _isOfflineMode =
+        widget.initialOfflineMode || NetworkGpsMonitorService.instance.isOffline;
     if (widget.isGuest) {
       AuthSession.instance.setGuestMode();
     }
@@ -440,21 +499,28 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
   }
 
   void _toggleBookmark(String id) {
-    setState(() {
-      if (_savedIds.contains(id)) {
-        _savedIds.remove(id);
-        if (_savedIds.isEmpty && _activeTabIndex == 1) {
-          _savedViewState = 'empty';
-        }
-        _showAppToast('Dihapus dari daftar tersimpan');
-      } else {
-        _savedIds.add(id);
-        if (_savedViewState == 'empty') {
-          _savedViewState = 'loaded';
-        }
-        _showAppToast('Disimpan ke memori perangkat (Tersimpan)');
-      }
-    });
+    _runWithAuthGuard(
+      title: 'Masuk untuk Simpan Destinasi',
+      description:
+          'Masuk ke akun WISGO agar daftar destinasi favorit Anda tersimpan aman dan tersinkron di akun Anda.',
+      onAllowed: () {
+        setState(() {
+          if (_savedIds.contains(id)) {
+            _savedIds.remove(id);
+            if (_savedIds.isEmpty && _activeTabIndex == 1) {
+              _savedViewState = 'empty';
+            }
+            _showAppToast('Dihapus dari daftar tersimpan');
+          } else {
+            _savedIds.add(id);
+            if (_savedViewState == 'empty') {
+              _savedViewState = 'loaded';
+            }
+            _showAppToast('Disimpan ke memori perangkat (Tersimpan)');
+          }
+        });
+      },
+    );
   }
 
   void _restoreDefaultBookmarks() {
@@ -764,7 +830,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
         ),
         'section': 'Eksplorasi & Navigasi',
         'icon': Icons.landscape_rounded,
-        'iconAsset': 'assets/images/cat_wisata.png',
+        'iconAsset': 'assets/images/ikon-kategori/cat_wisata.png',
         'iconColor': AppColors.forest,
         'bgColor': AppColors.sage,
         'onTap': _scrollToWisataSection,
@@ -778,7 +844,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
         ),
         'section': 'Budaya, Keamanan & Paspor',
         'icon': Icons.translate_rounded,
-        'iconAsset': 'assets/images/cat_kamus.png',
+        'iconAsset': 'assets/images/ikon-kategori/cat_kamus.png',
         'iconColor': AppColors.warningDark,
         'bgColor': AppColors.warningBg,
         'onTap': _openKamusMinangScreen,
@@ -792,7 +858,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
         ),
         'section': 'Eksplorasi & Navigasi',
         'icon': Icons.threesixty_rounded,
-        'iconAsset': 'assets/images/cat_tur360.png',
+        'iconAsset': 'assets/images/ikon-kategori/cat_tur360.png',
         'iconColor': AppColors.terracotta,
         'bgColor': AppColors.coralTint,
         'onTap': () => Navigator.push(
@@ -815,7 +881,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
         ),
         'section': 'Budaya, Keamanan & Paspor',
         'icon': Icons.health_and_safety_rounded,
-        'iconAsset': 'assets/images/cat_darurat.png',
+        'iconAsset': 'assets/images/ikon-kategori/cat_darurat.png',
         'iconColor': AppColors.danger,
         'bgColor': AppColors.dangerBg,
         'onTap': () => Navigator.push(
@@ -832,7 +898,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
         ),
         'section': 'Eksplorasi & Navigasi',
         'icon': Icons.bookmark_rounded,
-        'iconAsset': 'assets/images/cat_simpan.png',
+        'iconAsset': 'assets/images/ikon-kategori/cat_simpan.png',
         'iconColor': AppColors.info,
         'bgColor': AppColors.infoBg,
         'onTap': _openSavedPlacesModal,
@@ -846,7 +912,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
         ),
         'section': 'Eksplorasi & Navigasi',
         'icon': Icons.map_rounded,
-        'iconAsset': 'assets/images/cat_peta.png',
+        'iconAsset': 'assets/images/ikon-kategori/cat_peta.png',
         'iconColor': AppColors.pinNavigasiBiru,
         'bgColor': AppColors.infoBg,
         'onTap': () => setState(() => _activeTabIndex = 3),
@@ -860,7 +926,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
         ),
         'section': 'Eksplorasi & Navigasi',
         'icon': Icons.explore_rounded,
-        'iconAsset': 'assets/images/cat_shunlu.png',
+        'iconAsset': 'assets/images/ikon-kategori/cat_shunlu.png',
         'iconColor': AppColors.forest,
         'bgColor': AppColors.sage,
         'onTap': () => Navigator.push(
@@ -877,7 +943,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
         ),
         'section': 'Eksplorasi & Navigasi',
         'icon': Icons.cloud_off_rounded,
-        'iconAsset': 'assets/images/cat_offline.png',
+        'iconAsset': 'assets/images/ikon-kategori/cat_offline.png',
         'iconColor': AppColors.muted,
         'bgColor': AppColors.creamSubtle,
         'onTap': () => Navigator.push(
@@ -894,7 +960,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
         ),
         'section': 'Budaya, Keamanan & Paspor',
         'icon': Icons.calendar_month_rounded,
-        'iconAsset': 'assets/images/cat_event.png',
+        'iconAsset': 'assets/images/ikon-kategori/cat_event.png',
         'iconColor': AppColors.terracotta,
         'bgColor': AppColors.coralTint,
         'onTap': _openKalenderBudayaModal,
@@ -908,7 +974,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
         ),
         'section': 'Budaya, Keamanan & Paspor',
         'icon': Icons.badge_rounded,
-        'iconAsset': 'assets/images/cat_paspor.png',
+        'iconAsset': 'assets/images/ikon-kategori/cat_paspor.png',
         'iconColor': AppColors.forest,
         'bgColor': AppColors.sage,
         'onTap': _openDigitalPassportModal,
@@ -922,7 +988,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
         ),
         'section': 'Budaya, Keamanan & Paspor',
         'icon': Icons.qr_code_scanner_rounded,
-        'iconAsset': 'assets/images/cat_checkin.png',
+        'iconAsset': 'assets/images/ikon-kategori/cat_checkin.png',
         'iconColor': AppColors.success,
         'bgColor': AppColors.successBg,
         'onTap': () => _runWithAuthGuard(
@@ -941,7 +1007,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
         ),
         'section': 'Budaya, Keamanan & Paspor',
         'icon': Icons.add_location_alt_rounded,
-        'iconAsset': 'assets/images/cat_usul.png',
+        'iconAsset': 'assets/images/ikon-kategori/cat_usul.png',
         'iconColor': AppColors.warningDark,
         'bgColor': AppColors.warningBg,
         'onTap': () => _runWithAuthGuard(
@@ -1240,7 +1306,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
       {
         'label': AppLocale.tr('Lainnya', 'More'),
         'icon': Icons.grid_view_rounded,
-        'iconAsset': 'assets/images/cat_lainnya.png',
+        'iconAsset': 'assets/images/ikon-kategori/cat_lainnya.png',
         'iconColor': AppColors.forest,
         'bgColor': AppColors.sage,
         'onTap': _openAllCategoriesPage,
@@ -4955,7 +5021,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
             Expanded(
               child: _buildPintasanQuickTile(
                 icon: Icons.restaurant_rounded,
-                iconAsset: 'assets/images/nearby_rm_padang.png',
+                iconAsset: 'assets/images/ikon-peta/nearby_rm_padang.png',
                 iconColor: const Color(0xFFDC2626),
                 bgColor: const Color(0xFFFEF2F2),
                 title: AppLocale.tr('RM Padang', 'Dining'),
@@ -4966,7 +5032,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
             Expanded(
               child: _buildPintasanQuickTile(
                 icon: Icons.local_gas_station_rounded,
-                iconAsset: 'assets/images/nearby_spbu.png',
+                iconAsset: 'assets/images/ikon-peta/nearby_spbu.png',
                 iconColor: const Color(0xFF2563EB),
                 bgColor: const Color(0xFFEFF6FF),
                 title: AppLocale.tr('SPBU', 'Fuel'),
@@ -4977,7 +5043,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
             Expanded(
               child: _buildPintasanQuickTile(
                 icon: Icons.mosque_rounded,
-                iconAsset: 'assets/images/nearby_masjid.png',
+                iconAsset: 'assets/images/ikon-peta/nearby_masjid.png',
                 iconColor: AppColors.success,
                 bgColor: AppColors.successBg,
                 title: AppLocale.tr('Masjid', 'Mosque'),
@@ -4988,7 +5054,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
             Expanded(
               child: _buildPintasanQuickTile(
                 icon: Icons.atm_rounded,
-                iconAsset: 'assets/images/nearby_atm.png',
+                iconAsset: 'assets/images/ikon-peta/nearby_atm.png',
                 iconColor: const Color(0xFFD97706),
                 bgColor: const Color(0xFFFFFBEB),
                 title: AppLocale.tr('ATM', 'ATM'),
@@ -6883,16 +6949,23 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
   // MODAL 5: LAPORAN SATGAS SABER PUNGLI & FASILITAS RUSAK (ITEM 9)
   // ===========================================================================
   void _openLaporPungliModal({String tab = 'pungli'}) {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => LaporPungliSheet(
-        initialTab: tab,
-        onSubmitSuccess: (ticket) {
-          _showAppToast('Laporan Resmi #$ticket berhasil diteruskan ke Satgas!');
-        },
-      ),
+    _runWithAuthGuard(
+      title: 'Masuk untuk Lapor Pungli',
+      description:
+          'Masuk ke akun WISGO agar laporan ketidaksesuaian tarif atau pungli Anda tercatat resmi oleh petugas.',
+      onAllowed: () {
+        showModalBottomSheet(
+          context: context,
+          isScrollControlled: true,
+          backgroundColor: Colors.transparent,
+          builder: (ctx) => LaporPungliSheet(
+            initialTab: tab,
+            onSubmitSuccess: (ticket) {
+              _showAppToast('Laporan Resmi #$ticket berhasil diteruskan ke Satgas!');
+            },
+          ),
+        );
+      },
     );
   }
 
@@ -6912,15 +6985,22 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
   // MODAL 8: FORMULIR USULAN DESTINASI WISATA BARU (ITEM 13)
   // ===========================================================================
   void _openUsulDestinasiModal() {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => UsulDestinasiSheet(
-        onSubmitSuccess: (name) {
-          _showUsulanStatusDialog(name);
-        },
-      ),
+    _runWithAuthGuard(
+      title: 'Masuk untuk Usul Wisata',
+      description:
+          'Masuk dengan akun WISGO agar usulan destinasi wisata baru Anda dapat diverifikasi dan dicatat atas nama Anda.',
+      onAllowed: () {
+        showModalBottomSheet(
+          context: context,
+          isScrollControlled: true,
+          backgroundColor: Colors.transparent,
+          builder: (ctx) => UsulDestinasiSheet(
+            onSubmitSuccess: (name) {
+              _showUsulanStatusDialog(name);
+            },
+          ),
+        );
+      },
     );
   }
 
@@ -8526,8 +8606,11 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                           Switch.adaptive(
                             value: _isOfflineMode,
                             activeTrackColor: AppColors.forest,
-                            onChanged: (v) =>
-                                setState(() => _isOfflineMode = v),
+                            onChanged: (v) {
+                              NetworkGpsMonitorService.instance
+                                  .setSimulatedOffline(v);
+                              setState(() => _isOfflineMode = v);
+                            },
                           ),
                         ],
                       ),
@@ -8571,168 +8654,35 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                   ),
                 )
               else
-                SizedBox(
-                  width: double.infinity,
-                  child: TextButton.icon(
-                    onPressed: () {
-                      showDialog<void>(
-                        context: context,
-                        builder: (ctx) => Dialog(
-                        backgroundColor: Colors.white,
-                        surfaceTintColor: Colors.transparent,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(26),
-                          side: const BorderSide(
-                            color: AppColors.warmBorder,
-                            width: 1.0,
-                          ),
-                        ),
-                        insetPadding:
-                            const EdgeInsets.symmetric(horizontal: 28),
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(22, 26, 22, 22),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Container(
-                                width: 52,
-                                height: 52,
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFFBF4F4),
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: AppColors.danger.withValues(alpha: 0.16),
-                                    width: 1.2,
-                                  ),
-                                ),
-                                alignment: Alignment.center,
-                                child: const Icon(
-                                  Icons.logout_rounded,
-                                  color: AppColors.danger,
-                                  size: 24,
-                                ),
-                              ),
-                              const SizedBox(height: 16),
-                              Text(
-                                AppLocale.tr('Keluar dari Akun?', 'Sign Out?'),
-                                textAlign: TextAlign.center,
-                                style: const TextStyle(
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.w800,
-                                  color: AppColors.ink,
-                                  letterSpacing: -0.3,
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-                              Text(
-                                AppLocale.tr(
-                                  'Anda akan kembali ke halaman awal WISGO dan perlu verifikasi WhatsApp OTP untuk masuk kembali.',
-                                  'You will return to the WISGO welcome screen and need WhatsApp OTP verification to sign back in.',
-                                ),
-                                textAlign: TextAlign.center,
-                                style: const TextStyle(
-                                  fontSize: 12.5,
-                                  color: AppColors.muted,
-                                  height: 1.45,
-                                ),
-                              ),
-                              const SizedBox(height: 22),
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: SizedBox(
-                                      height: 44,
-                                      child: OutlinedButton(
-                                        onPressed: () => Navigator.pop(ctx),
-                                        style: OutlinedButton.styleFrom(
-                                          foregroundColor: AppColors.ink,
-                                          backgroundColor: AppColors.creamSubtle,
-                                          side: const BorderSide(
-                                            color: AppColors.warmBorder,
-                                          ),
-                                          shape: RoundedRectangleBorder(
-                                            borderRadius:
-                                                BorderRadius.circular(14),
-                                          ),
-                                          elevation: 0,
-                                        ),
-                                        child: Text(
-                                          AppLocale.tr('Batal', 'Cancel'),
-                                          style: const TextStyle(
-                                            fontSize: 13,
-                                            fontWeight: FontWeight.w700,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 10),
-                                  Expanded(
-                                    child: SizedBox(
-                                      height: 44,
-                                      child: ElevatedButton(
-                                        onPressed: () {
-                                          Navigator.pop(ctx);
-                                          Navigator.of(context)
-                                              .pushAndRemoveUntil(
-                                            MaterialPageRoute(
-                                              builder: (_) =>
-                                                  const SplashScreen(),
-                                            ),
-                                            (route) => false,
-                                          );
-                                        },
-                                        style: ElevatedButton.styleFrom(
-                                          backgroundColor:
-                                              AppColors.danger,
-                                          foregroundColor: Colors.white,
-                                          elevation: 0,
-                                          shape: RoundedRectangleBorder(
-                                            borderRadius:
-                                                BorderRadius.circular(14),
-                                          ),
-                                        ),
-                                        child: Text(
-                                          AppLocale.tr('Keluar', 'Sign Out'),
-                                          style: const TextStyle(
-                                            fontSize: 13,
-                                            fontWeight: FontWeight.w700,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
+                AccountActionSection(
+                  userName: profileDisplayName,
+                  onConfirmLogout: () {
+                    AuthSession.instance.setGuestMode();
+                    setState(() {});
+                    _showAppToast(
+                      AppLocale.tr(
+                        'Berhasil keluar. Anda sekarang menjelajah sebagai Tamu.',
+                        'Signed out. You are now browsing as Guest.',
                       ),
                     );
                   },
-                  icon: const Icon(Icons.logout_rounded, size: 18),
-                  label: Text(
-                    isLoggedIn
-                        ? 'Keluar dari Akun (Logout)'
-                        : AppLocale.tr('Keluar dari Akun', 'Sign Out'),
-                    style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  style: TextButton.styleFrom(
-                    backgroundColor: const Color(0xFFFAF2F3),
-                    foregroundColor: AppColors.danger,
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
-                      side: BorderSide(
-                        color: AppColors.danger.withValues(alpha: 0.18),
+                  onConfirmDeleteAccount: () {
+                    AuthSession.instance.deleteAccount();
+                    setState(() {
+                      _profileName = null;
+                      _profilePhone = null;
+                      _profileRole = null;
+                      _profileOrigin = null;
+                      _savedIds = List<String>.from(kDefaultSavedIds);
+                    });
+                    _showAppToast(
+                      AppLocale.tr(
+                        'Akun Anda telah dihapus permanen. Anda kini dalam Mode Tamu.',
+                        'Your account has been permanently deleted. Switched to Guest Mode.',
                       ),
-                    ),
-                  ),
+                    );
+                  },
                 ),
-              ),
               const SizedBox(height: 10),
               const Center(
                 child: Text(
