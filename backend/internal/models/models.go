@@ -1008,4 +1008,18 @@ type SosNewsItem struct {
 	PublishedAt  string   `json:"published_at"`
 }
 
+// TripChatMessage merepresentasikan tabel trip_chat_messages dengan retensi otomatis 90 hari (Auto-Delete > 90 Hari)
+type TripChatMessage struct {
+	ID             string    `json:"id"`
+	TripID         string    `json:"trip_id"`
+	UserID         string    `json:"user_id"`
+	SenderName     string    `json:"sender_name"`
+	SenderRole     string    `json:"sender_role"` // Host | Peserta
+	Message        string    `json:"message"`
+	IsPinnedNotice bool      `json:"is_pinned_notice"`
+	CreatedAt      time.Time `json:"created_at"`
+	ExpiresAt      time.Time `json:"expires_at"` // Otomatis dihapus setelah created_at + 90 hari
+}
+
+
 

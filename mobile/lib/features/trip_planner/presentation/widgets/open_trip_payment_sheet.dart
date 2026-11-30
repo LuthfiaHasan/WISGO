@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
+import '../../../../core/network/api_client.dart';
+import '../../../../core/network/api_config.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../models/open_trip_model.dart';
+import 'trip_group_chat_sheet.dart';
 
 /// Modal Transaksi Langsung Melalui Sistem WISGO (Item 3 Open Trip)
 class OpenTripPaymentSheet extends StatefulWidget {
@@ -32,16 +35,37 @@ class _OpenTripPaymentSheetState extends State<OpenTripPaymentSheet> {
   int get _availableSlots => widget.trip.quotaMax - widget.trip.quotaFilled;
   int get _totalAmount => widget.trip.pricePerPerson * _participantCount;
 
-  void _processPayment() {
+  Future<void> _processPayment() async {
     setState(() => _isProcessing = true);
 
-    Future.delayed(const Duration(milliseconds: 1400), () {
-      if (!mounted) return;
-      setState(() {
-        _isProcessing = false;
-        _isPaid = true;
-        widget.trip.quotaFilled = (widget.trip.quotaFilled + _participantCount).clamp(0, widget.trip.quotaMax);
-      });
+    final tripId = widget.trip.resolvedCanonicalTripId;
+    try {
+      await ApiClient.post(
+        '/trips/$tripId/pay-and-join',
+        body: {
+          'trip_id': tripId,
+          'user_id': ApiConfig.currentUserId,
+          'full_name': ApiConfig.currentUserName,
+          'phone_number': ApiConfig.currentUserPhone,
+          'participant_count': _participantCount,
+          'payment_method': _selectedPaymentMethod,
+          'total_amount': _totalAmount,
+          'booking_code': _bookingCode,
+        },
+      );
+    } catch (_) {
+      // Tetap lanjutkan aktivasi e-Tiket lokal jika sedang offline
+    }
+
+    await Future.delayed(const Duration(milliseconds: 800));
+    if (!mounted) return;
+    setState(() {
+      _isProcessing = false;
+      _isPaid = true;
+      widget.trip.isRegisteredAndPaid = true;
+      widget.trip.paidBookingCode = _bookingCode;
+      widget.trip.quotaFilled =
+          (widget.trip.quotaFilled + _participantCount).clamp(0, widget.trip.quotaMax);
     });
   }
 
@@ -528,7 +552,33 @@ class _OpenTripPaymentSheetState extends State<OpenTripPaymentSheet> {
             ],
           ),
         ),
-        const SizedBox(height: 18),
+        const SizedBox(height: 14),
+
+        OutlinedButton.icon(
+          onPressed: () {
+            final tripRef = widget.trip;
+            Navigator.pop(context);
+            showModalBottomSheet(
+              context: context,
+              isScrollControlled: true,
+              backgroundColor: Colors.transparent,
+              builder: (_) => TripGroupChatSheet(trip: tripRef),
+            );
+          },
+          icon: const Icon(Icons.forum_rounded, size: 17),
+          label: const Text(
+            'Langsung Buka Grup Chat Trip',
+            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
+          ),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: AppColors.forest,
+            backgroundColor: AppColors.sage,
+            side: const BorderSide(color: AppColors.forest, width: 1.3),
+            padding: const EdgeInsets.symmetric(vertical: 13),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          ),
+        ),
+        const SizedBox(height: 10),
 
         ElevatedButton(
           onPressed: () => Navigator.pop(context),

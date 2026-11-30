@@ -69,7 +69,10 @@ class _OpenTripCardState extends State<OpenTripCard> {
       backgroundColor: Colors.transparent,
       builder: (_) => OpenTripPaymentSheet(trip: widget.trip),
     );
-    if (mounted) widget.onTripUpdated?.call();
+    if (mounted) {
+      setState(() {});
+      widget.onTripUpdated?.call();
+    }
   }
 
   void _toggleMeetingReminder() {
@@ -484,14 +487,18 @@ class _OpenTripCardState extends State<OpenTripCard> {
                       child: Row(
                         children: [
                           _buildQuietShortcut(
-                            icon: Icons.forum_outlined,
-                            label: 'Chat',
+                            icon: canUserAccessTripGroupChat(trip)
+                                ? Icons.forum_rounded
+                                : Icons.lock_outline_rounded,
+                            label: canUserAccessTripGroupChat(trip)
+                                ? 'Chat ✓'
+                                : 'Chat 🔒',
                             onTap: () {
-                              showModalBottomSheet(
-                                context: context,
-                                isScrollControlled: true,
-                                backgroundColor: Colors.transparent,
-                                builder: (_) => TripGroupChatSheet(trip: trip),
+                              openTripGroupChatGuarded(
+                                context,
+                                trip: trip,
+                                onProceedToDaftarAndBayar:
+                                    _handleDaftarAndBayar,
                               );
                             },
                           ),
@@ -657,11 +664,26 @@ class _OpenTripCardState extends State<OpenTripCard> {
                           child: SizedBox(
                             height: 42,
                             child: ElevatedButton.icon(
-                              onPressed:
-                                  isQuotaFull ? null : _handleDaftarAndBayar,
-                              icon: const Icon(Icons.payment_rounded, size: 15),
+                              onPressed: trip.isRegisteredAndPaid
+                                  ? () {
+                                      openTripGroupChatGuarded(
+                                        context,
+                                        trip: trip,
+                                        onProceedToDaftarAndBayar:
+                                            _handleDaftarAndBayar,
+                                      );
+                                    }
+                                  : (isQuotaFull ? null : _handleDaftarAndBayar),
+                              icon: Icon(
+                                trip.isRegisteredAndPaid
+                                    ? Icons.verified_rounded
+                                    : Icons.payment_rounded,
+                                size: 15,
+                              ),
                               label: Text(
-                                isQuotaFull ? 'Penuh' : 'Daftar & Bayar',
+                                trip.isRegisteredAndPaid
+                                    ? 'Terdaftar & Lunas ✓'
+                                    : (isQuotaFull ? 'Penuh' : 'Daftar & Bayar'),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
@@ -670,7 +692,9 @@ class _OpenTripCardState extends State<OpenTripCard> {
                                 ),
                               ),
                               style: ElevatedButton.styleFrom(
-                                backgroundColor: AppColors.forest,
+                                backgroundColor: trip.isRegisteredAndPaid
+                                    ? AppColors.success
+                                    : AppColors.forest,
                                 foregroundColor: AppColors.cream,
                                 elevation: 0,
                                 shape: RoundedRectangleBorder(
