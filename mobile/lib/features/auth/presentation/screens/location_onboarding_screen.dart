@@ -1,5 +1,6 @@
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
+import '../../../../core/services/network_gps_monitor_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../saved/presentation/screens/saved_places_screen.dart';
 import '../../services/auth_session.dart';
@@ -37,21 +38,23 @@ class _LocationOnboardingScreenState extends State<LocationOnboardingScreen> {
     );
   }
 
-  void _activateLocationAndContinue() {
+  Future<void> _activateLocationAndContinue() async {
     if (_isLockingGps) return;
     setState(() {
       _isLockingGps = true;
       _spinBoost = 0.08;
     });
 
-    Future.delayed(const Duration(milliseconds: 650), () {
-      if (!mounted) return;
-      setState(() {
-        _isLockingGps = false;
-        _spinBoost = 0.0;
-      });
-      _goToBeranda();
+    // Minta persetujuan izin lokasi OS/Browser LANGSUNG di halaman Izin Lokasi ini
+    // sebelum masuk ke Beranda, sehingga dialog izin tidak muncul terlambat di Beranda.
+    await NetworkGpsMonitorService.instance.requestLocationPermissionAndStart();
+
+    if (!mounted) return;
+    setState(() {
+      _isLockingGps = false;
+      _spinBoost = 0.0;
     });
+    _goToBeranda();
   }
 
   @override
