@@ -346,9 +346,118 @@ export async function syncDestinationTariffsWithBridge(
   }
 }
 
+export const DEFAULT_NOTIFY_RADIUS_KM = 200;
+export const MIN_NOTIFY_RADIUS_KM = 10;
+export const MAX_NOTIFY_RADIUS_KM = 500;
+
+export interface SaveDestinationOptions {
+  notifyNearby?: boolean;
+  notifyRadiusKm?: number;
+}
+
+export function clampNotifyRadiusKm(radiusKm?: number): number {
+  if (radiusKm === undefined || !Number.isFinite(radiusKm) || radiusKm <= 0) {
+    return DEFAULT_NOTIFY_RADIUS_KM;
+  }
+  return Math.min(MAX_NOTIFY_RADIUS_KM, Math.max(MIN_NOTIFY_RADIUS_KM, Math.round(radiusKm)));
+}
+
+export async function fetchPendingDestinations(): Promise<{
+  items: Destination[];
+  syncedRemote: boolean;
+}> {
+  try {
+    const res = await apiClient.get<{
+      status?: string;
+      total?: number;
+      destinations?: Destination[];
+    }>('/admin/destinations/pending');
+    if (res.status >= 200 && res.status < 300) {
+      const items = Array.isArray(res.data?.destinations) ? res.data.destinations : [];
+      return { items, syncedRemote: true };
+    }
+    return { items: [], syncedRemote: false };
+  } catch {
+    return { items: [], syncedRemote: false };
+  }
+}
+
+export async function verifyDestinationAdmin(
+  id: string,
+  status: 'verified' | 'rejected',
+  opts?: { adminNotes?: string; notifyRadiusKm?: number }
+): Promise<{
+  ok: boolean;
+  syncedRemote: boolean;
+  destination?: Destination;
+  message: string;
+}> {
+  const payload: {
+    status: 'verified' | 'rejected';
+    admin_notes?: string;
+    notify_radius_km?: number;
+  } = { status };
+
+  if (opts?.adminNotes && opts.adminNotes.trim().length > 0) {
+    payload.admin_notes = opts.adminNotes.trim();
+  }
+  if (opts?.notifyRadiusKm !== undefined) {
+    payload.notify_radius_km = clampNotifyRadiusKm(opts.notifyRadiusKm);
+  }
+
+  try {
+    const res = await apiClient.patch<{
+      status?: string;
+      message?: string;
+      data?: Destination;
+    }>(`/admin/destinations/${encodeURIComponent(id)}/verify`, payload);
+
+    if (res.status >= 200 && res.status < 300) {
+      const serverMsg =
+        typeof res.data?.message === 'string' && res.data.message.trim().length > 0
+          ? res.data.message.trim()
+          : status === 'verified'
+          ? 'Destinasi disetujui dan dipublikasikan.'
+          : 'Usulan destinasi ditolak.';
+      return {
+        ok: true,
+        syncedRemote: true,
+        destination: res.data?.data,
+        message: serverMsg,
+      };
+    }
+
+    return {
+      ok: false,
+      syncedRemote: false,
+      message: `Server mengembalikan status HTTP ${res.status}.`,
+    };
+  } catch (err) {
+    let message = extractApiErrorMessage(err, 'Gagal menghubungi server backend.');
+    if (axios.isAxiosError(err)) {
+      const httpStatus = err.response?.status;
+      if (httpStatus === 401 || httpStatus === 403) {
+        const serverMsg = (err.response?.data as { message?: string } | undefined)?.message;
+        message =
+          typeof serverMsg === 'string' && serverMsg.trim().length > 0
+            ? `${serverMsg.trim()} (HTTP ${httpStatus})`
+            : `Akses admin ditolak (HTTP ${httpStatus}). Silakan masuk ulang sebagai Admin Dispar.`;
+      } else if (!err.response) {
+        message = 'Server backend tidak dapat dijangkau (mode luring).';
+      }
+    }
+    return {
+      ok: false,
+      syncedRemote: false,
+      message,
+    };
+  }
+}
+
 export async function saveDestinationWithBridge(
   destination: Destination,
-  currentList?: Destination[]
+  currentList?: Destination[],
+  opts?: SaveDestinationOptions
 ): Promise<{ updatedList: Destination[]; syncedRemote: boolean }> {
   const normalized: Destination = {
     ...destination,
@@ -364,13 +473,18 @@ export async function saveDestinationWithBridge(
   let finalToCache = normalized;
 
   try {
-    const payload = buildBackendDestinationPayload(normalized);
+    const basePayload = buildBackendDestinationPayload(normalized);
+    const createPayload = {
+      ...basePayload,
+      notify_nearby: opts?.notifyNearby ?? true,
+      notify_radius_km: clampNotifyRadiusKm(opts?.notifyRadiusKm),
+    };
     const res = existsLocally
       ? await apiClient.put<Destination>(
           `/admin/destinations/${encodeURIComponent(normalized.id)}`,
-          payload
+          basePayload
         )
-      : await apiClient.post<Destination>('/admin/destinations', payload);
+      : await apiClient.post<Destination>('/admin/destinations', createPayload);
 
     if (res.status >= 200 && res.status < 300) {
       syncedRemote = true;
@@ -381,6 +495,10 @@ export async function saveDestinationWithBridge(
           id: remoteObj.id,
           slug: remoteObj.slug || normalized.slug,
           qr_placard_code: remoteObj.qr_placard_code || normalized.qr_placard_code,
+          verification_status: remoteObj.verification_status ?? normalized.verification_status,
+          verified_at: remoteObj.verified_at ?? normalized.verified_at,
+          notification_sent_at: remoteObj.notification_sent_at ?? normalized.notification_sent_at,
+          is_new: remoteObj.is_new ?? normalized.is_new,
         };
       }
 

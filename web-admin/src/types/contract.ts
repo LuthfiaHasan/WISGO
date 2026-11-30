@@ -255,6 +255,10 @@ export interface Destination {
   estimated_cost: number;
   ticket_price_summary?: string;
   is_hidden_gem?: boolean;
+  verification_status?: string;
+  verified_at?: string;
+  notification_sent_at?: string;
+  is_new?: boolean;
   qr_placard_code?: string;
   opening_hours?: string;
   weather_status?: string;
