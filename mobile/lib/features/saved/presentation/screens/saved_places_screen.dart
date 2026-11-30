@@ -133,6 +133,8 @@ class SavedPlacesScreen extends StatefulWidget {
   final Future<List<String>> Function()? onLoadOpenTripCategories;
   @visibleForTesting
   final Future<({double lat, double lng})?> Function()? onFetchDeviceGps;
+  @visibleForTesting
+  final DateTime Function()? berandaRefreshClock;
 
   const SavedPlacesScreen({
     super.key,
@@ -142,13 +144,15 @@ class SavedPlacesScreen extends StatefulWidget {
     this.isGuest = false,
     this.onLoadOpenTripCategories,
     this.onFetchDeviceGps,
+    this.berandaRefreshClock,
   });
 
   @override
   State<SavedPlacesScreen> createState() => _SavedPlacesScreenState();
 }
 
-class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
+class _SavedPlacesScreenState extends State<SavedPlacesScreen>
+    with WidgetsBindingObserver {
   // 0 = Daerah (Explore), 1 = Tersimpan (Saved), 2 = Tarif Resmi (Barometer)
   late int _activeTabIndex;
   late bool _isOfflineMode;
@@ -157,8 +161,8 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
   List<SavedDestinationModel> _destinations =
       List<SavedDestinationModel>.from(kAllSumbarDestinations);
   List<SavedDestinationModel> _newDestinations = <SavedDestinationModel>[];
-  bool _hasTriggeredDiscoveryPopupThisSession = false;
   bool _isDiscoveryPopupVisible = false;
+  DateTime? _lastBerandaRefreshAt;
   double? _userLat;
   double? _userLng;
   String _currentExploreRegion = 'ALL';
@@ -402,8 +406,11 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
     return picked.isNotEmpty ? picked : _destinations.take(5).toList();
   }
 
+  DateTime _now() => (widget.berandaRefreshClock ?? DateTime.now)();
+
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     ApiConfig.authNotifier.removeListener(_handleAuthSessionChanged);
     _heroSliderTimer?.cancel();
     _heroPageController?.dispose();
@@ -411,6 +418,13 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
     _petaScrollController.dispose();
     _searchController.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _activeTabIndex == 0) {
+      unawaited(_refreshBerandaData());
+    }
   }
 
   void _handleAuthSessionChanged() {
@@ -454,6 +468,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     if (widget.isGuest && !ApiConfig.isAuthenticated) {
       AuthSession.instance.setGuestMode();
     }
@@ -490,13 +505,12 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
     unawaited(
       PushNotificationService.instance.initialize(
         onOpenDestination: _handleDestinationDeepLink,
-        onForegroundNewDestination: _refreshNewlyApprovedAndCatalog,
+        onForegroundNewDestination: () =>
+            _refreshBerandaData(force: true, triggerPopup: true),
       ),
     );
     unawaited(_resolveAndSyncDeviceGps());
-    _fetchDestinationsFromBackend();
-    _fetchNewlyApprovedDestinations();
-    _fetchLiveNotificationsFromBackend();
+    unawaited(_refreshBerandaData(force: true));
     _fetchOpenTripsFromBackend();
     if (ApiConfig.isAuthenticated) {
       _fetchSavedPlacesFromBackend();
@@ -672,7 +686,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
   }
 
   /// Menarik daftar destinasi baru disetujui dalam 14 hari terakhir (radius default 200 km).
-  Future<void> _fetchNewlyApprovedDestinations() async {
+  Future<void> _fetchNewlyApprovedDestinations({bool triggerPopup = true}) async {
     if (_isOfflineMode) return;
     try {
       final response = await ApiService.getDestinations(
@@ -697,8 +711,8 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
       setState(() {
         _newDestinations = fresh;
       });
-      if (fresh.isNotEmpty) {
-        await _maybeShowNewDestinationPopup(fresh);
+      if (triggerPopup && fresh.isNotEmpty) {
+        unawaited(_maybeShowNewDestinationPopup(fresh));
       }
     } catch (_) {
       // Tetap aman tanpa error saat jaringan tidak tersedia atau GPS dilewati.
@@ -711,38 +725,34 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
     if (!mounted ||
         _isOfflineMode ||
         _activeTabIndex != 0 ||
-        _hasTriggeredDiscoveryPopupThisSession ||
         _isDiscoveryPopupVisible ||
         candidates.isEmpty) {
       return;
     }
 
-    SavedDestinationModel? unseen;
-    for (final item in candidates) {
-      final id = item.id.trim();
-      if (id.isEmpty) continue;
-      final alreadySeen =
-          await PushNotificationService.instance.hasSeenNewDestination(id);
-      if (!mounted ||
-          _hasTriggeredDiscoveryPopupThisSession ||
-          _isDiscoveryPopupVisible) {
-        return;
-      }
-      if (!alreadySeen) {
-        unseen = item;
-        break;
-      }
-    }
-    if (unseen == null || !mounted) return;
-
-    _hasTriggeredDiscoveryPopupThisSession = true;
-    await PushNotificationService.instance.markNewDestinationSeen(
-      unseen.id.trim(),
-    );
-    if (!mounted) return;
-
     _isDiscoveryPopupVisible = true;
     try {
+      SavedDestinationModel? unseen;
+      for (final item in candidates) {
+        final id = item.id.trim();
+        if (id.isEmpty) continue;
+        final alreadySeen =
+            await PushNotificationService.instance.hasSeenNewDestination(id);
+        if (!mounted || _isOfflineMode || _activeTabIndex != 0) {
+          return;
+        }
+        if (!alreadySeen) {
+          unseen = item;
+          break;
+        }
+      }
+      if (unseen == null || !mounted) return;
+
+      await PushNotificationService.instance.markNewDestinationSeen(
+        unseen.id.trim(),
+      );
+      if (!mounted || _isOfflineMode || _activeTabIndex != 0) return;
+
       await NewDestinationDiscoveryPopup.show(
         context,
         destination: unseen,
@@ -753,11 +763,28 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
     }
   }
 
-  Future<void> _refreshNewlyApprovedAndCatalog() async {
-    if (!mounted || _isOfflineMode) return;
+  Future<void> _refreshBerandaData({
+    bool showFeedback = false,
+    bool force = false,
+    bool triggerPopup = true,
+  }) async {
+    if (!mounted) return;
+    if (_isOfflineMode) {
+      if (showFeedback) {
+        await _fetchDestinationsFromBackend(showFeedback: true);
+      }
+      return;
+    }
+    final now = _now();
+    if (!force &&
+        _lastBerandaRefreshAt != null &&
+        now.difference(_lastBerandaRefreshAt!) < const Duration(seconds: 15)) {
+      return;
+    }
+    _lastBerandaRefreshAt = now;
     await Future.wait([
-      _fetchDestinationsFromBackend(),
-      _fetchNewlyApprovedDestinations(),
+      _fetchDestinationsFromBackend(showFeedback: showFeedback),
+      _fetchNewlyApprovedDestinations(triggerPopup: triggerPopup),
       _fetchLiveNotificationsFromBackend(),
     ]);
   }
@@ -835,6 +862,8 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
       case 'NEW_DESTINATION':
       case 'NEW_DESTINATION_RADIUS':
         return 'new_destination';
+      case 'HIDDEN_GEM_STATUS':
+        return 'status';
       case 'HAZARD_ALERT':
       case 'WEATHER':
         return 'weather';
@@ -3196,7 +3225,11 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
         RefreshIndicator(
           color: AppColors.forest,
           backgroundColor: AppColors.cream,
-          onRefresh: () => _fetchDestinationsFromBackend(showFeedback: true),
+          onRefresh: () => _refreshBerandaData(
+            showFeedback: true,
+            force: true,
+            triggerPopup: true,
+          ),
           child: CustomScrollView(
             controller: _safeExploreScrollController,
             physics: const BouncingScrollPhysics(
@@ -3284,12 +3317,12 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                                 child: Text(
                                   _isOfflineMode
                                       ? AppLocale.tr(
-                                          'Luring • 10 Destinasi',
-                                          'Offline • 10 Destinations',
+                                          'Luring • ${_destinations.length} Destinasi',
+                                          'Offline • ${_destinations.length} Destinations',
                                         )
                                       : AppLocale.tr(
-                                          'Online • 10 Destinasi',
-                                          'Online • 10 Destinations',
+                                          'Online • ${_destinations.length} Destinasi',
+                                          'Online • ${_destinations.length} Destinations',
                                         ),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
@@ -5796,6 +5829,11 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                                   notifIcon = Icons.wb_sunny_rounded;
                                   iconColor = AppColors.warning;
                                   iconBg = AppColors.warningBg;
+                                  break;
+                                case 'status':
+                                  notifIcon = Icons.fact_check_rounded;
+                                  iconColor = AppColors.info;
+                                  iconBg = AppColors.infoBg;
                                   break;
                                 default:
                                   notifIcon = Icons.notifications_rounded;
@@ -10988,7 +11026,11 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                                         }
                                         return;
                                       }
+                                      final wasOtherTab = _activeTabIndex != 0;
                                       setState(() => _activeTabIndex = idx);
+                                      if (idx == 0 && wasOtherTab) {
+                                        unawaited(_refreshBerandaData());
+                                      }
                                     },
                                     child: Column(
                                       mainAxisAlignment: MainAxisAlignment.end,

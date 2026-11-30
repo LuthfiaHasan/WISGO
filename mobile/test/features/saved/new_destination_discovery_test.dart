@@ -494,6 +494,292 @@ void main() {
         expect(fe1.longitude, closeTo(100.6728, 0.0001));
       },
     );
+
+    testWidgets(
+      'Pull-to-Refresh triggers Beranda refresh, updates dynamic header count "Online • 2 Destinasi", and reveals newly approved showcase + popup',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(430, 932));
+        SharedPreferences.setMockInitialValues({});
+
+        bool includeNewDest = false;
+        final catalogDest1 = {
+          'id': 'dest-cat-01',
+          'slug': 'dest-cat-01',
+          'name': 'Pantai Padang Lama',
+          'category': 'Pantai',
+          'city_regency': 'Kota Padang',
+          'description': 'Pantai ikonik kota Padang.',
+          'latitude': -0.9471,
+          'longitude': 100.3542,
+          'cover_image': '',
+          'crowd_level': 'Ramai',
+          'estimated_cost': 10000,
+          'verified_at': '2025-01-01T00:00:00Z',
+          'is_new': false,
+        };
+        final catalogDest2 = {
+          'id': 'dest-cat-02',
+          'slug': 'dest-cat-02',
+          'name': 'Jam Gadang Klasik',
+          'category': 'Budaya',
+          'city_regency': 'Kota Bukittinggi',
+          'description': 'Landmark bersejarah Sumatera Barat.',
+          'latitude': -0.3052,
+          'longitude': 100.3692,
+          'cover_image': '',
+          'crowd_level': 'Ramai',
+          'estimated_cost': 0,
+          'verified_at': '2025-01-01T00:00:00Z',
+          'is_new': false,
+        };
+        final newlyApprovedDest = buildNewDestinationJson(
+          id: 'dest-pull-01',
+          name: 'Air Terjun Nyata',
+          distanceKm: 19.5,
+        );
+
+        ApiClient.testHttpClient = MockClient((request) async {
+          if (request.url.path.endsWith('/destinations')) {
+            if (request.url.queryParameters['newly_approved'] == 'true') {
+              return http.Response(
+                jsonEncode(includeNewDest ? [newlyApprovedDest] : []),
+                200,
+                headers: {'content-type': 'application/json'},
+              );
+            }
+            return http.Response(
+              jsonEncode(
+                includeNewDest
+                    ? [catalogDest1, catalogDest2, newlyApprovedDest]
+                    : [catalogDest1, catalogDest2],
+              ),
+              200,
+              headers: {'content-type': 'application/json'},
+            );
+          }
+          if (request.url.path.endsWith('/notifications')) {
+            return http.Response(
+              jsonEncode({'status': 'ok', 'total': 0, 'notifications': []}),
+              200,
+              headers: {'content-type': 'application/json'},
+            );
+          }
+          return http.Response(
+            jsonEncode({'status': 'success', 'data': []}),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        });
+
+        await tester.pumpWidget(
+          const MaterialApp(
+            home: SavedPlacesScreen(
+              initialOfflineMode: false,
+              initialLoading: false,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Online • 2 Destinasi'), findsOneWidget);
+        expect(find.text('Online • 10 Destinasi'), findsNothing);
+        expect(find.text('Baru Disetujui di Sekitarmu'), findsNothing);
+        expect(find.text('Jelajahi Lokasi'), findsNothing);
+
+        includeNewDest = true;
+        await tester.dragFrom(
+          const Offset(215, 200),
+          const Offset(0, 550),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Online • 3 Destinasi'), findsOneWidget);
+        expect(find.text('Baru Disetujui di Sekitarmu'), findsOneWidget);
+        expect(find.text('Air Terjun Nyata'), findsWidgets);
+        expect(find.text('Jelajahi Lokasi'), findsOneWidget);
+
+        await tester.tap(find.text('Tutup'));
+        await tester.pumpAndSettle();
+        expect(find.text('Jelajahi Lokasi'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'Tab-switch back to Beranda and AppLifecycleState.resumed respect 15s debounce and show popup once per new destination ID in same session',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(430, 932));
+        SharedPreferences.setMockInitialValues({});
+
+        DateTime fakeNow = DateTime(2026, 12, 1, 10, 0, 0);
+        final destFirst = buildNewDestinationJson(
+          id: 'dest-first',
+          name: 'Air Terjun Pertama',
+          distanceKm: 12.0,
+        );
+        final destSecond = buildNewDestinationJson(
+          id: 'dest-second',
+          name: 'Puncak Kedua',
+          distanceKm: 24.0,
+        );
+        final destThird = buildNewDestinationJson(
+          id: 'dest-third',
+          name: 'Ngarai Ketiga',
+          distanceKm: 31.0,
+        );
+
+        var activeNewDests = [destFirst];
+
+        ApiClient.testHttpClient = MockClient((request) async {
+          if (request.url.path.endsWith('/destinations')) {
+            return http.Response(
+              jsonEncode(activeNewDests),
+              200,
+              headers: {'content-type': 'application/json'},
+            );
+          }
+          if (request.url.path.endsWith('/notifications')) {
+            return http.Response(
+              jsonEncode({'status': 'ok', 'total': 0, 'notifications': []}),
+              200,
+              headers: {'content-type': 'application/json'},
+            );
+          }
+          return http.Response(
+            jsonEncode({'status': 'success', 'data': []}),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        });
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: SavedPlacesScreen(
+              initialOfflineMode: false,
+              initialLoading: false,
+              berandaRefreshClock: () => fakeNow,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // First destination triggers popup once
+        expect(find.text('Jelajahi Lokasi'), findsOneWidget);
+        expect(find.text('Air Terjun Pertama'), findsWidgets);
+        await tester.tap(find.text('Tutup'));
+        await tester.pumpAndSettle();
+        expect(find.text('Jelajahi Lokasi'), findsNothing);
+
+        // Switch to Tab 1 ('Trip Go'), add second destination, return within 5s (debounced)
+        await tester.tap(find.text('Trip Go'));
+        await tester.pumpAndSettle();
+        activeNewDests = [destFirst, destSecond];
+        fakeNow = fakeNow.add(const Duration(seconds: 5));
+
+        await tester.tap(find.text('Beranda'));
+        await tester.pumpAndSettle();
+        expect(find.text('Puncak Kedua'), findsNothing);
+        expect(find.text('Jelajahi Lokasi'), findsNothing);
+
+        // Switch to Tab 1 again, advance >= 15s, return to Tab 0 -> refresh runs + popup appears for dest-second
+        await tester.tap(find.text('Trip Go'));
+        await tester.pumpAndSettle();
+        fakeNow = fakeNow.add(const Duration(seconds: 16));
+
+        await tester.tap(find.text('Beranda'));
+        await tester.pumpAndSettle();
+        expect(find.text('Puncak Kedua'), findsWidgets);
+        expect(find.text('Jelajahi Lokasi'), findsOneWidget);
+
+        await tester.tap(find.text('Tutup'));
+        await tester.pumpAndSettle();
+        expect(find.text('Jelajahi Lokasi'), findsNothing);
+        expect(find.text('Baru Disetujui di Sekitarmu'), findsOneWidget);
+        expect(find.text('Puncak Kedua'), findsWidgets);
+
+        // AppLifecycleState.resumed after >= 15s cooldown picks up third destination
+        activeNewDests = [destFirst, destSecond, destThird];
+        fakeNow = fakeNow.add(const Duration(seconds: 16));
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        await tester.pumpAndSettle();
+
+        expect(find.text('Ngarai Ketiga'), findsWidgets);
+        expect(find.text('Jelajahi Lokasi'), findsOneWidget);
+        await tester.tap(find.text('Tutup'));
+        await tester.pumpAndSettle();
+        expect(find.text('Jelajahi Lokasi'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'Notification bell renders HIDDEN_GEM_STATUS rejection with title, admin notes, and status icon',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(430, 932));
+        SharedPreferences.setMockInitialValues({});
+
+        ApiClient.testHttpClient = MockClient((request) async {
+          if (request.url.path.endsWith('/notifications')) {
+            return http.Response(
+              jsonEncode({
+                'status': 'ok',
+                'total': 1,
+                'notifications': [
+                  {
+                    'id': 'notif-hg-reject-1',
+                    'user_id': 'usr-test-1',
+                    'notification_type': 'HIDDEN_GEM_STATUS',
+                    'title': 'Usulan Destinasi Ditolak: Curug Rahasia',
+                    'message':
+                        'Usulan destinasi Curug Rahasia belum dapat disetujui. Catatan admin: Foto buram dan titik GPS di luar jalur.',
+                    'reference_id': 'dest-hg-rej-1',
+                    'is_read': false,
+                    'created_at': DateTime.now().toUtc().toIso8601String(),
+                  },
+                ],
+              }),
+              200,
+              headers: {'content-type': 'application/json'},
+            );
+          }
+          if (request.url.path.endsWith('/destinations')) {
+            return http.Response(
+              jsonEncode([]),
+              200,
+              headers: {'content-type': 'application/json'},
+            );
+          }
+          return http.Response(
+            jsonEncode({'status': 'success', 'data': []}),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        });
+
+        await tester.pumpWidget(
+          const MaterialApp(
+            home: SavedPlacesScreen(
+              initialOfflineMode: false,
+              initialLoading: false,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byTooltip('Pusat Notifikasi & Pengingat WISGO'));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.text('Usulan Destinasi Ditolak: Curug Rahasia'),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining(
+            'Catatan admin: Foto buram dan titik GPS di luar jalur.',
+          ),
+          findsOneWidget,
+        );
+        expect(find.byIcon(Icons.fact_check_rounded), findsOneWidget);
+      },
+    );
   });
 
   group('Shared Data URI Photo Renderer, Submission Metadata & ApiService Contracts', () {
