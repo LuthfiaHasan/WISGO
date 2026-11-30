@@ -228,7 +228,7 @@ void main() {
     );
 
     testWidgets(
-      'UsulDestinasiSheet: Authenticated user autofills proposer name and phone',
+      'UsulDestinasiSheet: Authenticated user autofills proposer name',
       (tester) async {
         await tester.binding.setSurfaceSize(const Size(800, 1600));
         const user = UserProfile(
@@ -248,9 +248,9 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Proposer and phone text fields are autofilled from ApiConfig.currentUser
+        // Proposer text field is autofilled from ApiConfig.currentUser; WA phone field is removed
         expect(find.text('Ahmad Fauzi Rangkayo'), findsOneWidget);
-        expect(find.text('+62 811-2233-4455'), findsOneWidget);
+        expect(find.text('+62 811-2233-4455'), findsNothing);
       },
     );
   });

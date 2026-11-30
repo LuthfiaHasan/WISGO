@@ -162,7 +162,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('USUL DESTINASI WISATA BARU'), findsOneWidget);
-    expect(find.text('Isi Contoh Narasi'), findsOneWidget);
+    expect(find.text('Ajukan Destinasi'), findsOneWidget);
+    expect(find.text('Riwayat Usulan Saya'), findsOneWidget);
+    expect(find.text('Isi Contoh Narasi'), findsNothing);
   });
 
   testWidgets(
