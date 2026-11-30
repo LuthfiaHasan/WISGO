@@ -9,6 +9,7 @@ import '../../../../core/network/api_config.dart';
 import '../../../../core/models/user_profile.dart';
 import '../../../../core/localization/app_locale.dart';
 import '../../../../core/services/api_service.dart';
+import '../../../../core/services/push_notification_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/auth_guard_dialog.dart';
 import '../../../../core/widgets/wisgo_facility_icon.dart';
@@ -43,6 +44,7 @@ import '../../../gamification/widgets/challenges_list_sheet.dart';
 import '../../../trip_planner/models/travel_experience_model.dart';
 import '../../../trip_planner/presentation/widgets/travel_experience_sheet.dart';
 import '../../../trip_planner/presentation/widgets/travel_share_card_sheet.dart';
+import '../widgets/new_destinations_showcase.dart';
 import '../widgets/offline_banner.dart';
 
 /// Extension untuk menjembatani model FE-2 dengan layar detail FE-1
@@ -144,6 +146,11 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
   // View 0: Explore Region, Nature Type, Search & Sort
   List<SavedDestinationModel> _destinations =
       List<SavedDestinationModel>.from(kAllSumbarDestinations);
+  List<SavedDestinationModel> _newDestinations = <SavedDestinationModel>[];
+  bool _hasTriggeredDiscoveryPopupThisSession = false;
+  bool _isDiscoveryPopupVisible = false;
+  double? _userLat;
+  double? _userLng;
   String _currentExploreRegion = 'ALL';
   String _currentExploreType = 'ALL';
   final TextEditingController _searchController = TextEditingController();
@@ -417,6 +424,13 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
     if (user != null) {
       _fetchSavedPlacesFromBackend();
       _fetchOpenTripsFromBackend();
+      unawaited(
+        PushNotificationService.instance.syncDeviceLocation(
+          lat: _userLat,
+          lng: _userLng,
+        ),
+      );
+      _fetchLiveNotificationsFromBackend();
     }
   }
 
@@ -456,7 +470,15 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
         curve: Curves.easeInOutCubic,
       );
     });
+    unawaited(
+      PushNotificationService.instance.initialize(
+        onOpenDestination: _handleDestinationDeepLink,
+        onForegroundNewDestination: _refreshNewlyApprovedAndCatalog,
+      ),
+    );
     _fetchDestinationsFromBackend();
+    _fetchNewlyApprovedDestinations();
+    _fetchLiveNotificationsFromBackend();
     _fetchOpenTripsFromBackend();
     if (ApiConfig.isAuthenticated) {
       _fetchSavedPlacesFromBackend();
@@ -517,9 +539,17 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
           (response.data as List).isNotEmpty) {
         final liveList =
             SavedDestinationModel.fromBackendList(response.data as List<dynamic>);
+        final newlyFromCatalog =
+            liveList.where(_isNewlyApprovedDestination).toList();
         setState(() {
           _destinations = liveList;
+          if (newlyFromCatalog.isNotEmpty && _newDestinations.isEmpty) {
+            _newDestinations = newlyFromCatalog;
+          }
         });
+        if (newlyFromCatalog.isNotEmpty) {
+          unawaited(_maybeShowNewDestinationPopup(newlyFromCatalog.first));
+        }
         if (showFeedback) {
           _showAppToast(
             'Katalog diperbarui dari database (${liveList.length} destinasi)',
@@ -532,6 +562,268 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
       if (mounted && showFeedback) {
         _showAppToast('Gagal terhubung ke server · Menggunakan katalog luring');
       }
+    }
+  }
+
+  bool _isNewlyApprovedDestination(SavedDestinationModel item) {
+    if (item.isNew) return true;
+    final verifiedAt = item.verifiedAt;
+    if (verifiedAt == null) return false;
+    return DateTime.now().toUtc().difference(verifiedAt.toUtc()).inDays <= 14;
+  }
+
+  List<SavedDestinationModel> _extractDestinationModels(dynamic rawData) {
+    List<dynamic>? rawList;
+    if (rawData is List) {
+      rawList = rawData;
+    } else if (rawData is Map<String, dynamic>) {
+      if (rawData['destinations'] is List) {
+        rawList = rawData['destinations'] as List<dynamic>;
+      } else if (rawData['items'] is List) {
+        rawList = rawData['items'] as List<dynamic>;
+      }
+    }
+    if (rawList == null || rawList.isEmpty) return <SavedDestinationModel>[];
+    final parsed = <SavedDestinationModel>[];
+    for (int i = 0; i < rawList.length; i++) {
+      final item = rawList[i];
+      if (item is Map<String, dynamic>) {
+        parsed.add(SavedDestinationModel.fromBackendJson(item, baroIndex: i));
+      }
+    }
+    return parsed;
+  }
+
+  /// Menarik daftar destinasi baru disetujui dalam 14 hari terakhir (radius default 200 km).
+  Future<void> _fetchNewlyApprovedDestinations() async {
+    if (_isOfflineMode) return;
+    try {
+      final response = await ApiService.getDestinations(
+        newlyApproved: true,
+        recentDays: 14,
+        lat: _userLat,
+        lng: _userLng,
+        radiusKm: 200,
+      );
+      if (!mounted) return;
+      List<SavedDestinationModel> fresh = <SavedDestinationModel>[];
+      if (response.isSuccess && response.data != null) {
+        fresh = _extractDestinationModels(response.data)
+            .where(_isNewlyApprovedDestination)
+            .toList();
+      }
+      if (fresh.isEmpty) {
+        fresh = _destinations.where(_isNewlyApprovedDestination).toList();
+      }
+      if (!mounted) return;
+      setState(() {
+        _newDestinations = fresh;
+      });
+      if (fresh.isNotEmpty) {
+        await _maybeShowNewDestinationPopup(fresh.first);
+      }
+    } catch (_) {
+      // Tetap aman tanpa error saat jaringan tidak tersedia atau GPS dilewati.
+    }
+  }
+
+  Future<void> _maybeShowNewDestinationPopup(
+    SavedDestinationModel newest,
+  ) async {
+    if (!mounted ||
+        _isOfflineMode ||
+        _activeTabIndex != 0 ||
+        _hasTriggeredDiscoveryPopupThisSession ||
+        _isDiscoveryPopupVisible) {
+      return;
+    }
+    final id = newest.id.trim();
+    if (id.isEmpty) return;
+
+    _hasTriggeredDiscoveryPopupThisSession = true;
+    final alreadySeen =
+        await PushNotificationService.instance.hasSeenNewDestination(id);
+    if (alreadySeen || !mounted) return;
+
+    await PushNotificationService.instance.markNewDestinationSeen(id);
+    if (!mounted) return;
+
+    _isDiscoveryPopupVisible = true;
+    try {
+      await NewDestinationDiscoveryPopup.show(
+        context,
+        destination: newest,
+        onExplore: () => _openDestinationDetailModal(newest),
+      );
+    } finally {
+      _isDiscoveryPopupVisible = false;
+    }
+  }
+
+  Future<void> _refreshNewlyApprovedAndCatalog() async {
+    if (!mounted || _isOfflineMode) return;
+    await Future.wait([
+      _fetchDestinationsFromBackend(),
+      _fetchNewlyApprovedDestinations(),
+      _fetchLiveNotificationsFromBackend(),
+    ]);
+  }
+
+  /// Resolusi deep-link notifikasi push / lonceng notifikasi ke layar detail destinasi.
+  /// Mencari di cache lokal terlebih dahulu; jika belum ada, fetch langsung `GET /api/v1/destinations/:id`.
+  Future<void> _handleDestinationDeepLink(String destinationId) async {
+    final targetId = destinationId.trim();
+    if (targetId.isEmpty || !mounted) return;
+    final lowerTarget = targetId.toLowerCase();
+
+    SavedDestinationModel? cached;
+    for (final item in _newDestinations) {
+      if (item.id.trim().toLowerCase() == lowerTarget) {
+        cached = item;
+        break;
+      }
+    }
+    if (cached == null) {
+      for (final item in _destinations) {
+        if (item.id.trim().toLowerCase() == lowerTarget) {
+          cached = item;
+          break;
+        }
+      }
+    }
+    if (cached != null) {
+      _openDestinationDetailModal(cached);
+      return;
+    }
+
+    try {
+      final response = await ApiService.getDestinationDetail(
+        targetId,
+        userLat: _userLat,
+        userLng: _userLng,
+      );
+      if (!mounted) return;
+
+      Map<String, dynamic>? destJson;
+      if (response.isSuccess && response.data is Map<String, dynamic>) {
+        final rawMap = response.data as Map<String, dynamic>;
+        if (rawMap['destination'] is Map<String, dynamic>) {
+          destJson = rawMap['destination'] as Map<String, dynamic>;
+        } else if (rawMap.containsKey('id') || rawMap.containsKey('name')) {
+          destJson = rawMap;
+        }
+      }
+
+      if (destJson != null) {
+        final fetched = SavedDestinationModel.fromBackendJson(
+          destJson,
+          baroIndex: _destinations.length,
+        );
+        if (!mounted) return;
+        _openDestinationDetailModal(fetched);
+        return;
+      }
+
+      _showAppToast('Destinasi belum tersedia atau gagal dimuat.');
+    } catch (_) {
+      if (mounted) {
+        _showAppToast('Gagal memuat detail destinasi dari server.');
+      }
+    }
+  }
+
+  String _mapBackendNotificationType(String rawType) {
+    switch (rawType.trim().toUpperCase()) {
+      case 'NEW_DESTINATION':
+      case 'NEW_DESTINATION_RADIUS':
+        return 'new_destination';
+      case 'HAZARD_ALERT':
+      case 'WEATHER':
+        return 'weather';
+      case 'OPEN_TRIP':
+      case 'OPENTRIP':
+        return 'opentrip';
+      case 'PASSPORT':
+      case 'GAMIFICATION':
+        return 'passport';
+      case 'FESTIVAL':
+        return 'festival';
+      default:
+        return 'general';
+    }
+  }
+
+  String _formatNotificationTime(String? rawIso) {
+    final parsed = rawIso != null ? DateTime.tryParse(rawIso) : null;
+    if (parsed == null) return 'Baru saja';
+    final diff = DateTime.now().toUtc().difference(parsed.toUtc());
+    if (diff.isNegative || diff.inMinutes < 1) return 'Baru saja';
+    if (diff.inMinutes < 60) return '${diff.inMinutes} menit lalu';
+    if (diff.inHours < 24) return '${diff.inHours} jam lalu';
+    if (diff.inDays == 1) return 'Kemarin';
+    return '${diff.inDays} hari lalu';
+  }
+
+  /// Menarik daftar notifikasi sistem & destinasi baru live (`GET /api/v1/notifications`).
+  Future<void> _fetchLiveNotificationsFromBackend() async {
+    if (_isOfflineMode) return;
+    try {
+      final response = await ApiService.getNotifications(
+        lat: _userLat,
+        lng: _userLng,
+        radiusKm: 200,
+      );
+      if (!mounted || !response.isSuccess || response.data == null) return;
+
+      List<dynamic>? rawList;
+      if (response.data is List) {
+        rawList = response.data as List<dynamic>;
+      } else if (response.data is Map<String, dynamic>) {
+        final dataMap = response.data as Map<String, dynamic>;
+        if (dataMap['notifications'] is List) {
+          rawList = dataMap['notifications'] as List<dynamic>;
+        } else if (dataMap['items'] is List) {
+          rawList = dataMap['items'] as List<dynamic>;
+        }
+      }
+      if (rawList == null || rawList.isEmpty) return;
+
+      final liveItems = <Map<String, dynamic>>[];
+      for (final item in rawList) {
+        if (item is! Map<String, dynamic>) continue;
+        final id = (item['id'] ?? '').toString().trim();
+        final title = (item['title'] ?? '').toString().trim();
+        if (title.isEmpty) continue;
+        final rawType =
+            (item['notification_type'] ?? item['type'] ?? 'general').toString();
+        final refId =
+            (item['reference_id'] ?? item['destination_id'] ?? '').toString().trim();
+        liveItems.add({
+          'id': id.isNotEmpty ? id : 'live-${liveItems.length}',
+          'title': title,
+          'message': (item['message'] ?? '').toString(),
+          'time': _formatNotificationTime(item['created_at']?.toString()),
+          'isRead': item['is_read'] == true,
+          'type': _mapBackendNotificationType(rawType),
+          if (refId.isNotEmpty) 'referenceId': refId,
+          if (item['distance_km'] is num)
+            'distanceKm': (item['distance_km'] as num).toDouble(),
+        });
+      }
+
+      if (liveItems.isEmpty || !mounted) return;
+      setState(() {
+        final liveIds = liveItems.map((e) => e['id']?.toString()).toSet();
+        final preserved = _appNotifications
+            .where((existing) => !liveIds.contains(existing['id']?.toString()))
+            .toList();
+        _appNotifications
+          ..clear()
+          ..addAll(liveItems)
+          ..addAll(preserved);
+      });
+    } catch (_) {
+      // Fallback aman ke daftar notifikasi lokal bila server tidak dapat dijangkau.
     }
   }
 
@@ -1313,32 +1605,40 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
               children: [
                 Row(
                   children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 7,
-                        vertical: 2.5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFC85B2D),
-                        borderRadius: BorderRadius.circular(5),
-                      ),
-                      child: Text(
-                        badgeText,
-                        style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 0.6,
-                          color: Colors.white,
+                    Flexible(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 2.5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.terracotta,
+                          borderRadius: BorderRadius.circular(5),
+                        ),
+                        child: Text(
+                          badgeText,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 0.6,
+                            color: Colors.white,
+                          ),
                         ),
                       ),
                     ),
                     const SizedBox(width: 7),
-                    Text(
-                      '${hero.distanceKm.toStringAsFixed(hero.distanceKm.truncateToDouble() == hero.distanceKm ? 0 : 1)} ${AppLocale.tr('km dari sini', 'km away')}',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: Colors.white.withValues(alpha: 0.86),
+                    Flexible(
+                      child: Text(
+                        '${hero.distanceKm.toStringAsFixed(hero.distanceKm.truncateToDouble() == hero.distanceKm ? 0 : 1)} ${AppLocale.tr('km dari sini', 'km away')}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.white.withValues(alpha: 0.86),
+                        ),
                       ),
                     ),
                   ],
@@ -3148,6 +3448,16 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                       // 3. Kategori Layanan (5 item rata penuh + Lainnya)
                       _buildServiceCategoryGrid(),
                       const SizedBox(height: 18),
+
+                      // 3b. Showcase Destinasi Baru Disetujui di Sekitarmu (14 hari terakhir)
+                      if (_newDestinations.isNotEmpty) ...[
+                        NewDestinationsShowcase(
+                          destinations: _newDestinations,
+                          onTapDestination: _openDestinationDetailModal,
+                          onSeeAll: _scrollToWisataSection,
+                        ),
+                        const SizedBox(height: 18),
+                      ],
 
                       // 4. Rekomendasi Terdekat (2 Kartu Sejajar)
                       _buildNearestRecommendationPair(),
@@ -5251,37 +5561,45 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Row(
-                          children: [
-                            const Text(
-                              'Pusat Notifikasi',
-                              style: TextStyle(
-                                fontSize: 17,
-                                fontWeight: FontWeight.w800,
-                                color: AppColors.ink,
-                              ),
-                            ),
-                            if (_unreadNotificationCount > 0) ...[
-                              const SizedBox(width: 8),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color: AppColors.danger,
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
+                        Expanded(
+                          child: Row(
+                            children: [
+                              const Flexible(
                                 child: Text(
-                                  '$_unreadNotificationCount Baru',
-                                  style: const TextStyle(
-                                    fontSize: 11,
+                                  'Pusat Notifikasi',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 17,
                                     fontWeight: FontWeight.w800,
-                                    color: Colors.white,
+                                    color: AppColors.ink,
                                   ),
                                 ),
                               ),
+                              if (_unreadNotificationCount > 0) ...[
+                                const SizedBox(width: 8),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.danger,
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: Text(
+                                    '$_unreadNotificationCount Baru',
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w800,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ],
-                          ],
+                          ),
                         ),
+                        const SizedBox(width: 8),
                         Row(
+                          mainAxisSize: MainAxisSize.min,
                           children: [
                             if (_unreadNotificationCount > 0)
                               GestureDetector(
@@ -5347,6 +5665,11 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                               Color iconBg;
 
                               switch (type) {
+                                case 'new_destination':
+                                  notifIcon = Icons.explore_rounded;
+                                  iconColor = AppColors.terracotta;
+                                  iconBg = AppColors.coralTint;
+                                  break;
                                 case 'festival':
                                   notifIcon = Icons.calendar_month_rounded;
                                   iconColor = const Color(0xFF5A3E85);
@@ -5399,6 +5722,21 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                                         notif['isRead'] = true;
                                       });
                                       setNotifState(() {});
+
+                                      // Jika notifikasi destinasi baru, deep-link langsung ke detail destinasi
+                                      if (type == 'new_destination') {
+                                        final refId = notif['referenceId']
+                                                ?.toString()
+                                                .trim() ??
+                                            '';
+                                        if (refId.isNotEmpty) {
+                                          Navigator.pop(ctx);
+                                          unawaited(
+                                            _handleDestinationDeepLink(refId),
+                                          );
+                                          return;
+                                        }
+                                      }
 
                                       // Jika notifikasi festival, langsung buka detail festival
                                       if (type == 'festival' && notif['eventId'] != null) {
@@ -5467,28 +5805,37 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                                                 Row(
                                                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                                   children: [
-                                                    Text(
-                                                      notif['time'] as String,
-                                                      style: TextStyle(
-                                                        fontSize: 11,
-                                                        fontWeight: FontWeight.w600,
-                                                        color: AppColors.muted.withValues(alpha: 0.8),
+                                                    Expanded(
+                                                      child: Text(
+                                                        notif['time'] as String,
+                                                        maxLines: 1,
+                                                        overflow: TextOverflow.ellipsis,
+                                                        style: TextStyle(
+                                                          fontSize: 11,
+                                                          fontWeight: FontWeight.w600,
+                                                          color: AppColors.muted.withValues(alpha: 0.8),
+                                                        ),
                                                       ),
                                                     ),
-                                                    if (type == 'festival')
-                                                      const Row(
+                                                    if (type == 'festival' || type == 'new_destination') ...[
+                                                      const SizedBox(width: 8),
+                                                      Row(
+                                                        mainAxisSize: MainAxisSize.min,
                                                         children: [
                                                           Text(
-                                                            'Lihat Rute GPS',
-                                                            style: TextStyle(
+                                                            type == 'new_destination'
+                                                                ? 'Lihat Lokasi'
+                                                                : 'Lihat Rute GPS',
+                                                            style: const TextStyle(
                                                               fontSize: 11,
                                                               fontWeight: FontWeight.w800,
                                                               color: AppColors.forest,
                                                             ),
                                                           ),
-                                                          Icon(Icons.chevron_right_rounded, size: 13, color: AppColors.forest),
+                                                          const Icon(Icons.chevron_right_rounded, size: 13, color: AppColors.forest),
                                                         ],
                                                       ),
+                                                    ],
                                                   ],
                                                 ),
                                               ],

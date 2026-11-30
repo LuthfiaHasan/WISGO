@@ -184,7 +184,9 @@ class ApiClient {
       if (decoded is Map<String, dynamic>) {
         final status = decoded['status']?.toString() ?? (isSuccess ? 'success' : 'error');
         final message = decoded['message']?.toString() ?? 'Permintaan berhasil diproses';
-        final data = decoded['data'];
+        final data = decoded.containsKey('data')
+            ? decoded['data']
+            : (isSuccess ? decoded : null);
 
         return ApiResponse(
           isSuccess: isSuccess,

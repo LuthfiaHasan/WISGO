@@ -283,4 +283,13 @@ class PushNotificationService {
       await prefs.setStringList(_seenDestIdsPrefKey, seen);
     }
   }
+
+  /// Helper khusus unit/widget test untuk memicu alur deep-link notifikasi secara langsung.
+  @visibleForTesting
+  void triggerDeepLinkForTesting(String destinationId) {
+    final id = destinationId.trim();
+    if (id.isNotEmpty) {
+      _onOpenDestination?.call(id);
+    }
+  }
 }
