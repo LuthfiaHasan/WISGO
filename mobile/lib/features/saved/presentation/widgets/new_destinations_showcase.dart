@@ -4,6 +4,7 @@ import '../../../../core/theme/app_tokens.dart';
 import '../../../../core/widgets/wisgo_bottom_sheet_shell.dart';
 import '../../../../core/widgets/wisgo_button.dart';
 import '../../../fair_price/data/models/fair_price_tariff_model.dart';
+import 'review_photo_helper.dart';
 
 String _formatCompactDistance(double distanceKm) {
   if (distanceKm <= 0) return 'Sumatera Barat';
@@ -157,14 +158,11 @@ class _NewDestinationCard extends StatelessWidget {
                     fit: StackFit.expand,
                     children: [
                       Container(color: AppColors.forest),
-                      if (destination.imageUrl.trim().isNotEmpty)
-                        Image.network(
-                          destination.imageUrl,
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, __, ___) => _buildFallbackCover(),
-                        )
-                      else
-                        _buildFallbackCover(),
+                      ReviewPhotoImage(
+                        photoUrl: destination.imageUrl,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_) => _buildFallbackCover(),
+                      ),
                       Positioned.fill(
                         child: DecoratedBox(
                           decoration: BoxDecoration(
@@ -341,26 +339,17 @@ class NewDestinationDiscoveryPopup {
                       fit: StackFit.expand,
                       children: [
                         Container(color: AppColors.forest),
-                        if (destination.imageUrl.trim().isNotEmpty)
-                          Image.network(
-                            destination.imageUrl,
-                            fit: BoxFit.cover,
-                            errorBuilder: (_, __, ___) => const Center(
-                              child: Icon(
-                                Icons.landscape_rounded,
-                                size: 44,
-                                color: AppColors.sage,
-                              ),
-                            ),
-                          )
-                        else
-                          const Center(
+                        ReviewPhotoImage(
+                          photoUrl: destination.imageUrl,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_) => const Center(
                             child: Icon(
                               Icons.landscape_rounded,
                               size: 44,
                               color: AppColors.sage,
                             ),
                           ),
+                        ),
                         Positioned(
                           top: AppSpacing.md,
                           left: AppSpacing.md,

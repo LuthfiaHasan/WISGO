@@ -47,6 +47,7 @@ import '../../../trip_planner/presentation/widgets/travel_experience_sheet.dart'
 import '../../../trip_planner/presentation/widgets/travel_share_card_sheet.dart';
 import '../widgets/new_destinations_showcase.dart';
 import '../widgets/offline_banner.dart';
+import '../widgets/review_photo_helper.dart';
 
 /// Extension untuk menjembatani model FE-2 dengan layar detail FE-1
 extension SavedDestinationModelFe1Bridge on SavedDestinationModel {
@@ -2613,10 +2614,10 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                               fit: StackFit.expand,
                               children: [
                                 Container(color: AppColors.forest),
-                                Image.network(
-                                  place.imageUrl,
+                                ReviewPhotoImage(
+                                  photoUrl: place.imageUrl,
                                   fit: BoxFit.cover,
-                                  errorBuilder: (_, __, ___) => Image.asset(
+                                  errorBuilder: (_) => Image.asset(
                                     'assets/images/splash_bg_1.jpg',
                                     fit: BoxFit.cover,
                                   ),
@@ -7601,11 +7602,11 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                Image.network(
-                  place.imageUrl,
+                ReviewPhotoImage(
+                  photoUrl: place.imageUrl,
                   fit: BoxFit.cover,
                   filterQuality: FilterQuality.medium,
-                  errorBuilder: (_, __, ___) =>
+                  errorBuilder: (_) =>
                       const ColoredBox(color: AppColors.sage),
                 ),
                 Positioned(
@@ -7624,13 +7625,12 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                           stops: [0.0, 0.65],
                         ).createShader(rect),
                         blendMode: BlendMode.dstIn,
-                        child: Image.network(
-                          place.imageUrl,
+                        child: ReviewPhotoImage(
+                          photoUrl: place.imageUrl,
                           fit: BoxFit.cover,
                           alignment: Alignment.bottomCenter,
                           filterQuality: FilterQuality.low,
-                          errorBuilder: (_, __, ___) =>
-                              const SizedBox.shrink(),
+                          errorBuilder: (_) => const SizedBox.shrink(),
                         ),
                       ),
                     ),
@@ -7944,10 +7944,10 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                 fit: StackFit.expand,
                 children: [
                   Container(color: AppColors.forest),
-                  Image.network(
-                    place.imageUrl,
+                  ReviewPhotoImage(
+                    photoUrl: place.imageUrl,
                     fit: BoxFit.cover,
-                    errorBuilder: (_, __, ___) => Container(color: AppColors.forest),
+                    errorBuilder: (_) => Container(color: AppColors.forest),
                   ),
                   Container(
                     decoration: BoxDecoration(
@@ -11793,8 +11793,8 @@ class _Explore360AndDenahSheetState extends State<_Explore360AndDenahSheet> {
                     'assets/images/panorama_sumbar_default.jpg',
                     fit: BoxFit.cover,
                     alignment: Alignment(alignX, (_pitch / 45.0).clamp(-1.0, 1.0)),
-                    errorBuilder: (ctx, err, stack) => Image.network(
-                      widget.place.imageUrl,
+                    errorBuilder: (ctx, err, stack) => ReviewPhotoImage(
+                      photoUrl: widget.place.imageUrl,
                       fit: BoxFit.cover,
                       alignment: Alignment(alignX, 0),
                     ),

@@ -176,6 +176,9 @@ class SavedDestinationModel {
   final String? backendId;
   final double? latitude;
   final double? longitude;
+  final String verificationStatus;
+  final String adminNotes;
+  final String contributorName;
 
   const SavedDestinationModel({
     required this.id,
@@ -204,6 +207,9 @@ class SavedDestinationModel {
     this.backendId,
     this.latitude,
     this.longitude,
+    this.verificationStatus = 'verified',
+    this.adminNotes = '',
+    this.contributorName = '',
   });
 
   String get shortLabel =>
@@ -401,6 +407,13 @@ class SavedDestinationModel {
     final trimmedBackendId = rawId.trim().isNotEmpty ? rawId.trim() : null;
     final rawLat = (json['latitude'] as num?)?.toDouble();
     final rawLng = (json['longitude'] as num?)?.toDouble();
+    final rawVerificationStatus =
+        (json['verification_status'] ?? 'verified').toString().trim();
+    final verificationStatus =
+        rawVerificationStatus.isNotEmpty ? rawVerificationStatus : 'verified';
+    final adminNotes = (json['admin_notes'] ?? '').toString().trim();
+    final contributorName =
+        (json['contributor_name'] ?? json['contributor'] ?? '').toString().trim();
     final hasValidCoords = rawLat != null &&
         rawLng != null &&
         rawLat.isFinite &&
@@ -460,6 +473,9 @@ class SavedDestinationModel {
       backendId: trimmedBackendId,
       latitude: hasValidCoords ? rawLat : local?.latitude,
       longitude: hasValidCoords ? rawLng : local?.longitude,
+      verificationStatus: verificationStatus,
+      adminNotes: adminNotes,
+      contributorName: contributorName,
     );
   }
 

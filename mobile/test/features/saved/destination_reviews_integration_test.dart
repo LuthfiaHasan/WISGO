@@ -346,12 +346,16 @@ void main() {
           ),
           findsOneWidget,
         );
-        expect(find.byType(ReviewPhotoImage), findsWidgets);
+        final reviewPhotoFinder = find.descendant(
+          of: find.byKey(const ValueKey('tab-ulasan')),
+          matching: find.byType(ReviewPhotoImage),
+        );
+        expect(reviewPhotoFinder, findsWidgets);
 
         // 2. Ketuk foto untuk pratinjau -> nama panjang tidak memicu overflow
-        await tester.ensureVisible(find.byType(ReviewPhotoImage).first);
+        await tester.ensureVisible(reviewPhotoFinder.first);
         await tester.pumpAndSettle();
-        await tester.tap(find.byType(ReviewPhotoImage).first);
+        await tester.tap(reviewPhotoFinder.first);
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
 

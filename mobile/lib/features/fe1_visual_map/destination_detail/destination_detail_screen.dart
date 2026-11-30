@@ -317,10 +317,10 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
       children: [
         Container(color: AppColors.forest),
         if (dest.coverImage.isNotEmpty)
-          Image.network(
-            dest.coverImage,
+          ReviewPhotoImage(
+            photoUrl: dest.coverImage,
             fit: BoxFit.cover,
-            errorBuilder: (_, __, ___) => Container(color: AppColors.forest),
+            errorBuilder: (_) => Container(color: AppColors.forest),
           ),
         // Scrim natural hanya di tepi atas & bawah agar foto asli tetap jernih
         const DecoratedBox(

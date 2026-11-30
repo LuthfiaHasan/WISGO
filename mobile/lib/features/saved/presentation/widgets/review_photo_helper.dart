@@ -43,6 +43,10 @@ class ReviewPhotoImage extends StatelessWidget {
   final double? width;
   final double? height;
   final BoxFit fit;
+  final AlignmentGeometry alignment;
+  final FilterQuality filterQuality;
+  final WidgetBuilder? errorBuilder;
+  final ImageLoadingBuilder? loadingBuilder;
 
   const ReviewPhotoImage({
     super.key,
@@ -50,6 +54,10 @@ class ReviewPhotoImage extends StatelessWidget {
     this.width,
     this.height,
     this.fit = BoxFit.cover,
+    this.alignment = Alignment.center,
+    this.filterQuality = FilterQuality.medium,
+    this.errorBuilder,
+    this.loadingBuilder,
   });
 
   Widget _buildFallback() {
@@ -66,24 +74,30 @@ class ReviewPhotoImage extends StatelessWidget {
     );
   }
 
+  Widget _resolveFallback(BuildContext context) {
+    return errorBuilder?.call(context) ?? _buildFallback();
+  }
+
   @override
   Widget build(BuildContext context) {
     final trimmed = photoUrl.trim();
     if (trimmed.isEmpty) {
-      return _buildFallback();
+      return _resolveFallback(context);
     }
 
     if (trimmed.toLowerCase().startsWith('data:')) {
       final bytes = decodeReviewPhotoDataUri(trimmed);
       if (bytes == null) {
-        return _buildFallback();
+        return _resolveFallback(context);
       }
       return Image.memory(
         bytes,
         width: width,
         height: height,
         fit: fit,
-        errorBuilder: (_, __, ___) => _buildFallback(),
+        alignment: alignment,
+        filterQuality: filterQuality,
+        errorBuilder: (_, __, ___) => _resolveFallback(context),
       );
     }
 
@@ -92,7 +106,10 @@ class ReviewPhotoImage extends StatelessWidget {
       width: width,
       height: height,
       fit: fit,
-      errorBuilder: (_, __, ___) => _buildFallback(),
+      alignment: alignment,
+      filterQuality: filterQuality,
+      loadingBuilder: loadingBuilder,
+      errorBuilder: (_, __, ___) => _resolveFallback(context),
     );
   }
 }

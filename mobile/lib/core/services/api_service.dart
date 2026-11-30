@@ -420,36 +420,6 @@ class ApiService {
   // 10. KOMUNITAS & SHARED TRIPS (BE-2 · PILAR 6)
   // ============================================================================
 
-  /// Ajukan tempat baru (Hidden Gem) dengan proteksi radius lokasi sensitif
-  static Future<ApiResponse<dynamic>> submitCommunityPlace({
-    required String name,
-    required String category,
-    required String cityRegency,
-    required String description,
-    required double latitude,
-    required double longitude,
-    required String tipsMenjaga,
-    bool isSensitive = false,
-    String userId = 'usr-001',
-  }) async {
-    return await ApiClient.post('/community/places', body: {
-      'user_id': userId,
-      'name': name,
-      'category': category,
-      'city_regency': cityRegency,
-      'description': description,
-      'latitude': latitude,
-      'longitude': longitude,
-      'tips_menjaga': tipsMenjaga,
-      'is_sensitive': isSensitive,
-    });
-  }
-
-  /// Ambil daftar tempat wisata usulan komunitas
-  static Future<ApiResponse<dynamic>> getCommunityPlaces() async {
-    return await ApiClient.get('/community/places');
-  }
-
   /// Pasang ajakan tebengan / patungan sewa mobil (Board Cari Barengan)
   static Future<ApiResponse<dynamic>> createSharedTrip({
     required String title,
@@ -1210,10 +1180,16 @@ class ApiService {
     required String description,
     required double latitude,
     required double longitude,
+    String? coverImage,
+    String? category,
+    double? estimatedCost,
+    String? vehicleAccess,
+    String? trekkingLevel,
+    String? cellularSignal,
+    String? guideNeed,
     String? facilities,
     String? tipsMenjaga,
     String? tipsAdat,
-    String? coverImage,
     String? contributor,
     String? userId,
   }) async {
@@ -1229,6 +1205,17 @@ class ApiService {
       'longitude': longitude,
       if (coverImage != null && coverImage.trim().isNotEmpty)
         'cover_image': coverImage.trim(),
+      if (category != null && category.trim().isNotEmpty)
+        'category': category.trim(),
+      if (estimatedCost != null) 'estimated_cost': estimatedCost,
+      if (vehicleAccess != null && vehicleAccess.trim().isNotEmpty)
+        'vehicle_access': vehicleAccess.trim(),
+      if (trekkingLevel != null && trekkingLevel.trim().isNotEmpty)
+        'trekking_level': trekkingLevel.trim(),
+      if (cellularSignal != null && cellularSignal.trim().isNotEmpty)
+        'cellular_signal': cellularSignal.trim(),
+      if (guideNeed != null && guideNeed.trim().isNotEmpty)
+        'guide_need': guideNeed.trim(),
       if (tipsMenjaga != null && tipsMenjaga.trim().isNotEmpty)
         'tips_menjaga': tipsMenjaga.trim(),
       if (tipsAdat != null && tipsAdat.trim().isNotEmpty)
@@ -1238,6 +1225,19 @@ class ApiService {
       if (contributor != null && contributor.trim().isNotEmpty)
         'contributor': contributor.trim(),
     });
+  }
+
+  /// Ambil daftar usulan destinasi milik wisatawan beserta status kurasi & catatan admin
+  static Future<ApiResponse<dynamic>> getMyHiddenGemSubmissions({
+    String? userId,
+  }) async {
+    final resolvedUid = (userId != null && userId.trim().isNotEmpty)
+        ? userId.trim()
+        : (ApiConfig.isAuthenticated ? ApiConfig.currentUserId.trim() : '');
+    return await ApiClient.get(
+      '/destinations/my-submissions',
+      queryParams: resolvedUid.isNotEmpty ? {'user_id': resolvedUid} : null,
+    );
   }
 
   /// Ambil daftar notifikasi sistem & destinasi baru berdasarkan radius lokasi
