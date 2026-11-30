@@ -462,4 +462,192 @@ func TestDestinationSuite(t *testing.T) {
 			t.Fatalf("expected 200 OK on POST /admin/new-tours/merge, got %d: %s", recMerge.Code, recMerge.Body.String())
 		}
 	})
+
+	t.Run("TC-15: Kartu Foto Berbagi Lokasi Wisata Tanpa Link (Kartu Kiri: JSON, SVG, & PNG)", func(t *testing.T) {
+		// 1. GET /api/v1/destinations/dest-001/share-card (JSON + Data URI Gambar)
+		reqJSON := httptest.NewRequest(http.MethodGet, "/api/v1/destinations/dest-001/share-card", nil)
+		recJSON := httptest.NewRecorder()
+		r.ServeHTTP(recJSON, reqJSON)
+		if recJSON.Code != http.StatusOK {
+			t.Fatalf("expected 200 OK on GET /destinations/dest-001/share-card, got %d: %s", recJSON.Code, recJSON.Body.String())
+		}
+		if !bytes.Contains(recJSON.Body.Bytes(), []byte("Lembah Harau")) ||
+			!bytes.Contains(recJSON.Body.Bytes(), []byte("Diusulkan oleh: Budi")) ||
+			!bytes.Contains(recJSON.Body.Bytes(), []byte("Jelajahi tanpa sinyal di WISGO")) {
+			t.Fatalf("expected destination share card fields in JSON, got: %s", recJSON.Body.String())
+		}
+
+		// 2. GET /api/v1/destinations/dest-001/share-card.svg (Gambar Poster SVG Langsung)
+		reqSVG := httptest.NewRequest(http.MethodGet, "/api/v1/destinations/dest-001/share-card.svg", nil)
+		recSVG := httptest.NewRecorder()
+		r.ServeHTTP(recSVG, reqSVG)
+		if recSVG.Code != http.StatusOK || !bytes.Contains(recSVG.Body.Bytes(), []byte("<svg")) {
+			t.Fatalf("expected valid SVG image on /share-card.svg, got status=%d", recSVG.Code)
+		}
+
+		// 3. GET /api/v1/destinations/dest-001/share-card.png (Gambar Poster PNG Langsung)
+		reqPNG := httptest.NewRequest(http.MethodGet, "/api/v1/destinations/dest-001/share-card.png", nil)
+		recPNG := httptest.NewRecorder()
+		r.ServeHTTP(recPNG, reqPNG)
+		if recPNG.Code != http.StatusOK || len(recPNG.Body.Bytes()) < 100 {
+			t.Fatalf("expected valid PNG image on /share-card.png, got status=%d len=%d", recPNG.Code, len(recPNG.Body.Bytes()))
+		}
+	})
+
+	t.Run("TC-16: Kartu Foto Jejak Petualanganku Tanpa Link (Kartu Kanan: Peta Sumbar, 3 Statistik, SVG, & PNG)", func(t *testing.T) {
+		// 1. POST /api/v1/gamification/share-card
+		body := []byte(`{
+			"user_id": "usr-001",
+			"full_name": "Latifa Keysha",
+			"level_number": 4,
+			"visited_locations_count": 14,
+			"visited_regencies_count": 6,
+			"favorite_category": "Alam"
+		}`)
+		reqPost := httptest.NewRequest(http.MethodPost, "/api/v1/gamification/share-card", bytes.NewBuffer(body))
+		reqPost.Header.Set("Content-Type", "application/json")
+		recPost := httptest.NewRecorder()
+		r.ServeHTTP(recPost, reqPost)
+		if recPost.Code != http.StatusCreated {
+			t.Fatalf("expected 201 Created on POST /gamification/share-card, got %d: %s", recPost.Code, recPost.Body.String())
+		}
+		if !bytes.Contains(recPost.Body.Bytes(), []byte("Latifa Keysha")) ||
+			!bytes.Contains(recPost.Body.Bytes(), []byte("Penjelajah Lv. 4")) ||
+			!bytes.Contains(recPost.Body.Bytes(), []byte("Jejak Petualanganku")) {
+			t.Fatalf("expected explorer footprint fields in JSON, got: %s", recPost.Body.String())
+		}
+
+		// 2. GET /api/v1/gamification/share-card.svg (Gambar Poster Peta Sumbar SVG Langsung)
+		reqSVG := httptest.NewRequest(http.MethodGet, "/api/v1/gamification/share-card.svg?full_name=Latifa+Keysha", nil)
+		recSVG := httptest.NewRecorder()
+		r.ServeHTTP(recSVG, reqSVG)
+		if recSVG.Code != http.StatusOK || !bytes.Contains(recSVG.Body.Bytes(), []byte("Jejak Petualanganku")) {
+			t.Fatalf("expected valid SVG image on /gamification/share-card.svg, got status=%d", recSVG.Code)
+		}
+	})
+
+	t.Run("TC-17: Sistem Pelaporan & Penutupan Lokasi Wisata Akibat Bencana (Galodo / Banjir) + Re-Open", func(t *testing.T) {
+		// 1. Wisatawan melaporkan dest-015 tertutup karena GALODO
+		reportPayload := []byte(`{
+			"user_id": "usr-001",
+			"reporter_name": "Budi Santoso",
+			"closure_reason": "GALODO",
+			"description": "Air terjun sudah tertutup material batu besar karena banjir bandang galodo, tidak bisa dikunjungi lagi.",
+			"is_permanent": true
+		}`)
+		reqReport := httptest.NewRequest(http.MethodPost, "/api/v1/destinations/dest-015/report-closed", bytes.NewBuffer(reportPayload))
+		reqReport.Header.Set("Content-Type", "application/json")
+		recReport := httptest.NewRecorder()
+		r.ServeHTTP(recReport, reqReport)
+
+		if recReport.Code != http.StatusCreated {
+			t.Fatalf("expected 201 Created on POST /destinations/dest-015/report-closed, got %d: %s", recReport.Code, recReport.Body.String())
+		}
+
+		var createdRes struct {
+			ClosureReport models.DestinationClosureReport `json:"closure_report"`
+		}
+		_ = json.Unmarshal(recReport.Body.Bytes(), &createdRes)
+		reportID := createdRes.ClosureReport.ID
+		if reportID == "" || createdRes.ClosureReport.Status != "PENDING_REVIEW" {
+			t.Fatalf("expected PENDING_REVIEW closure report, got %+v", createdRes.ClosureReport)
+		}
+
+		// 2. Admin Dispar me-review & menyetujui penutupan lokasi (Approve)
+		approvePayload := []byte(`{"admin_notes": "Diverifikasi tim BPBD: Lokasi resmi ditutup dari WISGO karena dampak galodo."}`)
+		reqApprove := httptest.NewRequest(http.MethodPost, "/api/v1/admin/closure-reports/"+reportID+"/approve", bytes.NewBuffer(approvePayload))
+		reqApprove.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+		reqApprove.Header.Set("Content-Type", "application/json")
+		recApprove := httptest.NewRecorder()
+		r.ServeHTTP(recApprove, reqApprove)
+
+		if recApprove.Code != http.StatusOK {
+			t.Fatalf("expected 200 OK on POST /admin/closure-reports/%s/approve, got %d: %s", reportID, recApprove.Code, recApprove.Body.String())
+		}
+
+		// 3. Pastikan dest-015 OTOMATIS HILANG (tertutup) dari katalog publik GET /api/v1/destinations
+		reqList := httptest.NewRequest(http.MethodGet, "/api/v1/destinations", nil)
+		recList := httptest.NewRecorder()
+		r.ServeHTTP(recList, reqList)
+		var publicList []models.Destination
+		_ = json.Unmarshal(recList.Body.Bytes(), &publicList)
+		for _, d := range publicList {
+			if d.ID == "dest-015" {
+				t.Fatal("expected dest-015 to be hidden from public /api/v1/destinations after closure approval")
+			}
+		}
+
+		// 4. Admin membuka kembali (Re-Open) lokasi setelah selesai direvitalisasi
+		reqReopen := httptest.NewRequest(http.MethodPost, "/api/v1/admin/closure-reports/"+reportID+"/reopen", nil)
+		reqReopen.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+		recReopen := httptest.NewRecorder()
+		r.ServeHTTP(recReopen, reqReopen)
+		if recReopen.Code != http.StatusOK {
+			t.Fatalf("expected 200 OK on POST /admin/closure-reports/%s/reopen, got %d: %s", reportID, recReopen.Code, recReopen.Body.String())
+		}
+
+		// 5. Pastikan dest-015 tampil kembali di GET /api/v1/destinations
+		reqListAfter := httptest.NewRequest(http.MethodGet, "/api/v1/destinations", nil)
+		recListAfter := httptest.NewRecorder()
+		r.ServeHTTP(recListAfter, reqListAfter)
+		var listAfter []models.Destination
+		_ = json.Unmarshal(recListAfter.Body.Bytes(), &listAfter)
+		foundReopened := false
+		for _, d := range listAfter {
+			if d.ID == "dest-015" {
+				foundReopened = true
+				break
+			}
+		}
+		if !foundReopened {
+			t.Fatal("expected dest-015 to reappear in public /api/v1/destinations after reopen")
+		}
+	})
+
+	t.Run("TC-18: Sinkronisasi 3 Tab Detail Destinasi (5 Chip Fasilitas, Sub-Note Tarif Perda, & Proteksi 403 Ulasan Terkunci)", func(t *testing.T) {
+		// 1. GET /api/v1/destinations/dest-001 harus memiliki facilities_list (5 chip), terrain_note, sub_note tarif, & reviews
+		reqDetail := httptest.NewRequest(http.MethodGet, "/api/v1/destinations/dest-001", nil)
+		recDetail := httptest.NewRecorder()
+		r.ServeHTTP(recDetail, reqDetail)
+		if recDetail.Code != http.StatusOK {
+			t.Fatalf("expected 200 OK on GET /destinations/dest-001, got %d", recDetail.Code)
+		}
+		bodyBytes := recDetail.Body.Bytes()
+		if !bytes.Contains(bodyBytes, []byte("Tempat Parkir Luas Tepi Tebing")) ||
+			!bytes.Contains(bodyBytes, []byte("Sentra UMKM Makanan")) ||
+			!bytes.Contains(bodyBytes, []byte("Akses seluruh titik air terjun Sarasah")) ||
+			!bytes.Contains(bodyBytes, []byte("Hendri Saputra")) {
+			t.Fatalf("expected enriched 3-tab fields in GET /destinations/dest-001, got: %s", string(bodyBytes))
+		}
+
+		// 2. User yang BELUM Check-In GPS atau belum selesai Open Trip mencoba kirim ulasan -> 403 Forbidden (Ulasan Terkunci)
+		unverifiedReview := []byte(`{
+			"user_id": "usr-belum-kunjung-77",
+			"reviewer_name": "Tamu Belum Berkunjung",
+			"rating": 5,
+			"comment": "Coba kirim ulasan sebelum check-in GPS"
+		}`)
+		reqLocked := httptest.NewRequest(http.MethodPost, "/api/v1/destinations/dest-001/reviews", bytes.NewBuffer(unverifiedReview))
+		reqLocked.Header.Set("Content-Type", "application/json")
+		recLocked := httptest.NewRecorder()
+		r.ServeHTTP(recLocked, reqLocked)
+		if recLocked.Code != http.StatusForbidden {
+			t.Fatalf("expected 403 Forbidden for locked review, got %d: %s", recLocked.Code, recLocked.Body.String())
+		}
+
+		// 3. User yang SUDAH menyelesaikan Open Trip / Check-In GPS mengirim ulasan -> 201 Created
+		verifiedReview := []byte(`{
+			"user_id": "usr-tourist-01",
+			"reviewer_name": "Doni Pratama",
+			"rating": 5,
+			"comment": "Setelah selesai Open Trip Harau, fasilitas parkir dan gazebo tepi sungai benar-benar nyaman!"
+		}`)
+		reqUnlocked := httptest.NewRequest(http.MethodPost, "/api/v1/destinations/dest-001/reviews", bytes.NewBuffer(verifiedReview))
+		reqUnlocked.Header.Set("Content-Type", "application/json")
+		recUnlocked := httptest.NewRecorder()
+		r.ServeHTTP(recUnlocked, reqUnlocked)
+		if recUnlocked.Code != http.StatusCreated {
+			t.Fatalf("expected 201 Created for verified explorer review, got %d: %s", recUnlocked.Code, recUnlocked.Body.String())
+		}
+	})
 }

@@ -50,6 +50,21 @@ func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	rg.GET("/destinations/:id", h.GetDestinationByID)
 	rg.GET("/destinations/:id/tariffs", h.GetDestinationTariffs)
 	rg.GET("/destinations/:id/offline-bundle", h.GetOfflineBundle)
+	rg.GET("/destinations/:id/reviews", h.GetDestinationReviews)
+	rg.POST("/destinations/:id/reviews", h.PostDestinationReview)
+	rg.POST("/destinations/:id/reviews/unlock", h.PostUnlockDestinationReview)
+
+	// Fitur Berbagi Lokasi Wisata & Jejak Petualangan via Foto Visual (Tanpa Link URL)
+	rg.GET("/destinations/:id/share-card", h.GetDestinationShareCard)
+	rg.POST("/destinations/:id/share-card", h.PostDestinationShareCard)
+	rg.GET("/destinations/:id/share-card.svg", h.GetDestinationShareCardSVG)
+	rg.GET("/destinations/:id/share-card.png", h.GetDestinationShareCardPNG)
+	rg.GET("/destinations/share-card/footprint", h.GetExplorerFootprintShareCard)
+	rg.POST("/destinations/share-card/footprint", h.PostExplorerFootprintShareCard)
+	rg.GET("/gamification/share-card", h.GetExplorerFootprintShareCard)
+	rg.POST("/gamification/share-card", h.PostExplorerFootprintShareCard)
+	rg.GET("/gamification/share-card.svg", h.GetExplorerFootprintShareCardSVG)
+	rg.GET("/gamification/share-card.png", h.GetExplorerFootprintShareCardPNG)
 
 	// Wisatawan (Role: tourist): Input Wisata Hidden Gem (BE-1 Pilar 2 & 6 — Dilindungi Rate Limiter)
 	rg.POST("/destinations/hidden-gem", h.protectRateLimit("ugc_hidden_gem"), h.CreateHiddenGemTourist)
@@ -85,6 +100,18 @@ func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	rg.PUT("/admin/new-tours/:id/reject", cmsDisparOrPokdarwis, h.RejectNewTourAdmin)
 	rg.POST("/admin/new-tours/:id/reject", cmsDisparOrPokdarwis, h.RejectNewTourAdmin)
 	rg.POST("/admin/new-tours/merge", cmsDisparOrPokdarwis, h.MergeNewToursAdmin)
+
+	// Sistem Pelaporan & Penutupan Lokasi Wisata yang Sudah Tidak Ada / Tertutup Bencana (Galodo, Banjir, Longsor)
+	rg.POST("/destinations/:id/report-closed", h.protectRateLimit("closure_report"), h.PostSubmitClosureReport)
+	rg.POST("/destinations/closure-reports", h.protectRateLimit("closure_report"), h.PostSubmitClosureReport)
+	rg.GET("/destinations/closure-reports", h.GetClosureReports)
+	rg.GET("/admin/closure-reports", cmsDisparOrPokdarwis, h.GetClosureReports)
+	rg.PUT("/admin/closure-reports/:id/approve", cmsDisparOrPokdarwis, h.ApproveClosureReportAdmin)
+	rg.POST("/admin/closure-reports/:id/approve", cmsDisparOrPokdarwis, h.ApproveClosureReportAdmin)
+	rg.PUT("/admin/closure-reports/:id/reject", cmsDisparOrPokdarwis, h.RejectClosureReportAdmin)
+	rg.POST("/admin/closure-reports/:id/reject", cmsDisparOrPokdarwis, h.RejectClosureReportAdmin)
+	rg.PUT("/admin/closure-reports/:id/reopen", cmsDisparOrPokdarwis, h.ReopenClosedDestinationAdmin)
+	rg.POST("/admin/closure-reports/:id/reopen", cmsDisparOrPokdarwis, h.ReopenClosedDestinationAdmin)
 }
 
 func parseGPS(c *gin.Context) (bool, float64, float64) {
@@ -572,6 +599,349 @@ func (h *Handler) MergeNewToursAdmin(c *gin.Context) {
 		"message":      fmt.Sprintf("Destinasi '%s' resmi diterbitkan dari penggabungan %d usulan komunitas!", dest.Name, len(tours)),
 		"destination":  dest,
 		"merged_tours": tours,
+	})
+}
+
+// GetDestinationShareCard GET /api/v1/destinations/:id/share-card
+func (h *Handler) GetDestinationShareCard(c *gin.Context) {
+	id := strings.TrimSpace(c.Param("id"))
+	req := DestinationShareCardRequest{
+		UserID:         strings.TrimSpace(c.Query("user_id")),
+		ProposerName:   strings.TrimSpace(c.Query("proposer_name")),
+		CustomPhotoURL: strings.TrimSpace(c.Query("custom_photo_url")),
+		CategoryLabel:  strings.TrimSpace(c.Query("category_label")),
+		Tagline:        strings.TrimSpace(c.Query("tagline")),
+	}
+	card, svgBytes, pngBytes, err := h.service.GenerateDestinationShareCard(id, req)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"status": "error", "message": err.Error()})
+		return
+	}
+
+	format := strings.ToLower(strings.TrimSpace(c.Query("format")))
+	if format == "svg" {
+		c.Data(http.StatusOK, "image/svg+xml; charset=utf-8", svgBytes)
+		return
+	}
+	if format == "png" {
+		c.Data(http.StatusOK, "image/png", pngBytes)
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"status":  "success",
+		"message": fmt.Sprintf("Kartu Foto Berbagi Lokasi '%s' siap diteruskan tanpa link URL", card.LocationName),
+		"data":    card,
+	})
+}
+
+// PostDestinationShareCard POST /api/v1/destinations/:id/share-card
+func (h *Handler) PostDestinationShareCard(c *gin.Context) {
+	id := strings.TrimSpace(c.Param("id"))
+	var req DestinationShareCardRequest
+	_ = c.ShouldBindJSON(&req)
+
+	card, svgBytes, pngBytes, err := h.service.GenerateDestinationShareCard(id, req)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"status": "error", "message": err.Error()})
+		return
+	}
+
+	format := strings.ToLower(strings.TrimSpace(c.Query("format")))
+	if format == "svg" {
+		c.Data(http.StatusCreated, "image/svg+xml; charset=utf-8", svgBytes)
+		return
+	}
+	if format == "png" {
+		c.Data(http.StatusCreated, "image/png", pngBytes)
+		return
+	}
+
+	c.JSON(http.StatusCreated, gin.H{
+		"status":  "success",
+		"message": fmt.Sprintf("Kartu Foto Berbagi Lokasi '%s' berhasil dibuat tanpa link URL", card.LocationName),
+		"data":    card,
+	})
+}
+
+// GetDestinationShareCardSVG GET /api/v1/destinations/:id/share-card.svg
+func (h *Handler) GetDestinationShareCardSVG(c *gin.Context) {
+	id := strings.TrimSpace(c.Param("id"))
+	req := DestinationShareCardRequest{
+		ProposerName: strings.TrimSpace(c.Query("proposer_name")),
+	}
+	_, svgBytes, _, err := h.service.GenerateDestinationShareCard(id, req)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"status": "error", "message": err.Error()})
+		return
+	}
+	c.Data(http.StatusOK, "image/svg+xml; charset=utf-8", svgBytes)
+}
+
+// GetDestinationShareCardPNG GET /api/v1/destinations/:id/share-card.png
+func (h *Handler) GetDestinationShareCardPNG(c *gin.Context) {
+	id := strings.TrimSpace(c.Param("id"))
+	req := DestinationShareCardRequest{
+		ProposerName: strings.TrimSpace(c.Query("proposer_name")),
+	}
+	_, _, pngBytes, err := h.service.GenerateDestinationShareCard(id, req)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"status": "error", "message": err.Error()})
+		return
+	}
+	c.Data(http.StatusOK, "image/png", pngBytes)
+}
+
+// GetExplorerFootprintShareCard GET /api/v1/gamification/share-card & GET /api/v1/destinations/share-card/footprint
+func (h *Handler) GetExplorerFootprintShareCard(c *gin.Context) {
+	req := ExplorerFootprintShareRequest{
+		UserID:           strings.TrimSpace(c.Query("user_id")),
+		FullName:         strings.TrimSpace(c.Query("full_name")),
+		FavoriteCategory: strings.TrimSpace(c.Query("favorite_category")),
+	}
+	card, svgBytes, pngBytes := h.service.GenerateExplorerFootprintShareCard(req)
+
+	format := strings.ToLower(strings.TrimSpace(c.Query("format")))
+	if format == "svg" {
+		c.Data(http.StatusOK, "image/svg+xml; charset=utf-8", svgBytes)
+		return
+	}
+	if format == "png" {
+		c.Data(http.StatusOK, "image/png", pngBytes)
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"status":  "success",
+		"message": fmt.Sprintf("Kartu Foto Jejak Petualanganku (%s - %s) siap dibagikan tanpa link URL", card.FullName, card.LevelBadgeText),
+		"data":    card,
+	})
+}
+
+// PostExplorerFootprintShareCard POST /api/v1/gamification/share-card & POST /api/v1/destinations/share-card/footprint
+func (h *Handler) PostExplorerFootprintShareCard(c *gin.Context) {
+	var req ExplorerFootprintShareRequest
+	_ = c.ShouldBindJSON(&req)
+	card, svgBytes, pngBytes := h.service.GenerateExplorerFootprintShareCard(req)
+
+	format := strings.ToLower(strings.TrimSpace(c.Query("format")))
+	if format == "svg" {
+		c.Data(http.StatusCreated, "image/svg+xml; charset=utf-8", svgBytes)
+		return
+	}
+	if format == "png" {
+		c.Data(http.StatusCreated, "image/png", pngBytes)
+		return
+	}
+
+	c.JSON(http.StatusCreated, gin.H{
+		"status":  "success",
+		"message": fmt.Sprintf("Kartu Foto Jejak Petualanganku (%s) berhasil dibuat & dicatat", card.FullName),
+		"data":    card,
+	})
+}
+
+// GetExplorerFootprintShareCardSVG GET /api/v1/gamification/share-card.svg
+func (h *Handler) GetExplorerFootprintShareCardSVG(c *gin.Context) {
+	req := ExplorerFootprintShareRequest{
+		UserID:   strings.TrimSpace(c.Query("user_id")),
+		FullName: strings.TrimSpace(c.Query("full_name")),
+	}
+	_, svgBytes, _ := h.service.GenerateExplorerFootprintShareCard(req)
+	c.Data(http.StatusOK, "image/svg+xml; charset=utf-8", svgBytes)
+}
+
+// GetExplorerFootprintShareCardPNG GET /api/v1/gamification/share-card.png
+func (h *Handler) GetExplorerFootprintShareCardPNG(c *gin.Context) {
+	req := ExplorerFootprintShareRequest{
+		UserID:   strings.TrimSpace(c.Query("user_id")),
+		FullName: strings.TrimSpace(c.Query("full_name")),
+	}
+	_, _, pngBytes := h.service.GenerateExplorerFootprintShareCard(req)
+	c.Data(http.StatusOK, "image/png", pngBytes)
+}
+
+// PostSubmitClosureReport POST /api/v1/destinations/:id/report-closed & POST /api/v1/destinations/closure-reports
+func (h *Handler) PostSubmitClosureReport(c *gin.Context) {
+	destID := strings.TrimSpace(c.Param("id"))
+	var req CreateClosureReportRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"status":  "error",
+			"code":    "INVALID_CLOSURE_REPORT_PAYLOAD",
+			"message": "Payload laporan tidak valid: wajib menyertakan alasan penutupan (misal: GALODO / BANJIR) dan deskripsi kondisi lokasi.",
+		})
+		return
+	}
+
+	report, err := h.service.SubmitClosureReport(destID, req)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusCreated, gin.H{
+		"status":         "submitted",
+		"table":          "destination_closure_reports",
+		"message":        fmt.Sprintf("Laporan penutupan lokasi '%s' (Alasan: %s) berhasil dikirim dan masuk antrean review Admin WISGO.", report.DestinationName, report.ClosureReason),
+		"closure_report": report,
+	})
+}
+
+// GetClosureReports GET /api/v1/destinations/closure-reports & GET /api/v1/admin/closure-reports
+func (h *Handler) GetClosureReports(c *gin.Context) {
+	statusFilter := strings.TrimSpace(c.Query("status"))
+	reasonFilter := strings.TrimSpace(c.Query("reason"))
+	if reasonFilter == "" {
+		reasonFilter = strings.TrimSpace(c.Query("closure_reason"))
+	}
+	list := h.service.ListClosureReports(statusFilter, reasonFilter)
+	c.JSON(http.StatusOK, gin.H{
+		"status":          "ok",
+		"table":           "destination_closure_reports",
+		"total":           len(list),
+		"closure_reports": list,
+	})
+}
+
+// ApproveClosureReportAdmin PUT/POST /api/v1/admin/closure-reports/:id/approve
+func (h *Handler) ApproveClosureReportAdmin(c *gin.Context) {
+	id := strings.TrimSpace(c.Param("id"))
+	var req ReviewClosureReportRequest
+	_ = c.ShouldBindJSON(&req)
+
+	report, closedDest, err := h.service.ApproveClosureReport(id, req)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"status": "error", "message": err.Error()})
+		return
+	}
+
+	if h.cache != nil {
+		h.cache.FlushAll()
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"status":             "approved_and_closed",
+		"message":            fmt.Sprintf("Laporan disetujui: Lokasi '%s' resmi DITUTUP & disembunyikan dari katalog publik WISGO karena %s.", report.DestinationName, report.ClosureReason),
+		"closure_report":     report,
+		"closed_destination": closedDest,
+	})
+}
+
+// RejectClosureReportAdmin PUT/POST /api/v1/admin/closure-reports/:id/reject
+func (h *Handler) RejectClosureReportAdmin(c *gin.Context) {
+	id := strings.TrimSpace(c.Param("id"))
+	var req ReviewClosureReportRequest
+	_ = c.ShouldBindJSON(&req)
+
+	report, err := h.service.RejectClosureReport(id, req)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"status": "error", "message": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"status":         "rejected",
+		"message":        fmt.Sprintf("Laporan penutupan '%s' ditolak. Lokasi tetap aktif di WISGO.", report.DestinationName),
+		"closure_report": report,
+	})
+}
+
+// ReopenClosedDestinationAdmin PUT/POST /api/v1/admin/closure-reports/:id/reopen
+func (h *Handler) ReopenClosedDestinationAdmin(c *gin.Context) {
+	id := strings.TrimSpace(c.Param("id"))
+	var req ReviewClosureReportRequest
+	_ = c.ShouldBindJSON(&req)
+
+	dest, report, err := h.service.ReopenClosedDestination(id, req)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"status": "error", "message": err.Error()})
+		return
+	}
+
+	if h.cache != nil {
+		h.cache.FlushAll()
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"status":               "reopened",
+		"message":              fmt.Sprintf("Lokasi '%s' telah dibuka kembali (REOPENED) dan tampil kembali di katalog publik WISGO.", dest.Name),
+		"reopened_destination": dest,
+		"closure_report":       report,
+	})
+}
+
+// GetDestinationReviews GET /api/v1/destinations/:id/reviews
+func (h *Handler) GetDestinationReviews(c *gin.Context) {
+	id := strings.TrimSpace(c.Param("id"))
+	userID := strings.TrimSpace(c.Query("user_id"))
+
+	dest, reviews, access, err := h.service.GetDestinationReviews(id, userID)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"status": "error", "message": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"status":           "ok",
+		"table":            "destination_reviews",
+		"destination_id":   dest.ID,
+		"destination_name": dest.Name,
+		"rating":           dest.Rating,
+		"reviews_count":    dest.ReviewsCount,
+		"review_access":    access,
+		"total_returned":   len(reviews),
+		"reviews":          reviews,
+	})
+}
+
+// PostDestinationReview POST /api/v1/destinations/:id/reviews
+func (h *Handler) PostDestinationReview(c *gin.Context) {
+	id := strings.TrimSpace(c.Param("id"))
+	var req CreateDestinationReviewRequest
+	if err := c.ShouldBindJSON(&req); err != nil || strings.TrimSpace(req.Comment) == "" {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"status":  "error",
+			"code":    "INVALID_REVIEW_PAYLOAD",
+			"message": "Field 'comment' dan 'user_id' wajib diisi untuk mengirim ulasan.",
+		})
+		return
+	}
+
+	review, access, err := h.service.SubmitDestinationReview(id, req)
+	if err != nil {
+		if err.Error() == "REVIEW_LOCKED" {
+			c.JSON(http.StatusForbidden, gin.H{
+				"status":        "error",
+				"code":          "REVIEW_LOCKED_REQUIRES_CHECKIN_OR_TRIP",
+				"review_access": access,
+				"message":       access.LockMessage,
+			})
+			return
+		}
+		c.JSON(http.StatusNotFound, gin.H{"status": "error", "message": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusCreated, gin.H{
+		"status":        "created",
+		"table":         "destination_reviews",
+		"message":       "Ulasan Terverifikasi GPS berhasil disimpan ke database.",
+		"review":        review,
+		"review_access": access,
+	})
+}
+
+// PostUnlockDestinationReview POST /api/v1/destinations/:id/reviews/unlock
+func (h *Handler) PostUnlockDestinationReview(c *gin.Context) {
+	id := strings.TrimSpace(c.Param("id"))
+	var req UnlockReviewAccessRequest
+	_ = c.ShouldBindJSON(&req)
+	access := h.service.UnlockDestinationReviewAccess(id, req)
+	c.JSON(http.StatusOK, gin.H{
+		"status":        "unlocked",
+		"destination_id": id,
+		"review_access": access,
 	})
 }
 
