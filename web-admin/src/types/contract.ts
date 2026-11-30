@@ -89,7 +89,6 @@ export type CultureEventStatus = 'Akan Datang' | 'Sedang Berlangsung' | 'Selesai
 export type OpenTripStatus = 'Terverifikasi' | 'Menunggu' | 'Ditangguhkan' | string;
 export type ChallengeCategoryType = string;
 export type ChallengeRewardType = string;
-export type NewTourStatus = 'pending' | 'approved' | 'rejected';
 
 // ============================================================================
 // 1. MASTER KATEGORI (categories)
@@ -123,6 +122,7 @@ export interface IndikatorMedan {
   destination_id: string;
   vehicle_access: VehicleAccessLevel;
   trekking_level: TrekkingLevel;
+  cellular_signal?: string;
   facilities: FacilitiesLevel;
   guide_need: GuideNeedLevel;
   terrain_note?: string;
@@ -137,7 +137,9 @@ export interface AturanDestinasi {
   id: string;
   destination_id: string;
   category_id?: string;
+  category?: string;
   title?: string;
+  aturan?: string;
   content: string;
   is_important?: boolean;
 }
@@ -258,6 +260,9 @@ export interface Destination {
   verification_status?: string;
   verified_at?: string;
   notification_sent_at?: string;
+  admin_notes?: string;
+  submitted_by_user_id?: string;
+  contributor_name?: string;
   is_new?: boolean;
   qr_placard_code?: string;
   opening_hours?: string;
@@ -591,34 +596,6 @@ export interface AdminIconicSpotInput {
   badge_name?: string;
   sort_order?: number;
 }
-
-// ============================================================================
-// 20. USULAN DESTINASI BARU (new_tour — Sinkron usul_destinasi_sheet.dart)
-// ============================================================================
-export interface NewTour {
-  id: string;
-  user_id?: string;
-  name: string;
-  category_id: string;
-  category: MasterDestinationCategory | string;
-  city_regency: string;
-  description: string;
-  latitude: number;
-  longitude: number;
-  tips_menjaga: string;
-  facilities?: string[];
-  estimated_price?: string;
-  photo_url?: string;
-  is_sensitive: boolean;
-  status: NewTourStatus;
-  submitter_name: string;
-  submitter_phone: string;
-  admin_notes?: string;
-  merged_into_destination_id?: string;
-  merged_role?: string;
-  created_at: string;
-}
-export type TouristDestinationSubmission = NewTour;
 
 // ============================================================================
 // 21. TANTANGAN & KLAIM REWARD (challenges & user_challenge_rewards)
