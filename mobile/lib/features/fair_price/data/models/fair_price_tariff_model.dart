@@ -106,6 +106,10 @@ class SavedDestinationModel {
   final List<VerticalFeeItem> verticalFees;
   final CalcRates calcRates;
   final List<TariffItem> tariffs;
+  final String? proposerName;
+  final String province;
+  final bool isNewDestination;
+  final String? approvedAtLabel;
 
   const SavedDestinationModel({
     required this.id,
@@ -129,7 +133,31 @@ class SavedDestinationModel {
     required this.verticalFees,
     required this.calcRates,
     required this.tariffs,
+    this.proposerName,
+    this.province = 'Sumatera Barat',
+    this.isNewDestination = false,
+    this.approvedAtLabel,
   });
+
+  String get resolvedProposerName {
+    if (proposerName != null && proposerName!.trim().isNotEmpty) {
+      return proposerName!.trim();
+    }
+    const defaultCredits = <String, String>{
+      'lubuk-hitam-padang': 'Rahmat Hidayat',
+      'lembah-harau': 'Rian Pratama',
+      'jam-gadang-ngarai': 'Dinda Maharani',
+      'nyarai-terpencil': 'Ritno Kurniawan',
+      'danau-maninjau-lawang': 'Fandi Kurniawan',
+      'istano-pagaruyung': 'Siti Rahma',
+      'kawasan-mandeh': 'Hendra Saputra',
+      'danau-singkarak': 'Nur Aisyah',
+      'nagari-pariangan': 'Aulia Rahman',
+      'jembatan-akar': 'Fajar Pratama',
+    };
+    return defaultCredits[id] ??
+        (reviews.isNotEmpty ? reviews.first.author : 'Komunitas WISGO');
+  }
 
   String get shortLabel =>
       '${region.split(' ').first} • ${title.split('&').first.trim()}';

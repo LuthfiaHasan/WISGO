@@ -6,6 +6,7 @@ import '../../../core/widgets/wisgo_facility_icon.dart';
 import '../../../core/widgets/crowd_badge.dart';
 import '../../fair_price/data/models/fair_price_tariff_model.dart';
 import '../../fair_price/presentation/widgets/fair_price_barometer_table.dart';
+import '../../saved/presentation/widgets/destination_story_share_sheet.dart';
 import '../../saved/services/destination_review_store.dart';
 import '../models/destination_model.dart';
 
@@ -116,6 +117,25 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
               ),
             ),
             actions: [
+              Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: Center(
+                  child: _buildHeroCircleAction(
+                    icon: Icons.ios_share_rounded,
+                    tooltip: 'Bagikan Story Foto',
+                    onTap: () {
+                      showModalBottomSheet(
+                        context: context,
+                        isScrollControlled: true,
+                        backgroundColor: Colors.transparent,
+                        builder: (_) => DestinationStoryShareSheet(
+                          place: _matchedPlace,
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ),
               if (widget.onToggleBookmark != null)
                 Padding(
                   padding: const EdgeInsets.only(right: 6),
@@ -331,6 +351,45 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                       ],
                     ),
                   ),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.45),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.24),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.camera_alt_rounded,
+                            color: AppColors.goldSoft,
+                            size: 11,
+                          ),
+                          const SizedBox(width: 4),
+                          Flexible(
+                            child: Text(
+                              'Foto: ${_matchedPlace.resolvedProposerName}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ],
               ),
               const SizedBox(height: 8),
@@ -433,6 +492,88 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
       key: const ValueKey('tab-panduan'),
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        // Kartu Atribusi Pengusul & Hak Cipta Foto + Tombol Share Story Foto
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(13),
+          margin: const EdgeInsets.only(bottom: 12),
+          decoration: BoxDecoration(
+            color: AppColors.bgCard,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: AppColors.sageBorder),
+          ),
+          child: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(9),
+                decoration: BoxDecoration(
+                  color: AppColors.sage,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Icon(
+                  Icons.camera_enhance_rounded,
+                  size: 18,
+                  color: AppColors.forest,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Diusulkan & Foto oleh ${_matchedPlace.resolvedProposerName}',
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.ink,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '© Hak Cipta Foto Terlindungi • Lokasi ${_matchedPlace.province}',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.forest,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              OutlinedButton.icon(
+                onPressed: () {
+                  showModalBottomSheet(
+                    context: context,
+                    isScrollControlled: true,
+                    backgroundColor: Colors.transparent,
+                    builder: (_) => DestinationStoryShareSheet(
+                      place: _matchedPlace,
+                    ),
+                  );
+                },
+                icon: const Icon(Icons.ios_share_rounded, size: 14),
+                label: const Text(
+                  'Story Foto',
+                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800),
+                ),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.forest,
+                  side: const BorderSide(color: AppColors.sageBorder),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 8,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+
         // Ringkasan Destinasi & Catatan Medan
         Container(
           width: double.infinity,

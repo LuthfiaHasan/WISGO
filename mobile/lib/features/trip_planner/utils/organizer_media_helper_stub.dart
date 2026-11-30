@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import '../../../../core/theme/app_colors.dart';
 import 'organizer_media_helper.dart';
@@ -10,6 +11,13 @@ Future<PickedPhotoResult> pickOrganizerPhotoMax250Kb({
     bytes: null,
     sizeBytes: 148 * 1024,
   );
+}
+
+Future<bool> downloadStoryPngFile({
+  required Uint8List pngBytes,
+  required String fileName,
+}) async {
+  return pngBytes.isNotEmpty;
 }
 
 Widget buildLiveFaceCameraView({
