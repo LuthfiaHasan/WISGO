@@ -4811,104 +4811,117 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                 physics: _petaMapInteracting
                     ? const NeverScrollableScrollPhysics()
                     : null,
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 116),
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 116),
                 children: [
-                  // 0. FILTER & LEGENDA PIN 3D PETA (Grid 3x2 Statis, Tanpa Slider)
-                  GridView.builder(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    padding: EdgeInsets.zero,
-                    itemCount: SumbarMapCategory.values.length,
-                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: 3,
-                      crossAxisSpacing: 8,
-                      mainAxisSpacing: 8,
-                      mainAxisExtent: 38,
-                    ),
-                    itemBuilder: (context, idx) {
-                      final cat = SumbarMapCategory.values[idx];
-                      final active = _selectedPetaCategory == cat;
-                      return ClipRRect(
-                        borderRadius: BorderRadius.circular(999),
-                        child: BackdropFilter(
-                          filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-                          child: Material(
-                            color: Colors.transparent,
-                            child: InkWell(
-                              borderRadius: BorderRadius.circular(999),
-                              onTap: () {
-                                final nextList = filterSumbarMapDestinations(cat);
-                                setState(() {
-                                  _selectedPetaCategory = cat;
-                                  if (_selectedPetaDestinationId != null &&
-                                      !nextList.any(
-                                        (d) => d.id == _selectedPetaDestinationId,
-                                      )) {
-                                    _selectedPetaDestinationId = null;
-                                  }
-                                });
-                              },
-                              child: AnimatedContainer(
-                                duration: const Duration(milliseconds: 180),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 6,
-                                ),
-                                decoration: BoxDecoration(
+                  // 0. FILTER & LEGENDA PIN 3D PETA (1 Baris Horizontal Ramping & Ringan)
+                  SizedBox(
+                    height: 34,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      physics: const BouncingScrollPhysics(),
+                      padding: EdgeInsets.zero,
+                      itemCount: SumbarMapCategory.values.length,
+                      separatorBuilder: (_, __) => const SizedBox(width: 7),
+                      itemBuilder: (context, idx) {
+                        final cat = SumbarMapCategory.values[idx];
+                        final active = _selectedPetaCategory == cat;
+                        return Material(
+                          color: Colors.transparent,
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(999),
+                            onTap: () {
+                              final nextList = filterSumbarMapDestinations(cat);
+                              setState(() {
+                                _selectedPetaCategory = cat;
+                                if (_selectedPetaDestinationId != null &&
+                                    !nextList.any(
+                                      (d) => d.id == _selectedPetaDestinationId,
+                                    )) {
+                                  _selectedPetaDestinationId = null;
+                                }
+                              });
+                            },
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 180),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 11,
+                                vertical: 0,
+                              ),
+                              decoration: BoxDecoration(
+                                color: active ? AppColors.forest : Colors.white,
+                                borderRadius: BorderRadius.circular(999),
+                                border: Border.all(
                                   color: active
-                                      ? AppColors.sage.withValues(alpha: 0.88)
-                                      : Colors.white.withValues(alpha: 0.65),
-                                  borderRadius: BorderRadius.circular(999),
-                                  border: Border.all(
-                                    color: active
-                                        ? AppColors.brush.withValues(alpha: 0.45)
-                                        : AppColors.warmBorder.withValues(alpha: 0.85),
-                                    width: active ? 1.2 : 1.0,
-                                  ),
+                                      ? AppColors.forest
+                                      : AppColors.warmBorder,
+                                  width: 1.0,
                                 ),
-                                child: Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    Image.asset(
+                                boxShadow: active
+                                    ? [
+                                        BoxShadow(
+                                          color: AppColors.forest.withValues(
+                                            alpha: 0.18,
+                                          ),
+                                          blurRadius: 8,
+                                          offset: const Offset(0, 2),
+                                        ),
+                                      ]
+                                    : null,
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Container(
+                                    width: 20,
+                                    height: 20,
+                                    decoration: active
+                                        ? BoxDecoration(
+                                            color: Colors.white.withValues(
+                                              alpha: 0.92,
+                                            ),
+                                            shape: BoxShape.circle,
+                                          )
+                                        : null,
+                                    alignment: Alignment.center,
+                                    child: Image.asset(
                                       cat.pinAsset,
-                                      width: 19,
-                                      height: 19,
+                                      width: 16,
+                                      height: 16,
                                       fit: BoxFit.contain,
                                       filterQuality: FilterQuality.medium,
                                       errorBuilder: (_, __, ___) => Icon(
                                         cat.icon,
-                                        size: 14,
-                                        color: AppColors.forest,
+                                        size: 13,
+                                        color: active
+                                            ? AppColors.forest
+                                            : AppColors.forest,
                                       ),
                                     ),
-                                    const SizedBox(width: 5),
-                                    Flexible(
-                                      child: Text(
-                                        cat.label,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          fontSize: 11.5,
-                                          fontWeight: active
-                                              ? FontWeight.w800
-                                              : FontWeight.w600,
-                                          color: active
-                                              ? AppColors.forest
-                                              : AppColors.ink,
-                                        ),
-                                      ),
+                                  ),
+                                  const SizedBox(width: 5),
+                                  Text(
+                                    cat.label,
+                                    maxLines: 1,
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: active
+                                          ? FontWeight.w700
+                                          : FontWeight.w600,
+                                      color: active
+                                          ? Colors.white
+                                          : AppColors.ink,
                                     ),
-                                  ],
-                                ),
+                                  ),
+                                ],
                               ),
                             ),
                           ),
-                        ),
-                      );
-                    },
+                        );
+                      },
+                    ),
                   ),
 
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 10),
                   // 1. REAL INTERACTIVE SUMBAR MAP (Clean & Ringan)
                   SumbarRealMapWidget(
                     height: 330,
