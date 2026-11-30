@@ -105,6 +105,14 @@ func (r *inMemoryRepository) UpsertDevice(d DeviceToken) (DeviceToken, error) {
 		lastLng = cloneFloatPtr(existing.LastLng)
 	}
 
+	for otherID, other := range r.devices {
+		if otherID != deviceID && other.FCMToken == fcmToken && other.NotificationsEnabled {
+			other.NotificationsEnabled = false
+			other.UpdatedAt = now
+			r.devices[otherID] = other
+		}
+	}
+
 	saved := DeviceToken{
 		ID:                   id,
 		DeviceID:             deviceID,

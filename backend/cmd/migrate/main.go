@@ -102,6 +102,7 @@ func main() {
 		"migrations/000010_open_trip_packing.sql",
 		"migrations/000011_destination_reviews_alignment.sql",
 		"migrations/000012_challenges_system.sql",
+		"migrations/000013_device_tokens_and_discovery_push.sql",
 	}
 
 	for _, fileRel := range migrationFiles {

@@ -41,7 +41,8 @@ ALTER TABLE destinations
     ADD COLUMN IF NOT EXISTS notification_sent_at TIMESTAMPTZ;
 
 UPDATE destinations
-SET verified_at = COALESCE(updated_at, created_at)
+SET verified_at = LEAST(COALESCE(updated_at, created_at, NOW()), NOW() - INTERVAL '30 days'),
+    notification_sent_at = COALESCE(notification_sent_at, NOW() - INTERVAL '30 days')
 WHERE verification_status = 'verified'
   AND verified_at IS NULL;
 

@@ -618,3 +618,42 @@ func TestNotificationDispatcher_DisablesUnregisteredTokensAndSkipsWhenUnconfigur
 		t.Fatalf("expected clampRadiusKm(-Inf) == 200.0, got %v", got)
 	}
 }
+
+func TestDeviceRegister_ReinstallDeduplicatesSameFCMToken(t *testing.T) {
+	repo := NewRepository()
+	router := setupPushTestRouter(repo)
+
+	rec1 := postDeviceRegister(t, router, map[string]interface{}{
+		"device_id": "dev-android-install-1",
+		"fcm_token": "fcm-shared-reinstall-token",
+		"platform":  "android",
+		"latitude":  -0.9471,
+		"longitude": 100.4172,
+	}, "")
+	if rec1.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK on first install register, got %d: %s", rec1.Code, rec1.Body.String())
+	}
+
+	// Simulate app reinstall: new device_id, same FCM registration token
+	rec2 := postDeviceRegister(t, router, map[string]interface{}{
+		"device_id": "dev-android-install-2",
+		"fcm_token": "fcm-shared-reinstall-token",
+		"platform":  "android",
+		"latitude":  -0.9471,
+		"longitude": 100.4172,
+	}, "")
+	if rec2.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK on reinstall register, got %d: %s", rec2.Code, rec2.Body.String())
+	}
+
+	targets, err := repo.FindActiveAndroidWithinRadius(-0.1023, 100.6728, 200)
+	if err != nil {
+		t.Fatalf("FindActiveAndroidWithinRadius failed: %v", err)
+	}
+	if len(targets) != 1 {
+		t.Fatalf("expected exactly 1 active target after reinstall deduplication, got %d: %+v", len(targets), targets)
+	}
+	if targets[0].DeviceID != "dev-android-install-2" {
+		t.Fatalf("expected active target device_id=dev-android-install-2, got %s", targets[0].DeviceID)
+	}
+}

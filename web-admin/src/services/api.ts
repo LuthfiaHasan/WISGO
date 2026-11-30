@@ -351,6 +351,7 @@ export const MIN_NOTIFY_RADIUS_KM = 10;
 export const MAX_NOTIFY_RADIUS_KM = 500;
 
 export interface SaveDestinationOptions {
+  isNew?: boolean;
   notifyNearby?: boolean;
   notifyRadiusKm?: number;
 }
@@ -468,6 +469,7 @@ export async function saveDestinationWithBridge(
   const existsLocally =
     Boolean(currentList?.some((d) => d.id === normalized.id)) ||
     Boolean(DestinationsRepo.getById(normalized.id));
+  const isCreate = opts?.isNew ?? !existsLocally;
 
   let syncedRemote = false;
   let finalToCache = normalized;
@@ -479,12 +481,12 @@ export async function saveDestinationWithBridge(
       notify_nearby: opts?.notifyNearby ?? true,
       notify_radius_km: clampNotifyRadiusKm(opts?.notifyRadiusKm),
     };
-    const res = existsLocally
-      ? await apiClient.put<Destination>(
+    const res = isCreate
+      ? await apiClient.post<Destination>('/admin/destinations', createPayload)
+      : await apiClient.put<Destination>(
           `/admin/destinations/${encodeURIComponent(normalized.id)}`,
           basePayload
-        )
-      : await apiClient.post<Destination>('/admin/destinations', createPayload);
+        );
 
     if (res.status >= 200 && res.status < 300) {
       syncedRemote = true;

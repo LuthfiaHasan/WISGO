@@ -144,7 +144,9 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
   const [editingDest, setEditingDest] = useState<Destination | null>(null);
   const [isNewDest, setIsNewDest] = useState<boolean>(false);
   const [notifyNearby, setNotifyNearby] = useState<boolean>(true);
-  const [notifyRadiusKm, setNotifyRadiusKm] = useState<number>(DEFAULT_NOTIFY_RADIUS_KM);
+  const [notifyRadiusInput, setNotifyRadiusInput] = useState<string>(
+    String(DEFAULT_NOTIFY_RADIUS_KM)
+  );
   const [editorTab, setEditorTab] = useState<EditorTabKey>('A');
   const [mapsPasteInput, setMapsPasteInput] = useState<string>('');
   const [mapsPasteStatus, setMapsPasteStatus] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -436,7 +438,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
     const newId = `dest-${String(maxNum + 1).padStart(3, '0')}`;
     setIsNewDest(true);
     setNotifyNearby(true);
-    setNotifyRadiusKm(DEFAULT_NOTIFY_RADIUS_KM);
+    setNotifyRadiusInput(String(DEFAULT_NOTIFY_RADIUS_KM));
     setEditorTab('A');
     setMapsPasteInput('');
     setMapsPasteStatus(null);
@@ -575,13 +577,17 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
       updated_at: new Date().toISOString(),
     };
 
-    const clampedRadius = clampNotifyRadiusKm(notifyRadiusKm);
+    const parsedRadius =
+      notifyRadiusInput.trim() === '' ? undefined : Number(notifyRadiusInput);
+    const clampedRadius = clampNotifyRadiusKm(parsedRadius);
     await onSaveDestination(
       finalDest,
       isNewDest
         ? `Destinasi baru "${finalDest.name}" (${finalDest.city_regency}) berhasil ditambahkan dan disinkronkan.`
         : `Perubahan destinasi "${finalDest.name}", 4 Indikator Medan, dan Tips Menjaga Tempat berhasil disimpan.`,
-      isNewDest ? { notifyNearby, notifyRadiusKm: clampedRadius } : undefined
+      isNewDest
+        ? { isNew: true, notifyNearby, notifyRadiusKm: clampedRadius }
+        : { isNew: false }
     );
     setEditingDest(null);
   };
@@ -1683,9 +1689,15 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                               min={MIN_NOTIFY_RADIUS_KM}
                               max={MAX_NOTIFY_RADIUS_KM}
                               step={10}
-                              value={notifyRadiusKm}
-                              onChange={(e) => setNotifyRadiusKm(Number(e.target.value))}
-                              onBlur={() => setNotifyRadiusKm((prev) => clampNotifyRadiusKm(prev))}
+                              value={notifyRadiusInput}
+                              onChange={(e) => setNotifyRadiusInput(e.target.value)}
+                              onBlur={() => {
+                                const parsed =
+                                  notifyRadiusInput.trim() === ''
+                                    ? undefined
+                                    : Number(notifyRadiusInput);
+                                setNotifyRadiusInput(String(clampNotifyRadiusKm(parsed)));
+                              }}
                               className="w-24 min-h-[38px] px-3 py-1.5 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] text-xs font-extrabold text-[#1B1F1A] font-mono"
                             />
                             <span className="text-[11px] text-[#4A5248]">
@@ -1698,9 +1710,10 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                               <button
                                 key={km}
                                 type="button"
-                                onClick={() => setNotifyRadiusKm(km)}
+                                onClick={() => setNotifyRadiusInput(String(km))}
                                 className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition ${
-                                  notifyRadiusKm === km
+                                  notifyRadiusInput.trim() !== '' &&
+                                  Number(notifyRadiusInput) === km
                                     ? 'bg-[#234B24] text-white border-[#234B24]'
                                     : 'bg-[#F6F3EC] text-[#4A5248] border-[#CFD8BE] hover:border-[#234B24]/40'
                                 }`}

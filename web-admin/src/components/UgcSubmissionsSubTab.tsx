@@ -117,6 +117,7 @@ export const UgcSubmissionsSubTab: React.FC<UgcSubmissionsSubTabProps> = ({
           'success'
         );
       } else {
+        if (!res.syncedRemote) setSyncedRemote(false);
         const warningText = `Persetujuan "${dest.name}" gagal — notifikasi push TIDAK dikirim. ${res.message}`;
         setLiveActionWarning(warningText);
         showToast(warningText, 'warning');
@@ -148,6 +149,7 @@ export const UgcSubmissionsSubTab: React.FC<UgcSubmissionsSubTabProps> = ({
           'info'
         );
       } else {
+        if (!res.syncedRemote) setSyncedRemote(false);
         const warningText = `Penolakan "${dest.name}" tidak tersimpan di server backend. ${res.message}`;
         setLiveActionWarning(warningText);
         showToast(warningText, 'error');

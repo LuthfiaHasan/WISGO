@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:rancakin_mobile/core/network/api_client.dart';
 import 'package:rancakin_mobile/core/network/api_config.dart';
 import 'package:rancakin_mobile/core/services/push_notification_service.dart';
+import 'package:rancakin_mobile/features/fair_price/data/models/fair_price_tariff_model.dart';
 import 'package:rancakin_mobile/features/saved/presentation/screens/saved_places_screen.dart';
 
 void main() {
@@ -15,11 +16,13 @@ void main() {
     ApiConfig.useLocalhost();
     ApiConfig.clearAuth();
     ApiClient.testHttpClient = null;
+    PushNotificationService.instance.resetForTesting();
   });
 
   tearDown(() {
     ApiClient.testHttpClient = null;
     ApiConfig.clearAuth();
+    PushNotificationService.instance.resetForTesting();
   });
 
   Map<String, dynamic> buildNewDestinationJson({
@@ -306,6 +309,186 @@ void main() {
 
         expect(detailCalledFromBell, isTrue);
         expect(find.text('Lembah Mistis Bukittinggi'), findsWidgets);
+      },
+    );
+
+    testWidgets(
+      'SavedPlacesScreen with onFetchDeviceGps syncs (lat, lng) to /devices/register, /destinations?newly_approved=true, and /notifications',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(430, 932));
+        SharedPreferences.setMockInitialValues({
+          'wisgo_seen_new_dest_ids': ['dest-gps-01'],
+        });
+
+        PushNotificationService.instance.configureForTesting(
+          isAndroid: true,
+          isPushActive: true,
+          initialized: true,
+          fcmToken: 'fcm-test-gps-token',
+        );
+
+        Map<String, dynamic>? registerPayload;
+        final newlyApprovedQueries = <Map<String, String>>[];
+        final notifQueries = <Map<String, String>>[];
+
+        final newDest = buildNewDestinationJson(
+          id: 'dest-gps-01',
+          name: 'Puncak GPS Padang',
+          distanceKm: 18.2,
+        );
+
+        ApiClient.testHttpClient = MockClient((request) async {
+          if (request.url.path.endsWith('/devices/register') &&
+              request.method == 'POST') {
+            registerPayload = jsonDecode(request.body) as Map<String, dynamic>;
+            return http.Response(
+              jsonEncode({'status': 'success', 'data': {'ok': true}}),
+              200,
+              headers: {'content-type': 'application/json'},
+            );
+          }
+          if (request.url.path.endsWith('/destinations')) {
+            if (request.url.queryParameters['newly_approved'] == 'true') {
+              newlyApprovedQueries.add(request.url.queryParameters);
+              return http.Response(
+                jsonEncode([newDest]),
+                200,
+                headers: {'content-type': 'application/json'},
+              );
+            }
+            return http.Response(
+              jsonEncode([newDest]),
+              200,
+              headers: {'content-type': 'application/json'},
+            );
+          }
+          if (request.url.path.endsWith('/notifications')) {
+            notifQueries.add(request.url.queryParameters);
+            return http.Response(
+              jsonEncode({'status': 'ok', 'total': 0, 'notifications': []}),
+              200,
+              headers: {'content-type': 'application/json'},
+            );
+          }
+          return http.Response(
+            jsonEncode({'status': 'success', 'data': []}),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        });
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: SavedPlacesScreen(
+              initialOfflineMode: false,
+              initialLoading: false,
+              onFetchDeviceGps: () async => (lat: -0.9471, lng: 100.4172),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(registerPayload, isNotNull);
+        expect(registerPayload!['latitude'], closeTo(-0.9471, 0.0001));
+        expect(registerPayload!['longitude'], closeTo(100.4172, 0.0001));
+        expect(registerPayload!['fcm_token'], equals('fcm-test-gps-token'));
+
+        expect(
+          newlyApprovedQueries.any(
+            (q) => q['lat'] == '-0.9471' && q['lng'] == '100.4172',
+          ),
+          isTrue,
+        );
+        expect(
+          notifQueries.any(
+            (q) => q['lat'] == '-0.9471' && q['lng'] == '100.4172',
+          ),
+          isTrue,
+        );
+      },
+    );
+
+    testWidgets(
+      'Empty 200 OK [] from newly_approved=true for out-of-radius user does NOT fall back to catalog',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(430, 932));
+        SharedPreferences.setMockInitialValues({});
+
+        final catalogNewDest = buildNewDestinationJson(
+          id: 'dest-catalog-new-only',
+          name: 'Destinasi Jauh di Katalog',
+          distanceKm: 650.0,
+        );
+
+        ApiClient.testHttpClient = MockClient((request) async {
+          if (request.url.path.endsWith('/destinations')) {
+            if (request.url.queryParameters['newly_approved'] == 'true') {
+              return http.Response(
+                jsonEncode([]),
+                200,
+                headers: {'content-type': 'application/json'},
+              );
+            }
+            return http.Response(
+              jsonEncode([catalogNewDest]),
+              200,
+              headers: {'content-type': 'application/json'},
+            );
+          }
+          if (request.url.path.endsWith('/notifications')) {
+            return http.Response(
+              jsonEncode({'status': 'ok', 'total': 0, 'notifications': []}),
+              200,
+              headers: {'content-type': 'application/json'},
+            );
+          }
+          return http.Response(
+            jsonEncode({'status': 'success', 'data': []}),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        });
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: SavedPlacesScreen(
+              initialOfflineMode: false,
+              initialLoading: false,
+              onFetchDeviceGps: () async => (lat: 5.5483, lng: 95.3238),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Baru Disetujui di Sekitarmu'), findsNothing);
+        expect(find.text('Jelajahi Lokasi'), findsNothing);
+      },
+    );
+
+    test(
+      'SavedDestinationModel preserves backendId, latitude, and longitude and passes them to toFe1Destination',
+      () {
+        final model = SavedDestinationModel.fromBackendJson({
+          'id': 'dest-backend-001',
+          'slug': 'lembah-harau',
+          'name': 'Lembah Harau',
+          'category': 'Alam & Geopark',
+          'city_regency': 'Kab. Lima Puluh Kota',
+          'description': 'Tebing granit ikonik di Harau.',
+          'latitude': -0.1023,
+          'longitude': 100.6728,
+          'is_new': true,
+          'verified_at': '2026-11-30T08:00:00Z',
+        });
+
+        expect(model.id, equals('lembah-harau'));
+        expect(model.backendId, equals('dest-backend-001'));
+        expect(model.latitude, closeTo(-0.1023, 0.0001));
+        expect(model.longitude, closeTo(100.6728, 0.0001));
+
+        final fe1 = model.toFe1Destination();
+        expect(fe1.latitude, closeTo(-0.1023, 0.0001));
+        expect(fe1.longitude, closeTo(100.6728, 0.0001));
       },
     );
   });

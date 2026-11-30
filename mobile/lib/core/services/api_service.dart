@@ -1250,8 +1250,9 @@ class ApiService {
     final params = <String, String>{
       'radius_km': radiusKm.toString(),
     };
-    final resolvedUid =
-        (userId ?? (ApiConfig.isAuthenticated ? ApiConfig.currentUserId : '')).trim();
+    final resolvedUid = (userId != null && userId.trim().isNotEmpty)
+        ? userId.trim()
+        : (ApiConfig.isAuthenticated ? ApiConfig.currentUserId.trim() : '');
     if (resolvedUid.isNotEmpty) params['user_id'] = resolvedUid;
     if (lat != null && lng != null) {
       params['lat'] = lat.toString();

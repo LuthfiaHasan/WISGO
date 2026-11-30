@@ -706,3 +706,65 @@ func TestCreateDestinationAdmin_NotifyNearbyOptions(t *testing.T) {
 		t.Fatalf("expected exactly 1 push dispatch total, got %d", got)
 	}
 }
+
+func TestGetDestinations_RejectsNaNInfAndInvalidGPS(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	repo := NewRepository()
+
+	now := time.Now()
+	recent := now.Add(-1 * time.Hour)
+	repo.CreateCMS(models.Destination{
+		ID:                 "dest-nan-check-1",
+		Name:               "Lembah Anai Baru",
+		Category:           "Alam & Geopark",
+		CityRegency:        "Kab. Tanah Datar",
+		Latitude:           -0.4833,
+		Longitude:          100.3333,
+		VerificationStatus: "verified",
+		VerifiedAt:         &recent,
+	})
+
+	svc := NewService(repo)
+	handler := NewHandler(svc, nil)
+	handler.RegisterRoutes(r.Group("/api/v1"))
+
+	queries := []string{
+		"/api/v1/destinations?lat=NaN&lng=100&newly_approved=true&radius_km=200",
+		"/api/v1/destinations?lat=Inf&lng=100&newly_approved=true&radius_km=200",
+		"/api/v1/destinations?lat=-95&lng=100&newly_approved=true&radius_km=200",
+		"/api/v1/destinations?lat=0&lng=0&newly_approved=true&radius_km=200",
+	}
+	for _, q := range queries {
+		req := httptest.NewRequest(http.MethodGet, q, nil)
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusOK {
+			t.Fatalf("query %s: expected 200 OK, got %d: %s", q, rec.Code, rec.Body.String())
+		}
+		var list []models.Destination
+		if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
+			t.Fatalf("query %s: expected valid JSON array, got error %v (body=%s)", q, err, rec.Body.String())
+		}
+		if len(list) == 0 {
+			t.Fatalf("query %s: expected newly approved fallback list when GPS is invalid, got empty", q)
+		}
+	}
+
+	// Verify radius_km > 0 is clamped to 10..500: Padang (-0.9471, 100.4172) to Lembah Anai (-0.4833, 100.3333) is ~52 km.
+	// With radius_km=1 (clamped to 10 km), Lembah Anai (~52 km) must be excluded.
+	reqSmall := httptest.NewRequest(http.MethodGet, "/api/v1/destinations?newly_approved=true&lat=-0.9471&lng=100.4172&radius_km=1", nil)
+	recSmall := httptest.NewRecorder()
+	r.ServeHTTP(recSmall, reqSmall)
+	if recSmall.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK for clamped small radius, got %d", recSmall.Code)
+	}
+	var smallList []models.Destination
+	if err := json.Unmarshal(recSmall.Body.Bytes(), &smallList); err != nil {
+		t.Fatalf("failed to decode smallList: %v", err)
+	}
+	if len(smallList) != 0 {
+		t.Fatalf("expected 0 destinations within clamped 10km radius, got %d", len(smallList))
+	}
+}

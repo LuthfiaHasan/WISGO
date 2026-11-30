@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:panorama_viewer/panorama_viewer.dart';
 import '../../../../core/network/api_config.dart';
 import '../../../../core/models/user_profile.dart';
@@ -50,6 +51,11 @@ import '../widgets/offline_banner.dart';
 /// Extension untuk menjembatani model FE-2 dengan layar detail FE-1
 extension SavedDestinationModelFe1Bridge on SavedDestinationModel {
   DestinationModel toFe1Destination() {
+    final hasCoords = latitude != null &&
+        longitude != null &&
+        latitude!.isFinite &&
+        longitude!.isFinite &&
+        !(latitude == 0 && longitude == 0);
     return DestinationModel(
       id: id,
       name: title,
@@ -57,8 +63,8 @@ extension SavedDestinationModelFe1Bridge on SavedDestinationModel {
       cityRegency: subRegion,
       description:
           'Destinasi wisata $title berlokasi di $subRegion, Sumatera Barat. Dikelola resmi dengan transparansi tiket dan fasilitas sesuai regulasi $perdaRef.',
-      latitude: -0.95,
-      longitude: 100.35,
+      latitude: hasCoords ? latitude! : -0.95,
+      longitude: hasCoords ? longitude! : 100.35,
       coverImage: imageUrl,
       crowdLevel: 'Sedang',
       distanceKm:
@@ -124,6 +130,8 @@ class SavedPlacesScreen extends StatefulWidget {
   final int initialTabIndex;
   final bool isGuest;
   final Future<List<String>> Function()? onLoadOpenTripCategories;
+  @visibleForTesting
+  final Future<({double lat, double lng})?> Function()? onFetchDeviceGps;
 
   const SavedPlacesScreen({
     super.key,
@@ -132,6 +140,7 @@ class SavedPlacesScreen extends StatefulWidget {
     this.initialTabIndex = 0,
     this.isGuest = false,
     this.onLoadOpenTripCategories,
+    this.onFetchDeviceGps,
   });
 
   @override
@@ -239,6 +248,13 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
   ];
 
   // Notifikasi & Pengingat Festival Budaya
+  static const Set<String> _staticPlaceholderNotifIds = {
+    'notif_1',
+    'notif_2',
+    'notif_3',
+    'notif_4',
+  };
+  final Set<String> _readNotificationIds = <String>{};
   final Set<String> _remindedFestivalIds = {'ev_harau'};
   final List<Map<String, dynamic>> _appNotifications = [
     {
@@ -476,12 +492,80 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
         onForegroundNewDestination: _refreshNewlyApprovedAndCatalog,
       ),
     );
+    unawaited(_resolveAndSyncDeviceGps());
     _fetchDestinationsFromBackend();
     _fetchNewlyApprovedDestinations();
     _fetchLiveNotificationsFromBackend();
     _fetchOpenTripsFromBackend();
     if (ApiConfig.isAuthenticated) {
       _fetchSavedPlacesFromBackend();
+    }
+  }
+
+  bool _isValidGps(double lat, double lng) {
+    if (!lat.isFinite || !lng.isFinite) return false;
+    if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return false;
+    return !(lat == 0 && lng == 0);
+  }
+
+  Future<({double lat, double lng})?> _fetchDeviceGpsCoords() async {
+    if (widget.onFetchDeviceGps != null) {
+      return await widget.onFetchDeviceGps!();
+    }
+    if (_isOfflineMode) return null;
+    try {
+      final permission = await Geolocator.checkPermission();
+      if (permission != LocationPermission.whileInUse &&
+          permission != LocationPermission.always) {
+        return null;
+      }
+      if (!kIsWeb) {
+        try {
+          final lastKnown = await Geolocator.getLastKnownPosition();
+          if (lastKnown != null &&
+              _isValidGps(lastKnown.latitude, lastKnown.longitude)) {
+            return (lat: lastKnown.latitude, lng: lastKnown.longitude);
+          }
+        } catch (_) {
+          // Lanjutkan ke pembacaan posisi aktif jika posisi terakhir tidak tersedia.
+        }
+      }
+      final current = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.low,
+          timeLimit: Duration(seconds: 5),
+        ),
+      );
+      if (_isValidGps(current.latitude, current.longitude)) {
+        return (lat: current.latitude, lng: current.longitude);
+      }
+    } catch (_) {
+      // Aman di lingkungan web/desktop/test tanpa plugin GPS atau bila izin belum aktif.
+    }
+    return null;
+  }
+
+  Future<void> _resolveAndSyncDeviceGps() async {
+    if (_isOfflineMode && widget.onFetchDeviceGps == null) return;
+    try {
+      final coords = await _fetchDeviceGpsCoords();
+      if (!mounted || coords == null) return;
+      if (!_isValidGps(coords.lat, coords.lng)) return;
+
+      _userLat = coords.lat;
+      _userLng = coords.lng;
+
+      await PushNotificationService.instance.syncDeviceLocation(
+        lat: coords.lat,
+        lng: coords.lng,
+      );
+      if (!mounted || _isOfflineMode) return;
+      await Future.wait([
+        _fetchNewlyApprovedDestinations(),
+        _fetchLiveNotificationsFromBackend(),
+      ]);
+    } catch (_) {
+      // Tetap aman jika pembacaan GPS atau sinkronisasi perangkat gagal.
     }
   }
 
@@ -539,17 +623,9 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
           (response.data as List).isNotEmpty) {
         final liveList =
             SavedDestinationModel.fromBackendList(response.data as List<dynamic>);
-        final newlyFromCatalog =
-            liveList.where(_isNewlyApprovedDestination).toList();
         setState(() {
           _destinations = liveList;
-          if (newlyFromCatalog.isNotEmpty && _newDestinations.isEmpty) {
-            _newDestinations = newlyFromCatalog;
-          }
         });
-        if (newlyFromCatalog.isNotEmpty) {
-          unawaited(_maybeShowNewDestinationPopup(newlyFromCatalog.first));
-        }
         if (showFeedback) {
           _showAppToast(
             'Katalog diperbarui dari database (${liveList.length} destinasi)',
@@ -606,13 +682,14 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
         radiusKm: 200,
       );
       if (!mounted) return;
-      List<SavedDestinationModel> fresh = <SavedDestinationModel>[];
-      if (response.isSuccess && response.data != null) {
-        fresh = _extractDestinationModels(response.data)
-            .where(_isNewlyApprovedDestination)
-            .toList();
-      }
-      if (fresh.isEmpty) {
+      final List<SavedDestinationModel> fresh;
+      if (response.isSuccess) {
+        fresh = response.data != null
+            ? _extractDestinationModels(response.data)
+                .where(_isNewlyApprovedDestination)
+                .toList()
+            : <SavedDestinationModel>[];
+      } else {
         fresh = _destinations.where(_isNewlyApprovedDestination).toList();
       }
       if (!mounted) return;
@@ -620,7 +697,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
         _newDestinations = fresh;
       });
       if (fresh.isNotEmpty) {
-        await _maybeShowNewDestinationPopup(fresh.first);
+        await _maybeShowNewDestinationPopup(fresh);
       }
     } catch (_) {
       // Tetap aman tanpa error saat jaringan tidak tersedia atau GPS dilewati.
@@ -628,32 +705,47 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
   }
 
   Future<void> _maybeShowNewDestinationPopup(
-    SavedDestinationModel newest,
+    List<SavedDestinationModel> candidates,
   ) async {
     if (!mounted ||
         _isOfflineMode ||
         _activeTabIndex != 0 ||
         _hasTriggeredDiscoveryPopupThisSession ||
-        _isDiscoveryPopupVisible) {
+        _isDiscoveryPopupVisible ||
+        candidates.isEmpty) {
       return;
     }
-    final id = newest.id.trim();
-    if (id.isEmpty) return;
+
+    SavedDestinationModel? unseen;
+    for (final item in candidates) {
+      final id = item.id.trim();
+      if (id.isEmpty) continue;
+      final alreadySeen =
+          await PushNotificationService.instance.hasSeenNewDestination(id);
+      if (!mounted ||
+          _hasTriggeredDiscoveryPopupThisSession ||
+          _isDiscoveryPopupVisible) {
+        return;
+      }
+      if (!alreadySeen) {
+        unseen = item;
+        break;
+      }
+    }
+    if (unseen == null || !mounted) return;
 
     _hasTriggeredDiscoveryPopupThisSession = true;
-    final alreadySeen =
-        await PushNotificationService.instance.hasSeenNewDestination(id);
-    if (alreadySeen || !mounted) return;
-
-    await PushNotificationService.instance.markNewDestinationSeen(id);
+    await PushNotificationService.instance.markNewDestinationSeen(
+      unseen.id.trim(),
+    );
     if (!mounted) return;
 
     _isDiscoveryPopupVisible = true;
     try {
       await NewDestinationDiscoveryPopup.show(
         context,
-        destination: newest,
-        onExplore: () => _openDestinationDetailModal(newest),
+        destination: unseen,
+        onExplore: () => _openDestinationDetailModal(unseen!),
       );
     } finally {
       _isDiscoveryPopupVisible = false;
@@ -676,16 +768,21 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
     if (targetId.isEmpty || !mounted) return;
     final lowerTarget = targetId.toLowerCase();
 
+    bool matchesDestination(SavedDestinationModel item) {
+      return item.id.trim().toLowerCase() == lowerTarget ||
+          (item.backendId?.trim().toLowerCase() == lowerTarget);
+    }
+
     SavedDestinationModel? cached;
     for (final item in _newDestinations) {
-      if (item.id.trim().toLowerCase() == lowerTarget) {
+      if (matchesDestination(item)) {
         cached = item;
         break;
       }
     }
     if (cached == null) {
       for (final item in _destinations) {
-        if (item.id.trim().toLowerCase() == lowerTarget) {
+        if (matchesDestination(item)) {
           cached = item;
           break;
         }
@@ -773,7 +870,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
         lng: _userLng,
         radiusKm: 200,
       );
-      if (!mounted || !response.isSuccess || response.data == null) return;
+      if (!mounted || !response.isSuccess) return;
 
       List<dynamic>? rawList;
       if (response.data is List) {
@@ -786,37 +883,42 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
           rawList = dataMap['items'] as List<dynamic>;
         }
       }
-      if (rawList == null || rawList.isEmpty) return;
 
       final liveItems = <Map<String, dynamic>>[];
-      for (final item in rawList) {
-        if (item is! Map<String, dynamic>) continue;
-        final id = (item['id'] ?? '').toString().trim();
-        final title = (item['title'] ?? '').toString().trim();
-        if (title.isEmpty) continue;
-        final rawType =
-            (item['notification_type'] ?? item['type'] ?? 'general').toString();
-        final refId =
-            (item['reference_id'] ?? item['destination_id'] ?? '').toString().trim();
-        liveItems.add({
-          'id': id.isNotEmpty ? id : 'live-${liveItems.length}',
-          'title': title,
-          'message': (item['message'] ?? '').toString(),
-          'time': _formatNotificationTime(item['created_at']?.toString()),
-          'isRead': item['is_read'] == true,
-          'type': _mapBackendNotificationType(rawType),
-          if (refId.isNotEmpty) 'referenceId': refId,
-          if (item['distance_km'] is num)
-            'distanceKm': (item['distance_km'] as num).toDouble(),
-        });
+      if (rawList != null) {
+        for (final item in rawList) {
+          if (item is! Map<String, dynamic>) continue;
+          final id = (item['id'] ?? '').toString().trim();
+          final title = (item['title'] ?? '').toString().trim();
+          if (title.isEmpty) continue;
+          final rawType =
+              (item['notification_type'] ?? item['type'] ?? 'general').toString();
+          final refId =
+              (item['reference_id'] ?? item['destination_id'] ?? '').toString().trim();
+          final resolvedId = id.isNotEmpty ? id : 'live-${liveItems.length}';
+          liveItems.add({
+            'id': resolvedId,
+            'title': title,
+            'message': (item['message'] ?? '').toString(),
+            'time': _formatNotificationTime(item['created_at']?.toString()),
+            'isRead': (item['is_read'] == true) ||
+                _readNotificationIds.contains(resolvedId),
+            'type': _mapBackendNotificationType(rawType),
+            if (refId.isNotEmpty) 'referenceId': refId,
+            if (item['distance_km'] is num)
+              'distanceKm': (item['distance_km'] as num).toDouble(),
+          });
+        }
       }
 
-      if (liveItems.isEmpty || !mounted) return;
+      if (!mounted) return;
       setState(() {
         final liveIds = liveItems.map((e) => e['id']?.toString()).toSet();
-        final preserved = _appNotifications
-            .where((existing) => !liveIds.contains(existing['id']?.toString()))
-            .toList();
+        final preserved = _appNotifications.where((existing) {
+          final existingId = existing['id']?.toString() ?? '';
+          return !_staticPlaceholderNotifIds.contains(existingId) &&
+              !liveIds.contains(existingId);
+        }).toList();
         _appNotifications
           ..clear()
           ..addAll(liveItems)
@@ -5607,6 +5709,10 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                                   setState(() {
                                     for (var n in _appNotifications) {
                                       n['isRead'] = true;
+                                      final nid = n['id']?.toString().trim() ?? '';
+                                      if (nid.isNotEmpty) {
+                                        _readNotificationIds.add(nid);
+                                      }
                                     }
                                   });
                                   setNotifState(() {});
@@ -5720,6 +5826,10 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                                     onTap: () {
                                       setState(() {
                                         notif['isRead'] = true;
+                                        final nid = notif['id']?.toString().trim() ?? '';
+                                        if (nid.isNotEmpty) {
+                                          _readNotificationIds.add(nid);
+                                        }
                                       });
                                       setNotifState(() {});
 

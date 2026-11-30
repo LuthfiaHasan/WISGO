@@ -63,14 +63,23 @@ func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 }
 
 func parseGPS(c *gin.Context) (bool, float64, float64) {
-	latStr := c.Query("lat")
-	lngStr := c.Query("lng")
+	latStr := strings.TrimSpace(c.Query("lat"))
+	lngStr := strings.TrimSpace(c.Query("lng"))
 	if latStr == "" || lngStr == "" {
 		return false, 0, 0
 	}
 	lat, err1 := strconv.ParseFloat(latStr, 64)
 	lng, err2 := strconv.ParseFloat(lngStr, 64)
 	if err1 != nil || err2 != nil {
+		return false, 0, 0
+	}
+	if math.IsNaN(lat) || math.IsInf(lat, 0) || math.IsNaN(lng) || math.IsInf(lng, 0) {
+		return false, 0, 0
+	}
+	if lat < -90 || lat > 90 || lng < -180 || lng > 180 {
+		return false, 0, 0
+	}
+	if lat == 0 && lng == 0 {
 		return false, 0, 0
 	}
 	return true, lat, lng
@@ -107,7 +116,7 @@ func (h *Handler) GetDestinations(c *gin.Context) {
 	radiusKm := 0.0
 	if rawRadius := strings.TrimSpace(c.Query("radius_km")); rawRadius != "" {
 		if parsed, err := strconv.ParseFloat(rawRadius, 64); err == nil && !math.IsNaN(parsed) && !math.IsInf(parsed, 0) && parsed > 0 {
-			radiusKm = parsed
+			radiusKm = clampNotifyRadius(parsed, defaultNotifyRadiusKm)
 		}
 	}
 

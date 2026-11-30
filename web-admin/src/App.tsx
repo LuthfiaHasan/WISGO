@@ -165,16 +165,19 @@ export const App: React.FC = () => {
     if (res.syncedRemote) {
       setBackendOnline(true);
       const pushSuffix =
-        opts?.notifyNearby === true
+        opts?.isNew && opts?.notifyNearby === true
           ? ` · Antrean push radius ${opts.notifyRadiusKm ?? DEFAULT_NOTIFY_RADIUS_KM} km diproses`
           : '';
       showToast(`${message} (Tersinkron ke Backend Go${pushSuffix})`, 'success');
     } else {
       const offlineNote =
-        opts?.notifyNearby === true
+        opts?.isNew && opts?.notifyNearby === true
           ? 'Tersimpan lokal — backend offline, push notifikasi TIDAK dikirim'
           : 'Tersimpan lokal — backend offline';
-      showToast(`${message} (${offlineNote})`, opts?.notifyNearby === true ? 'warning' : 'success');
+      showToast(
+        `${message} (${offlineNote})`,
+        opts?.isNew && opts?.notifyNearby === true ? 'warning' : 'success'
+      );
     }
   };
 

@@ -28,13 +28,14 @@ class PushNotificationService {
 
   static final PushNotificationService instance = PushNotificationService._();
 
-  final bool? _isAndroidOverride;
+  bool? _isAndroidOverride;
   final FlutterLocalNotificationsPlugin _localNotifications =
       FlutterLocalNotificationsPlugin();
 
   bool _isPushActive = false;
   bool _initialized = false;
   String? _cachedFcmToken;
+  String? _pendingDeepLinkDestId;
   double? _lastLat;
   double? _lastLng;
   void Function(String destinationId)? _onOpenDestination;
@@ -79,6 +80,13 @@ class PushNotificationService {
     _onOpenDestination = onOpenDestination;
     _onForegroundNewDestination = onForegroundNewDestination;
 
+    // Replay deep-link yang tertunda sebelum SavedPlacesScreen terpasang.
+    final pendingDestId = _pendingDeepLinkDestId;
+    if (pendingDestId != null && pendingDestId.isNotEmpty) {
+      _pendingDeepLinkDestId = null;
+      _onOpenDestination?.call(pendingDestId);
+    }
+
     if (!_isAndroid) {
       _isPushActive = false;
       return;
@@ -118,7 +126,7 @@ class PushNotificationService {
         onDidReceiveNotificationResponse: (details) {
           final destId = details.payload?.trim() ?? '';
           if (destId.isNotEmpty) {
-            _onOpenDestination?.call(destId);
+            _dispatchOrQueueDeepLink(destId);
           }
         },
       );
@@ -134,27 +142,14 @@ class PushNotificationService {
               AndroidFlutterLocalNotificationsPlugin>()
           ?.createNotificationChannel(channel);
 
+      // Daftarkan seluruh listener terlebih dahulu sebelum jaringan registrasi token berjalan.
       try {
-        final token = await messaging.getToken();
-        if (token != null && token.trim().isNotEmpty) {
-          _cachedFcmToken = token.trim();
-          await _registerCurrentToken(lat: _lastLat, lng: _lastLng);
+        final initialMessage = await messaging.getInitialMessage();
+        if (initialMessage != null) {
+          _handleMessageTap(initialMessage);
         }
       } catch (_) {
-        // Token akan dicoba lagi via onTokenRefresh atau syncDeviceLocation.
-      }
-
-      await _tokenRefreshSub?.cancel();
-      _tokenRefreshSub = messaging.onTokenRefresh.listen((newToken) async {
-        final trimmed = newToken.trim();
-        if (trimmed.isEmpty) return;
-        _cachedFcmToken = trimmed;
-        await _registerCurrentToken(lat: _lastLat, lng: _lastLng);
-      });
-
-      final initialMessage = await messaging.getInitialMessage();
-      if (initialMessage != null) {
-        _handleMessageTap(initialMessage);
+        // Abaikan bila getInitialMessage gagal pada level plugin.
       }
 
       await _onMessageOpenedSub?.cancel();
@@ -169,23 +164,64 @@ class PushNotificationService {
         } catch (_) {
           // Tetap panggil callback foreground meski notifikasi lokal gagal ditampilkan.
         }
-        final callback = _onForegroundNewDestination;
-        if (callback != null) {
-          await callback();
+        try {
+          final callback = _onForegroundNewDestination;
+          if (callback != null) {
+            await callback();
+          }
+        } catch (_) {
+          // Jangan lempar unhandled exception dari callback foreground.
+        }
+      });
+
+      await _tokenRefreshSub?.cancel();
+      _tokenRefreshSub = messaging.onTokenRefresh.listen((newToken) async {
+        try {
+          final trimmed = newToken.trim();
+          if (trimmed.isEmpty) return;
+          _cachedFcmToken = trimmed;
+          await _registerCurrentToken(lat: _lastLat, lng: _lastLng);
+        } catch (_) {
+          // Aman bila gagal sinkronisasi saat token refresh.
         }
       });
 
       _isPushActive = true;
       _initialized = true;
+
+      unawaited(_fetchAndRegisterInitialToken(messaging));
     } catch (_) {
       _isPushActive = false;
+    }
+  }
+
+  Future<void> _fetchAndRegisterInitialToken(FirebaseMessaging messaging) async {
+    try {
+      final token = await messaging.getToken();
+      if (token != null && token.trim().isNotEmpty) {
+        _cachedFcmToken = token.trim();
+        await _registerCurrentToken(lat: _lastLat, lng: _lastLng);
+      }
+    } catch (_) {
+      // Token akan dicoba lagi via onTokenRefresh atau syncDeviceLocation.
+    }
+  }
+
+  void _dispatchOrQueueDeepLink(String destinationId) {
+    final id = destinationId.trim();
+    if (id.isEmpty) return;
+    final callback = _onOpenDestination;
+    if (callback != null) {
+      callback(id);
+    } else {
+      _pendingDeepLinkDestId = id;
     }
   }
 
   void _handleMessageTap(RemoteMessage message) {
     final destId = message.data['destination_id']?.toString().trim() ?? '';
     if (destId.isNotEmpty) {
-      _onOpenDestination?.call(destId);
+      _dispatchOrQueueDeepLink(destId);
     }
   }
 
@@ -219,46 +255,54 @@ class PushNotificationService {
   }
 
   Future<void> _registerCurrentToken({double? lat, double? lng}) async {
-    final token = _cachedFcmToken?.trim() ?? '';
-    if (token.isEmpty) return;
+    try {
+      final token = _cachedFcmToken?.trim() ?? '';
+      if (token.isEmpty) return;
 
-    final deviceId = await _getOrCreateDeviceId();
-    await ApiService.registerDevice(
-      deviceId: deviceId,
-      fcmToken: token,
-      platform: 'android',
-      latitude: lat,
-      longitude: lng,
-      notificationsEnabled: true,
-    );
+      final deviceId = await _getOrCreateDeviceId();
+      await ApiService.registerDevice(
+        deviceId: deviceId,
+        fcmToken: token,
+        platform: 'android',
+        latitude: lat,
+        longitude: lng,
+        notificationsEnabled: true,
+      );
+    } catch (_) {
+      // Jangan lempar unhandled exception bila jaringan/plugin gagal.
+    }
   }
 
   /// Sinkronkan koordinat GPS terbaru (serta relasi user_id saat login/logout) ke backend.
   Future<void> syncDeviceLocation({double? lat, double? lng}) async {
-    if (lat != null && lng != null) {
-      _lastLat = lat;
-      _lastLng = lng;
-    }
+    try {
+      if (lat != null && lng != null) {
+        _lastLat = lat;
+        _lastLng = lng;
+      }
 
-    if (!_isAndroid || !_isPushActive) {
-      return;
-    }
-
-    if (_cachedFcmToken == null || _cachedFcmToken!.isEmpty) {
-      try {
-        final token = await FirebaseMessaging.instance.getToken();
-        if (token != null && token.trim().isNotEmpty) {
-          _cachedFcmToken = token.trim();
-        }
-      } catch (_) {
+      if (!_isAndroid || !_isPushActive) {
         return;
       }
-    }
 
-    await _registerCurrentToken(
-      lat: lat ?? _lastLat,
-      lng: lng ?? _lastLng,
-    );
+      if (_cachedFcmToken == null || _cachedFcmToken!.isEmpty) {
+        try {
+          final token = await FirebaseMessaging.instance.getToken();
+          if (token != null && token.trim().isNotEmpty) {
+            _cachedFcmToken = token.trim();
+          }
+        } catch (_) {
+          return;
+        }
+      }
+
+      await _registerCurrentToken(
+        lat: lat ?? _lastLat,
+        lng: lng ?? _lastLng,
+      );
+    } catch (_) {
+      // Aman terhadap error jaringan atau plugin di latar belakang.
+    }
   }
 
   /// Cek apakah destinasi baru ini sudah pernah ditampilkan pada Pop-up In-App perangkat ini.
@@ -287,9 +331,34 @@ class PushNotificationService {
   /// Helper khusus unit/widget test untuk memicu alur deep-link notifikasi secara langsung.
   @visibleForTesting
   void triggerDeepLinkForTesting(String destinationId) {
-    final id = destinationId.trim();
-    if (id.isNotEmpty) {
-      _onOpenDestination?.call(id);
-    }
+    _dispatchOrQueueDeepLink(destinationId);
+  }
+
+  /// Helper khusus unit/widget test untuk mengaktifkan state Android push tanpa plugin Firebase.
+  @visibleForTesting
+  void configureForTesting({
+    bool? isAndroid,
+    bool? isPushActive,
+    bool? initialized,
+    String? fcmToken,
+  }) {
+    if (isAndroid != null) _isAndroidOverride = isAndroid;
+    if (isPushActive != null) _isPushActive = isPushActive;
+    if (initialized != null) _initialized = initialized;
+    if (fcmToken != null) _cachedFcmToken = fcmToken;
+  }
+
+  /// Reset state singleton antar pengujian widget/unit.
+  @visibleForTesting
+  void resetForTesting() {
+    _isAndroidOverride = null;
+    _isPushActive = false;
+    _initialized = false;
+    _cachedFcmToken = null;
+    _pendingDeepLinkDestId = null;
+    _lastLat = null;
+    _lastLng = null;
+    _onOpenDestination = null;
+    _onForegroundNewDestination = null;
   }
 }

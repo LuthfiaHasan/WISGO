@@ -200,16 +200,21 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
     return null;
   }
 
-  (double, double) _parseCoordinates(String raw) {
+  (double, double)? _parseValidCoordinates(String raw) {
     final parts = raw.split(',');
-    if (parts.length == 2) {
-      final lat = double.tryParse(parts[0].trim());
-      final lng = double.tryParse(parts[1].trim());
-      if (lat != null && lng != null && lat.isFinite && lng.isFinite) {
-        return (lat, lng);
-      }
+    if (parts.length != 2) return null;
+    final lat = double.tryParse(parts[0].trim());
+    final lng = double.tryParse(parts[1].trim());
+    if (lat == null || lng == null || !lat.isFinite || !lng.isFinite) {
+      return null;
     }
-    return (-0.098412, 100.672195);
+    if (lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+      return null;
+    }
+    if (lat == 0 && lng == 0) {
+      return null;
+    }
+    return (lat, lng);
   }
 
   Future<void> _handleSubmitProposal() async {
@@ -221,6 +226,26 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
     final proposer = _proposerController.text.trim().isNotEmpty
         ? _proposerController.text.trim()
         : 'Wisatawan WISGO';
+
+    final coords = _parseValidCoordinates(gpsRaw);
+    if (coords == null) {
+      const gpsErr =
+          'Koordinat GPS tidak valid. Gunakan format Latitude (-90..90), Longitude (-180..180) dan bukan (0, 0).';
+      setState(() => _duplicateError = gpsErr);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text(
+            gpsErr,
+            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+          ),
+          backgroundColor: AppColors.terracotta,
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          duration: const Duration(seconds: 3),
+        ),
+      );
+      return;
+    }
 
     final duplicateMessage = _checkDuplicateLocation(name, gpsRaw);
     if (duplicateMessage != null) {
@@ -245,7 +270,7 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
       _isSubmitting = true;
     });
 
-    final (lat, lng) = _parseCoordinates(gpsRaw);
+    final (lat, lng) = coords;
     final description = _descController.text.trim().isNotEmpty
         ? _descController.text.trim()
         : 'Usulan destinasi wisata $_selectedCategory di $_selectedRegion.';
@@ -975,6 +1000,8 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppColors.forest,
                       foregroundColor: AppColors.cream,
+                      disabledBackgroundColor: AppColors.forest.withValues(alpha: 0.72),
+                      disabledForegroundColor: AppColors.cream,
                       elevation: 0,
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                     ),

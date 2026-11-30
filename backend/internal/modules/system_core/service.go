@@ -240,7 +240,7 @@ func (s *service) listPersonalNotificationsFromDB(db *sql.DB, userID string) ([]
 	return list, true
 }
 
-func (s *service) listRadiusBroadcastsFromDB(db *sql.DB, hasGPS bool, lat, lng, radiusKm float64) []SystemNotificationItem {
+func (s *service) listRadiusBroadcastsFromDB(db *sql.DB, hasGPS bool, lat, lng float64) []SystemNotificationItem {
 	var (
 		rows *sql.Rows
 		err  error
@@ -311,9 +311,6 @@ func (s *service) listRadiusBroadcastsFromDB(db *sql.DB, hasGPS bool, lat, lng, 
 			&item.CreatedAt,
 		); scanErr == nil {
 			item.DistanceKm = math.Round(item.DistanceKm*100) / 100
-			if useGPS && radiusKm > 0 && item.DistanceKm > radiusKm {
-				continue
-			}
 			list = append(list, item)
 		}
 	}
@@ -345,9 +342,6 @@ func (s *service) ListNotificationsWithLocation(userID string, hasGPS bool, lat,
 	var radiusItems []SystemNotificationItem
 	if s.broadcasts != nil {
 		for _, rec := range s.broadcasts.ListRadiusBroadcasts(lat, lng, useGPS) {
-			if useGPS && radiusKm > 0 && rec.DistanceKm > radiusKm {
-				continue
-			}
 			radiusItems = append(radiusItems, SystemNotificationItem{
 				ID:               rec.ID,
 				NotificationType: rec.NotificationType,
@@ -362,7 +356,7 @@ func (s *service) ListNotificationsWithLocation(userID string, hasGPS bool, lat,
 			})
 		}
 	} else if dbConnected {
-		radiusItems = s.listRadiusBroadcastsFromDB(db, useGPS, lat, lng, radiusKm)
+		radiusItems = s.listRadiusBroadcastsFromDB(db, useGPS, lat, lng)
 	}
 
 	merged := make([]SystemNotificationItem, 0, len(personal)+len(radiusItems))
@@ -377,6 +371,9 @@ func (s *service) ListNotificationsWithLocation(userID string, hasGPS bool, lat,
 		merged = append(merged, item)
 	}
 	for _, item := range radiusItems {
+		if useGPS && radiusKm > 0 && item.DistanceKm > radiusKm {
+			continue
+		}
 		if item.ID != "" {
 			if _, dup := seen[item.ID]; dup {
 				continue

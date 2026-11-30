@@ -173,6 +173,9 @@ class SavedDestinationModel {
   final List<TariffItem> tariffs;
   final DateTime? verifiedAt;
   final bool isNew;
+  final String? backendId;
+  final double? latitude;
+  final double? longitude;
 
   const SavedDestinationModel({
     required this.id,
@@ -198,6 +201,9 @@ class SavedDestinationModel {
     required this.tariffs,
     this.verifiedAt,
     this.isNew = false,
+    this.backendId,
+    this.latitude,
+    this.longitude,
   });
 
   String get shortLabel =>
@@ -392,6 +398,18 @@ class SavedDestinationModel {
         ? DateTime.tryParse(rawVerifiedAt)
         : null;
     final parsedIsNew = json['is_new'] == true;
+    final trimmedBackendId = rawId.trim().isNotEmpty ? rawId.trim() : null;
+    final rawLat = (json['latitude'] as num?)?.toDouble();
+    final rawLng = (json['longitude'] as num?)?.toDouble();
+    final hasValidCoords = rawLat != null &&
+        rawLng != null &&
+        rawLat.isFinite &&
+        rawLng.isFinite &&
+        rawLat >= -90 &&
+        rawLat <= 90 &&
+        rawLng >= -180 &&
+        rawLng <= 180 &&
+        !(rawLat == 0 && rawLng == 0);
 
     return SavedDestinationModel(
       id: resolvedId,
@@ -439,6 +457,9 @@ class SavedDestinationModel {
           : (local?.tariffs ?? const []),
       verifiedAt: parsedVerifiedAt,
       isNew: parsedIsNew,
+      backendId: trimmedBackendId,
+      latitude: hasValidCoords ? rawLat : local?.latitude,
+      longitude: hasValidCoords ? rawLng : local?.longitude,
     );
   }
 

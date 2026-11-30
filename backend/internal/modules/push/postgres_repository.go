@@ -49,7 +49,7 @@ func (r *postgresRepository) ensureTables() {
 		`CREATE INDEX IF NOT EXISTS idx_device_tokens_active_platform ON device_tokens (platform, notifications_enabled) WHERE notifications_enabled = TRUE;`,
 		`ALTER TABLE IF EXISTS destinations ADD COLUMN IF NOT EXISTS verified_at TIMESTAMPTZ;`,
 		`ALTER TABLE IF EXISTS destinations ADD COLUMN IF NOT EXISTS notification_sent_at TIMESTAMPTZ;`,
-		`UPDATE destinations SET verified_at = COALESCE(updated_at, created_at) WHERE verification_status = 'verified' AND verified_at IS NULL;`,
+		`UPDATE destinations SET verified_at = LEAST(COALESCE(updated_at, created_at, NOW()), NOW() - INTERVAL '30 days'), notification_sent_at = COALESCE(notification_sent_at, NOW() - INTERVAL '30 days') WHERE verification_status = 'verified' AND verified_at IS NULL;`,
 		`ALTER TABLE IF EXISTS notifikasi ALTER COLUMN user_id DROP NOT NULL;`,
 		`ALTER TABLE IF EXISTS notifikasi ADD COLUMN IF NOT EXISTS target_scope VARCHAR(30) NOT NULL DEFAULT 'user';`,
 		`ALTER TABLE IF EXISTS notifikasi ADD COLUMN IF NOT EXISTS target_lat DOUBLE PRECISION NULL;`,
@@ -94,6 +94,14 @@ func (r *postgresRepository) UpsertDevice(d DeviceToken) (DeviceToken, error) {
 	if d.LastLat != nil && d.LastLng != nil && hasValidCoordinates(*d.LastLat, *d.LastLng) {
 		latArg = *d.LastLat
 		lngArg = *d.LastLng
+	}
+
+	if _, err := r.db.Exec(
+		`UPDATE device_tokens SET notifications_enabled = FALSE, updated_at = NOW() WHERE fcm_token = $1 AND device_id <> $2 AND notifications_enabled = TRUE;`,
+		fcmToken,
+		deviceID,
+	); err != nil {
+		log.Printf("[Push WARN] Gagal menonaktifkan token FCM duplikat lintas device_id: %v", err)
 	}
 
 	query := `
