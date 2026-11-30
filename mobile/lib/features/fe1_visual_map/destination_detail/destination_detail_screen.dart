@@ -9,6 +9,8 @@ import '../../auth/presentation/screens/login_screen.dart';
 import '../../auth/services/auth_session.dart';
 import '../../fair_price/data/models/fair_price_tariff_model.dart';
 import '../../fair_price/presentation/widgets/fair_price_barometer_table.dart';
+import '../../reports/presentation/widgets/destination_closure_report_sheet.dart';
+import '../../reports/services/destination_closure_report_service.dart';
 import '../../saved/presentation/widgets/destination_story_share_sheet.dart';
 import '../../saved/services/destination_review_store.dart';
 import '../models/destination_model.dart';
@@ -52,6 +54,8 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
   @override
   void initState() {
     super.initState();
+    DestinationClosureReportService.instance.closedDestinations
+        .addListener(_onClosureChanged);
     _selectedSection = widget.initialSection.clamp(0, 2);
     _isBookmarked = widget.initialBookmarked;
     _matchedPlace = widget.fullData ??
@@ -65,6 +69,17 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
         .reviewsForDestination(_matchedPlace);
     _extraReviewsCount = DestinationReviewStore.instance
         .extraCountFor(_matchedPlace.id);
+  }
+
+  @override
+  void dispose() {
+    DestinationClosureReportService.instance.closedDestinations
+        .removeListener(_onClosureChanged);
+    super.dispose();
+  }
+
+  void _onClosureChanged() {
+    if (mounted) setState(() {});
   }
 
   IconData _getFacilityIcon(String facility) {
@@ -194,6 +209,16 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                   ),
                 ),
               ),
+              Padding(
+                padding: const EdgeInsets.only(right: 12),
+                child: Center(
+                  child: _buildHeroCircleAction(
+                    icon: Icons.flag_outlined,
+                    tooltip: 'Lapor Lokasi Tutup / Bencana',
+                    onTap: _openClosureReportSheet,
+                  ),
+                ),
+              ),
             ],
             flexibleSpace: FlexibleSpaceBar(
               background: _buildHeroPhoto(dest),
@@ -207,6 +232,18 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  // Banner Peringatan Jika Destinasi Ditutup Permanen (Galodo/Banjir/Adat)
+                  Builder(
+                    builder: (context) {
+                      final closure = DestinationClosureReportService.instance
+                          .getClosureStatus(_matchedPlace.id);
+                      if (closure != null) {
+                        return _buildClosureNoticeBanner(closure);
+                      }
+                      return const SizedBox.shrink();
+                    },
+                  ),
+
                   // Segmented Switcher: Panduan | Tarif & Fasilitas | Ulasan
                   _buildSectionSwitcher(),
                   const SizedBox(height: 18),
@@ -687,6 +724,10 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
 
         // Tips Menjaga Tempat Ini
         _buildTipsCard(dest.tips),
+        const SizedBox(height: 18),
+
+        // Lapor Lokasi Tutup / Bencana Alam (Galodo/Banjir)
+        _buildReportClosureCard(),
       ],
     );
   }
@@ -1109,6 +1150,205 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildClosureNoticeBanner(DestinationClosureStatus closure) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFF1F0),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFFFA39E), width: 1.5),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.terracotta.withValues(alpha: 0.08),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(6),
+                decoration: const BoxDecoration(
+                  color: Color(0xFFCF1322),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.do_not_disturb_on_rounded,
+                  color: Colors.white,
+                  size: 16,
+                ),
+              ),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  'DESTINASI RESMI DITUTUP PERMANEN',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w900,
+                    color: Color(0xFFCF1322),
+                    letterSpacing: 0.5,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Penyebab: ${closure.reason}',
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w800,
+              color: AppColors.ink,
+            ),
+          ),
+          const SizedBox(height: 3),
+          Text(
+            closure.description,
+            style: const TextStyle(
+              fontSize: 11.5,
+              height: 1.4,
+              color: Color(0xFF595959),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Diverifikasi: ${closure.verifiedBy}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFFCF1322),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              TextButton(
+                onPressed: () {
+                  DestinationClosureReportService.instance
+                      .reopenDestination(closure.destinationId);
+                  setState(() {});
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Status destinasi dinormalisasi kembali.'),
+                      backgroundColor: AppColors.forest,
+                    ),
+                  );
+                },
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                child: const Text(
+                  'Buka Kembali (Admin)',
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.forest,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildReportClosureCard() {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.warmBorder),
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: AppColors.terracotta.withValues(alpha: 0.12),
+              shape: BoxShape.circle,
+            ),
+            child: const Icon(
+              Icons.report_problem_rounded,
+              color: AppColors.terracotta,
+              size: 20,
+            ),
+          ),
+          const SizedBox(width: 10),
+          const Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Lapor Lokasi Hilang / Tutup Permanen',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.ink,
+                  ),
+                ),
+                SizedBox(height: 2),
+                Text(
+                  'Tertimbun galodo, banjir, longsor, atau ditutup adat? Laporkan agar diverifikasi dan ditutup dari WISGO.',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: AppColors.muted,
+                    height: 1.35,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 6),
+          OutlinedButton(
+            onPressed: _openClosureReportSheet,
+            style: OutlinedButton.styleFrom(
+              foregroundColor: AppColors.terracotta,
+              side: const BorderSide(color: AppColors.terracotta),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              minimumSize: Size.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+            child: const Text(
+              'Lapor',
+              style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _openClosureReportSheet() {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => DestinationClosureReportSheet(
+        destination: _matchedPlace,
+        onReportProcessed: () {
+          setState(() {});
+        },
       ),
     );
   }
