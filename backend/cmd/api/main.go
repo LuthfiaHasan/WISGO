@@ -30,8 +30,10 @@ func setupRouter(cfg *config.Config) *gin.Engine {
 
 	r := gin.Default()
 	r.Use(middleware.CORSMiddleware())
+	r.Use(middleware.SecurityHeadersAndGuardMiddleware())
 
 	db := database.GetDB()
+	r.Use(middleware.TelemetryAuditMiddleware(db))
 
 	// Health Check
 	r.GET("/health", func(c *gin.Context) {
@@ -68,7 +70,7 @@ func setupRouter(cfg *config.Config) *gin.Engine {
 		destRepo = destination.NewRepository()
 	}
 	destService := destination.NewService(destRepo)
-	destHandler := destination.NewHandler(destService, cache)
+	destHandler := destination.NewHandler(destService, cache).WithRateLimiter(rateLimiter)
 	destHandler.RegisterRoutes(v1)
 
 	// Modul D2: Tur Imersif 360° Aerial-to-Ground & CMS Studio 4-Pin (Pilar 1)
@@ -120,6 +122,16 @@ func setupRouter(cfg *config.Config) *gin.Engine {
 	systemService := system_core.NewService(systemRepo, cache, rateLimiter)
 	systemHandler := system_core.NewHandler(systemService)
 	systemHandler.RegisterRoutes(v1)
+
+	// Background Worker Auto-Delete 90 Hari untuk tabel trip_chat_messages & notifikasi chat
+	go func() {
+		_ = systemService.PurgeExpiredTripChatMessages()
+		ticker := time.NewTicker(1 * time.Hour)
+		defer ticker.Stop()
+		for range ticker.C {
+			_ = systemService.PurgeExpiredTripChatMessages()
+		}
+	}()
 
 	// ==========================================
 	// 3. MODUL BE-2 (WISGO / RANCAK.IN)

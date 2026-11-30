@@ -4,8 +4,6 @@
 --            Kolom Production BE-1 di Supabase PostgreSQL
 -- =============================================================================
 
-BEGIN;
-
 -- 1. Pastikan tabel categories mendukung skema v2 maupun skema ringkas
 ALTER TABLE categories ADD COLUMN IF NOT EXISTS slug VARCHAR(100);
 ALTER TABLE categories ADD COLUMN IF NOT EXISTS module_type VARCHAR(50) DEFAULT 'destination';
@@ -22,12 +20,7 @@ VALUES
     ('cat-hidden-gem', 'hidden-gem', 'Hidden Gem', 'destination', 'Destinasi wisata tersembunyi yang masih asri, sepi pengunjung, dan membutuhkan edukasi kelestarian khusus.', 'https://cdn.wisgo.sumbarprov.go.id/icons/cat-hiddengem.png', '#00695C', 3, TRUE),
     ('cat-religi', 'religi', 'Religi', 'destination', 'Wisata religi, masjid berarsitektur khas Minangkabau, surau tua bersejarah, dan ziarah ulama.', 'https://cdn.wisgo.sumbarprov.go.id/icons/cat-religi.png', '#1565C0', 4, TRUE),
     ('cat-kuliner', 'kuliner', 'Kuliner', 'destination', 'Sentra kuliner legendaris Minangkabau, pasar kuliner tradisional, kapau, rendang, dan sate khas darek/pesisir.', 'https://cdn.wisgo.sumbarprov.go.id/icons/cat-kuliner.png', '#EF6C00', 5, TRUE)
-ON CONFLICT (id) DO UPDATE SET
-    slug = EXCLUDED.slug,
-    name = EXCLUDED.name,
-    description = EXCLUDED.description,
-    icon_url = EXCLUDED.icon_url,
-    is_active = TRUE;
+ON CONFLICT DO NOTHING;
 
 -- 3. Pastikan kolom category_id dan verification_status tersedia di destinations
 ALTER TABLE destinations ADD COLUMN IF NOT EXISTS category_id VARCHAR(64);
@@ -49,5 +42,3 @@ WHERE is_hidden_gem = FALSE AND category_id NOT IN ('cat-religi', 'cat-kuliner',
 
 UPDATE destinations SET category_id = 'cat-alam-geopark', category = 'Alam & Geopark'
 WHERE category_id IS NULL OR category_id NOT IN ('cat-alam-geopark', 'cat-budaya-nagari', 'cat-hidden-gem', 'cat-religi', 'cat-kuliner');
-
-COMMIT;
