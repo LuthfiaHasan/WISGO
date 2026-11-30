@@ -6,10 +6,12 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/LuthfiaHasan/WISGO/backend/internal/common"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/middleware"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/models"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/modules/push"
@@ -183,6 +185,7 @@ func TestDestinationSuite(t *testing.T) {
 			"description": "Air terjun alami tiga tingkat yang tersembunyi di perbukitan Bungus Teluk Kabung.",
 			"latitude": -1.025,
 			"longitude": 100.415,
+			"cover_image": "https://example.com/hidden-gem-cover.jpg",
 			"tips_menjaga": "Bawa kantong sampah sendiri dan dilarang membuat api unggun di area hutan lindung.",
 			"vehicle_access": "Hanya Motor / Jalan Kaki",
 			"cellular_signal": "Blank Spot",
@@ -398,7 +401,8 @@ func TestDestinationSuite(t *testing.T) {
 			"city_regency": "Kabupaten Lima Puluh Kota",
 			"description": "Tebing tersembunyi dengan pemandangan lembah memukau.",
 			"latitude": -0.098,
-			"longitude": 100.672
+			"longitude": 100.672,
+			"cover_image": "https://example.com/hidden-gem-cover.jpg"
 		}`)
 		reqUser := httptest.NewRequest(http.MethodPost, "/api/v1/destinations/hidden-gem", bytes.NewBuffer(userPayload))
 		reqUser.Header.Set("Content-Type", "application/json")
@@ -412,14 +416,17 @@ func TestDestinationSuite(t *testing.T) {
 }
 
 type spyDestinationNotifier struct {
-	mu     sync.Mutex
-	events []push.NewDestinationEvent
-	called chan push.NewDestinationEvent
+	mu           sync.Mutex
+	events       []push.NewDestinationEvent
+	called       chan push.NewDestinationEvent
+	statusEvents []push.SubmissionStatusEvent
+	statusCalled chan push.SubmissionStatusEvent
 }
 
 func newSpyDestinationNotifier() *spyDestinationNotifier {
 	return &spyDestinationNotifier{
-		called: make(chan push.NewDestinationEvent, 10),
+		called:       make(chan push.NewDestinationEvent, 10),
+		statusCalled: make(chan push.SubmissionStatusEvent, 10),
 	}
 }
 
@@ -429,6 +436,14 @@ func (s *spyDestinationNotifier) NotifyNewDestination(_ context.Context, ev push
 	s.mu.Unlock()
 	s.called <- ev
 	return push.BroadcastResult{TargetCount: 1, SentCount: 1, RadiusKm: ev.RadiusKm}
+}
+
+func (s *spyDestinationNotifier) NotifySubmissionStatus(_ context.Context, ev push.SubmissionStatusEvent) error {
+	s.mu.Lock()
+	s.statusEvents = append(s.statusEvents, ev)
+	s.mu.Unlock()
+	s.statusCalled <- ev
+	return nil
 }
 
 func (s *spyDestinationNotifier) count() int {
@@ -451,8 +466,9 @@ func TestVerifyDestination_IdempotentNoDuplicatePush(t *testing.T) {
 		"name": "Air Terjun Sarasah Baru",
 		"city_regency": "Kab. Lima Puluh Kota",
 		"description": "Air terjun baru di kawasan Harau.",
-		"latitude": -0.1023,
-		"longitude": 100.6728
+		"latitude": -0.0850,
+		"longitude": 100.6950,
+		"cover_image": "https://example.com/hidden-gem-cover.jpg"
 	}`)
 	reqSubmit := httptest.NewRequest(http.MethodPost, "/api/v1/destinations/hidden-gem", bytes.NewBuffer(submitBody))
 	reqSubmit.Header.Set("Authorization", "Bearer "+middleware.TokenTourist)
@@ -766,5 +782,401 @@ func TestGetDestinations_RejectsNaNInfAndInvalidGPS(t *testing.T) {
 	}
 	if len(smallList) != 0 {
 		t.Fatalf("expected 0 destinations within clamped 10km radius, got %d", len(smallList))
+	}
+}
+
+func TestCreateHiddenGem_ValidationAndCategorySupport(t *testing.T) {
+	r := setupTestRouter()
+
+	postHiddenGem := func(body []byte) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/destinations/hidden-gem", bytes.NewBuffer(body))
+		req.Header.Set("Authorization", "Bearer "+middleware.TokenTourist)
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+		return rec
+	}
+
+	t.Run("rejects empty cover_image with 400", func(t *testing.T) {
+		rec := postHiddenGem([]byte(`{
+			"name": "Air Terjun Tanpa Foto",
+			"city_regency": "Kab. Solok",
+			"description": "Air terjun alami dengan suasana hutan tropis yang sejuk.",
+			"latitude": -0.8050,
+			"longitude": 100.6550
+		}`))
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("expected 400 Bad Request for empty cover_image, got %d: %s", rec.Code, rec.Body.String())
+		}
+	})
+
+	t.Run("rejects illegal mime prefix, corrupt base64, and oversized data URI with 400", func(t *testing.T) {
+		invalidImages := []string{
+			"data:text/plain;base64,SGVsbG8=",
+			"data:image/png;base64,!!!not-base64!!!",
+			"data:image/jpeg;base64," + strings.Repeat("A", common.DefaultMaxPhotoDataURILen+64),
+		}
+		for _, img := range invalidImages {
+			payload, _ := json.Marshal(map[string]interface{}{
+				"name":         "Spot Foto Tidak Valid",
+				"city_regency": "Kab. Agam",
+				"description":  "Deskripsi lengkap minimal sepuluh karakter di Sumbar.",
+				"latitude":     -0.3100,
+				"longitude":    100.2800,
+				"cover_image":  img,
+			})
+			rec := postHiddenGem(payload)
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("expected 400 Bad Request for invalid cover_image prefix/size, got %d: %s", rec.Code, rec.Body.String())
+			}
+		}
+	})
+
+	t.Run("rejects short description < 10 chars with 400", func(t *testing.T) {
+		rec := postHiddenGem([]byte(`{
+			"name": "Bukit Pendek",
+			"city_regency": "Kab. Agam",
+			"description": "Singkat",
+			"latitude": -0.3100,
+			"longitude": 100.2800,
+			"cover_image": "https://example.com/bukit.jpg"
+		}`))
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("expected 400 Bad Request for short description, got %d: %s", rec.Code, rec.Body.String())
+		}
+	})
+
+	t.Run("rejects (0,0) and outside Indonesia coordinates with 400", func(t *testing.T) {
+		badCoords := [][2]float64{
+			{0, 0},
+			{35.6762, 139.6503},
+			{-15.0, 100.4},
+		}
+		for _, c := range badCoords {
+			payload, _ := json.Marshal(map[string]interface{}{
+				"name":         "Spot Koordinat Salah",
+				"city_regency": "Kab. Pesisir Selatan",
+				"description":  "Pemandangan pantai selatan dengan ombak tenang.",
+				"latitude":     c[0],
+				"longitude":    c[1],
+				"cover_image":  "https://example.com/pantai.jpg",
+			})
+			rec := postHiddenGem(payload)
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("expected 400 Bad Request for coords (%v,%v), got %d: %s", c[0], c[1], rec.Code, rec.Body.String())
+			}
+		}
+	})
+
+	t.Run("rejects negative estimated_cost with 400", func(t *testing.T) {
+		rec := postHiddenGem([]byte(`{
+			"name": "Spot Biaya Negatif",
+			"city_regency": "Kab. Tanah Datar",
+			"description": "Kawasan wisata budaya nagari yang masih asri.",
+			"latitude": -0.4500,
+			"longitude": 100.5500,
+			"estimated_cost": -5000,
+			"cover_image": "https://example.com/nagari.jpg"
+		}`))
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("expected 400 Bad Request for negative estimated_cost, got %d: %s", rec.Code, rec.Body.String())
+		}
+	})
+
+	t.Run("accepts category Budaya & Nagari and estimated_cost while keeping is_hidden_gem true", func(t *testing.T) {
+		rec := postHiddenGem([]byte(`{
+			"name": "Rumah Gadang Tersembunyi Nagari Sumpur",
+			"category": "Budaya & Nagari",
+			"city_regency": "Kab. Tanah Datar",
+			"description": "Rumah gadang berusia ratusan tahun di pinggir danau Singkarak yang asri.",
+			"latitude": -0.5200,
+			"longitude": 100.5200,
+			"estimated_cost": 12000,
+			"cover_image": "https://example.com/budaya-gem.jpg"
+		}`))
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("expected 201 Created, got %d: %s", rec.Code, rec.Body.String())
+		}
+
+		var res struct {
+			Data models.Destination `json:"data"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &res); err != nil {
+			t.Fatalf("failed to decode response: %v", err)
+		}
+		if !res.Data.IsHiddenGem {
+			t.Fatal("expected IsHiddenGem to be true")
+		}
+		if res.Data.CategoryID != "cat-budaya-nagari" {
+			t.Fatalf("expected CategoryID 'cat-budaya-nagari', got '%s'", res.Data.CategoryID)
+		}
+		if res.Data.Category != "Budaya & Nagari" {
+			t.Fatalf("expected Category 'Budaya & Nagari', got '%s'", res.Data.Category)
+		}
+		if res.Data.EstimatedCost != 12000 {
+			t.Fatalf("expected EstimatedCost 12000, got %v", res.Data.EstimatedCost)
+		}
+	})
+}
+
+func TestCreateHiddenGem_DuplicateNameAndRadiusConflict(t *testing.T) {
+	r := setupTestRouter()
+
+	postHiddenGem := func(body []byte) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/destinations/hidden-gem", bytes.NewBuffer(body))
+		req.Header.Set("Authorization", "Bearer "+middleware.TokenTourist)
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// 1. Submit initial hidden gem -> 201 Created
+	recInit := postHiddenGem([]byte(`{
+		"name": "Air Terjun Sarasah Indah",
+		"city_regency": "Kab. Lima Puluh Kota",
+		"description": "Air terjun alami tersembunyi di hutan Harau bagian utara.",
+		"latitude": -0.2100,
+		"longitude": 100.5100,
+		"cover_image": "https://example.com/sarasah.jpg"
+	}`))
+	if recInit.Code != http.StatusCreated {
+		t.Fatalf("expected 201 Created, got %d: %s", recInit.Code, recInit.Body.String())
+	}
+	var initRes struct {
+		Data models.Destination `json:"data"`
+	}
+	_ = json.Unmarshal(recInit.Body.Bytes(), &initRes)
+	destID := initRes.Data.ID
+
+	// 2. Duplicate name with different casing & punctuation at distant location -> 409 Conflict
+	recDupName := postHiddenGem([]byte(`{
+		"name": "  air terjun sarasah indah! ",
+		"city_regency": "Kab. Solok",
+		"description": "Nama sama tetapi beda lokasi jauh untuk menguji duplikat nama.",
+		"latitude": -0.7500,
+		"longitude": 100.7500,
+		"cover_image": "https://example.com/sarasah2.jpg"
+	}`))
+	if recDupName.Code != http.StatusConflict {
+		t.Fatalf("expected 409 Conflict for duplicate name, got %d: %s", recDupName.Code, recDupName.Body.String())
+	}
+	var conflictRes map[string]interface{}
+	_ = json.Unmarshal(recDupName.Body.Bytes(), &conflictRes)
+	if conflictRes["code"] != "DUPLICATE_DESTINATION" {
+		t.Fatalf("expected code DUPLICATE_DESTINATION, got %v", conflictRes["code"])
+	}
+	if msg, _ := conflictRes["message"].(string); !strings.Contains(msg, "Air Terjun Sarasah Indah") {
+		t.Fatalf("expected conflict message to mention 'Air Terjun Sarasah Indah', got %q", msg)
+	}
+
+	// 3. Different name within <= 200m of pending submission -> 409 Conflict
+	recDupRadiusPending := postHiddenGem([]byte(`{
+		"name": "Spot Dekat Sarasah Pending",
+		"city_regency": "Kab. Lima Puluh Kota",
+		"description": "Lokasi berdekatan dalam radius kurang dari 200 meter.",
+		"latitude": -0.2105,
+		"longitude": 100.5105,
+		"cover_image": "https://example.com/sarasah3.jpg"
+	}`))
+	if recDupRadiusPending.Code != http.StatusConflict {
+		t.Fatalf("expected 409 Conflict within 200m of pending destination, got %d: %s", recDupRadiusPending.Code, recDupRadiusPending.Body.String())
+	}
+
+	// 4. Different name within <= 200m of verified seeded dest-001 (-0.1023, 100.6728) -> 409 Conflict
+	recDupRadiusVerified := postHiddenGem([]byte(`{
+		"name": "Spot Dekat Lembah Harau Resmi",
+		"city_regency": "Kab. Lima Puluh Kota",
+		"description": "Lokasi sangat dekat dengan gerbang utama Lembah Harau.",
+		"latitude": -0.1028,
+		"longitude": 100.6730,
+		"cover_image": "https://example.com/harau-near.jpg"
+	}`))
+	if recDupRadiusVerified.Code != http.StatusConflict {
+		t.Fatalf("expected 409 Conflict within 200m of verified destination, got %d: %s", recDupRadiusVerified.Code, recDupRadiusVerified.Body.String())
+	}
+
+	// 5. Admin rejects initial submission -> 200 OK
+	reqReject := httptest.NewRequest(http.MethodPatch, "/api/v1/admin/destinations/"+destID+"/verify", bytes.NewBufferString(`{"status":"rejected","admin_notes":"Koordinat perlu diperbaiki"}`))
+	reqReject.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+	reqReject.Header.Set("Content-Type", "application/json")
+	recReject := httptest.NewRecorder()
+	r.ServeHTTP(recReject, reqReject)
+	if recReject.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK on reject, got %d: %s", recReject.Code, recReject.Body.String())
+	}
+
+	// 6. Re-submission at same name & coordinate after rejection -> 201 Created
+	recResubmit := postHiddenGem([]byte(`{
+		"name": "Air Terjun Sarasah Indah",
+		"city_regency": "Kab. Lima Puluh Kota",
+		"description": "Pengajuan ulang setelah perbaikan foto dan koordinat lapangan.",
+		"latitude": -0.2100,
+		"longitude": 100.5100,
+		"cover_image": "https://example.com/sarasah-fixed.jpg"
+	}`))
+	if recResubmit.Code != http.StatusCreated {
+		t.Fatalf("expected 201 Created when resubmitting after rejected, got %d: %s", recResubmit.Code, recResubmit.Body.String())
+	}
+}
+
+func TestVerifyDestination_RejectionAdminNotesAndMySubmissions(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	repo := NewRepository()
+	spy := newSpyDestinationNotifier()
+	svc := NewServiceWithNotifier(repo, spy, 200)
+	handler := NewHandler(svc, nil)
+	handler.RegisterRoutes(r.Group("/api/v1"))
+
+	// 1. Tourist submits with Bearer TokenTourist (user-tourist-01)
+	reqSub1 := httptest.NewRequest(http.MethodPost, "/api/v1/destinations/hidden-gem", bytes.NewBufferString(`{
+		"name": "Ngarai Tersembunyi Agam",
+		"city_regency": "Kab. Agam",
+		"description": "Ngarai alami di pedalaman Agam dengan akses jalan setapak.",
+		"latitude": -0.5500,
+		"longitude": 100.6200,
+		"cover_image": "https://example.com/ngarai.jpg"
+	}`))
+	reqSub1.Header.Set("Authorization", "Bearer "+middleware.TokenTourist)
+	reqSub1.Header.Set("Content-Type", "application/json")
+	recSub1 := httptest.NewRecorder()
+	r.ServeHTTP(recSub1, reqSub1)
+	if recSub1.Code != http.StatusCreated {
+		t.Fatalf("expected 201 Created, got %d: %s", recSub1.Code, recSub1.Body.String())
+	}
+	var sub1Res struct {
+		Data models.Destination `json:"data"`
+	}
+	_ = json.Unmarshal(recSub1.Body.Bytes(), &sub1Res)
+	destID1 := sub1Res.Data.ID
+
+	// 2. Admin rejects with admin_notes -> admin_notes persisted & NotifySubmissionStatus called
+	reqReject := httptest.NewRequest(http.MethodPatch, "/api/v1/admin/destinations/"+destID1+"/verify", bytes.NewBufferString(`{
+		"status": "rejected",
+		"admin_notes": "Akses longsor dan foto buram"
+	}`))
+	reqReject.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+	reqReject.Header.Set("Content-Type", "application/json")
+	recReject := httptest.NewRecorder()
+	r.ServeHTTP(recReject, reqReject)
+	if recReject.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK on reject, got %d: %s", recReject.Code, recReject.Body.String())
+	}
+
+	var rejectRes struct {
+		Data models.Destination `json:"data"`
+	}
+	_ = json.Unmarshal(recReject.Body.Bytes(), &rejectRes)
+	if rejectRes.Data.VerificationStatus != "rejected" {
+		t.Fatalf("expected verification_status 'rejected', got %q", rejectRes.Data.VerificationStatus)
+	}
+	if rejectRes.Data.AdminNotes != "Akses longsor dan foto buram" {
+		t.Fatalf("expected admin_notes 'Akses longsor dan foto buram', got %q", rejectRes.Data.AdminNotes)
+	}
+
+	select {
+	case ev := <-spy.statusCalled:
+		if ev.Status != "rejected" || ev.DestinationID != destID1 || ev.UserID != "user-tourist-01" {
+			t.Fatalf("unexpected rejected status event: %+v", ev)
+		}
+		if ev.AdminNotes != "Akses longsor dan foto buram" {
+			t.Fatalf("expected AdminNotes in status event, got %q", ev.AdminNotes)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for NotifySubmissionStatus on rejection")
+	}
+
+	// 3. GET /api/v1/destinations/my-submissions with Bearer TokenTourist
+	reqMyBearer := httptest.NewRequest(http.MethodGet, "/api/v1/destinations/my-submissions", nil)
+	reqMyBearer.Header.Set("Authorization", "Bearer "+middleware.TokenTourist)
+	recMyBearer := httptest.NewRecorder()
+	r.ServeHTTP(recMyBearer, reqMyBearer)
+	if recMyBearer.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK on /my-submissions with Bearer, got %d: %s", recMyBearer.Code, recMyBearer.Body.String())
+	}
+	var myBearerRes struct {
+		Status       string               `json:"status"`
+		Total        int                  `json:"total"`
+		Destinations []models.Destination `json:"destinations"`
+	}
+	if err := json.Unmarshal(recMyBearer.Body.Bytes(), &myBearerRes); err != nil {
+		t.Fatalf("failed to decode my-submissions response: %v", err)
+	}
+	if myBearerRes.Status != "success" || myBearerRes.Total != 1 || len(myBearerRes.Destinations) != 1 {
+		t.Fatalf("expected 1 submission for TokenTourist, got %+v", myBearerRes)
+	}
+	if myBearerRes.Destinations[0].ID != destID1 || myBearerRes.Destinations[0].VerificationStatus != "rejected" || myBearerRes.Destinations[0].AdminNotes != "Akses longsor dan foto buram" {
+		t.Fatalf("unexpected submission entry: %+v", myBearerRes.Destinations[0])
+	}
+
+	// 4. Submit second hidden gem with user_id=usr-001, verify it, check NotifySubmissionStatus & ?user_id=usr-001
+	reqSub2 := httptest.NewRequest(http.MethodPost, "/api/v1/destinations/hidden-gem", bytes.NewBufferString(`{
+		"user_id": "usr-001",
+		"name": "Puncak Sikabuk Indah",
+		"city_regency": "Kab. Pesisir Selatan",
+		"description": "Puncak bukit dengan panorama teluk biru di selatan Sumbar.",
+		"latitude": -1.3500,
+		"longitude": 100.5500,
+		"cover_image": "https://example.com/sikabuk.jpg"
+	}`))
+	reqSub2.Header.Set("Content-Type", "application/json")
+	recSub2 := httptest.NewRecorder()
+	r.ServeHTTP(recSub2, reqSub2)
+	if recSub2.Code != http.StatusCreated {
+		t.Fatalf("expected 201 Created for usr-001, got %d: %s", recSub2.Code, recSub2.Body.String())
+	}
+	var sub2Res struct {
+		Data models.Destination `json:"data"`
+	}
+	_ = json.Unmarshal(recSub2.Body.Bytes(), &sub2Res)
+	destID2 := sub2Res.Data.ID
+
+	reqVerify2 := httptest.NewRequest(http.MethodPatch, "/api/v1/admin/destinations/"+destID2+"/verify", bytes.NewBufferString(`{"status":"verified"}`))
+	reqVerify2.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+	reqVerify2.Header.Set("Content-Type", "application/json")
+	recVerify2 := httptest.NewRecorder()
+	r.ServeHTTP(recVerify2, reqVerify2)
+	if recVerify2.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK on verify, got %d: %s", recVerify2.Code, recVerify2.Body.String())
+	}
+
+	select {
+	case ev := <-spy.statusCalled:
+		if ev.Status != "verified" || ev.DestinationID != destID2 || ev.UserID != "usr-001" {
+			t.Fatalf("unexpected verified status event: %+v", ev)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for NotifySubmissionStatus on verification")
+	}
+
+	reqMyQuery := httptest.NewRequest(http.MethodGet, "/api/v1/destinations/my-submissions?user_id=usr-001", nil)
+	recMyQuery := httptest.NewRecorder()
+	r.ServeHTTP(recMyQuery, reqMyQuery)
+	if recMyQuery.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK on /my-submissions?user_id=usr-001, got %d: %s", recMyQuery.Code, recMyQuery.Body.String())
+	}
+	var myQueryRes struct {
+		Total        int                  `json:"total"`
+		Destinations []models.Destination `json:"destinations"`
+	}
+	_ = json.Unmarshal(recMyQuery.Body.Bytes(), &myQueryRes)
+	if myQueryRes.Total != 1 || myQueryRes.Destinations[0].ID != destID2 || myQueryRes.Destinations[0].VerificationStatus != "verified" {
+		t.Fatalf("unexpected query my-submissions result: %+v", myQueryRes)
+	}
+
+	// 5. Missing user_id / token -> 400; invalid token -> 401
+	recMissing := httptest.NewRecorder()
+	r.ServeHTTP(recMissing, httptest.NewRequest(http.MethodGet, "/api/v1/destinations/my-submissions", nil))
+	if recMissing.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 Bad Request when missing user_id/token, got %d", recMissing.Code)
+	}
+
+	reqInvalid := httptest.NewRequest(http.MethodGet, "/api/v1/destinations/my-submissions", nil)
+	reqInvalid.Header.Set("Authorization", "Bearer bad-token")
+	recInvalid := httptest.NewRecorder()
+	r.ServeHTTP(recInvalid, reqInvalid)
+	if recInvalid.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 Unauthorized for invalid token, got %d", recInvalid.Code)
 	}
 }

@@ -18,9 +18,25 @@ type postgresRepository struct {
 // NewPostgresRepository membuat instance repository destinasi berbasis PostgreSQL + PostGIS (Supabase)
 // Dilengkapi fallback aman dan sinkronisasi penuh category_id, indikator_medan, aturan_destinasi, & scenes_360
 func NewPostgresRepository(db *sql.DB) Repository {
-	return &postgresRepository{
+	repo := &postgresRepository{
 		db:       db,
 		fallback: NewRepository(),
+	}
+	repo.ensureSubmissionMetadataColumns()
+	return repo
+}
+
+func (r *postgresRepository) ensureSubmissionMetadataColumns() {
+	if r.db == nil {
+		return
+	}
+	stmts := []string{
+		`ALTER TABLE destinations ADD COLUMN IF NOT EXISTS admin_notes TEXT DEFAULT '';`,
+		`ALTER TABLE destinations ADD COLUMN IF NOT EXISTS submitted_by_user_id VARCHAR(128) DEFAULT '';`,
+		`ALTER TABLE destinations ADD COLUMN IF NOT EXISTS contributor_name VARCHAR(255) DEFAULT '';`,
+	}
+	for _, stmt := range stmts {
+		_, _ = r.db.Exec(stmt)
 	}
 }
 
@@ -28,14 +44,23 @@ func mapCategoryNameToID(categoryName, destName string, isHiddenGem bool) string
 	c := strings.ToLower(strings.TrimSpace(categoryName))
 	n := strings.ToLower(strings.TrimSpace(destName))
 	switch {
-	case strings.Contains(c, "religi") || strings.Contains(n, "masjid") || strings.Contains(n, "surau"):
+	case strings.Contains(c, "religi"):
 		return "cat-religi"
-	case strings.Contains(c, "kuliner") || strings.Contains(n, "kuliner") || strings.Contains(n, "kapau") || strings.Contains(n, "sate") || strings.Contains(n, "rendang"):
+	case strings.Contains(c, "kuliner"):
 		return "cat-kuliner"
-	case isHiddenGem || strings.Contains(c, "hidden"):
+	case strings.Contains(c, "budaya") || strings.Contains(c, "sejarah") || strings.Contains(c, "nagari"):
+		return "cat-budaya-nagari"
+	case strings.Contains(c, "alam") || strings.Contains(c, "geopark"):
+		return "cat-alam-geopark"
+	case strings.Contains(c, "hidden"):
 		return "cat-hidden-gem"
-	case strings.Contains(c, "budaya") || strings.Contains(c, "sejarah") || strings.Contains(c, "nagari") ||
-		strings.Contains(n, "istano") || strings.Contains(n, "jam gadang") || strings.Contains(n, "pariangan") ||
+	case isHiddenGem:
+		return "cat-hidden-gem"
+	case strings.Contains(n, "masjid") || strings.Contains(n, "surau"):
+		return "cat-religi"
+	case strings.Contains(n, "kuliner") || strings.Contains(n, "kapau") || strings.Contains(n, "sate") || strings.Contains(n, "rendang"):
+		return "cat-kuliner"
+	case strings.Contains(n, "istano") || strings.Contains(n, "jam gadang") || strings.Contains(n, "pariangan") ||
 		strings.Contains(n, "sawahlunto") || strings.Contains(n, "pandai sikek") || strings.Contains(n, "rumah gadang"):
 		return "cat-budaya-nagari"
 	default:
@@ -58,7 +83,46 @@ func mapCategoryIDToName(catID string) string {
 	}
 }
 
+func finalizeDestinationRow(d *models.Destination, verifiedAt, notifSentAt sql.NullTime) {
+	if verifiedAt.Valid {
+		vt := verifiedAt.Time
+		d.VerifiedAt = &vt
+	}
+	if notifSentAt.Valid {
+		nt := notifSentAt.Time
+		d.NotificationSentAt = &nt
+	}
+	d.IsNew = isDestinationNew(d.VerifiedAt)
+	if d.CategoryID == "" || !strings.HasPrefix(d.CategoryID, "cat-") {
+		d.CategoryID = mapCategoryNameToID(d.Category, d.Name, d.IsHiddenGem)
+	}
+	d.Category = mapCategoryIDToName(d.CategoryID)
+}
+
+func scanDestinationMetaRow(scanner interface{ Scan(...interface{}) error }) (models.Destination, error) {
+	var d models.Destination
+	var verifiedAt, notifSentAt sql.NullTime
+	err := scanner.Scan(
+		&d.ID, &d.Slug, &d.Name, &d.CategoryID, &d.Category, &d.CityRegency, &d.Description,
+		&d.Latitude, &d.Longitude, &d.ElevationM, &d.CoverImage, &d.CrowdLevel,
+		&d.DistanceKm, &d.TravelTimeMin, &d.EstimatedCost, &d.IsHiddenGem,
+		&d.VerificationStatus,
+		&verifiedAt, &notifSentAt,
+		&d.AdminNotes, &d.SubmittedByUserID, &d.ContributorName,
+		&d.QRPlacardCode, &d.OpeningHours, &d.CreatedAt, &d.UpdatedAt,
+	)
+	if err != nil {
+		return d, err
+	}
+	finalizeDestinationRow(&d, verifiedAt, notifSentAt)
+	return d, nil
+}
+
 func (r *postgresRepository) FindAllWithSpatial(params SpatialFilterParams) []models.Destination {
+	if r.db == nil {
+		return r.fallback.FindAllWithSpatial(params)
+	}
+
 	whereClause := " WHERE 1=1"
 	var args []interface{}
 	argIdx := 1
@@ -89,6 +153,7 @@ func (r *postgresRepository) FindAllWithSpatial(params SpatialFilterParams) []mo
 			d.distance_km, d.travel_time_min, d.estimated_cost, d.is_hidden_gem,
 			COALESCE(d.verification_status, 'verified'),
 			d.verified_at, d.notification_sent_at,
+			COALESCE(d.admin_notes, ''), COALESCE(d.submitted_by_user_id, ''), COALESCE(d.contributor_name, ''),
 			d.qr_placard_code, d.opening_hours, d.created_at, d.updated_at
 		FROM destinations d
 	` + whereClause + " ORDER BY d.id ASC;"
@@ -118,21 +183,14 @@ func (r *postgresRepository) FindAllWithSpatial(params SpatialFilterParams) []mo
 	qCat := strings.ToLower(strings.TrimSpace(params.Category))
 	qSignal := strings.ToLower(strings.TrimSpace(params.Signal))
 	qVerStatus := strings.ToLower(strings.TrimSpace(params.VerificationStatus))
+	qSubUser := strings.TrimSpace(params.SubmittedByUserID)
 
 	results := make([]models.Destination, 0)
 	for rows.Next() {
 		var d models.Destination
-		var verifiedAt, notifSentAt sql.NullTime
 		var scanErr error
 		if hasMetaCols {
-			scanErr = rows.Scan(
-				&d.ID, &d.Slug, &d.Name, &d.CategoryID, &d.Category, &d.CityRegency, &d.Description,
-				&d.Latitude, &d.Longitude, &d.ElevationM, &d.CoverImage, &d.CrowdLevel,
-				&d.DistanceKm, &d.TravelTimeMin, &d.EstimatedCost, &d.IsHiddenGem,
-				&d.VerificationStatus,
-				&verifiedAt, &notifSentAt,
-				&d.QRPlacardCode, &d.OpeningHours, &d.CreatedAt, &d.UpdatedAt,
-			)
+			d, scanErr = scanDestinationMetaRow(rows)
 		} else {
 			scanErr = rows.Scan(
 				&d.ID, &d.Slug, &d.Name, &d.CategoryID, &d.Category, &d.CityRegency, &d.Description,
@@ -141,24 +199,14 @@ func (r *postgresRepository) FindAllWithSpatial(params SpatialFilterParams) []mo
 				&d.VerificationStatus,
 				&d.QRPlacardCode, &d.OpeningHours, &d.CreatedAt, &d.UpdatedAt,
 			)
+			if scanErr == nil {
+				finalizeDestinationRow(&d, sql.NullTime{}, sql.NullTime{})
+			}
 		}
 		if scanErr == nil {
-			if verifiedAt.Valid {
-				vt := verifiedAt.Time
-				d.VerifiedAt = &vt
+			if qSubUser != "" && !strings.EqualFold(strings.TrimSpace(d.SubmittedByUserID), qSubUser) {
+				continue
 			}
-			if notifSentAt.Valid {
-				nt := notifSentAt.Time
-				d.NotificationSentAt = &nt
-			}
-			d.IsNew = isDestinationNew(d.VerifiedAt)
-
-			// Normalisasi Auto-Category Mapping ke 5 Master Categories (Poin 6)
-			if d.CategoryID == "" || !strings.HasPrefix(d.CategoryID, "cat-") {
-				d.CategoryID = mapCategoryNameToID(d.Category, d.Name, d.IsHiddenGem)
-			}
-			d.Category = mapCategoryIDToName(d.CategoryID)
-
 			if !params.IncludePending && d.VerificationStatus != "" && d.VerificationStatus != "verified" {
 				continue
 			}
@@ -209,6 +257,9 @@ func (r *postgresRepository) FindAllWithSpatial(params SpatialFilterParams) []mo
 }
 
 func (r *postgresRepository) FindByID(idOrSlugOrQR string, hasUserGPS bool, userLat, userLng float64) (*models.Destination, error) {
+	if r.db == nil {
+		return r.fallback.FindByID(idOrSlugOrQR, hasUserGPS, userLat, userLng)
+	}
 	key := strings.ToLower(strings.TrimSpace(idOrSlugOrQR))
 	queryWithMeta := `
 		SELECT 
@@ -217,21 +268,13 @@ func (r *postgresRepository) FindByID(idOrSlugOrQR string, hasUserGPS bool, user
 			distance_km, travel_time_min, estimated_cost, is_hidden_gem,
 			COALESCE(verification_status, 'verified'),
 			verified_at, notification_sent_at,
+			COALESCE(admin_notes, ''), COALESCE(submitted_by_user_id, ''), COALESCE(contributor_name, ''),
 			qr_placard_code, opening_hours, created_at, updated_at
 		FROM destinations
 		WHERE LOWER(id) = $1 OR LOWER(slug) = $1 OR LOWER(qr_placard_code) = $1
 		LIMIT 1;
 	`
-	var d models.Destination
-	var verifiedAt, notifSentAt sql.NullTime
-	err := r.db.QueryRow(queryWithMeta, key).Scan(
-		&d.ID, &d.Slug, &d.Name, &d.CategoryID, &d.Category, &d.CityRegency, &d.Description,
-		&d.Latitude, &d.Longitude, &d.ElevationM, &d.CoverImage, &d.CrowdLevel,
-		&d.DistanceKm, &d.TravelTimeMin, &d.EstimatedCost, &d.IsHiddenGem,
-		&d.VerificationStatus,
-		&verifiedAt, &notifSentAt,
-		&d.QRPlacardCode, &d.OpeningHours, &d.CreatedAt, &d.UpdatedAt,
-	)
+	d, err := scanDestinationMetaRow(r.db.QueryRow(queryWithMeta, key))
 	if err != nil {
 		legacyQuery := `
 			SELECT 
@@ -254,22 +297,8 @@ func (r *postgresRepository) FindByID(idOrSlugOrQR string, hasUserGPS bool, user
 		if err != nil {
 			return r.fallback.FindByID(idOrSlugOrQR, hasUserGPS, userLat, userLng)
 		}
+		finalizeDestinationRow(&d, sql.NullTime{}, sql.NullTime{})
 	}
-
-	if verifiedAt.Valid {
-		vt := verifiedAt.Time
-		d.VerifiedAt = &vt
-	}
-	if notifSentAt.Valid {
-		nt := notifSentAt.Time
-		d.NotificationSentAt = &nt
-	}
-	d.IsNew = isDestinationNew(d.VerifiedAt)
-
-	if d.CategoryID == "" || !strings.HasPrefix(d.CategoryID, "cat-") {
-		d.CategoryID = mapCategoryNameToID(d.Category, d.Name, d.IsHiddenGem)
-	}
-	d.Category = mapCategoryIDToName(d.CategoryID)
 
 	if hasUserGPS {
 		d.DistanceKm = CalculateSpatialDistanceKm(userLat, userLng, d.Latitude, d.Longitude)
@@ -308,49 +337,60 @@ func (r *postgresRepository) CreateCMS(input models.Destination) models.Destinat
 	}
 	input.CreatedAt = now
 	input.UpdatedAt = now
+	input.AdminNotes = strings.TrimSpace(input.AdminNotes)
+	input.SubmittedByUserID = strings.TrimSpace(input.SubmittedByUserID)
+	input.ContributorName = strings.TrimSpace(input.ContributorName)
 
-	_, err := r.db.Exec(`
-		INSERT INTO destinations (
-			id, slug, name, category_id, category, city_regency, description,
-			latitude, longitude, elevation_m, cover_image, crowd_level,
-			distance_km, travel_time_min, estimated_cost, is_hidden_gem,
-			verification_status, verified_at, notification_sent_at,
-			qr_placard_code, opening_hours, created_at, updated_at
-		) VALUES (
-			$1, $2, $3, $4, $5, $6, $7,
-			$8, $9, $10, $11, $12,
-			$13, $14, $15, $16,
-			$17, $18, $19,
-			$20, $21, $22, $23
-		) ON CONFLICT (id) DO UPDATE SET
-			name = EXCLUDED.name, category_id = EXCLUDED.category_id, category = EXCLUDED.category,
-			verification_status = EXCLUDED.verification_status,
-			verified_at = COALESCE(destinations.verified_at, EXCLUDED.verified_at),
-			updated_at = NOW();
-	`, input.ID, input.Slug, input.Name, input.CategoryID, input.Category, input.CityRegency, input.Description,
-		input.Latitude, input.Longitude, input.ElevationM, input.CoverImage, input.CrowdLevel,
-		input.DistanceKm, input.TravelTimeMin, input.EstimatedCost, input.IsHiddenGem,
-		input.VerificationStatus, input.VerifiedAt, input.NotificationSentAt,
-		input.QRPlacardCode, input.OpeningHours, input.CreatedAt, input.UpdatedAt)
-	if err != nil {
-		_, _ = r.db.Exec(`
+	if r.db != nil {
+		_, err := r.db.Exec(`
 			INSERT INTO destinations (
 				id, slug, name, category_id, category, city_regency, description,
 				latitude, longitude, elevation_m, cover_image, crowd_level,
 				distance_km, travel_time_min, estimated_cost, is_hidden_gem,
-				verification_status, qr_placard_code, opening_hours, created_at, updated_at
+				verification_status, verified_at, notification_sent_at,
+				admin_notes, submitted_by_user_id, contributor_name,
+				qr_placard_code, opening_hours, created_at, updated_at
 			) VALUES (
 				$1, $2, $3, $4, $5, $6, $7,
 				$8, $9, $10, $11, $12,
 				$13, $14, $15, $16,
-				$17, $18, $19, $20, $21
+				$17, $18, $19,
+				$20, $21, $22,
+				$23, $24, $25, $26
 			) ON CONFLICT (id) DO UPDATE SET
 				name = EXCLUDED.name, category_id = EXCLUDED.category_id, category = EXCLUDED.category,
-				verification_status = EXCLUDED.verification_status, updated_at = NOW();
+				verification_status = EXCLUDED.verification_status,
+				verified_at = COALESCE(destinations.verified_at, EXCLUDED.verified_at),
+				admin_notes = EXCLUDED.admin_notes,
+				submitted_by_user_id = COALESCE(NULLIF(destinations.submitted_by_user_id, ''), EXCLUDED.submitted_by_user_id),
+				contributor_name = COALESCE(NULLIF(destinations.contributor_name, ''), EXCLUDED.contributor_name),
+				updated_at = NOW();
 		`, input.ID, input.Slug, input.Name, input.CategoryID, input.Category, input.CityRegency, input.Description,
 			input.Latitude, input.Longitude, input.ElevationM, input.CoverImage, input.CrowdLevel,
 			input.DistanceKm, input.TravelTimeMin, input.EstimatedCost, input.IsHiddenGem,
-			input.VerificationStatus, input.QRPlacardCode, input.OpeningHours, input.CreatedAt, input.UpdatedAt)
+			input.VerificationStatus, input.VerifiedAt, input.NotificationSentAt,
+			input.AdminNotes, input.SubmittedByUserID, input.ContributorName,
+			input.QRPlacardCode, input.OpeningHours, input.CreatedAt, input.UpdatedAt)
+		if err != nil {
+			_, _ = r.db.Exec(`
+				INSERT INTO destinations (
+					id, slug, name, category_id, category, city_regency, description,
+					latitude, longitude, elevation_m, cover_image, crowd_level,
+					distance_km, travel_time_min, estimated_cost, is_hidden_gem,
+					verification_status, qr_placard_code, opening_hours, created_at, updated_at
+				) VALUES (
+					$1, $2, $3, $4, $5, $6, $7,
+					$8, $9, $10, $11, $12,
+					$13, $14, $15, $16,
+					$17, $18, $19, $20, $21
+				) ON CONFLICT (id) DO UPDATE SET
+					name = EXCLUDED.name, category_id = EXCLUDED.category_id, category = EXCLUDED.category,
+					verification_status = EXCLUDED.verification_status, updated_at = NOW();
+			`, input.ID, input.Slug, input.Name, input.CategoryID, input.Category, input.CityRegency, input.Description,
+				input.Latitude, input.Longitude, input.ElevationM, input.CoverImage, input.CrowdLevel,
+				input.DistanceKm, input.TravelTimeMin, input.EstimatedCost, input.IsHiddenGem,
+				input.VerificationStatus, input.QRPlacardCode, input.OpeningHours, input.CreatedAt, input.UpdatedAt)
+		}
 	}
 
 	// Persist indikator_medan jika disertakan
@@ -573,41 +613,89 @@ func (r *postgresRepository) FindPending() []models.Destination {
 	})
 }
 
+func (r *postgresRepository) FindBySubmittedUser(userID string) []models.Destination {
+	trimmed := strings.TrimSpace(userID)
+	if trimmed == "" {
+		return make([]models.Destination, 0)
+	}
+	if r.db == nil {
+		return r.fallback.FindBySubmittedUser(trimmed)
+	}
+
+	rows, err := r.db.Query(`
+		SELECT 
+			d.id, d.slug, d.name, COALESCE(d.category_id, ''), d.category, d.city_regency, d.description,
+			d.latitude, d.longitude, d.elevation_m, d.cover_image, d.crowd_level,
+			d.distance_km, d.travel_time_min, d.estimated_cost, d.is_hidden_gem,
+			COALESCE(d.verification_status, 'verified'),
+			d.verified_at, d.notification_sent_at,
+			COALESCE(d.admin_notes, ''), COALESCE(d.submitted_by_user_id, ''), COALESCE(d.contributor_name, ''),
+			d.qr_placard_code, d.opening_hours, d.created_at, d.updated_at
+		FROM destinations d
+		WHERE LOWER(COALESCE(d.submitted_by_user_id, '')) = LOWER($1)
+		ORDER BY d.created_at DESC, d.id DESC;
+	`, trimmed)
+	if err != nil {
+		return r.fallback.FindBySubmittedUser(trimmed)
+	}
+	defer rows.Close()
+
+	results := make([]models.Destination, 0)
+	for rows.Next() {
+		d, scanErr := scanDestinationMetaRow(rows)
+		if scanErr == nil {
+			r.populateRelations(&d)
+			results = append(results, d)
+		}
+	}
+	return results
+}
+
 func (r *postgresRepository) VerifyDestination(id string, status string) (*models.Destination, error) {
+	return r.VerifyDestinationWithNotes(id, status, "")
+}
+
+func (r *postgresRepository) VerifyDestinationWithNotes(id string, status string, adminNotes string) (*models.Destination, error) {
 	d, err := r.FindByID(id, false, 0, 0)
 	if err != nil {
 		return nil, err
 	}
 
 	now := time.Now()
+	trimmedNotes := strings.TrimSpace(adminNotes)
 	d.VerificationStatus = status
+	d.AdminNotes = trimmedNotes
 	d.UpdatedAt = now
 
-	if strings.EqualFold(status, "verified") {
-		var verifiedAt sql.NullTime
-		err := r.db.QueryRow(`
-			UPDATE destinations
-			SET verification_status = $1, verified_at = COALESCE(verified_at, NOW()), updated_at = NOW()
-			WHERE id = $2
-			RETURNING verified_at;
-		`, status, d.ID).Scan(&verifiedAt)
-		if err == nil && verifiedAt.Valid {
-			vt := verifiedAt.Time
-			d.VerifiedAt = &vt
+	if r.db != nil {
+		if strings.EqualFold(status, "verified") {
+			var verifiedAt sql.NullTime
+			err := r.db.QueryRow(`
+				UPDATE destinations
+				SET verification_status = $1, admin_notes = $2, verified_at = COALESCE(verified_at, NOW()), updated_at = NOW()
+				WHERE id = $3
+				RETURNING verified_at;
+			`, status, trimmedNotes, d.ID).Scan(&verifiedAt)
+			if err == nil && verifiedAt.Valid {
+				vt := verifiedAt.Time
+				d.VerifiedAt = &vt
+			} else {
+				if err != nil {
+					_, _ = r.db.Exec(`UPDATE destinations SET verification_status = $1, updated_at = NOW() WHERE id = $2;`, status, d.ID)
+				}
+				if d.VerifiedAt == nil {
+					vt := now
+					d.VerifiedAt = &vt
+				}
+			}
 		} else {
-			if err != nil {
+			if _, err := r.db.Exec(`UPDATE destinations SET verification_status = $1, admin_notes = $2, updated_at = NOW() WHERE id = $3;`, status, trimmedNotes, d.ID); err != nil {
 				_, _ = r.db.Exec(`UPDATE destinations SET verification_status = $1, updated_at = NOW() WHERE id = $2;`, status, d.ID)
 			}
-			if d.VerifiedAt == nil {
-				vt := now
-				d.VerifiedAt = &vt
-			}
 		}
-	} else {
-		_, _ = r.db.Exec(`UPDATE destinations SET verification_status = $1, updated_at = NOW() WHERE id = $2;`, status, d.ID)
 	}
 
-	_, _ = r.fallback.VerifyDestination(id, status)
+	_, _ = r.fallback.VerifyDestinationWithNotes(id, status, trimmedNotes)
 	d.IsNew = isDestinationNew(d.VerifiedAt)
 
 	return d, nil

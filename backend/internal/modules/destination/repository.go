@@ -24,7 +24,9 @@ type Repository interface {
 	DeleteCMS(id string) (string, error)
 	SyncTariffsCMS(id string, tariffs []models.OfficialTariff) (*models.Destination, error)
 	FindPending() []models.Destination
+	FindBySubmittedUser(userID string) []models.Destination
 	VerifyDestination(id string, status string) (*models.Destination, error)
+	VerifyDestinationWithNotes(id string, status string, adminNotes string) (*models.Destination, error)
 	MarkNotificationSent(id string) bool
 	SaveOfflineBundle(destID, version string, payloadJSON []byte)
 }
@@ -248,6 +250,13 @@ func (r *inMemoryRepository) CreateCMS(input models.Destination) models.Destinat
 	if input.Slug == "" {
 		input.Slug = strings.ToLower(strings.ReplaceAll(input.Name, " ", "-"))
 	}
+	if input.CategoryID == "" {
+		input.CategoryID = mapCategoryNameToID(input.Category, input.Name, input.IsHiddenGem)
+	}
+	input.Category = mapCategoryIDToName(input.CategoryID)
+	input.AdminNotes = strings.TrimSpace(input.AdminNotes)
+	input.SubmittedByUserID = strings.TrimSpace(input.SubmittedByUserID)
+	input.ContributorName = strings.TrimSpace(input.ContributorName)
 	input.CreatedAt = now
 	input.UpdatedAt = now
 	if strings.EqualFold(input.VerificationStatus, "verified") && input.VerifiedAt == nil {
@@ -345,15 +354,46 @@ func (r *inMemoryRepository) FindPending() []models.Destination {
 	return results
 }
 
+func (r *inMemoryRepository) FindBySubmittedUser(userID string) []models.Destination {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	key := strings.TrimSpace(userID)
+	results := make([]models.Destination, 0)
+	if key == "" {
+		return results
+	}
+	for _, d := range r.destinations {
+		if strings.EqualFold(strings.TrimSpace(d.SubmittedByUserID), key) {
+			item := d
+			enrichDestinationMeta(&item)
+			results = append(results, item)
+		}
+	}
+	sort.Slice(results, func(i, j int) bool {
+		if !results[i].CreatedAt.Equal(results[j].CreatedAt) {
+			return results[i].CreatedAt.After(results[j].CreatedAt)
+		}
+		return results[i].ID > results[j].ID
+	})
+	return results
+}
+
 func (r *inMemoryRepository) VerifyDestination(id string, status string) (*models.Destination, error) {
+	return r.VerifyDestinationWithNotes(id, status, "")
+}
+
+func (r *inMemoryRepository) VerifyDestinationWithNotes(id string, status string, adminNotes string) (*models.Destination, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
 	key := strings.ToLower(strings.TrimSpace(id))
+	trimmedNotes := strings.TrimSpace(adminNotes)
 	for i, d := range r.destinations {
 		if strings.ToLower(d.ID) == key || strings.ToLower(d.Slug) == key {
 			now := time.Now()
 			r.destinations[i].VerificationStatus = status
+			r.destinations[i].AdminNotes = trimmedNotes
 			if strings.EqualFold(status, "verified") && r.destinations[i].VerifiedAt == nil {
 				verifiedAt := now
 				r.destinations[i].VerifiedAt = &verifiedAt

@@ -9,7 +9,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
+	"github.com/LuthfiaHasan/WISGO/backend/internal/common"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/models"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/modules/push"
 )
@@ -21,9 +23,13 @@ const (
 	asyncNotifyPushTimeout = 15 * time.Second
 )
 
+// ErrDuplicateHiddenGem menandakan usulan destinasi duplikat nama atau berada dalam radius <= 200m dari destinasi aktif/pending
+var ErrDuplicateHiddenGem = errors.New("destinasi sudah terdaftar atau terlalu berdekatan")
+
 // DestinationNotifier antarmuka pengiriman notifikasi push saat destinasi baru diverifikasi/dipublikasikan
 type DestinationNotifier interface {
 	NotifyNewDestination(ctx context.Context, ev push.NewDestinationEvent) push.BroadcastResult
+	NotifySubmissionStatus(ctx context.Context, ev push.SubmissionStatusEvent) error
 }
 
 // Service antarmuka logika bisnis destinasi, detail agregat, offline bundle, dan CMS
@@ -37,8 +43,9 @@ type Service interface {
 	CreateCMSWithNotify(input models.Destination, notifyNearby bool, notifyRadiusKm float64) (models.Destination, error)
 	CreateHiddenGem(input CreateHiddenGemInput) (models.Destination, error)
 	GetPendingSubmissions() []models.Destination
+	GetMySubmissions(userID string) []models.Destination
 	VerifySubmission(id string, status string) (*models.Destination, error)
-	VerifySubmissionWithOptions(id string, status string, notifyRadiusKm float64) (*models.Destination, error)
+	VerifySubmissionWithOptions(id string, status string, notifyRadiusKm float64, adminNotes string) (*models.Destination, error)
 	UpdateCMS(id string, payload models.Destination) (*models.Destination, error)
 	DeleteCMS(id string) (string, error)
 	SyncTariffsCMS(id string, tariffs []models.OfficialTariff) (*models.Destination, error)
@@ -234,37 +241,111 @@ func (s *service) SyncTariffsCMS(id string, tariffs []models.OfficialTariff) (*m
 	return s.repo.SyncTariffsCMS(id, tariffs)
 }
 
+func normalizeDestinationName(name string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(strings.TrimSpace(name)) {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			b.WriteRune(r)
+		} else {
+			b.WriteRune(' ')
+		}
+	}
+	return strings.Join(strings.Fields(b.String()), " ")
+}
+
+func (s *service) dispatchSubmissionStatusPush(dest models.Destination) {
+	if s.notifier == nil || strings.TrimSpace(dest.SubmittedByUserID) == "" {
+		return
+	}
+	ev := push.SubmissionStatusEvent{
+		UserID:          strings.TrimSpace(dest.SubmittedByUserID),
+		DestinationID:   dest.ID,
+		DestinationName: dest.Name,
+		Status:          dest.VerificationStatus,
+		AdminNotes:      dest.AdminNotes,
+	}
+	s.dispatchWg.Add(1)
+	go func() {
+		defer s.dispatchWg.Done()
+		ctx, cancel := context.WithTimeout(context.Background(), asyncNotifyPushTimeout)
+		defer cancel()
+		_ = s.notifier.NotifySubmissionStatus(ctx, ev)
+	}()
+}
+
 func (s *service) CreateHiddenGem(input CreateHiddenGemInput) (models.Destination, error) {
-	if strings.TrimSpace(input.Name) == "" {
-		return models.Destination{}, errors.New("Field 'name' wajib diisi untuk menginput wisata hidden gem.")
+	name := strings.TrimSpace(input.Name)
+	if len(name) < 3 {
+		return models.Destination{}, errors.New("Nama destinasi hidden gem minimal 3 karakter.")
+	}
+
+	desc := strings.TrimSpace(input.Description)
+	if len(desc) < 10 {
+		return models.Destination{}, errors.New("Deskripsi destinasi minimal 10 karakter.")
+	}
+
+	if math.IsNaN(input.Latitude) || math.IsInf(input.Latitude, 0) ||
+		math.IsNaN(input.Longitude) || math.IsInf(input.Longitude, 0) ||
+		(input.Latitude == 0 && input.Longitude == 0) ||
+		input.Latitude < -11 || input.Latitude > 6 ||
+		input.Longitude < 95 || input.Longitude > 141 {
+		return models.Destination{}, errors.New("Koordinat GPS tidak valid atau berada di luar wilayah Indonesia.")
+	}
+
+	coverImage := strings.TrimSpace(input.CoverImage)
+	if err := common.ValidatePhotoURL(coverImage, common.DefaultMaxPhotoDataURILen, false); err != nil {
+		return models.Destination{}, fmt.Errorf("Foto cover tidak valid: %w", err)
+	}
+
+	if math.IsNaN(input.EstimatedCost) || math.IsInf(input.EstimatedCost, 0) || input.EstimatedCost < 0 {
+		return models.Destination{}, errors.New("Estimasi biaya tidak boleh bernilai negatif.")
+	}
+
+	normalizedName := normalizeDestinationName(name)
+	existingList := s.repo.FindAllWithSpatial(SpatialFilterParams{IncludePending: true})
+	for _, existing := range existingList {
+		st := strings.ToLower(strings.TrimSpace(existing.VerificationStatus))
+		if st == "rejected" {
+			continue
+		}
+		sameName := normalizedName != "" && normalizeDestinationName(existing.Name) == normalizedName
+		distMeters := common.CalculateHaversineDistance(input.Latitude, input.Longitude, existing.Latitude, existing.Longitude)
+		if sameName || distMeters <= 200.0 {
+			return models.Destination{}, fmt.Errorf("%w: Destinasi '%s' sudah terdaftar atau terlalu berdekatan (<= 200 m)", ErrDuplicateHiddenGem, existing.Name)
+		}
 	}
 
 	crowd := "Sepi"
 	if strings.TrimSpace(input.CrowdLevel) != "" {
-		crowd = input.CrowdLevel
+		crowd = strings.TrimSpace(input.CrowdLevel)
+	}
+
+	category := strings.TrimSpace(input.Category)
+	categoryID := strings.TrimSpace(input.CategoryID)
+	if category == "" && categoryID == "" {
+		category = "Hidden Gem"
 	}
 
 	dest := models.Destination{
-		Name:               strings.TrimSpace(input.Name),
-		Category:           "Hidden Gem",
+		Name:               name,
+		CategoryID:         categoryID,
+		Category:           category,
 		CityRegency:        strings.TrimSpace(input.CityRegency),
-		Description:        strings.TrimSpace(input.Description),
+		Description:        desc,
 		Latitude:           input.Latitude,
 		Longitude:          input.Longitude,
 		ElevationM:         input.ElevationM,
-		CoverImage:         strings.TrimSpace(input.CoverImage),
+		CoverImage:         coverImage,
 		CrowdLevel:         crowd,
 		IsHiddenGem:        true,
 		VerificationStatus: "pending", // Wajib kurasi verifikasi admin sebelum tayang publik
-		EstimatedCost:      0,
+		EstimatedCost:      input.EstimatedCost,
+		SubmittedByUserID:  strings.TrimSpace(input.UserID),
+		ContributorName:    strings.TrimSpace(input.Contributor),
 	}
 
 	if dest.CityRegency == "" {
 		dest.CityRegency = "Sumatera Barat"
-	}
-
-	if dest.CoverImage == "" {
-		dest.CoverImage = "https://images.unsplash.com/photo-1518457607834-6e8d80c183c5?auto=format&fit=crop&w=1200&q=80"
 	}
 
 	// Buat Tips Menjaga Tempat & Kelestarian (Wajib Hidden Gem)
@@ -331,11 +412,15 @@ func (s *service) GetPendingSubmissions() []models.Destination {
 	return s.repo.FindPending()
 }
 
-func (s *service) VerifySubmission(id string, status string) (*models.Destination, error) {
-	return s.VerifySubmissionWithOptions(id, status, 0)
+func (s *service) GetMySubmissions(userID string) []models.Destination {
+	return s.repo.FindBySubmittedUser(userID)
 }
 
-func (s *service) VerifySubmissionWithOptions(id string, status string, notifyRadiusKm float64) (*models.Destination, error) {
+func (s *service) VerifySubmission(id string, status string) (*models.Destination, error) {
+	return s.VerifySubmissionWithOptions(id, status, 0, "")
+}
+
+func (s *service) VerifySubmissionWithOptions(id string, status string, notifyRadiusKm float64, adminNotes string) (*models.Destination, error) {
 	st := strings.ToLower(strings.TrimSpace(status))
 	if st == "approved" {
 		st = "verified"
@@ -343,12 +428,15 @@ func (s *service) VerifySubmissionWithOptions(id string, status string, notifyRa
 	if st != "verified" && st != "rejected" && st != "pending" {
 		return nil, errors.New("Status verifikasi harus 'verified', 'approved', atau 'rejected'.")
 	}
-	updated, err := s.repo.VerifyDestination(id, st)
+	updated, err := s.repo.VerifyDestinationWithNotes(id, st, strings.TrimSpace(adminNotes))
 	if err != nil {
 		return nil, err
 	}
 	if st == "verified" && updated != nil {
 		s.dispatchNewDestinationPush(*updated, notifyRadiusKm)
+	}
+	if (st == "verified" || st == "rejected") && updated != nil {
+		s.dispatchSubmissionStatusPush(*updated)
 	}
 	return updated, nil
 }

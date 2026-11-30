@@ -15,6 +15,7 @@ type SpatialFilterParams struct {
 	Signal             string  `form:"signal"`
 	SearchQuery        string  `form:"q"`
 	VerificationStatus string  `form:"verification_status"`
+	SubmittedByUserID  string  `form:"user_id"`
 	IncludePending     bool    `form:"include_pending"`
 	NewlyApproved      bool    `form:"newly_approved"`
 	RecentDays         int     `form:"recent_days"`
@@ -63,11 +64,14 @@ type TariffsResponse struct {
 type CreateHiddenGemInput struct {
 	UserID         string  `json:"user_id,omitempty"`
 	Name           string  `json:"name" binding:"required"`
+	Category       string  `json:"category,omitempty"`
+	CategoryID     string  `json:"category_id,omitempty"`
 	CityRegency    string  `json:"city_regency"`
 	Description    string  `json:"description"`
 	Latitude       float64 `json:"latitude"`
 	Longitude      float64 `json:"longitude"`
 	ElevationM     int     `json:"elevation_m,omitempty"`
+	EstimatedCost  float64 `json:"estimated_cost,omitempty"`
 	CoverImage     string  `json:"cover_image,omitempty"`
 	CrowdLevel     string  `json:"crowd_level,omitempty"`
 	TipsMenjaga    string  `json:"tips_menjaga"`    // Edukasi kelestarian alam hidden gem

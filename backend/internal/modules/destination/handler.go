@@ -1,6 +1,7 @@
 package destination
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"net/http"
@@ -34,6 +35,7 @@ func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	rg.GET("/destinations", h.GetDestinations)
 	rg.GET("/destinations/detail", h.GetDestinationDetail)
 	rg.GET("/destinations/offline-bundle", h.GetOfflineBundle)
+	rg.GET("/destinations/my-submissions", h.GetMySubmissions)
 	rg.GET("/destinations/:id", h.GetDestinationByID)
 	rg.GET("/destinations/:id/tariffs", h.GetDestinationTariffs)
 	rg.GET("/destinations/:id/offline-bundle", h.GetOfflineBundle)
@@ -271,6 +273,14 @@ func (h *Handler) CreateHiddenGemTourist(c *gin.Context) {
 
 	created, err := h.service.CreateHiddenGem(input)
 	if err != nil {
+		if errors.Is(err, ErrDuplicateHiddenGem) {
+			c.JSON(http.StatusConflict, gin.H{
+				"status":  "error",
+				"code":    "DUPLICATE_DESTINATION",
+				"message": err.Error(),
+			})
+			return
+		}
 		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": err.Error()})
 		return
 	}
@@ -283,6 +293,53 @@ func (h *Handler) CreateHiddenGemTourist(c *gin.Context) {
 		"status":  "success",
 		"message": "Wisata Hidden Gem berhasil diajukan dan sedang menunggu verifikasi oleh Admin Dispar sebelum dipublikasikan ke direktori publik.",
 		"data":    created,
+	})
+}
+
+// GetMySubmissions menangani GET /api/v1/destinations/my-submissions untuk melacak status usulan destinasi wisatawan
+func (h *Handler) GetMySubmissions(c *gin.Context) {
+	authHeader := c.GetHeader("Authorization")
+	tokenUserID := ""
+	if authHeader != "" {
+		if !strings.HasPrefix(authHeader, "Bearer ") {
+			c.JSON(http.StatusUnauthorized, gin.H{
+				"status":  "error",
+				"code":    "UNAUTHORIZED_INVALID_TOKEN",
+				"message": "Token JWT tidak valid atau tidak dikenali oleh server WISGO.",
+			})
+			return
+		}
+		token := strings.TrimSpace(strings.TrimPrefix(authHeader, "Bearer "))
+		_, uid, valid := middleware.ResolveTokenRole(token)
+		if !valid {
+			c.JSON(http.StatusUnauthorized, gin.H{
+				"status":  "error",
+				"code":    "UNAUTHORIZED_INVALID_TOKEN",
+				"message": "Token JWT tidak valid atau tidak dikenali oleh server WISGO.",
+			})
+			return
+		}
+		tokenUserID = strings.TrimSpace(uid)
+	}
+
+	userID := tokenUserID
+	if userID == "" {
+		userID = strings.TrimSpace(c.Query("user_id"))
+	}
+	if userID == "" {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"status":  "error",
+			"code":    "MISSING_USER_ID",
+			"message": "user_id atau header Authorization Bearer token wajib disertakan.",
+		})
+		return
+	}
+
+	list := h.service.GetMySubmissions(userID)
+	c.JSON(http.StatusOK, gin.H{
+		"status":       "success",
+		"total":        len(list),
+		"destinations": list,
 	})
 }
 
@@ -309,7 +366,7 @@ func (h *Handler) VerifyDestinationAdmin(c *gin.Context) {
 		return
 	}
 
-	updated, err := h.service.VerifySubmissionWithOptions(id, req.Status, req.NotifyRadiusKm)
+	updated, err := h.service.VerifySubmissionWithOptions(id, req.Status, req.NotifyRadiusKm, req.AdminNotes)
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{
 			"status":  "error",
