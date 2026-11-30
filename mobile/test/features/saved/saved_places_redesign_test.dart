@@ -6,6 +6,7 @@ import 'package:rancakin_mobile/features/saved/services/destination_review_store
 
 void main() {
   testWidgets('SavedPlacesScreen displays facilities on initial card without fee table', (tester) async {
+    AuthSession.instance.setGuestMode();
     await tester.binding.setSurfaceSize(const Size(430, 932));
 
     await tester.pumpWidget(
@@ -26,14 +27,14 @@ void main() {
     expect(find.textContaining('Tiket: Rp'), findsNothing);
 
     // Scroll down to verify the destination cards & compact facility icons
-    await tester.drag(find.byType(CustomScrollView), const Offset(0, -850));
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -1150));
     await tester.pumpAndSettle();
     expect(find.byTooltip('Tempat Parkir Warga'), findsOneWidget);
     expect(find.text('Panorama 360°'), findsWidgets);
     expect(find.text('Detail'), findsWidgets);
 
     // Scroll back up to Search Bar
-    await tester.drag(find.byType(CustomScrollView), const Offset(0, 850));
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, 1150));
     await tester.pumpAndSettle();
 
     // Initial card must NOT have the fee list directly visible
@@ -106,6 +107,10 @@ void main() {
   });
 
   testWidgets('Usul Wisata modal opens and renders without unbounded layout error', (tester) async {
+    AuthSession.instance.setAuthenticatedUser(
+      name: 'Tester WISGO',
+      phone: '+62 812-0000-0000',
+    );
     await tester.binding.setSurfaceSize(const Size(430, 932));
 
     await tester.pumpWidget(
@@ -125,5 +130,28 @@ void main() {
 
     expect(find.text('USUL DESTINASI WISATA BARU'), findsOneWidget);
     expect(find.text('Isi Contoh Narasi'), findsOneWidget);
+  });
+
+  testWidgets('Guest mode triggers AuthGuard login popup on Usul Wisata', (tester) async {
+    AuthSession.instance.setGuestMode();
+    await tester.binding.setSurfaceSize(const Size(430, 932));
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: SavedPlacesScreen(
+          initialTabIndex: 0,
+          initialLoading: false,
+          initialOfflineMode: false,
+          isGuest: true,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Usul Wisata'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Masuk untuk Usul Wisata'), findsOneWidget);
+    expect(find.text('Masuk / Daftar Akun WISGO'), findsOneWidget);
   });
 }

@@ -94,11 +94,11 @@ void main() {
 
       // Scroll down to reveal the logout button
       await tester.dragUntilVisible(
-        find.text('Keluar dari Akun (Logout)'),
+        find.text('Keluar dari Akun'),
         find.byType(ListView).last,
         const Offset(0, -250),
       );
-      expect(find.text('Keluar dari Akun (Logout)'), findsOneWidget);
+      expect(find.text('Keluar dari Akun'), findsOneWidget);
 
       // Now logout via ApiService
       ApiService.logout();

@@ -123,6 +123,16 @@ func setupRouter(cfg *config.Config) *gin.Engine {
 	systemHandler := system_core.NewHandler(systemService)
 	systemHandler.RegisterRoutes(v1)
 
+	// Background Worker Auto-Delete 90 Hari untuk tabel trip_chat_messages & notifikasi chat
+	go func() {
+		_ = systemService.PurgeExpiredTripChatMessages()
+		ticker := time.NewTicker(1 * time.Hour)
+		defer ticker.Stop()
+		for range ticker.C {
+			_ = systemService.PurgeExpiredTripChatMessages()
+		}
+	}()
+
 	// ==========================================
 	// 3. MODUL BE-2 (WISGO / RANCAK.IN)
 	// ==========================================

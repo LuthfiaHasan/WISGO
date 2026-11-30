@@ -51,7 +51,7 @@ class _OpenTripPaymentSheetState extends State<OpenTripPaymentSheet> {
   int get _availableSlots => widget.trip.quotaMax - widget.trip.quotaFilled;
   int get _totalAmount => widget.trip.pricePerPerson * _participantCount;
 
-  void _processPayment() {
+  Future<void> _processPayment() async {
     setState(() => _isProcessing = true);
 
     Future.delayed(const Duration(milliseconds: 1100), () {

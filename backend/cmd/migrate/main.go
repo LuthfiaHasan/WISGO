@@ -93,6 +93,7 @@ func main() {
 		"migrations/000004_v2_contract_cleanup.sql",
 		"migrations/000004_seed_real_emergency_contacts.sql",
 		"migrations/000005_be1_production_alignment.sql",
+		"migrations/000006_trip_chat_messages_90d_retention.sql",
 	}
 
 	for _, fileRel := range migrationFiles {
@@ -113,6 +114,7 @@ func main() {
 		sqlContent := string(content)
 		_, err = db.Exec(sqlContent)
 		if err != nil {
+			_, _ = db.Exec("ROLLBACK;")
 			log.Printf("Catatan saat mengeksekusi %s: %v", filePath, err)
 		} else {
 			log.Printf("SUKSES: %s", filePath)

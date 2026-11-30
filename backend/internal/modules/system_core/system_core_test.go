@@ -1,6 +1,7 @@
 package system_core
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -151,6 +152,115 @@ func TestSystemCoreSuite(t *testing.T) {
 		r.ServeHTTP(recTourist, reqTourist)
 		if recTourist.Code != http.StatusForbidden {
 			t.Fatalf("expected 403 Forbidden, got %d", recTourist.Code)
+		}
+	})
+
+	t.Run("TC-S7-07: Tabel trip_chat_messages menyimpan pesan, membuat notifikasi, dan Auto-Delete pesan > 90 hari", func(t *testing.T) {
+		// 1. Kirim pesan baru (aktif < 90 hari)
+		newChatPayload := []byte(`{
+			"user_id": "usr-tourist-01",
+			"sender_name": "Doni Pratama",
+			"sender_role": "Peserta",
+			"message": "Saya sudah sampai di titik kumpul Simpang Harau!",
+			"is_pinned_notice": false
+		}`)
+		reqSend := httptest.NewRequest(http.MethodPost, "/api/v1/trips/trp-001/chat", bytes.NewBuffer(newChatPayload))
+		reqSend.Header.Set("Content-Type", "application/json")
+		recSend := httptest.NewRecorder()
+		r.ServeHTTP(recSend, reqSend)
+
+		if recSend.Code != http.StatusCreated {
+			t.Fatalf("expected 201 Created on POST /trips/trp-001/chat, got %d: %s", recSend.Code, recSend.Body.String())
+		}
+
+		// 2. Kirim pesan simulasi yang berumur 95 hari lalu (> 90 hari) -> harus otomatis terhapus oleh Auto-Delete 90 Hari!
+		expiredTime := time.Now().Add(-95 * 24 * time.Hour).Format(time.RFC3339)
+		expiredPayload := []byte(`{
+			"user_id": "usr-tourist-02",
+			"sender_name": "Pesan Lama 95 Hari",
+			"sender_role": "Peserta",
+			"message": "Pesan ini berumur 95 hari dan wajib terhapus otomatis",
+			"created_at": "` + expiredTime + `"
+		}`)
+		reqExp := httptest.NewRequest(http.MethodPost, "/api/v1/trips/trp-001/chat", bytes.NewBuffer(expiredPayload))
+		reqExp.Header.Set("Content-Type", "application/json")
+		recExp := httptest.NewRecorder()
+		r.ServeHTTP(recExp, reqExp)
+
+		if recExp.Code != http.StatusCreated {
+			t.Fatalf("expected 201 Created, got %d", recExp.Code)
+		}
+
+		var expRes struct {
+			AutoPurgedCount int `json:"auto_purged_count"`
+		}
+		_ = json.Unmarshal(recExp.Body.Bytes(), &expRes)
+		if expRes.AutoPurgedCount < 1 {
+			t.Fatalf("expected auto_purged_count >= 1 for message older than 90 days, got %d", expRes.AutoPurgedCount)
+		}
+
+		// 3. Pastikan pesan 95 hari tersebut benar-benar sudah tidak ada saat GET /trips/trp-001/chat
+		reqGet := httptest.NewRequest(http.MethodGet, "/api/v1/trips/trp-001/chat", nil)
+		recGet := httptest.NewRecorder()
+		r.ServeHTTP(recGet, reqGet)
+
+		if recGet.Code != http.StatusOK {
+			t.Fatalf("expected 200 OK, got %d", recGet.Code)
+		}
+		if bytes.Contains(recGet.Body.Bytes(), []byte("Pesan Lama 95 Hari")) {
+			t.Fatal("expected message older than 90 days to be auto-deleted")
+		}
+	})
+
+	t.Run("TC-S7-08: Proteksi Grup Chat hanya bagi peserta yang sudah Daftar & Bayar (403 Forbidden jika belum bayar)", func(t *testing.T) {
+		// 1. User yang BELUM daftar & bayar mencoba kirim pesan -> wajib ditolak 403 Forbidden
+		unpaidChatPayload := []byte(`{
+			"user_id": "usr-belum-bayar-99",
+			"sender_name": "Tamu Belum Bayar",
+			"sender_role": "Peserta",
+			"message": "Halo apakah saya bisa ikut chat sebelum bayar?"
+		}`)
+		reqUnpaid := httptest.NewRequest(http.MethodPost, "/api/v1/trips/st1/chat", bytes.NewBuffer(unpaidChatPayload))
+		reqUnpaid.Header.Set("Content-Type", "application/json")
+		recUnpaid := httptest.NewRecorder()
+		r.ServeHTTP(recUnpaid, reqUnpaid)
+
+		if recUnpaid.Code != http.StatusForbidden {
+			t.Fatalf("expected 403 Forbidden for unpaid user, got %d: %s", recUnpaid.Code, recUnpaid.Body.String())
+		}
+
+		// 2. User melakukan Daftar & Bayar via POST /api/v1/trips/st1/pay-and-join
+		payPayload := []byte(`{
+			"user_id": "usr-belum-bayar-99",
+			"full_name": "Fauzan Akbar",
+			"participant_count": 1,
+			"payment_method": "QRIS",
+			"total_amount": 135000,
+			"booking_code": "TRIP-HARAU-999"
+		}`)
+		reqPay := httptest.NewRequest(http.MethodPost, "/api/v1/trips/st1/pay-and-join", bytes.NewBuffer(payPayload))
+		reqPay.Header.Set("Content-Type", "application/json")
+		recPay := httptest.NewRecorder()
+		r.ServeHTTP(recPay, reqPay)
+
+		if recPay.Code != http.StatusCreated {
+			t.Fatalf("expected 201 Created on POST /trips/st1/pay-and-join, got %d: %s", recPay.Code, recPay.Body.String())
+		}
+
+		// 3. Setelah LUNAS, user yang sama mengirim pesan ke Grup Chat -> wajib berhasil 201 Created
+		paidChatPayload := []byte(`{
+			"user_id": "usr-belum-bayar-99",
+			"sender_name": "Fauzan Akbar (Saya)",
+			"sender_role": "Peserta",
+			"message": "Alhamdulillah saya sudah daftar dan bayar, siap hadir di titik kumpul!"
+		}`)
+		reqPaid := httptest.NewRequest(http.MethodPost, "/api/v1/trips/st1/chat", bytes.NewBuffer(paidChatPayload))
+		reqPaid.Header.Set("Content-Type", "application/json")
+		recPaid := httptest.NewRecorder()
+		r.ServeHTTP(recPaid, reqPaid)
+
+		if recPaid.Code != http.StatusCreated {
+			t.Fatalf("expected 201 Created after payment, got %d: %s", recPaid.Code, recPaid.Body.String())
 		}
 	})
 }
