@@ -85,19 +85,25 @@ void main() {
 
       expect(find.text('Jejak WISGO'), findsWidgets);
       expect(find.text('Stiker & Kartu'), findsOneWidget);
-      expect(find.text('Feed Komunitas'), findsOneWidget);
+      expect(find.text('Jejak Petualanganku'), findsOneWidget);
       expect(find.text('Stiker Transparan (PNG)'), findsOneWidget);
       expect(find.text('Kartu Penuh'), findsOneWidget);
       expect(find.text('Ganti Foto Sendiri'), findsOneWidget);
+      expect(find.text('Nama Lokasi'), findsOneWidget);
+      expect(find.text('Jelajahi tanpa sinyal di WISGO'), findsOneWidget);
+      expect(find.text('IG Story'), findsOneWidget);
+      expect(find.text('TikTok'), findsOneWidget);
+      expect(find.text('WhatsApp Status'), findsOneWidget);
+      expect(find.byType(CustomPaint), findsWidgets);
+
+      // Pindah ke mode Stiker Transparan (PNG)
+      await tester.tap(find.text('Stiker Transparan (PNG)'));
+      await tester.pumpAndSettle();
       expect(find.text('DESTINASI'), findsOneWidget);
       expect(find.text('JEJAK SUMBAR'), findsOneWidget);
       expect(find.text('GELAR'), findsOneWidget);
       expect(find.text('WISGO'), findsOneWidget);
       expect(find.text('Dijelajahi bersama WISGO'), findsOneWidget);
-      expect(find.text('IG Story'), findsOneWidget);
-      expect(find.text('TikTok'), findsOneWidget);
-      expect(find.text('WhatsApp Status'), findsOneWidget);
-      expect(find.byType(CustomPaint), findsWidgets);
     });
 
     testWidgets('6. TravelExperienceDetailSheet renders checkpoint timeline and Jejak WISGO info', (tester) async {
