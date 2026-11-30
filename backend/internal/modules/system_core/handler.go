@@ -1,11 +1,13 @@
 package system_core
 
 import (
+	"math"
 	"net/http"
+	"strconv"
 	"strings"
 
-	"github.com/gin-gonic/gin"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/middleware"
+	"github.com/gin-gonic/gin"
 )
 
 // Handler menangani endpoint HTTP Gin untuk modul system_core
@@ -61,10 +63,33 @@ func (h *Handler) PostFlushCacheAdmin(c *gin.Context) {
 	c.JSON(http.StatusOK, resp)
 }
 
+func parseOptionalNotificationGPS(c *gin.Context) (bool, float64, float64) {
+	latStr := strings.TrimSpace(c.Query("lat"))
+	lngStr := strings.TrimSpace(c.Query("lng"))
+	if latStr == "" || lngStr == "" {
+		return false, 0, 0
+	}
+	lat, err1 := strconv.ParseFloat(latStr, 64)
+	lng, err2 := strconv.ParseFloat(lngStr, 64)
+	if err1 != nil || err2 != nil || !isValidNotificationGPS(lat, lng) {
+		return false, 0, 0
+	}
+	return true, lat, lng
+}
+
 // GetSystemNotifications GET /api/v1/notifications
 func (h *Handler) GetSystemNotifications(c *gin.Context) {
 	userID := strings.TrimSpace(c.Query("user_id"))
-	list := h.service.ListNotifications(userID)
+	hasGPS, lat, lng := parseOptionalNotificationGPS(c)
+
+	radiusKm := 0.0
+	if rawRadius := strings.TrimSpace(c.Query("radius_km")); rawRadius != "" {
+		if parsed, err := strconv.ParseFloat(rawRadius, 64); err == nil && !math.IsNaN(parsed) && !math.IsInf(parsed, 0) && parsed > 0 {
+			radiusKm = parsed
+		}
+	}
+
+	list := h.service.ListNotificationsWithLocation(userID, hasGPS, lat, lng, radiusKm)
 	c.JSON(http.StatusOK, gin.H{
 		"status":        "ok",
 		"total":         len(list),

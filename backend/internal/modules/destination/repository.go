@@ -8,8 +8,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/LuthfiaHasan/WISGO/backend/internal/common"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/models"
 )
+
+const defaultRecentApprovedDays = 14
 
 // Repository antarmuka penyimpanan data destinasi dan kalkulasi spasial
 type Repository interface {
@@ -22,7 +25,63 @@ type Repository interface {
 	SyncTariffsCMS(id string, tariffs []models.OfficialTariff) (*models.Destination, error)
 	FindPending() []models.Destination
 	VerifyDestination(id string, status string) (*models.Destination, error)
+	MarkNotificationSent(id string) bool
 	SaveOfflineBundle(destID, version string, payloadJSON []byte)
+}
+
+func cloneTimePtr(t *time.Time) *time.Time {
+	if t == nil {
+		return nil
+	}
+	cp := *t
+	return &cp
+}
+
+func isWithinRecentDays(verifiedAt *time.Time, days int) bool {
+	if verifiedAt == nil {
+		return false
+	}
+	if days <= 0 {
+		days = defaultRecentApprovedDays
+	}
+	return time.Since(*verifiedAt) <= time.Duration(days)*24*time.Hour
+}
+
+func isDestinationNew(verifiedAt *time.Time) bool {
+	return isWithinRecentDays(verifiedAt, defaultRecentApprovedDays)
+}
+
+func enrichDestinationMeta(d *models.Destination) {
+	d.VerifiedAt = cloneTimePtr(d.VerifiedAt)
+	d.NotificationSentAt = cloneTimePtr(d.NotificationSentAt)
+	d.IsNew = isDestinationNew(d.VerifiedAt)
+}
+
+func sortDestinations(results []models.Destination, params SpatialFilterParams) {
+	if params.NewlyApproved {
+		sort.Slice(results, func(i, j int) bool {
+			vi, vj := results[i].VerifiedAt, results[j].VerifiedAt
+			if vi != nil && vj != nil && !vi.Equal(*vj) {
+				return vi.After(*vj)
+			}
+			if vi != nil && vj == nil {
+				return true
+			}
+			if vi == nil && vj != nil {
+				return false
+			}
+			if params.HasUserGPS && results[i].DistanceKm != results[j].DistanceKm {
+				return results[i].DistanceKm < results[j].DistanceKm
+			}
+			return results[i].ID < results[j].ID
+		})
+		return
+	}
+	if params.HasUserGPS {
+		sort.Slice(results, func(i, j int) bool {
+			return results[i].DistanceKm < results[j].DistanceKm
+		})
+	}
 }
 
 // CalculateSpatialDistanceKm menghitung jarak spasial GPS dalam km (faktor jalan berliku Minangkabau 1.32x)
@@ -65,7 +124,7 @@ func (r *inMemoryRepository) FindAllWithSpatial(params SpatialFilterParams) []mo
 	qSig := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(params.Signal), "_", " "))
 	qSearch := strings.ToLower(strings.TrimSpace(params.SearchQuery))
 
-	var results []models.Destination
+	results := make([]models.Destination, 0)
 	for _, d := range r.destinations {
 		// Filter status verifikasi: Default publik hanya menampilkan yang terverifikasi (bukan pending / rejected)
 		if !params.IncludePending {
@@ -74,6 +133,22 @@ func (r *inMemoryRepository) FindAllWithSpatial(params SpatialFilterParams) []mo
 			}
 		} else if params.VerificationStatus != "" && d.VerificationStatus != params.VerificationStatus {
 			continue
+		}
+
+		if params.NewlyApproved {
+			if d.VerificationStatus == "pending" || d.VerificationStatus == "rejected" {
+				continue
+			}
+			if !isWithinRecentDays(d.VerifiedAt, params.RecentDays) {
+				continue
+			}
+		}
+
+		if params.HasUserGPS && params.RadiusKm > 0 {
+			straightKm := common.CalculateHaversineDistance(params.UserLat, params.UserLng, d.Latitude, d.Longitude) / 1000.0
+			if straightKm > params.RadiusKm {
+				continue
+			}
 		}
 
 		if qCatID != "" && strings.ToLower(d.CategoryID) != qCatID {
@@ -102,6 +177,7 @@ func (r *inMemoryRepository) FindAllWithSpatial(params SpatialFilterParams) []mo
 		}
 
 		item := d
+		enrichDestinationMeta(&item)
 		if params.HasUserGPS {
 			item.DistanceKm = CalculateSpatialDistanceKm(params.UserLat, params.UserLng, d.Latitude, d.Longitude)
 			item.TravelTimeMin = EstimateSumbarTravelMinutes(item.DistanceKm)
@@ -109,11 +185,7 @@ func (r *inMemoryRepository) FindAllWithSpatial(params SpatialFilterParams) []mo
 		results = append(results, item)
 	}
 
-	if params.HasUserGPS {
-		sort.Slice(results, func(i, j int) bool {
-			return results[i].DistanceKm < results[j].DistanceKm
-		})
-	}
+	sortDestinations(results, params)
 
 	return results
 }
@@ -128,6 +200,7 @@ func (r *inMemoryRepository) FindByID(idOrSlugOrQR string, hasUserGPS bool, user
 			strings.ToLower(d.Slug) == key ||
 			strings.ToLower(d.QRPlacardCode) == key {
 			item := d
+			enrichDestinationMeta(&item)
 			if hasUserGPS {
 				item.DistanceKm = CalculateSpatialDistanceKm(userLat, userLng, d.Latitude, d.Longitude)
 				item.TravelTimeMin = EstimateSumbarTravelMinutes(item.DistanceKm)
@@ -177,8 +250,17 @@ func (r *inMemoryRepository) CreateCMS(input models.Destination) models.Destinat
 	}
 	input.CreatedAt = now
 	input.UpdatedAt = now
+	if strings.EqualFold(input.VerificationStatus, "verified") && input.VerifiedAt == nil {
+		verifiedAt := now
+		input.VerifiedAt = &verifiedAt
+	}
+	input.VerifiedAt = cloneTimePtr(input.VerifiedAt)
+	input.NotificationSentAt = cloneTimePtr(input.NotificationSentAt)
+	input.IsNew = isDestinationNew(input.VerifiedAt)
 	r.destinations = append(r.destinations, input)
-	return input
+	out := input
+	enrichDestinationMeta(&out)
+	return out
 }
 
 func (r *inMemoryRepository) UpdateCMS(id string, payload models.Destination) (*models.Destination, error) {
@@ -211,6 +293,7 @@ func (r *inMemoryRepository) UpdateCMS(id string, payload models.Destination) (*
 			}
 			r.destinations[i].UpdatedAt = time.Now()
 			res := r.destinations[i]
+			enrichDestinationMeta(&res)
 			return &res, nil
 		}
 	}
@@ -242,6 +325,7 @@ func (r *inMemoryRepository) SyncTariffsCMS(id string, tariffs []models.Official
 			r.destinations[i].Tariffs = tariffs
 			r.destinations[i].UpdatedAt = time.Now()
 			res := r.destinations[i]
+			enrichDestinationMeta(&res)
 			return &res, nil
 		}
 	}
@@ -268,13 +352,37 @@ func (r *inMemoryRepository) VerifyDestination(id string, status string) (*model
 	key := strings.ToLower(strings.TrimSpace(id))
 	for i, d := range r.destinations {
 		if strings.ToLower(d.ID) == key || strings.ToLower(d.Slug) == key {
+			now := time.Now()
 			r.destinations[i].VerificationStatus = status
-			r.destinations[i].UpdatedAt = time.Now()
+			if strings.EqualFold(status, "verified") && r.destinations[i].VerifiedAt == nil {
+				verifiedAt := now
+				r.destinations[i].VerifiedAt = &verifiedAt
+			}
+			r.destinations[i].UpdatedAt = now
 			res := r.destinations[i]
+			enrichDestinationMeta(&res)
 			return &res, nil
 		}
 	}
 	return nil, fmt.Errorf("Destinasi '%s' tidak ditemukan untuk diverifikasi", id)
+}
+
+func (r *inMemoryRepository) MarkNotificationSent(id string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	key := strings.ToLower(strings.TrimSpace(id))
+	for i, d := range r.destinations {
+		if strings.ToLower(d.ID) == key || strings.ToLower(d.Slug) == key {
+			if r.destinations[i].NotificationSentAt != nil {
+				return false
+			}
+			now := time.Now()
+			r.destinations[i].NotificationSentAt = &now
+			return true
+		}
+	}
+	return false
 }
 
 func (r *inMemoryRepository) SaveOfflineBundle(destID, version string, payloadJSON []byte) {}

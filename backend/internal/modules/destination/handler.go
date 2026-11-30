@@ -2,13 +2,14 @@ package destination
 
 import (
 	"fmt"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
 
-	"github.com/gin-gonic/gin"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/middleware"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/models"
+	"github.com/gin-gonic/gin"
 )
 
 // Handler menangani request HTTP untuk domain Direktori Destinasi, Spasial, Offline Bundle, dan CMS Admin
@@ -90,17 +91,40 @@ func (h *Handler) GetDestinations(c *gin.Context) {
 	}
 	hasGPS, lat, lng := parseGPS(c)
 
+	newlyApproved := false
+	switch strings.ToLower(strings.TrimSpace(c.Query("newly_approved"))) {
+	case "true", "1", "yes":
+		newlyApproved = true
+	}
+
+	recentDays := 0
+	if rawDays := strings.TrimSpace(c.Query("recent_days")); rawDays != "" {
+		if parsed, err := strconv.Atoi(rawDays); err == nil && parsed > 0 {
+			recentDays = parsed
+		}
+	}
+
+	radiusKm := 0.0
+	if rawRadius := strings.TrimSpace(c.Query("radius_km")); rawRadius != "" {
+		if parsed, err := strconv.ParseFloat(rawRadius, 64); err == nil && !math.IsNaN(parsed) && !math.IsInf(parsed, 0) && parsed > 0 {
+			radiusKm = parsed
+		}
+	}
+
 	catID := c.Query("category_id")
 	params := SpatialFilterParams{
-		CategoryID:  catID,
-		Category:    c.Query("category"),
-		CityRegency: qCity,
-		CrowdLevel:  qCrowd,
-		Signal:      c.Query("signal"),
-		SearchQuery: c.Query("q"),
-		HasUserGPS:  hasGPS,
-		UserLat:     lat,
-		UserLng:     lng,
+		CategoryID:    catID,
+		Category:      c.Query("category"),
+		CityRegency:   qCity,
+		CrowdLevel:    qCrowd,
+		Signal:        c.Query("signal"),
+		SearchQuery:   c.Query("q"),
+		NewlyApproved: newlyApproved,
+		RecentDays:    recentDays,
+		RadiusKm:      radiusKm,
+		HasUserGPS:    hasGPS,
+		UserLat:       lat,
+		UserLng:       lng,
 	}
 
 	if h.cache != nil {
@@ -276,7 +300,7 @@ func (h *Handler) VerifyDestinationAdmin(c *gin.Context) {
 		return
 	}
 
-	updated, err := h.service.VerifySubmission(id, req.Status)
+	updated, err := h.service.VerifySubmissionWithOptions(id, req.Status, req.NotifyRadiusKm)
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{
 			"status":  "error",
@@ -303,8 +327,8 @@ func (h *Handler) VerifyDestinationAdmin(c *gin.Context) {
 
 // CreateDestination menangani POST /api/v1/admin/destinations dan POST /api/v1/destinations
 func (h *Handler) CreateDestination(c *gin.Context) {
-	var input models.Destination
-	if err := c.ShouldBindJSON(&input); err != nil || input.Name == "" {
+	var req CreateDestinationAdminRequest
+	if err := c.ShouldBindJSON(&req); err != nil || strings.TrimSpace(req.Name) == "" {
 		c.JSON(http.StatusBadRequest, gin.H{
 			"status":  "error",
 			"message": "Body JSON tidak valid; field 'name' wajib diisi.",
@@ -312,7 +336,12 @@ func (h *Handler) CreateDestination(c *gin.Context) {
 		return
 	}
 
-	created, err := h.service.CreateCMS(input)
+	notifyNearby := true
+	if req.NotifyNearby != nil {
+		notifyNearby = *req.NotifyNearby
+	}
+
+	created, err := h.service.CreateCMSWithNotify(req.Destination, notifyNearby, req.NotifyRadiusKm)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": err.Error()})
 		return

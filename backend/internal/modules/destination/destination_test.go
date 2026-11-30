@@ -2,15 +2,18 @@ package destination
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
 	"time"
 
-	"github.com/gin-gonic/gin"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/middleware"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/models"
+	"github.com/LuthfiaHasan/WISGO/backend/internal/modules/push"
+	"github.com/gin-gonic/gin"
 )
 
 func setupTestRouter() *gin.Engine {
@@ -406,4 +409,300 @@ func TestDestinationSuite(t *testing.T) {
 			t.Fatalf("expected 201 Created for hidden gem with user_id, got %d: %s", recUser.Code, recUser.Body.String())
 		}
 	})
+}
+
+type spyDestinationNotifier struct {
+	mu     sync.Mutex
+	events []push.NewDestinationEvent
+	called chan push.NewDestinationEvent
+}
+
+func newSpyDestinationNotifier() *spyDestinationNotifier {
+	return &spyDestinationNotifier{
+		called: make(chan push.NewDestinationEvent, 10),
+	}
+}
+
+func (s *spyDestinationNotifier) NotifyNewDestination(_ context.Context, ev push.NewDestinationEvent) push.BroadcastResult {
+	s.mu.Lock()
+	s.events = append(s.events, ev)
+	s.mu.Unlock()
+	s.called <- ev
+	return push.BroadcastResult{TargetCount: 1, SentCount: 1, RadiusKm: ev.RadiusKm}
+}
+
+func (s *spyDestinationNotifier) count() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.events)
+}
+
+func TestVerifyDestination_IdempotentNoDuplicatePush(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	repo := NewRepository()
+	spy := newSpyDestinationNotifier()
+	svc := NewServiceWithNotifier(repo, spy, 200)
+	handler := NewHandler(svc, nil)
+	handler.RegisterRoutes(r.Group("/api/v1"))
+
+	// 1. Tourist submits pending hidden gem
+	submitBody := []byte(`{
+		"name": "Air Terjun Sarasah Baru",
+		"city_regency": "Kab. Lima Puluh Kota",
+		"description": "Air terjun baru di kawasan Harau.",
+		"latitude": -0.1023,
+		"longitude": 100.6728
+	}`)
+	reqSubmit := httptest.NewRequest(http.MethodPost, "/api/v1/destinations/hidden-gem", bytes.NewBuffer(submitBody))
+	reqSubmit.Header.Set("Authorization", "Bearer "+middleware.TokenTourist)
+	reqSubmit.Header.Set("Content-Type", "application/json")
+	recSubmit := httptest.NewRecorder()
+	r.ServeHTTP(recSubmit, reqSubmit)
+	if recSubmit.Code != http.StatusCreated {
+		t.Fatalf("expected 201 Created, got %d: %s", recSubmit.Code, recSubmit.Body.String())
+	}
+
+	var submitRes struct {
+		Data models.Destination `json:"data"`
+	}
+	if err := json.Unmarshal(recSubmit.Body.Bytes(), &submitRes); err != nil {
+		t.Fatalf("failed to decode submit response: %v", err)
+	}
+	destID := submitRes.Data.ID
+	if submitRes.Data.VerificationStatus != "pending" {
+		t.Fatalf("expected pending status, got %s", submitRes.Data.VerificationStatus)
+	}
+
+	// 2. First PATCH /verify -> 200, verified_at != nil, notifier called ONCE with RadiusKm == 150
+	verifyBody := []byte(`{"status":"verified","notify_radius_km":150}`)
+	reqVerify1 := httptest.NewRequest(http.MethodPatch, "/api/v1/admin/destinations/"+destID+"/verify", bytes.NewBuffer(verifyBody))
+	reqVerify1.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+	reqVerify1.Header.Set("Content-Type", "application/json")
+	recVerify1 := httptest.NewRecorder()
+	r.ServeHTTP(recVerify1, reqVerify1)
+	if recVerify1.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK on first verify, got %d: %s", recVerify1.Code, recVerify1.Body.String())
+	}
+
+	var verifyRes1 struct {
+		Data models.Destination `json:"data"`
+	}
+	if err := json.Unmarshal(recVerify1.Body.Bytes(), &verifyRes1); err != nil {
+		t.Fatalf("failed to decode first verify response: %v", err)
+	}
+	if verifyRes1.Data.VerifiedAt == nil {
+		t.Fatal("expected verified_at to be set on first verify")
+	}
+	firstVerifiedAt := *verifyRes1.Data.VerifiedAt
+
+	select {
+	case ev := <-spy.called:
+		if ev.DestinationID != destID {
+			t.Fatalf("expected event DestinationID %s, got %s", destID, ev.DestinationID)
+		}
+		if ev.RadiusKm != 150 {
+			t.Fatalf("expected event RadiusKm 150, got %v", ev.RadiusKm)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for async NotifyNewDestination dispatch")
+	}
+
+	// 3. Second PATCH /verify AND PUT /admin/destinations/:id edit -> no duplicate push, verified_at unchanged
+	reqVerify2 := httptest.NewRequest(http.MethodPatch, "/api/v1/admin/destinations/"+destID+"/verify", bytes.NewBuffer(verifyBody))
+	reqVerify2.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+	reqVerify2.Header.Set("Content-Type", "application/json")
+	recVerify2 := httptest.NewRecorder()
+	r.ServeHTTP(recVerify2, reqVerify2)
+	if recVerify2.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK on second verify, got %d: %s", recVerify2.Code, recVerify2.Body.String())
+	}
+
+	var verifyRes2 struct {
+		Data models.Destination `json:"data"`
+	}
+	if err := json.Unmarshal(recVerify2.Body.Bytes(), &verifyRes2); err != nil {
+		t.Fatalf("failed to decode second verify response: %v", err)
+	}
+	if verifyRes2.Data.VerifiedAt == nil || !verifyRes2.Data.VerifiedAt.Equal(firstVerifiedAt) {
+		t.Fatalf("expected verified_at to remain %v, got %v", firstVerifiedAt, verifyRes2.Data.VerifiedAt)
+	}
+
+	editBody := []byte(`{"crowd_level":"Ramai","description":"Deskripsi diperbarui admin."}`)
+	reqEdit := httptest.NewRequest(http.MethodPut, "/api/v1/admin/destinations/"+destID, bytes.NewBuffer(editBody))
+	reqEdit.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+	reqEdit.Header.Set("Content-Type", "application/json")
+	recEdit := httptest.NewRecorder()
+	r.ServeHTTP(recEdit, reqEdit)
+	if recEdit.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK on admin edit, got %d: %s", recEdit.Code, recEdit.Body.String())
+	}
+
+	var edited models.Destination
+	if err := json.Unmarshal(recEdit.Body.Bytes(), &edited); err != nil {
+		t.Fatalf("failed to decode edit response: %v", err)
+	}
+	if edited.VerifiedAt == nil || !edited.VerifiedAt.Equal(firstVerifiedAt) {
+		t.Fatalf("expected verified_at to remain %v after edit, got %v", firstVerifiedAt, edited.VerifiedAt)
+	}
+
+	if waiter, ok := svc.(interface{ WaitPendingNotifications() }); ok {
+		waiter.WaitPendingNotifications()
+	}
+	if got := spy.count(); got != 1 {
+		t.Fatalf("expected notifier spy call count to stay 1, got %d", got)
+	}
+}
+
+func TestGetDestinations_NewlyApprovedAndRadiusFilter(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	repo := NewRepository()
+
+	now := time.Now()
+	recentLatest := now.Add(-2 * time.Hour)
+	recentOlder := now.Add(-24 * time.Hour)
+	expiredTime := now.Add(-20 * 24 * time.Hour)
+
+	// 1. Recent Sumbar destination (Bukittinggi ~72 km from Padang) -> INCLUDE (#1 newest)
+	repo.CreateCMS(models.Destination{
+		ID:                 "dest-new-sumbar-1",
+		Name:               "Puncak Lawang Baru",
+		Category:           "Alam & Geopark",
+		CityRegency:        "Kab. Agam",
+		Latitude:           -0.2700,
+		Longitude:          100.2400,
+		VerificationStatus: "verified",
+		VerifiedAt:         &recentLatest,
+	})
+	// 2. Recent Sumbar destination (Harau ~98 km from Padang) -> INCLUDE (#2)
+	repo.CreateCMS(models.Destination{
+		ID:                 "dest-new-sumbar-2",
+		Name:               "Tebing Harau Utara",
+		Category:           "Alam & Geopark",
+		CityRegency:        "Kab. Lima Puluh Kota",
+		Latitude:           -0.1023,
+		Longitude:          100.6728,
+		VerificationStatus: "verified",
+		VerifiedAt:         &recentOlder,
+	})
+	// 3. Old destination (>14 days ago, in Padang) -> EXCLUDE
+	repo.CreateCMS(models.Destination{
+		ID:                 "dest-old-sumbar",
+		Name:               "Pantai Lama Padang",
+		Category:           "Alam & Geopark",
+		CityRegency:        "Kota Padang",
+		Latitude:           -0.9500,
+		Longitude:          100.4200,
+		VerificationStatus: "verified",
+		VerifiedAt:         &expiredTime,
+	})
+	// 4. Recent destination outside 200 km (Banda Aceh > 900 km) -> EXCLUDE
+	repo.CreateCMS(models.Destination{
+		ID:                 "dest-new-far",
+		Name:               "Pantai Jauh Aceh",
+		Category:           "Alam & Geopark",
+		CityRegency:        "Kota Banda Aceh",
+		Latitude:           5.5483,
+		Longitude:          95.3238,
+		VerificationStatus: "verified",
+		VerifiedAt:         &recentLatest,
+	})
+
+	svc := NewService(repo)
+	handler := NewHandler(svc, nil)
+	handler.RegisterRoutes(r.Group("/api/v1"))
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/destinations?newly_approved=true&recent_days=14&lat=-0.9471&lng=100.4172&radius_km=200", nil)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	var list []models.Destination
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
+		t.Fatalf("failed to decode list: %v", err)
+	}
+
+	if len(list) != 2 {
+		t.Fatalf("expected 2 recently verified Sumbar destinations within 200km, got %d: %+v", len(list), list)
+	}
+	if list[0].ID != "dest-new-sumbar-1" || list[1].ID != "dest-new-sumbar-2" {
+		t.Fatalf("expected newest verified_at desc order [dest-new-sumbar-1, dest-new-sumbar-2], got [%s, %s]", list[0].ID, list[1].ID)
+	}
+	for _, d := range list {
+		if !d.IsNew {
+			t.Fatalf("expected is_new == true for %s", d.ID)
+		}
+		if d.VerifiedAt == nil {
+			t.Fatalf("expected verified_at != nil for %s", d.ID)
+		}
+	}
+}
+
+func TestCreateDestinationAdmin_NotifyNearbyOptions(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	repo := NewRepository()
+	spy := newSpyDestinationNotifier()
+	svc := NewServiceWithNotifier(repo, spy, 200)
+	handler := NewHandler(svc, nil)
+	handler.RegisterRoutes(r.Group("/api/v1"))
+
+	// 1. Admin creates destination with notify_nearby: false -> NO push
+	bodyOptOut := []byte(`{
+		"name": "Danau Singkarak Baru",
+		"category": "Alam & Geopark",
+		"city_regency": "Kab. Solok",
+		"latitude": -0.6194,
+		"longitude": 100.5417,
+		"notify_nearby": false
+	}`)
+	reqOptOut := httptest.NewRequest(http.MethodPost, "/api/v1/admin/destinations", bytes.NewBuffer(bodyOptOut))
+	reqOptOut.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+	reqOptOut.Header.Set("Content-Type", "application/json")
+	recOptOut := httptest.NewRecorder()
+	r.ServeHTTP(recOptOut, reqOptOut)
+	if recOptOut.Code != http.StatusCreated {
+		t.Fatalf("expected 201 Created, got %d: %s", recOptOut.Code, recOptOut.Body.String())
+	}
+
+	// 2. Admin creates destination with default notify_nearby (true) and notify_radius_km=800 (clamped to 500) -> 1 push
+	bodyNotify := []byte(`{
+		"name": "Puncak Mandeh Baru",
+		"category": "Alam & Geopark",
+		"city_regency": "Kab. Pesisir Selatan",
+		"latitude": -1.2167,
+		"longitude": 100.4167,
+		"notify_radius_km": 800
+	}`)
+	reqNotify := httptest.NewRequest(http.MethodPost, "/api/v1/admin/destinations", bytes.NewBuffer(bodyNotify))
+	reqNotify.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+	reqNotify.Header.Set("Content-Type", "application/json")
+	recNotify := httptest.NewRecorder()
+	r.ServeHTTP(recNotify, reqNotify)
+	if recNotify.Code != http.StatusCreated {
+		t.Fatalf("expected 201 Created, got %d: %s", recNotify.Code, recNotify.Body.String())
+	}
+
+	select {
+	case ev := <-spy.called:
+		if ev.Name != "Puncak Mandeh Baru" {
+			t.Fatalf("expected push for Puncak Mandeh Baru, got %s", ev.Name)
+		}
+		if ev.RadiusKm != 500 {
+			t.Fatalf("expected clamped RadiusKm 500, got %v", ev.RadiusKm)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for admin create push dispatch")
+	}
+
+	if waiter, ok := svc.(interface{ WaitPendingNotifications() }); ok {
+		waiter.WaitPendingNotifications()
+	}
+	if got := spy.count(); got != 1 {
+		t.Fatalf("expected exactly 1 push dispatch total, got %d", got)
+	}
 }

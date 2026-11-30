@@ -16,6 +16,9 @@ type SpatialFilterParams struct {
 	SearchQuery        string  `form:"q"`
 	VerificationStatus string  `form:"verification_status"`
 	IncludePending     bool    `form:"include_pending"`
+	NewlyApproved      bool    `form:"newly_approved"`
+	RecentDays         int     `form:"recent_days"`
+	RadiusKm           float64 `form:"radius_km"`
 	HasUserGPS         bool    `form:"-"`
 	UserLat            float64 `form:"lat"`
 	UserLng            float64 `form:"lng"`
@@ -79,8 +82,16 @@ type CreateHiddenGemInput struct {
 
 // VerifyDestinationRequest payload verifikasi persetujuan admin untuk hidden gem wisatawan
 type VerifyDestinationRequest struct {
-	Status     string `json:"status" binding:"required"` // "verified", "approved", "rejected"
-	AdminNotes string `json:"admin_notes,omitempty"`
+	Status         string  `json:"status" binding:"required"` // "verified", "approved", "rejected"
+	AdminNotes     string  `json:"admin_notes,omitempty"`
+	NotifyRadiusKm float64 `json:"notify_radius_km,omitempty"`
+}
+
+// CreateDestinationAdminRequest payload pembuatan destinasi CMS Admin dengan opsi notifikasi radius
+type CreateDestinationAdminRequest struct {
+	models.Destination
+	NotifyNearby   *bool   `json:"notify_nearby,omitempty"`
+	NotifyRadiusKm float64 `json:"notify_radius_km,omitempty"`
 }
 
 // NowTimestamp helper string waktu

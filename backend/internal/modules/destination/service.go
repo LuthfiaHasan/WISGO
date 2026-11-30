@@ -1,14 +1,30 @@
 package destination
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/LuthfiaHasan/WISGO/backend/internal/models"
+	"github.com/LuthfiaHasan/WISGO/backend/internal/modules/push"
 )
+
+const (
+	defaultNotifyRadiusKm  = 200.0
+	minNotifyRadiusKm      = 10.0
+	maxNotifyRadiusKm      = 500.0
+	asyncNotifyPushTimeout = 15 * time.Second
+)
+
+// DestinationNotifier antarmuka pengiriman notifikasi push saat destinasi baru diverifikasi/dipublikasikan
+type DestinationNotifier interface {
+	NotifyNewDestination(ctx context.Context, ev push.NewDestinationEvent) push.BroadcastResult
+}
 
 // Service antarmuka logika bisnis destinasi, detail agregat, offline bundle, dan CMS
 type Service interface {
@@ -18,21 +34,88 @@ type Service interface {
 	GetTariffs(idOrSlug string) (*TariffsResponse, error)
 	GetOfflineBundle(idOrSlug string) (*OfflineBundleResponse, error)
 	CreateCMS(input models.Destination) (models.Destination, error)
+	CreateCMSWithNotify(input models.Destination, notifyNearby bool, notifyRadiusKm float64) (models.Destination, error)
 	CreateHiddenGem(input CreateHiddenGemInput) (models.Destination, error)
 	GetPendingSubmissions() []models.Destination
 	VerifySubmission(id string, status string) (*models.Destination, error)
+	VerifySubmissionWithOptions(id string, status string, notifyRadiusKm float64) (*models.Destination, error)
 	UpdateCMS(id string, payload models.Destination) (*models.Destination, error)
 	DeleteCMS(id string) (string, error)
 	SyncTariffsCMS(id string, tariffs []models.OfficialTariff) (*models.Destination, error)
 }
 
 type service struct {
-	repo Repository
+	repo            Repository
+	notifier        DestinationNotifier
+	defaultRadiusKm float64
+	dispatchWg      sync.WaitGroup
 }
 
-// NewService membuat instance service baru
+func clampNotifyRadius(radiusKm, fallback float64) float64 {
+	if math.IsNaN(fallback) || math.IsInf(fallback, 0) || fallback <= 0 {
+		fallback = defaultNotifyRadiusKm
+	}
+	if fallback < minNotifyRadiusKm {
+		fallback = minNotifyRadiusKm
+	} else if fallback > maxNotifyRadiusKm {
+		fallback = maxNotifyRadiusKm
+	}
+	if math.IsNaN(radiusKm) || math.IsInf(radiusKm, 0) || radiusKm <= 0 {
+		return fallback
+	}
+	if radiusKm < minNotifyRadiusKm {
+		return minNotifyRadiusKm
+	}
+	if radiusKm > maxNotifyRadiusKm {
+		return maxNotifyRadiusKm
+	}
+	return radiusKm
+}
+
+// NewService membuat instance service baru (backward-compatible tanpa notifier)
 func NewService(repo Repository) Service {
-	return &service{repo: repo}
+	return NewServiceWithNotifier(repo, nil, defaultNotifyRadiusKm)
+}
+
+// NewServiceWithNotifier membuat instance service baru dengan notifier push berbasis radius
+func NewServiceWithNotifier(repo Repository, notifier DestinationNotifier, defaultRadiusKm float64) Service {
+	return &service{
+		repo:            repo,
+		notifier:        notifier,
+		defaultRadiusKm: clampNotifyRadius(defaultRadiusKm, defaultNotifyRadiusKm),
+	}
+}
+
+// WaitPendingNotifications menunggu seluruh dispatch push asinkron selesai (untuk sinkronisasi pengujian)
+func (s *service) WaitPendingNotifications() {
+	s.dispatchWg.Wait()
+}
+
+func (s *service) dispatchNewDestinationPush(dest models.Destination, notifyRadiusKm float64) {
+	if s.notifier == nil {
+		return
+	}
+	if !s.repo.MarkNotificationSent(dest.ID) {
+		return
+	}
+
+	ev := push.NewDestinationEvent{
+		DestinationID: dest.ID,
+		Name:          dest.Name,
+		CityRegency:   dest.CityRegency,
+		CoverImage:    dest.CoverImage,
+		Latitude:      dest.Latitude,
+		Longitude:     dest.Longitude,
+		RadiusKm:      clampNotifyRadius(notifyRadiusKm, s.defaultRadiusKm),
+	}
+
+	s.dispatchWg.Add(1)
+	go func() {
+		defer s.dispatchWg.Done()
+		ctx, cancel := context.WithTimeout(context.Background(), asyncNotifyPushTimeout)
+		defer cancel()
+		s.notifier.NotifyNewDestination(ctx, ev)
+	}()
 }
 
 func (s *service) FindAllWithSpatial(params SpatialFilterParams) []models.Destination {
@@ -119,13 +202,21 @@ func (s *service) GetOfflineBundle(idOrSlug string) (*OfflineBundleResponse, err
 }
 
 func (s *service) CreateCMS(input models.Destination) (models.Destination, error) {
+	return s.CreateCMSWithNotify(input, true, 0)
+}
+
+func (s *service) CreateCMSWithNotify(input models.Destination, notifyNearby bool, notifyRadiusKm float64) (models.Destination, error) {
 	if strings.TrimSpace(input.Name) == "" {
 		return models.Destination{}, errors.New("Body JSON tidak valid; field 'name' wajib diisi.")
 	}
 	if input.VerificationStatus == "" {
 		input.VerificationStatus = "verified"
 	}
-	return s.repo.CreateCMS(input), nil
+	created := s.repo.CreateCMS(input)
+	if notifyNearby && strings.EqualFold(created.VerificationStatus, "verified") {
+		s.dispatchNewDestinationPush(created, notifyRadiusKm)
+	}
+	return created, nil
 }
 
 func (s *service) UpdateCMS(id string, payload models.Destination) (*models.Destination, error) {
@@ -241,6 +332,10 @@ func (s *service) GetPendingSubmissions() []models.Destination {
 }
 
 func (s *service) VerifySubmission(id string, status string) (*models.Destination, error) {
+	return s.VerifySubmissionWithOptions(id, status, 0)
+}
+
+func (s *service) VerifySubmissionWithOptions(id string, status string, notifyRadiusKm float64) (*models.Destination, error) {
 	st := strings.ToLower(strings.TrimSpace(status))
 	if st == "approved" {
 		st = "verified"
@@ -248,5 +343,12 @@ func (s *service) VerifySubmission(id string, status string) (*models.Destinatio
 	if st != "verified" && st != "rejected" && st != "pending" {
 		return nil, errors.New("Status verifikasi harus 'verified', 'approved', atau 'rejected'.")
 	}
-	return s.repo.VerifyDestination(id, st)
+	updated, err := s.repo.VerifyDestination(id, st)
+	if err != nil {
+		return nil, err
+	}
+	if st == "verified" && updated != nil {
+		s.dispatchNewDestinationPush(*updated, notifyRadiusKm)
+	}
+	return updated, nil
 }

@@ -1,18 +1,20 @@
 package system_core
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
 
-	"github.com/gin-gonic/gin"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/middleware"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/modules/culture_ranking"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/modules/destination"
+	"github.com/LuthfiaHasan/WISGO/backend/internal/modules/push"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/modules/scenes360"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/modules/spatial"
+	"github.com/gin-gonic/gin"
 )
 
 func setupTestRouter() *gin.Engine {
@@ -153,4 +155,86 @@ func TestSystemCoreSuite(t *testing.T) {
 			t.Fatalf("expected 403 Forbidden, got %d", recTourist.Code)
 		}
 	})
+}
+
+func TestGetNotifications_MergesRadiusBroadcastsByLocation(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+
+	destRepo := destination.NewRepository()
+	scenesRepo := scenes360.NewRepository()
+	spatialRepo := spatial.NewRepository()
+	cultureRepo := culture_ranking.NewRepository()
+
+	sysRepo := NewRepository(destRepo, scenesRepo, spatialRepo, cultureRepo)
+	cache := middleware.NewInMemoryTTLCache(5 * time.Minute)
+	rateLimiter := middleware.NewTokenBucketRateLimiter(60, 60*time.Second)
+
+	pushRepo := push.NewRepository()
+	pushSvc := push.NewService(pushRepo, nil, 200)
+	_ = pushSvc.NotifyNewDestination(context.Background(), push.NewDestinationEvent{
+		DestinationID: "dest-harau-new",
+		Name:          "Lembah Harau Baru",
+		CityRegency:   "Kab. Lima Puluh Kota",
+		Latitude:      -0.1023,
+		Longitude:     100.6728,
+		RadiusKm:      200,
+	})
+
+	svc := NewServiceWithBroadcasts(sysRepo, cache, rateLimiter, pushSvc)
+	handler := NewHandler(svc)
+	handler.RegisterRoutes(r.Group("/api/v1"))
+
+	// 1. Padang (-0.9471, 100.4172) is ~98 km from Harau (<= 200 km) -> MUST include NEW_DESTINATION
+	reqNear := httptest.NewRequest(http.MethodGet, "/api/v1/notifications?lat=-0.9471&lng=100.4172", nil)
+	recNear := httptest.NewRecorder()
+	r.ServeHTTP(recNear, reqNear)
+
+	if recNear.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK for near request, got %d: %s", recNear.Code, recNear.Body.String())
+	}
+
+	var respNear struct {
+		Status        string                   `json:"status"`
+		Total         int                      `json:"total"`
+		Notifications []SystemNotificationItem `json:"notifications"`
+	}
+	if err := json.Unmarshal(recNear.Body.Bytes(), &respNear); err != nil {
+		t.Fatalf("failed to decode near notifications: %v", err)
+	}
+
+	foundHarau := false
+	for _, n := range respNear.Notifications {
+		if n.NotificationType == "NEW_DESTINATION" && n.ReferenceID == "dest-harau-new" {
+			foundHarau = true
+			break
+		}
+	}
+	if !foundHarau {
+		t.Fatalf("expected NEW_DESTINATION notice for Harau when queried from Padang, got %+v", respNear.Notifications)
+	}
+
+	// 2. Banda Aceh (5.5483, 95.3238) is > 200 km from Harau -> MUST exclude Harau NEW_DESTINATION
+	reqFar := httptest.NewRequest(http.MethodGet, "/api/v1/notifications?lat=5.5483&lng=95.3238", nil)
+	recFar := httptest.NewRecorder()
+	r.ServeHTTP(recFar, reqFar)
+
+	if recFar.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK for far request, got %d: %s", recFar.Code, recFar.Body.String())
+	}
+
+	var respFar struct {
+		Status        string                   `json:"status"`
+		Total         int                      `json:"total"`
+		Notifications []SystemNotificationItem `json:"notifications"`
+	}
+	if err := json.Unmarshal(recFar.Body.Bytes(), &respFar); err != nil {
+		t.Fatalf("failed to decode far notifications: %v", err)
+	}
+
+	for _, n := range respFar.Notifications {
+		if n.NotificationType == "NEW_DESTINATION" && n.ReferenceID == "dest-harau-new" {
+			t.Fatalf("expected Harau NEW_DESTINATION notice to be excluded from Banda Aceh, got %+v", respFar.Notifications)
+		}
+	}
 }

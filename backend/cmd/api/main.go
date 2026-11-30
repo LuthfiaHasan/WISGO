@@ -17,6 +17,7 @@ import (
 	"github.com/LuthfiaHasan/WISGO/backend/internal/modules/destination"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/modules/gamification"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/modules/pungli"
+	"github.com/LuthfiaHasan/WISGO/backend/internal/modules/push"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/modules/reviews"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/modules/scenes360"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/modules/spatial"
@@ -58,6 +59,18 @@ func setupRouter(cfg *config.Config) *gin.Engine {
 	cache := middleware.NewInMemoryTTLCache(5 * time.Minute)
 	rateLimiter := middleware.NewTokenBucketRateLimiter(60, 60*time.Second)
 
+	// Modul Push Notifications & Location-Based Discovery (FCM HTTP v1 + PostGIS Radius)
+	var pushRepo push.Repository
+	if db != nil && database.IsConnected() {
+		pushRepo = push.NewPostgresRepository(db)
+	} else {
+		pushRepo = push.NewRepository()
+	}
+	fcmClient := push.NewFCMClient(cfg.FCMCredentialsJSON, cfg.FCMCredentialsFile, nil)
+	pushService := push.NewService(pushRepo, fcmClient, cfg.DefaultNotifyRadiusKm)
+	pushHandler := push.NewHandler(pushService)
+	pushHandler.RegisterRoutes(v1)
+
 	// ==========================================
 	// 2. MODUL BE-1 (CORE & SPASIAL RANAH MINANG)
 	// ==========================================
@@ -68,7 +81,7 @@ func setupRouter(cfg *config.Config) *gin.Engine {
 	} else {
 		destRepo = destination.NewRepository()
 	}
-	destService := destination.NewService(destRepo)
+	destService := destination.NewServiceWithNotifier(destRepo, pushService, cfg.DefaultNotifyRadiusKm)
 	destHandler := destination.NewHandler(destService, cache)
 	destHandler.RegisterRoutes(v1)
 
@@ -118,7 +131,7 @@ func setupRouter(cfg *config.Config) *gin.Engine {
 
 	// Modul D6: Live SLA Benchmark <100ms, Manual Cache Flush, & Katalog Kontrak 24 Endpoint (Sprint 4)
 	systemRepo := system_core.NewRepository(destRepo, scenesRepo, spatialRepo, cultureRepo)
-	systemService := system_core.NewService(systemRepo, cache, rateLimiter)
+	systemService := system_core.NewServiceWithBroadcasts(systemRepo, cache, rateLimiter, pushService)
 	systemHandler := system_core.NewHandler(systemService)
 	systemHandler.RegisterRoutes(v1)
 
