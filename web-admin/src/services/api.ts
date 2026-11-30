@@ -29,6 +29,7 @@ import {
   SosSignal,
   SosStatus,
   SystemBenchmarkMetrics,
+  TripChatMessageItem,
 } from '../types/contract';
 import { toDestinationSlug } from '../data/mockDestinations';
 import {
@@ -860,6 +861,63 @@ export async function deleteSosNewsWithBridge(
 // ============================================================================
 export async function fetchOpenTrips(): Promise<OpenTrip[]> {
   return OpenTripsRepo.getAll();
+}
+
+export async function fetchTripChatMessagesWithBridge(tripId: string): Promise<{
+  messages: TripChatMessageItem[];
+  online: boolean;
+  retentionDays: number;
+  autoPurgedCount: number;
+}> {
+  try {
+    const res = await apiClient.get(`/trips/${encodeURIComponent(tripId)}/chat`);
+    const raw = res.data?.messages as Array<Record<string, unknown>> | undefined;
+    if (res.status >= 200 && res.status < 300 && Array.isArray(raw)) {
+      const mapped: TripChatMessageItem[] = raw.map((m) => ({
+        id: String(m.id || `msg-${Date.now()}`),
+        user_id: m.user_id ? String(m.user_id) : undefined,
+        sender_name: String(m.sender_name || 'Peserta'),
+        sender_role: String(m.sender_role) === 'Host' ? 'Host' : 'Peserta',
+        message: String(m.message || ''),
+        timestamp: String(m.created_at || m.timestamp || new Date().toISOString()),
+        expires_at: m.expires_at ? String(m.expires_at) : undefined,
+        is_pinned_notice: Boolean(m.is_pinned_notice),
+      }));
+      return {
+        messages: mapped,
+        online: true,
+        retentionDays: Number(res.data?.retention_days ?? 90),
+        autoPurgedCount: Number(res.data?.auto_purged_count ?? 0),
+      };
+    }
+  } catch {
+    // Fallback ke cache lokal V3
+  }
+  const localTrip = OpenTripsRepo.getAll().find((t) => t.id === tripId);
+  return {
+    messages: localTrip?.trip_planner?.messages || [],
+    online: false,
+    retentionDays: 90,
+    autoPurgedCount: 0,
+  };
+}
+
+export async function purgeExpiredTripChatsWithBridge(): Promise<{
+  online: boolean;
+  purgedCount: number;
+}> {
+  try {
+    const res = await apiClient.delete('/trips/chat/purge-expired');
+    if (res.status >= 200 && res.status < 300) {
+      return {
+        online: true,
+        purgedCount: Number(res.data?.auto_purged_count ?? 0),
+      };
+    }
+  } catch {
+    // Backend offline
+  }
+  return { online: false, purgedCount: 0 };
 }
 
 export async function updateOpenTripStatus(

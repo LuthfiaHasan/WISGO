@@ -363,8 +363,8 @@ export const App: React.FC = () => {
         onCloseMobile={() => setMobileSidebarOpen(false)}
       />
 
-      <main className="flex-1 min-w-0 overflow-x-hidden relative flex flex-col">
-        <header className="no-print sticky top-0 z-30 h-14 bg-[#F6F3EC]/85 backdrop-blur-md border-b border-[#234B24]/10 px-4 lg:px-8 flex items-center justify-between gap-3 shrink-0">
+      <main className="flex-1 min-w-0 overflow-x-clip relative flex flex-col">
+        <header className="no-print sticky top-0 z-30 h-14 bg-[#F6F3EC]/90 backdrop-blur-md border-b border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.04)] px-4 lg:px-8 flex items-center justify-between gap-3 shrink-0 transition-all">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"

@@ -1,0 +1,366 @@
+import React, { useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  Archive,
+  CheckCircle2,
+  Clock,
+  MapPin,
+  RotateCcw,
+  ShieldAlert,
+  XCircle,
+} from 'lucide-react';
+import {
+  Destination,
+  DestinationClosureReport,
+  DestinationClosureReportCategory,
+} from '../types/contract';
+import { DestinationReportsRepo, DestinationsRepo } from '../services/dbRepository';
+
+interface DestinationReportsSubTabProps {
+  destinations: Destination[];
+  onRefreshDestinations: () => void;
+  showToast: (message: string, type?: 'success' | 'info' | 'warning' | 'error') => void;
+}
+
+const CATEGORY_LABELS: Record<
+  DestinationClosureReportCategory,
+  { label: string; badgeClass: string }
+> = {
+  bencana_galodo: {
+    label: 'Bencana / Galodo / Banjir',
+    badgeClass: 'bg-red-100 text-red-800 border-red-200',
+  },
+  rusak_berat: {
+    label: 'Fasilitas Rusak Berat',
+    badgeClass: 'bg-amber-100 text-amber-900 border-amber-200',
+  },
+  tutup_permanen: {
+    label: 'Tutup Permanen',
+    badgeClass: 'bg-slate-200 text-slate-800 border-slate-300',
+  },
+  lokasi_tidak_ditemukan: {
+    label: 'Lokasi Sudah Tidak Ada',
+    badgeClass: 'bg-rose-100 text-rose-800 border-rose-200',
+  },
+};
+
+export const DestinationReportsSubTab: React.FC<DestinationReportsSubTabProps> = ({
+  destinations,
+  onRefreshDestinations,
+  showToast,
+}) => {
+  const [reports, setReports] = useState<DestinationClosureReport[]>(() =>
+    DestinationReportsRepo.getAll()
+  );
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'pending' | 'resolved'>('ALL');
+  const [notesById, setNotesById] = useState<Record<string, string>>({});
+
+  const closedDestinations = useMemo(
+    () =>
+      destinations.filter(
+        (d) =>
+          d.operational_status === 'temporarily_closed' ||
+          d.operational_status === 'permanently_closed'
+      ),
+    [destinations]
+  );
+
+  const filteredReports = useMemo(() => {
+    return reports.filter((r) => {
+      if (statusFilter === 'pending') return r.status === 'pending';
+      if (statusFilter === 'resolved') return r.status !== 'pending';
+      return true;
+    });
+  }, [reports, statusFilter]);
+
+  const pendingCount = reports.filter((r) => r.status === 'pending').length;
+  const tempClosedCount = closedDestinations.filter(
+    (d) => d.operational_status === 'temporarily_closed'
+  ).length;
+  const permClosedCount = closedDestinations.filter(
+    (d) => d.operational_status === 'permanently_closed'
+  ).length;
+
+  const handleResolve = (
+    report: DestinationClosureReport,
+    decision: 'temporarily_closed' | 'permanently_closed' | 'rejected'
+  ) => {
+    const note = notesById[report.id]?.trim();
+    const { reports: nextReports } = DestinationReportsRepo.resolveReport(
+      report.id,
+      decision,
+      note
+    );
+    setReports(nextReports);
+    onRefreshDestinations();
+
+    if (decision === 'temporarily_closed') {
+      showToast(
+        `"${report.destination_name}" ditandai Tutup Sementara (disembunyikan dari rekomendasi aktif).`,
+        'warning'
+      );
+    } else if (decision === 'permanently_closed') {
+      showToast(
+        `"${report.destination_name}" ditutup permanen / diarsipkan dari mobile (riwayat paspor lama tetap aman).`,
+        'info'
+      );
+    } else {
+      showToast(`Laporan untuk "${report.destination_name}" ditolak — lokasi tetap aktif.`, 'success');
+    }
+  };
+
+  const handleReopenDestination = (dest: Destination) => {
+    DestinationsRepo.save({
+      ...dest,
+      operational_status: 'active',
+      closure_reason: undefined,
+      closed_at: undefined,
+      updated_at: new Date().toISOString(),
+    });
+    onRefreshDestinations();
+    showToast(`"${dest.name}" diaktifkan kembali di Direktori & aplikasi mobile.`, 'success');
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* KPI Ringkas */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="p-4 sm:p-5 rounded-2xl bg-white border border-[#234B24]/10 shadow-sm">
+          <span className="text-[11px] font-extrabold text-[#B45309] uppercase tracking-wider">
+            Laporan Menunggu Review
+          </span>
+          <div className="text-2xl font-black text-[#1B1F1A] mt-1">{pendingCount} Laporan</div>
+          <p className="text-[11px] text-[#5A655A] mt-0.5">
+            Bencana, galodo, kerusakan berat, atau lokasi hilang
+          </p>
+        </div>
+
+        <div className="p-4 sm:p-5 rounded-2xl bg-white border border-[#234B24]/10 shadow-sm">
+          <span className="text-[11px] font-extrabold text-[#D95637] uppercase tracking-wider">
+            Tutup Sementara
+          </span>
+          <div className="text-2xl font-black text-[#D95637] mt-1">{tempClosedCount} Lokasi</div>
+          <p className="text-[11px] text-[#5A655A] mt-0.5">
+            Dalam pemulihan — dapat dibuka kembali kapan saja
+          </p>
+        </div>
+
+        <div className="p-4 sm:p-5 rounded-2xl bg-white border border-[#234B24]/10 shadow-sm">
+          <span className="text-[11px] font-extrabold text-[#4A5248] uppercase tracking-wider">
+            Tutup Permanen / Diarsipkan
+          </span>
+          <div className="text-2xl font-black text-[#1B1F1A] mt-1">{permClosedCount} Lokasi</div>
+          <p className="text-[11px] text-[#5A655A] mt-0.5">
+            Disembunyikan dari mobile tanpa merusak riwayat paspor lama
+          </p>
+        </div>
+      </div>
+
+      {/* Filter Bar */}
+      <div className="bg-white rounded-2xl p-4 border border-[#234B24]/10 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-sm font-extrabold text-[#1B1F1A] flex items-center gap-2">
+            <ShieldAlert className="w-4 h-4 text-[#F26B4B]" />
+            <span>Antrean Laporan Kondisi &amp; Penutupan Lokasi Wisata</span>
+          </h2>
+          <p className="text-xs text-[#5A655A] mt-0.5">
+            Tutup sementara atau arsipkan lokasi terdampak galodo/bencana secara aman (soft-hide, bukan hapus paksa).
+          </p>
+        </div>
+        <div className="flex items-center gap-1.5 bg-[#F6F3EC] p-1 rounded-xl border border-[#234B24]/10">
+          {(
+            [
+              { key: 'ALL', label: `Semua (${reports.length})` },
+              { key: 'pending', label: `Menunggu (${pendingCount})` },
+              { key: 'resolved', label: `Selesai (${reports.length - pendingCount})` },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.key}
+              type="button"
+              onClick={() => setStatusFilter(tab.key)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                statusFilter === tab.key
+                  ? 'bg-[#234B24] text-white shadow-sm'
+                  : 'text-[#4A5248] hover:text-[#1B1F1A]'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Daftar Laporan */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        {filteredReports.length === 0 ? (
+          <div className="col-span-full bg-white rounded-2xl p-10 text-center border border-[#234B24]/10 text-xs text-[#767676]">
+            Tidak ada laporan penutupan lokasi pada filter ini.
+          </div>
+        ) : (
+          filteredReports.map((rep) => {
+            const catMeta = CATEGORY_LABELS[rep.report_category] || CATEGORY_LABELS.rusak_berat;
+            const isPending = rep.status === 'pending';
+
+            return (
+              <div
+                key={rep.id}
+                className="bg-white rounded-2xl p-5 border border-[#234B24]/10 shadow-sm flex flex-col justify-between gap-4"
+              >
+                <div className="space-y-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <span
+                        className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-black border ${catMeta.badgeClass}`}
+                      >
+                        {catMeta.label}
+                      </span>
+                      <h3 className="text-base font-extrabold text-[#1B1F1A] mt-1.5">
+                        {rep.destination_name}
+                      </h3>
+                      <p className="text-xs text-[#5A655A] flex items-center gap-1.5 mt-0.5">
+                        <MapPin className="w-3.5 h-3.5 text-[#F26B4B]" />
+                        <span>{rep.city_regency}</span>
+                        <span>·</span>
+                        <span>Pelapor: {rep.reporter_name}</span>
+                      </p>
+                    </div>
+                    <span
+                      className={`px-2.5 py-1 rounded-full text-[10px] font-black shrink-0 ${
+                        isPending
+                          ? 'bg-amber-100 text-amber-900'
+                          : rep.status === 'rejected'
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : 'bg-slate-200 text-slate-800'
+                      }`}
+                    >
+                      {isPending
+                        ? 'Menunggu'
+                        : rep.status === 'resolved_temp_closed'
+                          ? 'Tutup Sementara'
+                          : rep.status === 'resolved_closed'
+                            ? 'Tutup Permanen'
+                            : 'Ditolak (Aktif)'}
+                    </span>
+                  </div>
+
+                  {rep.photo_evidence && (
+                    <img
+                      src={rep.photo_evidence}
+                      alt={`Bukti kondisi ${rep.destination_name}`}
+                      className="w-full h-36 object-cover rounded-xl border border-[#234B24]/10"
+                    />
+                  )}
+
+                  <p className="text-xs text-[#1B1F1A] leading-relaxed bg-[#F6F3EC] p-3 rounded-xl border border-[#234B24]/10">
+                    {rep.description}
+                  </p>
+
+                  {rep.admin_notes && !isPending && (
+                    <div className="text-[11px] text-[#234B24] font-semibold">
+                      Catatan Admin: {rep.admin_notes}
+                    </div>
+                  )}
+                </div>
+
+                {isPending && (
+                  <div className="space-y-2.5 pt-3 border-t border-[#234B24]/10">
+                    <input
+                      type="text"
+                      value={notesById[rep.id] || ''}
+                      onChange={(e) =>
+                        setNotesById((prev) => ({ ...prev, [rep.id]: e.target.value }))
+                      }
+                      placeholder="Catatan tindakan admin (opsional, misal: Ditutup sementara pasca galodo)..."
+                      className="w-full h-9 px-3 rounded-xl bg-[#F6F3EC] border border-[#234B24]/15 text-xs"
+                    />
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleResolve(rep, 'temporarily_closed')}
+                        className="flex-1 min-h-[36px] px-3 py-1.5 rounded-xl bg-[#F59E0B] hover:bg-[#D97706] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition"
+                      >
+                        <Clock className="w-3.5 h-3.5" />
+                        <span>Tutup Sementara</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleResolve(rep, 'permanently_closed')}
+                        className="flex-1 min-h-[36px] px-3 py-1.5 rounded-xl bg-[#B91C1C] hover:bg-[#991B1B] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition"
+                      >
+                        <Archive className="w-3.5 h-3.5" />
+                        <span>Tutup Permanen</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleResolve(rep, 'rejected')}
+                        className="min-h-[36px] px-3 py-1.5 rounded-xl bg-white hover:bg-[#F6F3EC] border border-[#234B24]/20 text-[#234B24] text-xs font-bold inline-flex items-center justify-center gap-1 transition"
+                      >
+                        <XCircle className="w-3.5 h-3.5" />
+                        <span>Tetap Aktif</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })
+        )}
+      </div>
+
+      {/* Daftar Lokasi yang Sedang Ditutup (Bisa Diaktifkan Kembali) */}
+      {closedDestinations.length > 0 && (
+        <div className="bg-white rounded-2xl p-5 border border-[#234B24]/10 space-y-3">
+          <h3 className="text-sm font-extrabold text-[#1B1F1A] flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-[#D95637]" />
+            <span>Lokasi Sedang Ditutup / Diarsipkan ({closedDestinations.length})</span>
+          </h3>
+          <div className="divide-y divide-[#234B24]/10">
+            {closedDestinations.map((dest) => (
+              <div
+                key={dest.id}
+                className="py-3 flex flex-wrap items-center justify-between gap-3 text-xs"
+              >
+                <div>
+                  <div className="font-extrabold text-[#1B1F1A] flex items-center gap-2">
+                    <span>{dest.name}</span>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                        dest.operational_status === 'temporarily_closed'
+                          ? 'bg-amber-100 text-amber-900'
+                          : 'bg-slate-200 text-slate-800'
+                      }`}
+                    >
+                      {dest.operational_status === 'temporarily_closed'
+                        ? 'Tutup Sementara'
+                        : 'Tutup Permanen'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-[#5A655A] mt-0.5">
+                    {dest.city_regency} · Alasan: {dest.closure_reason || 'Penutupan operasional'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleReopenDestination(dest)}
+                  className="h-9 px-3.5 rounded-xl bg-[#234B24] hover:bg-[#1B3B1C] text-white text-xs font-bold inline-flex items-center gap-1.5 transition"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Buka Kembali (Aktifkan)</span>
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Info Perlindungan Riwayat */}
+      <div className="p-3.5 rounded-2xl bg-[#E4E9DA]/60 border border-[#CFD8BE] text-xs text-[#234B24] flex items-center gap-2">
+        <CheckCircle2 className="w-4 h-4 shrink-0" />
+        <span>
+          Penutupan lokasi menggunakan <strong>soft-hide (`operational_status`)</strong> sehingga lokasi hilang dari Beranda mobile tanpa merusak riwayat Check-In atau stempel Paspor Digital pengguna lama.
+        </span>
+      </div>
+    </div>
+  );
+};
