@@ -30,6 +30,7 @@ type PushSender interface {
 type Service interface {
 	RegisterDevice(req RegisterDeviceRequest, userID string) (DeviceToken, error)
 	NotifyNewDestination(ctx context.Context, ev NewDestinationEvent) BroadcastResult
+	NotifySubmissionStatus(ctx context.Context, ev SubmissionStatusEvent) error
 	ListRadiusBroadcasts(lat, lng float64, hasGPS bool) []RadiusNotificationRecord
 }
 
@@ -245,4 +246,37 @@ func (s *service) ListRadiusBroadcasts(lat, lng float64, hasGPS bool) []RadiusNo
 		return []RadiusNotificationRecord{}
 	}
 	return records
+}
+
+func (s *service) NotifySubmissionStatus(ctx context.Context, ev SubmissionStatusEvent) error {
+	userID := strings.TrimSpace(ev.UserID)
+	if userID == "" {
+		return nil
+	}
+
+	destName := strings.TrimSpace(ev.DestinationName)
+	if destName == "" {
+		destName = "Destinasi Usulanmu"
+	}
+
+	status := strings.ToLower(strings.TrimSpace(ev.Status))
+	notes := strings.TrimSpace(ev.AdminNotes)
+
+	var title, message string
+	switch status {
+	case "verified":
+		title = fmt.Sprintf("Usulan Destinasi Disetujui: %s", destName)
+		message = fmt.Sprintf("Selamat! Usulan destinasi %s telah diverifikasi dan kini tampil di direktori WISGO.", destName)
+	case "rejected":
+		title = fmt.Sprintf("Usulan Destinasi Ditolak: %s", destName)
+		if notes != "" {
+			message = fmt.Sprintf("Usulan destinasi %s belum dapat disetujui. Catatan admin: %s", destName, notes)
+		} else {
+			message = fmt.Sprintf("Usulan destinasi %s belum dapat disetujui oleh tim kurasi WISGO.", destName)
+		}
+	default:
+		return nil
+	}
+
+	return s.repo.RecordUserNotification(userID, "HIDDEN_GEM_STATUS", title, message, strings.TrimSpace(ev.DestinationID))
 }

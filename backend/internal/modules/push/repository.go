@@ -19,6 +19,7 @@ type Repository interface {
 	DisableTokens(tokens []string) error
 	SaveRadiusBroadcast(rec RadiusNotificationRecord) error
 	ListRadiusBroadcasts(lat, lng float64, hasGPS bool) ([]RadiusNotificationRecord, error)
+	RecordUserNotification(userID, notifType, title, message, referenceID string) error
 }
 
 func isFiniteCoordinate(lat, lng float64) bool {
@@ -56,17 +57,19 @@ func normalizePlatform(p string) string {
 }
 
 type inMemoryRepository struct {
-	mu         sync.RWMutex
-	seq        uint64
-	devices    map[string]DeviceToken
-	broadcasts []RadiusNotificationRecord
+	mu                sync.RWMutex
+	seq               uint64
+	devices           map[string]DeviceToken
+	broadcasts        []RadiusNotificationRecord
+	userNotifications []UserNotificationRecord
 }
 
 // NewRepository membuat repositori push in-memory menggunakan kalkulasi Haversine
 func NewRepository() Repository {
 	return &inMemoryRepository{
-		devices:    make(map[string]DeviceToken),
-		broadcasts: make([]RadiusNotificationRecord, 0),
+		devices:           make(map[string]DeviceToken),
+		broadcasts:        make([]RadiusNotificationRecord, 0),
+		userNotifications: make([]UserNotificationRecord, 0),
 	}
 }
 
@@ -254,4 +257,35 @@ func (r *inMemoryRepository) ListRadiusBroadcasts(lat, lng float64, hasGPS bool)
 		result = result[:20]
 	}
 	return result, nil
+}
+
+func (r *inMemoryRepository) RecordUserNotification(userID, notifType, title, message, referenceID string) error {
+	uid := strings.TrimSpace(userID)
+	if uid == "" {
+		return nil
+	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	now := time.Now().UTC()
+	r.seq++
+	id := fmt.Sprintf("ntf-usr-%d-%d", now.UnixNano(), r.seq)
+	nt := strings.TrimSpace(notifType)
+	if nt == "" {
+		nt = "HIDDEN_GEM_STATUS"
+	}
+
+	r.userNotifications = append(r.userNotifications, UserNotificationRecord{
+		ID:               id,
+		UserID:           uid,
+		NotificationType: nt,
+		Title:            strings.TrimSpace(title),
+		Message:          strings.TrimSpace(message),
+		ReferenceID:      strings.TrimSpace(referenceID),
+		TargetScope:      "user",
+		IsRead:           false,
+		CreatedAt:        now,
+	})
+	return nil
 }

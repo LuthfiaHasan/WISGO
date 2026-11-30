@@ -106,6 +106,9 @@ type Destination struct {
 	VerificationStatus string     `json:"verification_status,omitempty"` // verified (default), pending (menunggu kurasi admin), rejected
 	VerifiedAt         *time.Time `json:"verified_at,omitempty"`
 	NotificationSentAt *time.Time `json:"notification_sent_at,omitempty"`
+	AdminNotes         string     `json:"admin_notes,omitempty"`
+	SubmittedByUserID  string     `json:"submitted_by_user_id,omitempty"`
+	ContributorName    string     `json:"contributor_name,omitempty"`
 	IsNew              bool       `json:"is_new,omitempty"`
 	QRPlacardCode      string     `json:"qr_placard_code,omitempty"`
 	OpeningHours  string    `json:"opening_hours,omitempty"`

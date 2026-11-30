@@ -238,3 +238,83 @@ func TestGetNotifications_MergesRadiusBroadcastsByLocation(t *testing.T) {
 		}
 	}
 }
+
+func TestGetNotifications_AnonymousExcludesPersonalRows(t *testing.T) {
+	destRepo := destination.NewRepository()
+	scenesRepo := scenes360.NewRepository()
+	spatialRepo := spatial.NewRepository()
+	cultureRepo := culture_ranking.NewRepository()
+
+	sysRepo := NewRepository(destRepo, scenesRepo, spatialRepo, cultureRepo)
+	cache := middleware.NewInMemoryTTLCache(5 * time.Minute)
+	rateLimiter := middleware.NewTokenBucketRateLimiter(60, 60*time.Second)
+
+	pushRepo := push.NewRepository()
+	pushSvc := push.NewService(pushRepo, nil, 200)
+	_ = pushSvc.NotifyNewDestination(context.Background(), push.NewDestinationEvent{
+		DestinationID: "dest-anon-broadcast",
+		Name:          "Pantai Air Manis",
+		CityRegency:   "Kota Padang",
+		Latitude:      -0.9897,
+		Longitude:     100.3653,
+		RadiusKm:      200,
+	})
+
+	svc := NewServiceWithBroadcasts(sysRepo, cache, rateLimiter, pushSvc)
+	// Tambahkan notifikasi personal milik usr-secret dan notifikasi global tanpa user_id
+	_ = svc.BroadcastNotification(BroadcastNotificationRequest{
+		UserID:           "usr-secret",
+		NotificationType: "HIDDEN_GEM_STATUS",
+		Title:            "Usulan Destinasi Diterima",
+		Message:          "Usulan rahasia milik usr-secret disetujui",
+		ReferenceID:      "dest-secret-1",
+	})
+	impl := svc.(*service)
+	impl.mu.Lock()
+	impl.notifications = append(impl.notifications, SystemNotificationItem{
+		ID:               "notif-global-001",
+		UserID:           "",
+		NotificationType: "SYSTEM_INFO",
+		Title:            "Info Pemeliharaan",
+		Message:          "Pengumuman global untuk semua pengunjung",
+		CreatedAt:        time.Now(),
+	})
+	impl.mu.Unlock()
+
+	// Query anonim (user_id == "") tidak boleh membocorkan notifikasi milik usr-secret maupun usr-001
+	anonList := svc.ListNotificationsWithLocation("", true, -0.9471, 100.4172, 200)
+	foundGlobal := false
+	foundBroadcast := false
+	for _, item := range anonList {
+		if item.UserID == "usr-secret" || item.UserID == "usr-001" {
+			t.Fatalf("anonymous query leaked personal notification: %+v", item)
+		}
+		if item.ID == "notif-global-001" {
+			foundGlobal = true
+		}
+		if item.NotificationType == "NEW_DESTINATION" && item.ReferenceID == "dest-anon-broadcast" {
+			foundBroadcast = true
+		}
+	}
+	if !foundGlobal {
+		t.Fatalf("expected global notification (user_id=='') in anonymous response, got %+v", anonList)
+	}
+	if !foundBroadcast {
+		t.Fatalf("expected radius broadcast in anonymous response, got %+v", anonList)
+	}
+
+	// Query milik usr-secret mengembalikan notifikasi miliknya sendiri dan pengumuman global, bukan milik usr-001
+	userList := svc.ListNotificationsWithLocation("usr-secret", false, 0, 0, 0)
+	foundSecret := false
+	for _, item := range userList {
+		if item.UserID == "usr-001" {
+			t.Fatalf("user query leaked another user's personal notification: %+v", item)
+		}
+		if item.UserID == "usr-secret" && item.NotificationType == "HIDDEN_GEM_STATUS" {
+			foundSecret = true
+		}
+	}
+	if !foundSecret {
+		t.Fatalf("expected usr-secret personal notification when user_id=usr-secret, got %+v", userList)
+	}
+}

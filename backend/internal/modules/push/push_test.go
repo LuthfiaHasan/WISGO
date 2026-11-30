@@ -657,3 +657,45 @@ func TestDeviceRegister_ReinstallDeduplicatesSameFCMToken(t *testing.T) {
 		t.Fatalf("expected active target device_id=dev-android-install-2, got %s", targets[0].DeviceID)
 	}
 }
+
+func TestNotifySubmissionStatus_RecordsPersonalNotification(t *testing.T) {
+	repo := NewRepository()
+	svc := NewService(repo, nil, 200.0)
+
+	if err := svc.NotifySubmissionStatus(context.Background(), SubmissionStatusEvent{
+		UserID:          "usr-kontributor-1",
+		DestinationID:   "dest-hg-001",
+		DestinationName: "Air Terjun Sarasah",
+		Status:          "verified",
+	}); err != nil {
+		t.Fatalf("NotifySubmissionStatus (verified) gagal: %v", err)
+	}
+
+	if err := svc.NotifySubmissionStatus(context.Background(), SubmissionStatusEvent{
+		UserID:          "usr-kontributor-1",
+		DestinationID:   "dest-hg-002",
+		DestinationName: "Puncak Kabut",
+		Status:          "rejected",
+		AdminNotes:      "Foto buram dan titik GPS berada di laut",
+	}); err != nil {
+		t.Fatalf("NotifySubmissionStatus (rejected) gagal: %v", err)
+	}
+
+	memRepo := repo.(*inMemoryRepository)
+	memRepo.mu.RLock()
+	records := append([]UserNotificationRecord(nil), memRepo.userNotifications...)
+	memRepo.mu.RUnlock()
+
+	if len(records) != 2 {
+		t.Fatalf("expected 2 personal user notifications, got %d: %+v", len(records), records)
+	}
+	if records[0].NotificationType != "HIDDEN_GEM_STATUS" || records[0].UserID != "usr-kontributor-1" || records[0].ReferenceID != "dest-hg-001" {
+		t.Fatalf("unexpected verified notification record: %+v", records[0])
+	}
+	if records[1].NotificationType != "HIDDEN_GEM_STATUS" || records[1].ReferenceID != "dest-hg-002" {
+		t.Fatalf("unexpected rejected notification record: %+v", records[1])
+	}
+	if !strings.Contains(records[1].Message, "Foto buram dan titik GPS berada di laut") {
+		t.Fatalf("expected rejected notification message to include AdminNotes, got %q", records[1].Message)
+	}
+}

@@ -385,3 +385,40 @@ func (r *postgresRepository) ListRadiusBroadcasts(lat, lng float64, hasGPS bool)
 	}
 	return list, nil
 }
+
+func (r *postgresRepository) RecordUserNotification(userID, notifType, title, message, referenceID string) error {
+	if r.db == nil {
+		return errors.New("koneksi database belum tersedia")
+	}
+
+	uid := strings.TrimSpace(userID)
+	if uid == "" {
+		return nil
+	}
+
+	var exists bool
+	if err := r.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM users WHERE id = $1);`, uid).Scan(&exists); err != nil {
+		return err
+	}
+	if !exists {
+		return nil
+	}
+
+	now := time.Now().UTC()
+	id := fmt.Sprintf("ntf-usr-%d-%d", now.UnixNano(), r.seq.Add(1))
+	nt := strings.TrimSpace(notifType)
+	if nt == "" {
+		nt = "HIDDEN_GEM_STATUS"
+	}
+
+	_, err := r.db.Exec(`
+		INSERT INTO notifikasi (
+			id, user_id, notification_type, title, message, reference_id,
+			is_read, target_scope, created_at
+		) VALUES (
+			$1, $2, $3, $4, $5, NULLIF($6, ''),
+			FALSE, 'user', NOW()
+		);
+	`, id, uid, nt, strings.TrimSpace(title), strings.TrimSpace(message), strings.TrimSpace(referenceID))
+	return err
+}

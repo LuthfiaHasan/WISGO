@@ -78,3 +78,25 @@ type BroadcastResult struct {
 	Skipped       bool    `json:"skipped"`
 	RadiusKm      float64 `json:"radius_km"`
 }
+
+// SubmissionStatusEvent metadata perubahan status usulan destinasi kontributor
+type SubmissionStatusEvent struct {
+	UserID          string `json:"user_id"`
+	DestinationID   string `json:"destination_id"`
+	DestinationName string `json:"destination_name"`
+	Status          string `json:"status"`
+	AdminNotes      string `json:"admin_notes,omitempty"`
+}
+
+// UserNotificationRecord entri notifikasi personal pengguna pada tabel notifikasi
+type UserNotificationRecord struct {
+	ID               string    `json:"id"`
+	UserID           string    `json:"user_id"`
+	NotificationType string    `json:"notification_type"`
+	Title            string    `json:"title"`
+	Message          string    `json:"message"`
+	ReferenceID      string    `json:"reference_id,omitempty"`
+	TargetScope      string    `json:"target_scope"`
+	IsRead           bool      `json:"is_read"`
+	CreatedAt        time.Time `json:"created_at"`
+}

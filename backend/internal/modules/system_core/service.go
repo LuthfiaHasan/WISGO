@@ -215,12 +215,14 @@ func (s *service) listPersonalNotificationsFromDB(db *sql.DB, userID string) ([]
 			SELECT id, COALESCE(user_id, ''), notification_type, title, message, COALESCE(reference_id, ''), is_read, created_at
 			FROM notifikasi
 			WHERE COALESCE(target_scope, 'user') <> 'radius_broadcast'
+			  AND COALESCE(user_id, '') = ''
 			ORDER BY created_at DESC LIMIT 50;
 		`)
 		if err != nil {
 			rows, err = db.Query(`
 				SELECT id, COALESCE(user_id, ''), notification_type, title, message, COALESCE(reference_id, ''), is_read, created_at
 				FROM notifikasi
+				WHERE COALESCE(user_id, '') = ''
 				ORDER BY created_at DESC LIMIT 50;
 			`)
 		}
@@ -332,7 +334,7 @@ func (s *service) ListNotificationsWithLocation(userID string, hasGPS bool, lat,
 	if len(personal) == 0 {
 		s.mu.RLock()
 		for _, item := range s.notifications {
-			if userID == "" || item.UserID == userID {
+			if strings.TrimSpace(item.UserID) == "" || (userID != "" && strings.EqualFold(item.UserID, userID)) {
 				personal = append(personal, item)
 			}
 		}

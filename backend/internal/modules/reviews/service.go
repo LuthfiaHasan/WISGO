@@ -1,10 +1,11 @@
 package reviews
 
 import (
-	"encoding/base64"
+	"errors"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/LuthfiaHasan/WISGO/backend/internal/common"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/models"
 )
 
@@ -202,36 +203,12 @@ func sanitizeTags(raw []string) []string {
 }
 
 func validateReviewPhotoURL(photoURL string) error {
-	if photoURL == "" {
+	err := common.ValidatePhotoURL(photoURL, MaxReviewPhotoDataURILen, true)
+	if err == nil {
 		return nil
 	}
-	lower := strings.ToLower(photoURL)
-	if strings.HasPrefix(lower, "http://") ||
-		strings.HasPrefix(lower, "https://") ||
-		strings.HasPrefix(lower, "/") {
-		return nil
-	}
-
-	allowedPrefixes := []string{
-		"data:image/jpeg;base64,",
-		"data:image/png;base64,",
-		"data:image/webp;base64,",
-	}
-	for _, prefix := range allowedPrefixes {
-		if strings.HasPrefix(lower, prefix) {
-			if len(photoURL) > MaxReviewPhotoDataURILen {
-				return ErrReviewPhotoTooLarge
-			}
-			encoded := strings.TrimSpace(photoURL[len(prefix):])
-			if encoded == "" {
-				return ErrReviewInvalidPhotoURL
-			}
-			decoded, err := base64.StdEncoding.DecodeString(encoded)
-			if err != nil || len(decoded) == 0 {
-				return ErrReviewInvalidPhotoURL
-			}
-			return nil
-		}
+	if errors.Is(err, common.ErrPhotoTooLarge) {
+		return ErrReviewPhotoTooLarge
 	}
 	return ErrReviewInvalidPhotoURL
 }
