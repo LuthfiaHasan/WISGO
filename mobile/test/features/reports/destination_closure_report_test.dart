@@ -5,6 +5,7 @@ import 'package:rancakin_mobile/features/fe1_visual_map/destination_detail/desti
 import 'package:rancakin_mobile/features/fe1_visual_map/models/destination_model.dart';
 import 'package:rancakin_mobile/features/reports/presentation/widgets/destination_closure_report_sheet.dart';
 import 'package:rancakin_mobile/features/reports/services/destination_closure_report_service.dart';
+import 'package:rancakin_mobile/features/saved/presentation/screens/saved_places_screen.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -140,6 +141,50 @@ void main() {
       expect(find.textContaining('Bencana Galodo & Banjir Lahar Dingin'), findsWidgets);
 
       // Bersihkan state
+      DestinationClosureReportService.instance.reopenDestination(testPlace.id);
+    });
+
+    testWidgets('SavedPlacesScreen displays DITUTUP badge and opens notification popup when tapped', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(430, 932));
+
+      final nearest = List<SavedDestinationModel>.from(kAllSumbarDestinations)
+        ..sort((a, b) => a.distanceKm.compareTo(b.distanceKm));
+      final testPlace = nearest.first;
+
+      DestinationClosureReportService.instance.closeDestinationDirectly(
+        destinationId: testPlace.id,
+        destinationTitle: testPlace.title,
+        reason: 'Bencana Galodo Marapi',
+        description: 'Jalur akses putus total dan tertutup lahar dingin.',
+      );
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: SavedPlacesScreen(
+            initialTabIndex: 0,
+            initialLoading: false,
+            initialOfflineMode: false,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('DITUTUP'), findsWidgets);
+
+      // Tap DITUTUP badge / card
+      await tester.tap(find.text('DITUTUP').first);
+      await tester.pumpAndSettle();
+
+      expect(find.text('PEMBERITAHUAN'), findsOneWidget);
+      expect(find.text('Lokasi Wisata Ditutup'), findsOneWidget);
+      expect(find.textContaining('Bencana Galodo Marapi'), findsWidgets);
+
+      // Tap Mengerti to dismiss popup
+      await tester.tap(find.text('Mengerti'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Lokasi Wisata Ditutup'), findsNothing);
+
       DestinationClosureReportService.instance.reopenDestination(testPlace.id);
     });
   });

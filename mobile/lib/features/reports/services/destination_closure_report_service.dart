@@ -111,6 +111,16 @@ class DestinationClosureReportService {
           'Lokasi telah rata dengan material galodo marapi dan dinyatakan zona merah berbahaya. Kunjungan resmi ditutup.',
       evidencePhoto: 'assets/images/activity_lembah_anai.jpg',
     ),
+    'nyarai-terpencil': DestinationClosureStatus(
+      destinationId: 'nyarai-terpencil',
+      destinationTitle: 'Ekowisata Air Terjun Nyarai & Lubuk Salero',
+      reason: 'Bencana Galodo & Banjir Bandang Hulu Sungai',
+      closedAt: DateTime.now().subtract(const Duration(days: 1)),
+      verifiedBy: 'BPBD Kab. Padang Pariaman & Dispar Sumbar',
+      description:
+          'Debit air bah dan material gelondongan kayu galodo merusak jembatan penyeberangan serta jalur trekking utama. Lokasi ditutup total demi keselamatan wisatawan.',
+      evidencePhoto: 'assets/images/activity_lembah_anai.jpg',
+    ),
   });
 
   /// Mengajukan laporan baru dari masyarakat / wisatawan
