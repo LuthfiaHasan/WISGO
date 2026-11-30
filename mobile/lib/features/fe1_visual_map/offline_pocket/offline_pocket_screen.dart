@@ -1,11 +1,18 @@
 import 'package:flutter/material.dart';
+import 'package:latlong2/latlong.dart';
+import '../../../core/services/network_gps_monitor_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/pill_button.dart';
 import '../data/destination_repository.dart';
 import '../destination_detail/destination_detail_screen.dart';
+import '../map_explore_shunlu/widgets/sumbar_real_map_widget.dart';
+import 'services/offline_map_tile_service.dart';
 
 /// Modul FE-1: Mode Zero-Signal / Kantong Offline (Pilar 7)
-/// Menyimpan paket data destinasi, peta mikro, dan panduan medan untuk area Blank Spot
+/// - Unduh tile peta OpenStreetMap (OSM) berdasarkan wilayah & radius ke penyimpanan lokal
+/// - Progress bar unduhan (0% - 100%), statistik ukuran MB terpakai, & hapus cache
+/// - Simulasi Mode Pesawat terhubung ke NetworkGpsMonitorService (auto-redirect Peta Offline)
+/// - Bundel data destinasi Blank Spot (Lembah Harau, Lubuk Nyarai, Silokek)
 class OfflinePocketScreen extends StatefulWidget {
   const OfflinePocketScreen({super.key});
 
@@ -15,9 +22,49 @@ class OfflinePocketScreen extends StatefulWidget {
 
 class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
   final DestinationRepository _repository = DestinationRepository();
+  final OfflineMapTileService _tileService = OfflineMapTileService.instance;
+  final NetworkGpsMonitorService _monitor = NetworkGpsMonitorService.instance;
 
   bool _isAirplaneModeSimulated = false;
   bool _isDownloadingAll = false;
+
+  int _selectedAreaIdx = 0;
+  double _selectedRadiusKm = 5.0;
+
+  static const List<({String id, String name, LatLng center})> _osmAreas = [
+    (
+      id: 'gps-current',
+      name: 'Sekitar Lokasi Saya (Padang)',
+      center: LatLng(-0.9471, 100.4172),
+    ),
+    (
+      id: 'lembah-harau',
+      name: 'Lembah Harau & Tebing Granit',
+      center: LatLng(-0.1025, 100.6710),
+    ),
+    (
+      id: 'nyarai-gamaran',
+      name: 'Hutan Gamaran & Air Terjun Nyarai',
+      center: LatLng(-0.6590, 100.3260),
+    ),
+    (
+      id: 'geopark-silokek',
+      name: 'Geopark Nasional Silokek',
+      center: LatLng(-0.6315, 100.9852),
+    ),
+    (
+      id: 'kawasan-mandeh',
+      name: 'Kawasan Kepulauan Mandeh',
+      center: LatLng(-1.2015, 100.4180),
+    ),
+    (
+      id: 'danau-maninjau',
+      name: 'Danau Maninjau & Kelok 44',
+      center: LatLng(-0.3292, 100.1945),
+    ),
+  ];
+
+  static const List<double> _radiusOptions = [3.0, 5.0, 10.0];
 
   final List<Map<String, dynamic>> _offlineBundles = [
     {
@@ -46,8 +93,31 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
     },
   ];
 
+  @override
+  void initState() {
+    super.initState();
+    _isAirplaneModeSimulated = _monitor.isSimulatedOffline;
+    _tileService.addListener(_onServiceUpdated);
+    _monitor.addListener(_onServiceUpdated);
+    _tileService.refreshStats();
+  }
+
+  @override
+  void dispose() {
+    _tileService.removeListener(_onServiceUpdated);
+    _monitor.removeListener(_onServiceUpdated);
+    super.dispose();
+  }
+
+  void _onServiceUpdated() {
+    if (!mounted) return;
+    setState(() {
+      _isAirplaneModeSimulated = _monitor.isSimulatedOffline;
+    });
+  }
+
   double get _totalDownloadedMb {
-    double sum = 0;
+    double sum = _tileService.cachedTotalMb;
     for (final b in _offlineBundles) {
       if (b['isDownloaded'] == true) {
         sum += (b['sizeMb'] as double);
@@ -56,12 +126,107 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
     return sum;
   }
 
+  LatLng _activeAreaCenter() {
+    if (_selectedAreaIdx == 0) {
+      return _monitor.currentPosition;
+    }
+    return _osmAreas[_selectedAreaIdx].center;
+  }
+
+  Future<void> _downloadSelectedOsmMap() async {
+    final area = _osmAreas[_selectedAreaIdx];
+    final center = _activeAreaCenter();
+
+    final saved = await _tileService.downloadRegionTiles(
+      areaId: area.id,
+      areaName: area.name,
+      center: center,
+      radiusKm: _selectedRadiusKm,
+    );
+
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor: saved > 0 ? AppColors.forest : AppColors.terracotta,
+        behavior: SnackBarBehavior.floating,
+        content: Text(
+          saved > 0
+              ? 'Peta OSM ${area.name} (${_selectedRadiusKm.toStringAsFixed(0)} km) tersimpan ($saved tile siap offline)!'
+              : 'Tidak ada tile baru yang diunduh. Pastikan koneksi internet aktif saat mengunduh.',
+        ),
+      ),
+    );
+  }
+
+  void _openOfflineMapPreview() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) {
+        return Container(
+          height: MediaQuery.of(ctx).size.height * 0.78,
+          decoration: const BoxDecoration(
+            color: AppColors.cream,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+          ),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: AppColors.warmBorder,
+                    borderRadius: BorderRadius.circular(99),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  const Icon(Icons.map_rounded, color: AppColors.forest, size: 20),
+                  const SizedBox(width: 8),
+                  const Expanded(
+                    child: Text(
+                      'Peta Offline OpenStreetMap • GPS Satelit',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.ink,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    icon: const Icon(Icons.close_rounded, color: AppColors.muted),
+                  ),
+                ],
+              ),
+              Text(
+                '${_monitor.gpsNote} • ${_tileService.cachedTileCount} ubin OSM tersimpan',
+                style: const TextStyle(fontSize: 12, color: AppColors.muted),
+              ),
+              const SizedBox(height: 12),
+              Expanded(
+                child: SumbarRealMapWidget(
+                  height: double.infinity,
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
   void _toggleDownload(int index) async {
     final bundle = _offlineBundles[index];
     final wasDownloaded = bundle['isDownloaded'] as bool;
 
     if (!wasDownloaded) {
-      // Unduh bundle
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           backgroundColor: AppColors.forest,
@@ -72,6 +237,7 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
       await _repository.getOfflineBundle(bundle['id'] as String);
     }
 
+    if (!mounted) return;
     setState(() {
       bundle['isDownloaded'] = !wasDownloaded;
       bundle['syncedAt'] = !wasDownloaded ? 'Baru saja' : 'Belum diunduh';
@@ -108,15 +274,23 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final activeArea = _osmAreas[_selectedAreaIdx];
+    final estimate = _tileService.estimateDownload(
+      center: _activeAreaCenter(),
+      radiusKm: _selectedRadiusKm,
+    );
+
     return Scaffold(
       backgroundColor: AppColors.cream,
       appBar: AppBar(
         title: const Text('Kantong Offline (Mode Zero-Signal)'),
       ),
-      body: ListView(
+      body: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(20, 14, 20, 32),
-        children: [
-          // 1. BANNER ZERO-SIGNAL / AIRPLANE MODE
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+          // 1. BANNER ZERO-SIGNAL / SIMULASI MODE PESAWAT (TERHUBUNG GLOBAL MONITOR)
           Container(
             padding: const EdgeInsets.all(18),
             decoration: BoxDecoration(
@@ -137,19 +311,23 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
                       _isAirplaneModeSimulated
                           ? Icons.airplanemode_active_rounded
                           : Icons.signal_cellular_nodata_rounded,
-                      color: _isAirplaneModeSimulated ? AppColors.terracotta : AppColors.forest,
+                      color: _isAirplaneModeSimulated
+                          ? AppColors.terracotta
+                          : AppColors.forest,
                       size: 28,
                     ),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text(
                         _isAirplaneModeSimulated
-                          ? 'Simulasi Mode Pesawat (100% Luring Aktif)'
-                          : 'Mode Zero-Signal (Area Blank Spot)',
+                            ? 'Simulasi Mode Pesawat (100% Luring Aktif)'
+                            : 'Mode Zero-Signal (Area Blank Spot)',
                         style: TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.bold,
-                          color: _isAirplaneModeSimulated ? AppColors.terracotta : AppColors.ink,
+                          color: _isAirplaneModeSimulated
+                              ? AppColors.terracotta
+                              : AppColors.ink,
                         ),
                       ),
                     ),
@@ -158,9 +336,13 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
                 const SizedBox(height: 8),
                 Text(
                   _isAirplaneModeSimulated
-                      ? 'Koneksi internet dinonaktifkan. Aplikasi membaca data offline dari cache perangkat secara mulus.'
-                      : 'Tetap berfungsi 100% tanpa internet di kawasan Blank Spot (Lembah Harau, Lubuk Nyarai, & Silokek).',
-                  style: const TextStyle(fontSize: 13, color: AppColors.ink, height: 1.4),
+                      ? 'Koneksi internet dinonaktifkan. Peta Offline OSM & GPS satelit tetap berjalan otomatis agar Anda tidak tersesat.'
+                      : 'Unduh peta OpenStreetMap per radius sebelum berangkat. Saat sinyal hilang, WISGO otomatis beralih ke Peta Offline sambil menjaga GPS satelit aktif.',
+                  style: const TextStyle(
+                    fontSize: 13,
+                    color: AppColors.ink,
+                    height: 1.4,
+                  ),
                 ),
                 const SizedBox(height: 12),
                 Row(
@@ -170,22 +352,29 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.bold,
-                        color: _isAirplaneModeSimulated ? AppColors.terracotta : AppColors.forest,
+                        color: _isAirplaneModeSimulated
+                            ? AppColors.terracotta
+                            : AppColors.forest,
                       ),
                     ),
                     const Spacer(),
                     Switch(
                       value: _isAirplaneModeSimulated,
-                      activeColor: AppColors.terracotta,
+                      activeThumbColor: AppColors.terracotta,
                       onChanged: (val) {
                         setState(() => _isAirplaneModeSimulated = val);
+                        _monitor.setSimulatedOffline(
+                          val,
+                          triggerAutoRedirect: true,
+                        );
                         ScaffoldMessenger.of(context).showSnackBar(
                           SnackBar(
-                            backgroundColor: val ? AppColors.terracotta : AppColors.forest,
+                            backgroundColor:
+                                val ? AppColors.terracotta : AppColors.forest,
                             content: Text(
                               val
-                                ? 'Mode Pesawat Aktif: Menguji keterbacaan data luring…'
-                                : 'Kembali ke mode daring normal.',
+                                  ? 'Mode Pesawat Aktif: Peta Offline & GPS Satelit siaga…'
+                                  : 'Kembali ke mode daring normal.',
                             ),
                           ),
                         );
@@ -196,9 +385,355 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
               ],
             ),
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 18),
 
-          // 2. KARTU STATISTIK PENYIMPANAN MEMORI HP
+          // 2. KARTU UNDUH PETA OFFLINE OPENSTREETMAP (OSM) PER RADIUS
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: AppColors.forest.withValues(alpha: 0.20),
+                width: 1.2,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: AppColors.ink.withValues(alpha: 0.04),
+                  blurRadius: 10,
+                  offset: const Offset(0, 4),
+                ),
+              ],
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 38,
+                      height: 38,
+                      decoration: BoxDecoration(
+                        color: AppColors.sage,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      alignment: Alignment.center,
+                      child: const Icon(
+                        Icons.map_outlined,
+                        color: AppColors.forest,
+                        size: 20,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Unduh Peta Offline OpenStreetMap',
+                            style: TextStyle(
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.ink,
+                            ),
+                          ),
+                          Text(
+                            'Simpan ubin jalan OSM lokal agar peta tetap tampil tanpa sinyal',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: AppColors.muted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+
+                // Pilih Wilayah / Titik Pusat Unduhan
+                const Text(
+                  'Area / Kawasan',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.muted,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                DropdownButtonFormField<int>(
+                  initialValue: _selectedAreaIdx,
+                  isExpanded: true,
+                  decoration: InputDecoration(
+                    filled: true,
+                    fillColor: AppColors.creamSubtle,
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: const BorderSide(color: AppColors.warmBorder),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: const BorderSide(color: AppColors.warmBorder),
+                    ),
+                  ),
+                  items: List.generate(_osmAreas.length, (i) {
+                    return DropdownMenuItem<int>(
+                      value: i,
+                      child: Text(
+                        _osmAreas[i].name,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.ink,
+                        ),
+                      ),
+                    );
+                  }),
+                  onChanged: _tileService.isDownloading
+                      ? null
+                      : (v) {
+                          if (v != null) setState(() => _selectedAreaIdx = v);
+                        },
+                ),
+
+                const SizedBox(height: 12),
+
+                // Pilih Radius Unduhan (3 km / 5 km / 10 km)
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text(
+                      'Radius Peta',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.muted,
+                      ),
+                    ),
+                    Text(
+                      '~${estimate.tileCount} tile (±${estimate.estimatedMb.toStringAsFixed(1)} MB)',
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.forest,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: _radiusOptions.map((r) {
+                    final active = _selectedRadiusKm == r;
+                    return Expanded(
+                      child: Padding(
+                        padding: EdgeInsets.only(
+                          right: r == _radiusOptions.last ? 0 : 8,
+                        ),
+                        child: InkWell(
+                          onTap: _tileService.isDownloading
+                              ? null
+                              : () => setState(() => _selectedRadiusKm = r),
+                          borderRadius: BorderRadius.circular(12),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(vertical: 9),
+                            decoration: BoxDecoration(
+                              color: active ? AppColors.forest : AppColors.creamSubtle,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: active
+                                    ? AppColors.forest
+                                    : AppColors.warmBorder,
+                              ),
+                            ),
+                            alignment: Alignment.center,
+                            child: Text(
+                              '${r.toStringAsFixed(0)} km',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w800,
+                                color: active ? Colors.white : AppColors.ink,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                ),
+
+                const SizedBox(height: 14),
+
+                // Indikator Progres Unduhan Real-Time (0% - 100%)
+                if (_tileService.isDownloading) ...[
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Mengunduh ${_tileService.activeDownloadLabel}…',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.forest,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        '${(_tileService.downloadProgress * 100).round()}% (${_tileService.downloadedInSession}/${_tileService.totalInSession})',
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.forest,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(99),
+                    child: LinearProgressIndicator(
+                      value: _tileService.downloadProgress,
+                      minHeight: 8,
+                      backgroundColor: AppColors.sage,
+                      color: AppColors.forest,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton(
+                      onPressed: _tileService.cancelActiveDownload,
+                      child: const Text(
+                        'Batalkan Unduhan',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.danger,
+                        ),
+                      ),
+                    ),
+                  ),
+                ] else ...[
+                  Row(
+                    children: [
+                      Expanded(
+                        child: ElevatedButton.icon(
+                          onPressed: _downloadSelectedOsmMap,
+                          icon: const Icon(Icons.download_rounded, size: 17),
+                          label: Text(
+                            'Unduh OSM ${activeArea.name.split(' ').first}',
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.forest,
+                            foregroundColor: Colors.white,
+                            elevation: 0,
+                            padding: const EdgeInsets.symmetric(vertical: 11),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(13),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      OutlinedButton.icon(
+                        onPressed: _openOfflineMapPreview,
+                        icon: const Icon(Icons.map_rounded, size: 16),
+                        label: const Text(
+                          'Buka Peta',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: AppColors.forest,
+                          side: const BorderSide(color: AppColors.sageBorder),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 11,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(13),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+
+                if (_tileService.hasOfflineTiles) ...[
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 11,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.sage.withValues(alpha: 0.65),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.check_circle_rounded,
+                          size: 16,
+                          color: AppColors.forest,
+                        ),
+                        const SizedBox(width: 7),
+                        Expanded(
+                          child: Text(
+                            '${_tileService.cachedTileCount} ubin OSM tersimpan (${_tileService.cachedTotalMb.toStringAsFixed(2)} MB)',
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.forest,
+                            ),
+                          ),
+                        ),
+                        InkWell(
+                          onTap: () async {
+                            await _tileService.clearAllOfflineTiles();
+                            if (!context.mounted) return;
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text('Cache ubin peta OSM dibersihkan.'),
+                              ),
+                            );
+                          },
+                          child: const Text(
+                            'Hapus',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.danger,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+
+          const SizedBox(height: 16),
+
+          // 3. KARTU STATISTIK PENYIMPANAN MEMORI HP
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
@@ -211,7 +746,11 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
                 CircleAvatar(
                   radius: 20,
                   backgroundColor: AppColors.forest.withValues(alpha: 0.12),
-                  child: const Icon(Icons.sd_storage_rounded, color: AppColors.forest, size: 20),
+                  child: const Icon(
+                    Icons.sd_storage_rounded,
+                    color: AppColors.forest,
+                    size: 20,
+                  ),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -223,8 +762,12 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
                         style: TextStyle(fontSize: 12, color: AppColors.muted),
                       ),
                       Text(
-                        '${_totalDownloadedMb.toStringAsFixed(1)} MB / 25.0 MB dialokasikan',
-                        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: AppColors.ink),
+                        '${_totalDownloadedMb.toStringAsFixed(1)} MB / 50.0 MB dialokasikan',
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.bold,
+                          color: AppColors.ink,
+                        ),
                       ),
                     ],
                   ),
@@ -234,7 +777,7 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
           ),
           const SizedBox(height: 22),
 
-          // 3. DAFTAR BUNDEL DESTINASI TERSIMPAN
+          // 4. DAFTAR BUNDEL DESTINASI TERSIMPAN
           const Text(
             'Bundel Destinasi Tersimpan di Perangkat',
             style: TextStyle(
@@ -257,7 +800,9 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(18),
                 border: Border.all(
-                  color: isDownloaded ? AppColors.forest.withValues(alpha: 0.3) : AppColors.ink.withValues(alpha: 0.06),
+                  color: isDownloaded
+                      ? AppColors.forest.withValues(alpha: 0.3)
+                      : AppColors.ink.withValues(alpha: 0.06),
                   width: isDownloaded ? 1.5 : 1.0,
                 ),
                 boxShadow: [
@@ -274,7 +819,9 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
                   Row(
                     children: [
                       Icon(
-                        isDownloaded ? Icons.check_circle : Icons.cloud_download_outlined,
+                        isDownloaded
+                            ? Icons.check_circle
+                            : Icons.cloud_download_outlined,
                         color: isDownloaded ? AppColors.success : AppColors.muted,
                         size: 24,
                       ),
@@ -290,14 +837,21 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
                         ),
                       ),
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
                         decoration: BoxDecoration(
                           color: AppColors.sage,
                           borderRadius: BorderRadius.circular(8),
                         ),
                         child: Text(
                           '${b['sizeMb']} MB',
-                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.forest),
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            color: AppColors.forest,
+                          ),
                         ),
                       ),
                     ],
@@ -305,7 +859,11 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
                   const SizedBox(height: 6),
                   Text(
                     b['items'] as String,
-                    style: const TextStyle(fontSize: 12, color: AppColors.ink, height: 1.35),
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.ink,
+                      height: 1.35,
+                    ),
                   ),
                   const SizedBox(height: 8),
                   Text(
@@ -321,28 +879,43 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
                     children: [
                       if (isDownloaded)
                         OutlinedButton.icon(
-                          onPressed: () => _openOfflineDestination(b['id'] as String),
+                          onPressed: () =>
+                              _openOfflineDestination(b['id'] as String),
                           icon: const Icon(Icons.open_in_new, size: 14),
-                          label: const Text('Buka Offline', style: TextStyle(fontSize: 12)),
+                          label: const Text(
+                            'Buka Offline',
+                            style: TextStyle(fontSize: 12),
+                          ),
                           style: OutlinedButton.styleFrom(
                             foregroundColor: AppColors.forest,
                             side: const BorderSide(color: AppColors.forest),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 6,
+                            ),
                           ),
                         ),
                       TextButton.icon(
                         onPressed: () => _toggleDownload(idx),
                         icon: Icon(
-                          isDownloaded ? Icons.delete_outline : Icons.download_rounded,
+                          isDownloaded
+                              ? Icons.delete_outline
+                              : Icons.download_rounded,
                           size: 15,
-                          color: isDownloaded ? Colors.red.shade600 : AppColors.forest,
+                          color: isDownloaded
+                              ? Colors.red.shade600
+                              : AppColors.forest,
                         ),
                         label: Text(
                           isDownloaded ? 'Hapus Cache' : 'Unduh Paket',
                           style: TextStyle(
                             fontSize: 12,
-                            color: isDownloaded ? Colors.red.shade600 : AppColors.forest,
+                            color: isDownloaded
+                                ? Colors.red.shade600
+                                : AppColors.forest,
                           ),
                         ),
                       ),
@@ -354,9 +927,11 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
           }),
           const SizedBox(height: 16),
 
-          // 4. TOMBOL UNDUH SEMUA BUNDEL (52PX)
+          // 5. TOMBOL UNDUH SEMUA BUNDEL (52PX)
           PillButton(
-            text: _isDownloadingAll ? 'Mengunduh Semua…' : 'Unduh Semua Bundel Area Blank Spot',
+            text: _isDownloadingAll
+                ? 'Mengunduh Semua…'
+                : 'Unduh Semua Bundel Area Blank Spot',
             icon: const Icon(
               Icons.download_for_offline_outlined,
               color: Colors.white,
@@ -366,6 +941,7 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
             onPressed: _isDownloadingAll ? null : _downloadAll,
           ),
         ],
+        ),
       ),
     );
   }

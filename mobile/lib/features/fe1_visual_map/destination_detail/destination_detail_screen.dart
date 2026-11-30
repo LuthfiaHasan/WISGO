@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import '../../../core/network/api_config.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/widgets/auth_guard_dialog.dart';
 import '../../../core/widgets/wisgo_destination_image.dart';
 import '../../../core/widgets/wisgo_facility_icon.dart';
 import '../../../core/widgets/crowd_badge.dart';
+import '../../auth/presentation/screens/login_screen.dart';
+import '../../auth/services/auth_session.dart';
 import '../../fair_price/data/models/fair_price_tariff_model.dart';
 import '../../fair_price/presentation/widgets/fair_price_barometer_table.dart';
 import '../../saved/services/destination_review_store.dart';
@@ -127,8 +130,15 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                       tooltip: _isBookmarked ? 'Tersimpan' : 'Simpan',
                       isActive: _isBookmarked,
                       onTap: () {
-                        setState(() => _isBookmarked = !_isBookmarked);
-                        widget.onToggleBookmark?.call();
+                        _runWithAuthGuard(
+                          title: 'Masuk untuk Simpan Destinasi',
+                          description:
+                              'Masuk ke akun WISGO agar destinasi favorit Anda tersimpan aman dan tersinkron di akun Anda.',
+                          onAllowed: () {
+                            setState(() => _isBookmarked = !_isBookmarked);
+                            widget.onToggleBookmark?.call();
+                          },
+                        );
                       },
                     ),
                   ),
@@ -565,7 +575,7 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
       ),
       children: [
         _buildStatTile(
-          assetPath: 'assets/images/det_jarak.png',
+          assetPath: 'assets/images/ikon-detail/det_jarak.png',
           fallbackIcon: Icons.route_outlined,
           iconColor: AppColors.forest,
           iconBg: AppColors.sage,
@@ -582,7 +592,7 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
           ),
         ),
         _buildStatTile(
-          assetPath: 'assets/images/det_waktu.png',
+          assetPath: 'assets/images/ikon-detail/det_waktu.png',
           fallbackIcon: Icons.schedule_rounded,
           iconColor: AppColors.info,
           iconBg: AppColors.infoBg,
@@ -600,7 +610,7 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
           ),
         ),
         _buildStatTile(
-          assetPath: 'assets/images/det_keramaian.png',
+          assetPath: 'assets/images/ikon-detail/det_keramaian.png',
           fallbackIcon: Icons.people_alt_outlined,
           iconColor: AppColors.goldMinang,
           iconBg: AppColors.warningBg,
@@ -608,7 +618,7 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
           child: CrowdBadge(level: dest.crowdLevelEnum),
         ),
         _buildStatTile(
-          assetPath: 'assets/images/det_tiket.png',
+          assetPath: 'assets/images/ikon-detail/det_tiket.png',
           fallbackIcon: Icons.confirmation_number_outlined,
           iconColor: AppColors.forest,
           iconBg: AppColors.sage,
@@ -697,14 +707,14 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
   Widget _buildFiveMedanGrid(MedanIndicatorModel medan) {
     final items = [
       (
-        asset: 'assets/images/det_kendaraan.png',
+        asset: 'assets/images/ikon-detail/det_kendaraan.png',
         icon: Icons.directions_car_filled_outlined,
         title: 'Akses Kendaraan',
         value: medan.vehicleAccess,
         color: AppColors.forest,
       ),
       (
-        asset: 'assets/images/fac_trekking.png',
+        asset: 'assets/images/ikon-fasilitas/fac_trekking.png',
         icon: Icons.nordic_walking_outlined,
         title: 'Trekking',
         value: medan.trekkingLevel,
@@ -713,7 +723,7 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
             : AppColors.forest,
       ),
       (
-        asset: 'assets/images/det_sinyal.png',
+        asset: 'assets/images/ikon-detail/det_sinyal.png',
         icon: Icons.cell_tower_rounded,
         title: 'Sinyal Seluler',
         value: medan.cellularSignal,
@@ -722,7 +732,7 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
             : AppColors.success,
       ),
       (
-        asset: 'assets/images/fac_pemandu.png',
+        asset: 'assets/images/ikon-fasilitas/fac_pemandu.png',
         icon: Icons.person_pin_circle_outlined,
         title: 'Pemandu',
         value: medan.guideNeed,
@@ -832,7 +842,7 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                 ),
                 alignment: Alignment.center,
                 child: Image.asset(
-                  'assets/images/fac_toilet.png',
+                  'assets/images/ikon-fasilitas/fac_toilet.png',
                   width: 23,
                   height: 23,
                   fit: BoxFit.contain,
@@ -1315,50 +1325,85 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
   }
 
   // ===========================================================================
+  // AUTH GUARD HELPER (Mode Tamu -> Arahkan ke Login WISGO)
+  // ===========================================================================
+  Future<void> _runWithAuthGuard({
+    required String title,
+    required String description,
+    required VoidCallback onAllowed,
+  }) async {
+    if (!AuthSession.instance.isGuest) {
+      onAllowed();
+      return;
+    }
+    final wantsLogin = await AuthGuard.check(
+      context: context,
+      actionTitle: title,
+      actionDescription: description,
+      isAuthenticated: false,
+    );
+    if (!mounted) return;
+    if (wantsLogin) {
+      Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => const LoginScreen()),
+      );
+    }
+  }
+
+  // ===========================================================================
   // TAB 3: ULASAN WISATAWAN TERVERIFIKASI (+ TAMBAH ULASAN)
   // ===========================================================================
   void _openAddReviewSheet() {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (_) => _AddDestinationReviewModal(
-        destination: _matchedPlace,
-        onReviewSubmitted: (newReview) {
-          DestinationReviewStore.instance.addReview(_matchedPlace.id, newReview);
-          setState(() {
-            _reviews = DestinationReviewStore.instance
-                .reviewsForDestination(_matchedPlace);
-            _extraReviewsCount = DestinationReviewStore.instance
-                .extraCountFor(_matchedPlace.id);
-          });
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              backgroundColor: AppColors.forest,
-              behavior: SnackBarBehavior.floating,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-              content: const Row(
-                children: [
-                  Icon(Icons.verified_rounded, color: AppColors.goldSoft, size: 18),
-                  SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Ulasan terverifikasi berhasil ditambahkan!',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.cream,
-                      ),
-                    ),
+    _runWithAuthGuard(
+      title: 'Masuk untuk Tulis Ulasan',
+      description:
+          'Masuk ke akun WISGO untuk membagikan ulasan terverifikasi beserta foto kunjungan Anda.',
+      onAllowed: () {
+        showModalBottomSheet(
+          context: context,
+          isScrollControlled: true,
+          backgroundColor: Colors.transparent,
+          builder: (_) => _AddDestinationReviewModal(
+            destination: _matchedPlace,
+            onReviewSubmitted: (newReview) {
+              DestinationReviewStore.instance
+                  .addReview(_matchedPlace.id, newReview);
+              setState(() {
+                _reviews = DestinationReviewStore.instance
+                    .reviewsForDestination(_matchedPlace);
+                _extraReviewsCount = DestinationReviewStore.instance
+                    .extraCountFor(_matchedPlace.id);
+              });
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  backgroundColor: AppColors.forest,
+                  behavior: SnackBarBehavior.floating,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
                   ),
-                ],
-              ),
-            ),
-          );
-        },
-      ),
+                  content: const Row(
+                    children: [
+                      Icon(Icons.verified_rounded, color: AppColors.goldSoft, size: 18),
+                      SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Ulasan terverifikasi berhasil ditambahkan!',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.cream,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        );
+      },
     );
   }
 
