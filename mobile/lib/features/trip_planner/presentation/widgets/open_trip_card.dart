@@ -547,12 +547,8 @@ class _OpenTripCardState extends State<OpenTripCard> {
                       child: Row(
                         children: [
                           _buildQuietShortcut(
-                            icon: canUserAccessTripGroupChat(trip)
-                                ? Icons.forum_rounded
-                                : Icons.lock_outline_rounded,
-                            label: canUserAccessTripGroupChat(trip)
-                                ? 'Chat ✓'
-                                : 'Chat 🔒',
+                            icon: Icons.chat_bubble_outline_rounded,
+                            label: 'Chat',
                             onTap: () {
                               openTripGroupChatGuarded(
                                 context,

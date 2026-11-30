@@ -928,19 +928,15 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
                                     onProceedToDaftarAndBayar: _handleJoinTrip,
                                   );
                                 },
-                                icon: Icon(
-                                  canUserAccessTripGroupChat(_currentTrip)
-                                      ? Icons.forum_rounded
-                                      : Icons.lock_outline_rounded,
+                                icon: const Icon(
+                                  Icons.chat_bubble_outline_rounded,
                                   size: 16,
                                 ),
-                                label: Text(
-                                  canUserAccessTripGroupChat(_currentTrip)
-                                      ? 'Chat ✓'
-                                      : 'Chat 🔒',
+                                label: const Text(
+                                  'Chat',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w700,
                                   ),
