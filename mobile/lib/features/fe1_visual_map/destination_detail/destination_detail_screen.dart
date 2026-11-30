@@ -553,9 +553,9 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                     ),
                   );
                 },
-                icon: const Icon(Icons.ios_share_rounded, size: 14),
+                  icon: const Icon(Icons.share_rounded, size: 14),
                 label: const Text(
-                  'Story Foto',
+                  'Bagikan',
                   style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800),
                 ),
                 style: OutlinedButton.styleFrom(

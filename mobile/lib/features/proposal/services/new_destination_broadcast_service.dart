@@ -595,9 +595,9 @@ Future<void> showNewDestinationApprovedPopup({
                               Navigator.pop(ctx);
                               onShareStory();
                             },
-                            icon: const Icon(Icons.ios_share_rounded, size: 15),
+                            icon: const Icon(Icons.share_rounded, size: 15),
                             label: const Text(
-                              'Story Foto',
+                              'Bagikan',
                               style: TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w800,
