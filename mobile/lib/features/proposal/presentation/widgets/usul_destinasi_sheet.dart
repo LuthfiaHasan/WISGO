@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../../core/network/api_config.dart';
+import '../../../../core/services/api_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/auth_guard_dialog.dart';
 import '../../../../core/widgets/wisgo_facility_icon.dart';
@@ -73,6 +74,7 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
   }
 
   String? _duplicateError;
+  bool _isSubmitting = false;
 
   String _selectedRegion = 'Kab. Lima Puluh Kota';
   String _selectedCategory = 'Air Terjun';
@@ -198,7 +200,21 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
     return null;
   }
 
-  void _handleSubmitProposal() {
+  (double, double) _parseCoordinates(String raw) {
+    final parts = raw.split(',');
+    if (parts.length == 2) {
+      final lat = double.tryParse(parts[0].trim());
+      final lng = double.tryParse(parts[1].trim());
+      if (lat != null && lng != null && lat.isFinite && lng.isFinite) {
+        return (lat, lng);
+      }
+    }
+    return (-0.098412, 100.672195);
+  }
+
+  Future<void> _handleSubmitProposal() async {
+    if (_isSubmitting) return;
+
     final rawName = _nameController.text.trim();
     final name = rawName.isNotEmpty ? rawName : 'Sarasah Murai Indah';
     final gpsRaw = _gpsController.text.trim();
@@ -224,6 +240,51 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
       return;
     }
 
+    setState(() {
+      _duplicateError = null;
+      _isSubmitting = true;
+    });
+
+    final (lat, lng) = _parseCoordinates(gpsRaw);
+    final description = _descController.text.trim().isNotEmpty
+        ? _descController.text.trim()
+        : 'Usulan destinasi wisata $_selectedCategory di $_selectedRegion.';
+    final facilitiesText = _selectedFacilities.join(', ');
+    final feeInfo = _feeInfoController.text.trim();
+
+    final response = await ApiService.submitHiddenGem(
+      name: name,
+      cityRegency: _selectedRegion,
+      description: description,
+      latitude: lat,
+      longitude: lng,
+      facilities: facilitiesText.isNotEmpty ? facilitiesText : null,
+      tipsMenjaga: feeInfo.isNotEmpty ? 'Info Tarif: $feeInfo' : null,
+      contributor: proposer,
+      userId: ApiConfig.isAuthenticated ? ApiConfig.currentUserId : null,
+    );
+
+    if (!mounted) return;
+
+    if (!response.isSuccess) {
+      setState(() => _isSubmitting = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            response.message.isNotEmpty
+                ? response.message
+                : 'Gagal mengirim usulan destinasi ke server. Coba lagi.',
+            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+          ),
+          backgroundColor: AppColors.terracotta,
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          duration: const Duration(seconds: 3),
+        ),
+      );
+      return;
+    }
+
     UsulDestinasiSheet._submittedLocations.add(
       _SubmittedLocationRecord(
         normalizedName: _normalizeLocationName(name),
@@ -233,6 +294,7 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
       ),
     );
 
+    setState(() => _isSubmitting = false);
     Navigator.pop(context);
     if (widget.onSubmitSuccess != null) {
       widget.onSubmitSuccess!('$name (Provided by WISGO)');
@@ -882,20 +944,33 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
                   height: 48,
                   child: ElevatedButton.icon(
                     key: const Key('btn_submit_proposal'),
-                    onPressed: () {
-                      AuthGuard.check(
-                        context,
-                        featureName: 'Pengusulan Destinasi Baru',
-                        onAuthenticated: () {
-                          if (!mounted) return;
-                          _handleSubmitProposal();
-                        },
-                      );
-                    },
-                    icon: const Icon(Icons.send_rounded, size: 16),
-                    label: const Text(
-                      'Kirimkan Usulan Destinasi',
-                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
+                    onPressed: _isSubmitting
+                        ? null
+                        : () {
+                            AuthGuard.check(
+                              context,
+                              featureName: 'Pengusulan Destinasi Baru',
+                              onAuthenticated: () {
+                                if (!mounted) return;
+                                _handleSubmitProposal();
+                              },
+                            );
+                          },
+                    icon: _isSubmitting
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: AppColors.cream,
+                            ),
+                          )
+                        : const Icon(Icons.send_rounded, size: 16),
+                    label: Text(
+                      _isSubmitting
+                          ? 'Mengirim Usulan...'
+                          : 'Kirimkan Usulan Destinasi',
+                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
                     ),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppColors.forest,

@@ -113,13 +113,18 @@ class ApiService {
   // 3. KATALOG DESTINASI & SPASIAL (BE-1 · PILAR 2 & 7)
   // ============================================================================
 
-  /// Ambil 20 destinasi prioritas Sumbar dengan filter spasial & kategori
+  /// Ambil 20 destinasi prioritas Sumbar dengan filter spasial, kategori & destinasi baru
   static Future<ApiResponse<dynamic>> getDestinations({
     String? category,
     String? cityRegency,
     String? crowdLevel,
     String? signal,
     String? search,
+    bool newlyApproved = false,
+    int recentDays = 14,
+    double? lat,
+    double? lng,
+    double? radiusKm,
   }) async {
     final params = <String, String>{};
     if (category != null && category.isNotEmpty) params['category'] = category;
@@ -127,6 +132,17 @@ class ApiService {
     if (crowdLevel != null && crowdLevel.isNotEmpty) params['crowd'] = crowdLevel;
     if (signal != null && signal.isNotEmpty) params['signal'] = signal;
     if (search != null && search.isNotEmpty) params['q'] = search;
+    if (newlyApproved) {
+      params['newly_approved'] = 'true';
+      params['recent_days'] = recentDays.toString();
+    }
+    if (lat != null && lng != null) {
+      params['lat'] = lat.toString();
+      params['lng'] = lng.toString();
+    }
+    if (radiusKm != null && radiusKm > 0) {
+      params['radius_km'] = radiusKm.toString();
+    }
 
     return await ApiClient.get('/destinations', queryParams: params);
   }
@@ -1162,5 +1178,85 @@ class ApiService {
       '/reviews/$cleanId/helpful',
       body: {'user_id': uid},
     );
+  }
+
+  // ============================================================================
+  // 14. NOTIFIKASI PUSH RADIUS & USULAN HIDDEN GEM (ANDROID FCM)
+  // ============================================================================
+
+  /// Daftarkan atau perbarui token FCM perangkat (guest maupun user login)
+  static Future<ApiResponse<dynamic>> registerDevice({
+    required String deviceId,
+    required String fcmToken,
+    String platform = 'android',
+    double? latitude,
+    double? longitude,
+    bool notificationsEnabled = true,
+  }) async {
+    return await ApiClient.post('/devices/register', body: {
+      'device_id': deviceId,
+      'fcm_token': fcmToken,
+      'platform': platform,
+      if (latitude != null) 'latitude': latitude,
+      if (longitude != null) 'longitude': longitude,
+      'notifications_enabled': notificationsEnabled,
+    });
+  }
+
+  /// Ajukan usulan destinasi wisata baru (Hidden Gem) ke antrean kurasi Admin Dispar
+  static Future<ApiResponse<dynamic>> submitHiddenGem({
+    required String name,
+    required String cityRegency,
+    required String description,
+    required double latitude,
+    required double longitude,
+    String? facilities,
+    String? tipsMenjaga,
+    String? tipsAdat,
+    String? coverImage,
+    String? contributor,
+    String? userId,
+  }) async {
+    final resolvedUserId = (userId != null && userId.trim().isNotEmpty)
+        ? userId.trim()
+        : (ApiConfig.isAuthenticated ? ApiConfig.currentUserId : '');
+    return await ApiClient.post('/destinations/hidden-gem', body: {
+      if (resolvedUserId.isNotEmpty) 'user_id': resolvedUserId,
+      'name': name,
+      'city_regency': cityRegency,
+      'description': description,
+      'latitude': latitude,
+      'longitude': longitude,
+      if (coverImage != null && coverImage.trim().isNotEmpty)
+        'cover_image': coverImage.trim(),
+      if (tipsMenjaga != null && tipsMenjaga.trim().isNotEmpty)
+        'tips_menjaga': tipsMenjaga.trim(),
+      if (tipsAdat != null && tipsAdat.trim().isNotEmpty)
+        'tips_adat': tipsAdat.trim(),
+      if (facilities != null && facilities.trim().isNotEmpty)
+        'facilities': facilities.trim(),
+      if (contributor != null && contributor.trim().isNotEmpty)
+        'contributor': contributor.trim(),
+    });
+  }
+
+  /// Ambil daftar notifikasi sistem & destinasi baru berdasarkan radius lokasi
+  static Future<ApiResponse<dynamic>> getNotifications({
+    String? userId,
+    double? lat,
+    double? lng,
+    double radiusKm = 200,
+  }) async {
+    final params = <String, String>{
+      'radius_km': radiusKm.toString(),
+    };
+    final resolvedUid =
+        (userId ?? (ApiConfig.isAuthenticated ? ApiConfig.currentUserId : '')).trim();
+    if (resolvedUid.isNotEmpty) params['user_id'] = resolvedUid;
+    if (lat != null && lng != null) {
+      params['lat'] = lat.toString();
+      params['lng'] = lng.toString();
+    }
+    return await ApiClient.get('/notifications', queryParams: params);
   }
 }

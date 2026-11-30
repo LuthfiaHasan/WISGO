@@ -31,6 +31,12 @@ dependencies:
   geolocator: ^14.1.2
   mobile_scanner: ^7.5.0
 
+  # Push Notification & Preferensi Lokal (Android FCM)
+  firebase_core: ^3.12.1
+  firebase_messaging: ^15.2.4
+  flutter_local_notifications: ^18.0.1
+  shared_preferences: ^2.3.5
+
 dev_dependencies:
   flutter_test:
     sdk: flutter

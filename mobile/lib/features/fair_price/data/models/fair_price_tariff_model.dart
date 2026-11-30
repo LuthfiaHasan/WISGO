@@ -171,6 +171,8 @@ class SavedDestinationModel {
   final List<VerticalFeeItem> verticalFees;
   final CalcRates calcRates;
   final List<TariffItem> tariffs;
+  final DateTime? verifiedAt;
+  final bool isNew;
 
   const SavedDestinationModel({
     required this.id,
@@ -194,6 +196,8 @@ class SavedDestinationModel {
     required this.verticalFees,
     required this.calcRates,
     required this.tariffs,
+    this.verifiedAt,
+    this.isNew = false,
   });
 
   String get shortLabel =>
@@ -383,6 +387,12 @@ class SavedDestinationModel {
       );
     }
 
+    final rawVerifiedAt = json['verified_at']?.toString().trim();
+    final parsedVerifiedAt = (rawVerifiedAt != null && rawVerifiedAt.isNotEmpty)
+        ? DateTime.tryParse(rawVerifiedAt)
+        : null;
+    final parsedIsNew = json['is_new'] == true;
+
     return SavedDestinationModel(
       id: resolvedId,
       baroIndex: baroIndex,
@@ -427,6 +437,8 @@ class SavedDestinationModel {
       tariffs: parsedTariffs.isNotEmpty
           ? parsedTariffs
           : (local?.tariffs ?? const []),
+      verifiedAt: parsedVerifiedAt,
+      isNew: parsedIsNew,
     );
   }
 
