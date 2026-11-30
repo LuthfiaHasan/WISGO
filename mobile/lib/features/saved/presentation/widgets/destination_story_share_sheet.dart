@@ -25,6 +25,7 @@ class DestinationStoryShareSheet extends StatefulWidget {
 class _DestinationStoryShareSheetState
     extends State<DestinationStoryShareSheet> {
   bool _linkCopied = false;
+  bool _showMoreActions = false;
 
   String get _shareUrl {
     final slug = widget.place.id.trim().isNotEmpty
@@ -120,7 +121,7 @@ class _DestinationStoryShareSheetState
         );
         break;
       case 'more':
-        await _copyFullInfo();
+        setState(() => _showMoreActions = !_showMoreActions);
         return;
     }
 
@@ -465,8 +466,10 @@ class _DestinationStoryShareSheetState
                       label: 'Lainnya',
                       onTap: () => _shareToChannel('more'),
                       circle: Container(
-                        decoration: const BoxDecoration(
-                          color: Color(0xFF3A3A3C),
+                        decoration: BoxDecoration(
+                          color: _showMoreActions
+                              ? AppColors.forest
+                              : const Color(0xFF3A3A3C),
                           shape: BoxShape.circle,
                         ),
                         child: const Icon(
@@ -479,134 +482,139 @@ class _DestinationStoryShareSheetState
                   ],
                 ),
               ),
-              const SizedBox(height: 12),
 
-              // 3. Baris Tindakan Cepat (Salin Tautan, Tambahkan ke Catatan, Kirim Pesan)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 18),
-                child: Column(
-                  children: [
-                    Container(
-                      decoration: BoxDecoration(
-                        color: AppColors.bgCard,
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: AppColors.warmBorder),
-                      ),
-                      child: InkWell(
-                        onTap: _copyLink,
-                        borderRadius: BorderRadius.circular(16),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 14,
-                          ),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Text(
-                                _linkCopied
-                                    ? 'Tautan Berhasil Disalin'
-                                    : 'Salin Tautan',
-                                style: TextStyle(
-                                  fontSize: 13.5,
-                                  fontWeight: FontWeight.w700,
+              // 3. Baris Tindakan Cepat (Hanya muncul saat tombol "Lainnya" diklik)
+              if (_showMoreActions) ...[
+                const SizedBox(height: 12),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 18),
+                  child: Column(
+                    children: [
+                      Container(
+                        decoration: BoxDecoration(
+                          color: AppColors.bgCard,
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(color: AppColors.warmBorder),
+                        ),
+                        child: InkWell(
+                          onTap: _copyLink,
+                          borderRadius: BorderRadius.circular(16),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 14,
+                            ),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text(
+                                  _linkCopied
+                                      ? 'Tautan Berhasil Disalin'
+                                      : 'Salin Tautan',
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: _linkCopied
+                                        ? AppColors.success
+                                        : AppColors.ink,
+                                  ),
+                                ),
+                                Icon(
+                                  _linkCopied
+                                      ? Icons.check_circle_rounded
+                                      : Icons.link_rounded,
+                                  size: 20,
                                   color: _linkCopied
                                       ? AppColors.success
                                       : AppColors.ink,
                                 ),
-                              ),
-                              Icon(
-                                _linkCopied
-                                    ? Icons.check_circle_rounded
-                                    : Icons.link_rounded,
-                                size: 20,
-                                color: _linkCopied
-                                    ? AppColors.success
-                                    : AppColors.ink,
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 10),
-                    Container(
-                      decoration: BoxDecoration(
-                        color: AppColors.bgCard,
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: AppColors.warmBorder),
-                      ),
-                      child: Column(
-                        children: [
-                          InkWell(
-                            onTap: _copyFullInfo,
-                            borderRadius: const BorderRadius.vertical(
-                              top: Radius.circular(16),
-                            ),
-                            child: const Padding(
-                              padding: EdgeInsets.symmetric(
-                                horizontal: 16,
-                                vertical: 13,
+                      const SizedBox(height: 10),
+                      Container(
+                        decoration: BoxDecoration(
+                          color: AppColors.bgCard,
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(color: AppColors.warmBorder),
+                        ),
+                        child: Column(
+                          children: [
+                            InkWell(
+                              onTap: _copyFullInfo,
+                              borderRadius: const BorderRadius.vertical(
+                                top: Radius.circular(16),
                               ),
-                              child: Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Text(
-                                    'Tambahkan ke Catatan Cepat Baru',
-                                    style: TextStyle(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w600,
+                              child: const Padding(
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                  vertical: 13,
+                                ),
+                                child: Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Text(
+                                      'Tambahkan ke Catatan Cepat Baru',
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w600,
+                                        color: AppColors.ink,
+                                      ),
+                                    ),
+                                    Icon(
+                                      Icons.note_add_outlined,
+                                      size: 19,
                                       color: AppColors.ink,
                                     ),
-                                  ),
-                                  Icon(
-                                    Icons.note_add_outlined,
-                                    size: 19,
-                                    color: AppColors.ink,
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
                             ),
-                          ),
-                          const Divider(height: 1, color: AppColors.warmBorder),
-                          InkWell(
-                            onTap: () => _shareToChannel('whatsapp'),
-                            borderRadius: const BorderRadius.vertical(
-                              bottom: Radius.circular(16),
+                            const Divider(
+                              height: 1,
+                              color: AppColors.warmBorder,
                             ),
-                            child: const Padding(
-                              padding: EdgeInsets.symmetric(
-                                horizontal: 16,
-                                vertical: 13,
+                            InkWell(
+                              onTap: () => _shareToChannel('whatsapp'),
+                              borderRadius: const BorderRadius.vertical(
+                                bottom: Radius.circular(16),
                               ),
-                              child: Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Text(
-                                    'Teruskan ke Chat WhatsApp',
-                                    style: TextStyle(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w600,
-                                      color: AppColors.ink,
+                              child: const Padding(
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                  vertical: 13,
+                                ),
+                                child: Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Text(
+                                      'Teruskan ke Chat WhatsApp',
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w600,
+                                        color: AppColors.ink,
+                                      ),
                                     ),
-                                  ),
-                                  Icon(
-                                    Icons.send_rounded,
-                                    size: 18,
-                                    color: AppColors.forest,
-                                  ),
-                                ],
+                                    Icon(
+                                      Icons.send_rounded,
+                                      size: 18,
+                                      color: AppColors.forest,
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
+              ],
             ],
           ),
         ),
