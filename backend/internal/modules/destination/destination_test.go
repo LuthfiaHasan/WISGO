@@ -1180,3 +1180,50 @@ func TestVerifyDestination_RejectionAdminNotesAndMySubmissions(t *testing.T) {
 		t.Fatalf("expected 401 Unauthorized for invalid token, got %d", recInvalid.Code)
 	}
 }
+
+func TestPostgresRepository_NilDBCreateCMSWithRelationsFallback(t *testing.T) {
+	repo := NewPostgresRepository(nil)
+
+	created := repo.CreateCMS(models.Destination{
+		ID:                 "dest-nil-db-01",
+		Name:               "Air Terjun Nil DB Safe",
+		Category:           "Budaya & Nagari",
+		CityRegency:        "Kab. Tanah Datar",
+		Description:        "Pengujian fallback aman CreateCMS saat db bernilai nil.",
+		Latitude:           -0.4600,
+		Longitude:          100.5600,
+		CoverImage:         "https://example.com/nil-db.jpg",
+		IsHiddenGem:        true,
+		VerificationStatus: "pending",
+		SubmittedByUserID:  "usr-nil-db",
+		ContributorName:    "Tester NilDB",
+		MedanIndicator: &models.MedanIndicator{
+			VehicleAccess:  "Hanya Motor",
+			TrekkingLevel:  "Sedang",
+			CellularSignal: "Blank Spot",
+			Facilities:     "Belum Ada",
+			GuideNeed:      "Disarankan",
+		},
+		Tips: []models.LocalTip{
+			{
+				ID:          "tip-nil-db-01",
+				Title:       "Tips Kelestarian",
+				Category:    "kelestarian_alam",
+				Content:     "Jaga kebersihan sumber air.",
+				IsImportant: true,
+			},
+		},
+	})
+
+	if created.ID != "dest-nil-db-01" {
+		t.Fatalf("expected created ID 'dest-nil-db-01', got %q", created.ID)
+	}
+	if created.CategoryID != "cat-budaya-nagari" {
+		t.Fatalf("expected CategoryID 'cat-budaya-nagari', got %q", created.CategoryID)
+	}
+
+	subs := repo.FindBySubmittedUser("usr-nil-db")
+	if len(subs) != 1 || subs[0].ID != "dest-nil-db-01" || subs[0].MedanIndicator == nil || len(subs[0].Tips) != 1 {
+		t.Fatalf("expected fallback submission with MedanIndicator & Tips, got %+v", subs)
+	}
+}

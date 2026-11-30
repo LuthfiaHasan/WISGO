@@ -391,42 +391,42 @@ func (r *postgresRepository) CreateCMS(input models.Destination) models.Destinat
 				input.DistanceKm, input.TravelTimeMin, input.EstimatedCost, input.IsHiddenGem,
 				input.VerificationStatus, input.QRPlacardCode, input.OpeningHours, input.CreatedAt, input.UpdatedAt)
 		}
-	}
 
-	// Persist indikator_medan jika disertakan
-	if input.MedanIndicator != nil {
-		mID := input.MedanIndicator.ID
-		if mID == "" {
-			mID = fmt.Sprintf("medan-%s", input.ID)
+		// Persist indikator_medan jika disertakan
+		if input.MedanIndicator != nil {
+			mID := input.MedanIndicator.ID
+			if mID == "" {
+				mID = fmt.Sprintf("medan-%s", input.ID)
+			}
+			_, _ = r.db.Exec(`
+				INSERT INTO indikator_medan (id, destination_id, vehicle_access, trekking_level, cellular_signal, facilities, guide_need)
+				VALUES ($1, $2, $3, $4, $5, $6, $7)
+				ON CONFLICT (destination_id) DO UPDATE SET
+					vehicle_access = EXCLUDED.vehicle_access,
+					trekking_level = EXCLUDED.trekking_level,
+					cellular_signal = EXCLUDED.cellular_signal,
+					facilities = EXCLUDED.facilities,
+					guide_need = EXCLUDED.guide_need;
+			`, mID, input.ID, input.MedanIndicator.VehicleAccess, input.MedanIndicator.TrekkingLevel,
+				input.MedanIndicator.CellularSignal, input.MedanIndicator.Facilities, input.MedanIndicator.GuideNeed)
 		}
-		_, _ = r.db.Exec(`
-			INSERT INTO indikator_medan (id, destination_id, vehicle_access, trekking_level, cellular_signal, facilities, guide_need)
-			VALUES ($1, $2, $3, $4, $5, $6, $7)
-			ON CONFLICT (destination_id) DO UPDATE SET
-				vehicle_access = EXCLUDED.vehicle_access,
-				trekking_level = EXCLUDED.trekking_level,
-				cellular_signal = EXCLUDED.cellular_signal,
-				facilities = EXCLUDED.facilities,
-				guide_need = EXCLUDED.guide_need;
-		`, mID, input.ID, input.MedanIndicator.VehicleAccess, input.MedanIndicator.TrekkingLevel,
-			input.MedanIndicator.CellularSignal, input.MedanIndicator.Facilities, input.MedanIndicator.GuideNeed)
-	}
 
-	// Persist aturan_destinasi / tips jika disertakan
-	for idx, tip := range input.Tips {
-		tID := tip.ID
-		if tID == "" {
-			tID = fmt.Sprintf("tip-%s-%d", input.ID, idx+1)
+		// Persist aturan_destinasi / tips jika disertakan
+		for idx, tip := range input.Tips {
+			tID := tip.ID
+			if tID == "" {
+				tID = fmt.Sprintf("tip-%s-%d", input.ID, idx+1)
+			}
+			content := tip.Aturan
+			if content == "" {
+				content = tip.Content
+			}
+			_, _ = r.db.Exec(`
+				INSERT INTO aturan_destinasi (id, destination_id, category_id, title, content)
+				VALUES ($1, $2, 'cat_rul_alam', $3, $4)
+				ON CONFLICT (id) DO NOTHING;
+			`, tID, input.ID, tip.Title, content)
 		}
-		content := tip.Aturan
-		if content == "" {
-			content = tip.Content
-		}
-		_, _ = r.db.Exec(`
-			INSERT INTO aturan_destinasi (id, destination_id, category_id, title, content)
-			VALUES ($1, $2, 'cat_rul_alam', $3, $4)
-			ON CONFLICT (id) DO NOTHING;
-		`, tID, input.ID, tip.Title, content)
 	}
 
 	_ = r.fallback.CreateCMS(input)
