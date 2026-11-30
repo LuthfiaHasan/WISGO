@@ -2,9 +2,23 @@ package push
 
 import (
 	"bytes"
+	"context"
+	"crypto"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/base64"
 	"encoding/json"
+	"encoding/pem"
+	"errors"
+	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/LuthfiaHasan/WISGO/backend/internal/config"
@@ -282,5 +296,325 @@ func TestConfig_PushFieldsAndRadiusClamping(t *testing.T) {
 	cfgCustom := config.LoadConfig()
 	if cfgCustom.DefaultNotifyRadiusKm != 150.0 || cfgCustom.FCMCredentialsJSON == "" || cfgCustom.FCMCredentialsFile != "/tmp/fcm.json" {
 		t.Fatalf("expected custom FCM config loaded, got %+v", cfgCustom)
+	}
+}
+
+type mockPushSender struct {
+	configured bool
+	mu         sync.Mutex
+	sent       []PushMessage
+	errByToken map[string]error
+}
+
+func (m *mockPushSender) IsConfigured() bool {
+	return m.configured
+}
+
+func (m *mockPushSender) Send(_ context.Context, msg PushMessage) error {
+	m.mu.Lock()
+	m.sent = append(m.sent, msg)
+	err := m.errByToken[msg.Token]
+	m.mu.Unlock()
+	return err
+}
+
+func generateTestServiceAccountJSON(t *testing.T, tokenURI string) (string, *rsa.PublicKey) {
+	t.Helper()
+	privKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatalf("gagal generate RSA key: %v", err)
+	}
+	pkcs8Bytes, err := x509.MarshalPKCS8PrivateKey(privKey)
+	if err != nil {
+		t.Fatalf("gagal marshal PKCS8 key: %v", err)
+	}
+	pemBytes := pem.EncodeToMemory(&pem.Block{
+		Type:  "PRIVATE KEY",
+		Bytes: pkcs8Bytes,
+	})
+	creds := map[string]string{
+		"type":         "service_account",
+		"project_id":   "wisgo-test-proj",
+		"client_email": "fcm-test@wisgo-test-proj.iam.gserviceaccount.com",
+		"private_key":  string(pemBytes),
+		"token_uri":    tokenURI,
+	}
+	raw, err := json.Marshal(creds)
+	if err != nil {
+		t.Fatalf("gagal marshal service account JSON: %v", err)
+	}
+	return string(raw), &privKey.PublicKey
+}
+
+func TestFCMClient_SignsJWTExchangesTokenAndSendsHTTPv1(t *testing.T) {
+	var tokenHits atomic.Int32
+	var fcmHits atomic.Int32
+	var pubKey *rsa.PublicKey
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/oauth2/token", func(w http.ResponseWriter, r *http.Request) {
+		tokenHits.Add(1)
+		if r.Method != http.MethodPost {
+			t.Errorf("expected POST to token endpoint, got %s", r.Method)
+		}
+		if err := r.ParseForm(); err != nil {
+			t.Errorf("gagal parse form token endpoint: %v", err)
+		}
+		if got := r.FormValue("grant_type"); got != "urn:ietf:params:oauth:grant-type:jwt-bearer" {
+			t.Errorf("unexpected grant_type: %q", got)
+		}
+		assertion := r.FormValue("assertion")
+		parts := strings.Split(assertion, ".")
+		if len(parts) != 3 {
+			t.Fatalf("expected 3-segment RS256 JWT assertion, got %d segments", len(parts))
+		}
+		headerJSON, err := base64.RawURLEncoding.DecodeString(parts[0])
+		if err != nil {
+			t.Fatalf("gagal decode JWT header: %v", err)
+		}
+		var header map[string]string
+		if err := json.Unmarshal(headerJSON, &header); err != nil {
+			t.Fatalf("gagal unmarshal JWT header: %v", err)
+		}
+		if header["alg"] != "RS256" || header["typ"] != "JWT" {
+			t.Errorf("unexpected JWT header: %+v", header)
+		}
+		sigBytes, err := base64.RawURLEncoding.DecodeString(parts[2])
+		if err != nil {
+			t.Fatalf("gagal decode JWT signature: %v", err)
+		}
+		digest := sha256.Sum256([]byte(parts[0] + "." + parts[1]))
+		if err := rsa.VerifyPKCS1v15(pubKey, crypto.SHA256, digest[:], sigBytes); err != nil {
+			t.Errorf("RS256 JWT signature verification failed: %v", err)
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"access_token":"ya29.test-fcm-token","expires_in":3600,"token_type":"Bearer"}`))
+	})
+
+	mux.HandleFunc("/v1/projects/wisgo-test-proj/messages:send", func(w http.ResponseWriter, r *http.Request) {
+		fcmHits.Add(1)
+		if r.Method != http.MethodPost {
+			t.Errorf("expected POST to FCM endpoint, got %s", r.Method)
+		}
+		if got := r.Header.Get("Authorization"); got != "Bearer ya29.test-fcm-token" {
+			t.Errorf("unexpected Authorization header: %q", got)
+		}
+		rawBody, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Fatalf("gagal membaca body FCM: %v", err)
+		}
+		if len(rawBody) >= 4096 {
+			t.Errorf("FCM payload melebihi 4096 bytes: %d", len(rawBody))
+		}
+
+		var payload struct {
+			Message struct {
+				Token        string            `json:"token"`
+				Notification map[string]string `json:"notification"`
+				Data         map[string]string `json:"data"`
+				Android      struct {
+					Priority     string            `json:"priority"`
+					Notification map[string]string `json:"notification"`
+				} `json:"android"`
+			} `json:"message"`
+		}
+		if err := json.Unmarshal(rawBody, &payload); err != nil {
+			t.Fatalf("gagal unmarshal FCM payload: %v", err)
+		}
+		if payload.Message.Data["type"] != "new_destination" {
+			t.Errorf("expected message.data.type=new_destination, got %q", payload.Message.Data["type"])
+		}
+		if payload.Message.Android.Notification["channel_id"] != "wisgo_new_destinations" {
+			t.Errorf("expected channel_id=wisgo_new_destinations, got %q", payload.Message.Android.Notification["channel_id"])
+		}
+		if payload.Message.Android.Priority != "HIGH" {
+			t.Errorf("expected android.priority=HIGH, got %q", payload.Message.Android.Priority)
+		}
+
+		if payload.Message.Token == "token-unregistered" {
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"error":{"code":404,"status":"NOT_FOUND","details":[{"errorCode":"UNREGISTERED"}]}}`))
+			return
+		}
+		if payload.Message.Token == "token-invalid-arg" {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error":{"code":400,"status":"INVALID_ARGUMENT","message":"The registration token is not a valid FCM registration token"}}`))
+			return
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"name":"projects/wisgo-test-proj/messages/0:12345"}`))
+	})
+
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	var credsJSON string
+	credsJSON, pubKey = generateTestServiceAccountJSON(t, srv.URL+"/oauth2/token")
+
+	client := NewFCMClient(credsJSON, "", srv.Client())
+	if !client.IsConfigured() {
+		t.Fatalf("expected FCMClient to be configured")
+	}
+	client.tokenURL = srv.URL + "/oauth2/token"
+	client.endpointTemplate = srv.URL + "/v1/projects/%s/messages:send"
+
+	msg := PushMessage{
+		Token: "token-valid-1",
+		Title: "Destinasi Baru: Lembah Harau",
+		Body:  "Jelajahi destinasi wisata baru di Lima Puluh Kota sekarang!",
+		Data: map[string]string{
+			"type":           "new_destination",
+			"destination_id": "dest-harau-01",
+			"city_regency":   "Kabupaten Lima Puluh Kota",
+			"distance_km":    "98.40",
+		},
+	}
+
+	if err := client.Send(context.Background(), msg); err != nil {
+		t.Fatalf("Send pertama gagal: %v", err)
+	}
+	if err := client.Send(context.Background(), msg); err != nil {
+		t.Fatalf("Send kedua gagal: %v", err)
+	}
+	if got := tokenHits.Load(); got != 1 {
+		t.Fatalf("expected OAuth2 token endpoint hit count == 1 (cached), got %d", got)
+	}
+	if got := fcmHits.Load(); got != 2 {
+		t.Fatalf("expected FCM endpoint hit count == 2, got %d", got)
+	}
+
+	// Verify 404 UNREGISTERED and 400 INVALID_ARGUMENT map to ErrUnregisteredToken
+	unregMsg := msg
+	unregMsg.Token = "token-unregistered"
+	if err := client.Send(context.Background(), unregMsg); !errors.Is(err, ErrUnregisteredToken) {
+		t.Fatalf("expected ErrUnregisteredToken for 404 UNREGISTERED, got %v", err)
+	}
+
+	invalidMsg := msg
+	invalidMsg.Token = "token-invalid-arg"
+	if err := client.Send(context.Background(), invalidMsg); !errors.Is(err, ErrUnregisteredToken) {
+		t.Fatalf("expected ErrUnregisteredToken for 400 INVALID_ARGUMENT, got %v", err)
+	}
+
+	// Verify missing credentials produces unconfigured client cleanly
+	unconfigured := NewFCMClient("", "", nil)
+	if unconfigured.IsConfigured() {
+		t.Fatalf("expected unconfigured FCMClient when credentials are empty")
+	}
+}
+
+func TestNotificationDispatcher_DisablesUnregisteredTokensAndSkipsWhenUnconfigured(t *testing.T) {
+	// 1. Unconfigured sender: persists 1 radius_broadcast record, returns Skipped=true, SentCount=0
+	repoUnconf := NewRepository()
+	svcUnconf := NewService(repoUnconf, &mockPushSender{configured: false}, 200.0)
+
+	unconfRes := svcUnconf.NotifyNewDestination(context.Background(), NewDestinationEvent{
+		DestinationID: "dest-harau-01",
+		Name:          "Lembah Harau",
+		CityRegency:   "Lima Puluh Kota",
+		Latitude:      -0.1023,
+		Longitude:     100.6728,
+		RadiusKm:      0, // uses default 200 km
+	})
+	if !unconfRes.Skipped || unconfRes.SentCount != 0 || unconfRes.RadiusKm != 200.0 {
+		t.Fatalf("unexpected unconfigured BroadcastResult: %+v", unconfRes)
+	}
+	broadcasts := svcUnconf.ListRadiusBroadcasts(-0.9471, 100.4172, true)
+	if len(broadcasts) != 1 || broadcasts[0].ReferenceID != "dest-harau-01" {
+		t.Fatalf("expected 1 persisted radius_broadcast record for dest-harau-01, got %+v", broadcasts)
+	}
+
+	// 2. Configured sender: disables stale token & strips large Base64 cover_image
+	repo := NewRepository()
+	latPadang, lngPadang := -0.9471, 100.4172
+	_, err := repo.UpsertDevice(DeviceToken{
+		DeviceID:             "dev-stale",
+		FCMToken:             "token-stale",
+		Platform:             "android",
+		LastLat:              &latPadang,
+		LastLng:              &lngPadang,
+		NotificationsEnabled: true,
+	})
+	if err != nil {
+		t.Fatalf("gagal seed dev-stale: %v", err)
+	}
+	_, err = repo.UpsertDevice(DeviceToken{
+		DeviceID:             "dev-ok",
+		FCMToken:             "token-ok",
+		Platform:             "android",
+		LastLat:              &latPadang,
+		LastLng:              &lngPadang,
+		NotificationsEnabled: true,
+	})
+	if err != nil {
+		t.Fatalf("gagal seed dev-ok: %v", err)
+	}
+
+	sender := &mockPushSender{
+		configured: true,
+		errByToken: map[string]error{
+			"token-stale": ErrUnregisteredToken,
+			"token-ok":    nil,
+		},
+	}
+	svc := NewService(repo, sender, 200.0)
+
+	hugeBase64 := "data:image/jpeg;base64," + strings.Repeat("A", 5000)
+	res := svc.NotifyNewDestination(context.Background(), NewDestinationEvent{
+		DestinationID: "dest-harau-02",
+		Name:          "Air Terjun Sarasah Bunta",
+		CityRegency:   "Lima Puluh Kota",
+		CoverImage:    hugeBase64,
+		Latitude:      -0.1023,
+		Longitude:     100.6728,
+		RadiusKm:      200.0,
+	})
+	if res.Skipped {
+		t.Fatalf("expected Skipped=false for configured sender")
+	}
+	if res.TargetCount != 2 || res.SentCount != 1 || res.FailedCount != 1 || res.DisabledCount != 1 {
+		t.Fatalf("expected TargetCount=2 SentCount=1 FailedCount=1 DisabledCount=1, got %+v", res)
+	}
+
+	// Subsequent radius lookup must omit disabled token-stale
+	remaining, err := repo.FindActiveAndroidWithinRadius(-0.1023, 100.6728, 200.0)
+	if err != nil {
+		t.Fatalf("FindActiveAndroidWithinRadius gagal: %v", err)
+	}
+	if len(remaining) != 1 || remaining[0].FCMToken != "token-ok" {
+		t.Fatalf("expected only token-ok remaining after disabling token-stale, got %+v", remaining)
+	}
+
+	// Verify cover_image was stripped and marshaled message stays < 4096 bytes
+	if len(sender.sent) != 2 {
+		t.Fatalf("expected 2 send attempts, got %d", len(sender.sent))
+	}
+	for _, msg := range sender.sent {
+		if _, exists := msg.Data["cover_image"]; exists {
+			t.Fatalf("expected base64 cover_image to be stripped from FCM data map")
+		}
+		if msg.Data["type"] != "new_destination" || msg.Data["destination_id"] != "dest-harau-02" {
+			t.Fatalf("unexpected FCM data fields: %+v", msg.Data)
+		}
+		raw, err := json.Marshal(msg)
+		if err != nil {
+			t.Fatalf("gagal marshal PushMessage: %v", err)
+		}
+		if len(raw) >= 4096 {
+			t.Fatalf("expected PushMessage JSON < 4096 bytes, got %d", len(raw))
+		}
+	}
+
+	// Verify clampRadiusKm guards NaN and Inf
+	if got := clampRadiusKm(math.NaN()); got != 200.0 {
+		t.Fatalf("expected clampRadiusKm(NaN) == 200.0, got %v", got)
+	}
+	if got := clampRadiusKm(math.Inf(1)); got != 200.0 {
+		t.Fatalf("expected clampRadiusKm(+Inf) == 200.0, got %v", got)
+	}
+	if got := clampRadiusKm(math.Inf(-1)); got != 200.0 {
+		t.Fatalf("expected clampRadiusKm(-Inf) == 200.0, got %v", got)
 	}
 }

@@ -57,3 +57,24 @@ type PushMessage struct {
 	Body  string            `json:"body"`
 	Data  map[string]string `json:"data,omitempty"`
 }
+
+// NewDestinationEvent metadata destinasi baru yang akan disiarkan ke perangkat dalam radius
+type NewDestinationEvent struct {
+	DestinationID string  `json:"destination_id"`
+	Name          string  `json:"name"`
+	CityRegency   string  `json:"city_regency"`
+	CoverImage    string  `json:"cover_image,omitempty"`
+	Latitude      float64 `json:"latitude"`
+	Longitude     float64 `json:"longitude"`
+	RadiusKm      float64 `json:"radius_km"`
+}
+
+// BroadcastResult ringkasan hasil broadcast notifikasi push berbasis radius
+type BroadcastResult struct {
+	TargetCount   int     `json:"target_count"`
+	SentCount     int     `json:"sent_count"`
+	FailedCount   int     `json:"failed_count"`
+	DisabledCount int     `json:"disabled_count"`
+	Skipped       bool    `json:"skipped"`
+	RadiusKm      float64 `json:"radius_km"`
+}

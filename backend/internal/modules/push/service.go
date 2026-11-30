@@ -4,13 +4,23 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
+	"math"
 	"strings"
+	"sync"
+	"time"
+)
+
+const (
+	maxBroadcastConcurrency = 10
+	broadcastTimeout        = 15 * time.Second
+	maxCoverImageURLLen     = 512
 )
 
 // ErrInvalidDevicePayload menandakan payload registrasi perangkat tidak valid (HTTP 400)
 var ErrInvalidDevicePayload = errors.New("payload registrasi perangkat tidak valid")
 
-// PushSender antarmuka pengirim notifikasi push (diimplementasikan oleh FCM HTTP v1 sender di Task 2)
+// PushSender antarmuka pengirim notifikasi push (diimplementasikan oleh FCM HTTP v1 sender)
 type PushSender interface {
 	Send(ctx context.Context, msg PushMessage) error
 	IsConfigured() bool
@@ -19,6 +29,8 @@ type PushSender interface {
 // Service antarmuka logika bisnis modul push notifications
 type Service interface {
 	RegisterDevice(req RegisterDeviceRequest, userID string) (DeviceToken, error)
+	NotifyNewDestination(ctx context.Context, ev NewDestinationEvent) BroadcastResult
+	ListRadiusBroadcasts(lat, lng float64, hasGPS bool) []RadiusNotificationRecord
 }
 
 type service struct {
@@ -27,9 +39,9 @@ type service struct {
 	defaultRadiusKm float64
 }
 
-func clampRadiusKm(radiusKm float64) float64 {
-	if radiusKm <= 0 {
-		return 200.0
+func clampRadiusWithDefault(radiusKm, fallback float64) float64 {
+	if math.IsNaN(radiusKm) || math.IsInf(radiusKm, 0) || radiusKm <= 0 {
+		return fallback
 	}
 	if radiusKm < 10.0 {
 		return 10.0
@@ -38,6 +50,21 @@ func clampRadiusKm(radiusKm float64) float64 {
 		return 500.0
 	}
 	return radiusKm
+}
+
+func clampRadiusKm(radiusKm float64) float64 {
+	return clampRadiusWithDefault(radiusKm, 200.0)
+}
+
+func sanitizeCoverImage(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || len(trimmed) > maxCoverImageURLLen {
+		return ""
+	}
+	if strings.HasPrefix(strings.ToLower(trimmed), "data:") {
+		return ""
+	}
+	return trimmed
 }
 
 // NewService membuat instance Service modul push dengan default radius ter-clamp (10..500 km)
@@ -82,4 +109,140 @@ func (s *service) RegisterDevice(req RegisterDeviceRequest, userID string) (Devi
 		LastLng:              lastLng,
 		NotificationsEnabled: notificationsEnabled,
 	})
+}
+
+func (s *service) NotifyNewDestination(ctx context.Context, ev NewDestinationEvent) BroadcastResult {
+	radiusKm := clampRadiusWithDefault(ev.RadiusKm, s.defaultRadiusKm)
+
+	destID := strings.TrimSpace(ev.DestinationID)
+	name := strings.TrimSpace(ev.Name)
+	if name == "" {
+		name = "Destinasi Wisata Baru"
+	}
+	city := strings.TrimSpace(ev.CityRegency)
+
+	title := fmt.Sprintf("Destinasi Baru: %s", name)
+	body := "Jelajahi destinasi wisata baru di dekat lokasimu sekarang!"
+	if city != "" {
+		body = fmt.Sprintf("Jelajahi destinasi wisata baru di %s sekarang!", city)
+	}
+
+	if err := s.repo.SaveRadiusBroadcast(RadiusNotificationRecord{
+		NotificationType: "NEW_DESTINATION",
+		Title:            title,
+		Message:          body,
+		ReferenceID:      destID,
+		TargetScope:      "radius_broadcast",
+		TargetLat:        ev.Latitude,
+		TargetLng:        ev.Longitude,
+		RadiusKm:         radiusKm,
+	}); err != nil {
+		log.Printf("[Push WARN] Gagal menyimpan riwayat radius broadcast destinasi %s: %v", destID, err)
+	}
+
+	if s.sender == nil || !s.sender.IsConfigured() {
+		log.Printf("[Push INFO] Pengirim FCM belum dikonfigurasi; skip push broadcast destinasi %s (radius %.0f km)", destID, radiusKm)
+		return BroadcastResult{
+			Skipped:  true,
+			RadiusKm: radiusKm,
+		}
+	}
+
+	targets, err := s.repo.FindActiveAndroidWithinRadius(ev.Latitude, ev.Longitude, radiusKm)
+	if err != nil {
+		log.Printf("[Push WARN] Gagal mencari perangkat Android dalam radius %.0f km: %v", radiusKm, err)
+		return BroadcastResult{
+			RadiusKm: radiusKm,
+		}
+	}
+
+	result := BroadcastResult{
+		TargetCount: len(targets),
+		RadiusKm:    radiusKm,
+	}
+	if len(targets) == 0 {
+		return result
+	}
+
+	safeCover := sanitizeCoverImage(ev.CoverImage)
+
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	sendCtx, cancel := context.WithTimeout(ctx, broadcastTimeout)
+	defer cancel()
+
+	var (
+		mu          sync.Mutex
+		wg          sync.WaitGroup
+		staleSet    = make(map[string]struct{})
+		staleTokens = make([]string, 0)
+	)
+	sem := make(chan struct{}, maxBroadcastConcurrency)
+
+	for _, target := range targets {
+		target := target
+		wg.Add(1)
+		sem <- struct{}{}
+		go func() {
+			defer wg.Done()
+			defer func() { <-sem }()
+
+			data := map[string]string{
+				"type":           "new_destination",
+				"destination_id": destID,
+				"city_regency":   city,
+				"distance_km":    fmt.Sprintf("%.2f", target.DistanceKm),
+			}
+			if safeCover != "" {
+				data["cover_image"] = safeCover
+			}
+
+			sendErr := s.sender.Send(sendCtx, PushMessage{
+				Token: target.FCMToken,
+				Title: title,
+				Body:  body,
+				Data:  data,
+			})
+
+			mu.Lock()
+			defer mu.Unlock()
+			if sendErr == nil {
+				result.SentCount++
+				return
+			}
+			result.FailedCount++
+			if errors.Is(sendErr, ErrUnregisteredToken) {
+				if _, seen := staleSet[target.FCMToken]; !seen {
+					staleSet[target.FCMToken] = struct{}{}
+					staleTokens = append(staleTokens, target.FCMToken)
+				}
+				return
+			}
+			log.Printf("[Push WARN] Gagal mengirim push ke device %s: %v", target.DeviceID, sendErr)
+		}()
+	}
+	wg.Wait()
+
+	if len(staleTokens) > 0 {
+		if err := s.repo.DisableTokens(staleTokens); err != nil {
+			log.Printf("[Push WARN] Gagal menonaktifkan %d token FCM kedaluwarsa: %v", len(staleTokens), err)
+		} else {
+			result.DisabledCount = len(staleTokens)
+		}
+	}
+
+	return result
+}
+
+func (s *service) ListRadiusBroadcasts(lat, lng float64, hasGPS bool) []RadiusNotificationRecord {
+	records, err := s.repo.ListRadiusBroadcasts(lat, lng, hasGPS)
+	if err != nil {
+		log.Printf("[Push WARN] Gagal mengambil daftar radius broadcast: %v", err)
+		return []RadiusNotificationRecord{}
+	}
+	if records == nil {
+		return []RadiusNotificationRecord{}
+	}
+	return records
 }
