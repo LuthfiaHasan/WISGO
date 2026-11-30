@@ -1,17 +1,14 @@
-import 'dart:ui' as ui;
-
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/wisgo_destination_image.dart';
 import '../../../fair_price/data/models/fair_price_tariff_model.dart';
-import '../../../trip_planner/utils/organizer_media_helper.dart';
 
-/// Modal Berbagi Lokasi Wisata ke WhatsApp, Instagram, Telegram, X, Facebook, atau Salin Link
-/// lengkap dengan pratinjau kartu destinasi dan kredit pengusul/hak cipta foto.
+/// Bottom Sheet Berbagi Lokasi Wisata bergaya Native Modern Share Sheet
+/// (Horizontal Carousel: Salin Tautan, WhatsApp, Instagram, Telegram, Pesan, X,
+/// Facebook, LinkedIn, Threads, Lainnya + Baris Tindakan Cepat).
 class DestinationStoryShareSheet extends StatefulWidget {
   final SavedDestinationModel place;
 
@@ -27,9 +24,6 @@ class DestinationStoryShareSheet extends StatefulWidget {
 
 class _DestinationStoryShareSheetState
     extends State<DestinationStoryShareSheet> {
-  final GlobalKey _repaintKey = GlobalKey();
-  late final TextEditingController _noteCtrl;
-  bool _isSavingPhoto = false;
   bool _linkCopied = false;
 
   String get _shareUrl {
@@ -42,637 +36,618 @@ class _DestinationStoryShareSheetState
   }
 
   String get _shareMessage {
-    final customNote = _noteCtrl.text.trim();
-    return '${customNote.isNotEmpty ? '$customNote\n\n' : ''}'
-        '📍 ${widget.place.title} (${widget.place.subRegion})\n'
-        '⭐ Rating ${widget.place.rating} • ${widget.place.natureType}\n'
-        '📷 Foto & Usulan: ${widget.place.resolvedProposerName}\n'
-        '🔗 $_shareUrl';
+    return 'Jelajahi ${widget.place.title} (${widget.place.subRegion}) di WISGO!\n'
+        'Rating ★ ${widget.place.rating} • Foto & Usulan: ${widget.place.resolvedProposerName}\n'
+        '$_shareUrl';
   }
 
-  @override
-  void initState() {
-    super.initState();
-    _noteCtrl = TextEditingController(
-      text: 'Yuk liburan bareng ke ${widget.place.title} di Sumatera Barat!',
-    );
-  }
-
-  @override
-  void dispose() {
-    _noteCtrl.dispose();
-    super.dispose();
-  }
-
-  Future<Uint8List?> _captureStoryPng() async {
-    try {
-      final boundary = _repaintKey.currentContext?.findRenderObject()
-          as RenderRepaintBoundary?;
-      if (boundary == null) return null;
-      final ui.Image image = await boundary.toImage(pixelRatio: 2.2);
-      final ByteData? byteData =
-          await image.toByteData(format: ui.ImageByteFormat.png);
-      return byteData?.buffer.asUint8List();
-    } catch (_) {
-      return null;
-    }
-  }
-
-  Future<void> _handleDownloadPhoto() async {
-    setState(() => _isSavingPhoto = true);
-    final pngBytes = await _captureStoryPng();
+  Future<void> _copyLink({String? customNotice}) async {
+    await Clipboard.setData(ClipboardData(text: _shareUrl));
     if (!mounted) return;
-
-    final slug = widget.place.title
-        .toLowerCase()
-        .replaceAll(RegExp(r'[^a-z0-9]+'), '_')
-        .replaceAll(RegExp(r'^_|_$'), '');
-    final fileName = 'wisgo_$slug.png';
-
-    if (pngBytes != null && pngBytes.isNotEmpty) {
-      await downloadStoryPngFile(pngBytes: pngBytes, fileName: fileName);
-    }
-
-    if (!mounted) return;
-    setState(() => _isSavingPhoto = false);
+    setState(() => _linkCopied = true);
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         backgroundColor: AppColors.forest,
         behavior: SnackBarBehavior.floating,
-        content: Text('Kartu foto "$fileName" berhasil disimpan.'),
+        duration: const Duration(seconds: 2),
+        content: Text(customNotice ?? 'Tautan lokasi wisata berhasil disalin!'),
       ),
     );
   }
 
-  Future<void> _copyShareLink() async {
+  Future<void> _copyFullInfo() async {
     await Clipboard.setData(ClipboardData(text: _shareMessage));
     if (!mounted) return;
-    setState(() => _linkCopied = true);
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
         backgroundColor: AppColors.forest,
         behavior: SnackBarBehavior.floating,
-        content: Text('Link & info lokasi berhasil disalin!'),
+        duration: Duration(seconds: 2),
+        content: Text('Info lengkap & tautan destinasi disalin ke catatan!'),
       ),
     );
   }
 
-  Future<void> _shareToSocial(String platform) async {
+  Future<void> _shareToChannel(String channel) async {
     final encodedText = Uri.encodeComponent(_shareMessage);
     final encodedUrl = Uri.encodeComponent(_shareUrl);
 
-    Uri? targetUri;
-    switch (platform) {
-      case 'whatsapp':
-        targetUri = Uri.parse('https://wa.me/?text=$encodedText');
+    Uri? uri;
+    switch (channel) {
+      case 'copy':
+        await _copyLink();
+        return;
+      case 'notes':
+        await _copyFullInfo();
+        return;
+      case 'sms':
+        uri = Uri.parse('sms:?body=$encodedText');
         break;
-      case 'instagram':
-        await Clipboard.setData(ClipboardData(text: _shareMessage));
-        final pngBytes = await _captureStoryPng();
-        if (pngBytes != null && pngBytes.isNotEmpty) {
-          final slug = widget.place.id.replaceAll(RegExp(r'[^a-z0-9]+'), '_');
-          await downloadStoryPngFile(
-            pngBytes: pngBytes,
-            fileName: 'wisgo_ig_$slug.png',
-          );
-        }
-        targetUri = Uri.parse('https://www.instagram.com/');
+      case 'whatsapp':
+        uri = Uri.parse('https://wa.me/?text=$encodedText');
         break;
       case 'telegram':
-        targetUri = Uri.parse(
+        uri = Uri.parse(
           'https://t.me/share/url?url=$encodedUrl&text=$encodedText',
         );
         break;
+      case 'instagram_story':
+      case 'instagram_dm':
+        await Clipboard.setData(ClipboardData(text: _shareUrl));
+        uri = Uri.parse('https://www.instagram.com/');
+        break;
+      case 'x':
+        uri = Uri.parse('https://twitter.com/intent/tweet?text=$encodedText');
+        break;
       case 'facebook':
-        targetUri = Uri.parse(
+        uri = Uri.parse(
           'https://www.facebook.com/sharer/sharer.php?u=$encodedUrl&quote=$encodedText',
         );
         break;
-      case 'x':
-        targetUri = Uri.parse(
-          'https://twitter.com/intent/tweet?text=$encodedText',
+      case 'linkedin':
+        uri = Uri.parse(
+          'https://www.linkedin.com/sharing/share-offsite/?url=$encodedUrl',
         );
         break;
+      case 'bluesky':
+        uri = Uri.parse(
+          'https://bsky.app/intent/compose?text=$encodedText',
+        );
+        break;
+      case 'threads':
+        uri = Uri.parse(
+          'https://www.threads.net/intent/post?text=$encodedText',
+        );
+        break;
+      case 'more':
+        await _copyFullInfo();
+        return;
     }
 
-    if (targetUri != null) {
+    if (uri != null) {
       try {
-        await launchUrl(targetUri, mode: LaunchMode.externalApplication);
+        final launched = await launchUrl(
+          uri,
+          mode: LaunchMode.externalApplication,
+        );
+        if (!launched) {
+          await _copyLink(
+            customNotice: 'Tautan disalin untuk dibagikan ke aplikasi.',
+          );
+        }
       } catch (_) {
-        await Clipboard.setData(ClipboardData(text: _shareMessage));
+        await _copyLink(
+          customNotice: 'Tautan disalin untuk dibagikan ke aplikasi.',
+        );
       }
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final screenHeight = MediaQuery.of(context).size.height;
-
     return Container(
-      constraints: BoxConstraints(maxHeight: screenHeight * 0.90),
       decoration: const BoxDecoration(
         color: AppColors.cream,
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
       child: SafeArea(
         top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            // Header
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 12, 16, 10),
-              child: Column(
-                children: [
-                  Center(
-                    child: Container(
-                      width: 40,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: AppColors.warmBorder,
-                        borderRadius: BorderRadius.circular(2),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(0, 12, 0, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Drag Handle
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: AppColors.warmBorder,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+
+              // 1. Header Ringkas Destinasi yang Dibagikan
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 18),
+                child: Row(
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(12),
+                      child: SizedBox(
+                        width: 52,
+                        height: 52,
+                        child: WisgoDestinationImage(
+                          source: widget.place.imageUrl,
+                          destinationId: widget.place.id,
+                          destinationTitle: widget.place.title,
+                          fit: BoxFit.cover,
+                          cacheWidth: 200,
+                          fallback: const ColoredBox(color: AppColors.forest),
+                        ),
                       ),
                     ),
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(8),
-                        decoration: BoxDecoration(
-                          color: AppColors.forest.withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(10),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            widget.place.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.ink,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'wisgo.sumbarprov.go.id • Foto: ${widget.place.resolvedProposerName}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              color: AppColors.muted,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    IconButton(
+                      onPressed: () => Navigator.pop(context),
+                      style: IconButton.styleFrom(
+                        backgroundColor: AppColors.creamSubtle,
+                      ),
+                      icon: const Icon(
+                        Icons.close_rounded,
+                        size: 18,
+                        color: AppColors.muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+              const Divider(height: 1, color: AppColors.warmBorder),
+              const SizedBox(height: 16),
+
+              // 2. Carousel Ikon Bulat Media Sosial & Aplikasi (Persis Referensi Gambar)
+              SizedBox(
+                height: 96,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  children: [
+                    _buildCircleShareApp(
+                      label: 'Salin\nTautan',
+                      onTap: () => _shareToChannel('copy'),
+                      circle: Container(
+                        decoration: const BoxDecoration(
+                          color: Color(0xFF2C2C2E),
+                          shape: BoxShape.circle,
                         ),
                         child: const Icon(
-                          Icons.share_rounded,
-                          color: AppColors.forest,
-                          size: 20,
+                          Icons.link_rounded,
+                          color: Colors.white,
+                          size: 26,
                         ),
                       ),
-                      const SizedBox(width: 10),
-                      const Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Bagikan Lokasi Wisata',
-                              style: TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w900,
-                                color: AppColors.ink,
-                              ),
-                            ),
-                            Text(
-                              'Bagikan ke WhatsApp, Instagram, atau media sosial lainnya',
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: AppColors.muted,
-                              ),
-                            ),
-                          ],
+                    ),
+                    _buildCircleShareApp(
+                      label: 'WhatsApp',
+                      onTap: () => _shareToChannel('whatsapp'),
+                      circle: Container(
+                        decoration: const BoxDecoration(
+                          color: Color(0xFF25D366),
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(
+                          Icons.phone_in_talk_rounded,
+                          color: Colors.white,
+                          size: 25,
                         ),
                       ),
-                      IconButton(
-                        onPressed: () => Navigator.pop(context),
-                        icon: const Icon(
-                          Icons.close_rounded,
-                          color: AppColors.muted,
+                    ),
+                    _buildCircleShareApp(
+                      label: 'Instagram',
+                      onTap: () => _shareToChannel('instagram_story'),
+                      circle: Container(
+                        decoration: const BoxDecoration(
+                          shape: BoxShape.circle,
+                          gradient: LinearGradient(
+                            begin: Alignment.topRight,
+                            end: Alignment.bottomLeft,
+                            colors: [
+                              Color(0xFF833AB4),
+                              Color(0xFFE1306C),
+                              Color(0xFFF77737),
+                              Color(0xFFFCAF45),
+                            ],
+                          ),
+                        ),
+                        child: const Icon(
+                          Icons.camera_alt_outlined,
+                          color: Colors.white,
+                          size: 26,
                         ),
                       ),
-                    ],
-                  ),
-                ],
+                    ),
+                    _buildCircleShareApp(
+                      label: 'Pesan IG',
+                      onTap: () => _shareToChannel('instagram_dm'),
+                      circle: Container(
+                        decoration: const BoxDecoration(
+                          shape: BoxShape.circle,
+                          gradient: LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [
+                              Color(0xFFD300C5),
+                              Color(0xFFFF0069),
+                              Color(0xFFFF7A00),
+                            ],
+                          ),
+                        ),
+                        child: const Icon(
+                          Icons.send_rounded,
+                          color: Colors.white,
+                          size: 24,
+                        ),
+                      ),
+                    ),
+                    _buildCircleShareApp(
+                      label: 'Telegram',
+                      onTap: () => _shareToChannel('telegram'),
+                      circle: Container(
+                        decoration: const BoxDecoration(
+                          color: Color(0xFF2AABEE),
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(
+                          Icons.near_me_rounded,
+                          color: Colors.white,
+                          size: 25,
+                        ),
+                      ),
+                    ),
+                    _buildCircleShareApp(
+                      label: 'Pesan',
+                      onTap: () => _shareToChannel('sms'),
+                      circle: Container(
+                        decoration: const BoxDecoration(
+                          color: Color(0xFF34C759),
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(
+                          Icons.chat_bubble_rounded,
+                          color: Colors.white,
+                          size: 24,
+                        ),
+                      ),
+                    ),
+                    _buildCircleShareApp(
+                      label: 'X',
+                      onTap: () => _shareToChannel('x'),
+                      circle: Container(
+                        decoration: const BoxDecoration(
+                          color: Color(0xFF0F1419),
+                          shape: BoxShape.circle,
+                        ),
+                        alignment: Alignment.center,
+                        child: const Text(
+                          '𝕏',
+                          style: TextStyle(
+                            fontSize: 24,
+                            fontWeight: FontWeight.w900,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                    ),
+                    _buildCircleShareApp(
+                      label: 'Postingan',
+                      onTap: () => _shareToChannel('facebook'),
+                      circle: Container(
+                        decoration: const BoxDecoration(
+                          color: Color(0xFF1877F2),
+                          shape: BoxShape.circle,
+                        ),
+                        alignment: Alignment.center,
+                        child: const Text(
+                          'f',
+                          style: TextStyle(
+                            fontSize: 30,
+                            fontWeight: FontWeight.w900,
+                            color: Colors.white,
+                            height: 1.0,
+                          ),
+                        ),
+                      ),
+                    ),
+                    _buildCircleShareApp(
+                      label: 'LinkedIn',
+                      onTap: () => _shareToChannel('linkedin'),
+                      circle: Container(
+                        decoration: const BoxDecoration(
+                          color: Color(0xFF0A66C2),
+                          shape: BoxShape.circle,
+                        ),
+                        alignment: Alignment.center,
+                        child: const Text(
+                          'in',
+                          style: TextStyle(
+                            fontSize: 21,
+                            fontWeight: FontWeight.w900,
+                            color: Colors.white,
+                            letterSpacing: -0.5,
+                          ),
+                        ),
+                      ),
+                    ),
+                    _buildCircleShareApp(
+                      label: 'Bluesky',
+                      onTap: () => _shareToChannel('bluesky'),
+                      circle: Container(
+                        decoration: const BoxDecoration(
+                          color: Color(0xFF1185FE),
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(
+                          Icons.flutter_dash_rounded,
+                          color: Colors.white,
+                          size: 24,
+                        ),
+                      ),
+                    ),
+                    _buildCircleShareApp(
+                      label: 'Threads',
+                      onTap: () => _shareToChannel('threads'),
+                      circle: Container(
+                        decoration: const BoxDecoration(
+                          color: Color(0xFF101010),
+                          shape: BoxShape.circle,
+                        ),
+                        alignment: Alignment.center,
+                        child: const Text(
+                          '@',
+                          style: TextStyle(
+                            fontSize: 24,
+                            fontWeight: FontWeight.w900,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                    ),
+                    _buildCircleShareApp(
+                      label: 'Notes',
+                      onTap: () => _shareToChannel('notes'),
+                      circle: Container(
+                        decoration: const BoxDecoration(
+                          color: Color(0xFFFF6B2C),
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(
+                          Icons.bookmark_rounded,
+                          color: Colors.white,
+                          size: 24,
+                        ),
+                      ),
+                    ),
+                    _buildCircleShareApp(
+                      label: 'Lainnya',
+                      onTap: () => _shareToChannel('more'),
+                      circle: Container(
+                        decoration: const BoxDecoration(
+                          color: Color(0xFF3A3A3C),
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(
+                          Icons.more_horiz_rounded,
+                          color: Colors.white,
+                          size: 26,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            const Divider(height: 1, color: AppColors.warmBorder),
+              const SizedBox(height: 12),
 
-            // Body
-            Flexible(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(20, 14, 20, 16),
+              // 3. Baris Tindakan Cepat (Salin Tautan, Tambahkan ke Catatan, Kirim Pesan)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 18),
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Kartu Pratinjau Destinasi
-                    RepaintBoundary(
-                      key: _repaintKey,
-                      child: Container(
-                        width: double.infinity,
-                        height: 220,
-                        decoration: BoxDecoration(
-                          color: AppColors.forest,
-                          borderRadius: BorderRadius.circular(20),
-                          boxShadow: [
-                            BoxShadow(
-                              color: AppColors.ink.withValues(alpha: 0.14),
-                              blurRadius: 16,
-                              offset: const Offset(0, 6),
-                            ),
-                          ],
-                        ),
-                        clipBehavior: Clip.antiAlias,
-                        child: Stack(
-                          fit: StackFit.expand,
-                          children: [
-                            WisgoDestinationImage(
-                              source: widget.place.imageUrl,
-                              destinationId: widget.place.id,
-                              destinationTitle: widget.place.title,
-                              fit: BoxFit.cover,
-                              cacheWidth: 800,
-                              fallback:
-                                  const ColoredBox(color: AppColors.forest),
-                            ),
-                            DecoratedBox(
-                              decoration: BoxDecoration(
-                                gradient: LinearGradient(
-                                  begin: Alignment.topCenter,
-                                  end: Alignment.bottomCenter,
-                                  colors: [
-                                    Colors.black.withValues(alpha: 0.38),
-                                    Colors.transparent,
-                                    Colors.black.withValues(alpha: 0.82),
-                                  ],
-                                  stops: const [0.0, 0.4, 1.0],
+                    Container(
+                      decoration: BoxDecoration(
+                        color: AppColors.bgCard,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: AppColors.warmBorder),
+                      ),
+                      child: InkWell(
+                        onTap: _copyLink,
+                        borderRadius: BorderRadius.circular(16),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 14,
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                _linkCopied
+                                    ? 'Tautan Berhasil Disalin'
+                                    : 'Salin Tautan',
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: _linkCopied
+                                      ? AppColors.success
+                                      : AppColors.ink,
                                 ),
                               ),
+                              Icon(
+                                _linkCopied
+                                    ? Icons.check_circle_rounded
+                                    : Icons.link_rounded,
+                                size: 20,
+                                color: _linkCopied
+                                    ? AppColors.success
+                                    : AppColors.ink,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Container(
+                      decoration: BoxDecoration(
+                        color: AppColors.bgCard,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: AppColors.warmBorder),
+                      ),
+                      child: Column(
+                        children: [
+                          InkWell(
+                            onTap: _copyFullInfo,
+                            borderRadius: const BorderRadius.vertical(
+                              top: Radius.circular(16),
                             ),
-                            Positioned(
-                              top: 12,
-                              left: 12,
-                              right: 12,
+                            child: const Padding(
+                              padding: EdgeInsets.symmetric(
+                                horizontal: 16,
+                                vertical: 13,
+                              ),
                               child: Row(
                                 mainAxisAlignment:
                                     MainAxisAlignment.spaceBetween,
                                 children: [
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 9,
-                                      vertical: 4,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: AppColors.forest,
-                                      borderRadius: BorderRadius.circular(999),
-                                    ),
-                                    child: Text(
-                                      'WISGO • ${widget.place.province}',
-                                      style: const TextStyle(
-                                        fontSize: 10.5,
-                                        fontWeight: FontWeight.w800,
-                                        color: Colors.white,
-                                      ),
+                                  Text(
+                                    'Tambahkan ke Catatan Cepat Baru',
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w600,
+                                      color: AppColors.ink,
                                     ),
                                   ),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                      vertical: 4,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color:
-                                          Colors.black.withValues(alpha: 0.48),
-                                      borderRadius: BorderRadius.circular(999),
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        const Icon(
-                                          Icons.star_rounded,
-                                          size: 13,
-                                          color: Colors.amber,
-                                        ),
-                                        const SizedBox(width: 3),
-                                        Text(
-                                          '${widget.place.rating} • ${widget.place.natureType}',
-                                          style: const TextStyle(
-                                            fontSize: 10.5,
-                                            fontWeight: FontWeight.w700,
-                                            color: Colors.white,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
+                                  Icon(
+                                    Icons.note_add_outlined,
+                                    size: 19,
+                                    color: AppColors.ink,
                                   ),
                                 ],
                               ),
                             ),
-                            Positioned(
-                              left: 14,
-                              right: 14,
-                              bottom: 12,
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
+                          ),
+                          const Divider(height: 1, color: AppColors.warmBorder),
+                          InkWell(
+                            onTap: () => _shareToChannel('whatsapp'),
+                            borderRadius: const BorderRadius.vertical(
+                              bottom: Radius.circular(16),
+                            ),
+                            child: const Padding(
+                              padding: EdgeInsets.symmetric(
+                                horizontal: 16,
+                                vertical: 13,
+                              ),
+                              child: Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
                                 children: [
                                   Text(
-                                    widget.place.title,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.w900,
-                                      color: Colors.white,
+                                    'Teruskan ke Chat WhatsApp',
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w600,
+                                      color: AppColors.ink,
                                     ),
                                   ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    widget.place.subRegion,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontSize: 11.5,
-                                      color: Colors.white70,
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 6),
-                                  Row(
-                                    mainAxisAlignment:
-                                        MainAxisAlignment.spaceBetween,
-                                    children: [
-                                      Flexible(
-                                        child: Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            const Icon(
-                                              Icons.camera_alt_rounded,
-                                              size: 12,
-                                              color: AppColors.goldSoft,
-                                            ),
-                                            const SizedBox(width: 4),
-                                            Flexible(
-                                              child: Text(
-                                                'Foto & Usulan: ${widget.place.resolvedProposerName}',
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: const TextStyle(
-                                                  fontSize: 11,
-                                                  fontWeight: FontWeight.w700,
-                                                  color: AppColors.goldSoft,
-                                                ),
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                      InkWell(
-                                        onTap: _isSavingPhoto
-                                            ? null
-                                            : _handleDownloadPhoto,
-                                        borderRadius: BorderRadius.circular(8),
-                                        child: Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 8,
-                                            vertical: 4,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: Colors.white
-                                                .withValues(alpha: 0.18),
-                                            borderRadius:
-                                                BorderRadius.circular(8),
-                                          ),
-                                          child: Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              const Icon(
-                                                Icons.download_rounded,
-                                                size: 12,
-                                                color: Colors.white,
-                                              ),
-                                              const SizedBox(width: 4),
-                                              Text(
-                                                _isSavingPhoto
-                                                    ? 'Menyimpan...'
-                                                    : 'Simpan Foto',
-                                                style: const TextStyle(
-                                                  fontSize: 10.5,
-                                                  fontWeight: FontWeight.w700,
-                                                  color: Colors.white,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      ),
-                                    ],
+                                  Icon(
+                                    Icons.send_rounded,
+                                    size: 18,
+                                    color: AppColors.forest,
                                   ),
                                 ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-
-                    // Link Lokasi + Tombol Salin Link
-                    const Text(
-                      'Link Lokasi Wisata',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.ink,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Container(
-                      padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
-                      decoration: BoxDecoration(
-                        color: AppColors.bgCard,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: AppColors.warmBorder),
-                      ),
-                      child: Row(
-                        children: [
-                          const Icon(
-                            Icons.link_rounded,
-                            size: 18,
-                            color: AppColors.forest,
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              _shareUrl,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w600,
-                                color: AppColors.ink,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          ElevatedButton.icon(
-                            onPressed: _copyShareLink,
-                            icon: Icon(
-                              _linkCopied
-                                  ? Icons.check_rounded
-                                  : Icons.copy_rounded,
-                              size: 14,
-                            ),
-                            label: Text(
-                              _linkCopied ? 'Tersalin' : 'Salin Link',
-                              style: const TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: AppColors.forest,
-                              foregroundColor: AppColors.cream,
-                              elevation: 0,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 8,
-                              ),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(10),
                               ),
                             ),
                           ),
                         ],
                       ),
                     ),
-                    const SizedBox(height: 14),
-
-                    // Pesan Ajakan
-                    const Text(
-                      'Pesan Saat Dibagikan',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.ink,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    TextField(
-                      controller: _noteCtrl,
-                      decoration: InputDecoration(
-                        hintText: 'Tulis ajakan singkat ke teman...',
-                        filled: true,
-                        fillColor: AppColors.bgCard,
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 10,
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide:
-                              const BorderSide(color: AppColors.warmBorder),
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: const BorderSide(
-                            color: AppColors.forest,
-                            width: 1.4,
-                          ),
-                        ),
-                      ),
-                      style: const TextStyle(fontSize: 12),
-                    ),
-                    const SizedBox(height: 16),
-
-                    // Pilihan Bagikan ke Media Sosial
-                    const Text(
-                      'Bagikan Langsung ke Media Sosial',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.ink,
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        _buildSocialTile(
-                          label: 'WhatsApp',
-                          icon: Icons.chat_rounded,
-                          bgColor: const Color(0xFF16A34A),
-                          onTap: () => _shareToSocial('whatsapp'),
-                        ),
-                        _buildSocialTile(
-                          label: 'Instagram',
-                          icon: Icons.camera_alt_rounded,
-                          bgColor: const Color(0xFFE11D48),
-                          onTap: () => _shareToSocial('instagram'),
-                        ),
-                        _buildSocialTile(
-                          label: 'Telegram',
-                          icon: Icons.send_rounded,
-                          bgColor: const Color(0xFF0284C7),
-                          onTap: () => _shareToSocial('telegram'),
-                        ),
-                        _buildSocialTile(
-                          label: 'Facebook',
-                          icon: Icons.facebook_rounded,
-                          bgColor: const Color(0xFF1D4ED8),
-                          onTap: () => _shareToSocial('facebook'),
-                        ),
-                        _buildSocialTile(
-                          label: 'X / Twitter',
-                          icon: Icons.alternate_email_rounded,
-                          bgColor: AppColors.ink,
-                          onTap: () => _shareToSocial('x'),
-                        ),
-                      ],
-                    ),
                   ],
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
   }
 
-  Widget _buildSocialTile({
+  Widget _buildCircleShareApp({
     required String label,
-    required IconData icon,
-    required Color bgColor,
+    required Widget circle,
     required VoidCallback onTap,
   }) {
-    return Expanded(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 3),
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(14),
-          child: Container(
-            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
-            decoration: BoxDecoration(
-              color: AppColors.bgCard,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: AppColors.warmBorder),
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 38,
-                  height: 38,
-                  decoration: BoxDecoration(
-                    color: bgColor,
-                    shape: BoxShape.circle,
-                  ),
-                  alignment: Alignment.center,
-                  child: Icon(icon, color: Colors.white, size: 19),
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 7),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: SizedBox(
+          width: 62,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(
+                width: 54,
+                height: 54,
+                child: circle,
+              ),
+              const SizedBox(height: 6),
+              Text(
+                label,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.ink,
+                  height: 1.15,
                 ),
-                const SizedBox(height: 6),
-                Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.ink,
-                  ),
-                ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),
