@@ -38,7 +38,6 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
   late final List<TextEditingController> _controllers;
   late final List<FocusNode> _focusNodes;
 
-  final bool _showWaBanner = false;
   bool _isVerifying = false;
   int _otpSecondsLeft = 57;
   Timer? _countdownTimer;
@@ -179,17 +178,26 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
         _countdownTimer?.cancel();
         setState(() => _isVerifying = false);
 
-        final displayName = ApiConfig.currentUser?.fullName.isNotEmpty == true
-            ? ApiConfig.currentUser!.fullName
+        final apiUser = ApiConfig.currentUser;
+        final displayName = apiUser?.fullName.isNotEmpty == true
+            ? apiUser!.fullName
             : (widget.userName?.trim().isNotEmpty == true
                 ? widget.userName!.trim()
                 : 'Wisatawan');
 
-        AuthSession.instance.setAuthenticatedUser(
-          name: displayName,
-          phone: widget.phoneNumber,
-          isProfileComplete: true,
-        );
+        if (apiUser != null) {
+          AuthSession.instance.syncFromApiUser(
+            apiUser,
+            phoneFallback: widget.phoneNumber,
+            isProfileComplete: true,
+          );
+        } else {
+          AuthSession.instance.setAuthenticatedUser(
+            name: displayName,
+            phone: widget.phoneNumber,
+            isProfileComplete: true,
+          );
+        }
 
         final messenger = ScaffoldMessenger.of(context);
         messenger.clearSnackBars();
@@ -695,78 +703,6 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
                         ],
                       ),
                     ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-
-          // 5. Simulasi Pesan Masuk WhatsApp Resmi (Slide Down Animation)
-          AnimatedPositioned(
-            duration: const Duration(milliseconds: 380),
-            curve: Curves.easeOutCubic,
-            top: _showWaBanner ? 16 : -120,
-            left: 16,
-            right: 16,
-            child: SafeArea(
-              child: Material(
-                elevation: 8,
-                borderRadius: BorderRadius.circular(18),
-                shadowColor: AppColors.ink.withValues(alpha: 0.25),
-                color: AppColors.forest,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 12,
-                  ),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(18),
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.25),
-                      width: 1.0,
-                    ),
-                  ),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 36,
-                        height: 36,
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.16),
-                          shape: BoxShape.circle,
-                        ),
-                        child: const Icon(
-                          Icons.chat_bubble_rounded,
-                          color: Colors.white,
-                          size: 18,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      const Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'WhatsApp • Resmi WISGO',
-                              style: TextStyle(
-                                color: Colors.white70,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            SizedBox(height: 2),
-                            Text(
-                              'Cek Kode OTP di Terminal Log Server Go',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
                   ),
                 ),
               ),

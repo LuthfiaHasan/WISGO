@@ -1,6 +1,5 @@
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
-import '../../../../core/network/api_config.dart';
 import '../../../../core/services/api_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/wisgo_logo.dart';
@@ -95,7 +94,7 @@ class _LoginScreenState extends State<LoginScreen> {
     if (rawPhone.length < 8) {
       setState(() {
         _showError = true;
-        _errorMessage = 'Masukkan minimal 9 digit nomor WhatsApp yang aktif.';
+        _errorMessage = 'Masukkan minimal 8 digit nomor WhatsApp setelah +62.';
       });
       return;
     }
@@ -164,11 +163,6 @@ class _LoginScreenState extends State<LoginScreen> {
       );
 
       if (verified == true && mounted) {
-        AuthSession.instance.setAuthenticatedUser(
-          name: ApiConfig.currentUserName,
-          phone: formattedPhone,
-          isProfileComplete: true,
-        );
         if (Navigator.of(context).canPop()) {
           Navigator.of(context).pop(true);
         } else {
@@ -403,12 +397,15 @@ class _LoginScreenState extends State<LoginScreen> {
         email: userEmail,
         isProfileComplete: true,
       );
-      Navigator.of(context).pushAndRemoveUntil(
-        MaterialPageRoute(
-          builder: (_) => const SavedPlacesScreen(isGuest: false),
-        ),
-        (route) => false,
-      );
+      if (Navigator.of(context).canPop()) {
+        Navigator.of(context).pop(true);
+      } else {
+        Navigator.of(context).pushReplacement(
+          MaterialPageRoute(
+            builder: (_) => const SavedPlacesScreen(isGuest: false),
+          ),
+        );
+      }
     });
   }
 
@@ -805,65 +802,6 @@ class _LoginScreenState extends State<LoginScreen> {
                               ),
                             ),
                           ],
-                        ),
-                      ),
-                    ),
-
-                    // Tombol Lewati / Tamu
-                    Material(
-                      color: Colors.transparent,
-                      borderRadius: BorderRadius.circular(20),
-                      child: InkWell(
-                        onTap: () {
-                          AuthSession.instance.setGuestMode();
-                          if (Navigator.of(context).canPop()) {
-                            Navigator.of(context).pop();
-                          } else {
-                            Navigator.of(context).pushReplacement(
-                              MaterialPageRoute(
-                                builder: (_) => const SavedPlacesScreen(isGuest: true),
-                              ),
-                            );
-                          }
-                        },
-                        borderRadius: BorderRadius.circular(20),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.85),
-                            borderRadius: BorderRadius.circular(20),
-                            border: Border.all(
-                              color: AppColors.sageBorder.withValues(alpha: 0.9),
-                              width: 1.0,
-                            ),
-                            boxShadow: [
-                              BoxShadow(
-                                color: AppColors.ink.withValues(alpha: 0.08),
-                                blurRadius: 8,
-                                offset: const Offset(0, 2),
-                              ),
-                            ],
-                          ),
-                          child: const Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.arrow_back_ios_new_rounded,
-                                size: 13,
-                                color: AppColors.forest,
-                              ),
-                              SizedBox(width: 4),
-                              Text(
-                                'Kembali',
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.forest,
-                                  letterSpacing: 0.2,
-                                ),
-                              ),
-                            ],
-                          ),
                         ),
                       ),
                     ),

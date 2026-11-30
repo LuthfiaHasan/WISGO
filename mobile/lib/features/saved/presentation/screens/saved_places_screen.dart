@@ -288,8 +288,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
   String? _profileRole = 'Wisatawan Nusantara';
   String? _profileOrigin = 'Padang, Sumatera Barat';
 
-  bool get _isCurrentGuest =>
-      widget.isGuest || !ApiConfig.isAuthenticated || _isGuestMode;
+  bool get _isCurrentGuest => !ApiConfig.isAuthenticated || _isGuestMode;
 
   String get _safeProfileName =>
       _isCurrentGuest
@@ -382,7 +381,6 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
   @override
   void dispose() {
     ApiConfig.authNotifier.removeListener(_handleAuthSessionChanged);
-    AuthSession.instance.removeListener(_handleAuthSessionChanged);
     _heroSliderTimer?.cancel();
     _heroPageController?.dispose();
     _exploreScrollController?.dispose();
@@ -425,11 +423,10 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
   @override
   void initState() {
     super.initState();
-    if (widget.isGuest) {
+    if (widget.isGuest && !ApiConfig.isAuthenticated) {
       AuthSession.instance.setGuestMode();
     }
     ApiConfig.authNotifier.addListener(_handleAuthSessionChanged);
-    AuthSession.instance.addListener(_handleAuthSessionChanged);
     _activeTabIndex =
         (widget.initialTabIndex == 4 && !ApiConfig.isAuthenticated)
             ? 0
@@ -8778,11 +8775,6 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                   ),
                 ),
 
-            if (_isCurrentGuest) ...[
-              const SizedBox(height: 14),
-              _buildGuestLoginCtaBanner(),
-            ],
-
             if (!_isCurrentGuest) ...[
               const SizedBox(height: 16),
 
@@ -9801,236 +9793,6 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
     );
   }
 
-  /// Banner ajakan masuk / registrasi untuk pengunjung Mode Tamu (Guest Mode)
-  Widget _buildGuestLoginCtaBanner() {
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [Color(0xFFF7F4EE), Color(0xFFEFE8DB)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(
-          color: const Color(0xFFD4C5B3),
-          width: 1.2,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.ink.withValues(alpha: 0.05),
-            blurRadius: 14,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: AppColors.forest,
-                  borderRadius: BorderRadius.circular(12),
-                  boxShadow: [
-                    BoxShadow(
-                      color: AppColors.forest.withValues(alpha: 0.25),
-                      blurRadius: 8,
-                      offset: const Offset(0, 3),
-                    ),
-                  ],
-                ),
-                child: const Icon(
-                  Icons.waving_hand_rounded,
-                  color: AppColors.goldSoft,
-                  size: 20,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      AppLocale.tr('Ayo Masuk ke Akun Anda!', 'Sign in to Your Account!'),
-                      style: const TextStyle(
-                        fontSize: 15.5,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.ink,
-                        letterSpacing: -0.2,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      AppLocale.tr(
-                        'Simpan data & progres petualangan Anda',
-                        'Save your progress & adventure badges',
-                      ),
-                      style: const TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.muted,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Text(
-            AppLocale.tr(
-              'Anda saat ini berada dalam Mode Tamu. Semua tab (Beranda, Open Trip, Peta, Kamus Minang) bebas dijelajahi! Masuk atau daftar akun untuk menyimpan riwayat perjalanan, mengoleksi stempel Paspor Minang, dan sinkronisasi lintas perangkat.',
-              'You are exploring in Guest Mode. All tabs (Home, Open Trip, Map, Minang Dictionary) are fully accessible! Sign in to permanently save your journey logs, unlock passport stamps, and sync across devices.',
-            ),
-            style: const TextStyle(
-              fontSize: 11.5,
-              color: Color(0xFF4A453E),
-              height: 1.45,
-            ),
-          ),
-          const SizedBox(height: 14),
-
-          // Preview Fitur Akun Terdaftar (Status Terkunci di Mode Tamu)
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.65),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: const Color(0xFFD4C5B3).withValues(alpha: 0.6)),
-            ),
-            child: Column(
-              children: [
-                _buildGuestFeatureRow(
-                  Icons.military_tech_rounded,
-                  AppColors.warning,
-                  AppLocale.tr('5 Tingkat Grade & Lencana Petualang', '5 Adventurer Grades & Badges'),
-                  AppLocale.tr('Kumpulkan XP dari check point & selesaikan challenge', 'Earn XP from check points & complete challenges'),
-                ),
-                const Divider(height: 16, color: AppColors.warmBorder),
-                _buildGuestFeatureRow(
-                  Icons.verified_rounded,
-                  AppColors.forest,
-                  AppLocale.tr('Paspor Digital Minang', 'Minang Digital Passport'),
-                  AppLocale.tr('Stempel resmi nagari & bukti penjelajahan GPS', 'Official nagari stamps & GPS exploration proof'),
-                ),
-                const Divider(height: 16, color: AppColors.warmBorder),
-                _buildGuestFeatureRow(
-                  Icons.history_rounded,
-                  AppColors.info,
-                  AppLocale.tr('Riwayat Perjalanan & Aktivitas', 'Journey Logs & Timeline'),
-                  AppLocale.tr('Simpan jejak rute wisata & sinkronisasi antar-perangkat', 'Save exploration routes & sync across devices'),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 14),
-
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton.icon(
-              onPressed: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const LoginScreen()),
-                );
-              },
-              icon: const Icon(Icons.login_rounded, size: 16),
-              label: Text(
-                AppLocale.tr('Masuk / Buat Akun Sekarang', 'Sign In / Register Now'),
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.forest,
-                foregroundColor: Colors.white,
-                elevation: 0,
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildGuestFeatureRow(
-    IconData icon,
-    Color color,
-    String title,
-    String subtitle,
-  ) {
-    return Row(
-      children: [
-        Container(
-          width: 32,
-          height: 32,
-          decoration: BoxDecoration(
-            color: color.withValues(alpha: 0.12),
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Icon(icon, color: color, size: 17),
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                title,
-                style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.ink,
-                ),
-              ),
-              const SizedBox(height: 1.5),
-              Text(
-                subtitle,
-                style: const TextStyle(
-                  fontSize: 11,
-                  color: AppColors.muted,
-                  height: 1.3,
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(width: 6),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-          decoration: BoxDecoration(
-            color: const Color(0xFFF1F5F9),
-            borderRadius: BorderRadius.circular(6),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.lock_outline_rounded, size: 10, color: Colors.grey.shade600),
-              const SizedBox(width: 2),
-              Text(
-                AppLocale.tr('Terkunci', 'Locked'),
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  color: Colors.grey.shade700,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
   Widget _buildTravelExperienceProfileSection() {
     final jejakTrips = ApiConfig.isAuthenticated ? kSampleTravelExperiences : <TravelExperience>[];
 
@@ -10747,7 +10509,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                                   cursor: SystemMouseCursors.click,
                                   child: GestureDetector(
                                     behavior: HitTestBehavior.opaque,
-                                    onTap: () {
+                                    onTap: () async {
                                       if (idx == 2) {
                                         _runWithAuthGuard(
                                           title: 'Masuk untuk Check-In GPS',
@@ -10758,11 +10520,15 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                                         return;
                                       }
                                       if (idx == 4 && !ApiConfig.isAuthenticated) {
-                                        Navigator.of(context).push(
-                                          MaterialPageRoute<void>(
+                                        final loggedIn = await Navigator.of(context).push<bool>(
+                                          MaterialPageRoute<bool>(
                                             builder: (_) => const LoginScreen(),
                                           ),
                                         );
+                                        if (!mounted) return;
+                                        if (loggedIn == true || ApiConfig.isAuthenticated) {
+                                          setState(() => _activeTabIndex = 4);
+                                        }
                                         return;
                                       }
                                       setState(() => _activeTabIndex = idx);

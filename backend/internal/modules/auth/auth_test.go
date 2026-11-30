@@ -168,10 +168,17 @@ func TestOTP_ExpirationAndReplayProtection(t *testing.T) {
 func TestVerifyOTP_WisatawanVsVendorChoices(t *testing.T) {
 	r, _ := setupTestRouter()
 
-	// 1. Wisatawan Login dengan opsi input wisata
+	// 1. Wisatawan Login dengan opsi input wisata (pakai OTP asli dari request-otp)
+	reqW, _ := json.Marshal(OTPRequest{PhoneNumber: "6281299990001"})
+	wReqW := httptest.NewRecorder()
+	r.ServeHTTP(wReqW, httptest.NewRequest(http.MethodPost, "/api/v1/auth/request-otp", bytes.NewReader(reqW)))
+	var otpRespW common.ResponseStandar
+	_ = json.Unmarshal(wReqW.Body.Bytes(), &otpRespW)
+	otpCodeW := otpRespW.Data.(map[string]interface{})["otp_code_dev"].(string)
+
 	verifyWisatawan, _ := json.Marshal(OTPVerifyRequest{
 		PhoneNumber: "6281299990001",
-		OTPCode:     "1234",
+		OTPCode:     otpCodeW,
 		LoginChoice: "wisata",
 	})
 	wWisatawan := httptest.NewRecorder()
@@ -192,10 +199,17 @@ func TestVerifyOTP_WisatawanVsVendorChoices(t *testing.T) {
 		t.Fatalf("Expected login_choice wisata, got %s", resWisatawan.Data.LoginChoice)
 	}
 
-	// 2. Vendor Login dengan opsi input event
+	// 2. Vendor Login dengan opsi input event (pakai OTP asli dari request-otp)
+	reqV, _ := json.Marshal(OTPRequest{PhoneNumber: "6281299990002"})
+	wReqV := httptest.NewRecorder()
+	r.ServeHTTP(wReqV, httptest.NewRequest(http.MethodPost, "/api/v1/auth/request-otp", bytes.NewReader(reqV)))
+	var otpRespV common.ResponseStandar
+	_ = json.Unmarshal(wReqV.Body.Bytes(), &otpRespV)
+	otpCodeV := otpRespV.Data.(map[string]interface{})["otp_code_dev"].(string)
+
 	verifyVendor, _ := json.Marshal(OTPVerifyRequest{
 		PhoneNumber: "6281299990002",
-		OTPCode:     "1234",
+		OTPCode:     otpCodeV,
 		LoginChoice: "event",
 	})
 	wVendor := httptest.NewRecorder()
@@ -214,6 +228,119 @@ func TestVerifyOTP_WisatawanVsVendorChoices(t *testing.T) {
 	}
 	if resVendor.Data.LoginChoice != "event" {
 		t.Fatalf("Expected login_choice event, got %s", resVendor.Data.LoginChoice)
+	}
+}
+
+func TestGetCurrentUserMeEndpoint(t *testing.T) {
+	r, _ := setupTestRouter()
+
+	// 1. Tanpa Authorization header -> 401
+	wNoAuth := httptest.NewRecorder()
+	r.ServeHTTP(wNoAuth, httptest.NewRequest(http.MethodGet, "/api/v1/auth/me", nil))
+	if wNoAuth.Code != http.StatusUnauthorized {
+		t.Fatalf("Expected 401 for missing Authorization header, got %d", wNoAuth.Code)
+	}
+
+	// 2. Token tidak valid -> 401
+	reqBad := httptest.NewRequest(http.MethodGet, "/api/v1/auth/me", nil)
+	reqBad.Header.Set("Authorization", "Bearer invalid-token-xyz")
+	wBad := httptest.NewRecorder()
+	r.ServeHTTP(wBad, reqBad)
+	if wBad.Code != http.StatusUnauthorized {
+		t.Fatalf("Expected 401 for invalid token, got %d", wBad.Code)
+	}
+
+	// 3. Login OTP untuk mendapatkan token & user valid
+	verifyBody, _ := json.Marshal(OTPVerifyRequest{
+		PhoneNumber: "628127578953",
+		OTPCode:     "1234",
+		FullName:    "Siti Nurbaya",
+	})
+	wLogin := httptest.NewRecorder()
+	r.ServeHTTP(wLogin, httptest.NewRequest(http.MethodPost, "/api/v1/auth/verify-otp", bytes.NewReader(verifyBody)))
+	if wLogin.Code != http.StatusOK {
+		t.Fatalf("Expected 200 for verify-otp, got %d: %s", wLogin.Code, wLogin.Body.String())
+	}
+	var loginResp struct {
+		Data AuthResponse `json:"data"`
+	}
+	_ = json.Unmarshal(wLogin.Body.Bytes(), &loginResp)
+
+	// 4. GET /api/v1/auth/me dengan token hasil login -> 200 & profil cocok
+	reqMe := httptest.NewRequest(http.MethodGet, "/api/v1/auth/me", nil)
+	reqMe.Header.Set("Authorization", "Bearer "+loginResp.Data.Token)
+	wMe := httptest.NewRecorder()
+	r.ServeHTTP(wMe, reqMe)
+	if wMe.Code != http.StatusOK {
+		t.Fatalf("Expected 200 OK for GET /api/v1/auth/me, got %d. Body: %s", wMe.Code, wMe.Body.String())
+	}
+
+	var meResp struct {
+		Status string                 `json:"status"`
+		Data   map[string]interface{} `json:"data"`
+	}
+	_ = json.Unmarshal(wMe.Body.Bytes(), &meResp)
+	if meResp.Status != "success" {
+		t.Fatalf("Expected status success, got %s", meResp.Status)
+	}
+	if meResp.Data["id"] != loginResp.Data.User.ID {
+		t.Fatalf("Expected id %s, got %v", loginResp.Data.User.ID, meResp.Data["id"])
+	}
+	if meResp.Data["full_name"] != "Siti Nurbaya" {
+		t.Fatalf("Expected full_name 'Siti Nurbaya', got %v", meResp.Data["full_name"])
+	}
+
+	// 5. Token dengan user_id yang tidak ada di repository -> 404
+	reqMissing := httptest.NewRequest(http.MethodGet, "/api/v1/auth/me", nil)
+	reqMissing.Header.Set("Authorization", "Bearer jwt-wisgo-usr-tidak-ada-1795683000")
+	wMissing := httptest.NewRecorder()
+	r.ServeHTTP(wMissing, reqMissing)
+	if wMissing.Code != http.StatusNotFound {
+		t.Fatalf("Expected 404 for unknown user token, got %d. Body: %s", wMissing.Code, wMissing.Body.String())
+	}
+}
+
+func TestVerifyOTPDevBypassRestrictedToWhitelist(t *testing.T) {
+	r, _ := setupTestRouter()
+
+	// 1. Nomor NON-whitelist memakai kode bypass 1234 -> wajib ditolak (401)
+	nonWhitelistBody, _ := json.Marshal(OTPVerifyRequest{
+		PhoneNumber: "6281999888777",
+		OTPCode:     "1234",
+	})
+	wReject := httptest.NewRecorder()
+	r.ServeHTTP(wReject, httptest.NewRequest(http.MethodPost, "/api/v1/auth/verify-otp", bytes.NewReader(nonWhitelistBody)))
+	if wReject.Code != http.StatusUnauthorized {
+		t.Fatalf("Expected 401 Unauthorized for non-whitelisted phone using dev bypass 1234, got %d", wReject.Code)
+	}
+
+	// 2. Nomor NON-whitelist memakai OTP asli dari request-otp -> wajib berhasil (200)
+	reqOTP, _ := json.Marshal(OTPRequest{PhoneNumber: "6281999888777"})
+	wReq := httptest.NewRecorder()
+	r.ServeHTTP(wReq, httptest.NewRequest(http.MethodPost, "/api/v1/auth/request-otp", bytes.NewReader(reqOTP)))
+	var otpResp common.ResponseStandar
+	_ = json.Unmarshal(wReq.Body.Bytes(), &otpResp)
+	realCode := otpResp.Data.(map[string]interface{})["otp_code_dev"].(string)
+
+	validBody, _ := json.Marshal(OTPVerifyRequest{
+		PhoneNumber: "6281999888777",
+		OTPCode:     realCode,
+	})
+	wOk := httptest.NewRecorder()
+	r.ServeHTTP(wOk, httptest.NewRequest(http.MethodPost, "/api/v1/auth/verify-otp", bytes.NewReader(validBody)))
+	if wOk.Code != http.StatusOK {
+		t.Fatalf("Expected 200 OK for non-whitelisted phone with real OTP, got %d", wOk.Code)
+	}
+
+	// 3. Nomor whitelist resmi memakai kode bypass 1234 -> wajib berhasil (200)
+	whitelistBody, _ := json.Marshal(OTPVerifyRequest{
+		PhoneNumber: "628127578953",
+		OTPCode:     "1234",
+	})
+	wWhitelist := httptest.NewRecorder()
+	r.ServeHTTP(wWhitelist, httptest.NewRequest(http.MethodPost, "/api/v1/auth/verify-otp", bytes.NewReader(whitelistBody)))
+	if wWhitelist.Code != http.StatusOK {
+		t.Fatalf("Expected 200 OK for whitelisted phone using dev bypass 1234, got %d", wWhitelist.Code)
 	}
 }
 

@@ -81,6 +81,24 @@ class AuthSession extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Menyinkronkan state UI AuthSession dari profil backend yang sudah disimpan di ApiConfig
+  /// tanpa menimpa ApiConfig.authNotifier atau mereset field role/avatarUrl/createdAt.
+  void syncFromApiUser(
+    UserProfile user, {
+    String? phoneFallback,
+    bool isProfileComplete = true,
+  }) {
+    _isGuest = false;
+    _userName = user.fullName.trim().isNotEmpty ? user.fullName.trim() : 'Wisatawan WISGO';
+    final resolvedPhone = user.phoneNumber.trim().isNotEmpty
+        ? user.phoneNumber.trim()
+        : (phoneFallback?.trim() ?? '');
+    _userPhone = resolvedPhone;
+    _userRole = user.role.trim().isNotEmpty ? user.role.trim() : 'Wisatawan Nusantara';
+    _isProfileComplete = isProfileComplete;
+    notifyListeners();
+  }
+
   void setAuthenticatedUser({
     String name = 'Wisatawan WISGO',
     String phone = '+62 812-7578-953',
@@ -102,15 +120,18 @@ class AuthSession extends ChangeNotifier {
     _isProfileComplete = isProfileComplete;
 
     final canonicalPhone = _userPhone.replaceAll(RegExp(r'\D'), '');
+    final existing = ApiConfig.currentUser;
     ApiConfig.setAuthSession(
       token: ApiConfig.authToken ?? 'wisgo-otp-session-${DateTime.now().millisecondsSinceEpoch}',
       user: UserProfile(
-        id: ApiConfig.currentUser?.id.isNotEmpty == true
-            ? ApiConfig.currentUser!.id
+        id: existing?.id.isNotEmpty == true
+            ? existing!.id
             : 'usr-${canonicalPhone.isNotEmpty ? canonicalPhone : 'wisgo'}',
         phoneNumber: _userPhone.isNotEmpty ? _userPhone : canonicalPhone,
         fullName: _userName,
-        role: 'tourist',
+        role: existing?.role.isNotEmpty == true ? existing!.role : 'tourist',
+        avatarUrl: existing?.avatarUrl,
+        createdAt: existing?.createdAt,
       ),
     );
     notifyListeners();
@@ -146,14 +167,17 @@ class AuthSession extends ChangeNotifier {
     }
 
     if (ApiConfig.isAuthenticated) {
+      final existing = ApiConfig.currentUser;
       ApiConfig.setCurrentUser(
         UserProfile(
-          id: ApiConfig.currentUser?.id ?? 'usr-wisgo',
+          id: existing?.id ?? 'usr-wisgo',
           phoneNumber: _userPhone.isNotEmpty
               ? _userPhone
-              : (ApiConfig.currentUser?.phoneNumber ?? ''),
+              : (existing?.phoneNumber ?? ''),
           fullName: _userName,
-          role: ApiConfig.currentUser?.role ?? 'tourist',
+          role: existing?.role ?? 'tourist',
+          avatarUrl: existing?.avatarUrl,
+          createdAt: existing?.createdAt,
         ),
       );
     }

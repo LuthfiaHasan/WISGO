@@ -16,6 +16,7 @@ import (
 type Service interface {
 	RequestOTP(phone string) (string, error)
 	VerifyOTP(phone, code string, options ...string) (*models.User, string, error)
+	GetCurrentUser(userID string) (*models.User, error)
 	GetSavedPlaces(userID string) ([]models.SavedPlace, error)
 	ToggleSavedPlace(userID, destinationID string) (*ToggleSavedResponse, error)
 }
@@ -99,13 +100,15 @@ func (s *authService) VerifyOTP(phone, code string, options ...string) (*models.
 	}
 
 	isBypassCode := (code == "1234" || code == "2486")
-	if isBypassCode {
-		if !s.allowDevBypass {
-			return nil, "", errors.New("kode bypass pengujian dinonaktifkan di lingkungan produksi")
-		}
+	_, isWhitelisted := s.whitelistedDev[normalizedPhone]
+	if isBypassCode && s.allowDevBypass && isWhitelisted {
+		// Bypass QA development hanya berlaku untuk nomor whitelist resmi
 	} else {
 		storedCode, exists := s.repo.GetOTP(normalizedPhone)
 		if !exists || storedCode != code {
+			if isBypassCode && !s.allowDevBypass {
+				return nil, "", errors.New("kode bypass pengujian dinonaktifkan di lingkungan produksi")
+			}
 			return nil, "", errors.New("Kode OTP salah atau telah kadaluarsa")
 		}
 		// Invalidate OTP seketika setelah verifikasi berhasil untuk mencegah Replay Attack
@@ -170,6 +173,18 @@ func (s *authService) VerifyOTP(phone, code string, options ...string) (*models.
 	}
 
 	return user, token, nil
+}
+
+func (s *authService) GetCurrentUser(userID string) (*models.User, error) {
+	id := strings.TrimSpace(userID)
+	if id == "" {
+		return nil, errors.New("user_id wajib diisi")
+	}
+	user, ok := s.repo.FindUserByID(id)
+	if !ok || user == nil {
+		return nil, errors.New("pengguna tidak ditemukan")
+	}
+	return user, nil
 }
 
 func (s *authService) GetSavedPlaces(userID string) ([]models.SavedPlace, error) {

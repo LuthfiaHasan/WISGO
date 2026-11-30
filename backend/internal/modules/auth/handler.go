@@ -24,6 +24,7 @@ func NewHandler(service Service) *Handler {
 func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	rg.POST("/auth/request-otp", h.RequestOTP)
 	rg.POST("/auth/verify-otp", h.VerifyOTP)
+	rg.GET("/auth/me", h.GetCurrentUser)
 	rg.GET("/users/saved", h.GetSavedPlaces)
 	rg.POST("/users/saved", h.ToggleSavedPlace)
 	rg.POST("/users/saved/:destination_id", h.ToggleSavedPlace)
@@ -82,6 +83,49 @@ func (h *Handler) VerifyOTP(c *gin.Context) {
 		User:        *user,
 		LoginChoice: choice,
 	})
+}
+
+func isAllDigits(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// GetCurrentUser menangani GET /api/v1/auth/me untuk memvalidasi token dan mengembalikan profil terbaru
+func (h *Handler) GetCurrentUser(c *gin.Context) {
+	authHeader := strings.TrimSpace(c.GetHeader("Authorization"))
+	if !strings.HasPrefix(authHeader, "Bearer ") {
+		common.Error(c, http.StatusUnauthorized, "Header Authorization Bearer token wajib disertakan.")
+		return
+	}
+
+	token := strings.TrimSpace(strings.TrimPrefix(authHeader, "Bearer "))
+	_, rawUserID, valid := middleware.ResolveTokenRole(token)
+	rawUserID = strings.TrimSpace(rawUserID)
+	if !valid || rawUserID == "" {
+		common.Error(c, http.StatusUnauthorized, "Token tidak valid atau telah kedaluwarsa.")
+		return
+	}
+
+	user, err := h.service.GetCurrentUser(rawUserID)
+	if err != nil && strings.HasPrefix(token, "jwt-wisgo-") {
+		// Token sesi dinamis memakai suffix timestamp: jwt-wisgo-[role-]<userID>-<unix>
+		if lastDash := strings.LastIndex(rawUserID, "-"); lastDash > 0 && isAllDigits(rawUserID[lastDash+1:]) {
+			user, err = h.service.GetCurrentUser(rawUserID[:lastDash])
+		}
+	}
+	if err != nil {
+		common.Error(c, http.StatusNotFound, "Profil pengguna tidak ditemukan.")
+		return
+	}
+
+	common.Success(c, http.StatusOK, "Profil pengguna berhasil dimuat", *user)
 }
 
 // GetSavedPlaces menangani GET /api/v1/users/saved
