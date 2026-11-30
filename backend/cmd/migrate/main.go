@@ -94,6 +94,8 @@ func main() {
 		"migrations/000004_seed_real_emergency_contacts.sql",
 		"migrations/000005_be1_production_alignment.sql",
 		"migrations/000006_trip_chat_messages_90d_retention.sql",
+		"migrations/000007_destination_closure_reports.sql",
+		"migrations/000008_destination_detail_full_alignment.sql",
 	}
 
 	for _, fileRel := range migrationFiles {
