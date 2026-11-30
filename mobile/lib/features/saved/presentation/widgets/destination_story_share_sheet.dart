@@ -5,17 +5,25 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/wisgo_destination_image.dart';
 import '../../../fair_price/data/models/fair_price_tariff_model.dart';
+import '../../../trip_planner/models/open_trip_model.dart';
 
-/// Bottom Sheet Berbagi Lokasi Wisata bergaya Native Modern Share Sheet
+/// Bottom Sheet Berbagi Lokasi Wisata & Trip Go bergaya Native Modern Share Sheet
 /// (Horizontal Carousel: Salin Tautan, WhatsApp, Instagram, Telegram, Pesan, X,
 /// Facebook, LinkedIn, Threads, Lainnya + Baris Tindakan Cepat).
 class DestinationStoryShareSheet extends StatefulWidget {
-  final SavedDestinationModel place;
+  final SavedDestinationModel? place;
+  final OpenTripItem? openTrip;
 
   const DestinationStoryShareSheet({
     super.key,
-    required this.place,
-  });
+    required SavedDestinationModel this.place,
+  }) : openTrip = null;
+
+  const DestinationStoryShareSheet.forOpenTrip({
+    super.key,
+    required OpenTripItem trip,
+  })  : openTrip = trip,
+        place = null;
 
   @override
   State<DestinationStoryShareSheet> createState() =>
@@ -27,18 +35,48 @@ class _DestinationStoryShareSheetState
   bool _linkCopied = false;
   bool _showMoreActions = false;
 
+  bool get _isOpenTrip => widget.openTrip != null;
+
+  String get _displayTitle =>
+      _isOpenTrip ? widget.openTrip!.title : widget.place!.title;
+
+  String get _displaySubtitle => _isOpenTrip
+      ? 'wisgo.sumbarprov.go.id • ${widget.openTrip!.singleDestination} • ${widget.openTrip!.organizer.name}'
+      : 'wisgo.sumbarprov.go.id • Foto: ${widget.place!.resolvedProposerName}';
+
+  String get _displayImageUrl =>
+      _isOpenTrip ? widget.openTrip!.coverUrl : widget.place!.imageUrl;
+
+  String get _displayId =>
+      _isOpenTrip ? widget.openTrip!.id : widget.place!.id;
+
   String get _shareUrl {
-    final slug = widget.place.id.trim().isNotEmpty
-        ? widget.place.id.trim()
-        : widget.place.title
+    if (_isOpenTrip) {
+      final trip = widget.openTrip!;
+      final slug = trip.id.trim().isNotEmpty
+          ? trip.id.trim()
+          : trip.title.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '-');
+      return 'https://wisgo.sumbarprov.go.id/trip-go/$slug';
+    }
+    final place = widget.place!;
+    final slug = place.id.trim().isNotEmpty
+        ? place.id.trim()
+        : place.title
             .toLowerCase()
             .replaceAll(RegExp(r'[^a-z0-9]+'), '-');
     return 'https://wisgo.sumbarprov.go.id/destinasi/$slug';
   }
 
   String get _shareMessage {
-    return 'Jelajahi ${widget.place.title} (${widget.place.subRegion}) di WISGO!\n'
-        'Rating ★ ${widget.place.rating} • Foto & Usulan: ${widget.place.resolvedProposerName}\n'
+    if (_isOpenTrip) {
+      final trip = widget.openTrip!;
+      return 'Yuk gabung Trip Go "${trip.title}" (${trip.singleDestination}) di WISGO!\n'
+          'Jadwal: ${trip.departureDate} • ${trip.departureTime} • Pemandu: ${trip.organizer.name} (★ ${trip.organizer.rating})\n'
+          '$_shareUrl';
+    }
+    final place = widget.place!;
+    return 'Jelajahi ${place.title} (${place.subRegion}) di WISGO!\n'
+        'Rating ★ ${place.rating} • Foto & Usulan: ${place.resolvedProposerName}\n'
         '$_shareUrl';
   }
 
@@ -172,7 +210,7 @@ class _DestinationStoryShareSheetState
               ),
               const SizedBox(height: 12),
 
-              // 1. Header Ringkas Destinasi yang Dibagikan
+              // 1. Header Ringkas Destinasi / Trip Go yang Dibagikan
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 18),
                 child: Row(
@@ -183,9 +221,9 @@ class _DestinationStoryShareSheetState
                         width: 52,
                         height: 52,
                         child: WisgoDestinationImage(
-                          source: widget.place.imageUrl,
-                          destinationId: widget.place.id,
-                          destinationTitle: widget.place.title,
+                          source: _displayImageUrl,
+                          destinationId: _displayId,
+                          destinationTitle: _displayTitle,
                           fit: BoxFit.cover,
                           cacheWidth: 200,
                           fallback: const ColoredBox(color: AppColors.forest),
@@ -198,7 +236,7 @@ class _DestinationStoryShareSheetState
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            widget.place.title,
+                            _displayTitle,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
@@ -209,7 +247,7 @@ class _DestinationStoryShareSheetState
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            'wisgo.sumbarprov.go.id • Foto: ${widget.place.resolvedProposerName}',
+                            _displaySubtitle,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(

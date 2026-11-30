@@ -3,6 +3,7 @@ import '../../../../core/network/api_config.dart';
 import '../../../../core/network/auth_guard.dart';
 import '../../../../core/services/api_service.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../saved/presentation/widgets/destination_story_share_sheet.dart';
 import '../../models/open_trip_model.dart';
 import 'open_trip_offline_rules_sheet.dart';
 import 'trip_go_agreement_dialog.dart';
@@ -428,6 +429,24 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
                         ),
                       ),
                     ],
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Bagikan Trip Go',
+                  onPressed: () {
+                    showModalBottomSheet(
+                      context: context,
+                      isScrollControlled: true,
+                      backgroundColor: Colors.transparent,
+                      builder: (_) => DestinationStoryShareSheet.forOpenTrip(
+                        trip: _currentTrip,
+                      ),
+                    );
+                  },
+                  icon: const Icon(
+                    Icons.ios_share_rounded,
+                    color: AppColors.forest,
+                    size: 20,
                   ),
                 ),
                 IconButton(
