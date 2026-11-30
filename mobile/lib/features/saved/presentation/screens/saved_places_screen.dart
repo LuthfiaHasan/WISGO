@@ -19,8 +19,6 @@ import '../../../auth/presentation/widgets/account_action_section.dart';
 import '../../../auth/services/auth_session.dart';
 import '../../../fair_price/data/models/fair_price_tariff_model.dart';
 import '../../../proposal/presentation/widgets/usul_destinasi_sheet.dart';
-import '../../../proposal/services/new_destination_broadcast_service.dart';
-import '../widgets/destination_story_share_sheet.dart';
 import '../../../qr_scanner/presentation/widgets/qr_scanner_sheet.dart';
 import '../../../trip_planner/models/open_trip_model.dart';
 import '../../../trip_planner/presentation/widgets/open_trip_card.dart';
@@ -59,11 +57,8 @@ extension SavedDestinationModelFe1Bridge on SavedDestinationModel {
       name: title,
       category: natureType == 'ALL' ? 'Alam' : natureType,
       cityRegency: subRegion,
-      proposerName: resolvedProposerName,
-      province: province,
-      isNewDestination: isNewDestination,
       description:
-          'Destinasi wisata $title berlokasi di $subRegion, $province. Dikelola resmi dengan transparansi tiket dan fasilitas sesuai regulasi $perdaRef.',
+          'Destinasi wisata $title berlokasi di $subRegion, Sumatera Barat. Dikelola resmi dengan transparansi tiket dan fasilitas sesuai regulasi $perdaRef.',
       latitude: -0.95,
       longitude: 100.35,
       coverImage: imageUrl,
@@ -239,16 +234,6 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
   // Notifikasi & Pengingat Festival Budaya
   final Set<String> _remindedFestivalIds = {'ev_harau'};
   final List<Map<String, dynamic>> _appNotifications = [
-    {
-      'id': 'notif_new_dest_initial',
-      'title': 'Lokasi Baru di Sumatera Barat: Sarasah Murai Tersembunyi',
-      'message':
-          'Diusulkan & foto oleh Rian Pratama di Lima Puluh Kota telah disetujui Admin. Ketuk untuk melihat detail lokasi baru!',
-      'time': 'Baru disetujui',
-      'isRead': false,
-      'type': 'new_destination',
-      'destinationId': 'new-sarasah-murai',
-    },
     {
       'id': 'notif_1',
       'title': 'Pengingat Festival: Festival Pasa Harau 2026',
@@ -453,8 +438,6 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
     TripETicketStore.instance.removeListener(_handleNewETicket);
     OrganizerNotificationBridge.latestNotif
         .removeListener(_handleAdminVerificationNotif);
-    NewDestinationBroadcastService.instance.latestBroadcast
-        .removeListener(_handleNewDestinationBroadcast);
     _exploreScrollController?.dispose();
     _petaScrollController.dispose();
     _searchController.dispose();
@@ -525,65 +508,6 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
     });
   }
 
-  void _handleNewDestinationBroadcast() {
-    final event = NewDestinationBroadcastService.instance.latestBroadcast.value;
-    if (event == null || !mounted) return;
-    final dest = event.destination;
-
-    if (!event.matchedUserRegion) {
-      final userProv =
-          NewDestinationBroadcastService.instance.activeUserProvince.value;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          backgroundColor: AppColors.forest,
-          behavior: SnackBarBehavior.floating,
-          duration: const Duration(seconds: 4),
-          content: Text(
-            'Filter Wilayah Aktif: "${dest.title}" berada di provinsi ${dest.province}. Pop-up & notifikasi hanya dikirim ke pengguna di ${dest.province}, tidak muncul di $userProv.',
-          ),
-        ),
-      );
-      return;
-    }
-
-    final notifId = 'notif_${event.eventId}';
-    final exists = _appNotifications.any((n) => n['id'] == notifId);
-    if (!exists) {
-      setState(() {
-        _appNotifications.insert(0, {
-          'id': notifId,
-          'title': 'Lokasi Baru di ${dest.province}: ${dest.title}',
-          'message':
-              'Diusulkan & foto oleh ${dest.resolvedProposerName} di ${dest.region} telah disetujui. Ketuk untuk melihat lokasi baru!',
-          'time': 'Baru saja',
-          'isRead': false,
-          'type': 'new_destination',
-          'destination': dest,
-          'destinationId': dest.id,
-        });
-      });
-    }
-
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      showNewDestinationApprovedPopup(
-        context: context,
-        destination: dest,
-        onViewDetail: () => _openDestinationDetailModal(dest),
-        onShareStory: () => _openDestinationStoryShareModal(dest),
-      );
-    });
-  }
-
-  void _openDestinationStoryShareModal(SavedDestinationModel place) {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (_) => DestinationStoryShareSheet(place: place),
-    );
-  }
-
   @override
   void initState() {
     super.initState();
@@ -594,9 +518,6 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
     TripETicketStore.instance.addListener(_handleNewETicket);
     OrganizerNotificationBridge.latestNotif
         .addListener(_handleAdminVerificationNotif);
-    NewDestinationBroadcastService.instance.latestBroadcast
-        .addListener(_handleNewDestinationBroadcast);
-    NewDestinationBroadcastService.instance.syncApprovedFromBackend();
     _activeTabIndex = widget.initialTabIndex;
     _isOfflineMode =
         widget.initialOfflineMode || NetworkGpsMonitorService.instance.isOffline;
@@ -1562,294 +1483,6 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
           }),
         ),
       ],
-    );
-  }
-
-  Widget _buildLatestApprovedDestinationsSection() {
-    return ValueListenableBuilder<List<SavedDestinationModel>>(
-      valueListenable:
-          NewDestinationBroadcastService.instance.latestApprovedDestinations,
-      builder: (context, items, _) {
-        if (items.isEmpty) return const SizedBox.shrink();
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Expanded(
-                  child: Row(
-                    children: [
-                      const Icon(
-                        Icons.new_releases_rounded,
-                        size: 16,
-                        color: AppColors.forest,
-                      ),
-                      const SizedBox(width: 6),
-                      Flexible(
-                        child: Text(
-                          AppLocale.tr(
-                            'Lokasi Terbaru di Sumatera Barat',
-                            'New Places in West Sumatra',
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.ink,
-                            letterSpacing: -0.3,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 3.5,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AppColors.sage,
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: Text(
-                    '${items.length} Baru',
-                    style: const TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.forest,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 3),
-            const Text(
-              'Destinasi baru dari usulan komunitas yang telah disetujui Admin wilayah Sumatera Barat',
-              style: TextStyle(fontSize: 11, color: AppColors.muted),
-            ),
-            const SizedBox(height: 10),
-            SizedBox(
-              height: 196,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                itemCount: items.length,
-                separatorBuilder: (_, __) => const SizedBox(width: 10),
-                itemBuilder: (context, index) {
-                  final place = items[index];
-                  return SizedBox(
-                    width: 246,
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFFFFCF7),
-                        borderRadius: BorderRadius.circular(18),
-                        border: Border.all(
-                          color: AppColors.warmBorder.withValues(alpha: 0.85),
-                        ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: AppColors.ink.withValues(alpha: 0.05),
-                            blurRadius: 12,
-                            offset: const Offset(0, 4),
-                          ),
-                        ],
-                      ),
-                      clipBehavior: Clip.antiAlias,
-                      child: InkWell(
-                        onTap: () => _openDestinationDetailModal(place),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            SizedBox(
-                              height: 104,
-                              width: double.infinity,
-                              child: Stack(
-                                fit: StackFit.expand,
-                                children: [
-                                  WisgoDestinationImage(
-                                    source: place.imageUrl,
-                                    destinationId: place.id,
-                                    destinationTitle: place.title,
-                                    fit: BoxFit.cover,
-                                    cacheWidth: 480,
-                                    fallback:
-                                        const ColoredBox(color: AppColors.sage),
-                                  ),
-                                  DecoratedBox(
-                                    decoration: BoxDecoration(
-                                      gradient: LinearGradient(
-                                        begin: Alignment.topCenter,
-                                        end: Alignment.bottomCenter,
-                                        colors: [
-                                          Colors.black.withValues(alpha: 0.35),
-                                          Colors.transparent,
-                                          Colors.black.withValues(alpha: 0.65),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                  Positioned(
-                                    top: 8,
-                                    left: 8,
-                                    right: 8,
-                                    child: Row(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.spaceBetween,
-                                      children: [
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 8,
-                                            vertical: 3,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: AppColors.forest,
-                                            borderRadius:
-                                                BorderRadius.circular(999),
-                                          ),
-                                          child: Text(
-                                            place.approvedAtLabel ??
-                                                'BARU • SUMBAR',
-                                            style: const TextStyle(
-                                              fontSize: 10,
-                                              fontWeight: FontWeight.w800,
-                                              color: Colors.white,
-                                            ),
-                                          ),
-                                        ),
-                                        GestureDetector(
-                                          onTap: () =>
-                                              _openDestinationStoryShareModal(
-                                                place,
-                                              ),
-                                          child: Container(
-                                            width: 27,
-                                            height: 27,
-                                            decoration: BoxDecoration(
-                                              color: Colors.black
-                                                  .withValues(alpha: 0.45),
-                                              shape: BoxShape.circle,
-                                            ),
-                                            alignment: Alignment.center,
-                                            child: const Icon(
-                                              Icons.ios_share_rounded,
-                                              size: 13,
-                                              color: Colors.white,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  Positioned(
-                                    left: 8,
-                                    right: 8,
-                                    bottom: 6,
-                                    child: Row(
-                                      children: [
-                                        const Icon(
-                                          Icons.camera_alt_rounded,
-                                          size: 11,
-                                          color: AppColors.goldSoft,
-                                        ),
-                                        const SizedBox(width: 4),
-                                        Expanded(
-                                          child: Text(
-                                            'Foto & Usulan: ${place.resolvedProposerName}',
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: const TextStyle(
-                                              fontSize: 10.5,
-                                              fontWeight: FontWeight.w700,
-                                              color: Colors.white,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            Expanded(
-                              child: Padding(
-                                padding:
-                                    const EdgeInsets.fromLTRB(10, 8, 10, 8),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          place.title,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            fontSize: 13,
-                                            fontWeight: FontWeight.w800,
-                                            color: AppColors.ink,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 2),
-                                        Text(
-                                          '${place.region} • ${place.natureType}',
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            fontSize: 11,
-                                            color: AppColors.muted,
-                                            fontWeight: FontWeight.w600,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                    Row(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.spaceBetween,
-                                      children: [
-                                        Expanded(
-                                          child: Text(
-                                            '★ ${place.rating} • ${place.province}',
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: const TextStyle(
-                                              fontSize: 11,
-                                              fontWeight: FontWeight.w800,
-                                              color: AppColors.forest,
-                                            ),
-                                          ),
-                                        ),
-                                        const SizedBox(width: 6),
-                                        const Text(
-                                          'Detail →',
-                                          style: TextStyle(
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.w800,
-                                            color: AppColors.forest,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ),
-          ],
-        );
-      },
     );
   }
 
@@ -2870,10 +2503,6 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
 
                       // 4. Rekomendasi Terdekat (2 Kartu Sejajar)
                       _buildNearestRecommendationPair(),
-                      const SizedBox(height: 18),
-
-                      // 4B. Lokasi Terbaru di Sumatera Barat (Baru Disetujui Admin + Nama Pengusul)
-                      _buildLatestApprovedDestinationsSection(),
                       const SizedBox(height: 18),
 
                       // 5. Kartu Cuaca & Kondisi Udara Gelap
@@ -4877,11 +4506,6 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                               Color iconBg;
 
                               switch (type) {
-                                case 'new_destination':
-                                  notifIcon = Icons.add_location_alt_rounded;
-                                  iconColor = AppColors.forest;
-                                  iconBg = AppColors.sage;
-                                  break;
                                 case 'festival':
                                   notifIcon = Icons.calendar_month_rounded;
                                   iconColor = const Color(0xFF5A3E85);
@@ -4950,26 +4574,8 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                                       });
                                       setNotifState(() {});
 
-                                      // Jika notifikasi lokasi baru, langsung buka detail lokasi baru
-                                      if (type == 'new_destination') {
-                                        final SavedDestinationModel? directDest =
-                                            notif['destination'] as SavedDestinationModel?;
-                                        if (directDest != null) {
-                                          _openDestinationDetailModal(directDest);
-                                        } else {
-                                          final list = NewDestinationBroadcastService
-                                              .instance
-                                              .latestApprovedDestinations
-                                              .value;
-                                          final matched = list.firstWhere(
-                                            (d) => d.id == notif['destinationId'],
-                                            orElse: () => list.isNotEmpty
-                                                ? list.first
-                                                : kAllSumbarDestinations.first,
-                                          );
-                                          _openDestinationDetailModal(matched);
-                                        }
-                                      } else if (type == 'festival' && notif['eventId'] != null) {
+                                      // Jika notifikasi festival, langsung buka detail festival
+                                      if (type == 'festival' && notif['eventId'] != null) {
                                         final matched = _budayaFestivals.firstWhere(
                                           (f) => f['id'] == notif['eventId'],
                                           orElse: () => _budayaFestivals.first,
@@ -6830,90 +6436,57 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Flexible(
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 7,
-                      vertical: 3.5,
-                    ),
-                    decoration: BoxDecoration(
-                      color: AppColors.ink.withValues(alpha: 0.56),
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(
-                          Icons.star_rounded,
-                          size: 12,
-                          color: AppColors.goldSoft,
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 7,
+                    vertical: 3.5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.ink.withValues(alpha: 0.56),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.star_rounded,
+                        size: 12,
+                        color: AppColors.goldSoft,
+                      ),
+                      const SizedBox(width: 2),
+                      Text(
+                        '${place.rating} • $distText',
+                        style: const TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
+                          fontFeatures: [FontFeature.tabularFigures()],
                         ),
-                        const SizedBox(width: 2),
-                        Flexible(
-                          child: Text(
-                            '${place.rating} • $distText',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w700,
-                              color: Colors.white,
-                              fontFeatures: [FontFeature.tabularFigures()],
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(width: 4),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    GestureDetector(
-                      onTap: () => _openDestinationStoryShareModal(place),
-                      child: Container(
-                        width: 28,
-                        height: 28,
-                        decoration: BoxDecoration(
-                          color: AppColors.ink.withValues(alpha: 0.44),
-                          shape: BoxShape.circle,
-                          border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.30),
-                          ),
-                        ),
-                        alignment: Alignment.center,
-                        child: const Icon(
-                          Icons.ios_share_rounded,
-                          size: 13.5,
-                          color: Colors.white,
-                        ),
+                GestureDetector(
+                  onTap: () => _toggleBookmark(place.id),
+                  child: Container(
+                    width: 28,
+                    height: 28,
+                    decoration: BoxDecoration(
+                      color: AppColors.ink.withValues(alpha: 0.44),
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.30),
                       ),
                     ),
-                    const SizedBox(width: 5),
-                    GestureDetector(
-                      onTap: () => _toggleBookmark(place.id),
-                      child: Container(
-                        width: 28,
-                        height: 28,
-                        decoration: BoxDecoration(
-                          color: AppColors.ink.withValues(alpha: 0.44),
-                          shape: BoxShape.circle,
-                          border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.30),
-                          ),
-                        ),
-                        alignment: Alignment.center,
-                        child: Icon(
-                          isBookmarked
-                              ? Icons.bookmark_rounded
-                              : Icons.bookmark_border_rounded,
-                          size: 15,
-                          color: isBookmarked ? AppColors.goldSoft : Colors.white,
-                        ),
-                      ),
+                    alignment: Alignment.center,
+                    child: Icon(
+                      isBookmarked
+                          ? Icons.bookmark_rounded
+                          : Icons.bookmark_border_rounded,
+                      size: 15,
+                      color: isBookmarked ? AppColors.goldSoft : Colors.white,
                     ),
-                  ],
+                  ),
                 ),
               ],
             ),
@@ -6964,12 +6537,12 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                             const SizedBox(width: 2),
                             Expanded(
                               child: Text(
-                                '${place.subRegion} • 📷 ${place.resolvedProposerName}',
+                                place.subRegion,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
                                   fontSize: 10.5,
-                                  fontWeight: FontWeight.w600,
+                                  fontWeight: FontWeight.w500,
                                   color: AppColors.muted,
                                 ),
                               ),
@@ -7188,64 +6761,32 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                           ),
                         ),
                         const SizedBox(width: 8),
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            GestureDetector(
-                              onTap: () =>
-                                  _openDestinationStoryShareModal(place),
-                              child: Container(
-                                width: 34,
-                                height: 34,
-                                decoration: BoxDecoration(
-                                  color: Colors.black.withValues(alpha: 0.35),
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: Colors.white.withValues(alpha: 0.30),
-                                    width: 1,
-                                  ),
-                                ),
-                                alignment: Alignment.center,
-                                child: const Icon(
-                                  Icons.ios_share_rounded,
-                                  size: 16,
-                                  color: Colors.white,
-                                ),
+                        GestureDetector(
+                          onTap: () => _toggleBookmark(place.id),
+                          child: Container(
+                            width: 34,
+                            height: 34,
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.35),
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.30),
+                                width: 1,
                               ),
                             ),
-                            const SizedBox(width: 6),
-                            GestureDetector(
-                              onTap: () => _toggleBookmark(place.id),
-                              child: Container(
-                                width: 34,
-                                height: 34,
-                                decoration: BoxDecoration(
-                                  color: Colors.black.withValues(alpha: 0.35),
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: Colors.white.withValues(alpha: 0.30),
-                                    width: 1,
-                                  ),
-                                ),
-                                alignment: Alignment.center,
-                                child: Icon(
-                                  isBookmarked
-                                      ? Icons.bookmark_rounded
-                                      : Icons.bookmark_border_rounded,
-                                  size: 18,
-                                  color: isBookmarked
-                                      ? Colors.amber
-                                      : Colors.white,
-                                ),
-                              ),
+                            alignment: Alignment.center,
+                            child: Icon(
+                              isBookmarked ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
+                              size: 18,
+                              color: isBookmarked ? Colors.amber : Colors.white,
                             ),
-                          ],
+                          ),
                         ),
                       ],
                     ),
                   ),
 
-                  // Bottom Image Overlay: Title & Subregion with Distance + Photo Credit
+                  // Bottom Image Overlay: Title & Subregion with Distance
                   Positioned(
                     bottom: 12,
                     left: 14,
@@ -7272,10 +6813,10 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                             const SizedBox(width: 3),
                             Expanded(
                               child: Text(
-                                '${place.subRegion} • 📷 Foto: ${place.resolvedProposerName}',
+                                '${place.subRegion} • ${place.distanceKm.toStringAsFixed(place.distanceKm.truncateToDouble() == place.distanceKm ? 0 : 1)} km',
                                 style: const TextStyle(
                                   fontSize: 11,
-                                  fontWeight: FontWeight.w600,
+                                  fontWeight: FontWeight.w500,
                                   color: AppColors.cream,
                                 ),
                                 maxLines: 1,
@@ -7577,40 +7118,13 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
             onSubmitSuccess: (name) {
               _showUsulanStatusDialog(name);
             },
-            onProposalSubmitted: ({
-              required String name,
-              required String proposer,
-              required String region,
-              required String province,
-              required String category,
-              required String description,
-              required List<String> facilities,
-            }) {
-              _showUsulanStatusDialog(
-                name,
-                proposer: proposer,
-                region: region,
-                province: province,
-                category: category,
-                description: description,
-                facilities: facilities,
-              );
-            },
           ),
         );
       },
     );
   }
 
-  void _showUsulanStatusDialog(
-    String name, {
-    String proposer = 'Wisatawan WISGO',
-    String region = 'Kab. Lima Puluh Kota',
-    String province = 'Sumatera Barat',
-    String category = 'Air Terjun',
-    String description = '',
-    List<String> facilities = const ['Area Parkir', 'Spot Foto Alami'],
-  }) {
+  void _showUsulanStatusDialog(String name) {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -7661,61 +7175,36 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
             const SizedBox(height: 12),
             Text(
               'Destinasi: "$name"',
-              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: AppColors.ink),
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.ink),
             ),
-            const SizedBox(height: 4),
-            Text(
-              'Wilayah: $region • $province',
-              style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: AppColors.forest),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              'Foto & Pengusul: $proposer (Hak Cipta Tercatat)',
-              style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: AppColors.ink),
+            const SizedBox(height: 6),
+            const Text(
+              'Usulan destinasi hidden gem Anda berhasil diajukan ke Dinas Pariwisata Sumbar.',
+              style: TextStyle(fontSize: 11, color: AppColors.muted, height: 1.4),
             ),
             const SizedBox(height: 8),
             Container(
               padding: const EdgeInsets.all(8),
               decoration: BoxDecoration(
-                color: AppColors.sage.withValues(alpha: 0.65),
+                color: AppColors.warningBg,
                 borderRadius: BorderRadius.circular(8),
               ),
               child: const Text(
-                'Saat disetujui Admin, pengguna di provinsi Sumatera Barat akan menerima Pop-Up & Notifikasi, serta lokasi tampil di section Lokasi Terbaru beserta nama pengusul.',
-                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.forest, height: 1.35),
+                '📢 Catatan Validasi: Destinasi baru ini hanya akan resmi tampil di aplikasi wisata setelah diverifikasi dan divalidasi oleh Admin Dispar Sumbar.',
+                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.warningDark, height: 1.35),
               ),
             ),
           ],
         ),
         actions: [
-          TextButton(
+          ElevatedButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text(
-              'Tutup',
-              style: TextStyle(color: AppColors.muted, fontWeight: FontWeight.w700),
-            ),
-          ),
-          ElevatedButton.icon(
-            onPressed: () {
-              Navigator.pop(ctx);
-              NewDestinationBroadcastService.instance
-                  .approveAndBroadcastNewDestination(
-                title: name,
-                region: region,
-                province: province,
-                category: category,
-                proposerName: proposer,
-                description: description,
-                facilities: facilities,
-              );
-            },
-            icon: const Icon(Icons.verified_rounded, size: 15),
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.forest,
               foregroundColor: Colors.white,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
             ),
-            label: const Text('Setujui Admin & Kirim Pop-Up'),
+            child: const Text('Mengerti & Pantau Status'),
           ),
         ],
       ),
@@ -12070,3 +11559,4 @@ IconData _getFacilityIcon(String name) {
   if (lower.contains('camping') || lower.contains('kemah')) return Icons.cabin_rounded;
   return Icons.check_circle_outline_rounded;
 }
+

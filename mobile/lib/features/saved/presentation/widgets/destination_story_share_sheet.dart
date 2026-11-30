@@ -7,15 +7,19 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/wisgo_destination_image.dart';
+import '../../../../core/widgets/wisgo_facility_icon.dart';
 import '../../../fair_price/data/models/fair_price_tariff_model.dart';
 import '../../../fe1_visual_map/map_explore_shunlu/widgets/sumbar_real_map_widget.dart';
+import '../../../fe1_visual_map/models/destination_model.dart';
+import '../../../fe1_visual_map/virtual_tour_360/virtual_tour_360_screen.dart';
 import '../../../trip_planner/models/open_trip_model.dart';
+import '../../../trip_planner/presentation/widgets/destination_panorama_sheet.dart';
 import '../../../trip_planner/presentation/widgets/google_maps_meeting_point_sheet.dart';
-import '../../../trip_planner/presentation/widgets/travel_share_card_sheet.dart';
 
-/// Bottom Sheet 1-Halaman Terpadu untuk Berbagi Kartu Gambar/Template Lengkap
-/// (Foto + Detail Lengkap + Navigasi Langsung Google Maps + Deretan Sosial Media)
-/// baik untuk Kartu Destinasi di Beranda maupun Kartu Trip Go.
+/// Bottom Sheet Berbagi (1 Halaman Bersih):
+/// Menampilkan Kartu persis tampilan Beranda (Gambar Kedua) / Kartu Trip Go
+/// lengkap dengan tombol Panorama 360°, arah Google Maps, dan kredit Foto Pengusul,
+/// diikuti deretan ikon bulat sosial media.
 class DestinationStoryShareSheet extends StatefulWidget {
   final SavedDestinationModel? place;
   final OpenTripItem? openTrip;
@@ -38,11 +42,10 @@ class DestinationStoryShareSheet extends StatefulWidget {
 
 class _DestinationStoryShareSheetState
     extends State<DestinationStoryShareSheet> {
-  final GlobalKey _templateBoundaryKey = GlobalKey();
+  final GlobalKey _cardBoundaryKey = GlobalKey();
   bool _linkCopied = false;
   bool _showMoreActions = false;
-  bool _isCapturingImage = false;
-  Uint8List? _capturedPngBytes;
+  bool _isCapturing = false;
 
   bool get _isOpenTrip => widget.openTrip != null;
 
@@ -53,15 +56,13 @@ class _DestinationStoryShareSheetState
         );
   }
 
-  /// Resolusi koordinat GPS nyata untuk setiap kartu destinasi di Beranda maupun Trip Go
-  ({double lat, double lng, String label, String address}) get _resolvedMapTarget {
+  ({double lat, double lng, String label}) get _resolvedMapTarget {
     if (_isOpenTrip) {
       final trip = widget.openTrip!;
       return (
         lat: trip.meetingPointLat,
         lng: trip.meetingPointLng,
-        label: '${trip.meetingPointName} → ${trip.singleDestination}',
-        address: trip.meetingPointAddress,
+        label: '${trip.meetingPointName} (${trip.singleDestination})',
       );
     }
 
@@ -79,47 +80,43 @@ class _DestinationStoryShareSheetState
           lat: dest.position.latitude,
           lng: dest.position.longitude,
           label: '${place.title}, ${place.subRegion}',
-          address: '${place.subRegion}, ${place.province}',
         );
       }
     }
 
-    // Fallback koordinat akurat per wilayah Sumatera Barat
     final sub = place.subRegion.toLowerCase();
-    if (sub.contains('lima puluh') || sub.contains('payakumbuh') || lowerTitle.contains('harau')) {
+    if (sub.contains('lima puluh') ||
+        sub.contains('payakumbuh') ||
+        lowerTitle.contains('harau')) {
       return (
         lat: -0.1023,
         lng: 100.6728,
         label: '${place.title}, ${place.subRegion}',
-        address: '${place.subRegion}, ${place.province}',
       );
     } else if (sub.contains('bukittinggi') || sub.contains('agam')) {
       return (
         lat: -0.3051,
         lng: 100.3692,
         label: '${place.title}, ${place.subRegion}',
-        address: '${place.subRegion}, ${place.province}',
       );
     } else if (sub.contains('tanah datar') || sub.contains('batusangkar')) {
       return (
         lat: -0.4713,
         lng: 100.6214,
         label: '${place.title}, ${place.subRegion}',
-        address: '${place.subRegion}, ${place.province}',
       );
-    } else if (sub.contains('pesisir selatan') || lowerTitle.contains('mandeh')) {
+    } else if (sub.contains('pesisir selatan') ||
+        lowerTitle.contains('mandeh')) {
       return (
         lat: -1.2016,
         lng: 100.4158,
         label: '${place.title}, ${place.subRegion}',
-        address: '${place.subRegion}, ${place.province}',
       );
     } else if (sub.contains('pariaman') || lowerTitle.contains('nyarai')) {
       return (
         lat: -0.6736,
         lng: 100.3208,
         label: '${place.title}, ${place.subRegion}',
-        address: '${place.subRegion}, ${place.province}',
       );
     }
 
@@ -127,22 +124,15 @@ class _DestinationStoryShareSheetState
       lat: -1.0086,
       lng: 100.4284,
       label: '${place.title}, ${place.subRegion}',
-      address: '${place.subRegion}, ${place.province}',
     );
   }
 
   String get _googleMapsDirectUrl {
-    if (_isOpenTrip) {
-      final trip = widget.openTrip!;
-      if (trip.googleMapsUrl.trim().isNotEmpty) {
-        return trip.googleMapsUrl.trim();
-      }
+    if (_isOpenTrip && widget.openTrip!.googleMapsUrl.trim().isNotEmpty) {
+      return widget.openTrip!.googleMapsUrl.trim();
     }
     final target = _resolvedMapTarget;
-    final encodedQuery = Uri.encodeComponent(
-      '${target.label} (${target.lat.toStringAsFixed(5)},${target.lng.toStringAsFixed(5)})',
-    );
-    return 'https://www.google.com/maps/dir/?api=1&destination=${target.lat},${target.lng}&query=$encodedQuery';
+    return 'https://www.google.com/maps/dir/?api=1&destination=${target.lat},${target.lng}';
   }
 
   String get _shareUrl {
@@ -156,229 +146,62 @@ class _DestinationStoryShareSheetState
     final place = widget.place!;
     final slug = place.id.trim().isNotEmpty
         ? place.id.trim()
-        : place.title
-            .toLowerCase()
-            .replaceAll(RegExp(r'[^a-z0-9]+'), '-');
+        : place.title.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '-');
     return 'https://wisgo.sumbarprov.go.id/destinasi/$slug';
   }
 
   String get _shareMessage {
-    final target = _resolvedMapTarget;
     if (_isOpenTrip) {
       final trip = widget.openTrip!;
-      final availableSeats = trip.quotaMax - trip.quotaFilled;
-      final incSummary = trip.includes.take(3).join(', ');
-      return '📌 *TRIP GO WISGO — ${trip.title}*\n'
-          '📍 Tujuan: ${trip.singleDestination} (${trip.category})\n'
-          '🗓️ Jadwal: ${trip.departureDate} • ${trip.departureTime} (${trip.duration})\n'
-          '🧭 Titik Kumpul: ${trip.meetingPointName}\n'
-          '👤 Pemandu Resmi: ${trip.organizer.name} (★ ${trip.organizer.rating})\n'
-          '💳 Biaya: Rp ${_formatRupiah(trip.pricePerPerson)}/org (Sisa $availableSeats kursi)\n'
-          '✅ Fasilitas: $incSummary\n'
-          '🗺️ Rute Google Maps: $_googleMapsDirectUrl\n'
-          '🔗 Kartu Trip Go WISGO: $_shareUrl';
+      return '${trip.title} (${trip.singleDestination})\n'
+          'Jadwal: ${trip.departureDate} • ${trip.departureTime}\n'
+          'Titik Kumpul: ${trip.meetingPointName}\n'
+          'Pemandu: ${trip.organizer.name} (★ ${trip.organizer.rating}) • Rp ${_formatRupiah(trip.pricePerPerson)}/org\n'
+          'Google Maps: $_googleMapsDirectUrl\n'
+          '$_shareUrl';
     }
     final place = widget.place!;
-    final facSummary = place.facilities.take(4).join(', ');
-    return '📌 *DESTINASI WISGO — ${place.title}*\n'
-        '📍 Wilayah: ${place.subRegion}, ${place.province} (${place.categoryTag})\n'
-        '⭐ Rating: ★ ${place.rating} (${place.reviewsCount} ulasan) • Jarak: ${place.distance} (${place.duration})\n'
-        '🎟️ Tiket Resmi: Rp ${_formatRupiah(place.calcRates.tiket)}/org (${place.perdaRef})\n'
-        '⛰️ Medan: ${place.terrainNote}\n'
-        '🏕️ Fasilitas: $facSummary\n'
-        '📷 Foto & Usulan: ${place.resolvedProposerName}\n'
-        '🗺️ Rute Google Maps (${target.lat.toStringAsFixed(4)}, ${target.lng.toStringAsFixed(4)}): $_googleMapsDirectUrl\n'
-        '🔗 Kartu Beranda WISGO: $_shareUrl';
+    return '${place.title} (${place.subRegion})\n'
+        'Rating ★ ${place.rating} • Foto: ${place.resolvedProposerName}\n'
+        'Google Maps: $_googleMapsDirectUrl\n'
+        '$_shareUrl';
   }
 
-  Future<Uint8List?> _captureTemplatePng() async {
+  Future<Uint8List?> _captureCardPng() async {
     try {
-      final ctx = _templateBoundaryKey.currentContext;
+      final ctx = _cardBoundaryKey.currentContext;
       if (ctx == null) return null;
       final boundary = ctx.findRenderObject() as RenderRepaintBoundary?;
       if (boundary == null) return null;
       final ui.Image image = await boundary.toImage(pixelRatio: 2.2);
       final ByteData? byteData =
           await image.toByteData(format: ui.ImageByteFormat.png);
-      if (byteData == null) return null;
-      final bytes = byteData.buffer.asUint8List();
-      if (mounted) {
-        setState(() => _capturedPngBytes = bytes);
-      }
-      return bytes;
+      return byteData?.buffer.asUint8List();
     } catch (_) {
       return null;
     }
   }
 
-  Future<void> _handleCaptureAndSharePhotoCard() async {
-    if (_isCapturingImage) return;
-    setState(() => _isCapturingImage = true);
-
-    final pngBytes = await _captureTemplatePng();
+  Future<void> _handleSaveCardImage() async {
+    if (_isCapturing) return;
+    setState(() => _isCapturing = true);
+    await _captureCardPng();
     await Clipboard.setData(ClipboardData(text: _shareMessage));
-
     if (!mounted) return;
-    setState(() => _isCapturingImage = false);
-
-    final sizeKb = pngBytes != null ? (pngBytes.lengthInBytes / 1024).round() : 148;
-
-    showDialog<void>(
-      context: context,
-      builder: (dialogCtx) => Dialog(
-        backgroundColor: AppColors.cream,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        child: Padding(
-          padding: const EdgeInsets.all(18),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: AppColors.successBg,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: const Icon(
-                      Icons.check_circle_rounded,
-                      color: AppColors.success,
-                      size: 22,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Gambar Template Siap Dibagikan!',
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.ink,
-                          ),
-                        ),
-                        Text(
-                          'PNG Resolusi Tinggi ($sizeKb KB) • Caption & Link Maps tersalin',
-                          style: const TextStyle(
-                            fontSize: 11,
-                            color: AppColors.muted,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              if (_capturedPngBytes != null)
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(14),
-                  child: Container(
-                    constraints: const BoxConstraints(maxHeight: 240),
-                    width: double.infinity,
-                    color: AppColors.bgCard,
-                    child: Image.memory(
-                      _capturedPngBytes!,
-                      fit: BoxFit.contain,
-                    ),
-                  ),
-                ),
-              const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: AppColors.bgCard,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AppColors.warmBorder),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(
-                      Icons.map_rounded,
-                      size: 16,
-                      color: AppColors.forest,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'Tautan Google Maps (${_resolvedMapTarget.label}) sudah ikut disalin bersama gambar template.',
-                        style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.ink,
-                          height: 1.3,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () {
-                        Navigator.pop(dialogCtx);
-                        _openGoogleMapsTarget();
-                      },
-                      icon: const Icon(Icons.location_on_rounded, size: 15),
-                      label: const Text(
-                        'Buka Maps',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: AppColors.forest,
-                        side: const BorderSide(color: AppColors.sageBorder),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: ElevatedButton.icon(
-                      onPressed: () {
-                        Navigator.pop(dialogCtx);
-                        _shareToChannel('whatsapp');
-                      },
-                      icon: const Icon(Icons.send_rounded, size: 15),
-                      label: const Text(
-                        'Kirim ke WA',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.forest,
-                        foregroundColor: AppColors.cream,
-                        elevation: 0,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
+    setState(() => _isCapturing = false);
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        backgroundColor: AppColors.forest,
+        behavior: SnackBarBehavior.floating,
+        duration: Duration(seconds: 2),
+        content: Text(
+          'Gambar kartu & tautan Google Maps siap dibagikan!',
         ),
       ),
     );
   }
 
-  Future<void> _openGoogleMapsTarget() async {
+  Future<void> _openGoogleMaps() async {
     final target = _resolvedMapTarget;
     if (_isOpenTrip && widget.openTrip != null) {
       final opened = await launchWisgoGoogleMapsRoute(
@@ -396,7 +219,6 @@ class _DestinationStoryShareSheetState
       }
       return;
     }
-
     final opened = await launchWisgoGoogleMapsRoute(
       lat: target.lat,
       lng: target.lng,
@@ -406,20 +228,56 @@ class _DestinationStoryShareSheetState
       await Clipboard.setData(ClipboardData(text: _googleMapsDirectUrl));
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
+        const SnackBar(
           backgroundColor: AppColors.forest,
           behavior: SnackBarBehavior.floating,
-          content: Text(
-            'Tautan rute Google Maps (${target.label}) disalin!',
-          ),
+          content: Text('Tautan Google Maps berhasil disalin!'),
         ),
       );
     }
   }
 
+  void _open360Preview() {
+    if (_isOpenTrip && widget.openTrip != null) {
+      final trip = widget.openTrip!;
+      showModalBottomSheet(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: Colors.transparent,
+        builder: (_) => DestinationPanoramaSheet(
+          destinationName: trip.singleDestination,
+          panoramaImageUrl: trip.coverUrl,
+        ),
+      );
+      return;
+    }
+    final place = widget.place!;
+    final target = _resolvedMapTarget;
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => VirtualTour360Screen(
+          destination: DestinationModel(
+            id: place.id,
+            name: place.title,
+            category: place.natureType == 'ALL' ? 'Alam' : place.natureType,
+            cityRegency: place.subRegion,
+            proposerName: place.resolvedProposerName,
+            province: place.province,
+            description: place.terrainNote,
+            latitude: target.lat,
+            longitude: target.lng,
+            coverImage: place.imageUrl,
+            crowdLevel: 'Sedang',
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> _copyLink({String? customNotice}) async {
     await Clipboard.setData(
-      ClipboardData(text: '$_shareUrl\nRute Google Maps: $_googleMapsDirectUrl'),
+      ClipboardData(text: '$_shareUrl\nGoogle Maps: $_googleMapsDirectUrl'),
     );
     if (!mounted) return;
     setState(() => _linkCopied = true);
@@ -429,15 +287,14 @@ class _DestinationStoryShareSheetState
         behavior: SnackBarBehavior.floating,
         duration: const Duration(seconds: 2),
         content: Text(
-          customNotice ??
-              'Tautan kartu & rute Google Maps berhasil disalin!',
+          customNotice ?? 'Tautan & rute Google Maps berhasil disalin!',
         ),
       ),
     );
   }
 
   Future<void> _copyFullInfo() async {
-    await _captureTemplatePng();
+    await _captureCardPng();
     await Clipboard.setData(ClipboardData(text: _shareMessage));
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -445,17 +302,13 @@ class _DestinationStoryShareSheetState
         backgroundColor: AppColors.forest,
         behavior: SnackBarBehavior.floating,
         duration: Duration(seconds: 2),
-        content: Text(
-          'Template foto, detail lengkap & link Google Maps disalin!',
-        ),
+        content: Text('Info lengkap & tautan Google Maps disalin ke catatan!'),
       ),
     );
   }
 
   Future<void> _shareToChannel(String channel) async {
-    // Pastikan gambar template ikut di-render saat dibagikan ke sosmed
-    await _captureTemplatePng();
-
+    await _captureCardPng();
     final encodedText = Uri.encodeComponent(_shareMessage);
     final encodedUrl = Uri.encodeComponent(_shareUrl);
 
@@ -518,19 +371,43 @@ class _DestinationStoryShareSheetState
           mode: LaunchMode.externalApplication,
         );
         if (!launched) {
-          await _copyFullInfo();
+          await _copyLink(
+            customNotice: 'Tautan disalin untuk dibagikan ke aplikasi.',
+          );
         }
       } catch (_) {
-        await _copyFullInfo();
+        await _copyLink(
+          customNotice: 'Tautan disalin untuk dibagikan ke aplikasi.',
+        );
       }
     }
+  }
+
+  IconData _facilityFallbackIcon(String name) {
+    final lower = name.toLowerCase();
+    if (lower.contains('parkir')) return Icons.local_parking_rounded;
+    if (lower.contains('toilet') || lower.contains('bilas')) {
+      return Icons.wc_rounded;
+    }
+    if (lower.contains('kuliner') ||
+        lower.contains('warung') ||
+        lower.contains('makan')) {
+      return Icons.restaurant_rounded;
+    }
+    if (lower.contains('musholla') || lower.contains('masjid')) {
+      return Icons.mosque_rounded;
+    }
+    if (lower.contains('trekking') || lower.contains('jalur')) {
+      return Icons.hiking_rounded;
+    }
+    return Icons.check_circle_outline_rounded;
   }
 
   @override
   Widget build(BuildContext context) {
     return Container(
       constraints: BoxConstraints(
-        maxHeight: MediaQuery.of(context).size.height * 0.92,
+        maxHeight: MediaQuery.of(context).size.height * 0.90,
       ),
       decoration: const BoxDecoration(
         color: AppColors.cream,
@@ -557,176 +434,88 @@ class _DestinationStoryShareSheetState
               ),
               const SizedBox(height: 10),
 
-              // 1. Header Halaman Berbagi (1 Halaman Terpadu)
+              // Header Ringkas
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 18),
                 child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: AppColors.sage,
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: const Icon(
-                        Icons.photo_camera_back_rounded,
-                        size: 20,
-                        color: AppColors.forest,
+                    Text(
+                      _isOpenTrip ? 'Bagikan Trip Go' : 'Bagikan Destinasi',
+                      style: const TextStyle(
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.ink,
                       ),
                     ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            _isOpenTrip
-                                ? 'Bagikan Kartu Template Trip Go'
-                                : 'Bagikan Kartu Template Destinasi',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w800,
-                              color: AppColors.ink,
-                            ),
-                          ),
-                          const SizedBox(height: 1),
-                          Text(
-                            _isOpenTrip
-                                ? 'Gambar detail jadwal, titik kumpul & arah Google Maps'
-                                : 'Gambar detail destinasi Beranda & arah Google Maps',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 11.5,
-                              color: AppColors.muted,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    IconButton(
-                      onPressed: () => Navigator.pop(context),
-                      style: IconButton.styleFrom(
-                        backgroundColor: AppColors.creamSubtle,
-                      ),
-                      icon: const Icon(
-                        Icons.close_rounded,
-                        size: 18,
-                        color: AppColors.muted,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 12),
-
-              // 2. KARTU GAMBAR / TEMPLATE LENGKAP DETAIL + RUTE GOOGLE MAPS (RepaintBoundary)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 18),
-                child: RepaintBoundary(
-                  key: _templateBoundaryKey,
-                  child: _isOpenTrip
-                      ? _buildOpenTripVisualTemplateCard(widget.openTrip!)
-                      : _buildDestinationVisualTemplateCard(widget.place!),
-                ),
-              ),
-              const SizedBox(height: 12),
-
-              // 3. Tombol Aksi Langsung: Bagikan Foto Template & Arahkan ke Google Maps
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 18),
-                child: Row(
-                  children: [
-                    Expanded(
-                      flex: 6,
-                      child: SizedBox(
-                        height: 42,
-                        child: ElevatedButton.icon(
-                          onPressed: _isCapturingImage
-                              ? null
-                              : _handleCaptureAndSharePhotoCard,
-                          icon: _isCapturingImage
-                              ? const SizedBox(
-                                  width: 14,
-                                  height: 14,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: AppColors.cream,
-                                  ),
-                                )
-                              : const Icon(
-                                  Icons.image_outlined,
-                                  size: 16,
-                                ),
-                          label: Text(
-                            _isCapturingImage
-                                ? 'Merender Foto...'
-                                : 'Bagikan Foto Template',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: AppColors.forest,
-                            foregroundColor: AppColors.cream,
-                            elevation: 0,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(13),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      flex: 5,
-                      child: SizedBox(
-                        height: 42,
-                        child: OutlinedButton.icon(
-                          onPressed: _openGoogleMapsTarget,
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        TextButton.icon(
+                          onPressed:
+                              _isCapturing ? null : _handleSaveCardImage,
                           icon: const Icon(
-                            Icons.location_on_rounded,
-                            size: 16,
+                            Icons.download_rounded,
+                            size: 15,
                             color: AppColors.forest,
                           ),
                           label: const Text(
-                            'Google Maps ↗',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                            'Simpan Gambar',
                             style: TextStyle(
-                              fontSize: 12,
+                              fontSize: 11.5,
                               fontWeight: FontWeight.w800,
                               color: AppColors.forest,
                             ),
                           ),
-                          style: OutlinedButton.styleFrom(
-                            backgroundColor: AppColors.bgCard,
-                            side: const BorderSide(
-                              color: AppColors.sageBorder,
-                              width: 1.3,
+                          style: TextButton.styleFrom(
+                            backgroundColor: AppColors.sage,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 5,
                             ),
+                            minimumSize: Size.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                             shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(13),
+                              borderRadius: BorderRadius.circular(999),
                             ),
                           ),
                         ),
-                      ),
+                        const SizedBox(width: 6),
+                        IconButton(
+                          onPressed: () => Navigator.pop(context),
+                          style: IconButton.styleFrom(
+                            backgroundColor: AppColors.creamSubtle,
+                            minimumSize: const Size(32, 32),
+                            padding: EdgeInsets.zero,
+                          ),
+                          icon: const Icon(
+                            Icons.close_rounded,
+                            size: 18,
+                            color: AppColors.muted,
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
               ),
+              const SizedBox(height: 10),
 
+              // Pratinjau Kartu Persis Tampilan Kedua (Beranda Card / Trip Go Card)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 18),
+                child: RepaintBoundary(
+                  key: _cardBoundaryKey,
+                  child: _isOpenTrip
+                      ? _buildTripGoShareCard(widget.openTrip!)
+                      : _buildBerandaStyleShareCard(widget.place!),
+                ),
+              ),
               const SizedBox(height: 14),
               const Divider(height: 1, color: AppColors.warmBorder),
-              const SizedBox(height: 12),
+              const SizedBox(height: 14),
 
-              // 4. Carousel Ikon Bulat Media Sosial & Aplikasi (Dalam 1 Halaman yang Sama)
+              // Carousel Ikon Bulat Media Sosial
               SizedBox(
                 height: 92,
                 child: ListView(
@@ -969,7 +758,7 @@ class _DestinationStoryShareSheetState
                 ),
               ),
 
-              // 5. Baris Tindakan Tambahan (Hanya muncul saat tombol "Lainnya" diklik)
+              // Baris Tindakan Cepat (Hanya muncul saat tombol "Lainnya" diklik)
               if (_showMoreActions) ...[
                 const SizedBox(height: 10),
                 Padding(
@@ -995,8 +784,8 @@ class _DestinationStoryShareSheetState
                               children: [
                                 Text(
                                   _linkCopied
-                                      ? 'Tautan & Rute Maps Disalin'
-                                      : 'Salin Tautan & Link Google Maps',
+                                      ? 'Tautan Berhasil Disalin'
+                                      : 'Salin Tautan',
                                   style: TextStyle(
                                     fontSize: 13,
                                     fontWeight: FontWeight.w700,
@@ -1064,38 +853,6 @@ class _DestinationStoryShareSheetState
                               color: AppColors.warmBorder,
                             ),
                             InkWell(
-                              onTap: _openGoogleMapsTarget,
-                              child: const Padding(
-                                padding: EdgeInsets.symmetric(
-                                  horizontal: 16,
-                                  vertical: 12,
-                                ),
-                                child: Row(
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Text(
-                                      'Arahkan Langsung ke Google Maps',
-                                      style: TextStyle(
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w600,
-                                        color: AppColors.ink,
-                                      ),
-                                    ),
-                                    Icon(
-                                      Icons.map_outlined,
-                                      size: 18,
-                                      color: AppColors.forest,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                            const Divider(
-                              height: 1,
-                              color: AppColors.warmBorder,
-                            ),
-                            InkWell(
                               onTap: () => _shareToChannel('whatsapp'),
                               borderRadius: const BorderRadius.vertical(
                                 bottom: Radius.circular(16),
@@ -1140,21 +897,23 @@ class _DestinationStoryShareSheetState
     );
   }
 
-  /// Template Kartu Gambar Lengkap untuk Destinasi Wisata di Beranda
-  Widget _buildDestinationVisualTemplateCard(SavedDestinationModel place) {
-    final mapTarget = _resolvedMapTarget;
-    final facilityText = place.facilities.take(4).join(' • ');
+  /// Kartu Destinasi persis gaya Gambar Kedua (Beranda Card):
+  /// Foto + Rating/Jarak + Judul + Lokasi + Foto Pengusul + 5 Ikon Fasilitas + Tombol Panorama 360° & Google Maps
+  Widget _buildBerandaStyleShareCard(SavedDestinationModel place) {
+    final distText =
+        '${place.distanceKm.toStringAsFixed(place.distanceKm.truncateToDouble() == place.distanceKm ? 0 : 1)} km';
+    const cardBg = Color(0xFFFFFCF7);
 
     return Container(
       decoration: BoxDecoration(
-        color: AppColors.bgCard,
+        color: cardBg,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppColors.sageBorder, width: 1.3),
+        border: Border.all(color: AppColors.warmBorder.withValues(alpha: 0.9)),
         boxShadow: [
           BoxShadow(
-            color: AppColors.ink.withValues(alpha: 0.07),
-            blurRadius: 16,
-            offset: const Offset(0, 6),
+            color: AppColors.ink.withValues(alpha: 0.06),
+            blurRadius: 14,
+            offset: const Offset(0, 5),
           ),
         ],
       ),
@@ -1162,7 +921,6 @@ class _DestinationStoryShareSheetState
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // 1. Foto Sampul Destinasi + Badge Kategori, Rating, Jarak & Hak Cipta Pengusul
           SizedBox(
             height: 148,
             width: double.infinity,
@@ -1174,20 +932,23 @@ class _DestinationStoryShareSheetState
                   destinationId: place.id,
                   destinationTitle: place.title,
                   fit: BoxFit.cover,
-                  cacheWidth: 700,
-                  fallback: const ColoredBox(color: AppColors.forest),
+                  cacheWidth: 640,
+                  fallback: const ColoredBox(color: AppColors.sage),
                 ),
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        AppColors.ink.withValues(alpha: 0.32),
-                        Colors.transparent,
-                        AppColors.ink.withValues(alpha: 0.85),
-                      ],
-                      stops: const [0.0, 0.42, 1.0],
+                Positioned.fill(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          AppColors.ink.withValues(alpha: 0.24),
+                          Colors.transparent,
+                          cardBg.withValues(alpha: 0.85),
+                          cardBg,
+                        ],
+                        stops: const [0.0, 0.42, 0.84, 1.0],
+                      ),
                     ),
                   ),
                 ),
@@ -1198,36 +959,13 @@ class _DestinationStoryShareSheetState
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Flexible(
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppColors.cream.withValues(alpha: 0.94),
-                            borderRadius: BorderRadius.circular(999),
-                          ),
-                          child: Text(
-                            'WISGO • ${place.categoryTag}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w800,
-                              color: AppColors.forest,
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 6),
                       Container(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 9,
                           vertical: 4,
                         ),
                         decoration: BoxDecoration(
-                          color: AppColors.ink.withValues(alpha: 0.72),
+                          color: AppColors.ink.withValues(alpha: 0.58),
                           borderRadius: BorderRadius.circular(999),
                         ),
                         child: Row(
@@ -1240,10 +978,39 @@ class _DestinationStoryShareSheetState
                             ),
                             const SizedBox(width: 3),
                             Text(
-                              '${place.rating} • ${place.distance}',
+                              '${place.rating} • $distText',
                               style: const TextStyle(
                                 fontSize: 11,
-                                fontWeight: FontWeight.w800,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 9,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.ink.withValues(alpha: 0.58),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.camera_alt_outlined,
+                              size: 12,
+                              color: AppColors.goldSoft,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              'Foto: ${place.resolvedProposerName}',
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
                                 color: Colors.white,
                               ),
                             ),
@@ -1253,69 +1020,11 @@ class _DestinationStoryShareSheetState
                     ],
                   ),
                 ),
-                Positioned(
-                  bottom: 10,
-                  left: 12,
-                  right: 12,
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Expanded(
-                        child: Row(
-                          children: [
-                            const Icon(
-                              Icons.place_rounded,
-                              size: 14,
-                              color: AppColors.goldSoft,
-                            ),
-                            const SizedBox(width: 4),
-                            Expanded(
-                              child: Text(
-                                '${place.subRegion}, ${place.province}',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: Colors.white,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 3,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.45),
-                          borderRadius: BorderRadius.circular(999),
-                          border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.25),
-                          ),
-                        ),
-                        child: Text(
-                          '📷 Foto: ${place.resolvedProposerName}',
-                          style: const TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.cream,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
               ],
             ),
           ),
-
-          // 2. Detail Lengkap Kartu Beranda di dalam Gambar Template
           Padding(
-            padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+            padding: const EdgeInsets.fromLTRB(12, 2, 12, 12),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -1324,166 +1033,126 @@ class _DestinationStoryShareSheetState
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
-                    fontSize: 15.5,
-                    fontWeight: FontWeight.w900,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
                     color: AppColors.ink,
-                    height: 1.25,
+                    height: 1.22,
                   ),
                 ),
-                const SizedBox(height: 8),
-
-                // Grid 2 Kolom Info Utama (Tiket Resmi & Estimasi Waktu/Medan)
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: AppColors.creamSubtle,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: AppColors.warmBorder),
-                  ),
-                  child: Column(
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: _buildTemplateDetailItem(
-                              icon: Icons.confirmation_number_outlined,
-                              label: 'Tiket Resmi Perda',
-                              value:
-                                  'Rp ${_formatRupiah(place.calcRates.tiket)} / org',
-                            ),
-                          ),
-                          Container(
-                            width: 1,
-                            height: 28,
-                            color: AppColors.warmBorder,
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: _buildTemplateDetailItem(
-                              icon: Icons.schedule_rounded,
-                              label: 'Jarak & Tempuh',
-                              value: '${place.distance} • ${place.duration}',
-                            ),
-                          ),
-                        ],
+                const SizedBox(height: 4),
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.location_on_rounded,
+                      size: 13,
+                      color: AppColors.brush,
+                    ),
+                    const SizedBox(width: 3),
+                    Expanded(
+                      child: Text(
+                        place.subRegion,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.muted,
+                        ),
                       ),
-                      const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 7),
-                        child: Divider(height: 1, color: AppColors.warmBorder),
-                      ),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: _buildTemplateDetailItem(
-                              icon: Icons.terrain_rounded,
-                              label: 'Kondisi Medan',
-                              value: place.terrainNote,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 9),
+                SizedBox(
+                  height: 30,
+                  child: Row(
+                    children: List.generate(
+                      place.facilities.take(5).length,
+                      (fIdx) {
+                        final fac = place.facilities[fIdx];
+                        final totalFac = place.facilities.take(5).length;
+                        return Expanded(
+                          child: Padding(
+                            padding: EdgeInsets.only(
+                              right: fIdx == totalFac - 1 ? 0 : 5,
+                            ),
+                            child: Container(
+                              height: 30,
+                              decoration: BoxDecoration(
+                                color: AppColors.creamSubtle,
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(
+                                  color: AppColors.warmBorder,
+                                ),
+                              ),
+                              alignment: Alignment.center,
+                              child: WisgoFacilityIcon(
+                                facilityName: fac,
+                                size: 18,
+                                fallbackIcon: _facilityFallbackIcon(fac),
+                              ),
                             ),
                           ),
-                          Container(
-                            width: 1,
-                            height: 28,
-                            color: AppColors.warmBorder,
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: _buildTemplateDetailItem(
-                              icon: Icons.verified_user_outlined,
-                              label: 'Fasilitas Kawasan',
-                              value: facilityText.isNotEmpty
-                                  ? facilityText
-                                  : 'Parkir • Musala • UMKM',
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
+                        );
+                      },
+                    ),
                   ),
                 ),
                 const SizedBox(height: 10),
-
-                // 3. Blok Navigasi Sistem Google Maps Card Beranda + QR Code
-                InkWell(
-                  onTap: _openGoogleMapsTarget,
-                  borderRadius: BorderRadius.circular(13),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 11,
-                      vertical: 9,
-                    ),
-                    decoration: BoxDecoration(
-                      color: AppColors.sage.withValues(alpha: 0.65),
-                      borderRadius: BorderRadius.circular(13),
-                      border: Border.all(color: AppColors.sageBorder),
-                    ),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 34,
-                          height: 34,
-                          decoration: BoxDecoration(
-                            color: AppColors.forest,
-                            borderRadius: BorderRadius.circular(10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: SizedBox(
+                        height: 36,
+                        child: OutlinedButton(
+                          onPressed: _open360Preview,
+                          style: OutlinedButton.styleFrom(
+                            backgroundColor: AppColors.creamSubtle,
+                            foregroundColor: AppColors.forest,
+                            side: const BorderSide(color: AppColors.sageBorder),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
                           ),
-                          alignment: Alignment.center,
-                          child: const Icon(
-                            Icons.location_on_rounded,
-                            color: AppColors.cream,
-                            size: 19,
-                          ),
-                        ),
-                        const SizedBox(width: 9),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Text(
-                                'RUTE GOOGLE MAPS CARD BERANDA',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w900,
-                                  letterSpacing: 0.5,
-                                  color: AppColors.forest,
-                                ),
-                              ),
-                              const SizedBox(height: 1),
-                              Text(
-                                '${mapTarget.label} (${mapTarget.lat.toStringAsFixed(4)}, ${mapTarget.lng.toStringAsFixed(4)})',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w800,
-                                  color: AppColors.ink,
-                                ),
-                              ),
-                              const Text(
-                                'Ketuk atau pindai untuk buka titik lokasi di Google Maps ↗',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppColors.forest,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        SizedBox(
-                          width: 38,
-                          height: 38,
-                          child: CustomPaint(
-                            painter: WisgoQrCodePainter(
-                              darkColor: AppColors.forest,
-                              lightColor: Colors.white,
+                          child: const Text(
+                            'Panorama 360°',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
                             ),
                           ),
                         ),
-                      ],
+                      ),
                     ),
-                  ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: SizedBox(
+                        height: 36,
+                        child: ElevatedButton.icon(
+                          onPressed: _openGoogleMaps,
+                          icon: const Icon(
+                            Icons.location_on_rounded,
+                            size: 14,
+                          ),
+                          label: const Text(
+                            'Google Maps ↗',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.forest,
+                            foregroundColor: AppColors.cream,
+                            elevation: 0,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -1493,21 +1162,20 @@ class _DestinationStoryShareSheetState
     );
   }
 
-  /// Template Kartu Gambar Lengkap untuk Trip Go
-  Widget _buildOpenTripVisualTemplateCard(OpenTripItem trip) {
+  /// Kartu Trip Go bersih sesuai tampilan asli Kartu Trip Go + tombol 360° & Google Maps
+  Widget _buildTripGoShareCard(OpenTripItem trip) {
     final availableSeats = trip.quotaMax - trip.quotaFilled;
-    final includeSummary = trip.includes.take(3).join(' • ');
 
     return Container(
       decoration: BoxDecoration(
         color: AppColors.bgCard,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppColors.sageBorder, width: 1.3),
+        border: Border.all(color: AppColors.warmBorder),
         boxShadow: [
           BoxShadow(
-            color: AppColors.ink.withValues(alpha: 0.07),
-            blurRadius: 16,
-            offset: const Offset(0, 6),
+            color: AppColors.ink.withValues(alpha: 0.06),
+            blurRadius: 14,
+            offset: const Offset(0, 5),
           ),
         ],
       ),
@@ -1515,9 +1183,8 @@ class _DestinationStoryShareSheetState
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // 1. Foto Sampul Trip Go + Kategori, Sisa Kursi & Tujuan Destinasi
           SizedBox(
-            height: 148,
+            height: 142,
             width: double.infinity,
             child: Stack(
               fit: StackFit.expand,
@@ -1527,7 +1194,7 @@ class _DestinationStoryShareSheetState
                   destinationId: trip.id,
                   destinationTitle: trip.singleDestination,
                   fit: BoxFit.cover,
-                  cacheWidth: 700,
+                  cacheWidth: 640,
                   fallback: const ColoredBox(color: AppColors.forest),
                 ),
                 DecoratedBox(
@@ -1536,11 +1203,11 @@ class _DestinationStoryShareSheetState
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
                       colors: [
-                        AppColors.ink.withValues(alpha: 0.32),
+                        AppColors.ink.withValues(alpha: 0.22),
                         Colors.transparent,
-                        AppColors.ink.withValues(alpha: 0.85),
+                        AppColors.ink.withValues(alpha: 0.78),
                       ],
-                      stops: const [0.0, 0.42, 1.0],
+                      stops: const [0.0, 0.45, 1.0],
                     ),
                   ),
                 ),
@@ -1551,32 +1218,27 @@ class _DestinationStoryShareSheetState
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Flexible(
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppColors.cream.withValues(alpha: 0.94),
-                            borderRadius: BorderRadius.circular(999),
-                          ),
-                          child: Text(
-                            'TRIP GO • ${trip.category}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w800,
-                              color: AppColors.forest,
-                            ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.cream.withValues(alpha: 0.94),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          trip.category,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.forest,
                           ),
                         ),
                       ),
-                      const SizedBox(width: 6),
                       Container(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 9,
+                          horizontal: 10,
                           vertical: 4,
                         ),
                         decoration: BoxDecoration(
@@ -1587,11 +1249,11 @@ class _DestinationStoryShareSheetState
                         ),
                         child: Text(
                           availableSeats > 0
-                              ? 'Sisa $availableSeats Kursi • ${trip.duration}'
-                              : 'Kuota Penuh • ${trip.duration}',
+                              ? 'Sisa $availableSeats Kursi'
+                              : 'Penuh',
                           style: const TextStyle(
                             fontSize: 11,
-                            fontWeight: FontWeight.w800,
+                            fontWeight: FontWeight.w700,
                             color: AppColors.cream,
                           ),
                         ),
@@ -1608,7 +1270,7 @@ class _DestinationStoryShareSheetState
                       const Icon(
                         Icons.location_on_rounded,
                         size: 14,
-                        color: AppColors.goldSoft,
+                        color: AppColors.sage,
                       ),
                       const SizedBox(width: 4),
                       Expanded(
@@ -1618,7 +1280,7 @@ class _DestinationStoryShareSheetState
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
                             fontSize: 12,
-                            fontWeight: FontWeight.w800,
+                            fontWeight: FontWeight.w700,
                             color: Colors.white,
                           ),
                         ),
@@ -1627,18 +1289,18 @@ class _DestinationStoryShareSheetState
                       Container(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 8,
-                          vertical: 3,
+                          vertical: 2,
                         ),
                         decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.45),
-                          borderRadius: BorderRadius.circular(999),
+                          color: Colors.white.withValues(alpha: 0.22),
+                          borderRadius: BorderRadius.circular(6),
                         ),
                         child: Text(
-                          '★ ${trip.organizer.rating} • ${trip.organizer.name}',
+                          trip.duration,
                           style: const TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w700,
-                            color: AppColors.cream,
+                            color: Colors.white,
                           ),
                         ),
                       ),
@@ -1648,10 +1310,8 @@ class _DestinationStoryShareSheetState
               ],
             ),
           ),
-
-          // 2. Detail Lengkap Kartu Trip Go di dalam Gambar Template
           Padding(
-            padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+            padding: const EdgeInsets.all(12),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -1660,215 +1320,156 @@ class _DestinationStoryShareSheetState
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
-                    fontSize: 15.5,
-                    fontWeight: FontWeight.w900,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
                     color: AppColors.ink,
-                    height: 1.25,
                   ),
                 ),
-                const SizedBox(height: 8),
-
-                // Grid 2x2 Info Trip Go (Jadwal, Biaya, Pemandu, Fasilitas)
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: AppColors.creamSubtle,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: AppColors.warmBorder),
-                  ),
-                  child: Column(
-                    children: [
-                      Row(
+                const SizedBox(height: 5),
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.calendar_today_rounded,
+                      size: 13,
+                      color: AppColors.muted,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        '${trip.departureDate} • ${trip.departureTime}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.muted,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.pin_drop_outlined,
+                      size: 14,
+                      color: AppColors.brush,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        'Titik Kumpul: ${trip.meetingPointName}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.ink,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Expanded(
+                      child: Row(
                         children: [
-                          Expanded(
-                            child: _buildTemplateDetailItem(
-                              icon: Icons.calendar_today_rounded,
-                              label: 'Jadwal Berangkat',
-                              value:
-                                  '${trip.departureDate} • ${trip.departureTime}',
-                            ),
+                          const Icon(
+                            Icons.verified_rounded,
+                            size: 14,
+                            color: AppColors.success,
                           ),
-                          Container(
-                            width: 1,
-                            height: 28,
-                            color: AppColors.warmBorder,
-                          ),
-                          const SizedBox(width: 10),
+                          const SizedBox(width: 5),
                           Expanded(
-                            child: _buildTemplateDetailItem(
-                              icon: Icons.payments_outlined,
-                              label: 'Biaya Patungan',
-                              value:
-                                  'Rp ${_formatRupiah(trip.pricePerPerson)} / org',
+                            child: Text(
+                              '${trip.organizer.name} • ★ ${trip.organizer.rating}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.ink,
+                              ),
                             ),
                           ),
                         ],
                       ),
-                      const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 7),
-                        child: Divider(height: 1, color: AppColors.warmBorder),
+                    ),
+                    Text(
+                      'Rp ${_formatRupiah(trip.pricePerPerson)} / org',
+                      style: const TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.forest,
                       ),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: _buildTemplateDetailItem(
-                              icon: Icons.verified_rounded,
-                              label: 'Pemandu Berlisensi',
-                              value: trip.organizer.name,
-                            ),
-                          ),
-                          Container(
-                            width: 1,
-                            height: 28,
-                            color: AppColors.warmBorder,
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: _buildTemplateDetailItem(
-                              icon: Icons.check_circle_outline_rounded,
-                              label: 'Sudah Termasuk',
-                              value: includeSummary.isNotEmpty
-                                  ? includeSummary
-                                  : 'Tiket • Pemandu • Asuransi',
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 10),
-
-                // 3. Blok Navigasi Sistem Google Maps Titik Kumpul & Tujuan Trip Go + QR Code
-                InkWell(
-                  onTap: _openGoogleMapsTarget,
-                  borderRadius: BorderRadius.circular(13),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 11,
-                      vertical: 9,
-                    ),
-                    decoration: BoxDecoration(
-                      color: AppColors.sage.withValues(alpha: 0.65),
-                      borderRadius: BorderRadius.circular(13),
-                      border: Border.all(color: AppColors.sageBorder),
-                    ),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 34,
-                          height: 34,
-                          decoration: BoxDecoration(
-                            color: AppColors.forest,
-                            borderRadius: BorderRadius.circular(10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: SizedBox(
+                        height: 36,
+                        child: OutlinedButton(
+                          onPressed: _open360Preview,
+                          style: OutlinedButton.styleFrom(
+                            backgroundColor: AppColors.creamSubtle,
+                            foregroundColor: AppColors.forest,
+                            side: const BorderSide(color: AppColors.sageBorder),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
                           ),
-                          alignment: Alignment.center,
-                          child: const Icon(
-                            Icons.pin_drop_rounded,
-                            color: AppColors.cream,
-                            size: 19,
-                          ),
-                        ),
-                        const SizedBox(width: 9),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Text(
-                                'TITIK KUMPUL & RUTE GOOGLE MAPS TRIP GO',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w900,
-                                  letterSpacing: 0.5,
-                                  color: AppColors.forest,
-                                ),
-                              ),
-                              const SizedBox(height: 1),
-                              Text(
-                                '${trip.meetingPointName} (${trip.meetingPointLat.toStringAsFixed(4)}, ${trip.meetingPointLng.toStringAsFixed(4)})',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w800,
-                                  color: AppColors.ink,
-                                ),
-                              ),
-                              Text(
-                                '${trip.meetingPointAddress} • Ketuk buka Google Maps ↗',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppColors.forest,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        SizedBox(
-                          width: 38,
-                          height: 38,
-                          child: CustomPaint(
-                            painter: WisgoQrCodePainter(
-                              darkColor: AppColors.forest,
-                              lightColor: Colors.white,
+                          child: const Text(
+                            'Panorama 360°',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
                             ),
                           ),
                         ),
-                      ],
+                      ),
                     ),
-                  ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: SizedBox(
+                        height: 36,
+                        child: ElevatedButton.icon(
+                          onPressed: _openGoogleMaps,
+                          icon: const Icon(
+                            Icons.location_on_rounded,
+                            size: 14,
+                          ),
+                          label: const Text(
+                            'Google Maps ↗',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.forest,
+                            foregroundColor: AppColors.cream,
+                            elevation: 0,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
           ),
         ],
       ),
-    );
-  }
-
-  Widget _buildTemplateDetailItem({
-    required IconData icon,
-    required String label,
-    required String value,
-  }) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Icon(icon, size: 14, color: AppColors.forest),
-        const SizedBox(width: 5),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.muted,
-                ),
-              ),
-              const SizedBox(height: 1),
-              Text(
-                value,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.ink,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
     );
   }
 

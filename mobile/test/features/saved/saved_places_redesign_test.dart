@@ -101,9 +101,10 @@ void main() {
     expect(find.text('Bagikan Pengalaman Anda'), findsOneWidget);
 
     await tester.enterText(find.byType(TextField).last, 'Sangat asri dan tarif transparan!');
+    await tester.ensureVisible(find.text('Kirim Ulasan'));
     await tester.tap(find.text('Kirim Ulasan'));
     await tester.pumpAndSettle();
-    expect(find.text('"Sangat asri dan tarif transparan!"'), findsOneWidget);
+    expect(find.textContaining('Sangat asri dan tarif transparan!'), findsOneWidget);
   });
 
   testWidgets('Usul Wisata modal opens and renders without unbounded layout error', (tester) async {
