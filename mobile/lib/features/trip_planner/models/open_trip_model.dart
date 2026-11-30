@@ -464,6 +464,8 @@ class OpenTripItem {
 
   int quotaMax;
   int quotaFilled;
+  bool isRegisteredAndPaid;
+  String paidBookingCode;
 
   /// ATURAN UTAMA 6: Verifikasi penyelenggara terjamin (7 Poin)
   final VerifiedOrganizer organizer;
@@ -519,6 +521,8 @@ class OpenTripItem {
     this.isDirectWisgoEscrow = true,
     required this.quotaMax,
     required this.quotaFilled,
+    this.isRegisteredAndPaid = false,
+    this.paidBookingCode = '',
     required this.organizer,
     required this.offlineRules,
     required this.itinerary,
@@ -595,6 +599,30 @@ class OpenTripItem {
 
   int get availableSeats => quotaMax - quotaFilled;
 
+  String get resolvedCanonicalTripId {
+    final raw = id.trim();
+    switch (raw.toUpperCase()) {
+      case 'TRIP-HARAU-01':
+      case 'TRP-001':
+      case 'ST1':
+        return 'st1';
+      case 'TRIP-MANDEH-02':
+      case 'TRP-002':
+      case 'ST2':
+        return 'st2';
+      case 'TRIP-LAWANG-03':
+      case 'TRP-003':
+      case 'ST3':
+        return 'st3';
+      case 'TRIP-PAGARUYUNG-04':
+      case 'TRP-004':
+      case 'ST4':
+        return 'st4';
+      default:
+        return raw.isEmpty ? 'st1' : raw;
+    }
+  }
+
   OpenTripItem copyWith({
     String? id,
     String? userId,
@@ -621,6 +649,8 @@ class OpenTripItem {
     bool? isDirectWisgoEscrow,
     int? quotaMax,
     int? quotaFilled,
+    bool? isRegisteredAndPaid,
+    String? paidBookingCode,
     VerifiedOrganizer? organizer,
     List<OfflineTripRule>? offlineRules,
     List<TripItineraryStep>? itinerary,
@@ -658,6 +688,8 @@ class OpenTripItem {
       isDirectWisgoEscrow: isDirectWisgoEscrow ?? this.isDirectWisgoEscrow,
       quotaMax: quotaMax ?? this.quotaMax,
       quotaFilled: quotaFilled ?? this.quotaFilled,
+      isRegisteredAndPaid: isRegisteredAndPaid ?? this.isRegisteredAndPaid,
+      paidBookingCode: paidBookingCode ?? this.paidBookingCode,
       organizer: organizer ?? this.organizer,
       offlineRules: offlineRules ?? this.offlineRules,
       itinerary: itinerary ?? this.itinerary,

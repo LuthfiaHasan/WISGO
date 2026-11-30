@@ -75,7 +75,10 @@ class _OpenTripCardState extends State<OpenTripCard> {
       backgroundColor: Colors.transparent,
       builder: (_) => OpenTripPaymentSheet(trip: widget.trip),
     );
-    if (mounted) widget.onTripUpdated?.call();
+    if (mounted) {
+      setState(() {});
+      widget.onTripUpdated?.call();
+    }
   }
 
   void _toggleMeetingReminder() {
@@ -505,14 +508,18 @@ class _OpenTripCardState extends State<OpenTripCard> {
                       child: Row(
                         children: [
                           _buildQuietShortcut(
-                            icon: Icons.forum_outlined,
-                            label: 'Chat',
+                            icon: canUserAccessTripGroupChat(trip)
+                                ? Icons.forum_rounded
+                                : Icons.lock_outline_rounded,
+                            label: canUserAccessTripGroupChat(trip)
+                                ? 'Chat ✓'
+                                : 'Chat 🔒',
                             onTap: () {
-                              showModalBottomSheet(
-                                context: context,
-                                isScrollControlled: true,
-                                backgroundColor: Colors.transparent,
-                                builder: (_) => TripGroupChatSheet(trip: trip),
+                              openTripGroupChatGuarded(
+                                context,
+                                trip: trip,
+                                onProceedToDaftarAndBayar:
+                                    _handleDaftarAndBayar,
                               );
                             },
                           ),

@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
+import '../../../../core/network/api_client.dart';
+import '../../../../core/network/api_config.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../models/open_trip_model.dart';
+import 'trip_group_chat_sheet.dart';
 import '../../services/trip_eticket_store.dart';
 import 'trip_eticket_sheet.dart';
 
@@ -51,7 +54,7 @@ class _OpenTripPaymentSheetState extends State<OpenTripPaymentSheet> {
   int get _availableSlots => widget.trip.quotaMax - widget.trip.quotaFilled;
   int get _totalAmount => widget.trip.pricePerPerson * _participantCount;
 
-  void _processPayment() {
+  Future<void> _processPayment() async {
     setState(() => _isProcessing = true);
 
     Future.delayed(const Duration(milliseconds: 1100), () {
