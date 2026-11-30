@@ -1,0 +1,59 @@
+package push
+
+import "time"
+
+// DeviceToken merepresentasikan entri registrasi token FCM perangkat (guest maupun user login)
+type DeviceToken struct {
+	ID                   string    `json:"id"`
+	DeviceID             string    `json:"device_id"`
+	UserID               string    `json:"user_id,omitempty"`
+	FCMToken             string    `json:"fcm_token"`
+	Platform             string    `json:"platform"`
+	LastLat              *float64  `json:"last_lat,omitempty"`
+	LastLng              *float64  `json:"last_lng,omitempty"`
+	NotificationsEnabled bool      `json:"notifications_enabled"`
+	LastSeenAt           time.Time `json:"last_seen_at"`
+	UpdatedAt            time.Time `json:"updated_at"`
+}
+
+// DeviceTarget merepresentasikan perangkat Android aktif yang masuk dalam radius pengiriman push
+type DeviceTarget struct {
+	DeviceID   string  `json:"device_id"`
+	UserID     string  `json:"user_id,omitempty"`
+	FCMToken   string  `json:"fcm_token"`
+	Platform   string  `json:"platform"`
+	DistanceKm float64 `json:"distance_km"`
+}
+
+// RegisterDeviceRequest payload POST /api/v1/devices/register
+type RegisterDeviceRequest struct {
+	DeviceID             string   `json:"device_id"`
+	FCMToken             string   `json:"fcm_token"`
+	Platform             string   `json:"platform"`
+	Latitude             *float64 `json:"latitude,omitempty"`
+	Longitude            *float64 `json:"longitude,omitempty"`
+	NotificationsEnabled *bool    `json:"notifications_enabled,omitempty"`
+}
+
+// RadiusNotificationRecord entri riwayat broadcast notifikasi berbasis radius di tabel notifikasi
+type RadiusNotificationRecord struct {
+	ID               string    `json:"id"`
+	NotificationType string    `json:"notification_type"`
+	Title            string    `json:"title"`
+	Message          string    `json:"message"`
+	ReferenceID      string    `json:"reference_id,omitempty"`
+	TargetScope      string    `json:"target_scope"`
+	TargetLat        float64   `json:"target_lat"`
+	TargetLng        float64   `json:"target_lng"`
+	RadiusKm         float64   `json:"radius_km"`
+	DistanceKm       float64   `json:"distance_km,omitempty"`
+	CreatedAt        time.Time `json:"created_at"`
+}
+
+// PushMessage payload pengiriman notifikasi ke FCM HTTP v1
+type PushMessage struct {
+	Token string            `json:"token"`
+	Title string            `json:"title"`
+	Body  string            `json:"body"`
+	Data  map[string]string `json:"data,omitempty"`
+}

@@ -102,9 +102,12 @@ type Destination struct {
 	DistanceKm    float64   `json:"distance_km"`     // Statistik Keputusan #1 (Jarak dari posisi user / Padang)
 	TravelTimeMin int       `json:"travel_time_min"` // Statistik Keputusan #2 (Estimasi waktu tempuh menit)
 	EstimatedCost float64   `json:"estimated_cost"`  // Statistik Keputusan #4 (Biaya tiket dasar resmi Perda)
-	IsHiddenGem        bool      `json:"is_hidden_gem"`   // Penanda wajib tampil kartu Tips Menjaga Tempat
-	VerificationStatus string    `json:"verification_status,omitempty"` // verified (default), pending (menunggu kurasi admin), rejected
-	QRPlacardCode      string    `json:"qr_placard_code,omitempty"`
+	IsHiddenGem        bool       `json:"is_hidden_gem"`   // Penanda wajib tampil kartu Tips Menjaga Tempat
+	VerificationStatus string     `json:"verification_status,omitempty"` // verified (default), pending (menunggu kurasi admin), rejected
+	VerifiedAt         *time.Time `json:"verified_at,omitempty"`
+	NotificationSentAt *time.Time `json:"notification_sent_at,omitempty"`
+	IsNew              bool       `json:"is_new,omitempty"`
+	QRPlacardCode      string     `json:"qr_placard_code,omitempty"`
 	OpeningHours  string    `json:"opening_hours,omitempty"`
 	WeatherStatus string    `json:"weather_status,omitempty"` // Status cuaca ringkas (Poin 7)
 	Weather       *WeatherInfo `json:"weather,omitempty"`     // Data cuaca real-time per kota/kabupaten (Poin 7)
