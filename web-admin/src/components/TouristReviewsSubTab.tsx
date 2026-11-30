@@ -364,7 +364,10 @@ export const TouristReviewsSubTab: React.FC<TouristReviewsSubTabProps> = ({
                         )}
                         {rev.is_gps_verified && (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-[#1E9E5A]/15 text-[#166534]">
-                            <ShieldCheck className="w-3 h-3" /> GPS Terverifikasi
+                            <ShieldCheck className="w-3 h-3" />{' '}
+                            {rev.review_source === 'TRIP_GO'
+                              ? 'Verified Selesai Trip Go'
+                              : 'Verified Check-In GPS'}
                           </span>
                         )}
                         {rev.is_important && (

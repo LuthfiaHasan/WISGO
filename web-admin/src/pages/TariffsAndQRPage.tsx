@@ -287,8 +287,22 @@ export const TariffsAndQRPage: React.FC<TariffsAndQRPageProps> = ({
                       {trf.item_name}
                     </th>
                     <td className="py-4 px-5">
-                      <span className="inline-block px-3 py-1 rounded-full text-xs font-bold bg-[#F6F3EC] border border-[#CFD8BE] text-[#234B24]">
-                        {trf.category || 'Tiket Masuk'}
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-[#F6F3EC] border border-[#CFD8BE] text-[#234B24]">
+                        <img
+                          src={
+                            (trf.category || '').toLowerCase().includes('parkir')
+                              ? '/assets/icons/ikon-fasilitas/fac_parkir.png'
+                              : (trf.category || '').toLowerCase().includes('perahu') ||
+                                  (trf.category || '').toLowerCase().includes('sewa')
+                                ? '/assets/icons/ikon-fasilitas/fac_kapal.png'
+                                : (trf.category || '').toLowerCase().includes('pemandu')
+                                  ? '/assets/icons/ikon-fasilitas/fac_pemandu.png'
+                                  : '/assets/icons/ikon-fasilitas/fac_loket.png'
+                          }
+                          alt=""
+                          className="w-4 h-4 object-contain shrink-0"
+                        />
+                        <span>{trf.category || 'Tiket Masuk'}</span>
                       </span>
                     </td>
                     <td className="py-4 px-5 font-extrabold text-[#234B24]">

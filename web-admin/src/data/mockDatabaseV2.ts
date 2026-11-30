@@ -7,6 +7,7 @@
 import {
   Category,
   Destination,
+  DestinationClosureReport,
   IndikatorMedan,
   AturanDestinasi,
   OfficialTariff,
@@ -50,6 +51,7 @@ export const SEED_CATEGORIES: Category[] = [
     id: 'cat-alam-geopark',
     slug: 'alam-geopark',
     name: 'Alam & Geopark',
+    icon_url: '/assets/synced/cat_alam_geopark.svg',
     module_type: 'destination',
     description: 'Bentang alam, tebing granit purba, ngarai, danau pegunungan, pesisir bahari, dan geopark Sumbar.',
   },
@@ -57,6 +59,7 @@ export const SEED_CATEGORIES: Category[] = [
     id: 'cat-budaya-nagari',
     slug: 'budaya-nagari',
     name: 'Budaya & Nagari',
+    icon_url: '/assets/synced/cat_budaya_nagari.svg',
     module_type: 'destination',
     description: 'Warisan sejarah Minangkabau, rumah gadang, desa adat tertua, dan situs UNESCO.',
   },
@@ -64,6 +67,7 @@ export const SEED_CATEGORIES: Category[] = [
     id: 'cat-hidden-gem',
     slug: 'hidden-gem',
     name: 'Hidden Gem',
+    icon_url: '/assets/synced/cat_hidden_gem.svg',
     module_type: 'destination',
     description: 'Destinasi alami tersembunyi yang asri, minim keramaian, dan membutuhkan edukasi kelestarian.',
   },
@@ -71,6 +75,7 @@ export const SEED_CATEGORIES: Category[] = [
     id: 'cat-religi',
     slug: 'religi',
     name: 'Religi',
+    icon_url: '/assets/synced/cat_religi.svg',
     module_type: 'destination',
     description: 'Masjid bersejarah berarsitektur Minangkabau, surau tarekat, dan wisata dakwah.',
   },
@@ -78,6 +83,7 @@ export const SEED_CATEGORIES: Category[] = [
     id: 'cat-kuliner',
     slug: 'kuliner',
     name: 'Kuliner',
+    icon_url: '/assets/synced/cat_kuliner.svg',
     module_type: 'destination',
     description: 'Sentra kuliner Minangkabau otentik, los lambuang pasar tradisional, dan kawa daun.',
   },
@@ -2692,5 +2698,43 @@ export const SEED_SHUNLU_POIS: import('../types/contract').ShunluPoiItem[] = [
     longitude: 100.385,
     address: 'Jl. Raya Bukittinggi - Padang',
     is_active: true,
+  },
+];
+
+// ============================================================================
+// 26. SEED LAPORAN KONDISI & PENUTUPAN LOKASI WISATA (BENCANA / GALODO / TUTUP)
+// ============================================================================
+export const SEED_DESTINATION_REPORTS: DestinationClosureReport[] = [
+  {
+    id: 'drep-001',
+    destination_id: 'dest-013',
+    destination_name: 'Air Terjun Lembah Anai',
+    city_regency: 'Kab. Tanah Datar',
+    report_category: 'bencana_galodo',
+    description:
+      'Akses pelataran dekat air terjun terdampak luapan air bah/galodo dan material batu. Mohon tinjauan untuk penutupan sementara demi keselamatan wisatawan.',
+    photo_evidence: '/assets/scenery/harau.jpg',
+    reporter_name: 'Rian Pratama',
+    reporter_phone: '+6281377889901',
+    latitude: -0.4835,
+    longitude: 100.3375,
+    status: 'pending',
+    created_at: '2026-11-29T08:30:00Z',
+  },
+  {
+    id: 'drep-002',
+    destination_id: 'dest-018',
+    destination_name: 'Taman Wisata Batu Kapal Solok Selatan',
+    city_regency: 'Kab. Solok Selatan',
+    report_category: 'rusak_berat',
+    description:
+      'Jembatan kayu penyeberangan menuju goa batu kapal patah akibat banjir sungai minggu lalu, lokasi belum aman dikunjungi.',
+    photo_evidence: '/assets/scenery/mandeh.jpg',
+    reporter_name: 'Nur Aisyah',
+    reporter_phone: '+6281299887766',
+    latitude: -1.5224,
+    longitude: 101.2814,
+    status: 'pending',
+    created_at: '2026-11-29T14:15:00Z',
   },
 ];

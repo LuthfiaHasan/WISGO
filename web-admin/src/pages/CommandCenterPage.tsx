@@ -278,7 +278,7 @@ export const CommandCenterPage: React.FC<CommandCenterPageProps> = ({
           className={`h-9 px-3.5 rounded-lg text-xs font-bold flex items-center gap-2 ${activeTab === 'sos' ? 'bg-[#234B24] text-white' : 'text-[#4A5248] hover:bg-[#234B24]/5'
             }`}
         >
-          <Phone className="w-3.5 h-3.5 text-[#F26B4B]" />
+          <img src="/assets/icons/ikon-kategori/cat_darurat.png" alt="" className="w-4 h-4 object-contain shrink-0" />
           <span>Kontak Darurat &amp; Alat SOS</span>
         </button>
 
@@ -288,7 +288,7 @@ export const CommandCenterPage: React.FC<CommandCenterPageProps> = ({
           className={`h-9 px-3.5 rounded-lg text-xs font-bold flex items-center gap-2 ${activeTab === 'news' ? 'bg-[#234B24] text-white' : 'text-[#4A5248] hover:bg-[#234B24]/5'
             }`}
         >
-          <Newspaper className="w-3.5 h-3.5 text-[#1E9E5A]" />
+          <img src="/assets/icons/ikon-kategori/cat_shunlu.png" alt="" className="w-4 h-4 object-contain shrink-0" />
           <span>Berita Wisata &amp; Bencana</span>
           <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-white/20 font-bold">
             {sosNews.filter((n) => n.is_published).length}

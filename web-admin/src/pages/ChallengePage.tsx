@@ -67,19 +67,31 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
     UserChallengeRewardsRepo.getAll()
   );
 
-  // Tab 2: 5 Levels & 10-Spot Digital Passport
+  // Tab 2: 5 Levels (Single-Input Auto-Calculation) & 10-Spot Digital Passport
+  const [levelStepPoint, setLevelStepPoint] = useState<number>(() =>
+    AdventurerLevelsRepo.getStepPoint()
+  );
+  const [levelStepInput, setLevelStepInput] = useState<string>(() =>
+    String(AdventurerLevelsRepo.getStepPoint())
+  );
   const [adventurerLevels, setAdventurerLevels] = useState<AdventurerLevelConfig[]>(() =>
     AdventurerLevelsRepo.getAll()
   );
   const passportSpots = useMemo(() => PassportSpotsRepo.getAll(), []);
   const stempVisits = useMemo(() => StempVisitsRepo.getAll(), []);
-  const [editingLevel, setEditingLevel] = useState<AdventurerLevelConfig | null>(null);
-  const [levelFormTitle, setLevelFormTitle] = useState('');
-  const [levelFormTrips, setLevelFormTrips] = useState(0);
-  const [levelFormCheckpoints, setLevelFormCheckpoints] = useState(0);
-  const [levelFormXp, setLevelFormXp] = useState(0);
-  const [levelFormMaxXp, setLevelFormMaxXp] = useState(300);
-  const [levelFormPerks, setLevelFormPerks] = useState('');
+
+  const parsedPreviewStep = useMemo(() => {
+    const n = Math.round(Number(levelStepInput));
+    return Number.isFinite(n) && n >= 10 ? n : levelStepPoint;
+  }, [levelStepInput, levelStepPoint]);
+
+  const previewLevels = useMemo(() => {
+    return adventurerLevels.map((lvl) => ({
+      ...lvl,
+      min_xp: lvl.level === 1 ? 0 : (lvl.level - 1) * parsedPreviewStep + 1,
+      max_xp: lvl.level === 5 ? parsedPreviewStep * 5 : lvl.level * parsedPreviewStep,
+    }));
+  }, [adventurerLevels, parsedPreviewStep]);
 
   // Tab 3: Jejak WISGO Profiles
   const [userProfiles, setUserProfiles] = useState<UserProfileExperience[]>(() =>
@@ -288,21 +300,22 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
     showToast(`E-Sertifikat Gubernur (${certCode}) diterbitkan untuk ${user.full_name}!`, 'success');
   };
 
-  const handleSaveLevel = (e: React.FormEvent) => {
+  const handleSaveLevelStepPoint = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingLevel) return;
-    const updated = AdventurerLevelsRepo.updateLevel({
-      ...editingLevel,
-      title: levelFormTitle.trim() || editingLevel.title,
-      min_trips: Number(levelFormTrips),
-      min_checkpoints: Number(levelFormCheckpoints),
-      min_xp: Number(levelFormXp),
-      max_xp: Number(levelFormMaxXp),
-      perk_description: levelFormPerks.trim() || editingLevel.perk_description,
-    });
-    setAdventurerLevels(updated);
-    setEditingLevel(null);
-    showToast(`Kriteria Level ${editingLevel.level} (${editingLevel.name}) diperbarui.`, 'success');
+    const num = Math.round(Number(levelStepInput));
+    if (!Number.isFinite(num) || num < 10) {
+      showToast('Poin dasar per level minimal 10 poin.', 'warning');
+      return;
+    }
+    const { settings, levels } = AdventurerLevelsRepo.setStepPoint(num);
+    setLevelStepPoint(settings.level_step_point);
+    setLevelStepInput(String(settings.level_step_point));
+    setAdventurerLevels(levels);
+    setUserProfiles(UserProfilesRepo.getAll());
+    showToast(
+      `Konfigurasi Level diperbarui: Kelipatan ${settings.level_step_point} poin per level (5 level otomatis terhitung).`,
+      'success'
+    );
   };
 
   const handleVerifyJejakItem = (profileId: string, itemIdx: number) => {
@@ -313,7 +326,7 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
     );
     const target = user.experience_history[itemIdx];
     const nextXp = user.total_xp + (target?.xp_earned || 100);
-    const nextLevel = calculateAdventurerLevel(nextXp);
+    const nextLevel = calculateAdventurerLevel(nextXp, levelStepPoint);
     const nextVisited = user.visited_count + 1;
 
     const updatedUser: UserProfileExperience = {
@@ -469,10 +482,10 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
       >
         {(
           [
-            { key: 'checkin', label: 'Check-In & Tantangan', icon: <Trophy className="w-3.5 h-3.5" /> },
-            { key: 'levels', label: '5 Level & Paspor Digital', icon: <Award className="w-3.5 h-3.5 text-[#F59E0B]" /> },
-            { key: 'profiles', label: 'Jejak WISGO & Riwayat', icon: <Users className="w-3.5 h-3.5 text-[#3B82F6]" /> },
-            { key: 'templates', label: 'Template Share Jejak WISGO', icon: <Share2 className="w-3.5 h-3.5 text-[#F26B4B]" /> },
+            { key: 'checkin', label: 'Check-In & Tantangan', icon: <img src="/assets/icons/ikon-kategori/cat_checkin.png" alt="" className="w-4 h-4 object-contain shrink-0" /> },
+            { key: 'levels', label: '5 Level & Paspor Digital', icon: <img src="/assets/icons/ikon-kategori/cat_paspor.png" alt="" className="w-4 h-4 object-contain shrink-0" /> },
+            { key: 'profiles', label: 'Jejak WISGO & Riwayat', icon: <img src="/assets/icons/ikon-kategori/cat_peta.png" alt="" className="w-4 h-4 object-contain shrink-0" /> },
+            { key: 'templates', label: 'Branding Kartu Foto Share', icon: <Share2 className="w-3.5 h-3.5 text-[#F26B4B]" /> },
           ] as const
         ).map((tab) => (
           <button
@@ -721,74 +734,118 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
       {/* ==================================================================== */}
       {activeTab === 'levels' && (
         <div className="space-y-6">
-          <section className="bg-white rounded-2xl p-6 border border-[#234B24]/8 shadow-sm space-y-5">
-            <div>
-              <h2 className="text-base font-extrabold text-[#1B1F1A] flex items-center gap-2">
-                <Award className="w-5 h-5 text-[#F59E0B]" />
-                <span>5 Tingkatan Level &amp; Lencana Petualang WISGO</span>
-              </h2>
-              <p className="text-xs text-[#4A5248] mt-0.5">
-                Ambang XP resmi: Pemula (0–299), Penjelajah (300–699), Petualang (700–1199), Perintis (1200–1999), Pengelana (2000+ XP).
-              </p>
+          <section className="bg-white rounded-2xl p-5 sm:p-6 border border-[#234B24]/10 shadow-sm space-y-5">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-[#234B24]/10">
+              <div>
+                <h2 className="text-base font-extrabold text-[#1B1F1A] flex items-center gap-2">
+                  <Award className="w-5 h-5 text-[#F59E0B]" />
+                  <span>Pengaturan 5 Level Petualang (1-Input Otomatis)</span>
+                </h2>
+                <p className="text-xs text-[#4A5248] mt-0.5">
+                  Atur 1 angka kelipatan poin dasar. Seluruh ambang minimal 5 level dihitung otomatis dan tersimpan sebagai satu sumber kebenaran.
+                </p>
+              </div>
+
+              <form
+                onSubmit={handleSaveLevelStepPoint}
+                className="flex flex-wrap items-end gap-2.5 shrink-0"
+              >
+                <div>
+                  <label
+                    htmlFor="level-step-point-input"
+                    className="block text-[11px] font-bold text-[#234B24] mb-1"
+                  >
+                    Batas Poin Level 1 (0 s/d ...)
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    <span className="h-10 px-2.5 rounded-xl bg-[#E4E9DA] text-xs font-mono font-extrabold text-[#234B24] inline-flex items-center">
+                      0 –
+                    </span>
+                    <input
+                      id="level-step-point-input"
+                      type="number"
+                      min={10}
+                      max={10000}
+                      step={10}
+                      value={levelStepInput}
+                      onChange={(e) => setLevelStepInput(e.target.value)}
+                      className="w-28 h-10 px-3 rounded-xl bg-[#F6F3EC] border border-[#234B24]/20 text-sm font-mono font-extrabold text-[#1B1F1A] focus:outline-none focus:ring-2 focus:ring-[#234B24]"
+                    />
+                    <span className="text-xs font-bold text-[#5A655A]">poin</span>
+                  </div>
+                </div>
+                <button
+                  type="submit"
+                  className="h-10 px-4 rounded-xl bg-[#234B24] hover:bg-[#1B3B1C] text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition"
+                >
+                  <Sliders className="w-3.5 h-3.5" />
+                  <span>Simpan Tier</span>
+                </button>
+              </form>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {adventurerLevels.map((lvl) => (
+            {parsedPreviewStep !== levelStepPoint && (
+              <div className="px-3.5 py-2.5 rounded-xl bg-[#FEF3C7] border border-[#F59E0B]/40 text-xs font-semibold text-[#92400E] flex items-center justify-between gap-2">
+                <span>
+                  Pratinjau langsung aktif (kelipatan <strong>{parsedPreviewStep} poin</strong>). Klik <strong>Simpan Level</strong> untuk menerapkan ke sistem.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setLevelStepInput(String(levelStepPoint))}
+                  className="text-[11px] font-bold underline shrink-0"
+                >
+                  Reset ({levelStepPoint})
+                </button>
+              </div>
+            )}
+
+            {/* Live Preview 5 Level Otomatis (Tanpa Card-in-Card) */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
+              {previewLevels.map((lvl) => (
                 <div
                   key={lvl.level}
-                  className="p-5 rounded-3xl border-2 border-[#CFD8BE] bg-[#F6F3EC]/50 flex flex-col justify-between space-y-4"
+                  className="p-4 rounded-2xl border border-[#234B24]/15 bg-[#F6F3EC]/60 flex flex-col justify-between gap-3"
                 >
-                  <div className="space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className="px-2.5 py-0.5 rounded-full text-[10px] font-black text-white"
+                      style={{ backgroundColor: lvl.badge_color }}
+                    >
+                      LEVEL {lvl.level}
+                    </span>
+                    <img
+                      src={getLevelBadgeSvg(lvl.level)}
+                      alt={lvl.name}
+                      className="w-9 h-10 object-contain"
+                    />
+                  </div>
+
+                  <div>
+                    <h3 className="text-sm font-extrabold text-[#1B1F1A]">{lvl.name}</h3>
+                    <div className="text-[11px] font-semibold text-[#5A655A]">{lvl.title}</div>
+                  </div>
+
+                  <div className="pt-2.5 border-t border-[#234B24]/10 space-y-1 text-xs">
                     <div className="flex items-center justify-between">
-                      <span
-                        className="px-3 py-1 rounded-full text-xs font-black text-white"
-                        style={{ backgroundColor: lvl.badge_color }}
-                      >
-                        LEVEL {lvl.level}
+                      <span className="text-[#5A655A]">Min. Poin</span>
+                      <strong className="font-mono font-extrabold text-[#234B24]">
+                        {lvl.min_xp.toLocaleString('id-ID')} poin
+                      </strong>
+                    </div>
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="text-[#767676]">Rentang</span>
+                      <span className="font-mono font-bold text-[#4A5248]">
+                        {lvl.level === 5
+                          ? `${lvl.min_xp.toLocaleString('id-ID')}+ poin`
+                          : `${lvl.min_xp.toLocaleString('id-ID')} – ${lvl.max_xp.toLocaleString('id-ID')} poin`}
                       </span>
-                      <img
-                        src={getLevelBadgeSvg(lvl.level)}
-                        alt={lvl.name}
-                        className="w-12 h-14 object-contain"
-                      />
                     </div>
-                    <div>
-                      <h3 className="text-lg font-black text-[#1B1F1A]">{lvl.name}</h3>
-                      <div className="text-xs font-bold text-[#234B24]">{lvl.title}</div>
-                    </div>
-                    <div className="p-3 rounded-2xl bg-white border border-[#234B24]/10 text-xs space-y-1.5">
-                      <div className="flex justify-between">
-                        <span className="text-[#767676]">Ambang XP:</span>
-                        <strong className="font-mono text-[#234B24]">
-                          {lvl.min_xp} – {lvl.level === 5 ? `${lvl.min_xp}+` : lvl.max_xp} XP
-                        </strong>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-[#767676]">Min. Trip / Check-in:</span>
-                        <strong className="font-mono">
-                          {lvl.min_trips} Trip · {lvl.min_checkpoints} Titik
-                        </strong>
-                      </div>
-                    </div>
-                    <div className="p-3 rounded-xl bg-[#E4E9DA]/50 text-xs text-[#234B24]">
-                      <strong>Hak Istimewa:</strong> {lvl.perk_description}
+                    <div className="text-[10px] font-semibold text-[#767676] pt-1">
+                      {lvl.level === 1
+                        ? `Input dasar: 0 – ${parsedPreviewStep}`
+                        : `Otomatis +${parsedPreviewStep} dari Level ${lvl.level - 1}`}
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEditingLevel(lvl);
-                      setLevelFormTitle(lvl.title);
-                      setLevelFormTrips(lvl.min_trips);
-                      setLevelFormCheckpoints(lvl.min_checkpoints);
-                      setLevelFormXp(lvl.min_xp);
-                      setLevelFormMaxXp(lvl.max_xp);
-                      setLevelFormPerks(lvl.perk_description);
-                    }}
-                    className="w-full min-h-[38px] px-3 py-2 rounded-xl bg-[#234B24] text-white text-xs font-bold flex items-center justify-center gap-1.5"
-                  >
-                    <Sliders className="w-3.5 h-3.5" /> Ubah Kriteria Level {lvl.level}
-                  </button>
                 </div>
               ))}
             </div>
@@ -1448,92 +1505,6 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
               </button>
             </div>
           </div>
-        </div>
-      )}
-
-      {/* MODAL EDIT LEVEL */}
-      {editingLevel && (
-        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60">
-          <form onSubmit={handleSaveLevel} className="bg-white rounded-[28px] w-full max-w-md p-6 shadow-2xl space-y-4">
-            <h3 className="text-base font-extrabold">
-              Ubah Kriteria Level {editingLevel.level} ({editingLevel.name})
-            </h3>
-            <div className="space-y-3 text-xs">
-              <div>
-                <label className="block font-bold mb-1">Judul Level</label>
-                <input
-                  type="text"
-                  value={levelFormTitle}
-                  onChange={(e) => setLevelFormTitle(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE]"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="block font-bold mb-1">Min XP</label>
-                  <input
-                    type="number"
-                    value={levelFormXp}
-                    onChange={(e) => setLevelFormXp(Number(e.target.value))}
-                    className="w-full px-3 py-2 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE]"
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold mb-1">Max XP</label>
-                  <input
-                    type="number"
-                    value={levelFormMaxXp}
-                    onChange={(e) => setLevelFormMaxXp(Number(e.target.value))}
-                    className="w-full px-3 py-2 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE]"
-                  />
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="block font-bold mb-1">Min Trip</label>
-                  <input
-                    type="number"
-                    value={levelFormTrips}
-                    onChange={(e) => setLevelFormTrips(Number(e.target.value))}
-                    className="w-full px-3 py-2 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE]"
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold mb-1">Min Check Point</label>
-                  <input
-                    type="number"
-                    value={levelFormCheckpoints}
-                    onChange={(e) => setLevelFormCheckpoints(Number(e.target.value))}
-                    className="w-full px-3 py-2 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE]"
-                  />
-                </div>
-              </div>
-              <div>
-                <label className="block font-bold mb-1">Hak Istimewa (Perks)</label>
-                <textarea
-                  rows={2}
-                  value={levelFormPerks}
-                  onChange={(e) => setLevelFormPerks(e.target.value)}
-                  className="w-full p-2.5 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE]"
-                />
-              </div>
-            </div>
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setEditingLevel(null)}
-                className="px-4 py-2 rounded-xl text-xs font-bold text-[#4A5248]"
-              >
-                Batal
-              </button>
-              <button
-                type="submit"
-                className="px-5 py-2 rounded-xl bg-[#234B24] text-white text-xs font-bold"
-              >
-                Simpan Level
-              </button>
-            </div>
-          </form>
         </div>
       )}
 
