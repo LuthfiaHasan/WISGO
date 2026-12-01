@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -125,10 +124,9 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
 
   DateTime _departureDate = DateTime(2026, 12, 12);
   TimeOfDay _departureTime = const TimeOfDay(hour: 6, minute: 30);
-  int _wizardStep = 0; // 0: Data Diri, 1: KTP & Wajah, 2: Detail Trip
+  int _wizardStep = 0; // 0: Data Diri, 1: Upload KTP, 2: Detail Trip
   bool _hasUploadedKtp = false;
   PickedPhotoResult? _ktpPhoto;
-  bool _hasVerifiedFace = false;
   String _difficultyLevel = 'Medium'; // 'Easy' | 'Medium' | 'Hard'
   bool get _isHardRoute => _difficultyLevel == 'Hard';
   bool _hasUploadedLicense = false;
@@ -777,24 +775,6 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
     });
   }
 
-  Future<void> _openFaceLivenessVerification() async {
-    final verified = await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => const _FaceLivenessDialog(),
-    );
-    if (!mounted) return;
-    if (verified == true) {
-      setState(() => _hasVerifiedFace = true);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          backgroundColor: AppColors.forest,
-          content: Text('Autentikasi wajah berhasil diverifikasi.'),
-        ),
-      );
-    }
-  }
-
   void _submitTrip() {
     if (_titleController.text.trim().isEmpty || _priceController.text.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -817,12 +797,12 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
       return;
     }
 
-    if (!_hasUploadedKtp || !_hasVerifiedFace) {
+    if (!_hasUploadedKtp) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           backgroundColor: AppColors.terracotta,
           content: Text(
-            'Selesaikan Upload KTP dan Autentikasi Wajah terlebih dahulu.',
+            'Selesaikan Upload KTP terlebih dahulu.',
           ),
         ),
       );
@@ -1016,7 +996,7 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
                 children: [
                   _wizardPill(0, '1. Data Diri'),
                   const SizedBox(width: 6),
-                  _wizardPill(1, '2. KTP & Wajah'),
+                  _wizardPill(1, '2. Upload KTP'),
                   const SizedBox(width: 6),
                   _wizardPill(2, '3. Detail Trip'),
                 ],
@@ -1079,12 +1059,12 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                   ),
                   child: const Text(
-                    'Lanjut ke Upload KTP & Wajah →',
+                    'Lanjut ke Upload KTP →',
                     style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800),
                   ),
                 ),
               ] else if (_wizardStep == 1) ...[
-                _buildFieldLabel('UPLOAD KTP & AUTENTIKASI WAJAH'),
+                _buildFieldLabel('UPLOAD KTP PENYELENGGARA'),
                 const SizedBox(height: 6),
                 Container(
                   padding: const EdgeInsets.all(14),
@@ -1159,63 +1139,6 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
                     ],
                   ),
                 ),
-                const SizedBox(height: 10),
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: AppColors.bgCard,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                      color: _hasVerifiedFace ? AppColors.successBorder : AppColors.warmBorder,
-                    ),
-                  ),
-                  child: Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(9),
-                        decoration: BoxDecoration(
-                          color: _hasVerifiedFace ? AppColors.successBg : AppColors.creamSubtle,
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Icon(
-                          _hasVerifiedFace ? Icons.check_circle_rounded : Icons.face_retouching_natural_rounded,
-                          size: 20,
-                          color: _hasVerifiedFace ? AppColors.success : AppColors.forest,
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text(
-                              'Verifikasi / Autentikasi Wajah',
-                              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: AppColors.ink),
-                            ),
-                            Text(
-                              _hasVerifiedFace
-                                  ? 'Autentikasi wajah terverifikasi ✓'
-                                  : 'Nyalakan kamera lalu ikuti arahan tengok kanan & kiri',
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: _hasVerifiedFace ? AppColors.success : AppColors.muted,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      OutlinedButton(
-                        onPressed: _openFaceLivenessVerification,
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: AppColors.forest,
-                          side: const BorderSide(color: AppColors.sageBorder),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                        ),
-                        child: Text(_hasVerifiedFace ? 'Ulangi' : 'Buka Kamera', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)),
-                      ),
-                    ],
-                  ),
-                ),
                 const SizedBox(height: 18),
                 Row(
                   children: [
@@ -1237,11 +1160,11 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
                       flex: 3,
                       child: ElevatedButton(
                         onPressed: () {
-                          if (!_hasUploadedKtp || !_hasVerifiedFace) {
+                          if (!_hasUploadedKtp) {
                             ScaffoldMessenger.of(context).showSnackBar(
                               const SnackBar(
                                 backgroundColor: AppColors.terracotta,
-                                content: Text('Selesaikan Upload KTP dan Autentikasi Wajah terlebih dahulu.'),
+                                content: Text('Selesaikan Upload KTP terlebih dahulu.'),
                               ),
                             );
                             return;
@@ -2128,253 +2051,6 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
         borderSide: const BorderSide(color: AppColors.forest, width: 1.5),
-      ),
-    );
-  }
-}
-
-/// Dialog Kamera Live untuk Verifikasi / Autentikasi Wajah (Hadap Depan → Kanan → Kiri)
-class _FaceLivenessDialog extends StatefulWidget {
-  const _FaceLivenessDialog();
-
-  @override
-  State<_FaceLivenessDialog> createState() => _FaceLivenessDialogState();
-}
-
-class _FaceLivenessDialogState extends State<_FaceLivenessDialog> {
-  static const List<Map<String, dynamic>> _steps = [
-    {
-      'title': 'Hadap Depan',
-      'instruction': 'Posisikan wajah lurus di tengah bingkai kamera',
-      'icon': Icons.face_rounded,
-    },
-    {
-      'title': 'Tengok ke Kanan',
-      'instruction': 'Putar kepala perlahan ke arah kanan',
-      'icon': Icons.arrow_forward_rounded,
-    },
-    {
-      'title': 'Tengok ke Kiri',
-      'instruction': 'Putar kepala perlahan ke arah kiri',
-      'icon': Icons.arrow_back_rounded,
-    },
-  ];
-
-  int _stepIndex = 0;
-  bool _cameraReady = false;
-  bool _completed = false;
-  String? _cameraError;
-  Timer? _autoTimer;
-
-  void _startAutoStepTimer() {
-    _autoTimer?.cancel();
-    _autoTimer = Timer(const Duration(milliseconds: 2400), () {
-      if (!mounted || _completed) return;
-      _advanceStep();
-    });
-  }
-
-  void _advanceStep() {
-    _autoTimer?.cancel();
-    if (_stepIndex < _steps.length - 1) {
-      setState(() => _stepIndex++);
-      if (_cameraReady) {
-        _startAutoStepTimer();
-      }
-    } else {
-      setState(() => _completed = true);
-      Future.delayed(const Duration(milliseconds: 700), () {
-        if (mounted) Navigator.pop(context, true);
-      });
-    }
-  }
-
-  @override
-  void dispose() {
-    _autoTimer?.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final current = _steps[_stepIndex];
-    final progress = _completed ? 1.0 : (_stepIndex + 1) / _steps.length;
-
-    return Dialog(
-      backgroundColor: AppColors.cream,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              children: [
-                const Icon(Icons.verified_user_rounded, color: AppColors.forest, size: 20),
-                const SizedBox(width: 8),
-                const Expanded(
-                  child: Text(
-                    'Autentikasi Wajah',
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w900,
-                      color: AppColors.ink,
-                    ),
-                  ),
-                ),
-                IconButton(
-                  onPressed: () => Navigator.pop(context, false),
-                  icon: const Icon(Icons.close_rounded, size: 20, color: AppColors.muted),
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-
-            // Live Camera Oval Frame
-            Container(
-              width: 220,
-              height: 260,
-              decoration: BoxDecoration(
-                shape: BoxShape.rectangle,
-                borderRadius: BorderRadius.circular(110),
-                border: Border.all(
-                  color: _completed ? AppColors.success : AppColors.forest,
-                  width: 3.5,
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: AppColors.forest.withValues(alpha: 0.16),
-                    blurRadius: 16,
-                    offset: const Offset(0, 6),
-                  ),
-                ],
-              ),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(106),
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    LiveFaceCameraView(
-                      onCameraReady: () {
-                        if (!mounted) return;
-                        setState(() => _cameraReady = true);
-                        _startAutoStepTimer();
-                      },
-                      onCameraError: (err) {
-                        if (!mounted) return;
-                        setState(() => _cameraError = err);
-                      },
-                    ),
-                    if (_completed)
-                      Container(
-                        color: AppColors.forest.withValues(alpha: 0.65),
-                        alignment: Alignment.center,
-                        child: const Icon(
-                          Icons.check_circle_rounded,
-                          size: 64,
-                          color: Colors.white,
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 14),
-
-            // Step Progress Bar
-            ClipRRect(
-              borderRadius: BorderRadius.circular(99),
-              child: LinearProgressIndicator(
-                value: progress,
-                minHeight: 6,
-                backgroundColor: AppColors.creamSubtle,
-                valueColor: AlwaysStoppedAnimation<Color>(
-                  _completed ? AppColors.success : AppColors.forest,
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-
-            // Instruction Card
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: _completed ? AppColors.successBg : AppColors.bgCard,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                  color: _completed ? AppColors.successBorder : AppColors.warmBorder,
-                ),
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: _completed ? AppColors.success : AppColors.forest,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Icon(
-                      _completed ? Icons.check_rounded : current['icon'] as IconData,
-                      color: Colors.white,
-                      size: 18,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          _completed
-                              ? 'Wajah Terverifikasi'
-                              : 'Langkah ${_stepIndex + 1}/3 • ${current['title']}',
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w800,
-                            color: _completed ? AppColors.success : AppColors.ink,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          _completed
-                              ? 'Pencocokan wajah selesai.'
-                              : current['instruction'] as String,
-                          style: const TextStyle(fontSize: 11, color: AppColors.muted),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 12),
-
-            // Manual / Next Action Button
-            if (!_completed)
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton(
-                  onPressed: _advanceStep,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.forest,
-                    foregroundColor: AppColors.cream,
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  ),
-                  child: Text(
-                    _cameraError != null
-                        ? 'Lanjutkan Langkah ${_stepIndex + 1}/3'
-                        : 'Konfirmasi ${current['title']}',
-                    style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800),
-                  ),
-                ),
-              ),
-          ],
-        ),
       ),
     );
   }

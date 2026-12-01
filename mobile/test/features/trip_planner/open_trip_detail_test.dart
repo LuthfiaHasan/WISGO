@@ -4,6 +4,7 @@ import 'package:rancakin_mobile/core/models/user_profile.dart';
 import 'package:rancakin_mobile/core/network/api_config.dart';
 import 'package:rancakin_mobile/features/trip_planner/models/open_trip_model.dart';
 import 'package:rancakin_mobile/features/trip_planner/presentation/widgets/open_trip_card.dart';
+import 'package:rancakin_mobile/features/trip_planner/presentation/widgets/open_trip_create_sheet.dart';
 import 'package:rancakin_mobile/features/trip_planner/presentation/widgets/open_trip_detail_sheet.dart';
 
 void main() {
@@ -171,6 +172,46 @@ void main() {
       expect(find.text('Sisa Kursi'), findsWidgets);
       expect(find.text('Biaya / Orang (Rp)'), findsOneWidget);
       expect(find.text('Nomor WhatsApp Host'), findsOneWidget);
+    });
+
+    testWidgets('6. OpenTripCreateSheet Langkah 2 hanya berisi Upload KTP tanpa Verifikasi Wajah', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(430, 932));
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: OpenTripCreateSheet(onTripCreated: (_) {}),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Verifikasi pill Langkah 2
+      expect(find.text('2. Upload KTP'), findsOneWidget);
+      expect(find.text('2. KTP & Wajah'), findsNothing);
+
+      // Isi Data Diri di Langkah 1
+      await tester.enterText(find.byType(TextField).at(0), 'Budi Santoso');
+      await tester.enterText(find.byType(TextField).at(1), '081234567890');
+      await tester.enterText(find.byType(TextField).at(2), '@budisantoso');
+
+      await tester.tap(find.text('Lanjut ke Upload KTP →'));
+      await tester.pumpAndSettle();
+
+      // Di Langkah 2: Upload KTP tampil, Verifikasi/Autentikasi Wajah tidak ada
+      expect(find.text('UPLOAD KTP PENYELENGGARA'), findsOneWidget);
+      expect(find.text('Upload KTP'), findsWidgets);
+      expect(find.text('Verifikasi / Autentikasi Wajah'), findsNothing);
+      expect(find.text('Buka Kamera'), findsNothing);
+
+      // Upload KTP lalu lanjut ke Detail Trip
+      await tester.tap(find.widgetWithText(OutlinedButton, 'Upload KTP'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Lanjut ke Detail Trip →'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('DETAIL TRIP'), findsOneWidget);
     });
   });
 }
