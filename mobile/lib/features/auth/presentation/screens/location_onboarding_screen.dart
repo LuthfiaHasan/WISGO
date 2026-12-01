@@ -1,5 +1,6 @@
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
+import '../widgets/location_waterfall_360_bg.dart';
 import '../../../../core/services/network_gps_monitor_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../saved/presentation/screens/saved_places_screen.dart';
@@ -64,13 +65,9 @@ class _LocationOnboardingScreenState extends State<LocationOnboardingScreen> {
       body: Stack(
         fit: StackFit.expand,
         children: [
-          // 1. Background Penuh Layar Air Terjun HD (tanpa pembelah / potongan bawah, selaras LoginScreen)
-          Positioned.fill(
-            child: Image.asset(
-              'assets/images/onboarding_location_bg.jpg',
-              fit: BoxFit.cover,
-              alignment: Alignment.center,
-            ),
+          // 1. Background 360° Air Terjun Pagi (Three.js pada Web + fallback HD)
+          const Positioned.fill(
+            child: LocationWaterfall360Bg(),
           ),
 
           // 2. Gradiasi Ivory Ambient Halus (menjaga pemandangan air terjun tetap terlihat)
