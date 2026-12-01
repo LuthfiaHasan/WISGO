@@ -621,11 +621,73 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
     });
   };
 
+  const isStepAComplete = (dest: Destination | null): boolean => {
+    if (!dest) return false;
+    return (
+      dest.name.trim().length > 0 &&
+      dest.description.trim().length > 0 &&
+      Number.isFinite(dest.latitude) &&
+      Number.isFinite(dest.longitude)
+    );
+  };
+
+  const isStepBComplete = (dest: Destination | null): boolean => {
+    if (!dest) return false;
+    return Boolean(
+      dest.medan_indicator?.vehicle_access &&
+        dest.medan_indicator?.trekking_level &&
+        dest.medan_indicator?.facilities &&
+        dest.medan_indicator?.guide_need
+    );
+  };
+
+  const isStepCComplete = (dest: Destination | null): boolean => {
+    if (!dest) return false;
+    return (dest.tips || []).some((t) => t.content.trim().length > 0);
+  };
+
+  const handleGoToEditorTab = (targetTab: EditorTabKey) => {
+    if (!editingDest) return;
+    if (isNewDest && targetTab !== 'A' && !isStepAComplete(editingDest)) {
+      setEditorTab('A');
+      showToast?.(
+        'Lengkapi Nama Destinasi dan Deskripsi di Bagian A terlebih dahulu sebelum lanjut.',
+        'warning'
+      );
+      return;
+    }
+    if (isNewDest && targetTab === 'C' && !isStepBComplete(editingDest)) {
+      setEditorTab('B');
+      showToast?.(
+        'Lengkapi seluruh 4 Indikator Medan di Bagian B terlebih dahulu sebelum ke Bagian C.',
+        'warning'
+      );
+      return;
+    }
+    setEditorTab(targetTab);
+  };
+
   const handleSaveEditorForm = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingDest) return;
-    if (!editingDest.name.trim()) {
+    if (!isStepAComplete(editingDest)) {
       setEditorTab('A');
+      showToast?.('Lengkapi Nama Destinasi dan Deskripsi di Bagian A terlebih dahulu.', 'warning');
+      return;
+    }
+    if (isNewDest && editorTab !== 'C') {
+      const nextTab: EditorTabKey = editorTab === 'A' ? 'B' : 'C';
+      handleGoToEditorTab(nextTab);
+      return;
+    }
+    if (isNewDest && !isStepBComplete(editingDest)) {
+      setEditorTab('B');
+      showToast?.('Lengkapi seluruh 4 Indikator Medan di Bagian B sebelum menyimpan.', 'warning');
+      return;
+    }
+    if (isNewDest && !isStepCComplete(editingDest)) {
+      setEditorTab('C');
+      showToast?.('Isi minimal 1 panduan etika/aturan di Bagian C sebelum menyimpan.', 'warning');
       return;
     }
 
@@ -1445,7 +1507,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                       type="button"
                       role="tab"
                       aria-selected={selected}
-                      onClick={() => setEditorTab(tab.key)}
+                      onClick={() => handleGoToEditorTab(tab.key)}
                       className={`min-h-[44px] px-3 py-2 rounded-xl text-xs font-semibold transition flex items-center justify-center gap-2 ${selected
                           ? 'bg-[#234B24] !text-white font-semibold shadow-sm'
                           : 'bg-white !text-[#234B24] hover:bg-[#234B24]/5 border border-[#234B24]/15'
@@ -2500,9 +2562,13 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                   onClick={() => {
                     const tabs: EditorTabKey[] = ['A', 'B', 'C'];
                     const currIdx = tabs.indexOf(editorTab);
-                    if (currIdx < tabs.length - 1) setEditorTab(tabs[currIdx + 1]);
+                    if (currIdx < tabs.length - 1) handleGoToEditorTab(tabs[currIdx + 1]);
                   }}
-                  className="min-h-[44px] px-4 rounded-xl bg-[#234B24]/10 border border-[#234B24]/20 text-xs font-bold text-[#234B24] disabled:opacity-40"
+                  className={`min-h-[44px] px-4 rounded-xl text-xs font-bold disabled:opacity-40 transition ${
+                    isNewDest && editorTab !== 'C'
+                      ? 'bg-[#234B24] text-white hover:bg-[#1B3B1C] shadow-sm'
+                      : 'bg-[#234B24]/10 border border-[#234B24]/20 text-[#234B24]'
+                  }`}
                 >
                   Selanjutnya →
                 </button>
@@ -2516,12 +2582,36 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                 >
                   Batal
                 </button>
-                <button
-                  type="submit"
-                  className="min-h-[46px] px-7 rounded-pill bg-[#234B24] hover:bg-[#1B3B1C] text-[#F6F3EC] text-sm font-bold shadow-md transition"
-                >
-                  {isNewDest ? 'Simpan Destinasi Baru' : 'Simpan Seluruh Perubahan'}
-                </button>
+                {(() => {
+                  const newDestReady =
+                    !isNewDest ||
+                    (editorTab === 'C' &&
+                      isStepAComplete(editingDest) &&
+                      isStepBComplete(editingDest) &&
+                      isStepCComplete(editingDest));
+                  return (
+                    <button
+                      type="submit"
+                      disabled={!newDestReady}
+                      title={
+                        newDestReady
+                          ? undefined
+                          : 'Lengkapi seluruh isian dari Bagian A sampai Bagian C (Tahap 3) terlebih dahulu'
+                      }
+                      className={`min-h-[46px] px-7 rounded-pill text-sm font-bold shadow-md transition ${
+                        newDestReady
+                          ? 'bg-[#234B24] hover:bg-[#1B3B1C] text-[#F6F3EC]'
+                          : 'bg-[#CFD8BE] text-[#4A5248] cursor-not-allowed opacity-75 shadow-none'
+                      }`}
+                    >
+                      {isNewDest
+                        ? editorTab === 'C'
+                          ? 'Simpan Destinasi Baru'
+                          : `Selesaikan Tahap 3 (${editorTab === 'A' ? '1/3' : '2/3'})`
+                        : 'Simpan Seluruh Perubahan'}
+                    </button>
+                  );
+                })()}
               </div>
             </div>
           </form>

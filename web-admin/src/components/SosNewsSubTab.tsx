@@ -477,7 +477,7 @@ export const SosNewsSubTab: React.FC<SosNewsSubTabProps> = ({
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
         >
           <form
             onSubmit={handleSave}
