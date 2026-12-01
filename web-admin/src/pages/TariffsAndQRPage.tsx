@@ -293,7 +293,7 @@ export const TariffsAndQRPage: React.FC<TariffsAndQRPageProps> = ({
                             (trf.category || '').toLowerCase().includes('parkir')
                               ? '/assets/icons/ikon-fasilitas/fac_parkir.png'
                               : (trf.category || '').toLowerCase().includes('perahu') ||
-                                  (trf.category || '').toLowerCase().includes('sewa')
+                                (trf.category || '').toLowerCase().includes('sewa')
                                 ? '/assets/icons/ikon-fasilitas/fac_kapal.png'
                                 : (trf.category || '').toLowerCase().includes('pemandu')
                                   ? '/assets/icons/ikon-fasilitas/fac_pemandu.png'
