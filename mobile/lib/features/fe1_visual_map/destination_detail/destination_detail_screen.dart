@@ -11,7 +11,6 @@ import '../../fair_price/data/models/fair_price_tariff_model.dart';
 import '../../reports/presentation/widgets/destination_closure_report_sheet.dart';
 import '../../reports/presentation/widgets/lapor_pungli_sheet.dart';
 import '../../reports/services/destination_closure_report_service.dart';
-import '../../saved/presentation/widgets/destination_story_share_sheet.dart';
 import '../../saved/services/destination_review_store.dart';
 import '../models/destination_model.dart';
 import '../offline_pocket/services/offline_map_tile_service.dart';
@@ -102,6 +101,17 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
     if (mounted) setState(() {});
   }
 
+  void _openSharePosterSheet() {
+    showDestinationSharePosterSheet(
+      context,
+      destination: widget.destination,
+      provinceName: _matchedPlace.province,
+      rating: _matchedPlace.rating,
+      proposerName: _matchedPlace.resolvedProposerName,
+      facilities: _matchedPlace.facilities,
+    );
+  }
+
   IconData _getFacilityIcon(String facility) {
     final f = facility.toLowerCase();
     if (f.contains('parkir')) return Icons.local_parking_rounded;
@@ -161,14 +171,7 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                   child: _buildHeroCircleAction(
                     icon: Icons.share_rounded,
                     tooltip: 'Bagikan Poster Foto',
-                    onTap: () {
-                      showDestinationSharePosterSheet(
-                        context,
-                        destination: dest,
-                        rating: _matchedPlace.rating,
-                        facilities: _matchedPlace.facilities,
-                      );
-                    },
+                    onTap: _openSharePosterSheet,
                   ),
                 ),
               ),
@@ -341,7 +344,10 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   Container(
                     padding: const EdgeInsets.symmetric(
@@ -375,7 +381,6 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                       ],
                     ),
                   ),
-                  const SizedBox(width: 6),
                   Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 8,
@@ -405,43 +410,40 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                       ],
                     ),
                   ),
-                  const SizedBox(width: 6),
-                  Flexible(
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 4,
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.45),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.24),
                       ),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.45),
-                        borderRadius: BorderRadius.circular(999),
-                        border: Border.all(
-                          color: Colors.white.withValues(alpha: 0.24),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.camera_alt_rounded,
+                          color: AppColors.goldSoft,
+                          size: 11,
                         ),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(
-                            Icons.camera_alt_rounded,
-                            color: AppColors.goldSoft,
-                            size: 11,
-                          ),
-                          const SizedBox(width: 4),
-                          Flexible(
-                            child: Text(
-                              'Foto: ${_matchedPlace.resolvedProposerName}',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                              ),
+                        const SizedBox(width: 4),
+                        Flexible(
+                          child: Text(
+                            'Foto: ${_matchedPlace.resolvedProposerName}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
                             ),
                           ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
                   ),
                 ],
@@ -597,16 +599,7 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
               ),
               const SizedBox(width: 8),
               OutlinedButton.icon(
-                onPressed: () {
-                  showModalBottomSheet(
-                    context: context,
-                    isScrollControlled: true,
-                    backgroundColor: Colors.transparent,
-                    builder: (_) => DestinationStoryShareSheet(
-                      place: _matchedPlace,
-                    ),
-                  );
-                },
+                onPressed: _openSharePosterSheet,
                   icon: const Icon(Icons.share_rounded, size: 14),
                 label: const Text(
                   'Bagikan',
@@ -656,14 +649,7 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                   ),
                   InkWell(
                     borderRadius: BorderRadius.circular(999),
-                    onTap: () {
-                      showDestinationSharePosterSheet(
-                        context,
-                        destination: dest,
-                        rating: _matchedPlace.rating,
-                        facilities: _matchedPlace.facilities,
-                      );
-                    },
+                    onTap: _openSharePosterSheet,
                     child: Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 10,

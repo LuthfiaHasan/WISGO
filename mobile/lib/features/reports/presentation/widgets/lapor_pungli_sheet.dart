@@ -199,9 +199,10 @@ class _LaporPungliSheetState extends State<LaporPungliSheet> {
                 ),
                 GestureDetector(
                   onTap: () {
-                    Navigator.pop(context);
+                    final nav = Navigator.of(context);
+                    nav.pop();
                     showModalBottomSheet(
-                      context: context,
+                      context: nav.context,
                       isScrollControlled: true,
                       backgroundColor: Colors.transparent,
                       builder: (_) => const DestinationClosureReportSheet(),

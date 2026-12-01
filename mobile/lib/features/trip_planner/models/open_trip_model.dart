@@ -50,7 +50,6 @@ class VerifiedOrganizer {
   final String verificationBadge;
   final String ktpStatus;
   final String ktpUploadStatus;
-  final String faceVerificationStatus;
   final String licenseNumber;
   final String specialCompetency;
   final double rating;
@@ -68,7 +67,6 @@ class VerifiedOrganizer {
     this.verificationBadge = 'Penyelenggara Terverifikasi WISGO',
     this.ktpStatus = 'Terverifikasi e-KTP Dukcapil RI',
     this.ktpUploadStatus = 'Dokumen e-KTP Terunggah & Valid',
-    this.faceVerificationStatus = 'Verifikasi Wajah (Liveness Biometrik) Lolos',
     required this.licenseNumber,
     this.specialCompetency = 'Sertifikasi P3K & Wilderness First Aid BNSP',
     this.rating = 4.95,
@@ -733,7 +731,6 @@ final List<OpenTripItem> kMockOpenTrips = [
       specialCompetency: 'Sertifikasi P3K & Pemandu Wisata Alam',
       ktpStatus: 'KTP Terverifikasi',
       ktpUploadStatus: 'Foto KTP Tervalidasi',
-      faceVerificationStatus: 'Autentikasi Wajah Tervalidasi',
       rating: 4.95,
       completedTrips: 38,
       phone: '0812-7578-953',

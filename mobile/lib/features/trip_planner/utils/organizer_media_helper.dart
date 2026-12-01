@@ -1,5 +1,4 @@
 import 'dart:typed_data';
-import 'package:flutter/material.dart';
 
 import 'organizer_media_helper_stub.dart'
     if (dart.library.js_interop) 'organizer_media_helper_web.dart' as impl;
@@ -37,24 +36,4 @@ Future<bool> downloadStoryPngFile({
   required String fileName,
 }) {
   return impl.downloadStoryPngFile(pngBytes: pngBytes, fileName: fileName);
-}
-
-/// Widget kamera depan live untuk verifikasi / autentikasi wajah.
-class LiveFaceCameraView extends StatelessWidget {
-  final VoidCallback? onCameraReady;
-  final ValueChanged<String>? onCameraError;
-
-  const LiveFaceCameraView({
-    super.key,
-    this.onCameraReady,
-    this.onCameraError,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return impl.buildLiveFaceCameraView(
-      onCameraReady: onCameraReady,
-      onCameraError: onCameraError,
-    );
-  }
 }

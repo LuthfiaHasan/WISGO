@@ -8,6 +8,7 @@ import '../../../../core/widgets/wisgo_destination_image.dart';
 import '../../../../core/widgets/wisgo_facility_icon.dart';
 import '../../../../core/widgets/wisgo_logo.dart';
 import '../../../auth/services/auth_session.dart';
+import '../../../trip_planner/models/open_trip_model.dart';
 import '../../../trip_planner/presentation/widgets/travel_share_card_sheet.dart'
     show WisgoQrCodePainter;
 import '../../models/destination_model.dart';
@@ -42,6 +43,55 @@ Future<void> showDestinationSharePosterSheet(
   );
 }
 
+String _formatRupiahSimple(int amount) {
+  final str = amount.toString();
+  final buffer = StringBuffer();
+  for (int i = 0; i < str.length; i++) {
+    if (i > 0 && (str.length - i) % 3 == 0) {
+      buffer.write('.');
+    }
+    buffer.write(str[i]);
+  }
+  return 'Rp $buffer';
+}
+
+/// Bottom sheet berbagi Trip Go memakai tampilan Poster Foto Wisata
+/// (Poster Lokasi & Emas Minang) agar seragam dengan kartu Beranda.
+Future<void> showOpenTripSharePosterSheet(
+  BuildContext context, {
+  required OpenTripItem trip,
+}) {
+  final dest = DestinationModel(
+    id: trip.destinationId.isNotEmpty ? trip.destinationId : trip.id,
+    name: trip.title,
+    category: trip.category,
+    cityRegency: '${trip.singleDestination} • ${trip.meetingPointName}',
+    description: trip.destinationDescription,
+    latitude: trip.meetingPointLat,
+    longitude: trip.meetingPointLng,
+    coverImage: trip.coverUrl,
+    crowdLevel: trip.difficultyLevel,
+    distanceKm: trip.duration,
+    travelTime: trip.departureDate,
+    entryFee: _formatRupiahSimple(trip.pricePerPerson),
+  );
+
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.transparent,
+    builder: (ctx) => _DestinationSharePosterSheet(
+      destination: dest,
+      provinceName: 'Sumatera Barat',
+      rating: trip.organizer.rating,
+      visitorCount: trip.quotaFilled,
+      proposerName: trip.organizer.name,
+      facilities: trip.includes,
+      openTrip: trip,
+    ),
+  );
+}
+
 enum _PosterThemeStyle {
   fullBleed('Poster Lokasi', 'Location Poster'),
   darkGold('Emas Minang', 'Minang Gold');
@@ -59,6 +109,7 @@ class _DestinationSharePosterSheet extends StatefulWidget {
   final int visitorCount;
   final String proposerName;
   final List<String> facilities;
+  final OpenTripItem? openTrip;
 
   const _DestinationSharePosterSheet({
     required this.destination,
@@ -67,6 +118,7 @@ class _DestinationSharePosterSheet extends StatefulWidget {
     required this.visitorCount,
     required this.proposerName,
     required this.facilities,
+    this.openTrip,
   });
 
   @override
@@ -80,16 +132,23 @@ class _DestinationSharePosterSheetState
   _PosterThemeStyle _selectedStyle = _PosterThemeStyle.fullBleed;
   bool _isExporting = false;
 
+  bool get _isOpenTrip => widget.openTrip != null;
+
   String get _safeFileName {
     final slug = widget.destination.name
         .toLowerCase()
         .replaceAll(RegExp(r'[^a-z0-9]+'), '_')
         .replaceAll(RegExp(r'^_+|_+$'), '');
-    return 'wisgo_poster_${slug.isEmpty ? 'wisata' : slug}.png';
+    final prefix = _isOpenTrip ? 'wisgo_trip_go_' : 'wisgo_poster_';
+    return '$prefix${slug.isEmpty ? 'wisata' : slug}.png';
   }
 
-  /// Tautan halaman destinasi untuk disertakan di teks deskripsi saat berbagi foto.
+  /// Tautan halaman destinasi / Trip Go untuk disertakan di teks deskripsi saat berbagi foto.
   String get _destinationShareUrl {
+    if (_isOpenTrip) {
+      final tripId = widget.openTrip!.resolvedCanonicalTripId;
+      return 'https://wisgo.id/trip-go/$tripId';
+    }
     final rawId = widget.destination.id.trim().isNotEmpty
         ? widget.destination.id.trim()
         : widget.destination.name.trim();
@@ -112,16 +171,24 @@ class _DestinationSharePosterSheetState
     if (lower.contains('parkir')) return 'Parkir';
     if (lower.contains('musholla') || lower.contains('masjid')) return 'Musholla';
     if (lower.contains('toilet') || lower.contains('wc')) return 'Toilet';
-    if (lower.contains('foto') || lower.contains('gazebo')) return 'Spot Foto';
-    if (lower.contains('warung') || lower.contains('kuliner') || lower.contains('kafe')) {
+    if (lower.contains('foto') || lower.contains('gazebo') || lower.contains('dokumentasi')) {
+      return 'Spot Foto';
+    }
+    if (lower.contains('warung') || lower.contains('kuliner') || lower.contains('kafe') || lower.contains('makan')) {
       return 'Kuliner';
     }
     if (lower.contains('pemandu') || lower.contains('guide')) return 'Pemandu';
+    if (lower.contains('tiket')) return 'Tiket';
+    if (lower.contains('p3k') || lower.contains('air mineral')) return 'P3K & Air';
+    if (lower.contains('transport')) return 'Transport';
     final words = raw.trim().split(RegExp(r'\s+'));
     return words.isEmpty ? raw : words.first;
   }
 
   String get _shortCategoryBadge {
+    if (_isOpenTrip) {
+      return 'Trip Go • ${widget.openTrip!.difficultyLevel}';
+    }
     final lower = widget.destination.category.toLowerCase();
     if (lower.contains('alam') ||
         lower.contains('geopark') ||
@@ -160,10 +227,15 @@ class _DestinationSharePosterSheetState
       }
       final d = widget.destination;
       final facilitiesText = _displayFacilities.join(', ');
-      final caption =
-          '${d.name} (${d.cityRegency}, ${widget.provinceName}) • ★ ${widget.rating.toStringAsFixed(1)}\n'
-          'Fasilitas: $facilitiesText\n'
-          'Jelajahi detail & peta offline di WISGO: $_destinationShareUrl';
+      final caption = _isOpenTrip
+          ? 'Trip Go WISGO: ${widget.openTrip!.title}\n'
+            'Destinasi: ${widget.openTrip!.singleDestination} • ${widget.openTrip!.departureDate}\n'
+            'Biaya: ${_formatRupiahSimple(widget.openTrip!.pricePerPerson)}/org • Sisa ${widget.openTrip!.availableSeats} kursi\n'
+            'Termasuk: $facilitiesText\n'
+            'Gabung trip resmi di WISGO: $_destinationShareUrl'
+          : '${d.name} (${d.cityRegency}, ${widget.provinceName}) • ★ ${widget.rating.toStringAsFixed(1)}\n'
+            'Fasilitas: $facilitiesText\n'
+            'Jelajahi detail & peta offline di WISGO: $_destinationShareUrl';
       final msg = await shareDestinationPosterPng(
         pngBytes: pngBytes,
         fileName: _safeFileName,
@@ -276,10 +348,15 @@ class _DestinationSharePosterSheetState
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        AppLocale.tr(
-                          'Bagikan Poster Foto Wisata',
-                          'Share Destination Photo Card',
-                        ),
+                        _isOpenTrip
+                            ? AppLocale.tr(
+                                'Bagikan Poster Trip Go',
+                                'Share Trip Go Poster',
+                              )
+                            : AppLocale.tr(
+                                'Bagikan Poster Foto Wisata',
+                                'Share Destination Photo Card',
+                              ),
                         style: const TextStyle(
                           fontSize: 15.5,
                           fontWeight: FontWeight.w800,
@@ -288,10 +365,15 @@ class _DestinationSharePosterSheetState
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        AppLocale.tr(
-                          'Foto PNG HD dengan ikon fasilitas + link di deskripsi',
-                          'HD PNG photo card with facility icons + link in caption',
-                        ),
+                        _isOpenTrip
+                            ? AppLocale.tr(
+                                'Foto PNG HD dengan jadwal, kuota & link trip',
+                                'HD PNG photo card with schedule, seats & trip link',
+                              )
+                            : AppLocale.tr(
+                                'Foto PNG HD dengan ikon fasilitas + link di deskripsi',
+                                'HD PNG photo card with facility icons + link in caption',
+                              ),
                         style: const TextStyle(
                           fontSize: 11.5,
                           color: AppColors.muted,
@@ -571,7 +653,7 @@ class _DestinationSharePosterSheetState
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Nama Lokasi',
+                        _isOpenTrip ? 'Nama Trip Go' : 'Nama Lokasi',
                         style: TextStyle(
                           color: Colors.white.withValues(alpha: 0.68),
                           fontSize: 10.5,
@@ -594,7 +676,7 @@ class _DestinationSharePosterSheetState
                       const SizedBox(height: 8),
 
                       Text(
-                        'Lokasi',
+                        _isOpenTrip ? 'Destinasi & Titik Kumpul' : 'Lokasi',
                         style: TextStyle(
                           color: Colors.white.withValues(alpha: 0.62),
                           fontSize: 10,
@@ -612,7 +694,9 @@ class _DestinationSharePosterSheetState
                           const SizedBox(width: 4),
                           Expanded(
                             child: Text(
-                              '${dest.cityRegency}, ${widget.provinceName}',
+                              _isOpenTrip
+                                  ? '${widget.openTrip!.singleDestination} • ${widget.openTrip!.meetingPointName}'
+                                  : '${dest.cityRegency}, ${widget.provinceName}',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
@@ -627,7 +711,7 @@ class _DestinationSharePosterSheetState
                       const SizedBox(height: 10),
 
                       Text(
-                        'Rating & Aktivitas',
+                        _isOpenTrip ? 'Jadwal, Biaya & Kuota' : 'Rating & Aktivitas',
                         style: TextStyle(
                           color: Colors.white.withValues(alpha: 0.62),
                           fontSize: 10,
@@ -645,7 +729,9 @@ class _DestinationSharePosterSheetState
                           const SizedBox(width: 4),
                           Expanded(
                             child: Text(
-                              '${widget.rating.toStringAsFixed(1)} • ${widget.visitorCount}+ Penjelajah Telah Berkunjung',
+                              _isOpenTrip
+                                  ? '${widget.openTrip!.departureDate} • ${_formatRupiahSimple(widget.openTrip!.pricePerPerson)} • Sisa ${widget.openTrip!.availableSeats} kursi'
+                                  : '${widget.rating.toStringAsFixed(1)} • ${widget.visitorCount}+ Penjelajah Telah Berkunjung',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
@@ -659,7 +745,7 @@ class _DestinationSharePosterSheetState
                       ),
                       const SizedBox(height: 10),
                       Text(
-                        'Fasilitas Tersedia',
+                        _isOpenTrip ? 'Fasilitas Termasuk' : 'Fasilitas Tersedia',
                         style: TextStyle(
                           color: Colors.white.withValues(alpha: 0.62),
                           fontSize: 10,
@@ -717,7 +803,7 @@ class _DestinationSharePosterSheetState
                       const SizedBox(height: 10),
 
                       Text(
-                        'Pengusul',
+                        _isOpenTrip ? 'Penyelenggara' : 'Pengusul',
                         style: TextStyle(
                           color: Colors.white.withValues(alpha: 0.62),
                           fontSize: 10,
@@ -744,7 +830,9 @@ class _DestinationSharePosterSheetState
                           const SizedBox(width: 6),
                           Expanded(
                             child: Text(
-                              'Diusulkan oleh: $proposer',
+                              _isOpenTrip
+                                  ? 'Penyelenggara: $proposer'
+                                  : 'Diusulkan oleh: $proposer',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
@@ -769,10 +857,12 @@ class _DestinationSharePosterSheetState
             padding: const EdgeInsets.fromLTRB(18, 12, 16, 12),
             child: Row(
               children: [
-                const Expanded(
+                Expanded(
                   child: Text(
-                    'Jelajahi tanpa sinyal di WISGO',
-                    style: TextStyle(
+                    _isOpenTrip
+                        ? 'Gabung & jelajahi bersama di WISGO'
+                        : 'Jelajahi tanpa sinyal di WISGO',
+                    style: const TextStyle(
                       color: Colors.white,
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
@@ -844,9 +934,9 @@ class _DestinationSharePosterSheetState
                 size: 16,
               ),
               const SizedBox(width: 6),
-              const Text(
-                'WISGO SPOTLIGHT',
-                style: TextStyle(
+              Text(
+                _isOpenTrip ? 'WISGO TRIP GO' : 'WISGO SPOTLIGHT',
+                style: const TextStyle(
                   color: AppColors.goldSoft,
                   fontSize: 11,
                   fontWeight: FontWeight.w900,
@@ -958,13 +1048,24 @@ class _DestinationSharePosterSheetState
           ),
           const SizedBox(height: 12),
           Row(
-            children: [
-              _buildDarkStatBox('Tiket Resmi', dest.entryFee),
-              const SizedBox(width: 7),
-              _buildDarkStatBox('Jarak', dest.distanceKm),
-              const SizedBox(width: 7),
-              _buildDarkStatBox('Kategori', _shortCategoryBadge),
-            ],
+            children: _isOpenTrip
+                ? [
+                    _buildDarkStatBox('Biaya / Org', dest.entryFee),
+                    const SizedBox(width: 7),
+                    _buildDarkStatBox(
+                      'Kuota',
+                      '${widget.openTrip!.quotaFilled}/${widget.openTrip!.quotaMax} kursi',
+                    ),
+                    const SizedBox(width: 7),
+                    _buildDarkStatBox('Jadwal', widget.openTrip!.departureDate),
+                  ]
+                : [
+                    _buildDarkStatBox('Tiket Resmi', dest.entryFee),
+                    const SizedBox(width: 7),
+                    _buildDarkStatBox('Jarak', dest.distanceKm),
+                    const SizedBox(width: 7),
+                    _buildDarkStatBox('Kategori', _shortCategoryBadge),
+                  ],
           ),
           const SizedBox(height: 12),
           Divider(color: AppColors.goldSoft.withValues(alpha: 0.28), height: 1),
@@ -973,7 +1074,9 @@ class _DestinationSharePosterSheetState
             children: [
               Expanded(
                 child: Text(
-                  'Direkomendasikan oleh $sharerName',
+                  _isOpenTrip
+                      ? 'Dipandu oleh ${widget.openTrip!.organizer.name}'
+                      : 'Direkomendasikan oleh $sharerName',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(

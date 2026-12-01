@@ -1,0 +1,791 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Lembah Nusantara 3D - Pagi</title>
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100vw;
+            height: 100vh;
+            overflow: hidden;
+            border-radius: 50%;
+            font-family: 'Inter', sans-serif;
+            background-color: transparent;
+            user-select: none;
+            -webkit-user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+        #canvas-container {
+            width: 100vw;
+            height: 100vh;
+            display: block;
+            border-radius: 50%;
+            overflow: hidden;
+            cursor: grab;
+        }
+        #canvas-container:active {
+            cursor: grabbing;
+        }
+        canvas {
+            display: block;
+            width: 100% !important;
+            height: 100% !important;
+            outline: none;
+        }
+    </style>
+
+    <!-- Import Map untuk Three.js ESM dari jsDelivr -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+</head>
+<body>
+
+    <!-- Container Canvas 3D -->
+    <div id="canvas-container"></div>
+
+    <!-- Script Utama Three.js -->
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+        // ==========================================
+        // 1. GENERATOR NOISE PROSEDURAL (PERLIN 2D)
+        // ==========================================
+        class Noise2D {
+            constructor(seed = Math.random() * 10000) {
+                this.perm = new Uint8Array(512);
+                this.reseed(seed);
+            }
+
+            reseed(seed) {
+                const p = new Uint8Array(256);
+                for (let i = 0; i < 256; i++) p[i] = i;
+                // Fisher-Yates shuffle dengan PRNG sederhana berbasis seed
+                let s = Math.floor(seed) || 1;
+                for (let i = 255; i > 0; i--) {
+                    s = (s * 16807) % 2147483647;
+                    const j = s % (i + 1);
+                    const tmp = p[i];
+                    p[i] = p[j];
+                    p[j] = tmp;
+                }
+                for (let i = 0; i < 512; i++) {
+                    this.perm[i] = p[i & 255];
+                }
+            }
+
+            fade(t) { return t * t * t * (t * (t * 6 - 15) + 10); }
+            lerp(a, b, t) { return a + t * (b - a); }
+
+            grad(hash, x, y) {
+                const h = hash & 7;
+                const u = h < 4 ? x : y;
+                const v = h < 4 ? y : x;
+                return ((h & 1) ? -u : u) + ((h & 2) ? -2.0 * v : 2.0 * v);
+            }
+
+            noise(x, y) {
+                const X = Math.floor(x) & 255;
+                const Y = Math.floor(y) & 255;
+                const xf = x - Math.floor(x);
+                const yf = y - Math.floor(y);
+                const u = this.fade(xf);
+                const v = this.fade(yf);
+
+                const aa = this.perm[this.perm[X] + Y];
+                const ab = this.perm[this.perm[X] + Y + 1];
+                const ba = this.perm[this.perm[X + 1] + Y];
+                const bb = this.perm[this.perm[X + 1] + Y + 1];
+
+                const x1 = this.lerp(this.grad(aa, xf, yf), this.grad(ba, xf - 1, yf), u);
+                const x2 = this.lerp(this.grad(ab, xf, yf - 1), this.grad(bb, xf - 1, yf - 1), u);
+                return this.lerp(x1, x2, v) * 0.45; // Normalisasi kira-kira ke [-1, 1]
+            }
+
+            // Fractal Brownian Motion (fBm) untuk detail pegunungan alami
+            fbm(x, y, octaves = 5, lacunarity = 2.05, gain = 0.5) {
+                let sum = 0;
+                let amp = 1.0;
+                let freq = 1.0;
+                let maxAmp = 0;
+                for (let i = 0; i < octaves; i++) {
+                    sum += this.noise(x * freq, y * freq) * amp;
+                    maxAmp += amp;
+                    amp *= gain;
+                    freq *= lacunarity;
+                }
+                return sum / maxAmp;
+            }
+        }
+
+        // ==========================================
+        // 2. KONFIGURASI & INISIALISASI SCENE
+        // ==========================================
+        const WORLD_SIZE = 240;
+        const TERRAIN_SEGMENTS = 112;
+        const WATER_LEVEL = 0.0;
+        const MAX_TREES = 480;
+        const MAX_ROCKS = 140;
+
+        let noiseGen = new Noise2D(4219);
+        const container = document.getElementById('canvas-container');
+
+        const scene = new THREE.Scene();
+        scene.fog = new THREE.FogExp2(0xd8e8f8, 0.0045);
+
+        const camera = new THREE.PerspectiveCamera(50, Math.max(window.innerWidth, 1) / Math.max(window.innerHeight, 1), 0.5, 900);
+        camera.position.set(52, 30, 62);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.05;
+        container.appendChild(renderer.domElement);
+
+        // OrbitControls dengan putar 360° otomatis untuk suasana pagi
+        const controls = new OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.05;
+        controls.enableZoom = false;
+        controls.enablePan = false;
+        controls.maxPolarAngle = Math.PI * 0.44; // Mencegah kamera turun di bawah permukaan air
+        controls.minPolarAngle = Math.PI * 0.16;
+        controls.minDistance = 18;
+        controls.maxDistance = 165;
+        controls.autoRotate = true;
+        controls.autoRotateSpeed = 0.85;
+        controls.target.set(0, 6, 0);
+
+        // ==========================================
+        // 3. SKY DOME SHADER, MATAHARI, BULAN & BINTANG
+        // ==========================================
+        const skyUniforms = {
+            topColor: { value: new THREE.Color(0x2b6cb0) },
+            horizonColor: { value: new THREE.Color(0xfbd38d) },
+            bottomColor: { value: new THREE.Color(0x1a202c) },
+            offset: { value: 18 },
+            exponent: { value: 0.65 }
+        };
+
+        const skyGeo = new THREE.SphereGeometry(420, 32, 24);
+        const skyMat = new THREE.ShaderMaterial({
+            uniforms: skyUniforms,
+            vertexShader: `
+                varying vec3 vWorldPosition;
+                void main() {
+                    vec4 worldPosition = modelMatrix * vec4(position, 1.0);
+                    vWorldPosition = worldPosition.xyz;
+                    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+                }
+            `,
+            fragmentShader: `
+                uniform vec3 topColor;
+                uniform vec3 horizonColor;
+                uniform vec3 bottomColor;
+                uniform float offset;
+                uniform float exponent;
+                varying vec3 vWorldPosition;
+                void main() {
+                    float h = normalize(vWorldPosition + vec3(0.0, offset, 0.0)).y;
+                    vec3 col = h >= 0.0
+                        ? mix(horizonColor, topColor, pow(max(h, 0.0), exponent))
+                        : mix(horizonColor, bottomColor, pow(max(-h, 0.0), 0.5));
+                    gl_FragColor = vec4(col, 1.0);
+                }
+            `,
+            side: THREE.BackSide,
+            depthWrite: false
+        });
+        const skyDome = new THREE.Mesh(skyGeo, skyMat);
+        scene.add(skyDome);
+
+        // Matahari & Bulan
+        const sunMesh = new THREE.Mesh(
+            new THREE.SphereGeometry(9, 20, 20),
+            new THREE.MeshBasicMaterial({ color: 0xfff3c4, fog: false })
+        );
+        scene.add(sunMesh);
+
+        const moonMesh = new THREE.Mesh(
+            new THREE.SphereGeometry(6.5, 20, 20),
+            new THREE.MeshBasicMaterial({ color: 0xe2e8f0, fog: false })
+        );
+        scene.add(moonMesh);
+
+        // Langit Berbintang (terlihat saat malam)
+        const starCount = 900;
+        const starGeo = new THREE.BufferGeometry();
+        const starPositions = new Float32Array(starCount * 3);
+        for (let i = 0; i < starCount; i++) {
+            const theta = Math.random() * Math.PI * 2;
+            const phi = Math.acos(Math.random() * 0.85 + 0.15); // Hanya di belahan langit atas
+            const r = 360;
+            starPositions[i * 3] = r * Math.sin(phi) * Math.cos(theta);
+            starPositions[i * 3 + 1] = r * Math.cos(phi);
+            starPositions[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
+        }
+        starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
+        const starMat = new THREE.PointsMaterial({
+            color: 0xffffff,
+            size: 1.6,
+            transparent: true,
+            opacity: 0,
+            fog: false,
+            depthWrite: false
+        });
+        const starField = new THREE.Points(starGeo, starMat);
+        scene.add(starField);
+
+        // Pencahayaan Utama
+        const hemiLight = new THREE.HemisphereLight(0xbbe1fa, 0x3b4d3b, 0.65);
+        scene.add(hemiLight);
+
+        const dirLight = new THREE.DirectionalLight(0xfff5e4, 1.8);
+        dirLight.castShadow = true;
+        dirLight.shadow.mapSize.width = 2048;
+        dirLight.shadow.mapSize.height = 2048;
+        dirLight.shadow.camera.near = 10;
+        dirLight.shadow.camera.far = 350;
+        const d = 115;
+        dirLight.shadow.camera.left = -d;
+        dirLight.shadow.camera.right = d;
+        dirLight.shadow.camera.top = d;
+        dirLight.shadow.camera.bottom = -d;
+        dirLight.shadow.bias = -0.0005;
+        scene.add(dirLight);
+
+        // ==========================================
+        // 4. MEDAN (TERRAIN) PROSEDURAL & VERTEX COLOR
+        // ==========================================
+        function getTerrainHeight(x, z) {
+            const nx = x * 0.014;
+            const nz = z * 0.014;
+
+            // Bentuk pegunungan utama
+            let h = noiseGen.fbm(nx, nz, 5, 2.1, 0.48);
+            // Ridge noise untuk puncak gunung yang lebih dramatis
+            let ridge = 1.0 - Math.abs(noiseGen.noise(nx * 1.4 + 12.3, nz * 1.4 - 7.1));
+            ridge = Math.pow(ridge, 2.2) * 0.7;
+
+            let elevation = (h * 0.85 + ridge * 0.65) * 44;
+
+            // Membentuk cekungan danau di area tengah agar pemandangan selalu seimbang
+            const distFromCenter = Math.sqrt(x * x + z * z) / (WORLD_SIZE * 0.5);
+            const lakeBasin = Math.exp(-Math.pow(distFromCenter * 2.5, 2)) * 18;
+            elevation -= lakeBasin;
+
+            // Mengangkat tepi luar sedikit membentuk lembah pegunungan
+            const rimLift = Math.pow(Math.min(distFromCenter, 1.1), 2.2) * 24;
+            elevation += rimLift - 4.0;
+
+            return elevation;
+        }
+
+        const terrainGeo = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, TERRAIN_SEGMENTS, TERRAIN_SEGMENTS);
+        terrainGeo.rotateX(-Math.PI / 2);
+
+        const terrainMat = new THREE.MeshStandardMaterial({
+            vertexColors: true,
+            roughness: 0.88,
+            metalness: 0.04,
+            flatShading: true
+        });
+        const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
+        terrainMesh.receiveShadow = true;
+        terrainMesh.castShadow = true;
+        scene.add(terrainMesh);
+
+        // Palet warna alam untuk vertex coloring
+        const colDeepWaterBed = new THREE.Color(0x1f3a4d);
+        const colSand = new THREE.Color(0xdcc79c);
+        const colGrassLow = new THREE.Color(0x4c8c4a);
+        const colGrassHigh = new THREE.Color(0x366939);
+        const colRock = new THREE.Color(0x6c727a);
+        const colSnow = new THREE.Color(0xf4f7fb);
+
+        function updateTerrain() {
+            const pos = terrainGeo.attributes.position;
+            const count = pos.count;
+
+            for (let i = 0; i < count; i++) {
+                const x = pos.getX(i);
+                const z = pos.getZ(i);
+                const y = getTerrainHeight(x, z);
+                pos.setY(i, y);
+            }
+            pos.needsUpdate = true;
+            terrainGeo.computeVertexNormals();
+
+            const normals = terrainGeo.attributes.normal;
+            const colors = new Float32Array(count * 3);
+            const tempColor = new THREE.Color();
+
+            for (let i = 0; i < count; i++) {
+                const y = pos.getY(i);
+                const ny = normals.getY(i); // 1 = datar, 0 = vertikal
+                const slope = 1.0 - ny;
+
+                if (y < WATER_LEVEL - 1.2) {
+                    tempColor.copy(colDeepWaterBed);
+                } else if (y < WATER_LEVEL + 1.6) {
+                    const t = THREE.MathUtils.clamp((y - (WATER_LEVEL - 1.2)) / 2.8, 0, 1);
+                    tempColor.copy(colDeepWaterBed).lerp(colSand, t);
+                } else if (y < 14.0) {
+                    const t = THREE.MathUtils.clamp((y - 1.6) / 12.4, 0, 1);
+                    tempColor.copy(colGrassLow).lerp(colGrassHigh, t);
+                    if (slope > 0.28) {
+                        const rockT = THREE.MathUtils.clamp((slope - 0.28) * 3.5, 0, 1);
+                        tempColor.lerp(colRock, rockT);
+                    }
+                } else if (y < 23.0) {
+                    const t = THREE.MathUtils.clamp((y - 14.0) / 9.0, 0, 1);
+                    tempColor.copy(colGrassHigh).lerp(colRock, Math.min(1, t + slope * 1.4));
+                } else {
+                    const snowT = THREE.MathUtils.clamp((y - 22.0) / 5.5, 0, 1);
+                    tempColor.copy(colRock).lerp(colSnow, slope > 0.42 ? snowT * 0.4 : snowT);
+                }
+
+                // Sedikit variasi organik per vertex
+                const jitter = (noiseGen.noise(pos.getX(i) * 0.15, pos.getZ(i) * 0.15)) * 0.04;
+                colors[i * 3] = THREE.MathUtils.clamp(tempColor.r + jitter, 0, 1);
+                colors[i * 3 + 1] = THREE.MathUtils.clamp(tempColor.g + jitter, 0, 1);
+                colors[i * 3 + 2] = THREE.MathUtils.clamp(tempColor.b + jitter, 0, 1);
+            }
+
+            terrainGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+        }
+
+        // ==========================================
+        // 5. DANAU / AIR ANIMASI BERKILAU
+        // ==========================================
+        const waterGeo = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, 56, 56);
+        waterGeo.rotateX(-Math.PI / 2);
+        const waterBasePos = waterGeo.attributes.position.array.slice();
+
+        const waterMat = new THREE.MeshStandardMaterial({
+            color: 0x1d7a9e,
+            roughness: 0.14,
+            metalness: 0.35,
+            transparent: true,
+            opacity: 0.82,
+            flatShading: true
+        });
+        const waterMesh = new THREE.Mesh(waterGeo, waterMat);
+        waterMesh.position.y = WATER_LEVEL;
+        waterMesh.receiveShadow = true;
+        scene.add(waterMesh);
+
+        function animateWater(time) {
+            const pos = waterGeo.attributes.position;
+            for (let i = 0; i < pos.count; i++) {
+                const x = waterBasePos[i * 3];
+                const z = waterBasePos[i * 3 + 2];
+                const wave =
+                    Math.sin(x * 0.12 + time * 1.6) * 0.18 +
+                    Math.cos(z * 0.14 + time * 1.3) * 0.14 +
+                    Math.sin((x + z) * 0.08 + time * 2.1) * 0.08;
+                pos.setY(i, wave);
+            }
+            pos.needsUpdate = true;
+            waterGeo.computeVertexNormals();
+        }
+
+        // ==========================================
+        // 6. PEPOPOHONAN PINUS & BEBATUAN (INSTANCEDMESH)
+        // ==========================================
+        // Geometri Pohon Pinus Low-Poly (Batang + 2 Lapis Daun)
+        const trunkGeo = new THREE.CylinderGeometry(0.18, 0.32, 1.8, 6);
+        trunkGeo.translate(0, 0.9, 0);
+        const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5c3d28, roughness: 0.9, flatShading: true });
+
+        const leavesBottomGeo = new THREE.ConeGeometry(1.45, 2.8, 7);
+        leavesBottomGeo.translate(0, 2.6, 0);
+        const leavesBottomMat = new THREE.MeshStandardMaterial({ color: 0x245935, roughness: 0.85, flatShading: true });
+
+        const leavesTopGeo = new THREE.ConeGeometry(1.05, 2.3, 7);
+        leavesTopGeo.translate(0, 4.1, 0);
+        const leavesTopMat = new THREE.MeshStandardMaterial({ color: 0x2f7043, roughness: 0.85, flatShading: true });
+
+        const trunkInst = new THREE.InstancedMesh(trunkGeo, trunkMat, MAX_TREES);
+        const leavesBotInst = new THREE.InstancedMesh(leavesBottomGeo, leavesBottomMat, MAX_TREES);
+        const leavesTopInst = new THREE.InstancedMesh(leavesTopGeo, leavesTopMat, MAX_TREES);
+
+        [trunkInst, leavesBotInst, leavesTopInst].forEach(mesh => {
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
+            scene.add(mesh);
+        });
+
+        // Geometri Bebatuan Low-Poly
+        const rockGeo = new THREE.DodecahedronGeometry(1.0, 0);
+        const rockMat = new THREE.MeshStandardMaterial({ color: 0x767c84, roughness: 0.92, flatShading: true });
+        const rockInst = new THREE.InstancedMesh(rockGeo, rockMat, MAX_ROCKS);
+        rockInst.castShadow = true;
+        rockInst.receiveShadow = true;
+        scene.add(rockInst);
+
+        const dummy = new THREE.Object3D();
+
+        function populateNature() {
+            let treeIdx = 0;
+            let attempts = 0;
+            const half = WORLD_SIZE * 0.46;
+
+            // Menempatkan pohon pinus secara prosedural di area daratan hijau
+            while (treeIdx < MAX_TREES && attempts < MAX_TREES * 10) {
+                attempts++;
+                const x = (Math.random() * 2 - 1) * half;
+                const z = (Math.random() * 2 - 1) * half;
+                const y = getTerrainHeight(x, z);
+
+                // Hanya tumbuh di atas pantai dan di bawah batas salju
+                if (y > WATER_LEVEL + 1.8 && y < 17.5) {
+                    // Cek kemiringan lokal
+                    const hX = getTerrainHeight(x + 1.0, z);
+                    const hZ = getTerrainHeight(x, z + 1.0);
+                    const slope = Math.abs(hX - y) + Math.abs(hZ - y);
+
+                    if (slope < 1.15) {
+                        const scale = 0.7 + Math.random() * 0.85;
+                        dummy.position.set(x, y - 0.15, z);
+                        dummy.rotation.set(
+                            (Math.random() - 0.5) * 0.08,
+                            Math.random() * Math.PI * 2,
+                            (Math.random() - 0.5) * 0.08
+                        );
+                        dummy.scale.set(scale, scale * (0.9 + Math.random() * 0.35), scale);
+                        dummy.updateMatrix();
+
+                        trunkInst.setMatrixAt(treeIdx, dummy.matrix);
+                        leavesBotInst.setMatrixAt(treeIdx, dummy.matrix);
+                        leavesTopInst.setMatrixAt(treeIdx, dummy.matrix);
+                        treeIdx++;
+                    }
+                }
+            }
+            trunkInst.count = treeIdx;
+            leavesBotInst.count = treeIdx;
+            leavesTopInst.count = treeIdx;
+            trunkInst.instanceMatrix.needsUpdate = true;
+            leavesBotInst.instanceMatrix.needsUpdate = true;
+            leavesTopInst.instanceMatrix.needsUpdate = true;
+
+            // Menempatkan bebatuan di tepi pantai dan lereng
+            let rockIdx = 0;
+            attempts = 0;
+            while (rockIdx < MAX_ROCKS && attempts < MAX_ROCKS * 8) {
+                attempts++;
+                const x = (Math.random() * 2 - 1) * half;
+                const z = (Math.random() * 2 - 1) * half;
+                const y = getTerrainHeight(x, z);
+
+                if (y > WATER_LEVEL + 0.3 && y < 22.0) {
+                    const s = 0.5 + Math.random() * 1.4;
+                    dummy.position.set(x, y - 0.1, z);
+                    dummy.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
+                    dummy.scale.set(s * 1.2, s * 0.75, s);
+                    dummy.updateMatrix();
+                    rockInst.setMatrixAt(rockIdx, dummy.matrix);
+                    rockIdx++;
+                }
+            }
+            rockInst.count = rockIdx;
+            rockInst.instanceMatrix.needsUpdate = true;
+        }
+
+        // ==========================================
+        // 7. AWAN LOW-POLY, BURUNG & KUNANG-KUNANG
+        // ==========================================
+        const clouds = [];
+        const cloudMat = new THREE.MeshStandardMaterial({
+            color: 0xffffff,
+            roughness: 0.95,
+            flatShading: true,
+            transparent: true,
+            opacity: 0.9
+        });
+
+        function createClouds() {
+            const cloudGeo = new THREE.IcosahedronGeometry(1, 1);
+            for (let i = 0; i < 14; i++) {
+                const group = new THREE.Group();
+                const puffs = 3 + Math.floor(Math.random() * 3);
+                for (let p = 0; p < puffs; p++) {
+                    const mesh = new THREE.Mesh(cloudGeo, cloudMat);
+                    const s = 2.8 + Math.random() * 2.5;
+                    mesh.scale.set(s * 1.4, s * 0.75, s);
+                    mesh.position.set((p - puffs / 2) * 3.5, (Math.random() - 0.5) * 1.2, (Math.random() - 0.5) * 2.5);
+                    group.add(mesh);
+                }
+                group.position.set(
+                    (Math.random() * 2 - 1) * 130,
+                    42 + Math.random() * 18,
+                    (Math.random() * 2 - 1) * 130
+                );
+                group.userData.speed = 0.8 + Math.random() * 1.1;
+                scene.add(group);
+                clouds.push(group);
+            }
+        }
+        createClouds();
+
+        // Burung kecil terbang melingkar
+        const birds = [];
+        const birdMat = new THREE.MeshBasicMaterial({ color: 0x1e293b, side: THREE.DoubleSide });
+        const wingGeo = new THREE.BufferGeometry();
+        wingGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([
+            0, 0, 0.3,
+            1.1, 0, 0,
+            0, 0, -0.3
+        ]), 3));
+
+        for (let i = 0; i < 9; i++) {
+            const bird = new THREE.Group();
+            const leftWing = new THREE.Mesh(wingGeo, birdMat);
+            const rightWing = new THREE.Mesh(wingGeo, birdMat);
+            rightWing.scale.x = -1;
+            bird.add(leftWing, rightWing);
+
+            bird.userData = {
+                leftWing,
+                rightWing,
+                radius: 22 + Math.random() * 35,
+                height: 22 + Math.random() * 16,
+                speed: 0.35 + Math.random() * 0.25,
+                angle: Math.random() * Math.PI * 2,
+                flapSpeed: 7 + Math.random() * 3
+            };
+            scene.add(bird);
+            birds.push(bird);
+        }
+
+        // Partikel Kunang-kunang (muncul saat senja & malam)
+        const fireflyCount = 90;
+        const fireflyGeo = new THREE.BufferGeometry();
+        const fireflyPos = new Float32Array(fireflyCount * 3);
+        const fireflySeeds = new Float32Array(fireflyCount);
+
+        function resetFireflies() {
+            for (let i = 0; i < fireflyCount; i++) {
+                const x = (Math.random() * 2 - 1) * 75;
+                const z = (Math.random() * 2 - 1) * 75;
+                const y = Math.max(WATER_LEVEL + 1.0, getTerrainHeight(x, z) + 1.5 + Math.random() * 4.5);
+                fireflyPos[i * 3] = x;
+                fireflyPos[i * 3 + 1] = y;
+                fireflyPos[i * 3 + 2] = z;
+                fireflySeeds[i] = Math.random() * Math.PI * 2;
+            }
+            fireflyGeo.setAttribute('position', new THREE.BufferAttribute(fireflyPos, 3));
+        }
+
+        const fireflyMat = new THREE.PointsMaterial({
+            color: 0xd9f99d,
+            size: 1.15,
+            transparent: true,
+            opacity: 0,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false
+        });
+        const fireflies = new THREE.Points(fireflyGeo, fireflyMat);
+        scene.add(fireflies);
+
+        // Bangun dunia awal
+        updateTerrain();
+        populateNature();
+        resetFireflies();
+
+        // ==========================================
+        // 8. SISTEM WAKTU & PENCAHAYAAN DINAMIS
+        // ==========================================
+        const TIME_PRESETS = {
+            pagi: 7.0,
+            siang: 12.5,
+            senja: 17.8,
+            malam: 23.0
+        };
+
+        // Keyframe warna untuk interpolasi mulus 24 jam
+        const SKY_KEYFRAMES = [
+            { hour: 0.0,  top: 0x05091a, horizon: 0x0f1b38, fog: 0x0d1730, light: 0x7da2d9, lightInt: 0.45, hemiSky: 0x1e2d52, hemiGnd: 0x0b101d, hemiInt: 0.35, water: 0x0d2b45, cloud: 0x334155, stars: 1.0, fireflies: 0.95 },
+            { hour: 5.0,  top: 0x141e3c, horizon: 0x5c3c58, fog: 0x3a2c44, light: 0xff9e7d, lightInt: 0.55, hemiSky: 0x4b3f6b, hemiGnd: 0x1d1c29, hemiInt: 0.45, water: 0x1a3852, cloud: 0x94798a, stars: 0.5, fireflies: 0.5 },
+            { hour: 7.0,  top: 0x2b72b8, horizon: 0xfbd38d, fog: 0xe8d5b7, light: 0xffe4b5, lightInt: 1.65, hemiSky: 0x90cdf4, hemiGnd: 0x4a5d4a, hemiInt: 0.70, water: 0x2282a8, cloud: 0xfff5eb, stars: 0.0, fireflies: 0.0 },
+            { hour: 12.5, top: 0x1a68c4, horizon: 0x9bd4f5, fog: 0xbce0f5, light: 0xffffff, lightInt: 2.15, hemiSky: 0xbbe1fa, hemiGnd: 0x486648, hemiInt: 0.80, water: 0x1689b8, cloud: 0xffffff, stars: 0.0, fireflies: 0.0 },
+            { hour: 17.8, top: 0x2d3561, horizon: 0xf97316, fog: 0xd97246, light: 0xff8c42, lightInt: 1.65, hemiSky: 0xfdba74, hemiGnd: 0x3d2b2b, hemiInt: 0.60, water: 0x2b4d66, cloud: 0xffb38a, stars: 0.15, fireflies: 0.45 },
+            { hour: 20.0, top: 0x091026, horizon: 0x1e294a, fog: 0x141d38, light: 0x7da2d9, lightInt: 0.45, hemiSky: 0x24345c, hemiGnd: 0x0d1221, hemiInt: 0.38, water: 0x0f2f4a, cloud: 0x3b4963, stars: 0.9, fireflies: 0.9 },
+            { hour: 24.0, top: 0x05091a, horizon: 0x0f1b38, fog: 0x0d1730, light: 0x7da2d9, lightInt: 0.45, hemiSky: 0x1e2d52, hemiGnd: 0x0b101d, hemiInt: 0.35, water: 0x0d2b45, cloud: 0x334155, stars: 1.0, fireflies: 0.95 }
+        ];
+
+        let currentHour = TIME_PRESETS.pagi;
+        let targetHour = null;
+        let cycleSpeed = 0;
+
+        const cA = new THREE.Color();
+        const cB = new THREE.Color();
+        function lerpHex(hexA, hexB, t, targetColor) {
+            cA.setHex(hexA);
+            cB.setHex(hexB);
+            return targetColor.copy(cA).lerp(cB, t);
+        }
+
+        function getTimeName(h) {
+            if (h >= 5.5 && h < 10.5) return 'Pagi';
+            if (h >= 10.5 && h < 15.5) return 'Siang';
+            if (h >= 15.5 && h < 19.0) return 'Senja';
+            return 'Malam';
+        }
+
+        function updateLightingAndSky(hour) {
+            const h = ((hour % 24) + 24) % 24;
+
+            // Cari keyframe sebelum dan sesudah
+            let k1 = SKY_KEYFRAMES[0];
+            let k2 = SKY_KEYFRAMES[SKY_KEYFRAMES.length - 1];
+            for (let i = 0; i < SKY_KEYFRAMES.length - 1; i++) {
+                if (h >= SKY_KEYFRAMES[i].hour && h <= SKY_KEYFRAMES[i + 1].hour) {
+                    k1 = SKY_KEYFRAMES[i];
+                    k2 = SKY_KEYFRAMES[i + 1];
+                    break;
+                }
+            }
+            const span = k2.hour - k1.hour || 1;
+            const t = (h - k1.hour) / span;
+
+            lerpHex(k1.top, k2.top, t, skyUniforms.topColor.value);
+            lerpHex(k1.horizon, k2.horizon, t, skyUniforms.horizonColor.value);
+            lerpHex(k1.fog, k2.fog, t, scene.fog.color);
+            lerpHex(k1.light, k2.light, t, dirLight.color);
+            lerpHex(k1.hemiSky, k2.hemiSky, t, hemiLight.color);
+            lerpHex(k1.hemiGnd, k2.hemiGnd, t, hemiLight.groundColor);
+            lerpHex(k1.water, k2.water, t, waterMat.color);
+            lerpHex(k1.cloud, k2.cloud, t, cloudMat.color);
+
+            dirLight.intensity = THREE.MathUtils.lerp(k1.lightInt, k2.lightInt, t);
+            hemiLight.intensity = THREE.MathUtils.lerp(k1.hemiInt, k2.hemiInt, t);
+            starMat.opacity = THREE.MathUtils.lerp(k1.stars, k2.stars, t);
+            fireflyMat.opacity = THREE.MathUtils.lerp(k1.fireflies, k2.fireflies, t);
+
+            // Posisi Matahari & Bulan
+            const sunAngle = ((h - 6) / 24) * Math.PI * 2;
+            const orbitRadius = 260;
+            const sunX = Math.cos(sunAngle) * orbitRadius;
+            const sunY = Math.sin(sunAngle) * orbitRadius;
+            const sunZ = -90;
+
+            sunMesh.position.set(sunX, sunY, sunZ);
+            moonMesh.position.set(-sunX, -sunY, -sunZ);
+
+            // Arahkan DirectionalLight dari matahari (siang) atau bulan (malam)
+            if (sunY >= -10) {
+                dirLight.position.set(sunX * 0.6, Math.max(sunY * 0.6, 15), sunZ * 0.6);
+            } else {
+                dirLight.position.set(-sunX * 0.6, Math.max(-sunY * 0.6, 20), -sunZ * 0.6);
+            }
+        }
+
+        updateLightingAndSky(currentHour);
+
+        // Responsif saat ukuran jendela berubah
+        function onWindowResize() {
+            const w = Math.max(window.innerWidth, 1);
+            const h = Math.max(window.innerHeight, 1);
+            camera.aspect = w / h;
+            camera.updateProjectionMatrix();
+            renderer.setSize(w, h);
+        }
+        window.addEventListener('resize', onWindowResize);
+
+        // ==========================================
+        // 10. ANIMATION LOOP (60 FPS)
+        // ==========================================
+        const clock = new THREE.Clock();
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const delta = Math.min(clock.getDelta(), 0.1);
+            const elapsed = clock.getElapsedTime();
+
+            // Update waktu secara halus
+            if (cycleSpeed > 0) {
+                currentHour = (currentHour + delta * cycleSpeed * 0.8) % 24;
+                updateLightingAndSky(currentHour);
+            } else if (targetHour !== null) {
+                // Cari jarak terpendek dalam siklus 24 jam
+                let diff = targetHour - currentHour;
+                if (diff > 12) diff -= 24;
+                if (diff < -12) diff += 24;
+                if (Math.abs(diff) < 0.02) {
+                    currentHour = targetHour;
+                    targetHour = null;
+                } else {
+                    currentHour = (currentHour + diff * Math.min(1, delta * 3.5) + 24) % 24;
+                }
+                updateLightingAndSky(currentHour);
+            }
+
+            // Animasi riak air
+            animateWater(elapsed);
+
+            // Animasi awan bergerak pelan
+            for (const cloud of clouds) {
+                cloud.position.x += cloud.userData.speed * delta;
+                if (cloud.position.x > 140) cloud.position.x = -140;
+            }
+
+            // Animasi burung terbang melingkar
+            for (const bird of birds) {
+                const d = bird.userData;
+                d.angle += d.speed * delta;
+                const x = Math.cos(d.angle) * d.radius;
+                const z = Math.sin(d.angle) * d.radius;
+                bird.position.set(x, d.height + Math.sin(elapsed * 1.5 + d.angle) * 1.2, z);
+                bird.rotation.y = -d.angle;
+
+                const flap = Math.sin(elapsed * d.flapSpeed) * 0.55;
+                d.leftWing.rotation.z = flap;
+                d.rightWing.rotation.z = -flap;
+            }
+
+            // Animasi kunang-kunang melayang saat malam
+            if (fireflyMat.opacity > 0.01) {
+                const pos = fireflyGeo.attributes.position;
+                for (let i = 0; i < fireflyCount; i++) {
+                    const seed = fireflySeeds[i];
+                    pos.setY(i, pos.getY(i) + Math.sin(elapsed * 2.0 + seed) * 0.015);
+                    pos.setX(i, pos.getX(i) + Math.cos(elapsed * 1.2 + seed) * 0.012);
+                }
+                pos.needsUpdate = true;
+            }
+
+            // Menjaga kamera tidak menembus permukaan medan
+            const camGround = getTerrainHeight(camera.position.x, camera.position.z);
+            const minCamY = Math.max(WATER_LEVEL + 2.5, camGround + 3.0);
+            if (camera.position.y < minCamY) {
+                camera.position.y = minCamY;
+            }
+
+            controls.update();
+            renderer.render(scene, camera);
+        }
+
+        window.onload = function () {
+            onWindowResize();
+            animate();
+        };
+    </script>
+</body>
+</html>
