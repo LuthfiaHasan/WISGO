@@ -131,6 +131,7 @@ void main() {
         });
 
         final capturedQueries = <Map<String, String>>[];
+        final capturedNotifQueries = <Map<String, String>>[];
         final newDest = buildNewDestinationJson(distanceKm: null);
 
         ApiClient.testHttpClient = MockClient((request) async {
@@ -141,6 +142,9 @@ void main() {
               200,
               headers: {'content-type': 'application/json'},
             );
+          }
+          if (request.url.path.endsWith('/notifications')) {
+            capturedNotifQueries.add(request.url.queryParameters);
           }
           return http.Response(
             jsonEncode({'status': 'ok', 'notifications': []}),
@@ -163,8 +167,13 @@ void main() {
         expect(tester.takeException(), isNull);
         expect(find.text('Baru Disetujui di Sekitarmu'), findsOneWidget);
         expect(find.text('Puncak Awan Harau'), findsWidgets);
+        final newlyQueries =
+            capturedQueries.where((q) => q['newly_approved'] == 'true').toList();
+        expect(newlyQueries, isNotEmpty);
+        expect(newlyQueries.every((q) => !q.containsKey('radius_km')), isTrue);
+        expect(capturedNotifQueries, isNotEmpty);
         expect(
-          capturedQueries.any((q) => q['newly_approved'] == 'true'),
+          capturedNotifQueries.every((q) => !q.containsKey('radius_km')),
           isTrue,
         );
       },

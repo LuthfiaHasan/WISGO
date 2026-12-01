@@ -1245,11 +1245,12 @@ class ApiService {
     String? userId,
     double? lat,
     double? lng,
-    double radiusKm = 200,
+    double? radiusKm,
   }) async {
-    final params = <String, String>{
-      'radius_km': radiusKm.toString(),
-    };
+    final params = <String, String>{};
+    if (radiusKm != null && radiusKm > 0) {
+      params['radius_km'] = radiusKm.toString();
+    }
     final resolvedUid = (userId != null && userId.trim().isNotEmpty)
         ? userId.trim()
         : (ApiConfig.isAuthenticated ? ApiConfig.currentUserId.trim() : '');

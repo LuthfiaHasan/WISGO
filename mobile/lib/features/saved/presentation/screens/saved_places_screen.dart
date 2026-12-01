@@ -685,7 +685,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
     return parsed;
   }
 
-  /// Menarik daftar destinasi baru disetujui dalam 14 hari terakhir (radius default 200 km).
+  /// Menarik daftar destinasi baru disetujui dalam 14 hari terakhir (mengikuti setelan radius Admin server, default 100 km).
   Future<void> _fetchNewlyApprovedDestinations({bool triggerPopup = true}) async {
     if (_isOfflineMode) return;
     try {
@@ -694,7 +694,6 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
         recentDays: 14,
         lat: _userLat,
         lng: _userLng,
-        radiusKm: 200,
       );
       if (!mounted) return;
       final List<SavedDestinationModel> fresh;
@@ -898,7 +897,6 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
       final response = await ApiService.getNotifications(
         lat: _userLat,
         lng: _userLng,
-        radiusKm: 200,
       );
       if (!mounted || !response.isSuccess) return;
 

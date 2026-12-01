@@ -15,7 +15,7 @@ String _formatCompactDistance(double distanceKm) {
 }
 
 /// Showcase horizontal Beranda untuk destinasi wisata yang baru disetujui
-/// dalam jendela 14 hari terakhir (radius default 200 km).
+/// dalam jendela 14 hari terakhir (radius mengikuti setelan Admin, default 100 km).
 class NewDestinationsShowcase extends StatelessWidget {
   final List<SavedDestinationModel> destinations;
   final ValueChanged<SavedDestinationModel> onTapDestination;
