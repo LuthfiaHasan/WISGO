@@ -699,15 +699,18 @@
 
         updateLightingAndSky(currentHour);
 
-        // Responsif saat ukuran jendela berubah
+        // Responsif saat ukuran jendela / kontainer berubah (penting untuk Android WebView & Web iframe)
         function onWindowResize() {
-            const w = Math.max(window.innerWidth, 1);
-            const h = Math.max(window.innerHeight, 1);
+            const w = Math.max(container.clientWidth || window.innerWidth, 1);
+            const h = Math.max(container.clientHeight || window.innerHeight, 1);
             camera.aspect = w / h;
             camera.updateProjectionMatrix();
             renderer.setSize(w, h);
         }
         window.addEventListener('resize', onWindowResize);
+        if (typeof ResizeObserver !== 'undefined') {
+            new ResizeObserver(onWindowResize).observe(container);
+        }
 
         // ==========================================
         // 10. ANIMATION LOOP (60 FPS)
