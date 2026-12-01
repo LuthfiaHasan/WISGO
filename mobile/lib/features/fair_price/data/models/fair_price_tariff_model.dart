@@ -56,6 +56,12 @@ class UserReview {
   final String? photoUrl;
   final String? realLocation;
   final bool isGpsVerified;
+  final String? title;
+  final List<String> photos;
+  final String? avatarUrl;
+  final int helpfulCount;
+  final bool isHelpfulByMe;
+  final int commentCount;
 
   const UserReview({
     required this.author,
@@ -65,7 +71,61 @@ class UserReview {
     this.photoUrl,
     this.realLocation,
     this.isGpsVerified = true,
+    this.title,
+    this.photos = const [],
+    this.avatarUrl,
+    this.helpfulCount = 0,
+    this.isHelpfulByMe = false,
+    this.commentCount = 0,
   });
+
+  List<String> get displayPhotos {
+    if (photos.isNotEmpty) return photos;
+    if (photoUrl != null && photoUrl!.trim().isNotEmpty) {
+      return [photoUrl!.trim()];
+    }
+    return const [];
+  }
+
+  String get displayTitle {
+    if (title != null && title!.trim().isNotEmpty) return title!.trim();
+    if (rating >= 4.8) return 'Pemandangan & Suasana Sangat Memukau!';
+    if (rating >= 4.0) return 'Sangat Direkomendasikan!';
+    if (rating >= 3.0) return 'Cukup Menyenangkan & Asri';
+    return 'Perlu Peningkatan Fasilitas';
+  }
+
+  UserReview copyWith({
+    String? author,
+    double? rating,
+    String? date,
+    String? comment,
+    String? photoUrl,
+    String? realLocation,
+    bool? isGpsVerified,
+    String? title,
+    List<String>? photos,
+    String? avatarUrl,
+    int? helpfulCount,
+    bool? isHelpfulByMe,
+    int? commentCount,
+  }) {
+    return UserReview(
+      author: author ?? this.author,
+      rating: rating ?? this.rating,
+      date: date ?? this.date,
+      comment: comment ?? this.comment,
+      photoUrl: photoUrl ?? this.photoUrl,
+      realLocation: realLocation ?? this.realLocation,
+      isGpsVerified: isGpsVerified ?? this.isGpsVerified,
+      title: title ?? this.title,
+      photos: photos ?? this.photos,
+      avatarUrl: avatarUrl ?? this.avatarUrl,
+      helpfulCount: helpfulCount ?? this.helpfulCount,
+      isHelpfulByMe: isHelpfulByMe ?? this.isHelpfulByMe,
+      commentCount: commentCount ?? this.commentCount,
+    );
+  }
 }
 
 class DenahPoint {
@@ -106,6 +166,10 @@ class SavedDestinationModel {
   final List<VerticalFeeItem> verticalFees;
   final CalcRates calcRates;
   final List<TariffItem> tariffs;
+  final String? proposerName;
+  final String province;
+  final bool isNewDestination;
+  final String? approvedAtLabel;
 
   const SavedDestinationModel({
     required this.id,
@@ -129,7 +193,31 @@ class SavedDestinationModel {
     required this.verticalFees,
     required this.calcRates,
     required this.tariffs,
+    this.proposerName,
+    this.province = 'Sumatera Barat',
+    this.isNewDestination = false,
+    this.approvedAtLabel,
   });
+
+  String get resolvedProposerName {
+    if (proposerName != null && proposerName!.trim().isNotEmpty) {
+      return proposerName!.trim();
+    }
+    const defaultCredits = <String, String>{
+      'lubuk-hitam-padang': 'Rahmat Hidayat',
+      'lembah-harau': 'Rian Pratama',
+      'jam-gadang-ngarai': 'Dinda Maharani',
+      'nyarai-terpencil': 'Ritno Kurniawan',
+      'danau-maninjau-lawang': 'Fandi Kurniawan',
+      'istano-pagaruyung': 'Siti Rahma',
+      'kawasan-mandeh': 'Hendra Saputra',
+      'danau-singkarak': 'Nur Aisyah',
+      'nagari-pariangan': 'Aulia Rahman',
+      'jembatan-akar': 'Fajar Pratama',
+    };
+    return defaultCredits[id] ??
+        (reviews.isNotEmpty ? reviews.first.author : 'Komunitas WISGO');
+  }
 
   String get shortLabel =>
       '${region.split(' ').first} • ${title.split('&').first.trim()}';

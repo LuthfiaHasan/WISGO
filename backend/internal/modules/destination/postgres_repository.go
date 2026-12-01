@@ -419,15 +419,33 @@ func (r *postgresRepository) SyncTariffsCMS(id string, tariffs []models.Official
 }
 
 func (r *postgresRepository) populateRelations(d *models.Destination) {
-	// 1. Indikator Medan (tabel indikator_medan sesuai DBML v2)
+	// 1. Indikator Medan (tabel indikator_medan + terrain_note & facilities_list)
 	var m models.MedanIndicator
+	var terrainNote sql.NullString
+	var facListJSON []byte
 	err := r.db.QueryRow(`
-		SELECT id, destination_id, vehicle_access, trekking_level, cellular_signal, facilities, guide_need
+		SELECT id, destination_id, vehicle_access, trekking_level, cellular_signal, facilities, guide_need,
+		       COALESCE(terrain_note, ''), COALESCE(facilities_list, '[]'::jsonb)
 		FROM indikator_medan WHERE destination_id = $1;
 	`, d.ID).Scan(
 		&m.ID, &m.DestinationID, &m.VehicleAccess, &m.TrekkingLevel, &m.CellularSignal, &m.Facilities, &m.GuideNeed,
+		&terrainNote, &facListJSON,
 	)
+	if err != nil {
+		err = r.db.QueryRow(`
+			SELECT id, destination_id, vehicle_access, trekking_level, cellular_signal, facilities, guide_need
+			FROM indikator_medan WHERE destination_id = $1;
+		`, d.ID).Scan(
+			&m.ID, &m.DestinationID, &m.VehicleAccess, &m.TrekkingLevel, &m.CellularSignal, &m.Facilities, &m.GuideNeed,
+		)
+	}
 	if err == nil && m.ID != "" {
+		if terrainNote.Valid {
+			m.TerrainNote = terrainNote.String
+		}
+		if parsed := ParseFacilitiesListJSON(facListJSON); len(parsed) > 0 {
+			m.FacilitiesList = parsed
+		}
 		d.MedanIndicator = &m
 	}
 
@@ -459,9 +477,10 @@ func (r *postgresRepository) populateRelations(d *models.Destination) {
 		}
 	}
 
-	// 3. Official Tariffs
+	// 3. Official Tariffs (beserta sub_note & fair_max_price_idr)
 	trfRows, err := r.db.Query(`
-		SELECT id, destination_id, category_id, item_name, price, unit, regulation_ref
+		SELECT id, destination_id, category_id, item_name, COALESCE(sub_note, ''), price,
+		       COALESCE(fair_max_price_idr, price), unit, COALESCE(tariff_type, 'Resmi Perda'), regulation_ref
 		FROM official_tariffs WHERE destination_id = $1;
 	`, d.ID)
 	if err == nil {
@@ -469,7 +488,10 @@ func (r *postgresRepository) populateRelations(d *models.Destination) {
 		for trfRows.Next() {
 			var trf models.OfficialTariff
 			var catID sql.NullString
-			if err := trfRows.Scan(&trf.ID, &trf.DestinationID, &catID, &trf.ItemName, &trf.Price, &trf.Unit, &trf.RegulationRef); err == nil {
+			if err := trfRows.Scan(
+				&trf.ID, &trf.DestinationID, &catID, &trf.ItemName, &trf.SubNote, &trf.Price,
+				&trf.FairMaxPrice, &trf.Unit, &trf.TariffType, &trf.RegulationRef,
+			); err == nil {
 				if catID.Valid {
 					trf.CategoryID = catID.String
 					trf.Category = catID.String
@@ -477,7 +499,29 @@ func (r *postgresRepository) populateRelations(d *models.Destination) {
 				d.Tariffs = append(d.Tariffs, trf)
 			}
 		}
+	} else {
+		trfRowsFallback, errFb := r.db.Query(`
+			SELECT id, destination_id, category_id, item_name, price, unit, regulation_ref
+			FROM official_tariffs WHERE destination_id = $1;
+		`, d.ID)
+		if errFb == nil {
+			defer trfRowsFallback.Close()
+			for trfRowsFallback.Next() {
+				var trf models.OfficialTariff
+				var catID sql.NullString
+				if err := trfRowsFallback.Scan(&trf.ID, &trf.DestinationID, &catID, &trf.ItemName, &trf.Price, &trf.Unit, &trf.RegulationRef); err == nil {
+					if catID.Valid {
+						trf.CategoryID = catID.String
+						trf.Category = catID.String
+					}
+					d.Tariffs = append(d.Tariffs, trf)
+				}
+			}
+		}
 	}
+
+	// Lengkapi field Tab 1, Tab 2, & Tab 3 (FacilitiesList, TerrainNote, SubNote, & Reviews)
+	EnrichDestinationFullDetail(d, "")
 
 	// 4. Panorama Scenes 360° (Poin 9)
 	scRows, err := r.db.Query(`

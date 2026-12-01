@@ -81,10 +81,18 @@ export type NewTourStatus = 'pending' | 'approved' | 'rejected';
 // ============================================================================
 // 1. MASTER KATEGORI (categories)
 // ============================================================================
+export type DestinationDifficulty = 'Easy' | 'Medium' | 'Hard';
+
+export interface LevelSettings {
+  level_step_point: number;
+  updated_at?: string;
+}
+
 export interface Category {
   id: string;
   slug?: string;
   name: string;
+  icon_url?: string;
   module_type:
     | 'destination'
     | 'tariff'
@@ -111,6 +119,8 @@ export interface IndikatorMedan {
   vehicle_access: VehicleAccessLevel;
   trekking_level: TrekkingLevel;
   facilities: FacilitiesLevel;
+  facilities_list?: string[];
+  cellular_signal?: string;
   guide_need: GuideNeedLevel;
   terrain_note?: string;
   readiness_notes?: string;
@@ -140,10 +150,13 @@ export interface OfficialTariff {
   category_id?: string;
   category?: TariffCategoryType;
   item_name: string;
+  sub_note?: string;
   price: number;
   fair_price_min?: number;
   fair_price_max?: number;
+  fair_max_price_idr?: number;
   unit: string;
+  tariff_type?: 'Resmi Perda' | 'Karcis Resmi' | 'Batas Wajar' | string;
   regulation_ref: string;
 }
 
@@ -220,12 +233,66 @@ export interface DestinationContributor {
   submission_id: string;
 }
 
+export type DestinationOperationalStatus =
+  | 'active'
+  | 'temporarily_closed'
+  | 'permanently_closed';
+
+export type DestinationClosureReason =
+  | 'GALODO'
+  | 'BANJIR'
+  | 'LONGSOR'
+  | 'TUTUP_PERMANEN'
+  | 'RUSAK_BERAT'
+  | 'LAINNYA'
+  | string;
+
+export type DestinationClosureReportCategory =
+  | 'bencana_galodo'
+  | 'rusak_berat'
+  | 'tutup_permanen'
+  | 'lokasi_tidak_ditemukan';
+
+export interface DestinationClosureReport {
+  id: string;
+  destination_id: string;
+  destination_name: string;
+  city_regency: string;
+  user_id?: string;
+  report_category: DestinationClosureReportCategory;
+  closure_reason?: DestinationClosureReason;
+  description: string;
+  photo_evidence?: string;
+  photo_evidence_url?: string;
+  reporter_name: string;
+  reporter_phone?: string;
+  latitude?: number;
+  longitude?: number;
+  is_permanent?: boolean;
+  status:
+    | 'pending'
+    | 'resolved_temp_closed'
+    | 'resolved_closed'
+    | 'rejected'
+    | 'PENDING_REVIEW'
+    | 'APPROVED'
+    | 'REJECTED'
+    | 'REOPENED';
+  admin_notes?: string;
+  reviewed_by?: string;
+  reviewed_at?: string;
+  created_at: string;
+  updated_at?: string;
+}
+
 export interface Destination {
   id: string;
   slug: string;
   name: string;
   category_id: string;
   category: MasterDestinationCategory | string;
+  province?: string;
+  province_code?: string;
   city_regency: string;
   description: string;
   latitude: number;
@@ -234,6 +301,8 @@ export interface Destination {
   elevation_m?: number;
   cover_image: string;
   gallery_images?: string[];
+  submitted_by_user_id?: string;
+  submitted_by_name?: string;
   contributors?: DestinationContributor[];
   crowd_level: CrowdLevel;
   distance_km: number;
@@ -243,6 +312,22 @@ export interface Destination {
   is_hidden_gem?: boolean;
   qr_placard_code?: string;
   opening_hours?: string;
+  difficulty?: DestinationDifficulty;
+  checkin_points?: number;
+  icon_key?: string;
+  icon_asset?: string;
+  operational_status?: DestinationOperationalStatus;
+  closure_reason?: string;
+  closed_at?: string;
+  sub_region?: string;
+  duration_text?: string;
+  perda_ref?: string;
+  rating?: number;
+  reviews_count?: number;
+  is_new_highlight?: boolean;
+  new_until?: string;
+  offline_radius_m?: number;
+  offline_radius_km?: number;
   weather_status?: string;
   weather?: DestinationWeatherSnapshot;
   created_at?: string;
@@ -336,6 +421,9 @@ export interface DestinationReview {
   destination_name: string;
   user_id?: string;
   user_name: string;
+  reviewer_name?: string;
+  verified_label?: string;
+  real_location_note?: string;
   author_badge?: string;
   stemp_visit_id?: string | null;
   rating: number;
@@ -345,6 +433,7 @@ export interface DestinationReview {
   tags: string[];
   helpful_count: number;
   is_gps_verified: boolean;
+  review_source?: 'GPS_CHECKIN' | 'TRIP_GO' | 'LEGACY';
   is_important: boolean;
   is_hidden: boolean;
   admin_moderation_reason?: string;
@@ -717,8 +806,37 @@ export interface TripChatMessageItem {
   sender_name: string;
   sender_role: 'Host' | 'Peserta';
   message: string;
+  user_id?: string;
   timestamp: string;
+  expires_at?: string;
   is_pinned_notice?: boolean;
+}
+
+export interface OpenTripParticipantItem {
+  id: string;
+  name: string;
+  booking_code: string;
+  seat_count: number;
+  payment_method: string;
+  total_paid: number;
+  is_schedule_ready?: boolean;
+  readiness_done?: number;
+  readiness_total?: number;
+  packing_done?: number;
+  packing_total?: number;
+  is_finalized?: boolean;
+  is_checked_in_at_meeting_point?: boolean;
+}
+
+export interface OrganizerReviewItem {
+  id: string;
+  organizer_id: string;
+  organizer_name: string;
+  trip_title: string;
+  reviewer_name: string;
+  rating: number;
+  comment: string;
+  created_at: string;
 }
 
 export interface OpenTrip {
@@ -752,8 +870,12 @@ export interface OpenTrip {
   organizer_instagram?: string;
   is_hard_track?: boolean;
   organizer_ktp_uploaded?: boolean;
+  organizer_ktp_size_kb?: number;
+  organizer_face_verified?: boolean;
   organizer_license_number?: string;
   organizer_experience?: string;
+  participant_roster?: OpenTripParticipantItem[];
+  organizer_reviews?: OrganizerReviewItem[];
   readiness_stage?: TripReadinessStage;
   is_finalized?: boolean;
   escrow_status: EscrowStatus;
@@ -847,6 +969,11 @@ export interface Notifikasi {
   broadcasted_at?: string;
   is_delivered?: boolean;
   target?: string;
+  target_scope?: 'province' | 'radius' | 'all';
+  target_province?: string;
+  target_radius_km?: number;
+  target_lat?: number;
+  target_lng?: number;
   ref_id?: string;
 }
 export type SystemNotification = Notifikasi;

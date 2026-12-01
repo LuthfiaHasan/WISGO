@@ -159,10 +159,65 @@ export function normalizeDestinationCategory(raw?: string | null): MasterDestina
   return 'Alam & Geopark';
 }
 
-export function calculateAdventurerLevel(totalXp: number): {
+export const DEFAULT_LEVEL_STEP_POINT = 100;
+
+export const PRESET_CATEGORY_ICONS: ReadonlyArray<{ label: string; url: string }> = [
+  { label: 'Pin Gunung (3D)', url: '/assets/icons/ikon-peta/pin_gunung.png' },
+  { label: 'Pin Air Terjun (3D)', url: '/assets/icons/ikon-peta/pin_airterjun.png' },
+  { label: 'Pin Pantai (3D)', url: '/assets/icons/ikon-peta/pin_pantai.png' },
+  { label: 'Pin Budaya (3D)', url: '/assets/icons/ikon-peta/pin_budaya.png' },
+  { label: 'Pin Religi (3D)', url: '/assets/icons/ikon-peta/pin_religi.png' },
+  { label: 'Pin Kuliner (3D)', url: '/assets/icons/ikon-peta/pin_kuliner.png' },
+  { label: 'Alam & Geopark (SVG)', url: '/assets/synced/cat_alam_geopark.svg' },
+  { label: 'Budaya & Nagari (SVG)', url: '/assets/synced/cat_budaya_nagari.svg' },
+  { label: 'Hidden Gem (SVG)', url: '/assets/synced/cat_hidden_gem.svg' },
+  { label: 'Religi (SVG)', url: '/assets/synced/cat_religi.svg' },
+  { label: 'Kuliner (SVG)', url: '/assets/synced/cat_kuliner.svg' },
+  { label: 'Titik Lokasi (SVG)', url: '/assets/synced/pin_meeting_point.svg' },
+] as const;
+
+export function getRecommendedPointsForDifficulty(
+  difficulty: 'Easy' | 'Medium' | 'Hard' | string | undefined
+): number {
+  switch (difficulty) {
+    case 'Hard':
+      return 300;
+    case 'Medium':
+      return 150;
+    case 'Easy':
+    default:
+      return 50;
+  }
+}
+
+export function inferDifficultyFromTrekking(
+  trekkingLevel?: string | null,
+  isHiddenGem?: boolean
+): 'Easy' | 'Medium' | 'Hard' {
+  const lower = (trekkingLevel || '').toLowerCase();
+  if (lower.includes('ekstrem') || lower.includes('curam') || lower.includes('berat')) {
+    return 'Hard';
+  }
+  if (lower.includes('sedang') || isHiddenGem) {
+    return 'Medium';
+  }
+  return 'Easy';
+}
+
+export function calculateAdventurerLevel(
+  totalXp: number,
+  stepPoint?: number
+): {
   level: 1 | 2 | 3 | 4 | 5;
   name: 'Pemula' | 'Penjelajah' | 'Petualang' | 'Perintis' | 'Pengelana';
 } {
+  if (typeof stepPoint === 'number' && stepPoint > 0) {
+    if (totalXp > stepPoint * 4) return { level: 5, name: 'Pengelana' };
+    if (totalXp > stepPoint * 3) return { level: 4, name: 'Perintis' };
+    if (totalXp > stepPoint * 2) return { level: 3, name: 'Petualang' };
+    if (totalXp > stepPoint * 1) return { level: 2, name: 'Penjelajah' };
+    return { level: 1, name: 'Pemula' };
+  }
   if (totalXp >= 2000) return { level: 5, name: 'Pengelana' };
   if (totalXp >= 1200) return { level: 4, name: 'Perintis' };
   if (totalXp >= 700) return { level: 3, name: 'Petualang' };

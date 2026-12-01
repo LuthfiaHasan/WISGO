@@ -278,7 +278,7 @@ export const CommandCenterPage: React.FC<CommandCenterPageProps> = ({
           className={`h-9 px-3.5 rounded-lg text-xs font-bold flex items-center gap-2 ${activeTab === 'sos' ? 'bg-[#234B24] text-white' : 'text-[#4A5248] hover:bg-[#234B24]/5'
             }`}
         >
-          <Phone className="w-3.5 h-3.5 text-[#F26B4B]" />
+          <img src="/assets/icons/ikon-kategori/cat_darurat.png" alt="" className="w-4 h-4 object-contain shrink-0" />
           <span>Kontak Darurat &amp; Alat SOS</span>
         </button>
 
@@ -288,7 +288,7 @@ export const CommandCenterPage: React.FC<CommandCenterPageProps> = ({
           className={`h-9 px-3.5 rounded-lg text-xs font-bold flex items-center gap-2 ${activeTab === 'news' ? 'bg-[#234B24] text-white' : 'text-[#4A5248] hover:bg-[#234B24]/5'
             }`}
         >
-          <Newspaper className="w-3.5 h-3.5 text-[#1E9E5A]" />
+          <img src="/assets/icons/ikon-kategori/cat_shunlu.png" alt="" className="w-4 h-4 object-contain shrink-0" />
           <span>Berita Wisata &amp; Bencana</span>
           <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-white/20 font-bold">
             {sosNews.filter((n) => n.is_published).length}
@@ -769,7 +769,7 @@ export const CommandCenterPage: React.FC<CommandCenterPageProps> = ({
 
       {/* MODAL TINDAK LANJUT PUNGLI */}
       {selectedPungli && (
-        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
           <div className="bg-white rounded-[28px] w-full max-w-2xl p-6 shadow-2xl max-h-[90vh] overflow-y-auto space-y-4">
             <div className="flex items-center justify-between pb-3 border-b">
               <div>
@@ -844,7 +844,7 @@ export const CommandCenterPage: React.FC<CommandCenterPageProps> = ({
 
       {/* MODAL UPDATE SOS LOG */}
       {selectedSos && (
-        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
           <div className="bg-white rounded-[28px] w-full max-w-md p-6 shadow-2xl space-y-4">
             <h3 className="text-base font-extrabold">Perbarui Log SOS {selectedSos.sos_code}</h3>
             <div className="space-y-3 text-xs">
@@ -895,7 +895,7 @@ export const CommandCenterPage: React.FC<CommandCenterPageProps> = ({
 
       {/* MODAL UBAH STATUS JALUR RAWAN */}
       {selectedHazard && (
-        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
           <form onSubmit={handleSaveHazardAlert} className="bg-white rounded-[28px] w-full max-w-lg p-6 shadow-2xl space-y-4">
             <h3 className="text-base font-extrabold">
               Ubah Status Koridor: {selectedHazard.location}
@@ -955,7 +955,7 @@ export const CommandCenterPage: React.FC<CommandCenterPageProps> = ({
 
       {/* MODAL EDIT KONDISI CUACA */}
       {editingWeather && (
-        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
           <form onSubmit={handleSaveWeatherEdit} className="bg-white rounded-[28px] w-full max-w-md p-6 shadow-2xl space-y-4">
             <h3 className="text-base font-extrabold">
               Edit Kondisi Cuaca — {editingWeather.city_regency}

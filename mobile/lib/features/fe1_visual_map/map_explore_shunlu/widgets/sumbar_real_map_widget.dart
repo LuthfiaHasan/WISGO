@@ -7,6 +7,7 @@ import '../../../../core/config/mapbox_config.dart';
 import '../../../../core/localization/app_locale.dart';
 import '../../../../core/services/network_gps_monitor_service.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../reports/services/destination_closure_report_service.dart';
 import '../../models/destination_model.dart';
 import '../../offline_pocket/offline_pocket_screen.dart';
 import '../../offline_pocket/services/offline_map_tile_service.dart';
@@ -983,7 +984,13 @@ class _SumbarRealMapWidgetState extends State<SumbarRealMapWidget> {
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(22.8),
-        child: Stack(
+        child: ValueListenableBuilder<Map<String, DestinationClosureStatus>>(
+          valueListenable:
+              DestinationClosureReportService.instance.closedDestinations,
+          builder: (context, closedMap, _) {
+            final selectedClosure =
+                selectedDest != null ? closedMap[selectedDest.id] : null;
+            return Stack(
           children: [
             // 1. REAL INTERACTIVE FLUTTER MAP (Support pinch-to-zoom 2 jari, drag, double-tap, scroll wheel)
             Listener(
@@ -1078,10 +1085,11 @@ class _SumbarRealMapWidgetState extends State<SumbarRealMapWidget> {
                     // Marker Destinasi Asli Sumbar (Pin 3D Clay Auto-Mapping, ujung pin tepat di titik GPS)
                     ..._visibleDestinations.map((dest) {
                       final isSelected = dest.id == _selectedId;
+                      final isPinClosed = closedMap.containsKey(dest.id);
                       final pinSize = isSelected ? 46.0 : 34.0;
                       return Marker(
                         point: dest.position,
-                        width: isSelected ? 156 : 42,
+                        width: isSelected ? 170 : 42,
                         height: isSelected ? 78 : 42,
                         alignment: Alignment.bottomCenter,
                         child: Material(
@@ -1107,10 +1115,14 @@ class _SumbarRealMapWidgetState extends State<SumbarRealMapWidget> {
                                       vertical: 3,
                                     ),
                                     decoration: BoxDecoration(
-                                      color: Colors.white.withValues(alpha: 0.96),
+                                      color: isPinClosed
+                                          ? const Color(0xFFDC2626)
+                                          : Colors.white.withValues(alpha: 0.96),
                                       borderRadius: BorderRadius.circular(999),
                                       border: Border.all(
-                                        color: AppColors.forest.withValues(alpha: 0.25),
+                                        color: isPinClosed
+                                            ? Colors.white
+                                            : AppColors.forest.withValues(alpha: 0.25),
                                       ),
                                       boxShadow: [
                                         BoxShadow(
@@ -1121,13 +1133,15 @@ class _SumbarRealMapWidgetState extends State<SumbarRealMapWidget> {
                                       ],
                                     ),
                                     child: Text(
-                                      _shortPinLabel(dest.name),
+                                      isPinClosed
+                                          ? 'DITUTUP • ${_shortPinLabel(dest.name)}'
+                                          : _shortPinLabel(dest.name),
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontSize: 11.5,
                                         fontWeight: FontWeight.w700,
-                                        color: AppColors.ink,
+                                        color: isPinClosed ? Colors.white : AppColors.ink,
                                       ),
                                     ),
                                   ),
@@ -1499,14 +1513,18 @@ class _SumbarRealMapWidgetState extends State<SumbarRealMapWidget> {
                                 ),
                                 const SizedBox(height: 1),
                                 Text(
-                                  '${selectedDest.distanceLabel} • ${selectedDest.durationLabel}',
+                                  selectedClosure != null
+                                      ? 'DITUTUP • ${selectedClosure.reason}'
+                                      : '${selectedDest.distanceLabel} • ${selectedDest.durationLabel}',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w600,
-                                    color: AppColors.muted,
-                                    fontFeatures: [FontFeature.tabularFigures()],
+                                    color: selectedClosure != null
+                                        ? const Color(0xFFDC2626)
+                                        : AppColors.muted,
+                                    fontFeatures: const [FontFeature.tabularFigures()],
                                   ),
                                 ),
                               ],
@@ -1539,11 +1557,27 @@ class _SumbarRealMapWidgetState extends State<SumbarRealMapWidget> {
                             const SizedBox(width: 6),
                           ],
                           Material(
-                            color: AppColors.forest,
+                            color: selectedClosure != null
+                                ? const Color(0xFFDC2626)
+                                : AppColors.forest,
                             borderRadius: BorderRadius.circular(10),
                             child: InkWell(
                               borderRadius: BorderRadius.circular(10),
-                              onTap: () => _launchGmapsRoute(selectedDest),
+                              onTap: () {
+                                if (selectedClosure != null) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      backgroundColor: const Color(0xFFDC2626),
+                                      behavior: SnackBarBehavior.floating,
+                                      content: Text(
+                                        'Rute ke ${selectedDest.name} ditangguhkan: ${selectedClosure.reason}',
+                                      ),
+                                    ),
+                                  );
+                                  return;
+                                }
+                                _launchGmapsRoute(selectedDest);
+                              },
                               child: Padding(
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 10,
@@ -1552,14 +1586,18 @@ class _SumbarRealMapWidgetState extends State<SumbarRealMapWidget> {
                                 child: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    const Icon(
-                                      Icons.near_me_rounded,
+                                    Icon(
+                                      selectedClosure != null
+                                          ? Icons.block_rounded
+                                          : Icons.near_me_rounded,
                                       size: 12,
                                       color: Colors.white,
                                     ),
                                     const SizedBox(width: 4),
                                     Text(
-                                      AppLocale.tr('Rute', 'Route'),
+                                      selectedClosure != null
+                                          ? 'Ditutup'
+                                          : AppLocale.tr('Rute', 'Route'),
                                       style: const TextStyle(
                                         fontSize: 12,
                                         fontWeight: FontWeight.w700,
@@ -1630,6 +1668,8 @@ class _SumbarRealMapWidgetState extends State<SumbarRealMapWidget> {
                     ),
             ),
           ],
+        );
+          },
         ),
       ),
     );

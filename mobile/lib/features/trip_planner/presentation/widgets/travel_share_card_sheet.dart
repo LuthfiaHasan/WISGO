@@ -2,6 +2,8 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:qr_flutter/qr_flutter.dart';
+import '../../../../core/network/api_config.dart';
 import '../../../../core/network/auth_guard.dart';
 import '../../../../core/services/api_service.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -14,15 +16,53 @@ import '../../../fe1_visual_map/destination_detail/widgets/jejak_petualang_map_v
 import '../../../fe1_visual_map/destination_detail/widgets/poster_png_preview_dialog.dart';
 import '../../models/travel_experience_model.dart';
 
-/// Painter untuk Merender QR Code Promosi WISGO secara Tajam & Bersih (Offline)
+/// Painter untuk Merender QR Code Asli Standar ISO/IEC 18004 (100% Bisa Di-Scan Kamera HP, Online & Offline)
 class WisgoQrCodePainter extends CustomPainter {
   final Color darkColor;
   final Color lightColor;
+  final String data;
 
   WisgoQrCodePainter({
     this.darkColor = AppColors.forest,
     this.lightColor = Colors.white,
-  });
+    String? data,
+  }) : data = (data != null && data.trim().isNotEmpty)
+            ? data.trim()
+            : buildDestinationShareUrl('dest-001');
+
+  /// Menghasilkan base origin publik yang sinkron dengan server backend WISGO
+  static String resolvePublicShareOrigin() {
+    final raw = ApiConfig.baseUrl.trim();
+    if (raw.isNotEmpty) {
+      final clean = raw
+          .replaceFirst(RegExp(r'/api/v1/?$'), '')
+          .replaceFirst(RegExp(r'/$'), '');
+      final lower = clean.toLowerCase();
+      // Jika sudah menggunakan IP LAN, tunnel Cloudflare, atau domain produksi -> pakai langsung
+      if (!lower.contains('localhost') &&
+          !lower.contains('127.0.0.1') &&
+          !lower.contains('10.0.2.2')) {
+        return clean;
+      }
+    }
+    return 'https://wisgo.sumbarprov.go.id';
+  }
+
+  /// URL halaman preview destinasi WISGO untuk isi QR Code (sinkron dengan GET /share/:id di Backend)
+  static String buildDestinationShareUrl(String destinationId) {
+    final id = destinationId.trim().isEmpty ? 'dest-001' : destinationId.trim();
+    return '${resolvePublicShareOrigin()}/share/$id';
+  }
+
+  /// URL halaman preview Jejak Petualanganku untuk isi QR Code (sinkron dengan GET /share/explorer/:userId)
+  static String buildExplorerShareUrl([String? userId]) {
+    final resolvedUid = (userId != null && userId.trim().isNotEmpty)
+        ? userId.trim()
+        : (ApiConfig.currentUser?.id.trim().isNotEmpty == true
+            ? ApiConfig.currentUser!.id.trim()
+            : 'usr-001');
+    return '${resolvePublicShareOrigin()}/share/explorer/$resolvedUid';
+  }
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -32,79 +72,40 @@ class WisgoQrCodePainter extends CustomPainter {
       bgPaint,
     );
 
-    final darkPaint = Paint()
-      ..color = darkColor
-      ..style = PaintingStyle.fill;
+    // Quiet zone putih standar ISO di sekeliling matriks QR agar kamera HP langsung mengunci fokus
+    final double quietZone = (size.shortestSide * 0.08).clamp(3.0, 8.0);
+    final double qrSide = size.shortestSide - (quietZone * 2);
+    if (qrSide <= 0) return;
 
-    const int matrixSize = 21;
-    final double moduleSize = (size.width - 12) / matrixSize;
-    const double padding = 6.0;
+    final qrPainter = QrPainter(
+      data: data,
+      version: QrVersions.auto,
+      errorCorrectionLevel: QrErrorCorrectLevel.M,
+      gapless: true,
+      eyeStyle: QrEyeStyle(
+        eyeShape: QrEyeShape.square,
+        color: darkColor,
+      ),
+      dataModuleStyle: QrDataModuleStyle(
+        dataModuleShape: QrDataModuleShape.square,
+        color: darkColor,
+      ),
+    );
 
-    void drawFinderPattern(double startX, double startY) {
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromLTWH(startX, startY, moduleSize * 7, moduleSize * 7),
-          Radius.circular(moduleSize * 1.5),
-        ),
-        darkPaint,
-      );
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromLTWH(
-            startX + moduleSize,
-            startY + moduleSize,
-            moduleSize * 5,
-            moduleSize * 5,
-          ),
-          Radius.circular(moduleSize),
-        ),
-        bgPaint,
-      );
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromLTWH(
-            startX + moduleSize * 2,
-            startY + moduleSize * 2,
-            moduleSize * 3,
-            moduleSize * 3,
-          ),
-          Radius.circular(moduleSize * 0.7),
-        ),
-        darkPaint,
-      );
-    }
-
-    drawFinderPattern(padding, padding);
-    drawFinderPattern(padding + moduleSize * 14, padding);
-    drawFinderPattern(padding, padding + moduleSize * 14);
-
-    final pattern = [
-      [8, 2], [8, 4], [8, 5], [9, 8], [11, 8], [13, 8],
-      [15, 8], [17, 8], [19, 8], [2, 8], [4, 8], [5, 8],
-      [9, 10], [10, 10], [11, 10], [12, 10], [10, 9], [10, 11],
-      [14, 14], [15, 14], [16, 14], [14, 15], [16, 15], [15, 16],
-      [18, 14], [19, 15], [20, 14], [14, 18], [15, 19], [14, 20],
-      [9, 14], [10, 15], [11, 14], [12, 15], [13, 14],
-      [14, 9], [15, 10], [14, 11], [15, 12], [14, 13],
-      [9, 2], [9, 4], [11, 2], [11, 4], [12, 3], [13, 5],
-      [2, 14], [3, 15], [4, 14], [5, 16], [2, 18], [4, 19],
-    ];
-
-    for (final dot in pattern) {
-      final double x = padding + dot[0] * moduleSize;
-      final double y = padding + dot[1] * moduleSize;
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromLTWH(x, y, moduleSize * 0.95, moduleSize * 0.95),
-          Radius.circular(moduleSize * 0.3),
-        ),
-        darkPaint,
-      );
-    }
+    canvas.save();
+    canvas.translate(
+      (size.width - qrSide) / 2,
+      (size.height - qrSide) / 2,
+    );
+    qrPainter.paint(canvas, Size(qrSide, qrSide));
+    canvas.restore();
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+  bool shouldRepaint(covariant WisgoQrCodePainter oldDelegate) =>
+      oldDelegate.data != data ||
+      oldDelegate.darkColor != darkColor ||
+      oldDelegate.lightColor != lightColor;
 }
 
 /// Modal Lembar Template Posting Berbagi Sosial Media: Jejak WISGO
@@ -1391,8 +1392,9 @@ class _TravelShareCardSheetState extends State<TravelShareCardSheet>
                                 if (_showQrCode) ...[
                                   const SizedBox(width: 8),
                                   CustomPaint(
-                                    size: const Size(42, 42),
+                                    size: const Size(54, 54),
                                     painter: WisgoQrCodePainter(
+                                      data: WisgoQrCodePainter.buildDestinationShareUrl(exp.id),
                                       darkColor: AppColors.forest,
                                       lightColor: Colors.white,
                                     ),
@@ -1913,8 +1915,8 @@ class _TravelShareCardSheetState extends State<TravelShareCardSheet>
                   if (_showQrCode) ...[
                     const SizedBox(width: 10),
                     Container(
-                      width: 44,
-                      height: 44,
+                      width: 56,
+                      height: 56,
                       padding: const EdgeInsets.all(2),
                       decoration: BoxDecoration(
                         color: Colors.white,
@@ -1922,6 +1924,7 @@ class _TravelShareCardSheetState extends State<TravelShareCardSheet>
                       ),
                       child: CustomPaint(
                         painter: WisgoQrCodePainter(
+                          data: WisgoQrCodePainter.buildDestinationShareUrl(exp.id),
                           darkColor: const Color(0xFF0E291C),
                           lightColor: Colors.white,
                         ),

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_tokens.dart';
+import '../../../fe1_visual_map/destination_detail/widgets/destination_share_poster_sheet.dart';
+import '../../../reports/services/destination_closure_report_service.dart';
 import '../../../saved/services/destination_review_store.dart';
 import '../../models/open_trip_model.dart';
 import 'destination_panorama_sheet.dart';
@@ -62,7 +64,52 @@ class _OpenTripCardState extends State<OpenTripCard> {
     );
   }
 
+  void _openShareSheet() {
+    showOpenTripSharePosterSheet(
+      context,
+      trip: widget.trip,
+    );
+  }
+
   Future<void> _handleDaftarAndBayar() async {
+    final closure = DestinationClosureReportService.instance.findClosureForTrip(
+      destinationId: widget.trip.destinationId,
+      destinationTitle: widget.trip.singleDestination,
+    );
+    if (closure != null) {
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: AppColors.cream,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          title: const Text(
+            'Pendaftaran Trip Go Ditangguhkan',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
+              color: AppColors.ink,
+            ),
+          ),
+          content: Text(
+            'Destinasi "${closure.destinationTitle}" sedang ditutup resmi (${closure.reason}). Pendaftaran dan pembayaran dinonaktifkan demi keselamatan peserta.',
+            style: const TextStyle(fontSize: 12.5, height: 1.45, color: AppColors.ink),
+          ),
+          actions: [
+            ElevatedButton(
+              onPressed: () => Navigator.pop(ctx),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.terracotta,
+                foregroundColor: Colors.white,
+              ),
+              child: const Text('Mengerti'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+
     final agreed = await showTripGoJoinAgreementDialog(
       context,
       tripTitle: widget.trip.title,
@@ -209,43 +256,70 @@ class _OpenTripCardState extends State<OpenTripCard> {
                             ),
                           ),
                           const SizedBox(width: AppSpacing.sm),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 4,
-                            ),
-                            decoration: BoxDecoration(
-                              color: widget.isOrganizerView
-                                  ? (trip.verificationStatus ==
-                                          TripVerificationStatus.pendingAdmin
-                                      ? AppColors.warning
-                                      : AppColors.success)
-                                  : (trip.isCurrentUserJoined
-                                      ? AppColors.success
-                                      : (isQuotaFull
-                                          ? AppColors.terracotta
-                                          : AppColors.forest
-                                              .withValues(alpha: 0.92))),
-                              borderRadius:
-                                  BorderRadius.circular(AppRadius.pill),
-                            ),
-                            child: Text(
-                              widget.isOrganizerView
-                                  ? (trip.verificationStatus ==
-                                          TripVerificationStatus.pendingAdmin
-                                      ? 'Menunggu Admin'
-                                      : 'Terverifikasi ✓')
-                                  : (trip.isCurrentUserJoined
-                                      ? 'Terdaftar ✓'
-                                      : (isQuotaFull
-                                          ? 'Penuh'
-                                          : 'Sisa $availableQuota Kursi')),
-                              style: const TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.cream,
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: widget.isOrganizerView
+                                      ? (trip.verificationStatus ==
+                                              TripVerificationStatus.pendingAdmin
+                                          ? AppColors.warning
+                                          : AppColors.success)
+                                      : (trip.isCurrentUserJoined
+                                          ? AppColors.success
+                                          : (isQuotaFull
+                                              ? AppColors.terracotta
+                                              : AppColors.forest
+                                                  .withValues(alpha: 0.92))),
+                                  borderRadius:
+                                      BorderRadius.circular(AppRadius.pill),
+                                ),
+                                child: Text(
+                                  widget.isOrganizerView
+                                      ? (trip.verificationStatus ==
+                                              TripVerificationStatus.pendingAdmin
+                                          ? 'Menunggu Admin'
+                                          : 'Terverifikasi ✓')
+                                      : (trip.isCurrentUserJoined
+                                          ? 'Terdaftar ✓'
+                                          : (isQuotaFull
+                                              ? 'Penuh'
+                                              : 'Sisa $availableQuota Kursi')),
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.cream,
+                                  ),
+                                ),
                               ),
-                            ),
+                              const SizedBox(width: 6),
+                              GestureDetector(
+                                onTap: _openShareSheet,
+                                child: Container(
+                                  width: 30,
+                                  height: 30,
+                                  decoration: BoxDecoration(
+                                    color: AppColors.ink.withValues(alpha: 0.48),
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color:
+                                          Colors.white.withValues(alpha: 0.32),
+                                    ),
+                                  ),
+                                  alignment: Alignment.center,
+                                  child: const Icon(
+                                    Icons.ios_share_rounded,
+                                    size: 14.5,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ],
                       ),
@@ -508,12 +582,8 @@ class _OpenTripCardState extends State<OpenTripCard> {
                       child: Row(
                         children: [
                           _buildQuietShortcut(
-                            icon: canUserAccessTripGroupChat(trip)
-                                ? Icons.forum_rounded
-                                : Icons.lock_outline_rounded,
-                            label: canUserAccessTripGroupChat(trip)
-                                ? 'Chat ✓'
-                                : 'Chat 🔒',
+                            icon: Icons.chat_bubble_outline_rounded,
+                            label: 'Chat',
                             onTap: () {
                               openTripGroupChatGuarded(
                                 context,

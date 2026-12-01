@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Users,
   Search,
@@ -21,8 +21,8 @@ import {
   Save,
   Lock,
   MessageSquare,
-  Send,
   Pin,
+  RefreshCw,
 } from 'lucide-react';
 import {
   Destination,
@@ -42,6 +42,10 @@ import {
   OpenTripTransactionsRepo,
   PackingTemplatesRepo,
 } from '../services/dbRepository';
+import {
+  fetchTripChatMessagesWithBridge,
+  purgeExpiredTripChatsWithBridge,
+} from '../services/api';
 import {
   MASTER_DESTINATION_CATEGORIES,
   determineCategoryForDestination,
@@ -85,14 +89,34 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
 
-  // Detail Trip Planner & Forum Chat Modal
+  // Detail Trip Planner & Forum Chat Audit Modal (Read-Only, Sinkron BE b8b449c 90d retention)
   const [selectedPlannerTrip, setSelectedPlannerTrip] = useState<OpenTrip | null>(null);
-  const [newChatMessage, setNewChatMessage] = useState('');
-  const [newChatPinned, setNewChatPinned] = useState(false);
+  const [liveChatMessages, setLiveChatMessages] = useState<TripChatMessageItem[]>([]);
+  const [chatSyncedBackend, setChatSyncedBackend] = useState(false);
+  const [chatLoading, setChatLoading] = useState(false);
+  const [purgingChat, setPurgingChat] = useState(false);
 
-  // 5-Step Trip Submission Admin Verification Modal (Sinkron FE-2 pending_admin)
+  // 3-Step Organizer Wizard Admin Verification Modal (Sinkron origin/dev 5ca362c & 49c6f11)
   const [reviewingTrip, setReviewingTrip] = useState<OpenTrip | null>(null);
   const [rejectionReason, setRejectionReason] = useState('');
+
+  useEffect(() => {
+    if (!selectedPlannerTrip) return;
+    let active = true;
+    setChatLoading(true);
+    fetchTripChatMessagesWithBridge(selectedPlannerTrip.id)
+      .then((res) => {
+        if (!active) return;
+        setLiveChatMessages(res.messages);
+        setChatSyncedBackend(res.online);
+      })
+      .finally(() => {
+        if (active) setChatLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [selectedPlannerTrip]);
 
   // 7-Points Organizer Modal
   const [selectedOrganizerFor7Points, setSelectedOrganizerFor7Points] =
@@ -335,33 +359,26 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
     );
   };
 
-  const handleSendPlannerChat = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedPlannerTrip || !newChatMessage.trim()) return;
-
-    const newMsg: TripChatMessageItem = {
-      id: `msg-${Date.now()}`,
-      sender_name: 'Admin Komando / Host',
-      sender_role: 'Host',
-      message: newChatMessage.trim(),
-      timestamp: new Date().toISOString(),
-      is_pinned_notice: newChatPinned,
-    };
-
-    const updatedTrip: OpenTrip = {
-      ...selectedPlannerTrip,
-      trip_planner: {
-        ...selectedPlannerTrip.trip_planner,
-        messages: [...(selectedPlannerTrip.trip_planner?.messages || []), newMsg],
-      },
-    };
-
-    const updatedList = OpenTripsRepo.save(updatedTrip);
-    setTrips(updatedList);
-    setSelectedPlannerTrip(updatedTrip);
-    setNewChatMessage('');
-    setNewChatPinned(false);
-    showToast('Pesan berhasil dikirim ke Forum Chat In-App Trip Go.', 'success');
+  const handlePurgeExpiredChats = async () => {
+    setPurgingChat(true);
+    try {
+      const res = await purgeExpiredTripChatsWithBridge();
+      if (res.online) {
+        showToast(
+          `Pembersihan retensi 90 hari selesai (${res.purgedCount} pesan kedaluwarsa dihapus di Backend).`,
+          'success'
+        );
+        if (selectedPlannerTrip) {
+          const refreshed = await fetchTripChatMessagesWithBridge(selectedPlannerTrip.id);
+          setLiveChatMessages(refreshed.messages);
+          setChatSyncedBackend(refreshed.online);
+        }
+      } else {
+        showToast('Backend sedang offline — pembersihan otomatis 90 hari aktif saat Backend live.', 'info');
+      }
+    } finally {
+      setPurgingChat(false);
+    }
   };
 
   const handleAddPackingItem = (e: React.FormEvent) => {
@@ -511,7 +528,7 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
             }`}
         >
           <UserCheck className="w-4 h-4" />
-          <span>Verifikasi Penyelenggara (5 Info + 2 KYC)</span>
+          <span>Verifikasi Penyelenggara (Upload e-KTP)</span>
           {pendingOrganizersCount > 0 && (
             <span className="px-2 py-0.5 rounded-full text-[10px] bg-amber-500 text-white font-black animate-pulse">
               {pendingOrganizersCount} Menunggu
@@ -891,7 +908,7 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
                 Verifikasi &amp; Legalitas Penyelenggara Trip Go
               </h3>
               <p className="text-xs text-[#4A5248] mt-0.5">
-                Pemeriksaan 7 poin legalitas: e-KTP Dukcapil, Liveness wajah, SK Pokdarwis/Nagari, dan Sertifikat Pemandu HPI/BNSP.
+                Pemeriksaan legalitas penyelenggara: Upload e-KTP Dukcapil, SK Pokdarwis/Nagari, dan Sertifikat Pemandu HPI/BNSP.
               </p>
             </div>
             <div className="flex items-center gap-2 text-xs font-bold text-[#4A5248]">
@@ -1740,20 +1757,92 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
                 </div>
               </div>
 
-              {/* 5. Forum Chat In-App (FE-2 Trip Go) */}
+              {/* 4B. Roster Kesiapan Peserta (Sinkron origin/dev faa16e0) */}
+              {(() => {
+                const paidTxs = transactions.filter(
+                  (tx) => tx.trip_id === selectedPlannerTrip.id && tx.status === 'BERHASIL'
+                );
+                if (paidTxs.length === 0) return null;
+                return (
+                  <div className="space-y-2.5 p-4 rounded-2xl bg-[#F6F3EC] border border-[#CFD8BE]">
+                    <div className="flex items-center justify-between gap-2">
+                      <h4 className="text-xs font-black uppercase tracking-wider text-[#234B24] flex items-center gap-1.5">
+                        <Users className="w-4 h-4 text-[#234B24]" />
+                        Roster Peserta Lunas &amp; Kesiapan ({paidTxs.length} Pendaftar)
+                      </h4>
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#1E9E5A]/15 text-[#166534]">
+                        Chat Terbuka
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {paidTxs.map((tx) => (
+                        <div
+                          key={tx.id}
+                          className="p-2.5 rounded-xl bg-white border border-[#CFD8BE] flex items-center justify-between gap-2 text-[11px]"
+                        >
+                          <div className="min-w-0">
+                            <div className="font-extrabold text-[#1B1F1A] truncate">
+                              {tx.participant_name}
+                            </div>
+                            <div className="text-[10px] font-mono text-[#5A655A]">
+                              {tx.eticket_code || tx.transaction_code} · {tx.seats_booked} kursi
+                            </div>
+                          </div>
+                          <span className="px-2 py-0.5 rounded-full text-[9px] font-black bg-[#E4E9DA] text-[#234B24] shrink-0">
+                            {selectedPlannerTrip.is_finalized ? 'Siap Berangkat' : 'Terdaftar'}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {/* 5. Forum Chat In-App — Mode Audit Read-Only (Sinkron BE b8b449c: Host & Peserta Lunas, Retensi 90 Hari) */}
               <div className="space-y-3 p-4 rounded-2xl bg-[#F6F3EC] border border-[#CFD8BE]">
-                <h4 className="text-xs font-black uppercase tracking-wider text-[#234B24] flex items-center gap-1.5">
-                  <MessageSquare className="w-4 h-4 text-[#234B24]" />
-                  5. Forum Chat In-App Rombongan (Moderasi Host/Admin)
-                </h4>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h4 className="text-xs font-black uppercase tracking-wider text-[#234B24] flex items-center gap-1.5">
+                    <MessageSquare className="w-4 h-4 text-[#234B24]" />
+                    5. Audit Forum Chat Grup (Read-Only · Host &amp; Peserta Lunas)
+                  </h4>
+                  <div className="flex items-center gap-1.5">
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                        chatSyncedBackend
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : 'bg-amber-100 text-amber-800'
+                      }`}
+                    >
+                      {chatSyncedBackend ? 'Live BE (90 Hari)' : 'Cache Lokal (90 Hari)'}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={purgingChat}
+                      onClick={() => void handlePurgeExpiredChats()}
+                      className="px-2.5 py-1 rounded-lg bg-white border border-[#CFD8BE] hover:bg-[#E4E9DA] text-[10px] font-bold text-[#234B24] inline-flex items-center gap-1"
+                    >
+                      <RefreshCw className={`w-3 h-3 ${purgingChat ? 'animate-spin' : ''}`} />
+                      <span>Purge &gt;90 Hari</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="p-2.5 rounded-xl bg-white border border-[#234B24]/15 text-[11px] text-[#4A5248] flex items-center gap-2">
+                  <Lock className="w-3.5 h-3.5 text-[#234B24] shrink-0" />
+                  <span>
+                    <strong>Mode Pemantauan &amp; Audit Sengketa:</strong> Sesuai aturan Backend (<code>PAID_PARTICIPANTS_AND_HOST_ONLY</code>), pengirim chat hanya <strong>Host</strong> dan <strong>Peserta Lunas</strong>. Pesan otomatis terhapus setelah <strong>90 hari</strong>.
+                  </span>
+                </div>
 
                 <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
-                  {(selectedPlannerTrip.trip_planner?.messages || []).length === 0 ? (
+                  {chatLoading ? (
+                    <p className="text-[11px] text-[#767676] italic">Memuat riwayat percakapan...</p>
+                  ) : liveChatMessages.length === 0 ? (
                     <p className="text-[11px] text-[#767676] italic">
                       Belum ada percakapan di ruang grup Trip Go ini.
                     </p>
                   ) : (
-                    (selectedPlannerTrip.trip_planner?.messages || []).map((msg) => (
+                    liveChatMessages.map((msg) => (
                       <div
                         key={msg.id}
                         className={`p-3 rounded-xl border ${msg.is_pinned_notice
@@ -1795,34 +1884,6 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
                     ))
                   )}
                 </div>
-
-                <form onSubmit={handleSendPlannerChat} className="space-y-2 pt-2 border-t border-[#CFD8BE]">
-                  <div className="flex gap-2">
-                    <input
-                      type="text"
-                      value={newChatMessage}
-                      onChange={(e) => setNewChatMessage(e.target.value)}
-                      placeholder="Kirim pengumuman atau instruksi ke grup Trip Go..."
-                      className="flex-1 min-h-[38px] px-3 py-1.5 rounded-xl bg-white border border-[#CFD8BE] text-xs"
-                    />
-                    <button
-                      type="submit"
-                      className="min-h-[38px] px-3.5 rounded-xl bg-[#234B24] hover:bg-[#1B3B1C] text-white text-xs font-bold inline-flex items-center gap-1.5"
-                    >
-                      <Send className="w-3.5 h-3.5" />
-                      <span>Kirim</span>
-                    </button>
-                  </div>
-                  <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#4A5248] cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={newChatPinned}
-                      onChange={(e) => setNewChatPinned(e.target.checked)}
-                      className="rounded accent-[#234B24]"
-                    />
-                    <span>Sematkan sebagai Pengumuman Penting (Pinned Notice)</span>
-                  </label>
-                </form>
               </div>
 
               {/* 6. SOP & Ketentuan */}
@@ -1862,7 +1923,7 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
             <div className="p-5 border-b border-[#234B24]/10 bg-[#F6F3EC] flex items-center justify-between">
               <div>
                 <span className="text-[10px] font-black uppercase tracking-wider text-[#166534] px-2 py-0.5 rounded bg-emerald-100 border border-emerald-300">
-                  5 Info Publik + 2 Validasi KYC Internal (e-KTP &amp; Wajah)
+                  5 Info Publik + Validasi KYC Internal (Upload e-KTP)
                 </span>
                 <h3 className="text-base font-extrabold text-[#1B1F1A] mt-1">
                   {selectedOrganizerFor7Points.name}
@@ -1895,23 +1956,10 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
               <div className="p-3 rounded-xl bg-[#F6F3EC] border border-[#234B24]/10 flex items-start gap-2.5">
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
                 <div>
-                  <strong className="text-[#1B1F1A] block">2. Dokumen Fisik e-KTP Asli</strong>
+                  <strong className="text-[#1B1F1A] block">2. Dokumen Fisik e-KTP Asli (≤250 KB)</strong>
                   <span className="text-[#4A5248] text-[11px]">
                     {selectedOrganizerFor7Points.ktp_upload_status ||
-                      'Dokumen e-KTP Terunggah & Valid'}
-                  </span>
-                </div>
-              </div>
-
-              <div className="p-3 rounded-xl bg-[#F6F3EC] border border-[#234B24]/10 flex items-start gap-2.5">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                <div>
-                  <strong className="text-[#1B1F1A] block">
-                    3. Verifikasi Biometrik Wajah (Liveness Test)
-                  </strong>
-                  <span className="text-emerald-700 font-semibold text-[11px]">
-                    {selectedOrganizerFor7Points.face_verification_status ||
-                      'Verifikasi Wajah Liveness Lolos (99.2%)'}
+                      'Dokumen e-KTP Terunggah & Valid (Verifikasi wajah dinonaktifkan sesuai alur terbaru)'}
                   </span>
                 </div>
               </div>
@@ -1920,7 +1968,7 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
                 <ShieldCheck className="w-4 h-4 text-[#234B24] shrink-0 mt-0.5" />
                 <div>
                   <strong className="text-[#1B1F1A] block">
-                    4. Lisensi Kepemanduan HPI / Pokdarwis
+                    3. Lisensi Kepemanduan HPI / Pokdarwis
                   </strong>
                   <span className="text-[#234B24] font-mono text-[11px]">
                     {selectedOrganizerFor7Points.license_number || 'SK Lisensi Pramuwisata HPI Aktif'}
@@ -1993,7 +2041,7 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
         </div>
       )}
 
-      {/* MODAL VERIFIKASI PENGAJUAN OPEN TRIP BARU (ALUR 5-LANGKAH PENYELENGGARA FE-2) */}
+      {/* MODAL VERIFIKASI PENGAJUAN OPEN TRIP BARU (WIZARD 3-LANGKAH PENYELENGGARA origin/dev 5ca362c) */}
       {reviewingTrip && (
         <div
           role="dialog"
@@ -2004,12 +2052,12 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
             <div className="p-5 border-b border-[#234B24]/10 bg-[#234B24] text-white flex items-center justify-between">
               <div>
                 <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded bg-[#F26B4B] text-white">
-                  Langkah 4 · Verifikasi Admin WISGO
+                  Verifikasi Admin · Wizard 3-Langkah Penyelenggara
                 </span>
                 <h3 className="text-base font-extrabold mt-1">{reviewingTrip.title}</h3>
                 <p className="text-xs text-[#E4E9DA]">
                   Destinasi: <strong>{reviewingTrip.destination_name}</strong> ·{' '}
-                  {reviewingTrip.is_hard_track ? 'Jalur Berat (Hard — Wajib Lisensi)' : 'Tempat Umum'}
+                  {reviewingTrip.is_hard_track ? 'Jalur Berat (Hard — Wajib Lisensi)' : 'Jalur Umum'}
                 </p>
               </div>
               <button
@@ -2036,26 +2084,26 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
                 </div>
               </div>
 
-              {/* Langkah 2: Upload KTP */}
-              <div className="p-4 rounded-2xl bg-white border border-[#CFD8BE] flex items-center justify-between">
-                <div>
+              {/* Langkah 2: Upload e-KTP (<=250KB) — Verifikasi wajah dihapus sesuai Frontend-2 */}
+              <div className="p-4 rounded-2xl bg-white border border-[#CFD8BE] flex items-center justify-between gap-3">
+                <div className="space-y-0.5">
                   <span className="text-[10px] font-black uppercase text-[#234B24] block">
-                    Langkah 2 · Upload e-KTP Penyelenggara
+                    Langkah 2 · Upload e-KTP Penyelenggara (≤250 KB)
                   </span>
-                  <span className="font-bold text-[#1B1F1A]">
+                  <span className="font-bold text-[#1B1F1A] block">
                     {reviewingTrip.organizer_ktp_uploaded
-                      ? 'Dokumen e-KTP terunggah & terenkripsi'
-                      : 'Belum mengunggah e-KTP'}
+                      ? `Dokumen e-KTP terunggah (${reviewingTrip.organizer_ktp_size_kb ?? 180} KB)`
+                      : 'Belum mengunggah dokumen e-KTP'}
                   </span>
                 </div>
                 <span
-                  className={`px-2.5 py-1 rounded-full text-[10px] font-black ${
+                  className={`px-2.5 py-1 rounded-full text-[10px] font-black shrink-0 ${
                     reviewingTrip.organizer_ktp_uploaded
                       ? 'bg-emerald-100 text-emerald-800'
                       : 'bg-red-100 text-red-700'
                   }`}
                 >
-                  {reviewingTrip.organizer_ktp_uploaded ? '✓ Terunggah' : '✕ Belum'}
+                  {reviewingTrip.organizer_ktp_uploaded ? '✓ e-KTP Valid' : '✕ Belum'}
                 </span>
               </div>
 
@@ -2136,7 +2184,7 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
                 onClick={() => handleVerifyTripSubmission('approved')}
                 className="min-h-[40px] px-5 py-2 rounded-xl bg-[#234B24] hover:bg-[#1B3B1C] text-white text-xs font-bold"
               >
-                Setujui &amp; Buka Langkah 5 (Tayang Publik)
+                Setujui &amp; Aktifkan Manajemen Penyelenggara
               </button>
             </div>
           </div>

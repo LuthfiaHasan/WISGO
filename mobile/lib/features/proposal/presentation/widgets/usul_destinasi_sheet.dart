@@ -23,8 +23,21 @@ class _SubmittedLocationRecord {
 /// - Atribusi penyedia resmi: Provided by WISGO
 class UsulDestinasiSheet extends StatefulWidget {
   final Function(String name)? onSubmitSuccess;
+  final void Function({
+    required String name,
+    required String proposer,
+    required String region,
+    required String province,
+    required String category,
+    required String description,
+    required List<String> facilities,
+  })? onProposalSubmitted;
 
-  const UsulDestinasiSheet({super.key, this.onSubmitSuccess});
+  const UsulDestinasiSheet({
+    super.key,
+    this.onSubmitSuccess,
+    this.onProposalSubmitted,
+  });
 
   /// Registry lokal lokasi yang sudah pernah diajukan (1 lokasi hanya boleh disubmit 1 orang)
   static final List<_SubmittedLocationRecord> _submittedLocations = [];
@@ -61,9 +74,16 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
     );
   }
 
+  String _selectedProvince = 'Sumatera Barat';
   String _selectedRegion = 'Kab. Lima Puluh Kota';
   String _selectedCategory = 'Air Terjun';
   bool _photo360Attached = false;
+
+  final List<String> _provinces = [
+    'Sumatera Barat',
+    'Aceh',
+    'Riau',
+  ];
 
   final List<String> _regions = [
     'Kab. Lima Puluh Kota',
@@ -221,8 +241,20 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
     );
 
     Navigator.pop(context);
-    if (widget.onSubmitSuccess != null) {
-      widget.onSubmitSuccess!('$name (Provided by WISGO)');
+    if (widget.onProposalSubmitted != null) {
+      widget.onProposalSubmitted!(
+        name: name,
+        proposer: proposer,
+        region: _selectedProvince == 'Sumatera Barat'
+            ? _selectedRegion
+            : 'Wilayah $_selectedProvince',
+        province: _selectedProvince,
+        category: _selectedCategory,
+        description: _descController.text.trim(),
+        facilities: _selectedFacilities.toList(),
+      );
+    } else if (widget.onSubmitSuccess != null) {
+      widget.onSubmitSuccess!(name);
     }
   }
 
@@ -461,7 +493,30 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
                       ),
                       const SizedBox(height: 16),
 
-                      // 3. Wilayah Kabupaten / Kota
+                      // 3. Provinsi & Wilayah Kabupaten / Kota
+                      _buildFieldHeader('Provinsi Lokasi Wisata', Icons.public_rounded),
+                      const SizedBox(height: 6),
+                      DropdownButtonFormField<String>(
+                        initialValue: _selectedProvince,
+                        isExpanded: true,
+                        decoration: _inputDecoration('Pilih Provinsi'),
+                        items: _provinces.map((prov) {
+                          return DropdownMenuItem(
+                            value: prov,
+                            child: Text(
+                              prov,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                            ),
+                          );
+                        }).toList(),
+                        onChanged: (val) {
+                          if (val != null) setState(() => _selectedProvince = val);
+                        },
+                      ),
+                      const SizedBox(height: 16),
+
                       _buildFieldHeader('Wilayah Kabupaten / Kota', Icons.map_rounded),
                       const SizedBox(height: 6),
                       DropdownButtonFormField<String>(
@@ -482,12 +537,17 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
                       ),
                       const SizedBox(height: 16),
 
-                      // 4. Nama Pengusul
-                      _buildFieldHeader('Nama Pengusul', Icons.person_rounded),
+                      // 4. Nama Pengusul & Hak Cipta Foto
+                      _buildFieldHeader('Nama Pengusul & Hak Cipta Foto', Icons.camera_alt_rounded),
+                      const SizedBox(height: 3),
+                      const Text(
+                        'Ditampilkan pada Card & Detail Lokasi sebagai pemilik hak cipta foto dan pengusul lokasi.',
+                        style: TextStyle(fontSize: 11, color: AppColors.muted),
+                      ),
                       const SizedBox(height: 6),
                       TextField(
                         controller: _proposerController,
-                        decoration: _inputDecoration('Nama Lengkap Pengusul / Komunitas'),
+                        decoration: _inputDecoration('Nama Lengkap Pengusul / Fotografer'),
                         style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
                       ),
                       const SizedBox(height: 16),

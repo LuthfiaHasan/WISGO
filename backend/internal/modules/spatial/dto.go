@@ -65,11 +65,12 @@ type TriggerHazardInput struct {
 
 // LiveHazardsResponse respon daftar peringatan bahaya aktif
 type LiveHazardsResponse struct {
-	Status                 string               `json:"status"`
-	MonitoredCorridorsCount int                 `json:"monitored_corridors_count"`
-	UserInHazardZone       bool                 `json:"user_in_hazard_zone"`
-	FE1ActiveWarningBanner *models.HazardAlert  `json:"fe1_active_warning_banner"`
-	Hazards                []models.HazardAlert `json:"hazards"`
+	Status                  string               `json:"status"`
+	MonitoredCorridorsCount int                  `json:"monitored_corridors_count"`
+	UserInHazardZone        bool                 `json:"user_in_hazard_zone"`
+	FE1ActiveWarningBanner  *models.HazardAlert  `json:"fe1_active_warning_banner"`
+	BMKGNowcast             *BMKGNowcastResponse `json:"bmkg_nowcast,omitempty"`
+	Hazards                 []models.HazardAlert `json:"hazards"`
 }
 
 // OptimizeTSPRequest payload rute TSP cerdas

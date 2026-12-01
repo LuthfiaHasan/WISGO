@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../../core/theme/app_colors.dart';
+import 'destination_closure_report_sheet.dart';
 
 /// Item 9: Formulir Laporan Pungutan Liar dan Fasilitas Rusak
 /// Unggah foto bukti disertai penandaan titik koordinat lokasi otomatis langsung dikirim ke petugas pengawasan.
@@ -194,6 +195,43 @@ class _LaporPungliSheetState extends State<LaporPungliSheet> {
                         ),
                       ),
                     ],
+                  ),
+                ),
+                GestureDetector(
+                  onTap: () {
+                    final nav = Navigator.of(context);
+                    nav.pop();
+                    showModalBottomSheet(
+                      context: nav.context,
+                      isScrollControlled: true,
+                      backgroundColor: Colors.transparent,
+                      builder: (_) => const DestinationClosureReportSheet(),
+                    );
+                  },
+                  child: Container(
+                    margin: const EdgeInsets.only(top: 10),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                    decoration: BoxDecoration(
+                      color: AppColors.terracotta.withValues(alpha: 0.08),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: AppColors.terracotta.withValues(alpha: 0.3)),
+                    ),
+                    child: const Row(
+                      children: [
+                        Icon(Icons.report_problem_rounded, color: AppColors.terracotta, size: 16),
+                        SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Lokasi tertimbun galodo, banjir, atau tutup permanen? Lapor di sini ↗',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.terracotta,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
                 const SizedBox(height: 14),

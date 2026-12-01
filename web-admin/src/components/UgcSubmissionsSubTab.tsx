@@ -25,7 +25,7 @@ import {
   SUMBAR_REGENCIES,
   categoryNameToId,
 } from '../data/mockDestinations';
-import { NewTourRepo } from '../services/dbRepository';
+import { DestinationsRepo, NewTourRepo, NotifikasiRepo } from '../services/dbRepository';
 import {
   approveNewTourWithBridge,
   createNewTourWithBridge,
@@ -183,12 +183,27 @@ export const UgcSubmissionsSubTab: React.FC<UgcSubmissionsSubTabProps> = ({
   const handleApproveSubmission = async (sub: NewTour) => {
     const { createdDestination: created, submissions: nextSubs, syncedRemote } =
       await approveNewTourWithBridge(sub);
+    // Pastikan nama pengusul, highlight Lokasi Baru, & Pop-Up Notifikasi Provinsi tercatat
+    const enriched = {
+      ...created,
+      province: created.province || 'Sumatera Barat',
+      province_code: created.province_code || '13',
+      submitted_by_name: sub.submitter_name,
+      operational_status: 'active' as const,
+      is_new_highlight: true,
+      new_until: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString(),
+    };
+    DestinationsRepo.save(enriched);
+    NotifikasiRepo.broadcastNewDestination(enriched, {
+      scope: 'province',
+      province: enriched.province,
+    });
     setSubmissions(nextSubs);
     if (syncedRemote) setBackendSynced(true);
     if (inspectingTour?.id === sub.id) setInspectingTour(null);
     onRefreshDestinations();
     showToast(
-      `Usulan "${created.name}" oleh ${sub.submitter_name} disetujui & masuk ke Direktori Destinasi.`,
+      `Usulan "${created.name}" (Pengusul: ${sub.submitter_name}) disetujui, masuk Highlight Lokasi Baru, & Pop-Up Notifikasi Provinsi Sumatera Barat dipicu.`,
       'success'
     );
   };
