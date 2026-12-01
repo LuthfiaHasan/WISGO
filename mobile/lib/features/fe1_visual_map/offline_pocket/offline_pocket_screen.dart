@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:latlong2/latlong.dart';
+import '../../../core/config/mapbox_config.dart';
 import '../../../core/services/network_gps_monitor_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/pill_button.dart';
+import '../../../core/widgets/wisgo_destination_image.dart';
 import '../data/destination_repository.dart';
 import '../destination_detail/destination_detail_screen.dart';
 import '../map_explore_shunlu/widgets/sumbar_real_map_widget.dart';
 import 'services/offline_map_tile_service.dart';
+import 'widgets/offline_area_map_viewer_screen.dart';
 
 /// Modul FE-1: Mode Zero-Signal / Kantong Offline (Pilar 7)
 /// - Unduh tile peta OpenStreetMap (OSM) berdasarkan wilayah & radius ke penyimpanan lokal
@@ -28,43 +31,70 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
   bool _isAirplaneModeSimulated = false;
   bool _isDownloadingAll = false;
 
-  int _selectedAreaIdx = 0;
-  double _selectedRadiusKm = 5.0;
+  int _selectedAreaIdx = 1;
+  double _selectedRadiusKm = 15.0;
 
-  static const List<({String id, String name, LatLng center})> _osmAreas = [
+  static const List<
+      ({
+        String id,
+        String name,
+        String regency,
+        String imageUrl,
+        String entryFee,
+        LatLng center,
+      })> _osmAreas = [
     (
       id: 'gps-current',
       name: 'Sekitar Lokasi Saya (Padang)',
+      regency: 'Kota Padang',
+      imageUrl: 'assets/images/gambar_asli/16_taplau_pantai_padang.jpg',
+      entryFee: 'Gratis',
       center: LatLng(-0.9471, 100.4172),
     ),
     (
-      id: 'lembah-harau',
+      id: 'dest_harau',
       name: 'Lembah Harau & Tebing Granit',
+      regency: 'Lima Puluh Kota',
+      imageUrl: 'assets/images/gambar_asli/03_lembah_harau_sarasah_bunta.jpg',
+      entryFee: 'Rp 10.000',
       center: LatLng(-0.1025, 100.6710),
     ),
     (
-      id: 'nyarai-gamaran',
+      id: 'dest_nyarai',
       name: 'Hutan Gamaran & Air Terjun Nyarai',
+      regency: 'Padang Pariaman',
+      imageUrl: 'assets/images/gambar_asli/06_air_terjun_nyarai.jpg',
+      entryFee: 'Rp 30.000',
       center: LatLng(-0.6590, 100.3260),
     ),
     (
-      id: 'geopark-silokek',
+      id: 'dest_silokek',
       name: 'Geopark Nasional Silokek',
+      regency: 'Sijunjung',
+      imageUrl: 'assets/images/gambar_asli/11_geopark_silokek.jpg',
+      entryFee: 'Rp 10.000',
       center: LatLng(-0.6315, 100.9852),
     ),
     (
-      id: 'kawasan-mandeh',
+      id: 'dest_mandeh',
       name: 'Kawasan Kepulauan Mandeh',
+      regency: 'Pesisir Selatan',
+      imageUrl: 'assets/images/gambar_asli/08_kawasan_mandeh.jpg',
+      entryFee: 'Rp 15.000',
       center: LatLng(-1.2015, 100.4180),
     ),
     (
-      id: 'danau-maninjau',
+      id: 'dest_maninjau',
       name: 'Danau Maninjau & Kelok 44',
+      regency: 'Agam',
+      imageUrl: 'assets/images/gambar_asli/10_danau_maninjau_kelok_44.jpg',
+      entryFee: 'Gratis',
       center: LatLng(-0.3292, 100.1945),
     ),
   ];
 
-  static const List<double> _radiusOptions = [3.0, 5.0, 10.0];
+  static const List<double> _radiusOptions =
+      OfflineMapTileService.supportedRadiusOptionsKm;
 
   final List<Map<String, dynamic>> _offlineBundles = [
     {
@@ -140,20 +170,39 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
     final saved = await _tileService.downloadRegionTiles(
       areaId: area.id,
       areaName: area.name,
+      regency: area.regency,
+      imageUrl: area.imageUrl,
+      entryFee: area.entryFee,
       center: center,
       radiusKm: _selectedRadiusKm,
     );
 
     if (!mounted) return;
+    final savedRecord = _tileService.findArea(area.id, areaName: area.name);
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        backgroundColor: saved > 0 ? AppColors.forest : AppColors.terracotta,
+        backgroundColor: AppColors.forest,
         behavior: SnackBarBehavior.floating,
         content: Text(
           saved > 0
-              ? 'Peta OSM ${area.name} (${_selectedRadiusKm.toStringAsFixed(0)} km) tersimpan ($saved tile siap offline)!'
-              : 'Tidak ada tile baru yang diunduh. Pastikan koneksi internet aktif saat mengunduh.',
+              ? 'Peta ${area.name} (${_selectedRadiusKm.toStringAsFixed(0)} km) tersimpan ($saved tile siap offline)!'
+              : '${area.name} ditambahkan ke Peta Lokasi Offline Saya.',
         ),
+        action: savedRecord != null
+            ? SnackBarAction(
+                label: 'Buka Peta',
+                textColor: AppColors.goldSoft,
+                onPressed: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute<void>(
+                      builder: (_) =>
+                          OfflineAreaMapViewerScreen(area: savedRecord),
+                    ),
+                  );
+                },
+              )
+            : null,
       ),
     );
   }
@@ -274,7 +323,6 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final activeArea = _osmAreas[_selectedAreaIdx];
     final estimate = _tileService.estimateDownload(
       center: _activeAreaCenter(),
       radiusKm: _selectedRadiusKm,
@@ -387,7 +435,11 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
           ),
           const SizedBox(height: 18),
 
-          // 2. KARTU UNDUH PETA OFFLINE OPENSTREETMAP (OSM) PER RADIUS
+          // 1B. DAFTAR "PETA LOKASI OFFLINE SAYA" (HASIL SIMPAN DARI DETAIL WISATA & KANTONG OFFLINE)
+          _buildSavedOfflineLocationsSection(),
+          const SizedBox(height: 18),
+
+          // 2. KARTU UNDUH PETA OFFLINE MAPBOX (RADIUS LUAS 5 / 15 / 30 / 50 KM)
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
@@ -425,21 +477,21 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
                       ),
                     ),
                     const SizedBox(width: 10),
-                    const Expanded(
+                    Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Unduh Peta Offline OpenStreetMap',
-                            style: TextStyle(
+                            'Unduh Peta Offline (${MapboxConfig.activeProviderLabel})',
+                            style: const TextStyle(
                               fontSize: 14.5,
                               fontWeight: FontWeight.w800,
                               color: AppColors.ink,
                             ),
                           ),
                           Text(
-                            'Simpan ubin jalan OSM lokal agar peta tetap tampil tanpa sinyal',
-                            style: TextStyle(
+                            'Cakupan luas 5–50 km (kawasan wisata hingga lintas kabupaten)',
+                            style: const TextStyle(
                               fontSize: 11.5,
                               color: AppColors.muted,
                             ),
@@ -630,7 +682,7 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
                           onPressed: _downloadSelectedOsmMap,
                           icon: const Icon(Icons.download_rounded, size: 17),
                           label: Text(
-                            'Unduh OSM ${activeArea.name.split(' ').first}',
+                            'Unduh Peta (${_selectedRadiusKm.toStringAsFixed(0)} km)',
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
                               fontSize: 12.5,
@@ -942,6 +994,272 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
           ),
         ],
         ),
+      ),
+    );
+  }
+
+  /// Layar 2: Daftar "Peta Lokasi Offline Saya" (tersinkron dengan tombol ⬇ di Detail Destinasi)
+  Widget _buildSavedOfflineLocationsSection() {
+    final areas = _tileService.downloadedAreas;
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: areas.isNotEmpty
+              ? AppColors.forest.withValues(alpha: 0.25)
+              : AppColors.warmBorder,
+          width: 1.2,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.offline_pin_rounded,
+                size: 19,
+                color: AppColors.forest,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Peta Lokasi Offline Saya (${areas.length})',
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.ink,
+                  ),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: AppColors.sage,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  MapboxConfig.hasValidToken ? 'Mapbox' : 'Siap Offline',
+                  style: const TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.forest,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          if (areas.isEmpty)
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: AppColors.creamSubtle,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: AppColors.warmBorder),
+              ),
+              child: const Text(
+                'Belum ada lokasi yang disimpan. Ketuk ikon Simpan Offline (⬇) di halaman Detail Wisata mana saja atau unduh lewat form di bawah — semua lokasi tersimpan akan langsung muncul di sini.',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: AppColors.muted,
+                  height: 1.45,
+                ),
+              ),
+            )
+          else
+            ...areas.map((area) {
+              return Container(
+                margin: const EdgeInsets.only(top: 10),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppColors.creamSubtle,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: AppColors.sageBorder),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(11),
+                          child: SizedBox(
+                            width: 52,
+                            height: 52,
+                            child: WisgoDestinationImage(
+                              source: area.imageUrl,
+                              destinationId: area.id,
+                              destinationTitle: area.name,
+                              fit: BoxFit.cover,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 11),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      area.name,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 13.5,
+                                        fontWeight: FontWeight.w800,
+                                        color: AppColors.ink,
+                                      ),
+                                    ),
+                                  ),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 7,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: AppColors.successBg,
+                                      borderRadius: BorderRadius.circular(999),
+                                    ),
+                                    child: const Text(
+                                      '✓ Siap',
+                                      style: TextStyle(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w800,
+                                        color: AppColors.success,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                'Radius ${area.radiusKm.toStringAsFixed(0)} km • ${area.tileCount} tile • ${area.sizeMb.toStringAsFixed(1)} MB',
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.forest,
+                                ),
+                              ),
+                              Text(
+                                '${area.regency} • Tiket ${area.entryFee}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 10.5,
+                                  color: AppColors.muted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: SizedBox(
+                            height: 36,
+                            child: ElevatedButton.icon(
+                              onPressed: () {
+                                Navigator.push(
+                                  context,
+                                  MaterialPageRoute<void>(
+                                    builder: (_) =>
+                                        OfflineAreaMapViewerScreen(area: area),
+                                  ),
+                                );
+                              },
+                              icon: const Icon(Icons.map_rounded, size: 15),
+                              label: const Text(
+                                'Buka Peta',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: AppColors.forest,
+                                foregroundColor: Colors.white,
+                                elevation: 0,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 7),
+                        SizedBox(
+                          height: 36,
+                          child: OutlinedButton(
+                            onPressed: () {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute<void>(
+                                  builder: (_) => DestinationDetailScreen(
+                                    destination: area.toDestinationModel(),
+                                  ),
+                                ),
+                              );
+                            },
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: AppColors.forest,
+                              backgroundColor: Colors.white,
+                              side: const BorderSide(
+                                color: AppColors.sageBorder,
+                              ),
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 11),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                            ),
+                            child: const Text(
+                              'Detail',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 5),
+                        SizedBox(
+                          width: 36,
+                          height: 36,
+                          child: IconButton(
+                            tooltip: 'Hapus Peta Offline',
+                            padding: EdgeInsets.zero,
+                            onPressed: () =>
+                                _tileService.removeSavedArea(area.id),
+                            icon: const Icon(
+                              Icons.delete_outline_rounded,
+                              size: 18,
+                              color: AppColors.danger,
+                            ),
+                            style: IconButton.styleFrom(
+                              backgroundColor: Colors.white,
+                              side: const BorderSide(color: AppColors.warmBorder),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              );
+            }),
+        ],
       ),
     );
   }

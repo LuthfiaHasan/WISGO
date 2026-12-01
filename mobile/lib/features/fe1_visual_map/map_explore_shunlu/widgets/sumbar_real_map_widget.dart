@@ -3,12 +3,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../../../../core/config/mapbox_config.dart';
 import '../../../../core/localization/app_locale.dart';
 import '../../../../core/services/network_gps_monitor_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../models/destination_model.dart';
 import '../../offline_pocket/offline_pocket_screen.dart';
 import '../../offline_pocket/services/offline_map_tile_service.dart';
+import '../../offline_pocket/widgets/offline_area_map_viewer_screen.dart';
 
 /// Gaya peta real (tanpa perlu API Key berbayar)
 enum SumbarMapLayer {
@@ -26,20 +28,20 @@ enum SumbarMapLayer {
   String get tileUrl {
     switch (this) {
       case SumbarMapLayer.jalan:
-        // Esri World Street Map: peta jalan nyata modern, tajam, bebas API Key & watermark
-        return 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}';
+        // Mapbox Streets v12 (otomatis fallback ke Voyager bersih bila token belum diisi)
+        return MapboxConfig.streetsTileUrl;
       case SumbarMapLayer.satelit:
-        // Esri World Imagery: citra satelit bumi resolusi tinggi sungguhan
-        return 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
+        // Mapbox Satellite Streets v12 (fallback ke Esri World Imagery bila token belum diisi)
+        return MapboxConfig.satelliteStreetsTileUrl;
       case SumbarMapLayer.medan:
-        // Esri World Topo Map: kontur pegunungan, lembah, sungai & elevasi Sumbar
-        return 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}';
+        // Mapbox Outdoors v12: kontur gunung, lembah, sungai & hillshade Sumbar
+        return MapboxConfig.outdoorsTileUrl;
     }
   }
 
-  /// Overlay nama kota & tempat transparan khusus untuk mode Satelit (Hybrid)
+  /// Overlay nama kota & tempat transparan khusus mode Satelit saat fallback tanpa token Mapbox
   String? get labelOverlayUrl {
-    if (this == SumbarMapLayer.satelit) {
+    if (this == SumbarMapLayer.satelit && !MapboxConfig.hasValidToken) {
       return 'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}';
     }
     return null;
@@ -1010,12 +1012,28 @@ class _SumbarRealMapWidgetState extends State<SumbarRealMapWidget> {
               children: [
                 TileLayer(
                   urlTemplate: NetworkGpsMonitorService.instance.isOffline
-                      ? OfflineMapTileService.osmTileUrlTemplate
+                      ? OfflineMapTileService.activeTileUrlTemplate
                       : _activeLayer.tileUrl,
                   tileProvider: _offlineTileProvider,
                   userAgentPackageName: 'com.wisgo.rancakin',
                   maxZoom: 18,
                 ),
+                if (OfflineMapTileService.instance.downloadedAreas.isNotEmpty)
+                  CircleLayer(
+                    circles: OfflineMapTileService.instance.downloadedAreas
+                        .map(
+                          (area) => CircleMarker(
+                            point: area.center,
+                            radius: area.radiusKm * 1000,
+                            useRadiusInMeter: true,
+                            color: AppColors.forest.withValues(alpha: 0.08),
+                            borderColor:
+                                AppColors.forest.withValues(alpha: 0.55),
+                            borderStrokeWidth: 1.6,
+                          ),
+                        )
+                        .toList(),
+                  ),
                 if (_activeLayer.labelOverlayUrl != null &&
                     !NetworkGpsMonitorService.instance.isOffline)
                   TileLayer(
@@ -1223,9 +1241,12 @@ class _SumbarRealMapWidgetState extends State<SumbarRealMapWidget> {
                                 'Offline • GPS Aktif',
                                 'Offline • GPS On',
                               )
-                            : OfflineMapTileService.instance.hasOfflineTiles
-                                ? 'OSM (${OfflineMapTileService.instance.cachedTileCount})'
-                                : AppLocale.tr('Peta Offline', 'Offline Map'),
+                            : OfflineMapTileService
+                                    .instance.downloadedAreas.isNotEmpty
+                                ? 'Offline (${OfflineMapTileService.instance.downloadedAreas.length} Lokasi)'
+                                : OfflineMapTileService.instance.hasOfflineTiles
+                                    ? 'Mapbox (${OfflineMapTileService.instance.cachedTileCount})'
+                                    : AppLocale.tr('Peta Offline', 'Offline Map'),
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w800,
@@ -1239,6 +1260,87 @@ class _SumbarRealMapWidgetState extends State<SumbarRealMapWidget> {
                 ),
               ),
             ),
+
+            // 1C. CHIP PINTASAN LOKASI OFFLINE TERSIMPAN (1 Tap Langsung Fokus / Buka Peta Offline)
+            if (OfflineMapTileService.instance.downloadedAreas.isNotEmpty)
+              Positioned(
+                top: 48,
+                left: 12,
+                right: 12,
+                child: SizedBox(
+                  height: 30,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount:
+                        OfflineMapTileService.instance.downloadedAreas.length,
+                    separatorBuilder: (_, __) => const SizedBox(width: 6),
+                    itemBuilder: (ctx, i) {
+                      final area =
+                          OfflineMapTileService.instance.downloadedAreas[i];
+                      return Material(
+                        color: Colors.transparent,
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(999),
+                          onTap: () {
+                            try {
+                              _mapController.move(
+                                area.center,
+                                area.radiusKm <= 15 ? 11.5 : 10.2,
+                              );
+                            } catch (_) {}
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute<void>(
+                                builder: (_) =>
+                                    OfflineAreaMapViewerScreen(area: area),
+                              ),
+                            );
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.forest.withValues(alpha: 0.92),
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.3),
+                              ),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withValues(alpha: 0.16),
+                                  blurRadius: 6,
+                                  offset: const Offset(0, 2),
+                                ),
+                              ],
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.offline_pin_rounded,
+                                  size: 13,
+                                  color: AppColors.goldSoft,
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  '${_shortPinLabel(area.name)} (${area.radiusKm.toStringAsFixed(0)} km)',
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ),
 
             // 2. TOP RIGHT: Minimalist Map Layer Switcher (Jalan / Satelit / Medan)
             Positioned(

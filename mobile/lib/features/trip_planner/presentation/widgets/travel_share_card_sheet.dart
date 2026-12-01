@@ -6,6 +6,7 @@ import '../../../../core/network/auth_guard.dart';
 import '../../../../core/services/api_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/wisgo_destination_image.dart';
+import '../../../../core/widgets/wisgo_facility_icon.dart';
 import '../../../../core/widgets/wisgo_logo.dart';
 import '../../../auth/services/auth_session.dart';
 import '../../../fe1_visual_map/destination_detail/utils/poster_share_helper.dart';
@@ -169,13 +170,21 @@ class _TravelShareCardSheetState extends State<TravelShareCardSheet>
     },
   ];
 
+  String get _destinationShareUrl {
+    final slug = widget.experience.destinationName
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
+        .replaceAll(RegExp(r'^-+|-+$'), '');
+    return 'https://wisgo.id/destinasi/${slug.isEmpty ? 'sumbar' : slug}';
+  }
+
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: 2, vsync: this);
     _selectedPhotoUrl = widget.experience.activePhotoUrl;
     _captionText =
-        'Jelajah ${widget.experience.destinationName} bareng WISGO! Stempel #${widget.experience.stampNumber} (${widget.experience.visitedCount}/${widget.experience.totalDestinations} destinasi). Gelar: ${widget.experience.levelTitle}. Dijelajahi bersama WISGO 🏔️✨\n\n#JejakWISGO #WisataSumbar #Minangkabau #WonderfulIndonesia';
+        'Jelajah ${widget.experience.destinationName} bareng WISGO! Stempel #${widget.experience.stampNumber} (${widget.experience.visitedCount}/${widget.experience.totalDestinations} destinasi). Gelar: ${widget.experience.levelTitle}. Dijelajahi bersama WISGO 🏔️✨\n\nInfo lokasi & peta offline: $_destinationShareUrl\n\n#JejakWISGO #WisataSumbar #Minangkabau #WonderfulIndonesia';
   }
 
   @override
@@ -1599,7 +1608,7 @@ class _TravelShareCardSheetState extends State<TravelShareCardSheet>
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             SizedBox(
-              height: 415,
+              height: 455,
               child: Stack(
                 fit: StackFit.expand,
                 children: [
@@ -1773,6 +1782,69 @@ class _TravelShareCardSheetState extends State<TravelShareCardSheet>
                               ),
                             ),
                           ],
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          'Fasilitas Tersedia',
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.62),
+                            fontSize: 10,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                        const SizedBox(height: 5),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 5,
+                          children: const [
+                            ('Area Parkir', 'Parkir'),
+                            ('Musholla', 'Musholla'),
+                            ('Toilet Bersih', 'Toilet'),
+                            ('Spot Foto', 'Spot Foto'),
+                          ].map((entry) {
+                            return Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.14),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: Colors.white.withValues(alpha: 0.24),
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Container(
+                                    width: 18,
+                                    height: 18,
+                                    decoration: BoxDecoration(
+                                      color: Colors.white.withValues(alpha: 0.92),
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    alignment: Alignment.center,
+                                    child: WisgoFacilityIcon(
+                                      facilityName: entry.$1,
+                                      size: 13,
+                                      fallbackIcon:
+                                          Icons.check_circle_outline_rounded,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 5),
+                                  Text(
+                                    entry.$2,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            );
+                          }).toList(),
                         ),
                         const SizedBox(height: 10),
                         Text(

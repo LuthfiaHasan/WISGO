@@ -49,6 +49,7 @@ import '../../../gamification/services/gamification_service.dart';
 import '../../../trip_planner/models/travel_experience_model.dart';
 import '../../../trip_planner/presentation/widgets/travel_experience_sheet.dart';
 import '../../../trip_planner/presentation/widgets/travel_share_card_sheet.dart';
+import '../widgets/newly_added_destinations_section.dart';
 import '../widgets/offline_banner.dart';
 import '../widgets/saved_empty_state.dart';
 import '../widgets/wisgo_hero_slider.dart';
@@ -462,9 +463,17 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
       });
     }
 
+    final matchedForBookmark = _findSavedForAnnouncement(ann);
+    final bookmarkKey = matchedForBookmark?.id ?? ann.destinationId;
+
     showNewDestinationPopupDialog(
       context,
       announcement: ann,
+      initialIsSaved: _savedIds.contains(bookmarkKey),
+      onToggleBookmark: () async {
+        _toggleBookmark(bookmarkKey);
+        return _savedIds.contains(bookmarkKey);
+      },
       onExplorePressed: () {
         final matched = _findSavedForAnnouncement(ann);
         if (matched != null) {
@@ -645,9 +654,13 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
     NewDestinationAlertService.instance
         .addListener(_handleNewDestinationAlertChanged);
     if (!_isAutomatedWidgetTest) {
-      NewDestinationAlertService.instance.syncFromBackendNotifications();
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _maybeShowPendingApprovedDestinationPopup();
+      NewDestinationAlertService.instance.loadPopupHistory().then((_) {
+        NewDestinationAlertService.instance.syncFromBackendNotifications();
+        if (mounted) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _maybeShowPendingApprovedDestinationPopup();
+          });
+        }
       });
     }
     TripETicketStore.instance.addListener(_handleNewETicket);
@@ -1632,6 +1645,40 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
           }),
         ),
       ],
+    );
+  }
+
+  Widget _buildNewlyAddedDestinationsCarousel() {
+    final alertService = NewDestinationAlertService.instance;
+    final items = alertService.matchingAnnouncements();
+    if (items.isEmpty) return const SizedBox.shrink();
+
+    return NewlyAddedDestinationsSection(
+      items: items,
+      distanceKmResolver: (ann) => alertService.distanceFromCurrentUserKm(ann),
+      isSavedResolver: (ann) {
+        final matched = _findSavedForAnnouncement(ann);
+        return _savedIds.contains(matched?.id ?? ann.destinationId);
+      },
+      onToggleBookmark: (ann) {
+        final matched = _findSavedForAnnouncement(ann);
+        _toggleBookmark(matched?.id ?? ann.destinationId);
+      },
+      onTapDestination: (ann) {
+        final matched = _findSavedForAnnouncement(ann);
+        if (matched != null) {
+          _openDestinationDetailModal(matched);
+        } else {
+          Navigator.push(
+            context,
+            MaterialPageRoute<void>(
+              builder: (_) => DestinationDetailScreen(
+                destination: _destinationModelForAnnouncement(ann),
+              ),
+            ),
+          );
+        }
+      },
     );
   }
 
@@ -2656,6 +2703,10 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
 
                       // 5. Kartu Cuaca & Kondisi Udara Gelap
                       _buildWeatherConditionCard(),
+                      const SizedBox(height: 18),
+
+                      // 5b. Baru Ditambahkan di Sekitarmu (<= 100 km, slider timbul otomatis)
+                      _buildNewlyAddedDestinationsCarousel(),
                       const SizedBox(height: 20),
                     ],
 
@@ -9338,6 +9389,11 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
               else
                 AccountActionSection(
                   userName: profileDisplayName,
+                  isDeletionScheduled: AuthSession.instance.isDeletionScheduled,
+                  scheduledDeletionDate:
+                      AuthSession.instance.formattedDeletionDate,
+                  deletionDaysRemaining:
+                      AuthSession.instance.deletionDaysRemaining,
                   onConfirmLogout: () {
                     AuthSession.instance.setGuestMode();
                     setState(() {});
@@ -9349,18 +9405,25 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                     );
                   },
                   onConfirmDeleteAccount: () {
-                    AuthSession.instance.deleteAccount();
-                    setState(() {
-                      _profileName = null;
-                      _profilePhone = null;
-                      _profileRole = null;
-                      _profileOrigin = null;
-                      _savedIds = List<String>.from(kDefaultSavedIds);
-                    });
+                    AuthSession.instance.requestAccountDeletion();
+                    final due = AuthSession.instance.formattedDeletionDate.isNotEmpty
+                        ? AuthSession.instance.formattedDeletionDate
+                        : '7 hari';
+                    setState(() {});
                     _showAppToast(
                       AppLocale.tr(
-                        'Akun Anda telah dihapus permanen. Anda kini dalam Mode Tamu.',
-                        'Your account has been permanently deleted. Switched to Guest Mode.',
+                        'Penghapusan akun diajukan (jatuh tempo $due). Anda bisa membatalkan kapan saja selama masa tenggang 7 hari.',
+                        'Account deletion scheduled for $due. You may cancel anytime during the 7-day grace period.',
+                      ),
+                    );
+                  },
+                  onCancelDeleteAccount: () {
+                    AuthSession.instance.cancelAccountDeletion();
+                    setState(() {});
+                    _showAppToast(
+                      AppLocale.tr(
+                        'Pengajuan penghapusan akun dibatalkan. Akun Anda tetap aktif.',
+                        'Account deletion request cancelled. Your account remains active.',
                       ),
                     );
                   },

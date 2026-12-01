@@ -1,24 +1,31 @@
 import 'package:flutter/material.dart';
 import 'core/theme/app_theme.dart';
 import 'features/auth/presentation/screens/splash_screen.dart';
+import 'features/auth/services/auth_session.dart';
+import 'features/saved/presentation/screens/saved_places_screen.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await AuthSession.instance.restorePersistedSession();
   runApp(const WisgoApp());
 }
 
 /// Root Application WISGO - Sistem Wisata Pintar Sumatera Barat
-/// Mengaktifkan tema global AppTheme.lightTheme (desain.md 06.1).
+/// Jika pengguna sudah pernah login sebelumnya, langsung menuju Beranda
+/// tanpa mengulang Splash/Login/Onboarding.
 class WisgoApp extends StatelessWidget {
   const WisgoApp({super.key});
 
   @override
   Widget build(BuildContext context) {
+    final alreadyLoggedIn = !AuthSession.instance.isGuest;
     return MaterialApp(
       title: 'WISGO - Wisata Pintar Sumatera Barat',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,
-      home: const SplashScreen(),
+      home: alreadyLoggedIn
+          ? const SavedPlacesScreen(isGuest: false)
+          : const SplashScreen(),
     );
   }
 }

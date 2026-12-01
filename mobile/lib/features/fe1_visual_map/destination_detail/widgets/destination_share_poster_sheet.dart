@@ -5,6 +5,7 @@ import 'package:flutter/rendering.dart';
 import '../../../../core/localization/app_locale.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/wisgo_destination_image.dart';
+import '../../../../core/widgets/wisgo_facility_icon.dart';
 import '../../../../core/widgets/wisgo_logo.dart';
 import '../../../auth/services/auth_session.dart';
 import '../../../trip_planner/presentation/widgets/travel_share_card_sheet.dart'
@@ -87,6 +88,39 @@ class _DestinationSharePosterSheetState
     return 'wisgo_poster_${slug.isEmpty ? 'wisata' : slug}.png';
   }
 
+  /// Tautan halaman destinasi untuk disertakan di teks deskripsi saat berbagi foto.
+  String get _destinationShareUrl {
+    final rawId = widget.destination.id.trim().isNotEmpty
+        ? widget.destination.id.trim()
+        : widget.destination.name.trim();
+    final slug = rawId
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
+        .replaceAll(RegExp(r'^-+|-+$'), '');
+    return 'https://wisgo.id/destinasi/${slug.isEmpty ? 'sumbar' : slug}';
+  }
+
+  List<String> get _displayFacilities {
+    final source = widget.facilities.isNotEmpty
+        ? widget.facilities
+        : const ['Area Parkir', 'Musholla', 'Toilet Bersih', 'Spot Foto'];
+    return source.take(4).toList();
+  }
+
+  String _shortFacilityLabel(String raw) {
+    final lower = raw.toLowerCase();
+    if (lower.contains('parkir')) return 'Parkir';
+    if (lower.contains('musholla') || lower.contains('masjid')) return 'Musholla';
+    if (lower.contains('toilet') || lower.contains('wc')) return 'Toilet';
+    if (lower.contains('foto') || lower.contains('gazebo')) return 'Spot Foto';
+    if (lower.contains('warung') || lower.contains('kuliner') || lower.contains('kafe')) {
+      return 'Kuliner';
+    }
+    if (lower.contains('pemandu') || lower.contains('guide')) return 'Pemandu';
+    final words = raw.trim().split(RegExp(r'\s+'));
+    return words.isEmpty ? raw : words.first;
+  }
+
   String get _shortCategoryBadge {
     final lower = widget.destination.category.toLowerCase();
     if (lower.contains('alam') ||
@@ -125,9 +159,11 @@ class _DestinationSharePosterSheetState
         return;
       }
       final d = widget.destination;
-      // Sengaja tanpa URL/link mentah agar berbagi murni lewat poster foto PNG
+      final facilitiesText = _displayFacilities.join(', ');
       final caption =
-          '${d.name} (${d.cityRegency}, ${widget.provinceName}) • ★ ${widget.rating.toStringAsFixed(1)} • Jelajahi tanpa sinyal di WISGO!';
+          '${d.name} (${d.cityRegency}, ${widget.provinceName}) • ★ ${widget.rating.toStringAsFixed(1)}\n'
+          'Fasilitas: $facilitiesText\n'
+          'Jelajahi detail & peta offline di WISGO: $_destinationShareUrl';
       final msg = await shareDestinationPosterPng(
         pngBytes: pngBytes,
         fileName: _safeFileName,
@@ -253,8 +289,8 @@ class _DestinationSharePosterSheetState
                       const SizedBox(height: 2),
                       Text(
                         AppLocale.tr(
-                          'Kirim langsung sebagai foto PNG HD (tanpa link)',
-                          'Send directly as an HD PNG photo card (no link)',
+                          'Foto PNG HD dengan ikon fasilitas + link di deskripsi',
+                          'HD PNG photo card with facility icons + link in caption',
                         ),
                         style: const TextStyle(
                           fontSize: 11.5,
@@ -441,7 +477,7 @@ class _DestinationSharePosterSheetState
         children: [
           // Area Foto Full-Bleed + Overlay Editorial
           SizedBox(
-            height: 430,
+            height: 468,
             child: Stack(
               fit: StackFit.expand,
               children: [
@@ -620,6 +656,63 @@ class _DestinationSharePosterSheetState
                             ),
                           ),
                         ],
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        'Fasilitas Tersedia',
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.62),
+                          fontSize: 10,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      const SizedBox(height: 5),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 5,
+                        children: _displayFacilities.map((fac) {
+                          return Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.24),
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Container(
+                                  width: 18,
+                                  height: 18,
+                                  decoration: BoxDecoration(
+                                    color: Colors.white.withValues(alpha: 0.92),
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  alignment: Alignment.center,
+                                  child: WisgoFacilityIcon(
+                                    facilityName: fac,
+                                    size: 13,
+                                    fallbackIcon: Icons.check_circle_outline_rounded,
+                                  ),
+                                ),
+                                const SizedBox(width: 5),
+                                Text(
+                                  _shortFacilityLabel(fac),
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        }).toList(),
                       ),
                       const SizedBox(height: 10),
 

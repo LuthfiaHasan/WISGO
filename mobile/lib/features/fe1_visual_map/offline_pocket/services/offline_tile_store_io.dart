@@ -9,7 +9,7 @@ Future<Directory?> _getTileDir() async {
   if (_cachedDir != null) return _cachedDir;
   try {
     final base = await getApplicationDocumentsDirectory();
-    final dir = Directory('${base.path}${Platform.pathSeparator}wisgo_osm_tiles');
+    final dir = Directory('${base.path}${Platform.pathSeparator}wisgo_map_tiles_v2');
     if (!await dir.exists()) {
       await dir.create(recursive: true);
     }
