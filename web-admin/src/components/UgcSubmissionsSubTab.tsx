@@ -18,16 +18,16 @@ import { Destination } from '../types/contract';
 import { SUMBAR_REGENCIES } from '../data/mockDestinations';
 import {
   DEFAULT_NOTIFY_RADIUS_KM,
+  fetchDiscoveryRadiusSetting,
   fetchPendingDestinations,
   verifyDestinationAdmin,
 } from '../services/api';
+import { DiscoveryRadiusControl } from './DiscoveryRadiusControl';
 
 interface UgcSubmissionsSubTabProps {
   onRefreshDestinations: () => void;
   showToast: (message: string, type?: 'success' | 'info' | 'warning' | 'error') => void;
 }
-
-const NOTIFY_RADIUS_OPTIONS = [100, 150, 200, 250] as const;
 
 function formatTipCategoryLabel(category?: string, fallbackTitle?: string): string {
   switch (category) {
@@ -82,6 +82,13 @@ export const UgcSubmissionsSubTab: React.FC<UgcSubmissionsSubTabProps> = ({
 
   useEffect(() => {
     loadPendingDestinations(false);
+    let active = true;
+    void fetchDiscoveryRadiusSetting().then((res) => {
+      if (active) setNotifyRadiusKm(res.radiusKm);
+    });
+    return () => {
+      active = false;
+    };
   }, [loadPendingDestinations]);
 
   const handleApprovePendingDestination = async (dest: Destination) => {
@@ -338,27 +345,13 @@ export const UgcSubmissionsSubTab: React.FC<UgcSubmissionsSubTabProps> = ({
           </select>
         </div>
 
-        <div className="flex items-center gap-2 flex-wrap bg-[#F6F3EC] px-3 py-1.5 rounded-xl border border-[#CFD8BE]">
-          <label
-            htmlFor="ugc-notify-radius"
-            className="text-xs font-extrabold text-[#234B24] inline-flex items-center gap-1.5"
-          >
-            <Bell className="w-3.5 h-3.5 text-[#F26B4B]" />
-            <span>Radius Push Persetujuan:</span>
-          </label>
-          <select
-            id="ugc-notify-radius"
-            value={notifyRadiusKm}
-            onChange={(e) => setNotifyRadiusKm(Number(e.target.value))}
-            className="min-h-[34px] px-2.5 py-1 rounded-lg bg-white border border-[#CFD8BE] text-xs font-extrabold text-[#1B1F1A]"
-          >
-            {NOTIFY_RADIUS_OPTIONS.map((km) => (
-              <option key={km} value={km}>
-                {km} km{km === DEFAULT_NOTIFY_RADIUS_KM ? ' (Default)' : ''}
-              </option>
-            ))}
-          </select>
-        </div>
+        <DiscoveryRadiusControl
+          compact
+          label="Radius Push & Beranda:"
+          radiusKm={notifyRadiusKm}
+          onChange={setNotifyRadiusKm}
+          showToast={showToast}
+        />
       </div>
 
       {/* TABEL ANTREAN KURASI LIVE */}

@@ -346,9 +346,73 @@ export async function syncDestinationTariffsWithBridge(
   }
 }
 
-export const DEFAULT_NOTIFY_RADIUS_KM = 200;
+export const DEFAULT_NOTIFY_RADIUS_KM = 100;
 export const MIN_NOTIFY_RADIUS_KM = 10;
 export const MAX_NOTIFY_RADIUS_KM = 500;
+export const DISCOVERY_RADIUS_PRESETS = [25, 50, 100, 150, 200] as const;
+
+export async function fetchDiscoveryRadiusSetting(): Promise<{
+  radiusKm: number;
+  syncedRemote: boolean;
+}> {
+  try {
+    const res = await apiClient.get<{
+      status?: string;
+      data?: { discovery_radius_km?: number };
+    }>('/settings/discovery-radius');
+    const raw = res.data?.data?.discovery_radius_km;
+    if (res.status >= 200 && res.status < 300 && typeof raw === 'number' && Number.isFinite(raw) && raw > 0) {
+      return { radiusKm: clampNotifyRadiusKm(raw), syncedRemote: true };
+    }
+    return { radiusKm: DEFAULT_NOTIFY_RADIUS_KM, syncedRemote: false };
+  } catch {
+    return { radiusKm: DEFAULT_NOTIFY_RADIUS_KM, syncedRemote: false };
+  }
+}
+
+export async function updateDiscoveryRadiusSetting(radiusKm: number): Promise<{
+  ok: boolean;
+  syncedRemote: boolean;
+  radiusKm: number;
+  message: string;
+}> {
+  const clamped = clampNotifyRadiusKm(radiusKm);
+  try {
+    const res = await apiClient.put<{
+      status?: string;
+      message?: string;
+      data?: { discovery_radius_km?: number };
+    }>('/admin/settings/discovery-radius', { discovery_radius_km: clamped });
+    if (res.status >= 200 && res.status < 300) {
+      const serverVal = res.data?.data?.discovery_radius_km;
+      const resolved =
+        typeof serverVal === 'number' && Number.isFinite(serverVal) && serverVal > 0
+          ? clampNotifyRadiusKm(serverVal)
+          : clamped;
+      return {
+        ok: true,
+        syncedRemote: true,
+        radiusKm: resolved,
+        message:
+          res.data?.message ||
+          `Radius global diperbarui ke ${resolved} km untuk Push, Lonceng, dan Beranda.`,
+      };
+    }
+    return {
+      ok: false,
+      syncedRemote: false,
+      radiusKm: clamped,
+      message: `Server mengembalikan status HTTP ${res.status}.`,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      syncedRemote: false,
+      radiusKm: clamped,
+      message: extractApiErrorMessage(err, 'Gagal menyimpan setelan radius ke server.'),
+    };
+  }
+}
 
 export interface SaveDestinationOptions {
   isNew?: boolean;

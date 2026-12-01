@@ -41,11 +41,11 @@ import {
 } from '../types/contract';
 import {
   DEFAULT_NOTIFY_RADIUS_KM,
-  MAX_NOTIFY_RADIUS_KM,
-  MIN_NOTIFY_RADIUS_KM,
   SaveDestinationOptions,
   clampNotifyRadiusKm,
+  fetchDiscoveryRadiusSetting,
 } from '../services/api';
+import { DiscoveryRadiusControl } from '../components/DiscoveryRadiusControl';
 import {
   MASTER_DESTINATION_CATEGORIES,
   SUMBAR_REGENCIES,
@@ -157,6 +157,16 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
   const editorDialogRef = useRef<HTMLDialogElement>(null);
   const detailDialogRef = useRef<HTMLDialogElement>(null);
   const deleteDialogRef = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    let active = true;
+    void fetchDiscoveryRadiusSetting().then((res) => {
+      if (active) setNotifyRadiusInput(String(res.radiusKm));
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     const dialog = editorDialogRef.current;
@@ -438,7 +448,9 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
     const newId = `dest-${String(maxNum + 1).padStart(3, '0')}`;
     setIsNewDest(true);
     setNotifyNearby(true);
-    setNotifyRadiusInput(String(DEFAULT_NOTIFY_RADIUS_KM));
+    void fetchDiscoveryRadiusSetting().then((res) => {
+      setNotifyRadiusInput(String(res.radiusKm));
+    });
     setEditorTab('A');
     setMapsPasteInput('');
     setMapsPasteStatus(null);
@@ -1675,54 +1687,14 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                       </label>
 
                       {notifyNearby && (
-                        <div className="pt-2 border-t border-[#CFD8BE]/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                          <div className="flex items-center gap-2">
-                            <label
-                              htmlFor="dest-notify-radius"
-                              className="text-xs font-bold text-[#1B1F1A] whitespace-nowrap"
-                            >
-                              Radius Notifikasi (km):
-                            </label>
-                            <input
-                              id="dest-notify-radius"
-                              type="number"
-                              min={MIN_NOTIFY_RADIUS_KM}
-                              max={MAX_NOTIFY_RADIUS_KM}
-                              step={10}
-                              value={notifyRadiusInput}
-                              onChange={(e) => setNotifyRadiusInput(e.target.value)}
-                              onBlur={() => {
-                                const parsed =
-                                  notifyRadiusInput.trim() === ''
-                                    ? undefined
-                                    : Number(notifyRadiusInput);
-                                setNotifyRadiusInput(String(clampNotifyRadiusKm(parsed)));
-                              }}
-                              className="w-24 min-h-[38px] px-3 py-1.5 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] text-xs font-extrabold text-[#1B1F1A] font-mono"
-                            />
-                            <span className="text-[11px] text-[#4A5248]">
-                              ({MIN_NOTIFY_RADIUS_KM}–{MAX_NOTIFY_RADIUS_KM} km)
-                            </span>
-                          </div>
-
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            {[100, 150, 200, 250].map((km) => (
-                              <button
-                                key={km}
-                                type="button"
-                                onClick={() => setNotifyRadiusInput(String(km))}
-                                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition ${
-                                  notifyRadiusInput.trim() !== '' &&
-                                  Number(notifyRadiusInput) === km
-                                    ? 'bg-[#234B24] text-white border-[#234B24]'
-                                    : 'bg-[#F6F3EC] text-[#4A5248] border-[#CFD8BE] hover:border-[#234B24]/40'
-                                }`}
-                              >
-                                {km} km
-                              </button>
-                            ))}
-                          </div>
-                        </div>
+                        <DiscoveryRadiusControl
+                          label="Radius Notifikasi & Beranda:"
+                          radiusKm={clampNotifyRadiusKm(
+                            notifyRadiusInput.trim() === '' ? undefined : Number(notifyRadiusInput)
+                          )}
+                          onChange={(km) => setNotifyRadiusInput(String(km))}
+                          showToast={showToast}
+                        />
                       )}
 
                       {notifyNearby && !backendOnline && (
