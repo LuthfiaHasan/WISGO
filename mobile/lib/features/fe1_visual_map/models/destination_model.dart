@@ -564,6 +564,7 @@ class SumbarNewsModel {
   final String source;
   final String portalDomain; // sumbarkita.id | sumbar.antaranews.com
   final String sourceUrl;
+  final String imageUrl;
   final String publishedAt;
   final bool isPublished;
 
@@ -578,6 +579,7 @@ class SumbarNewsModel {
     required this.source,
     required this.portalDomain,
     required this.sourceUrl,
+    this.imageUrl = '',
     this.publishedAt = '',
     this.isPublished = true,
   });
@@ -611,6 +613,8 @@ class SumbarNewsModel {
           : (domain == 'sumbar.antaranews.com'
               ? 'https://sumbar.antaranews.com/'
               : 'https://sumbarkita.id/'),
+      imageUrl: (json['image_url'] ?? json['thumbnail'] ?? json['image'] ?? '')
+          .toString(),
       publishedAt: json['published_at'] as String? ?? 'Hari ini',
       isPublished: json['is_published'] as bool? ?? true,
     );
