@@ -46,6 +46,7 @@ type Service interface {
 	CreateCMSWithNotify(input models.Destination, notifyNearby bool, notifyRadiusKm float64) (models.Destination, error)
 	CreateHiddenGem(input CreateHiddenGemInput) (models.Destination, error)
 	GetPendingSubmissions() []models.Destination
+	GetAdminSubmissions(status string) AdminSubmissionsResponse
 	GetMySubmissions(userID string) []models.Destination
 	VerifySubmission(id string, status string) (*models.Destination, error)
 	VerifySubmissionWithOptions(id string, status string, notifyRadiusKm float64, adminNotes string) (*models.Destination, error)
@@ -440,6 +441,42 @@ func (s *service) CreateHiddenGem(input CreateHiddenGemInput) (models.Destinatio
 
 func (s *service) GetPendingSubmissions() []models.Destination {
 	return s.repo.FindPending()
+}
+
+func (s *service) GetAdminSubmissions(status string) AdminSubmissionsResponse {
+	normStatus, ok := normalizeSubmissionStatusFilter(status)
+	if !ok {
+		normStatus = "all"
+	}
+
+	all := s.repo.FindSubmissions("all")
+	var counts SubmissionStatusCounts
+	counts.All = len(all)
+
+	filtered := make([]models.Destination, 0, len(all))
+	for _, item := range all {
+		st := strings.ToLower(strings.TrimSpace(item.VerificationStatus))
+		if st == "" || st == "pending" {
+			st = "pending"
+			counts.Pending++
+		} else if st == "verified" || st == "approved" {
+			st = "verified"
+			counts.Verified++
+		} else if st == "rejected" {
+			counts.Rejected++
+		}
+
+		if normStatus == "all" || st == normStatus {
+			filtered = append(filtered, item)
+		}
+	}
+
+	return AdminSubmissionsResponse{
+		Status:       "success",
+		Total:        len(filtered),
+		Counts:       counts,
+		Destinations: filtered,
+	}
 }
 
 func (s *service) GetMySubmissions(userID string) []models.Destination {

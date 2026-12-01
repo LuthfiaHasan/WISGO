@@ -1018,6 +1018,13 @@ func TestCreateHiddenGem_DuplicateNameAndRadiusConflict(t *testing.T) {
 	if recResubmit.Code != http.StatusCreated {
 		t.Fatalf("expected 201 Created when resubmitting after rejected, got %d: %s", recResubmit.Code, recResubmit.Body.String())
 	}
+	var resubmitRes struct {
+		Data models.Destination `json:"data"`
+	}
+	_ = json.Unmarshal(recResubmit.Body.Bytes(), &resubmitRes)
+	if resubmitRes.Data.Slug == "" || strings.EqualFold(resubmitRes.Data.Slug, initRes.Data.Slug) {
+		t.Fatalf("expected resubmitted destination to get a unique non-colliding slug distinct from rejected %q, got %q", initRes.Data.Slug, resubmitRes.Data.Slug)
+	}
 }
 
 func TestVerifyDestination_RejectionAdminNotesAndMySubmissions(t *testing.T) {
@@ -1498,5 +1505,334 @@ func TestResolveGoogleMapsURL_RejectsNonGoogleAndUnauthenticated(t *testing.T) {
 		if rec.Code != http.StatusBadRequest {
 			t.Fatalf("expected 400 Bad Request for non-Google URL %q, got %d: %s", badURL, rec.Code, rec.Body.String())
 		}
+	}
+}
+
+func TestAdminDestinationSubmissions_HistoryCountsSortingAndAuth(t *testing.T) {
+	r := setupTestRouter()
+
+	// 1. Auth guard: 401 unauthenticated, 403 tourist
+	reqUnauth := httptest.NewRequest(http.MethodGet, "/api/v1/admin/destinations/submissions", nil)
+	recUnauth := httptest.NewRecorder()
+	r.ServeHTTP(recUnauth, reqUnauth)
+	if recUnauth.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 Unauthorized, got %d", recUnauth.Code)
+	}
+
+	reqTourist := httptest.NewRequest(http.MethodGet, "/api/v1/admin/destinations/submissions", nil)
+	reqTourist.Header.Set("Authorization", "Bearer "+middleware.TokenTourist)
+	recTourist := httptest.NewRecorder()
+	r.ServeHTTP(recTourist, reqTourist)
+	if recTourist.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 Forbidden for tourist, got %d", recTourist.Code)
+	}
+
+	// 2. Invalid status filter -> 400 Bad Request
+	reqBadStatus := httptest.NewRequest(http.MethodGet, "/api/v1/admin/destinations/submissions?status=bogus", nil)
+	reqBadStatus.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+	recBadStatus := httptest.NewRecorder()
+	r.ServeHTTP(recBadStatus, reqBadStatus)
+	if recBadStatus.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 Bad Request for invalid status, got %d: %s", recBadStatus.Code, recBadStatus.Body.String())
+	}
+
+	// 3. Admin-created destination must NOT appear in tourist submission history
+	adminCreateBody, _ := json.Marshal(map[string]any{
+		"name":         "Destinasi Resmi Dinas",
+		"city_regency": "Kota Padang",
+		"description":  "Destinasi resmi yang dibuat langsung oleh admin dinas pariwisata.",
+		"latitude":     -0.9100,
+		"longitude":    100.3800,
+		"cover_image":  "https://example.com/admin-official.jpg",
+	})
+	reqAdminCreate := httptest.NewRequest(http.MethodPost, "/api/v1/admin/destinations", bytes.NewBuffer(adminCreateBody))
+	reqAdminCreate.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+	reqAdminCreate.Header.Set("Content-Type", "application/json")
+	recAdminCreate := httptest.NewRecorder()
+	r.ServeHTTP(recAdminCreate, reqAdminCreate)
+	if recAdminCreate.Code != http.StatusCreated {
+		t.Fatalf("expected 201 Created for admin destination, got %d: %s", recAdminCreate.Code, recAdminCreate.Body.String())
+	}
+
+	// 4. Create 3 tourist submissions: pending, verified, rejected
+	submitGem := func(name, userID, contributor string, lat, lng float64) string {
+		payload, _ := json.Marshal(map[string]any{
+			"user_id":      userID,
+			"contributor":  contributor,
+			"name":         name,
+			"category":     "Hidden Gem",
+			"city_regency": "Kab. Agam",
+			"description":  "Air terjun tersembunyi yang sangat asri dan alami.",
+			"latitude":     lat,
+			"longitude":    lng,
+			"cover_image":  "https://example.com/gem.jpg",
+			"tips_menjaga": "Jangan membuang sampah sembarangan di area air terjun.",
+		})
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/destinations/hidden-gem", bytes.NewBuffer(payload))
+		req.Header.Set("Authorization", "Bearer "+middleware.TokenTourist)
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("failed to submit %s: %d %s", name, rec.Code, rec.Body.String())
+		}
+		var res struct {
+			Data models.Destination `json:"data"`
+		}
+		_ = json.Unmarshal(rec.Body.Bytes(), &res)
+		return res.Data.ID
+	}
+
+	idPending := submitGem("Gem Pending Satu", "usr-101", "Budi Santoso", -0.2100, 100.2100)
+	time.Sleep(5 * time.Millisecond)
+	idVerified := submitGem("Gem Verified Dua", "usr-102", "Sari Minang", -0.2500, 100.2500)
+	time.Sleep(5 * time.Millisecond)
+	idRejected := submitGem("Gem Rejected Tiga", "usr-103", "Andi Rantau", -0.2900, 100.2900)
+
+	// Verify second, reject third (third becomes newest activity)
+	time.Sleep(5 * time.Millisecond)
+	reqVer := httptest.NewRequest(http.MethodPatch, "/api/v1/admin/destinations/"+idVerified+"/verify", bytes.NewBufferString(`{"status":"verified"}`))
+	reqVer.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+	reqVer.Header.Set("Content-Type", "application/json")
+	recVer := httptest.NewRecorder()
+	r.ServeHTTP(recVer, reqVer)
+	if recVer.Code != http.StatusOK {
+		t.Fatalf("failed to verify %s: %d", idVerified, recVer.Code)
+	}
+
+	time.Sleep(5 * time.Millisecond)
+	reqRej := httptest.NewRequest(http.MethodPatch, "/api/v1/admin/destinations/"+idRejected+"/verify", bytes.NewBufferString(`{"status":"rejected","admin_notes":"Foto kurang jelas"}`))
+	reqRej.Header.Set("Authorization", "Bearer "+middleware.TokenPokdarwis)
+	reqRej.Header.Set("Content-Type", "application/json")
+	recRej := httptest.NewRecorder()
+	r.ServeHTTP(recRej, reqRej)
+	if recRej.Code != http.StatusOK {
+		t.Fatalf("failed to reject %s: %d", idRejected, recRej.Code)
+	}
+
+	// 5. Query all submissions (Pokdarwis & Admin both allowed) -> excludes seeded & admin-created
+	reqAll := httptest.NewRequest(http.MethodGet, "/api/v1/admin/destinations/submissions?status=all", nil)
+	reqAll.Header.Set("Authorization", "Bearer "+middleware.TokenPokdarwis)
+	recAll := httptest.NewRecorder()
+	r.ServeHTTP(recAll, reqAll)
+	if recAll.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK for pokdarwis submissions, got %d: %s", recAll.Code, recAll.Body.String())
+	}
+
+	var allRes AdminSubmissionsResponse
+	if err := json.Unmarshal(recAll.Body.Bytes(), &allRes); err != nil {
+		t.Fatalf("failed to decode AdminSubmissionsResponse: %v", err)
+	}
+	if allRes.Total != 3 || len(allRes.Destinations) != 3 {
+		t.Fatalf("expected 3 tourist submissions (excluding 20 seeded + admin-created), got total=%d len=%d", allRes.Total, len(allRes.Destinations))
+	}
+	if allRes.Counts.All != 3 || allRes.Counts.Pending != 1 || allRes.Counts.Verified != 1 || allRes.Counts.Rejected != 1 {
+		t.Fatalf("unexpected counts: %+v", allRes.Counts)
+	}
+	if allRes.Destinations[0].ID != idRejected || allRes.Destinations[1].ID != idVerified || allRes.Destinations[2].ID != idPending {
+		t.Fatalf("expected newest-first order [%s, %s, %s], got [%s, %s, %s]",
+			idRejected, idVerified, idPending,
+			allRes.Destinations[0].ID, allRes.Destinations[1].ID, allRes.Destinations[2].ID)
+	}
+
+	// 6. Query filtered statuses: counts stay full-breakdown while destinations are filtered
+	for _, tc := range []struct {
+		query      string
+		expectedID string
+	}{
+		{"?status=pending", idPending},
+		{"?status=verified", idVerified},
+		{"?status=approved", idVerified},
+		{"?status=rejected", idRejected},
+	} {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/admin/destinations/submissions"+tc.query, nil)
+		req.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("query %s expected 200, got %d", tc.query, rec.Code)
+		}
+		var res AdminSubmissionsResponse
+		_ = json.Unmarshal(rec.Body.Bytes(), &res)
+		if res.Total != 1 || len(res.Destinations) != 1 || res.Destinations[0].ID != tc.expectedID {
+			t.Fatalf("query %s expected [%s], got %+v", tc.query, tc.expectedID, res.Destinations)
+		}
+		if res.Counts.All != 3 || res.Counts.Pending != 1 || res.Counts.Verified != 1 || res.Counts.Rejected != 1 {
+			t.Fatalf("query %s expected full counts {3,1,1,1}, got %+v", tc.query, res.Counts)
+		}
+	}
+}
+
+func TestAdminDestinationSubmissions_EditReapproveAndDeleteLifecycle(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	repo := NewRepository()
+	spy := newSpyDestinationNotifier()
+	svc := NewServiceWithNotifier(repo, spy, 100)
+	cache := middleware.NewInMemoryTTLCache(5 * time.Minute)
+	handler := NewHandler(svc, cache)
+	handler.RegisterRoutes(r.Group("/api/v1"))
+
+	// 1. Submit a pending hidden gem with cellular_signal
+	subBody, _ := json.Marshal(map[string]any{
+		"user_id":         "usr-edit-test",
+		"contributor":     "Rani Kontributor",
+		"name":            "Sarasah Uji Edit",
+		"category":        "Hidden Gem",
+		"city_regency":    "Kab. Lima Puluh Kota",
+		"description":     "Sarasah jernih yang belum terdata lengkap.",
+		"latitude":        -0.1120,
+		"longitude":       100.6750,
+		"estimated_cost":  5000,
+		"cover_image":     "https://example.com/sarasah-edit.jpg",
+		"tips_menjaga":    "Bawa pulang sampah pribadi.",
+		"vehicle_access":  "Hanya Motor",
+		"trekking_level":  "Sedang",
+		"cellular_signal": "Blank Spot",
+		"facilities":      "Belum Ada",
+		"guide_need":      "Disarankan",
+	})
+	reqSub := httptest.NewRequest(http.MethodPost, "/api/v1/destinations/hidden-gem", bytes.NewBuffer(subBody))
+	reqSub.Header.Set("Authorization", "Bearer "+middleware.TokenTourist)
+	reqSub.Header.Set("Content-Type", "application/json")
+	recSub := httptest.NewRecorder()
+	r.ServeHTTP(recSub, reqSub)
+	if recSub.Code != http.StatusCreated {
+		t.Fatalf("expected 201 Created, got %d: %s", recSub.Code, recSub.Body.String())
+	}
+	var subRes struct {
+		Data models.Destination `json:"data"`
+	}
+	_ = json.Unmarshal(recSub.Body.Bytes(), &subRes)
+	subID := subRes.Data.ID
+
+	// 2. Edit pending submission via PUT (without cellular_signal) -> persists fields, preserves cellular_signal & status 'pending', stays out of /destinations
+	editPendingBody, _ := json.Marshal(map[string]any{
+		"name":           "Sarasah Uji Edit (Revisi Admin)",
+		"estimated_cost": 12000,
+		"opening_hours":  "07.00 - 17.00 WIB",
+		"elevation_m":    610,
+		"medan_indicator": map[string]any{
+			"vehicle_access": "Mobil OK",
+			"trekking_level": "Mudah (Datar)",
+			"facilities":     "Toilet & Parkir Ada",
+			"guide_need":     "Mandiri",
+		},
+		"tips": []map[string]any{
+			{
+				"id":          "tip-rev-1",
+				"category_id": "cat-rule-lingkungan",
+				"title":       "Jaga Kebersihan",
+				"content":     "Dilarang membuang plastik ke aliran sungai.",
+			},
+		},
+	})
+	reqPutPending := httptest.NewRequest(http.MethodPut, "/api/v1/admin/destinations/"+subID, bytes.NewBuffer(editPendingBody))
+	reqPutPending.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+	reqPutPending.Header.Set("Content-Type", "application/json")
+	recPutPending := httptest.NewRecorder()
+	r.ServeHTTP(recPutPending, reqPutPending)
+	if recPutPending.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK editing pending submission, got %d: %s", recPutPending.Code, recPutPending.Body.String())
+	}
+	var editedPending models.Destination
+	_ = json.Unmarshal(recPutPending.Body.Bytes(), &editedPending)
+	if editedPending.VerificationStatus != "pending" {
+		t.Fatalf("editing pending submission must keep status 'pending', got %q", editedPending.VerificationStatus)
+	}
+	if editedPending.EstimatedCost != 12000 || editedPending.OpeningHours != "07.00 - 17.00 WIB" || editedPending.ElevationM != 610 {
+		t.Fatalf("expected updated metadata to persist, got cost=%v hours=%q elev=%d", editedPending.EstimatedCost, editedPending.OpeningHours, editedPending.ElevationM)
+	}
+	if editedPending.MedanIndicator == nil || editedPending.MedanIndicator.VehicleAccess != "Mobil OK" || editedPending.MedanIndicator.CellularSignal != "Blank Spot" {
+		t.Fatalf("expected updated medan_indicator while preserving CellularSignal 'Blank Spot', got %+v", editedPending.MedanIndicator)
+	}
+	if len(editedPending.Tips) != 1 || editedPending.Tips[0].Content != "Dilarang membuang plastik ke aliran sungai." {
+		t.Fatalf("expected updated tips to persist, got %+v", editedPending.Tips)
+	}
+
+	// Confirm still excluded from public GET /destinations
+	recPubBefore := httptest.NewRecorder()
+	r.ServeHTTP(recPubBefore, httptest.NewRequest(http.MethodGet, "/api/v1/destinations", nil))
+	var pubBefore []models.Destination
+	_ = json.Unmarshal(recPubBefore.Body.Bytes(), &pubBefore)
+	for _, d := range pubBefore {
+		if d.ID == subID {
+			t.Fatalf("pending edited submission %s must NOT appear in public /destinations", subID)
+		}
+	}
+
+	// 3. Reject, edit rejected (status remains rejected), then re-approve -> clears admin_notes & publishes + pushes
+	reqReject := httptest.NewRequest(http.MethodPatch, "/api/v1/admin/destinations/"+subID+"/verify", bytes.NewBufferString(`{"status":"rejected","admin_notes":"Koordinat perlu diperjelas"}`))
+	reqReject.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+	reqReject.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(httptest.NewRecorder(), reqReject)
+
+	reqPutRej := httptest.NewRequest(http.MethodPut, "/api/v1/admin/destinations/"+subID, bytes.NewBufferString(`{"description":"Deskripsi sudah diperbaiki oleh admin sebelum disetujui ulang."}`))
+	reqPutRej.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+	reqPutRej.Header.Set("Content-Type", "application/json")
+	recPutRej := httptest.NewRecorder()
+	r.ServeHTTP(recPutRej, reqPutRej)
+	var editedRej models.Destination
+	_ = json.Unmarshal(recPutRej.Body.Bytes(), &editedRej)
+	if editedRej.VerificationStatus != "rejected" {
+		t.Fatalf("editing rejected submission must keep status 'rejected', got %q", editedRej.VerificationStatus)
+	}
+
+	reqReapprove := httptest.NewRequest(http.MethodPatch, "/api/v1/admin/destinations/"+subID+"/verify", bytes.NewBufferString(`{"status":"verified"}`))
+	reqReapprove.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+	reqReapprove.Header.Set("Content-Type", "application/json")
+	recReapprove := httptest.NewRecorder()
+	r.ServeHTTP(recReapprove, reqReapprove)
+	if recReapprove.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK on re-approve, got %d: %s", recReapprove.Code, recReapprove.Body.String())
+	}
+	if waiter, ok := svc.(interface{ WaitPendingNotifications() }); ok {
+		waiter.WaitPendingNotifications()
+	}
+
+	var reapproveRes struct {
+		Data models.Destination `json:"data"`
+	}
+	_ = json.Unmarshal(recReapprove.Body.Bytes(), &reapproveRes)
+	if reapproveRes.Data.VerificationStatus != "verified" || reapproveRes.Data.AdminNotes != "" || reapproveRes.Data.VerifiedAt == nil {
+		t.Fatalf("expected re-approve to set verified, clear admin_notes, and set verified_at, got %+v", reapproveRes.Data)
+	}
+	if spy.count() != 1 {
+		t.Fatalf("expected 1 push dispatch on re-approve, got %d", spy.count())
+	}
+
+	// Confirm visible in public /destinations now
+	recPubAfter := httptest.NewRecorder()
+	r.ServeHTTP(recPubAfter, httptest.NewRequest(http.MethodGet, "/api/v1/destinations", nil))
+	var pubAfter []models.Destination
+	_ = json.Unmarshal(recPubAfter.Body.Bytes(), &pubAfter)
+	foundInPub := false
+	for _, d := range pubAfter {
+		if d.ID == subID {
+			foundInPub = true
+			break
+		}
+	}
+	if !foundInPub {
+		t.Fatalf("expected re-approved submission %s to appear in public /destinations", subID)
+	}
+
+	// 4. Delete permanently removes from both /admin/destinations/submissions and /destinations
+	reqDel := httptest.NewRequest(http.MethodDelete, "/api/v1/admin/destinations/"+subID, nil)
+	reqDel.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+	recDel := httptest.NewRecorder()
+	r.ServeHTTP(recDel, reqDel)
+	if recDel.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK deleting submission, got %d: %s", recDel.Code, recDel.Body.String())
+	}
+
+	reqSubAfterDel := httptest.NewRequest(http.MethodGet, "/api/v1/admin/destinations/submissions?status=all", nil)
+	reqSubAfterDel.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+	recSubAfterDel := httptest.NewRecorder()
+	r.ServeHTTP(recSubAfterDel, reqSubAfterDel)
+	var afterDelRes AdminSubmissionsResponse
+	_ = json.Unmarshal(recSubAfterDel.Body.Bytes(), &afterDelRes)
+	if afterDelRes.Total != 0 {
+		t.Fatalf("expected 0 submissions after permanent delete, got %d", afterDelRes.Total)
 	}
 }

@@ -15,24 +15,10 @@ import '../../../../core/widgets/wisgo_facility_icon.dart';
 import '../../../fair_price/data/models/fair_price_tariff_model.dart';
 import '../../../saved/presentation/widgets/review_photo_helper.dart';
 
-class _SubmittedLocationRecord {
-  final String normalizedName;
-  final String displayName;
-  final String proposer;
-  final String gpsKey;
-
-  const _SubmittedLocationRecord({
-    required this.normalizedName,
-    required this.displayName,
-    required this.proposer,
-    required this.gpsKey,
-  });
-}
-
 /// Formulir Usulan Destinasi Wisata Baru (Hidden Gem) & Riwayat Usulan Saya.
 /// - Menggunakan Geolocator nyata, ImagePicker wajib (<= 2 MB), 5 kategori master,
 ///   19 Kab/Kota Sumbar, 4 indikator medan, serta tips kelestarian & adat.
-/// - Aturan 1 Lokasi = 1 Pengusul (anti-duplikasi nama / titik GPS).
+/// - Aturan 1 Lokasi = 1 Pengusul (anti-duplikasi nama / titik GPS ditegakkan server).
 class UsulDestinasiSheet extends StatefulWidget {
   final Function(String name)? onSubmitSuccess;
   final Future<({double lat, double lng})?> Function()? onDetectGps;
@@ -45,10 +31,8 @@ class UsulDestinasiSheet extends StatefulWidget {
     this.onPickCoverImageBytes,
   });
 
-  /// Registry lokal lokasi yang sudah pernah diajukan pada sesi ini.
-  static final List<_SubmittedLocationRecord> _submittedLocations = [];
-
-  static void clearSubmittedRegistryForTest() => _submittedLocations.clear();
+  /// Kept as no-op for test compatibility; duplicate check is authoritative on backend.
+  static void clearSubmittedRegistryForTest() {}
 
   @override
   State<UsulDestinasiSheet> createState() => _UsulDestinasiSheetState();
@@ -497,18 +481,8 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
     return input.toLowerCase().replaceAll(RegExp(r'\s+'), ' ').trim();
   }
 
-  String _normalizeGpsKey(String input) {
-    final parts = input.split(',');
-    if (parts.length != 2) return input.trim();
-    final lat = double.tryParse(parts[0].trim());
-    final lng = double.tryParse(parts[1].trim());
-    if (lat == null || lng == null) return input.trim();
-    return '${lat.toStringAsFixed(3)},${lng.toStringAsFixed(3)}';
-  }
-
-  String? _checkDuplicateLocation(String rawName, String rawGps) {
+  String? _checkDuplicateLocation(String rawName) {
     final normName = _normalizeLocationName(rawName);
-    final gpsKey = _normalizeGpsKey(rawGps);
 
     for (final existing in kAllSumbarDestinations) {
       final catalogName = _normalizeLocationName(existing.title);
@@ -517,13 +491,6 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
               (catalogName.contains(normName) ||
                   normName.contains(catalogName)))) {
         return 'Lokasi "${existing.title}" sudah terdaftar resmi (Provided by WISGO). Satu lokasi hanya dapat diajukan 1 kali.';
-      }
-    }
-
-    for (final submitted in UsulDestinasiSheet._submittedLocations) {
-      if (submitted.normalizedName == normName ||
-          (gpsKey.isNotEmpty && submitted.gpsKey == gpsKey)) {
-        return 'Lokasi "${submitted.displayName}" sudah disubmit oleh ${submitted.proposer} (Provided by WISGO). Satu lokasi hanya dapat disubmit oleh 1 orang.';
       }
     }
     return null;
@@ -616,7 +583,7 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
       return;
     }
 
-    final duplicateMessage = _checkDuplicateLocation(name, gpsRaw);
+    final duplicateMessage = _checkDuplicateLocation(name);
     if (duplicateMessage != null) {
       setState(() {
         _duplicateError = duplicateMessage;
@@ -675,15 +642,6 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
       _showSnackBar(errMsg, isError: true);
       return;
     }
-
-    UsulDestinasiSheet._submittedLocations.add(
-      _SubmittedLocationRecord(
-        normalizedName: _normalizeLocationName(name),
-        displayName: name,
-        proposer: proposer.isNotEmpty ? proposer : 'Wisatawan WISGO',
-        gpsKey: _normalizeGpsKey(gpsRaw),
-      ),
-    );
 
     await _loadMySubmissions();
     if (!mounted) return;

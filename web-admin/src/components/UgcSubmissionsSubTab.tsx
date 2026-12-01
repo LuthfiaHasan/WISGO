@@ -5,28 +5,61 @@ import {
   Check,
   CheckCircle2,
   Clock,
+  Edit3,
+  Eye,
   Image as ImageIcon,
   MapPin,
   RefreshCw,
+  RotateCcw,
   Search,
   Sparkles,
+  Trash2,
   User,
   WifiOff,
   X,
+  XCircle,
 } from 'lucide-react';
 import { Destination } from '../types/contract';
 import { SUMBAR_REGENCIES } from '../data/mockDestinations';
 import {
+  AdminSubmissionCounts,
   DEFAULT_NOTIFY_RADIUS_KM,
+  SubmissionStatusFilter,
+  fetchAdminDestinationSubmissions,
   fetchDiscoveryRadiusSetting,
-  fetchPendingDestinations,
   verifyDestinationAdmin,
 } from '../services/api';
 import { DiscoveryRadiusControl } from './DiscoveryRadiusControl';
 
 interface UgcSubmissionsSubTabProps {
   onRefreshDestinations: () => void;
+  onEditSubmission: (dest: Destination) => void;
+  onViewSubmission: (dest: Destination) => void;
+  onDeleteSubmission: (dest: Destination) => void;
+  refreshKey?: number;
   showToast: (message: string, type?: 'success' | 'info' | 'warning' | 'error') => void;
+}
+
+type NormalizedSubmissionStatus = 'pending' | 'verified' | 'rejected';
+
+function normalizeSubmissionStatus(raw?: string): NormalizedSubmissionStatus {
+  const st = (raw || '').trim().toLowerCase();
+  if (st === 'verified' || st === 'approved') return 'verified';
+  if (st === 'rejected') return 'rejected';
+  return 'pending';
+}
+
+function formatSubmissionDate(iso?: string): string {
+  if (!iso) return '-';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '-';
+  return new Intl.DateTimeFormat('id-ID', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(d);
 }
 
 function formatTipCategoryLabel(category?: string, fallbackTitle?: string): string {
@@ -44,23 +77,35 @@ function formatTipCategoryLabel(category?: string, fallbackTitle?: string): stri
 
 export const UgcSubmissionsSubTab: React.FC<UgcSubmissionsSubTabProps> = ({
   onRefreshDestinations,
+  onEditSubmission,
+  onViewSubmission,
+  onDeleteSubmission,
+  refreshKey = 0,
   showToast,
 }) => {
-  const [pendingDestinations, setPendingDestinations] = useState<Destination[]>([]);
+  const [submissions, setSubmissions] = useState<Destination[]>([]);
+  const [counts, setCounts] = useState<AdminSubmissionCounts>({
+    all: 0,
+    pending: 0,
+    verified: 0,
+    rejected: 0,
+  });
+  const [activeStatusTab, setActiveStatusTab] = useState<SubmissionStatusFilter>('pending');
   const [syncedRemote, setSyncedRemote] = useState<boolean>(false);
-  const [loadingPending, setLoadingPending] = useState<boolean>(true);
+  const [loadingSubmissions, setLoadingSubmissions] = useState<boolean>(true);
   const [notifyRadiusKm, setNotifyRadiusKm] = useState<number>(DEFAULT_NOTIFY_RADIUS_KM);
   const [processingId, setProcessingId] = useState<string | null>(null);
   const [liveSearchTerm, setLiveSearchTerm] = useState('');
   const [liveRegencyFilter, setLiveRegencyFilter] = useState('Semua Kab/Kota');
   const [liveActionWarning, setLiveActionWarning] = useState<string | null>(null);
 
-  const loadPendingDestinations = useCallback(
+  const loadSubmissions = useCallback(
     async (notifyOnRefresh = false) => {
-      setLoadingPending(true);
+      setLoadingSubmissions(true);
       try {
-        const res = await fetchPendingDestinations();
-        setPendingDestinations(res.items);
+        const res = await fetchAdminDestinationSubmissions('all');
+        setSubmissions(res.items);
+        setCounts(res.counts);
         setSyncedRemote(res.syncedRemote);
         if (res.syncedRemote) {
           setLiveActionWarning(null);
@@ -68,20 +113,23 @@ export const UgcSubmissionsSubTab: React.FC<UgcSubmissionsSubTabProps> = ({
         if (notifyOnRefresh) {
           showToast(
             res.syncedRemote
-              ? `Antrean kurasi live diperbarui (${res.items.length} destinasi pending).`
-              : 'Mode Luring — gagal memuat antrean live dari server backend.',
+              ? `Histori usulan diperbarui (${res.counts.pending} menunggu, ${res.counts.verified} disetujui, ${res.counts.rejected} ditolak).`
+              : 'Mode Luring — gagal memuat daftar usulan dari server backend.',
             res.syncedRemote ? 'info' : 'warning'
           );
         }
       } finally {
-        setLoadingPending(false);
+        setLoadingSubmissions(false);
       }
     },
     [showToast]
   );
 
   useEffect(() => {
-    loadPendingDestinations(false);
+    void loadSubmissions(false);
+  }, [loadSubmissions, refreshKey]);
+
+  useEffect(() => {
     let active = true;
     void fetchDiscoveryRadiusSetting().then((res) => {
       if (active) setNotifyRadiusKm(res.radiusKm);
@@ -89,21 +137,24 @@ export const UgcSubmissionsSubTab: React.FC<UgcSubmissionsSubTabProps> = ({
     return () => {
       active = false;
     };
-  }, [loadPendingDestinations]);
+  }, []);
 
-  const handleApprovePendingDestination = async (dest: Destination) => {
+  const handleApproveOrReapprove = async (dest: Destination, isReapprove = false) => {
     setProcessingId(dest.id);
     setLiveActionWarning(null);
     try {
       const res = await verifyDestinationAdmin(dest.id, 'verified', {
         notifyRadiusKm,
+        adminNotes: '',
       });
       if (res.ok && res.syncedRemote) {
-        setPendingDestinations((prev) => prev.filter((item) => item.id !== dest.id));
         setSyncedRemote(true);
+        await loadSubmissions(false);
         onRefreshDestinations();
         showToast(
-          `Destinasi disetujui & antrean notifikasi radius ${notifyRadiusKm} km diproses`,
+          isReapprove
+            ? `Usulan "${dest.name}" disetujui ulang & diterbitkan ke Direktori (notifikasi radius ${notifyRadiusKm} km diproses).`
+            : `Destinasi disetujui & antrean notifikasi radius ${notifyRadiusKm} km diproses.`,
           'success'
         );
       } else {
@@ -117,10 +168,10 @@ export const UgcSubmissionsSubTab: React.FC<UgcSubmissionsSubTabProps> = ({
     }
   };
 
-  const handleRejectPendingDestination = async (dest: Destination) => {
+  const handleRejectSubmission = async (dest: Destination) => {
     const reason = window.prompt(
       `Masukkan alasan penolakan untuk usulan "${dest.name}" (wajib diisi):`,
-      ''
+      dest.admin_notes || ''
     );
     if (reason === null) return;
 
@@ -140,11 +191,11 @@ export const UgcSubmissionsSubTab: React.FC<UgcSubmissionsSubTabProps> = ({
         adminNotes: trimmed,
       });
       if (res.ok && res.syncedRemote) {
-        setPendingDestinations((prev) => prev.filter((item) => item.id !== dest.id));
         setSyncedRemote(true);
+        await loadSubmissions(false);
         onRefreshDestinations();
         showToast(
-          `Usulan "${dest.name}" ditolak dan status diperbarui di server backend.`,
+          `Usulan "${dest.name}" ditolak dan masuk ke histori penolakan.`,
           'info'
         );
       } else {
@@ -158,9 +209,11 @@ export const UgcSubmissionsSubTab: React.FC<UgcSubmissionsSubTabProps> = ({
     }
   };
 
-  const filteredPendingDestinations = useMemo(() => {
+  const filteredSubmissions = useMemo(() => {
     const q = liveSearchTerm.trim().toLowerCase();
-    return pendingDestinations.filter((dest) => {
+    return submissions.filter((dest) => {
+      const st = normalizeSubmissionStatus(dest.verification_status);
+      const matchesStatus = activeStatusTab === 'all' || st === activeStatusTab;
       const matchesSearch =
         !q ||
         dest.name.toLowerCase().includes(q) ||
@@ -168,40 +221,100 @@ export const UgcSubmissionsSubTab: React.FC<UgcSubmissionsSubTabProps> = ({
         (dest.description || '').toLowerCase().includes(q) ||
         (dest.category || '').toLowerCase().includes(q) ||
         (dest.contributor_name || '').toLowerCase().includes(q) ||
-        (dest.submitted_by_user_id || '').toLowerCase().includes(q);
+        (dest.submitted_by_user_id || '').toLowerCase().includes(q) ||
+        (dest.admin_notes || '').toLowerCase().includes(q);
       const matchesRegency =
         liveRegencyFilter === 'Semua Kab/Kota' || dest.city_regency === liveRegencyFilter;
-      return matchesSearch && matchesRegency;
+      return matchesStatus && matchesSearch && matchesRegency;
     });
-  }, [pendingDestinations, liveSearchTerm, liveRegencyFilter]);
+  }, [submissions, activeStatusTab, liveSearchTerm, liveRegencyFilter]);
+
+  const statusTabs: Array<{
+    key: SubmissionStatusFilter;
+    label: string;
+    count: number;
+    badgeClass: string;
+  }> = [
+    {
+      key: 'pending',
+      label: 'Menunggu Kurasi',
+      count: counts.pending,
+      badgeClass: 'bg-[#FFEDD5] text-[#C2410C]',
+    },
+    {
+      key: 'verified',
+      label: 'Disetujui',
+      count: counts.verified,
+      badgeClass: 'bg-[#DCFCE7] text-[#166534]',
+    },
+    {
+      key: 'rejected',
+      label: 'Ditolak',
+      count: counts.rejected,
+      badgeClass: 'bg-red-100 text-red-700',
+    },
+    {
+      key: 'all',
+      label: 'Semua',
+      count: counts.all,
+      badgeClass: 'bg-[#E4E9DA] text-[#234B24]',
+    },
+  ];
+
+  const emptyStateMessage = !syncedRemote
+    ? 'Histori usulan tidak tersedia dalam mode luring. Nyalakan server backend lalu klik Muat Ulang.'
+    : activeStatusTab === 'pending'
+    ? 'Tidak ada usulan destinasi pending yang menunggu kurasi saat ini.'
+    : activeStatusTab === 'verified'
+    ? 'Belum ada usulan wisatawan yang disetujui pada histori pengajuan.'
+    : activeStatusTab === 'rejected'
+    ? 'Belum ada usulan wisatawan yang ditolak.'
+    : 'Belum ada histori pengajuan usulan destinasi dari wisatawan.';
 
   return (
     <div className="space-y-6">
-      {/* HEADER ANTREAN KURASI LIVE BACKEND */}
-      <div className="bg-white rounded-2xl p-3 border border-[#234B24]/10 shadow-sm flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 px-2">
-          <Bell className="w-4 h-4 text-[#F26B4B]" />
-          <span className="text-xs font-extrabold text-[#234B24]">
-            Antrean Verifikasi Live (Push Radius)
-          </span>
-          <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-[#FFEDD5] text-[#C2410C]">
-            {pendingDestinations.length}
-          </span>
+      {/* HEADER KURASI & HISTORI PENGAJUAN */}
+      <div className="bg-white rounded-2xl p-3 border border-[#234B24]/10 shadow-sm flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-1.5 flex-wrap">
+          {statusTabs.map((tab) => {
+            const active = activeStatusTab === tab.key;
+            return (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => setActiveStatusTab(tab.key)}
+                className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-2 transition ${
+                  active
+                    ? 'bg-[#234B24] text-white shadow-sm'
+                    : 'bg-[#F6F3EC] hover:bg-[#E4E9DA] text-[#4A5248] hover:text-[#234B24]'
+                }`}
+              >
+                <span>{tab.label}</span>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                    active ? 'bg-white/20 text-white' : tab.badgeClass
+                  }`}
+                >
+                  {tab.count}
+                </span>
+              </button>
+            );
+          })}
         </div>
 
         <button
           type="button"
-          onClick={() => loadPendingDestinations(true)}
-          disabled={loadingPending}
+          onClick={() => void loadSubmissions(true)}
+          disabled={loadingSubmissions}
           className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#F6F3EC] hover:bg-[#E4E9DA] border border-[#CFD8BE] text-[#234B24] text-xs font-bold inline-flex items-center gap-1.5 transition disabled:opacity-60"
         >
-          <RefreshCw className={`w-3.5 h-3.5 ${loadingPending ? 'animate-spin' : ''}`} />
-          <span>Muat Ulang Antrean Live</span>
+          <RefreshCw className={`w-3.5 h-3.5 ${loadingSubmissions ? 'animate-spin' : ''}`} />
+          <span>Muat Ulang Histori</span>
         </button>
       </div>
 
       {/* BANNER STATUS LURING (OFFLINE) */}
-      {!loadingPending && !syncedRemote && (
+      {!loadingSubmissions && !syncedRemote && (
         <div
           role="alert"
           className="p-4 rounded-2xl bg-amber-50 border border-amber-300 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
@@ -212,16 +325,16 @@ export const UgcSubmissionsSubTab: React.FC<UgcSubmissionsSubTabProps> = ({
             </div>
             <div className="text-xs">
               <div className="font-extrabold text-amber-950">
-                Mode Luring — persetujuan push membutuhkan server backend aktif
+                Mode Luring — kurasi &amp; histori usulan membutuhkan server backend aktif
               </div>
               <p className="text-amber-900/90 mt-0.5 leading-relaxed">
-                Endpoint <span className="font-mono font-bold">/api/v1/admin/destinations/pending</span> tidak dapat dijangkau atau sesi admin ditolak. Persetujuan &amp; pengiriman push notifikasi radius tidak akan diproses sampai server aktif kembali.
+                Endpoint <span className="font-mono font-bold">/api/v1/admin/destinations/submissions</span> tidak dapat dijangkau atau sesi admin ditolak. Persetujuan, edit, hapus, &amp; pengiriman push notifikasi radius tidak akan diproses sampai server aktif kembali.
               </p>
             </div>
           </div>
           <button
             type="button"
-            onClick={() => loadPendingDestinations(true)}
+            onClick={() => void loadSubmissions(true)}
             className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shrink-0 transition"
           >
             <RefreshCw className="w-3.5 h-3.5" />
@@ -256,18 +369,18 @@ export const UgcSubmissionsSubTab: React.FC<UgcSubmissionsSubTabProps> = ({
         </div>
       )}
 
-      {/* RINGKASAN KPI ANTREAN LIVE */}
+      {/* RINGKASAN KPI KURASI & HISTORI */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="p-4 rounded-2xl bg-[#FFEDD5]/60 border border-[#FDBA74] flex items-center justify-between">
           <div>
             <span className="text-[11px] font-extrabold text-[#C2410C] uppercase tracking-wider">
-              Antrean Live Pending
+              Menunggu Kurasi
             </span>
             <div className="text-2xl font-black text-[#C2410C] mt-1">
-              {loadingPending ? '...' : `${pendingDestinations.length} Destinasi`}
+              {loadingSubmissions ? '...' : `${counts.pending} Destinasi`}
             </div>
             <p className="text-[11px] text-[#9A3412] mt-0.5">
-              Langsung dari endpoint BE-1 pending submissions
+              Disetujui: {counts.verified} · Ditolak: {counts.rejected}
             </p>
           </div>
           <div className="w-10 h-10 rounded-xl bg-[#F26B4B] text-white flex items-center justify-center shadow-sm">
@@ -300,12 +413,12 @@ export const UgcSubmissionsSubTab: React.FC<UgcSubmissionsSubTabProps> = ({
                 syncedRemote ? 'text-[#1E9E5A]' : 'text-amber-700'
               }`}
             >
-              {loadingPending ? 'Memeriksa...' : syncedRemote ? 'Terhubung (Live)' : 'Mode Luring'}
+              {loadingSubmissions ? 'Memeriksa...' : syncedRemote ? 'Terhubung (Live)' : 'Mode Luring'}
             </div>
             <p className="text-[11px] text-[#4A5248] mt-0.5">
               {syncedRemote
-                ? 'Siap memverifikasi & memicu antrean push FCM'
-                : 'Hubungkan server backend agar push dapat terkirim'}
+                ? 'Sinkron dengan database & antrean push FCM'
+                : 'Hubungkan server backend agar aksi dapat diproses'}
             </p>
           </div>
           <div
@@ -327,7 +440,7 @@ export const UgcSubmissionsSubTab: React.FC<UgcSubmissionsSubTabProps> = ({
               type="text"
               value={liveSearchTerm}
               onChange={(e) => setLiveSearchTerm(e.target.value)}
-              placeholder="Cari nama destinasi, pengusul, kab/kota, atau deskripsi..."
+              placeholder="Cari nama destinasi, pengusul, kab/kota, atau catatan..."
               className="w-full min-h-[40px] pl-9 pr-3.5 py-1.5 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] text-xs font-medium text-[#1B1F1A]"
             />
           </div>
@@ -354,7 +467,7 @@ export const UgcSubmissionsSubTab: React.FC<UgcSubmissionsSubTabProps> = ({
         />
       </div>
 
-      {/* TABEL ANTREAN KURASI LIVE */}
+      {/* TABEL ANTREAN & HISTORI PENGAJUAN */}
       <div className="bg-white rounded-2xl border border-[#234B24]/10 overflow-hidden shadow-sm">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
@@ -362,28 +475,27 @@ export const UgcSubmissionsSubTab: React.FC<UgcSubmissionsSubTabProps> = ({
               <tr>
                 <th className="py-3.5 px-4">Destinasi</th>
                 <th className="py-3.5 px-4">Wilayah, Kategori &amp; Tarif</th>
-                <th className="py-3.5 px-4">Tips &amp; 4 Indikator Medan</th>
-                <th className="py-3.5 px-4">Status</th>
-                <th className="py-3.5 px-4 text-right">Kurasi &amp; Push ({notifyRadiusKm} km)</th>
+                <th className="py-3.5 px-4">Tips &amp; Indikator Medan</th>
+                <th className="py-3.5 px-4">Status &amp; Histori</th>
+                <th className="py-3.5 px-4 text-right">Aksi Pengelolaan</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E4E9DA]">
-              {loadingPending ? (
+              {loadingSubmissions ? (
                 <tr>
                   <td colSpan={5} className="py-10 text-center text-[#4A5248] font-medium">
-                    Memuat antrean usulan destinasi dari server backend...
+                    Memuat daftar usulan &amp; histori pengajuan dari server backend...
                   </td>
                 </tr>
-              ) : filteredPendingDestinations.length === 0 ? (
+              ) : filteredSubmissions.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="py-10 text-center text-[#767676]">
-                    {syncedRemote
-                      ? 'Tidak ada usulan destinasi pending yang menunggu kurasi saat ini.'
-                      : 'Antrean live tidak tersedia dalam mode luring. Nyalakan server backend lalu klik Muat Ulang.'}
+                    {emptyStateMessage}
                   </td>
                 </tr>
               ) : (
-                filteredPendingDestinations.map((dest) => {
+                filteredSubmissions.map((dest) => {
+                  const status = normalizeSubmissionStatus(dest.verification_status);
                   const allTips =
                     (dest.tips && dest.tips.length > 0
                       ? dest.tips
@@ -417,7 +529,7 @@ export const UgcSubmissionsSubTab: React.FC<UgcSubmissionsSubTabProps> = ({
                           </div>
                           <div className="min-w-0">
                             <div className="font-extrabold text-[#1B1F1A]">{dest.name}</div>
-                            <div className="text-[11px] text-[#4A5248] mt-0.5 leading-relaxed">
+                            <div className="text-[11px] text-[#4A5248] mt-0.5 leading-relaxed line-clamp-3">
                               {dest.description || 'Belum ada deskripsi.'}
                             </div>
                             <div className="mt-1.5 inline-flex items-center gap-1 text-[10.5px] font-bold text-[#234B24] bg-[#E4E9DA]/60 px-2 py-0.5 rounded-md">
@@ -503,32 +615,142 @@ export const UgcSubmissionsSubTab: React.FC<UgcSubmissionsSubTabProps> = ({
                         )}
                       </td>
 
-                      <td className="py-3.5 px-4">
-                        <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-[#FFEDD5] text-[#C2410C] inline-flex items-center gap-1">
-                          <Clock className="w-3 h-3" /> {dest.verification_status || 'pending'}
-                        </span>
+                      <td className="py-3.5 px-4 min-w-[200px]">
+                        {status === 'pending' && (
+                          <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-[#FFEDD5] text-[#C2410C] inline-flex items-center gap-1">
+                            <Clock className="w-3 h-3" /> Menunggu Kurasi
+                          </span>
+                        )}
+                        {status === 'verified' && (
+                          <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-[#DCFCE7] text-[#166534] inline-flex items-center gap-1">
+                            <CheckCircle2 className="w-3 h-3" /> Disetujui
+                          </span>
+                        )}
+                        {status === 'rejected' && (
+                          <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-red-100 text-red-700 inline-flex items-center gap-1">
+                            <XCircle className="w-3 h-3" /> Ditolak
+                          </span>
+                        )}
+
+                        <div className="mt-2 space-y-0.5 text-[10.5px] text-[#4A5248]">
+                          <div>Diajukan: {formatSubmissionDate(dest.created_at)}</div>
+                          {status === 'verified' && dest.verified_at && (
+                            <div className="text-[#166534] font-semibold">
+                              Disetujui: {formatSubmissionDate(dest.verified_at)}
+                            </div>
+                          )}
+                          {status === 'rejected' && (
+                            <div className="text-red-700 font-semibold">
+                              Ditolak: {formatSubmissionDate(dest.updated_at || dest.created_at)}
+                            </div>
+                          )}
+                        </div>
+
+                        {status === 'rejected' && dest.admin_notes && (
+                          <div className="mt-2 p-2 rounded-lg bg-red-50 border border-red-200 text-[10.5px] text-red-900 leading-snug">
+                            <span className="font-extrabold">Alasan Penolakan:</span>{' '}
+                            {dest.admin_notes}
+                          </div>
+                        )}
                       </td>
 
                       <td className="py-3.5 px-4 text-right">
                         <div className="flex items-center justify-end gap-1.5 flex-wrap">
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => handleApprovePendingDestination(dest)}
-                            className="px-3 py-1.5 rounded-lg bg-[#234B24] hover:bg-[#1B3B1C] disabled:opacity-60 text-white font-bold text-[11px] inline-flex items-center gap-1 transition"
-                          >
-                            <Check className="w-3.5 h-3.5" />
-                            <span>{isBusy ? 'Memproses...' : 'Setujui & Terbitkan'}</span>
-                          </button>
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => handleRejectPendingDestination(dest)}
-                            className="px-2.5 py-1.5 rounded-lg bg-red-100 hover:bg-red-200 disabled:opacity-60 text-red-700 font-bold text-[11px] inline-flex items-center gap-1 transition"
-                          >
-                            <X className="w-3.5 h-3.5" />
-                            <span>Tolak</span>
-                          </button>
+                          {status === 'pending' && (
+                            <>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => void handleApproveOrReapprove(dest, false)}
+                                className="px-3 py-1.5 rounded-lg bg-[#234B24] hover:bg-[#1B3B1C] disabled:opacity-60 text-white font-bold text-[11px] inline-flex items-center gap-1 transition"
+                              >
+                                <Check className="w-3.5 h-3.5" />
+                                <span>{isBusy ? 'Memproses...' : 'Setujui & Terbitkan'}</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => void handleRejectSubmission(dest)}
+                                className="px-2.5 py-1.5 rounded-lg bg-red-100 hover:bg-red-200 disabled:opacity-60 text-red-700 font-bold text-[11px] inline-flex items-center gap-1 transition"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                                <span>Tolak</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => onEditSubmission(dest)}
+                                className="px-2.5 py-1.5 rounded-lg bg-[#F6F3EC] hover:bg-[#E4E9DA] disabled:opacity-60 text-[#234B24] border border-[#CFD8BE] font-bold text-[11px] inline-flex items-center gap-1 transition"
+                              >
+                                <Edit3 className="w-3.5 h-3.5 text-[#F26B4B]" />
+                                <span>Edit</span>
+                              </button>
+                            </>
+                          )}
+
+                          {status === 'verified' && (
+                            <>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => onViewSubmission(dest)}
+                                className="px-2.5 py-1.5 rounded-lg bg-stone-50 hover:bg-[#234B24]/8 disabled:opacity-60 text-[#234B24] border border-[#234B24]/15 font-bold text-[11px] inline-flex items-center gap-1 transition"
+                              >
+                                <Eye className="w-3.5 h-3.5" />
+                                <span>Detail</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => onEditSubmission(dest)}
+                                className="px-2.5 py-1.5 rounded-lg bg-[#234B24] hover:bg-[#1B3B1C] disabled:opacity-60 text-white font-bold text-[11px] inline-flex items-center gap-1 transition"
+                              >
+                                <Edit3 className="w-3.5 h-3.5 text-[#F26B4B]" />
+                                <span>Edit</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => onDeleteSubmission(dest)}
+                                className="px-2.5 py-1.5 rounded-lg bg-[#F26B4B]/10 hover:bg-[#F26B4B] hover:text-white disabled:opacity-60 text-[#D95637] border border-[#F26B4B]/20 font-bold text-[11px] inline-flex items-center gap-1 transition"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                <span>Hapus</span>
+                              </button>
+                            </>
+                          )}
+
+                          {status === 'rejected' && (
+                            <>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => onEditSubmission(dest)}
+                                className="px-2.5 py-1.5 rounded-lg bg-[#F6F3EC] hover:bg-[#E4E9DA] disabled:opacity-60 text-[#234B24] border border-[#CFD8BE] font-bold text-[11px] inline-flex items-center gap-1 transition"
+                              >
+                                <Edit3 className="w-3.5 h-3.5 text-[#F26B4B]" />
+                                <span>Edit</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => void handleApproveOrReapprove(dest, true)}
+                                className="px-2.5 py-1.5 rounded-lg bg-[#234B24] hover:bg-[#1B3B1C] disabled:opacity-60 text-white font-bold text-[11px] inline-flex items-center gap-1 transition"
+                              >
+                                <RotateCcw className="w-3.5 h-3.5" />
+                                <span>{isBusy ? 'Memproses...' : 'Setujui Ulang'}</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => onDeleteSubmission(dest)}
+                                className="px-2.5 py-1.5 rounded-lg bg-[#F26B4B]/10 hover:bg-[#F26B4B] hover:text-white disabled:opacity-60 text-[#D95637] border border-[#F26B4B]/20 font-bold text-[11px] inline-flex items-center gap-1 transition"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                <span>Hapus</span>
+                              </button>
+                            </>
+                          )}
                         </div>
                       </td>
                     </tr>

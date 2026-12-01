@@ -98,6 +98,22 @@ type CreateDestinationAdminRequest struct {
 	NotifyRadiusKm float64 `json:"notify_radius_km,omitempty"`
 }
 
+// SubmissionStatusCounts ringkasan jumlah usulan wisatawan berdasarkan status kurasi
+type SubmissionStatusCounts struct {
+	All      int `json:"all"`
+	Pending  int `json:"pending"`
+	Verified int `json:"verified"`
+	Rejected int `json:"rejected"`
+}
+
+// AdminSubmissionsResponse respon daftar histori usulan destinasi untuk Admin Dispar / Pokdarwis
+type AdminSubmissionsResponse struct {
+	Status       string                 `json:"status"`
+	Total        int                    `json:"total"`
+	Counts       SubmissionStatusCounts `json:"counts"`
+	Destinations []models.Destination   `json:"destinations"`
+}
+
 // NowTimestamp helper string waktu
 func NowTimestamp() string {
 	return time.Now().Format(time.RFC3339)

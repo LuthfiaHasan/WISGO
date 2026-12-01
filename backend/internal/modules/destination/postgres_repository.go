@@ -39,10 +39,59 @@ func (r *postgresRepository) ensureSubmissionMetadataColumns() {
 		`ALTER TABLE destinations ADD COLUMN IF NOT EXISTS admin_notes TEXT DEFAULT '';`,
 		`ALTER TABLE destinations ADD COLUMN IF NOT EXISTS submitted_by_user_id VARCHAR(128) DEFAULT '';`,
 		`ALTER TABLE destinations ADD COLUMN IF NOT EXISTS contributor_name VARCHAR(255) DEFAULT '';`,
+		`INSERT INTO categories (id, slug, name, module_type, description, color_hex, sort_order) VALUES
+			('cat-hidden-gem', 'hidden-gem', 'Hidden Gem', 'destination', 'Destinasi alami tersembunyi yang asri dan minim keramaian', '#6A1B9A', 7),
+			('cat-religi', 'religi', 'Religi', 'destination', 'Wisata masjid bersejarah dan jejak peradaban Islam Minangkabau', '#00695C', 8)
+		 ON CONFLICT DO NOTHING;`,
 	}
 	for _, stmt := range stmts {
 		_, _ = r.db.Exec(stmt)
 	}
+}
+
+func (r *postgresRepository) resolveDBCategoryID(canonicalCatID string) string {
+	catID := strings.TrimSpace(canonicalCatID)
+	if r.db == nil || catID == "" {
+		return catID
+	}
+
+	var resolved string
+	if err := r.db.QueryRow(`SELECT id FROM categories WHERE LOWER(id) = LOWER($1) LIMIT 1;`, catID).Scan(&resolved); err == nil && resolved != "" {
+		return resolved
+	}
+
+	legacyCandidate := "cat_dst_alam"
+	switch strings.ToLower(catID) {
+	case "cat-budaya-nagari":
+		legacyCandidate = "cat_dst_budaya"
+	case "cat-kuliner":
+		legacyCandidate = "cat_dst_kuliner"
+	case "cat-religi":
+		legacyCandidate = "cat_dst_sejarah"
+	case "cat-alam-geopark", "cat-hidden-gem":
+		legacyCandidate = "cat_dst_alam"
+	}
+	slugCandidate := strings.TrimPrefix(strings.ToLower(catID), "cat-")
+
+	if err := r.db.QueryRow(`
+		SELECT id FROM categories
+		WHERE LOWER(id) = LOWER($1)
+		   OR (module_type = 'destination' AND LOWER(slug) = LOWER($2))
+		LIMIT 1;
+	`, legacyCandidate, slugCandidate).Scan(&resolved); err == nil && resolved != "" {
+		return resolved
+	}
+
+	if err := r.db.QueryRow(`
+		SELECT id FROM categories
+		WHERE module_type = 'destination'
+		ORDER BY sort_order ASC, id ASC
+		LIMIT 1;
+	`).Scan(&resolved); err == nil && resolved != "" {
+		return resolved
+	}
+
+	return catID
 }
 
 func mapCategoryNameToID(categoryName, destName string, isHiddenGem bool) string {
@@ -323,9 +372,17 @@ func (r *postgresRepository) CreateCMS(input models.Destination) models.Destinat
 	if input.ID == "" {
 		input.ID = fmt.Sprintf("dest-%d", time.Now().UnixNano()%1000000)
 	}
-	if input.Slug == "" {
-		input.Slug = strings.ToLower(strings.ReplaceAll(input.Name, " ", "-"))
-	}
+	input.Slug = buildUniqueSlug(input.Slug, input.Name, input.ID, func(candidate string) bool {
+		if r.db == nil {
+			return false
+		}
+		var exists bool
+		err := r.db.QueryRow(
+			`SELECT EXISTS(SELECT 1 FROM destinations WHERE LOWER(slug) = LOWER($1) AND LOWER(id) <> LOWER($2));`,
+			candidate, input.ID,
+		).Scan(&exists)
+		return err == nil && exists
+	})
 	if input.CategoryID == "" {
 		input.CategoryID = mapCategoryNameToID(input.Category, input.Name, input.IsHiddenGem)
 	}
@@ -351,6 +408,7 @@ func (r *postgresRepository) CreateCMS(input models.Destination) models.Destinat
 	input.ContributorName = strings.TrimSpace(input.ContributorName)
 
 	if r.db != nil {
+		dbCategoryID := r.resolveDBCategoryID(input.CategoryID)
 		_, err := r.db.Exec(`
 			INSERT INTO destinations (
 				id, slug, name, category_id, category, city_regency, description,
@@ -374,7 +432,7 @@ func (r *postgresRepository) CreateCMS(input models.Destination) models.Destinat
 				submitted_by_user_id = COALESCE(NULLIF(destinations.submitted_by_user_id, ''), EXCLUDED.submitted_by_user_id),
 				contributor_name = COALESCE(NULLIF(destinations.contributor_name, ''), EXCLUDED.contributor_name),
 				updated_at = NOW();
-		`, input.ID, input.Slug, input.Name, input.CategoryID, input.Category, input.CityRegency, input.Description,
+		`, input.ID, input.Slug, input.Name, dbCategoryID, input.Category, input.CityRegency, input.Description,
 			input.Latitude, input.Longitude, input.ElevationM, input.CoverImage, input.CrowdLevel,
 			input.DistanceKm, input.TravelTimeMin, input.EstimatedCost, input.IsHiddenGem,
 			input.VerificationStatus, input.VerifiedAt, input.NotificationSentAt,
@@ -396,7 +454,7 @@ func (r *postgresRepository) CreateCMS(input models.Destination) models.Destinat
 				) ON CONFLICT (id) DO UPDATE SET
 					name = EXCLUDED.name, category_id = EXCLUDED.category_id, category = EXCLUDED.category,
 					verification_status = EXCLUDED.verification_status, updated_at = NOW();
-			`, input.ID, input.Slug, input.Name, input.CategoryID, input.Category, input.CityRegency, input.Description,
+			`, input.ID, input.Slug, input.Name, dbCategoryID, input.Category, input.CityRegency, input.Description,
 				input.Latitude, input.Longitude, input.ElevationM, input.CoverImage, input.CrowdLevel,
 				input.DistanceKm, input.TravelTimeMin, input.EstimatedCost, input.IsHiddenGem,
 				input.VerificationStatus, input.QRPlacardCode, input.OpeningHours, input.CreatedAt, input.UpdatedAt); legacyErr != nil {
@@ -424,25 +482,57 @@ func (r *postgresRepository) CreateCMS(input models.Destination) models.Destinat
 		}
 
 		// Persist aturan_destinasi / tips jika disertakan
-		for idx, tip := range input.Tips {
-			tID := tip.ID
-			if tID == "" {
-				tID = fmt.Sprintf("tip-%s-%d", input.ID, idx+1)
-			}
-			content := tip.Aturan
-			if content == "" {
-				content = tip.Content
-			}
-			_, _ = r.db.Exec(`
-				INSERT INTO aturan_destinasi (id, destination_id, category_id, title, content)
-				VALUES ($1, $2, 'cat_rul_alam', $3, $4)
-				ON CONFLICT (id) DO NOTHING;
-			`, tID, input.ID, tip.Title, content)
-		}
+		r.persistTipsTx(input.ID, input.Tips)
 	}
 
 	_ = r.fallback.CreateCMS(input)
 	return input
+}
+
+func mapRuleCategoryID(catID, category string) string {
+	combined := strings.ToLower(strings.TrimSpace(catID) + " " + strings.TrimSpace(category))
+	switch {
+	case strings.Contains(combined, "adat"):
+		return "cat_rul_adat"
+	case strings.Contains(combined, "medan") || strings.Contains(combined, "keselamatan"):
+		return "cat_rul_medan"
+	default:
+		return "cat_rul_alam"
+	}
+}
+
+func (r *postgresRepository) persistTipsTx(destID string, tips []models.LocalTip) {
+	if r.db == nil || len(tips) == 0 {
+		return
+	}
+	for idx, tip := range tips {
+		tID := strings.TrimSpace(tip.ID)
+		if tID == "" {
+			tID = fmt.Sprintf("tip-%s-%d", destID, idx+1)
+		}
+		content := strings.TrimSpace(tip.Aturan)
+		if content == "" {
+			content = strings.TrimSpace(tip.Content)
+		}
+		ruleCatID := mapRuleCategoryID(tip.CategoryID, tip.Category)
+		if _, err := r.db.Exec(`
+			INSERT INTO aturan_destinasi (id, destination_id, category_id, title, content)
+			VALUES ($1, $2, $3, $4, $5)
+			ON CONFLICT (id) DO UPDATE SET
+				category_id = EXCLUDED.category_id,
+				title = EXCLUDED.title,
+				content = EXCLUDED.content;
+		`, tID, destID, ruleCatID, tip.Title, content); err != nil {
+			_, _ = r.db.Exec(`
+				INSERT INTO aturan_destinasi (id, destination_id, category_id, title, aturan)
+				VALUES ($1, $2, $3, $4, $5)
+				ON CONFLICT (id) DO UPDATE SET
+					category_id = EXCLUDED.category_id,
+					title = EXCLUDED.title,
+					aturan = EXCLUDED.aturan;
+			`, tID, destID, ruleCatID, tip.Title, content)
+		}
+	}
 }
 
 func (r *postgresRepository) UpdateCMS(id string, payload models.Destination) (*models.Destination, error) {
@@ -452,13 +542,45 @@ func (r *postgresRepository) UpdateCMS(id string, payload models.Destination) (*
 	}
 
 	applyCMSUpdateFields(d, payload)
+	if payload.MedanIndicator != nil {
+		d.MedanIndicator = mergeUpdatedMedan(d.MedanIndicator, payload.MedanIndicator, d.ID)
+	}
+	if len(payload.Tips) > 0 {
+		d.Tips = normalizeUpdatedTips(payload.Tips, d.ID)
+	}
 
 	if r.db != nil {
-		_, _ = r.db.Exec(`
+		dbCategoryID := r.resolveDBCategoryID(d.CategoryID)
+		if _, err := r.db.Exec(`
 			UPDATE destinations
-			SET name = $1, slug = $2, category_id = $3, category = $4, city_regency = $5, description = $6, crowd_level = $7, cover_image = $8, latitude = $9, longitude = $10, distance_km = $11, travel_time_min = $12, updated_at = $13
-			WHERE id = $14;
-		`, d.Name, d.Slug, d.CategoryID, d.Category, d.CityRegency, d.Description, d.CrowdLevel, d.CoverImage, d.Latitude, d.Longitude, d.DistanceKm, d.TravelTimeMin, d.UpdatedAt, d.ID)
+			SET name = $1, slug = $2, category_id = $3, category = $4, city_regency = $5, description = $6,
+				crowd_level = $7, cover_image = $8, latitude = $9, longitude = $10, distance_km = $11,
+				travel_time_min = $12, estimated_cost = $13, opening_hours = $14, elevation_m = $15, updated_at = $16
+			WHERE id = $17;
+		`, d.Name, d.Slug, dbCategoryID, d.Category, d.CityRegency, d.Description,
+			d.CrowdLevel, d.CoverImage, d.Latitude, d.Longitude, d.DistanceKm,
+			d.TravelTimeMin, d.EstimatedCost, d.OpeningHours, d.ElevationM, d.UpdatedAt, d.ID); err != nil {
+			log.Printf("[Destination WARN] UpdateCMS update failed (%s): %v", d.ID, err)
+		}
+
+		if payload.MedanIndicator != nil && d.MedanIndicator != nil {
+			_, _ = r.db.Exec(`
+				INSERT INTO indikator_medan (id, destination_id, vehicle_access, trekking_level, cellular_signal, facilities, guide_need)
+				VALUES ($1, $2, $3, $4, $5, $6, $7)
+				ON CONFLICT (destination_id) DO UPDATE SET
+					vehicle_access = EXCLUDED.vehicle_access,
+					trekking_level = EXCLUDED.trekking_level,
+					cellular_signal = COALESCE(NULLIF(EXCLUDED.cellular_signal, ''), indikator_medan.cellular_signal),
+					facilities = EXCLUDED.facilities,
+					guide_need = EXCLUDED.guide_need;
+			`, d.MedanIndicator.ID, d.ID, d.MedanIndicator.VehicleAccess, d.MedanIndicator.TrekkingLevel,
+				d.MedanIndicator.CellularSignal, d.MedanIndicator.Facilities, d.MedanIndicator.GuideNeed)
+		}
+
+		if len(payload.Tips) > 0 {
+			_, _ = r.db.Exec(`DELETE FROM aturan_destinasi WHERE destination_id = $1;`, d.ID)
+			r.persistTipsTx(d.ID, d.Tips)
+		}
 	}
 
 	_, _ = r.fallback.UpdateCMS(id, payload)
@@ -606,6 +728,57 @@ func (r *postgresRepository) FindPending() []models.Destination {
 		IncludePending:     true,
 		VerificationStatus: "pending",
 	})
+}
+
+func (r *postgresRepository) FindSubmissions(status string) []models.Destination {
+	if r.db == nil {
+		return r.fallback.FindSubmissions(status)
+	}
+
+	normStatus, ok := normalizeSubmissionStatusFilter(status)
+	if !ok {
+		normStatus = "all"
+	}
+
+	query := `
+		SELECT 
+			d.id, d.slug, d.name, COALESCE(d.category_id, ''), d.category, d.city_regency, d.description,
+			d.latitude, d.longitude, d.elevation_m, d.cover_image, d.crowd_level,
+			d.distance_km, d.travel_time_min, d.estimated_cost, d.is_hidden_gem,
+			COALESCE(d.verification_status, 'verified'),
+			d.verified_at, d.notification_sent_at,
+			COALESCE(d.admin_notes, ''), COALESCE(d.submitted_by_user_id, ''), COALESCE(d.contributor_name, ''),
+			d.qr_placard_code, d.opening_hours, d.created_at, d.updated_at
+		FROM destinations d
+		WHERE (
+			COALESCE(d.submitted_by_user_id, '') <> ''
+			OR COALESCE(d.contributor_name, '') <> ''
+			OR LOWER(COALESCE(d.verification_status, 'verified')) IN ('pending', 'rejected')
+		)
+	`
+	var args []interface{}
+	if normStatus != "all" {
+		query += " AND LOWER(COALESCE(d.verification_status, 'verified')) = $1"
+		args = append(args, normStatus)
+	}
+	query += " ORDER BY GREATEST(COALESCE(d.verified_at, d.created_at), COALESCE(d.updated_at, d.created_at), d.created_at) DESC, d.created_at DESC, d.id DESC;"
+
+	rows, err := r.db.Query(query, args...)
+	if err != nil {
+		return r.fallback.FindSubmissions(status)
+	}
+	defer rows.Close()
+
+	results := make([]models.Destination, 0)
+	for rows.Next() {
+		d, scanErr := scanDestinationMetaRow(rows)
+		if scanErr == nil {
+			r.populateRelations(&d)
+			results = append(results, d)
+		}
+	}
+	sortSubmissionsDesc(results)
+	return results
 }
 
 func (r *postgresRepository) FindBySubmittedUser(userID string) []models.Destination {

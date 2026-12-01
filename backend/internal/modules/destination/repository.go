@@ -24,6 +24,7 @@ type Repository interface {
 	DeleteCMS(id string) (string, error)
 	SyncTariffsCMS(id string, tariffs []models.OfficialTariff) (*models.Destination, error)
 	FindPending() []models.Destination
+	FindSubmissions(status string) []models.Destination
 	FindBySubmittedUser(userID string) []models.Destination
 	VerifyDestination(id string, status string) (*models.Destination, error)
 	VerifyDestinationWithNotes(id string, status string, adminNotes string) (*models.Destination, error)
@@ -243,6 +244,29 @@ func (r *inMemoryRepository) GetCategories() []models.Category {
 	return categories
 }
 
+func buildUniqueSlug(rawSlug, name, id string, slugTaken func(slug string) bool) string {
+	slug := strings.TrimSpace(rawSlug)
+	if slug == "" {
+		slug = strings.ToLower(strings.ReplaceAll(strings.TrimSpace(name), " ", "-"))
+	}
+	if len(slug) > 120 {
+		slug = slug[:120]
+	}
+	if slugTaken != nil && slugTaken(slug) {
+		suffix := "-" + strings.ToLower(strings.TrimSpace(id))
+		maxBase := 120 - len(suffix)
+		if maxBase < 1 {
+			maxBase = 1
+		}
+		base := slug
+		if len(base) > maxBase {
+			base = base[:maxBase]
+		}
+		slug = base + suffix
+	}
+	return slug
+}
+
 func (r *inMemoryRepository) CreateCMS(input models.Destination) models.Destination {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -251,9 +275,14 @@ func (r *inMemoryRepository) CreateCMS(input models.Destination) models.Destinat
 	if input.ID == "" {
 		input.ID = fmt.Sprintf("dest-%03d", len(r.destinations)+1)
 	}
-	if input.Slug == "" {
-		input.Slug = strings.ToLower(strings.ReplaceAll(input.Name, " ", "-"))
-	}
+	input.Slug = buildUniqueSlug(input.Slug, input.Name, input.ID, func(candidate string) bool {
+		for _, existing := range r.destinations {
+			if !strings.EqualFold(existing.ID, input.ID) && strings.EqualFold(existing.Slug, candidate) {
+				return true
+			}
+		}
+		return false
+	})
 	if input.CategoryID == "" {
 		input.CategoryID = mapCategoryNameToID(input.Category, input.Name, input.IsHiddenGem)
 	}
@@ -282,6 +311,53 @@ func (r *inMemoryRepository) CreateCMS(input models.Destination) models.Destinat
 	out := input
 	enrichDestinationMeta(&out)
 	return out
+}
+
+func normalizeSubmissionStatusFilter(status string) (string, bool) {
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case "", "all":
+		return "all", true
+	case "approved", "verified":
+		return "verified", true
+	case "pending":
+		return "pending", true
+	case "rejected":
+		return "rejected", true
+	default:
+		return "", false
+	}
+}
+
+func isTouristSubmission(d models.Destination) bool {
+	if strings.TrimSpace(d.SubmittedByUserID) != "" || strings.TrimSpace(d.ContributorName) != "" {
+		return true
+	}
+	st := strings.ToLower(strings.TrimSpace(d.VerificationStatus))
+	return st == "pending" || st == "rejected"
+}
+
+func effectiveSubmissionTime(d models.Destination) time.Time {
+	t := d.CreatedAt
+	if d.UpdatedAt.After(t) {
+		t = d.UpdatedAt
+	}
+	if d.VerifiedAt != nil && d.VerifiedAt.After(t) {
+		t = *d.VerifiedAt
+	}
+	return t
+}
+
+func sortSubmissionsDesc(results []models.Destination) {
+	sort.Slice(results, func(i, j int) bool {
+		ti, tj := effectiveSubmissionTime(results[i]), effectiveSubmissionTime(results[j])
+		if !ti.Equal(tj) {
+			return ti.After(tj)
+		}
+		if !results[i].CreatedAt.Equal(results[j].CreatedAt) {
+			return results[i].CreatedAt.After(results[j].CreatedAt)
+		}
+		return results[i].ID > results[j].ID
+	})
 }
 
 func applyCMSUpdateFields(d *models.Destination, payload models.Destination) {
@@ -324,7 +400,54 @@ func applyCMSUpdateFields(d *models.Destination, payload models.Destination) {
 	if payload.TravelTimeMin > 0 {
 		d.TravelTimeMin = payload.TravelTimeMin
 	}
+	if payload.EstimatedCost > 0 && !math.IsNaN(payload.EstimatedCost) && !math.IsInf(payload.EstimatedCost, 0) {
+		d.EstimatedCost = payload.EstimatedCost
+	}
+	if payload.ElevationM > 0 {
+		d.ElevationM = payload.ElevationM
+	}
+	if oh := strings.TrimSpace(payload.OpeningHours); oh != "" {
+		d.OpeningHours = oh
+	}
 	d.UpdatedAt = time.Now()
+}
+
+func mergeUpdatedMedan(existing, incoming *models.MedanIndicator, destID string) *models.MedanIndicator {
+	if incoming == nil {
+		return existing
+	}
+	merged := *incoming
+	merged.DestinationID = destID
+	if merged.ID == "" {
+		if existing != nil && existing.ID != "" {
+			merged.ID = existing.ID
+		} else {
+			merged.ID = fmt.Sprintf("medan-%s", destID)
+		}
+	}
+	if strings.TrimSpace(merged.CellularSignal) == "" && existing != nil {
+		merged.CellularSignal = existing.CellularSignal
+	}
+	return &merged
+}
+
+func normalizeUpdatedTips(tips []models.LocalTip, destID string) []models.LocalTip {
+	out := make([]models.LocalTip, 0, len(tips))
+	for idx, tip := range tips {
+		t := tip
+		t.DestinationID = destID
+		if strings.TrimSpace(t.ID) == "" {
+			t.ID = fmt.Sprintf("tip-%s-%d", destID, idx+1)
+		}
+		if strings.TrimSpace(t.Content) == "" {
+			t.Content = t.Aturan
+		}
+		if strings.TrimSpace(t.Aturan) == "" {
+			t.Aturan = t.Content
+		}
+		out = append(out, t)
+	}
+	return out
 }
 
 func (r *inMemoryRepository) UpdateCMS(id string, payload models.Destination) (*models.Destination, error) {
@@ -337,7 +460,10 @@ func (r *inMemoryRepository) UpdateCMS(id string, payload models.Destination) (*
 		if strings.ToLower(d.ID) == key || strings.ToLower(d.Slug) == key {
 			applyCMSUpdateFields(d, payload)
 			if payload.MedanIndicator != nil {
-				d.MedanIndicator = payload.MedanIndicator
+				d.MedanIndicator = mergeUpdatedMedan(d.MedanIndicator, payload.MedanIndicator, d.ID)
+			}
+			if len(payload.Tips) > 0 {
+				d.Tips = normalizeUpdatedTips(payload.Tips, d.ID)
 			}
 			if len(payload.Tariffs) > 0 {
 				d.Tariffs = payload.Tariffs
@@ -392,6 +518,35 @@ func (r *inMemoryRepository) FindPending() []models.Destination {
 			results = append(results, d)
 		}
 	}
+	return results
+}
+
+func (r *inMemoryRepository) FindSubmissions(status string) []models.Destination {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	normStatus, ok := normalizeSubmissionStatusFilter(status)
+	if !ok {
+		normStatus = "all"
+	}
+
+	results := make([]models.Destination, 0)
+	for _, d := range r.destinations {
+		if !isTouristSubmission(d) {
+			continue
+		}
+		st := strings.ToLower(strings.TrimSpace(d.VerificationStatus))
+		if st == "" {
+			st = "pending"
+		}
+		if normStatus != "all" && st != normStatus {
+			continue
+		}
+		item := d
+		enrichDestinationMeta(&item)
+		results = append(results, item)
+	}
+	sortSubmissionsDesc(results)
 	return results
 }
 

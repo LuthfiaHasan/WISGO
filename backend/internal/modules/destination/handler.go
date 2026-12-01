@@ -63,6 +63,7 @@ func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 
 	// Kurasi & Verifikasi Input Wisata Hidden Gem oleh Admin Dispar (FS-1)
 	rg.GET("/admin/destinations/pending", cmsDisparOrPokdarwis, h.GetPendingDestinationsAdmin)
+	rg.GET("/admin/destinations/submissions", cmsDisparOrPokdarwis, h.GetDestinationSubmissionsAdmin)
 	rg.PATCH("/admin/destinations/:id/verify", cmsDisparOrPokdarwis, h.VerifyDestinationAdmin)
 	rg.PUT("/admin/destinations/:id/verify", cmsDisparOrPokdarwis, h.VerifyDestinationAdmin)
 }
@@ -356,6 +357,23 @@ func (h *Handler) GetPendingDestinationsAdmin(c *gin.Context) {
 		"total":        len(list),
 		"destinations": list,
 	})
+}
+
+// GetDestinationSubmissionsAdmin menangani GET /api/v1/admin/destinations/submissions
+func (h *Handler) GetDestinationSubmissionsAdmin(c *gin.Context) {
+	rawStatus := strings.TrimSpace(c.Query("status"))
+	normStatus, ok := normalizeSubmissionStatusFilter(rawStatus)
+	if !ok {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"status":  "error",
+			"code":    "INVALID_STATUS_FILTER",
+			"message": "Parameter status harus 'all', 'pending', 'verified', 'approved', atau 'rejected'.",
+		})
+		return
+	}
+
+	resp := h.service.GetAdminSubmissions(normStatus)
+	c.JSON(http.StatusOK, resp)
 }
 
 // VerifyDestinationAdmin menangani PATCH/PUT /api/v1/admin/destinations/:id/verify

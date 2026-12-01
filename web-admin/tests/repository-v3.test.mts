@@ -274,3 +274,38 @@ test('11. DestinationsRepo.syncFromBackend merges Go payloads cleanly and strips
     'syncFromBackend must preserve local Denah 2D points'
   );
 });
+
+test('10. DestinationsRepo.syncFromBackend preserves tourist submission metadata fields', () => {
+  const synced = repoMod.DestinationsRepo.syncFromBackend([
+    {
+      id: 'dest-sub-001',
+      slug: 'air-terjun-tersembunyi',
+      name: 'Air Terjun Tersembunyi',
+      category_id: 'cat-hidden-gem',
+      category: 'Hidden Gem',
+      city_regency: 'Kab. Agam',
+      description: 'Usulan wisatawan dari mobile.',
+      latitude: -0.25,
+      longitude: 100.3,
+      cover_image: 'https://example.com/sub.jpg',
+      crowd_level: 'Sepi',
+      distance_km: 80,
+      travel_time_min: 120,
+      estimated_cost: 5000,
+      is_hidden_gem: true,
+      verification_status: 'verified',
+      verified_at: '2026-12-01T10:00:00Z',
+      admin_notes: '',
+      submitted_by_user_id: 'usr-mobile-77',
+      contributor_name: 'Rani Pesisir',
+      is_new: true,
+    },
+  ]);
+
+  assert.equal(synced.length, 1);
+  assert.equal(synced[0].verification_status, 'verified');
+  assert.equal(synced[0].verified_at, '2026-12-01T10:00:00Z');
+  assert.equal(synced[0].submitted_by_user_id, 'usr-mobile-77');
+  assert.equal(synced[0].contributor_name, 'Rani Pesisir');
+  assert.equal(synced[0].is_new, true);
+});

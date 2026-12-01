@@ -42,8 +42,10 @@ import {
 import {
   DEFAULT_NOTIFY_RADIUS_KM,
   SaveDestinationOptions,
+  deleteSubmissionDestinationAdmin,
   fetchDiscoveryRadiusSetting,
   resolveGoogleMapsUrl,
+  updateSubmissionDestinationAdmin,
 } from '../services/api';
 import { DiscoveryRadiusControl } from '../components/DiscoveryRadiusControl';
 import {
@@ -159,6 +161,10 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
   const [locatingGps, setLocatingGps] = useState<boolean>(false);
   const [viewingDest, setViewingDest] = useState<Destination | null>(null);
   const [deletingDest, setDeletingDest] = useState<Destination | null>(null);
+  const [editingOrigin, setEditingOrigin] = useState<'directory' | 'submission'>('directory');
+  const [deletingOrigin, setDeletingOrigin] = useState<'directory' | 'submission'>('directory');
+  const [isDeleting, setIsDeleting] = useState<boolean>(false);
+  const [submissionsRefreshTick, setSubmissionsRefreshTick] = useState<number>(0);
 
   const editorDialogRef = useRef<HTMLDialogElement>(null);
   const detailDialogRef = useRef<HTMLDialogElement>(null);
@@ -549,6 +555,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
     }, 0);
     const newId = `dest-${String(maxNum + 1).padStart(3, '0')}`;
     setIsNewDest(true);
+    setEditingOrigin('directory');
     setNotifyNearby(true);
     setEditorTab('A');
     setEditorError('');
@@ -619,8 +626,12 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
     });
   };
 
-  const handleOpenEditModal = (dest: Destination) => {
+  const handleOpenEditModal = (
+    dest: Destination,
+    origin: 'directory' | 'submission' = 'directory'
+  ) => {
     setIsNewDest(false);
+    setEditingOrigin(origin);
     setEditorTab('A');
     setEditorError('');
     setMapsPasteInput('');
@@ -706,16 +717,38 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
 
     setIsSaving(true);
     try {
-      await onSaveDestination(
-        finalDest,
-        isNewDest
-          ? `Destinasi baru "${finalDest.name}" (${finalDest.city_regency}) berhasil ditambahkan dan disinkronkan.`
-          : `Perubahan destinasi "${finalDest.name}", 4 Indikator Medan, dan Tips Menjaga Tempat berhasil disimpan.`,
-        isNewDest
-          ? { isNew: true, notifyNearby, notifyRadiusKm }
-          : { isNew: false }
-      );
-      setEditingDest(null);
+      const statusLower = (finalDest.verification_status || '').trim().toLowerCase();
+      const isNonPublishedSubmission =
+        !isNewDest &&
+        editingOrigin === 'submission' &&
+        (statusLower === 'pending' || statusLower === 'rejected');
+
+      if (isNonPublishedSubmission) {
+        const res = await updateSubmissionDestinationAdmin(finalDest);
+        if (res.ok && res.syncedRemote) {
+          setEditingDest(null);
+          setSubmissionsRefreshTick((t) => t + 1);
+          showToast(
+            `Perubahan usulan "${finalDest.name}" berhasil disimpan di server backend.`,
+            'success'
+          );
+        } else {
+          setEditorError(res.message);
+          showToast(`Gagal menyimpan perubahan usulan: ${res.message}`, 'error');
+        }
+      } else {
+        await onSaveDestination(
+          finalDest,
+          isNewDest
+            ? `Destinasi baru "${finalDest.name}" (${finalDest.city_regency}) berhasil ditambahkan dan disinkronkan.`
+            : `Perubahan destinasi "${finalDest.name}", 4 Indikator Medan, dan Tips Menjaga Tempat berhasil disimpan.`,
+          isNewDest
+            ? { isNew: true, notifyNearby, notifyRadiusKm }
+            : { isNew: false }
+        );
+        setEditingDest(null);
+        setSubmissionsRefreshTick((t) => t + 1);
+      }
     } finally {
       setIsSaving(false);
     }
@@ -1138,11 +1171,15 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                             <div className="flex flex-wrap items-center gap-1.5">
                               {renderWeatherBadge(dest)}
                             </div>
-                            {dest.contributors && dest.contributors.length > 0 && (
+                            {dest.contributors && dest.contributors.length > 0 ? (
                               <div className="text-[10px] font-bold text-[#234B24] bg-[#E4E9DA]/80 border border-[#CFD8BE] rounded-lg px-2 py-0.5 inline-block">
                                 Diusulkan oleh: {dest.contributors.map((c) => c.name).join(', ')}
                               </div>
-                            )}
+                            ) : (dest.contributor_name || dest.submitted_by_user_id) ? (
+                              <div className="text-[10px] font-bold text-[#234B24] bg-[#E4E9DA]/80 border border-[#CFD8BE] rounded-lg px-2 py-0.5 inline-block">
+                                Diusulkan oleh: {dest.contributor_name || dest.submitted_by_user_id}
+                              </div>
+                            ) : null}
                           </div>
                         </div>
                       </th>
@@ -1303,7 +1340,10 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                           <button
                             type="button"
                             aria-label={`Hapus destinasi ${dest.name}`}
-                            onClick={() => setDeletingDest(dest)}
+                            onClick={() => {
+                              setDeletingOrigin('directory');
+                              setDeletingDest(dest);
+                            }}
                             title="Hapus Destinasi"
                             className="min-h-[36px] p-2 rounded-xl bg-[#F26B4B]/10 hover:bg-[#F26B4B] hover:text-white text-[#D95637] border border-[#F26B4B]/20 transition"
                           >
@@ -1335,6 +1375,13 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
       {activeSubTab === 'ugc_submissions' && (
         <UgcSubmissionsSubTab
           onRefreshDestinations={onRefresh}
+          onEditSubmission={(dest) => handleOpenEditModal(dest, 'submission')}
+          onViewSubmission={(dest) => setViewingDest(dest)}
+          onDeleteSubmission={(dest) => {
+            setDeletingOrigin('submission');
+            setDeletingDest(dest);
+          }}
+          refreshKey={submissionsRefreshTick}
           showToast={showToast}
         />
       )}
@@ -2335,22 +2382,31 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
               <p className="text-sm text-[#1B1F1A] leading-relaxed">{viewingDest.description}</p>
 
               {/* Kredit Kontributor Komunitas ("Diusulkan oleh") */}
-              {viewingDest.contributors && viewingDest.contributors.length > 0 && (
+              {((viewingDest.contributors && viewingDest.contributors.length > 0) ||
+                viewingDest.contributor_name ||
+                viewingDest.submitted_by_user_id) && (
                 <div className="p-4 rounded-2xl bg-[#E4E9DA]/70 border border-[#234B24]/20 space-y-2.5">
                   <div className="text-xs font-extrabold text-[#234B24] flex items-center gap-1.5">
                     <Sparkles className="w-4 h-4 text-[#F26B4B]" />
                     <span>Kontributor Komunitas (Diusulkan Oleh)</span>
                   </div>
                   <div className="flex flex-wrap gap-2">
-                    {viewingDest.contributors.map((c) => (
-                      <span
-                        key={`${c.submission_id}-${c.name}`}
-                        className="px-3 py-1 rounded-full bg-white border border-[#234B24]/20 text-xs font-bold text-[#1B1F1A]"
-                      >
-                        {c.name}{' '}
-                        <span className="text-[#234B24] font-extrabold">({c.role})</span>
+                    {viewingDest.contributors && viewingDest.contributors.length > 0 ? (
+                      viewingDest.contributors.map((c) => (
+                        <span
+                          key={`${c.submission_id}-${c.name}`}
+                          className="px-3 py-1 rounded-full bg-white border border-[#234B24]/20 text-xs font-bold text-[#1B1F1A]"
+                        >
+                          {c.name}{' '}
+                          <span className="text-[#234B24] font-extrabold">({c.role})</span>
+                        </span>
+                      ))
+                    ) : (
+                      <span className="px-3 py-1 rounded-full bg-white border border-[#234B24]/20 text-xs font-bold text-[#1B1F1A]">
+                        {viewingDest.contributor_name || viewingDest.submitted_by_user_id}{' '}
+                        <span className="text-[#234B24] font-extrabold">(Pengusul Utama)</span>
                       </span>
-                    ))}
+                    )}
                   </div>
                   {viewingDest.gallery_images && viewingDest.gallery_images.length > 0 && (
                     <div className="pt-1">
@@ -2498,45 +2554,106 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
       <dialog
         ref={deleteDialogRef}
         aria-labelledby="delete-dest-title"
-        onClose={() => setDeletingDest(null)}
+        onClose={() => {
+          if (!isDeleting) setDeletingDest(null);
+        }}
         className="w-full max-w-md rounded-[28px] p-0 bg-transparent backdrop:bg-black/60"
       >
-        {deletingDest && (
-          <div className="bg-[#F6F3EC] text-[#1B1F1A] p-6 lg:p-7 rounded-[28px] border border-[#CFD8BE] shadow-2xl">
-            <h3 id="delete-dest-title" className="text-lg font-extrabold text-[#1B1F1A]">
-              Hapus Destinasi dari Direktori?
-            </h3>
-            <p className="mt-2 text-xs text-[#4A5248] leading-relaxed">
-              Apakah Anda yakin ingin menghapus destinasi{' '}
-              <strong className="text-[#1B1F1A]">{deletingDest.name}</strong> (
-              {deletingDest.city_regency}) beserta seluruh indikator medan, denah 2D, dan tarif resminya?
-            </p>
-            <div className="mt-6 flex items-center justify-end gap-3">
-              <button
-                type="button"
-                autoFocus
-                onClick={() => setDeletingDest(null)}
-                className="min-h-[44px] px-5 rounded-pill bg-white border border-[#767676] text-xs font-bold text-[#1B1F1A]"
-              >
-                Batal
-              </button>
-              <button
-                type="button"
-                onClick={async () => {
-                  const target = deletingDest;
-                  setDeletingDest(null);
-                  await onDeleteDestination(
-                    target,
-                    `Destinasi "${target.name}" berhasil dihapus dari direktori.`
-                  );
-                }}
-                className="min-h-[44px] px-5 rounded-pill bg-[#F26B4B] hover:bg-[#D95637] text-white text-xs font-bold shadow-sm transition"
-              >
-                Ya, Hapus Destinasi
-              </button>
+        {deletingDest && (() => {
+          const isRejectedSub =
+            deletingOrigin === 'submission' &&
+            (deletingDest.verification_status || '').toLowerCase() === 'rejected';
+          const isApprovedSub = deletingOrigin === 'submission' && !isRejectedSub;
+
+          const dialogTitle = isRejectedSub
+            ? 'Hapus Riwayat Usulan Ditolak?'
+            : isApprovedSub
+            ? 'Hapus Usulan yang Sudah Disetujui?'
+            : 'Hapus Destinasi dari Direktori?';
+
+          return (
+            <div className="bg-[#F6F3EC] text-[#1B1F1A] p-6 lg:p-7 rounded-[28px] border border-[#CFD8BE] shadow-2xl">
+              <h3 id="delete-dest-title" className="text-lg font-extrabold text-[#1B1F1A]">
+                {dialogTitle}
+              </h3>
+              <p className="mt-2 text-xs text-[#4A5248] leading-relaxed">
+                {isRejectedSub ? (
+                  <>
+                    Apakah Anda yakin ingin menghapus permanen riwayat usulan{' '}
+                    <strong className="text-[#1B1F1A]">{deletingDest.name}</strong> (
+                    {deletingDest.city_regency}) dari database? Data ini juga akan hilang dari daftar riwayat usulan pengaju di aplikasi mobile.
+                  </>
+                ) : isApprovedSub ? (
+                  <>
+                    Apakah Anda yakin ingin menghapus permanen{' '}
+                    <strong className="text-[#1B1F1A]">{deletingDest.name}</strong> (
+                    {deletingDest.city_regency})? Karena usulan ini sudah disetujui, penghapusan permanen akan sekaligus menghapus destinasi ini dari{' '}
+                    <strong>Direktori Destinasi</strong>, aplikasi mobile wisatawan, dan riwayat pengusul.
+                  </>
+                ) : (
+                  <>
+                    Apakah Anda yakin ingin menghapus destinasi{' '}
+                    <strong className="text-[#1B1F1A]">{deletingDest.name}</strong> (
+                    {deletingDest.city_regency}) beserta seluruh indikator medan, denah 2D, dan tarif resminya?
+                  </>
+                )}
+              </p>
+              <div className="mt-6 flex items-center justify-end gap-3">
+                <button
+                  type="button"
+                  autoFocus
+                  disabled={isDeleting}
+                  onClick={() => setDeletingDest(null)}
+                  className="min-h-[44px] px-5 rounded-pill bg-white border border-[#767676] text-xs font-bold text-[#1B1F1A] disabled:opacity-60"
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  disabled={isDeleting}
+                  onClick={async () => {
+                    const target = deletingDest;
+                    if (deletingOrigin === 'submission') {
+                      setIsDeleting(true);
+                      try {
+                        const res = await deleteSubmissionDestinationAdmin(target.id);
+                        if (res.ok && res.syncedRemote) {
+                          setDeletingDest(null);
+                          setSubmissionsRefreshTick((t) => t + 1);
+                          if (!isRejectedSub) {
+                            onRefresh();
+                          }
+                          showToast(
+                            `Usulan "${target.name}" berhasil dihapus permanen.`,
+                            'info'
+                          );
+                        } else {
+                          showToast(
+                            `Gagal menghapus usulan "${target.name}": ${res.message}`,
+                            'error'
+                          );
+                        }
+                      } finally {
+                        setIsDeleting(false);
+                      }
+                      return;
+                    }
+
+                    setDeletingDest(null);
+                    await onDeleteDestination(
+                      target,
+                      `Destinasi "${target.name}" berhasil dihapus dari direktori.`
+                    );
+                    setSubmissionsRefreshTick((t) => t + 1);
+                  }}
+                  className="min-h-[44px] px-5 rounded-pill bg-[#F26B4B] hover:bg-[#D95637] disabled:opacity-60 text-white text-xs font-bold shadow-sm transition"
+                >
+                  {isDeleting ? 'Menghapus...' : 'Ya, Hapus Permanen'}
+                </button>
+              </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
       </dialog>
     </div>
   );

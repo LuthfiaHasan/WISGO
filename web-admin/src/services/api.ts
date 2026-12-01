@@ -427,6 +427,48 @@ export function clampNotifyRadiusKm(radiusKm?: number): number {
   return Math.min(MAX_NOTIFY_RADIUS_KM, Math.max(MIN_NOTIFY_RADIUS_KM, Math.round(radiusKm)));
 }
 
+export interface AdminSubmissionCounts {
+  all: number;
+  pending: number;
+  verified: number;
+  rejected: number;
+}
+
+export type SubmissionStatusFilter = 'all' | 'pending' | 'verified' | 'rejected';
+
+function formatAdminAxiosError(err: unknown, fallback: string): string {
+  let message = extractApiErrorMessage(err, fallback);
+  if (axios.isAxiosError(err)) {
+    const httpStatus = err.response?.status;
+    if (httpStatus === 401 || httpStatus === 403) {
+      const serverMsg = (err.response?.data as { message?: string } | undefined)?.message;
+      message =
+        typeof serverMsg === 'string' && serverMsg.trim().length > 0
+          ? `${serverMsg.trim()} (HTTP ${httpStatus})`
+          : `Akses admin ditolak (HTTP ${httpStatus}). Silakan masuk ulang sebagai Admin Dispar.`;
+    } else if (err.code === 'ECONNABORTED') {
+      message = 'Waktu tunggu server habis — silakan coba lagi.';
+    } else if (!err.response) {
+      message = 'Server backend tidak dapat dijangkau (mode luring).';
+    }
+  }
+  return message;
+}
+
+function computeSubmissionCounts(items: Destination[]): AdminSubmissionCounts {
+  return items.reduce<AdminSubmissionCounts>(
+    (acc, item) => {
+      const st = (item.verification_status || 'pending').toLowerCase();
+      acc.all += 1;
+      if (st === 'verified' || st === 'approved') acc.verified += 1;
+      else if (st === 'rejected') acc.rejected += 1;
+      else acc.pending += 1;
+      return acc;
+    },
+    { all: 0, pending: 0, verified: 0, rejected: 0 }
+  );
+}
+
 export async function fetchPendingDestinations(): Promise<{
   items: Destination[];
   syncedRemote: boolean;
@@ -447,6 +489,34 @@ export async function fetchPendingDestinations(): Promise<{
   }
 }
 
+export async function fetchAdminDestinationSubmissions(
+  status: SubmissionStatusFilter = 'all'
+): Promise<{
+  items: Destination[];
+  counts: AdminSubmissionCounts;
+  syncedRemote: boolean;
+}> {
+  const emptyCounts: AdminSubmissionCounts = { all: 0, pending: 0, verified: 0, rejected: 0 };
+  try {
+    const res = await apiClient.get<{
+      status?: string;
+      total?: number;
+      counts?: AdminSubmissionCounts;
+      destinations?: Destination[];
+    }>('/admin/destinations/submissions', {
+      params: status === 'all' ? undefined : { status },
+    });
+    if (res.status >= 200 && res.status < 300) {
+      const items = Array.isArray(res.data?.destinations) ? res.data.destinations : [];
+      const counts = res.data?.counts ?? computeSubmissionCounts(items);
+      return { items, counts, syncedRemote: true };
+    }
+    return { items: [], counts: emptyCounts, syncedRemote: false };
+  } catch {
+    return { items: [], counts: emptyCounts, syncedRemote: false };
+  }
+}
+
 export async function verifyDestinationAdmin(
   id: string,
   status: 'verified' | 'rejected',
@@ -463,7 +533,7 @@ export async function verifyDestinationAdmin(
     notify_radius_km?: number;
   } = { status };
 
-  if (opts?.adminNotes && opts.adminNotes.trim().length > 0) {
+  if (opts?.adminNotes !== undefined) {
     payload.admin_notes = opts.adminNotes.trim();
   }
   if (opts?.notifyRadiusKm !== undefined) {
@@ -498,23 +568,85 @@ export async function verifyDestinationAdmin(
       message: `Server mengembalikan status HTTP ${res.status}.`,
     };
   } catch (err) {
-    let message = extractApiErrorMessage(err, 'Gagal menghubungi server backend.');
-    if (axios.isAxiosError(err)) {
-      const httpStatus = err.response?.status;
-      if (httpStatus === 401 || httpStatus === 403) {
-        const serverMsg = (err.response?.data as { message?: string } | undefined)?.message;
-        message =
-          typeof serverMsg === 'string' && serverMsg.trim().length > 0
-            ? `${serverMsg.trim()} (HTTP ${httpStatus})`
-            : `Akses admin ditolak (HTTP ${httpStatus}). Silakan masuk ulang sebagai Admin Dispar.`;
-      } else if (!err.response) {
-        message = 'Server backend tidak dapat dijangkau (mode luring).';
-      }
+    return {
+      ok: false,
+      syncedRemote: false,
+      message: formatAdminAxiosError(err, 'Gagal menghubungi server backend.'),
+    };
+  }
+}
+
+export async function updateSubmissionDestinationAdmin(
+  destination: Destination
+): Promise<{
+  ok: boolean;
+  syncedRemote: boolean;
+  destination?: Destination;
+  message: string;
+}> {
+  const payload = buildBackendDestinationPayload({
+    ...destination,
+    slug: destination.slug || toDestinationSlug(destination.name),
+  });
+  try {
+    const res = await apiClient.put<Destination>(
+      `/admin/destinations/${encodeURIComponent(destination.id)}`,
+      payload,
+      { timeout: 20000 }
+    );
+    if (res.status >= 200 && res.status < 300) {
+      return {
+        ok: true,
+        syncedRemote: true,
+        destination: res.data,
+        message: 'Perubahan usulan berhasil disimpan di server backend.',
+      };
     }
     return {
       ok: false,
       syncedRemote: false,
-      message,
+      message: `Server mengembalikan status HTTP ${res.status}.`,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      syncedRemote: false,
+      message: formatAdminAxiosError(err, 'Gagal menyimpan perubahan usulan ke server.'),
+    };
+  }
+}
+
+export async function deleteSubmissionDestinationAdmin(
+  destinationId: string
+): Promise<{
+  ok: boolean;
+  syncedRemote: boolean;
+  message: string;
+}> {
+  try {
+    const res = await apiClient.delete<{
+      status?: string;
+      id?: string;
+      message?: string;
+    }>(`/admin/destinations/${encodeURIComponent(destinationId)}`);
+    if (res.status >= 200 && res.status < 300) {
+      DestinationsRepo.delete(destinationId);
+      return {
+        ok: true,
+        syncedRemote: true,
+        message: res.data?.message || 'Usulan destinasi berhasil dihapus permanen.',
+      };
+    }
+    return {
+      ok: false,
+      syncedRemote: false,
+      message: `Server mengembalikan status HTTP ${res.status}.`,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      syncedRemote: false,
+      message: formatAdminAxiosError(err, 'Gagal menghapus usulan destinasi di server.'),
     };
   }
 }
