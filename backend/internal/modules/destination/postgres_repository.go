@@ -3,6 +3,7 @@ package destination
 import (
 	"database/sql"
 	"fmt"
+	"log"
 	"strings"
 	"time"
 
@@ -31,6 +32,10 @@ func (r *postgresRepository) ensureSubmissionMetadataColumns() {
 		return
 	}
 	stmts := []string{
+		`ALTER TABLE destinations ADD COLUMN IF NOT EXISTS category VARCHAR(100) DEFAULT 'Alam & Geopark';`,
+		`ALTER TABLE destinations ADD COLUMN IF NOT EXISTS verification_status VARCHAR(32) DEFAULT 'verified';`,
+		`ALTER TABLE destinations ADD COLUMN IF NOT EXISTS verified_at TIMESTAMPTZ;`,
+		`ALTER TABLE destinations ADD COLUMN IF NOT EXISTS notification_sent_at TIMESTAMPTZ;`,
 		`ALTER TABLE destinations ADD COLUMN IF NOT EXISTS admin_notes TEXT DEFAULT '';`,
 		`ALTER TABLE destinations ADD COLUMN IF NOT EXISTS submitted_by_user_id VARCHAR(128) DEFAULT '';`,
 		`ALTER TABLE destinations ADD COLUMN IF NOT EXISTS contributor_name VARCHAR(255) DEFAULT '';`,
@@ -376,7 +381,8 @@ func (r *postgresRepository) CreateCMS(input models.Destination) models.Destinat
 			input.AdminNotes, input.SubmittedByUserID, input.ContributorName,
 			input.QRPlacardCode, input.OpeningHours, input.CreatedAt, input.UpdatedAt)
 		if err != nil {
-			_, _ = r.db.Exec(`
+			log.Printf("[Destination WARN] CreateCMS primary insert failed (%s): %v", input.ID, err)
+			if _, legacyErr := r.db.Exec(`
 				INSERT INTO destinations (
 					id, slug, name, category_id, category, city_regency, description,
 					latitude, longitude, elevation_m, cover_image, crowd_level,
@@ -393,7 +399,9 @@ func (r *postgresRepository) CreateCMS(input models.Destination) models.Destinat
 			`, input.ID, input.Slug, input.Name, input.CategoryID, input.Category, input.CityRegency, input.Description,
 				input.Latitude, input.Longitude, input.ElevationM, input.CoverImage, input.CrowdLevel,
 				input.DistanceKm, input.TravelTimeMin, input.EstimatedCost, input.IsHiddenGem,
-				input.VerificationStatus, input.QRPlacardCode, input.OpeningHours, input.CreatedAt, input.UpdatedAt)
+				input.VerificationStatus, input.QRPlacardCode, input.OpeningHours, input.CreatedAt, input.UpdatedAt); legacyErr != nil {
+				log.Printf("[Destination WARN] CreateCMS legacy insert failed (%s): %v", input.ID, legacyErr)
+			}
 		}
 
 		// Persist indikator_medan jika disertakan

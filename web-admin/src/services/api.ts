@@ -548,13 +548,29 @@ export async function saveDestinationWithBridge(
     };
     // Unggah Base64 cover_image + query remote Postgres butuh timeout lebih panjang dari default 4 dtk
     const requestConfig = { timeout: 20000 };
-    const res = isCreate
-      ? await apiClient.post<Destination>('/admin/destinations', createPayload, requestConfig)
-      : await apiClient.put<Destination>(
+    let res;
+    if (isCreate) {
+      res = await apiClient.post<Destination>('/admin/destinations', createPayload, requestConfig);
+    } else {
+      try {
+        res = await apiClient.put<Destination>(
           `/admin/destinations/${encodeURIComponent(normalized.id)}`,
           basePayload,
           requestConfig
         );
+      } catch (putErr) {
+        if (axios.isAxiosError(putErr) && putErr.response?.status === 404) {
+          // Sinkronkan destinasi yang baru ada di cache lokal / hilang setelah restart server tanpa memicu push ulang
+          res = await apiClient.post<Destination>(
+            '/admin/destinations',
+            { ...basePayload, notify_nearby: false },
+            requestConfig
+          );
+        } else {
+          throw putErr;
+        }
+      }
+    }
 
     if (res.status >= 200 && res.status < 300) {
       syncedRemote = true;
