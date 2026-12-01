@@ -42,7 +42,6 @@ import {
 import {
   DEFAULT_NOTIFY_RADIUS_KM,
   SaveDestinationOptions,
-  clampNotifyRadiusKm,
   fetchDiscoveryRadiusSetting,
 } from '../services/api';
 import { DiscoveryRadiusControl } from '../components/DiscoveryRadiusControl';
@@ -144,8 +143,8 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
   const [editingDest, setEditingDest] = useState<Destination | null>(null);
   const [isNewDest, setIsNewDest] = useState<boolean>(false);
   const [notifyNearby, setNotifyNearby] = useState<boolean>(true);
-  const [notifyRadiusInput, setNotifyRadiusInput] = useState<string>(
-    String(DEFAULT_NOTIFY_RADIUS_KM)
+  const [notifyRadiusKm, setNotifyRadiusKm] = useState<number>(
+    DEFAULT_NOTIFY_RADIUS_KM
   );
   const [editorTab, setEditorTab] = useState<EditorTabKey>('A');
   const [editorError, setEditorError] = useState<string>('');
@@ -161,14 +160,15 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
   const deleteDialogRef = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
+    if (activeSubTab !== 'directory') return;
     let active = true;
     void fetchDiscoveryRadiusSetting().then((res) => {
-      if (active) setNotifyRadiusInput(String(res.radiusKm));
+      if (active) setNotifyRadiusKm(res.radiusKm);
     });
     return () => {
       active = false;
     };
-  }, []);
+  }, [activeSubTab]);
 
   useEffect(() => {
     const dialog = editorDialogRef.current;
@@ -450,9 +450,6 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
     const newId = `dest-${String(maxNum + 1).padStart(3, '0')}`;
     setIsNewDest(true);
     setNotifyNearby(true);
-    void fetchDiscoveryRadiusSetting().then((res) => {
-      setNotifyRadiusInput(String(res.radiusKm));
-    });
     setEditorTab('A');
     setEditorError('');
     setMapsPasteInput('');
@@ -607,9 +604,6 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
       updated_at: new Date().toISOString(),
     };
 
-    const parsedRadius =
-      notifyRadiusInput.trim() === '' ? undefined : Number(notifyRadiusInput);
-    const clampedRadius = clampNotifyRadiusKm(parsedRadius);
     setIsSaving(true);
     try {
       await onSaveDestination(
@@ -618,7 +612,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
           ? `Destinasi baru "${finalDest.name}" (${finalDest.city_regency}) berhasil ditambahkan dan disinkronkan.`
           : `Perubahan destinasi "${finalDest.name}", 4 Indikator Medan, dan Tips Menjaga Tempat berhasil disimpan.`,
         isNewDest
-          ? { isNew: true, notifyNearby, notifyRadiusKm: clampedRadius }
+          ? { isNew: true, notifyNearby, notifyRadiusKm }
           : { isNew: false }
       );
       setEditingDest(null);
@@ -904,31 +898,41 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
             <div
               role="status"
               aria-live="polite"
-              className="mt-3.5 pt-3.5 border-t border-[#234B24]/10 flex flex-wrap items-center justify-between gap-2 text-xs text-[#4A5248]"
+              className="mt-3.5 pt-3.5 border-t border-[#234B24]/10 flex flex-wrap items-center justify-between gap-3 text-xs text-[#4A5248]"
             >
-              <span>
-                Menampilkan{' '}
-                <strong className="text-[#1B1F1A]">{filteredAndSortedDestinations.length}</strong>{' '}
-                dari <strong>{destinations.length}</strong> destinasi terdaftar
-              </span>
+              <div className="flex flex-wrap items-center gap-3">
+                <span>
+                  Menampilkan{' '}
+                  <strong className="text-[#1B1F1A]">{filteredAndSortedDestinations.length}</strong>{' '}
+                  dari <strong>{destinations.length}</strong> destinasi terdaftar
+                </span>
 
-              {(searchQuery ||
-                selectedRegency !== 'Semua Kab/Kota' ||
-                selectedCategory !== 'Semua Kategori' ||
-                selectedCrowd !== 'Semua') && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSearchQuery('');
-                      setSelectedRegency('Semua Kab/Kota');
-                      setSelectedCategory('Semua Kategori');
-                      setSelectedCrowd('Semua');
-                    }}
-                    className="text-xs font-bold text-[#F26B4B] hover:underline"
-                  >
-                    Atur Ulang Semua Filter
-                  </button>
-                )}
+                {(searchQuery ||
+                  selectedRegency !== 'Semua Kab/Kota' ||
+                  selectedCategory !== 'Semua Kategori' ||
+                  selectedCrowd !== 'Semua') && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSearchQuery('');
+                        setSelectedRegency('Semua Kab/Kota');
+                        setSelectedCategory('Semua Kategori');
+                        setSelectedCrowd('Semua');
+                      }}
+                      className="text-xs font-bold text-[#F26B4B] hover:underline"
+                    >
+                      Atur Ulang Semua Filter
+                    </button>
+                  )}
+              </div>
+
+              <DiscoveryRadiusControl
+                compact
+                label="Radius Push & Beranda:"
+                radiusKm={notifyRadiusKm}
+                onChange={setNotifyRadiusKm}
+                showToast={showToast}
+              />
             </div>
           </search>
 
@@ -1694,48 +1698,67 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                     />
                   </div>
 
-                  {isNewDest && (
-                    <div className="p-4 rounded-2xl bg-white border border-[#234B24]/20 space-y-3">
-                      <label
-                        htmlFor="dest-notify-nearby"
-                        className="flex items-start gap-2.5 cursor-pointer"
-                      >
-                        <input
-                          id="dest-notify-nearby"
-                          type="checkbox"
-                          checked={notifyNearby}
-                          onChange={(e) => setNotifyNearby(e.target.checked)}
-                          className="mt-0.5 w-4 h-4 accent-[#234B24]"
-                        />
-                        <div className="flex-1">
+                  <div className="p-4 rounded-2xl bg-white border border-[#234B24]/20 space-y-3">
+                    {isNewDest ? (
+                      <>
+                        <label
+                          htmlFor="dest-notify-nearby"
+                          className="flex items-start gap-2.5 cursor-pointer"
+                        >
+                          <input
+                            id="dest-notify-nearby"
+                            type="checkbox"
+                            checked={notifyNearby}
+                            onChange={(e) => setNotifyNearby(e.target.checked)}
+                            className="mt-0.5 w-4 h-4 accent-[#234B24]"
+                          />
+                          <div className="flex-1">
+                            <span className="text-xs font-extrabold text-[#234B24] inline-flex items-center gap-1.5">
+                              <Bell className="w-3.5 h-3.5 text-[#F26B4B]" aria-hidden="true" />
+                              <span>Kirim Push Notifikasi ke Wisatawan Sekitar</span>
+                            </span>
+                            <p className="text-[11px] text-[#4A5248] mt-0.5 leading-relaxed">
+                              Kirim pengumuman otomatis ke pengguna WISGO yang berada dalam radius tertentu dari koordinat destinasi baru ini.
+                            </p>
+                          </div>
+                        </label>
+
+                        {notifyNearby && (
+                          <DiscoveryRadiusControl
+                            label="Radius Notifikasi & Beranda:"
+                            radiusKm={notifyRadiusKm}
+                            onChange={setNotifyRadiusKm}
+                            showToast={showToast}
+                          />
+                        )}
+
+                        {notifyNearby && !backendOnline && (
+                          <p className="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
+                            Server backend sedang luring — destinasi akan tersimpan lokal, namun push notifikasi TIDAK akan dikirim hingga server aktif.
+                          </p>
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        <div className="space-y-0.5">
                           <span className="text-xs font-extrabold text-[#234B24] inline-flex items-center gap-1.5">
                             <Bell className="w-3.5 h-3.5 text-[#F26B4B]" aria-hidden="true" />
-                            <span>Kirim Push Notifikasi ke Wisatawan Sekitar</span>
+                            <span>Jarak Notifikasi &amp; Penemuan Beranda (Global)</span>
                           </span>
-                          <p className="text-[11px] text-[#4A5248] mt-0.5 leading-relaxed">
-                            Kirim pengumuman otomatis ke pengguna WISGO yang berada dalam radius tertentu dari koordinat destinasi baru ini.
+                          <p className="text-[11px] text-[#4A5248] leading-relaxed">
+                            Mengatur batas radius (km) untuk Popup Beranda, Showcase, dan Lonceng Notifikasi. Push FCM hanya dikirim 1× saat destinasi baru terbit.
                           </p>
                         </div>
-                      </label>
 
-                      {notifyNearby && (
                         <DiscoveryRadiusControl
                           label="Radius Notifikasi & Beranda:"
-                          radiusKm={clampNotifyRadiusKm(
-                            notifyRadiusInput.trim() === '' ? undefined : Number(notifyRadiusInput)
-                          )}
-                          onChange={(km) => setNotifyRadiusInput(String(km))}
+                          radiusKm={notifyRadiusKm}
+                          onChange={setNotifyRadiusKm}
                           showToast={showToast}
                         />
-                      )}
-
-                      {notifyNearby && !backendOnline && (
-                        <p className="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
-                          Server backend sedang luring — destinasi akan tersimpan lokal, namun push notifikasi TIDAK akan dikirim hingga server aktif.
-                        </p>
-                      )}
-                    </div>
-                  )}
+                      </>
+                    )}
+                  </div>
                 </div>
               </div>
 

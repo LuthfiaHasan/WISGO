@@ -1416,3 +1416,61 @@ func TestGetDestinations_NewlyApprovedWithoutGPS_FiltersByAdminRadius(t *testing
 		t.Fatalf("expected 0 destinations within 50km without GPS, got %+v", list50)
 	}
 }
+
+func TestCMS_UpdateCoordinatesAndDistancePersistence(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	repo := NewRepository()
+	now := time.Now()
+
+	repo.CreateCMS(models.Destination{
+		ID:                 "dest-edit-gps",
+		Name:               "Spot Awal Jauh",
+		CityRegency:        "Kota Padang",
+		Latitude:           0.503396,
+		Longitude:          101.420685,
+		DistanceKm:         258.9,
+		VerificationStatus: "verified",
+		VerifiedAt:         &now,
+	})
+
+	svc := NewService(repo)
+	cache := middleware.NewInMemoryTTLCache(5 * time.Minute)
+	handler := NewHandler(svc, cache)
+	handler.RegisterRoutes(r.Group("/api/v1"))
+
+	// Invalid coordinates must be rejected with 400
+	badBody, _ := json.Marshal(map[string]any{"latitude": 120.0, "longitude": 100.4})
+	reqBad := httptest.NewRequest(http.MethodPut, "/api/v1/admin/destinations/dest-edit-gps", bytes.NewBuffer(badBody))
+	reqBad.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+	reqBad.Header.Set("Content-Type", "application/json")
+	recBad := httptest.NewRecorder()
+	r.ServeHTTP(recBad, reqBad)
+	if recBad.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 Bad Request for invalid latitude, got %d: %s", recBad.Code, recBad.Body.String())
+	}
+
+	// Update coordinates to near Padang (-0.95, 100.37) -> newly_approved with Padang GPS now includes it
+	editBody, _ := json.Marshal(map[string]any{
+		"latitude":        -0.95,
+		"longitude":       100.37,
+		"distance_km":     6.8,
+		"travel_time_min": 18,
+	})
+	reqEdit := httptest.NewRequest(http.MethodPut, "/api/v1/admin/destinations/dest-edit-gps", bytes.NewBuffer(editBody))
+	reqEdit.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+	reqEdit.Header.Set("Content-Type", "application/json")
+	recEdit := httptest.NewRecorder()
+	r.ServeHTTP(recEdit, reqEdit)
+	if recEdit.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK updating coordinates, got %d: %s", recEdit.Code, recEdit.Body.String())
+	}
+
+	recNear := httptest.NewRecorder()
+	r.ServeHTTP(recNear, httptest.NewRequest(http.MethodGet, "/api/v1/destinations?newly_approved=true&recent_days=14&lat=-0.9471&lng=100.4172", nil))
+	var nearList []models.Destination
+	_ = json.Unmarshal(recNear.Body.Bytes(), &nearList)
+	if len(nearList) != 1 || nearList[0].ID != "dest-edit-gps" {
+		t.Fatalf("expected edited destination to match Padang radius after coordinate update, got %+v", nearList)
+	}
+}

@@ -443,36 +443,14 @@ func (r *postgresRepository) UpdateCMS(id string, payload models.Destination) (*
 		return nil, err
 	}
 
-	if payload.Name != "" {
-		d.Name = payload.Name
-	}
-	if payload.CategoryID != "" {
-		d.CategoryID = payload.CategoryID
-		d.Category = mapCategoryIDToName(payload.CategoryID)
-	} else if payload.Category != "" {
-		d.Category = payload.Category
-		d.CategoryID = mapCategoryNameToID(payload.Category, d.Name, d.IsHiddenGem)
-	}
-	if payload.CityRegency != "" {
-		d.CityRegency = payload.CityRegency
-	}
-	if payload.Description != "" {
-		d.Description = payload.Description
-	}
-	if payload.CrowdLevel != "" {
-		d.CrowdLevel = payload.CrowdLevel
-	}
-	if cover := strings.TrimSpace(payload.CoverImage); cover != "" {
-		d.CoverImage = cover
-	}
-	d.UpdatedAt = time.Now()
+	applyCMSUpdateFields(d, payload)
 
 	if r.db != nil {
 		_, _ = r.db.Exec(`
 			UPDATE destinations
-			SET name = $1, category_id = $2, category = $3, city_regency = $4, description = $5, crowd_level = $6, cover_image = $7, updated_at = $8
-			WHERE id = $9;
-		`, d.Name, d.CategoryID, d.Category, d.CityRegency, d.Description, d.CrowdLevel, d.CoverImage, d.UpdatedAt, d.ID)
+			SET name = $1, slug = $2, category_id = $3, category = $4, city_regency = $5, description = $6, crowd_level = $7, cover_image = $8, latitude = $9, longitude = $10, distance_km = $11, travel_time_min = $12, updated_at = $13
+			WHERE id = $14;
+		`, d.Name, d.Slug, d.CategoryID, d.Category, d.CityRegency, d.Description, d.CrowdLevel, d.CoverImage, d.Latitude, d.Longitude, d.DistanceKm, d.TravelTimeMin, d.UpdatedAt, d.ID)
 	}
 
 	_, _ = r.fallback.UpdateCMS(id, payload)

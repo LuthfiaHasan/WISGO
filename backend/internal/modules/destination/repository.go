@@ -284,39 +284,65 @@ func (r *inMemoryRepository) CreateCMS(input models.Destination) models.Destinat
 	return out
 }
 
+func applyCMSUpdateFields(d *models.Destination, payload models.Destination) {
+	if payload.Name != "" {
+		d.Name = payload.Name
+	}
+	if slug := strings.TrimSpace(payload.Slug); slug != "" {
+		d.Slug = slug
+	}
+	if payload.CategoryID != "" {
+		d.CategoryID = payload.CategoryID
+		d.Category = mapCategoryIDToName(payload.CategoryID)
+	} else if payload.Category != "" {
+		d.Category = payload.Category
+		d.CategoryID = mapCategoryNameToID(payload.Category, d.Name, d.IsHiddenGem)
+	}
+	if payload.CityRegency != "" {
+		d.CityRegency = payload.CityRegency
+	}
+	if payload.Description != "" {
+		d.Description = payload.Description
+	}
+	if payload.CrowdLevel != "" {
+		d.CrowdLevel = payload.CrowdLevel
+	}
+	if cover := strings.TrimSpace(payload.CoverImage); cover != "" {
+		d.CoverImage = cover
+	}
+	if (payload.Latitude != 0 || payload.Longitude != 0) &&
+		!math.IsNaN(payload.Latitude) && !math.IsInf(payload.Latitude, 0) &&
+		!math.IsNaN(payload.Longitude) && !math.IsInf(payload.Longitude, 0) &&
+		payload.Latitude >= -90 && payload.Latitude <= 90 &&
+		payload.Longitude >= -180 && payload.Longitude <= 180 {
+		d.Latitude = payload.Latitude
+		d.Longitude = payload.Longitude
+	}
+	if payload.DistanceKm > 0 && !math.IsNaN(payload.DistanceKm) && !math.IsInf(payload.DistanceKm, 0) {
+		d.DistanceKm = payload.DistanceKm
+	}
+	if payload.TravelTimeMin > 0 {
+		d.TravelTimeMin = payload.TravelTimeMin
+	}
+	d.UpdatedAt = time.Now()
+}
+
 func (r *inMemoryRepository) UpdateCMS(id string, payload models.Destination) (*models.Destination, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
 	key := strings.ToLower(strings.TrimSpace(id))
-	for i, d := range r.destinations {
+	for i := range r.destinations {
+		d := &r.destinations[i]
 		if strings.ToLower(d.ID) == key || strings.ToLower(d.Slug) == key {
-			if payload.Name != "" {
-				r.destinations[i].Name = payload.Name
-			}
-			if payload.Category != "" {
-				r.destinations[i].Category = payload.Category
-			}
-			if payload.CityRegency != "" {
-				r.destinations[i].CityRegency = payload.CityRegency
-			}
-			if payload.Description != "" {
-				r.destinations[i].Description = payload.Description
-			}
-			if payload.CrowdLevel != "" {
-				r.destinations[i].CrowdLevel = payload.CrowdLevel
-			}
-			if cover := strings.TrimSpace(payload.CoverImage); cover != "" {
-				r.destinations[i].CoverImage = cover
-			}
+			applyCMSUpdateFields(d, payload)
 			if payload.MedanIndicator != nil {
-				r.destinations[i].MedanIndicator = payload.MedanIndicator
+				d.MedanIndicator = payload.MedanIndicator
 			}
 			if len(payload.Tariffs) > 0 {
-				r.destinations[i].Tariffs = payload.Tariffs
+				d.Tariffs = payload.Tariffs
 			}
-			r.destinations[i].UpdatedAt = time.Now()
-			res := r.destinations[i]
+			res := *d
 			enrichDestinationMeta(&res)
 			return &res, nil
 		}

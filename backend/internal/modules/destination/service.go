@@ -249,6 +249,14 @@ func (s *service) UpdateCMS(id string, payload models.Destination) (*models.Dest
 		}
 		payload.CoverImage = coverImage
 	}
+	if payload.Latitude != 0 || payload.Longitude != 0 {
+		if math.IsNaN(payload.Latitude) || math.IsInf(payload.Latitude, 0) ||
+			math.IsNaN(payload.Longitude) || math.IsInf(payload.Longitude, 0) ||
+			payload.Latitude < -90 || payload.Latitude > 90 ||
+			payload.Longitude < -180 || payload.Longitude > 180 {
+			return nil, fmt.Errorf("%w: Koordinat GPS tidak valid", ErrInvalidCMSPayload)
+		}
+	}
 	return s.repo.UpdateCMS(id, payload)
 }
 
