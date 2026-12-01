@@ -36,6 +36,8 @@ import '../../../fe1_visual_map/destination_detail/widgets/destination_share_pos
 import '../../../fe1_visual_map/destination_detail/widgets/jejak_petualang_map_view.dart';
 import '../../../fe1_visual_map/destination_detail/widgets/new_destination_popup_dialog.dart';
 import '../../../fe1_visual_map/hazard_alert_sos/hazard_sos_screen.dart';
+import '../../../fe1_visual_map/hazard_alert_sos/widgets/sumbar_news_section.dart';
+import 'all_destinations_screen.dart';
 import '../../../fe1_visual_map/map_explore_shunlu/map_explore_screen.dart';
 import '../../../fe1_visual_map/map_explore_shunlu/widgets/sumbar_real_map_widget.dart';
 import '../../../fe1_visual_map/models/destination_model.dart';
@@ -322,7 +324,34 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
   ScrollController? _exploreScrollController;
   GlobalKey? _wisataSectionKey;
   List<SavedDestinationModel>? _cachedHeroLandmarks;
-  bool _showAllExploreDestinations = false;
+  void _openAllDestinationsScreen({
+    String? initialRegion,
+    String? initialType,
+    String? initialQuery,
+    String? initialSortMode,
+  }) {
+    Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => AllDestinationsScreen(
+          destinations: kAllSumbarDestinations,
+          isBookmarkedResolver: (id) => _savedIds.contains(id),
+          onToggleBookmark: (id) {
+            _toggleBookmark(id);
+          },
+          onOpenDestination: (place) {
+            _openDestinationDetailModal(place);
+          },
+          initialRegion: initialRegion ?? _currentExploreRegion,
+          initialType: initialType ?? _currentExploreType,
+          initialSearchQuery: initialQuery ?? _searchQuery,
+          initialSortMode: initialSortMode ?? _sortMode,
+        ),
+      ),
+    ).then((_) {
+      if (mounted) setState(() {});
+    });
+  }
 
   ScrollController get _safeExploreScrollController =>
       _exploreScrollController ??= ScrollController();
@@ -2937,56 +2966,44 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                       filtered[index],
                     ),
                     childCount:
-                        (!isExploreFiltering &&
-                            !_showAllExploreDestinations &&
-                            filtered.length > 6)
-                        ? 6
+                        (!isExploreFiltering && filtered.length > 4)
+                        ? 4
                         : filtered.length,
                   ),
                 ),
               ),
-              if (!isExploreFiltering && filtered.length > 6)
+              if (filtered.length > 4 || !isExploreFiltering)
                 SliverToBoxAdapter(
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 2, 16, 10),
+                    padding: const EdgeInsets.fromLTRB(16, 2, 16, 12),
                     child: Center(
                       child: OutlinedButton.icon(
-                        onPressed: () => setState(
-                          () => _showAllExploreDestinations =
-                              !_showAllExploreDestinations,
-                        ),
+                        onPressed: () => _openAllDestinationsScreen(),
                         style: OutlinedButton.styleFrom(
                           backgroundColor: const Color(0xFFFFFCF7),
                           foregroundColor: AppColors.forest,
                           side: const BorderSide(color: AppColors.sageBorder),
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 9,
+                            horizontal: 18,
+                            vertical: 10,
                           ),
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(999),
                           ),
                         ),
-                        icon: Icon(
-                          _showAllExploreDestinations
-                              ? Icons.keyboard_arrow_up_rounded
-                              : Icons.keyboard_arrow_down_rounded,
-                          size: 18,
+                        icon: const Icon(
+                          Icons.grid_view_rounded,
+                          size: 16,
                           color: AppColors.forest,
                         ),
                         label: Text(
-                          _showAllExploreDestinations
-                              ? AppLocale.tr(
-                                  'Tampilkan Lebih Ringkas (6)',
-                                  'Show Less (6)',
-                                )
-                              : AppLocale.tr(
-                                  'Lihat Semua Destinasi (${filtered.length})',
-                                  'View All Destinations (${filtered.length})',
-                                ),
+                          AppLocale.tr(
+                            'Lihat Semua Destinasi (${kAllSumbarDestinations.length})',
+                            'View All Destinations (${kAllSumbarDestinations.length})',
+                          ),
                           style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w800,
                           ),
                         ),
                       ),
@@ -2994,6 +3011,24 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                   ),
                 ),
             ],
+
+            // 8b. Berita Wisata & Info Jalur Sumbar (tepat di bawah Destinasi Wisata Pilihan)
+            if (!isExploreFiltering)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 6, 16, 14),
+                  child: SumbarNewsSection(
+                    onOpenHazardSos: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute<void>(
+                          builder: (_) => const HazardSosScreen(),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ),
 
             // 9. Kartu Budaya "Tahukah Kamu?" + Ruang Scroll Aman di atas FAB & Tab Bar
             SliverToBoxAdapter(
