@@ -119,6 +119,8 @@ export interface IndikatorMedan {
   vehicle_access: VehicleAccessLevel;
   trekking_level: TrekkingLevel;
   facilities: FacilitiesLevel;
+  facilities_list?: string[];
+  cellular_signal?: string;
   guide_need: GuideNeedLevel;
   terrain_note?: string;
   readiness_notes?: string;
@@ -148,10 +150,13 @@ export interface OfficialTariff {
   category_id?: string;
   category?: TariffCategoryType;
   item_name: string;
+  sub_note?: string;
   price: number;
   fair_price_min?: number;
   fair_price_max?: number;
+  fair_max_price_idr?: number;
   unit: string;
+  tariff_type?: 'Resmi Perda' | 'Karcis Resmi' | 'Batas Wajar' | string;
   regulation_ref: string;
 }
 
@@ -233,6 +238,15 @@ export type DestinationOperationalStatus =
   | 'temporarily_closed'
   | 'permanently_closed';
 
+export type DestinationClosureReason =
+  | 'GALODO'
+  | 'BANJIR'
+  | 'LONGSOR'
+  | 'TUTUP_PERMANEN'
+  | 'RUSAK_BERAT'
+  | 'LAINNYA'
+  | string;
+
 export type DestinationClosureReportCategory =
   | 'bencana_galodo'
   | 'rusak_berat'
@@ -244,15 +258,29 @@ export interface DestinationClosureReport {
   destination_id: string;
   destination_name: string;
   city_regency: string;
+  user_id?: string;
   report_category: DestinationClosureReportCategory;
+  closure_reason?: DestinationClosureReason;
   description: string;
   photo_evidence?: string;
+  photo_evidence_url?: string;
   reporter_name: string;
   reporter_phone?: string;
   latitude?: number;
   longitude?: number;
-  status: 'pending' | 'resolved_temp_closed' | 'resolved_closed' | 'rejected';
+  is_permanent?: boolean;
+  status:
+    | 'pending'
+    | 'resolved_temp_closed'
+    | 'resolved_closed'
+    | 'rejected'
+    | 'PENDING_REVIEW'
+    | 'APPROVED'
+    | 'REJECTED'
+    | 'REOPENED';
   admin_notes?: string;
+  reviewed_by?: string;
+  reviewed_at?: string;
   created_at: string;
   updated_at?: string;
 }
@@ -291,9 +319,15 @@ export interface Destination {
   operational_status?: DestinationOperationalStatus;
   closure_reason?: string;
   closed_at?: string;
+  sub_region?: string;
+  duration_text?: string;
+  perda_ref?: string;
+  rating?: number;
+  reviews_count?: number;
   is_new_highlight?: boolean;
   new_until?: string;
   offline_radius_m?: number;
+  offline_radius_km?: number;
   weather_status?: string;
   weather?: DestinationWeatherSnapshot;
   created_at?: string;
@@ -387,6 +421,9 @@ export interface DestinationReview {
   destination_name: string;
   user_id?: string;
   user_name: string;
+  reviewer_name?: string;
+  verified_label?: string;
+  real_location_note?: string;
   author_badge?: string;
   stemp_visit_id?: string | null;
   rating: number;

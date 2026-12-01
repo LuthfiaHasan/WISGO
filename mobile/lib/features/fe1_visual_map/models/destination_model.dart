@@ -623,6 +623,11 @@ class SumbarNewsModel {
           ? rawUrl
           : 'https://sumbar.antaranews.com/pariwisata',
       imageUrl: json['image_url'] as String? ?? '',
+          : (domain == 'sumbar.antaranews.com'
+              ? 'https://sumbar.antaranews.com/'
+              : 'https://sumbarkita.id/'),
+      imageUrl: (json['image_url'] ?? json['thumbnail'] ?? json['image'] ?? '')
+          .toString(),
       publishedAt: json['published_at'] as String? ?? 'Hari ini',
       isPublished: json['is_published'] as bool? ?? true,
     );

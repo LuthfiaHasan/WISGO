@@ -2,10 +2,17 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:audioplayers/audioplayers.dart';
+import '../../../core/services/network_gps_monitor_service.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/widgets/wisgo_destination_image.dart';
+import '../../auth/services/auth_session.dart';
 import '../data/destination_repository.dart';
 import '../models/destination_model.dart';
+import '../offline_pocket/offline_pocket_screen.dart';
+import '../offline_pocket/services/offline_map_tile_service.dart';
+import '../offline_pocket/widgets/offline_area_map_viewer_screen.dart';
 import 'widgets/morse_sos_modal.dart';
+import 'widgets/sumbar_news_section.dart';
 
 /// Layar Mitigasi Jalur Rawan & Kontak Darurat Bencana Sumbar
 /// Menyajikan kontak darurat resmi, hotline bebas pulsa, 4 radar koridor ekstrem,
@@ -28,11 +35,14 @@ class _HazardSosScreenState extends State<HazardSosScreen>
   String _selectedNewsPortal = 'Semua';
   bool _isSyncingPortalNews = false;
 
-  // Status Jaringan & Offline Caching
+  // Status Jaringan & Offline Caching (sinkron global NetworkGpsMonitorService)
   bool _isZeroSignalMode = false;
-  static const double _lastKnownLat = -0.9468;
-  static const double _lastKnownLng = 100.5182;
   final List<Map<String, dynamic>> _offlineSosQueue = [];
+
+  double get _activeLat =>
+      NetworkGpsMonitorService.instance.currentPosition.latitude;
+  double get _activeLng =>
+      NetworkGpsMonitorService.instance.currentPosition.longitude;
 
   // Sirine Darurat
   bool _isSirenActive = false;
@@ -42,6 +52,8 @@ class _HazardSosScreenState extends State<HazardSosScreen>
   @override
   void initState() {
     super.initState();
+    _isZeroSignalMode = NetworkGpsMonitorService.instance.isOffline;
+    NetworkGpsMonitorService.instance.addListener(_onGlobalNetworkChanged);
     _sirenPulseController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 900),
@@ -50,12 +62,56 @@ class _HazardSosScreenState extends State<HazardSosScreen>
     _loadHazards();
   }
 
+  void _onGlobalNetworkChanged() {
+    if (!mounted) return;
+    final globalOffline = NetworkGpsMonitorService.instance.isOffline;
+    if (globalOffline != _isZeroSignalMode) {
+      setState(() => _isZeroSignalMode = globalOffline);
+    }
+  }
+
   @override
   void dispose() {
+    NetworkGpsMonitorService.instance.removeListener(_onGlobalNetworkChanged);
     _sirenPulseController.dispose();
     _audioPlayer?.stop();
     _audioPlayer?.dispose();
     super.dispose();
+  }
+
+  void _openOfflineMapFromSos() {
+    final savedAreas = OfflineMapTileService.instance.downloadedAreas;
+    if (savedAreas.isNotEmpty) {
+      Navigator.push(
+        context,
+        MaterialPageRoute<void>(
+          builder: (_) => OfflineAreaMapViewerScreen(area: savedAreas.first),
+        ),
+      );
+      return;
+    }
+    Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => const OfflinePocketScreen(),
+      ),
+    );
+  }
+
+  void _copyGpsCoordinatesForSms() {
+    final coords =
+        'DARURAT WISGO! Lokasi GPS saya: ${_activeLat.toStringAsFixed(5)}, ${_activeLng.toStringAsFixed(5)} (https://maps.google.com/?q=${_activeLat.toStringAsFixed(5)},${_activeLng.toStringAsFixed(5)})';
+    Clipboard.setData(ClipboardData(text: coords));
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        backgroundColor: AppColors.forest,
+        behavior: SnackBarBehavior.floating,
+        content: Text(
+          'Koordinat GPS darurat disalin — siap ditempel ke SMS / WhatsApp!',
+          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+        ),
+      ),
+    );
   }
 
   Future<void> _loadHazards() async {
@@ -168,6 +224,15 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                 // 1B. BANNER LIVE PERINGATAN DINI CUACA BMKG SUMATERA BARAT (bmkg.go.id)
                 _buildBMKGNowcastBanner(),
                 const SizedBox(height: 16),
+                const SizedBox(height: 14),
+
+                // 1B. PANEL SIAGA OFFLINE & PETA TANPA SINYAL (Prioritas Utama Saat Blank Spot!)
+                if (_isZeroSignalMode) ...[
+                  _buildOfflineRescuePanel(),
+                  const SizedBox(height: 14),
+                  _buildPhysicalRescueToolsCard(),
+                  const SizedBox(height: 18),
+                ],
 
                 // 2. HOTLINE DARURAT SUMATERA BARAT (Grid 2x2 Statis Tanpa Slider - Semua Langsung Terlihat)
                 const Text(
@@ -238,7 +303,7 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 16,
+                          fontSize: 15,
                           fontWeight: FontWeight.bold,
                           color: AppColors.ink900,
                         ),
@@ -328,6 +393,43 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                   ],
                 ),
                 const SizedBox(height: 10),
+                if (_isZeroSignalMode)
+                  Container(
+                    width: double.infinity,
+                    margin: const EdgeInsets.only(bottom: 10),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 9,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFFF6EC),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: AppColors.warning.withValues(alpha: 0.40),
+                      ),
+                    ),
+                    child: const Row(
+                      children: [
+                        Icon(
+                          Icons.offline_pin_rounded,
+                          size: 16,
+                          color: AppColors.warning,
+                        ),
+                        SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Mode Offline aktif — menampilkan arsip berita & jalur terakhir yang tersimpan di HP.',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.ink,
+                              height: 1.35,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   child: Row(
@@ -371,8 +473,8 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                 ..._wisataDisasterNews.map((news) => _buildNewsCard(news)),
                 const SizedBox(height: 12),
 
-                // 5. ALAT BANTU SINYAL FISIK (100% OFFLINE TANPA SINYAL)
-                _buildPhysicalRescueToolsCard(),
+                // 5. ALAT BANTU SINYAL FISIK (saat offline sudah naik otomatis ke prioritas atas)
+                if (!_isZeroSignalMode) _buildPhysicalRescueToolsCard(),
               ],
             ),
     );
@@ -665,19 +767,45 @@ class _HazardSosScreenState extends State<HazardSosScreen>
             children: [
               const Icon(Icons.pin_drop_rounded, size: 14, color: AppColors.green800),
               const SizedBox(width: 6),
-              const Expanded(
+              Expanded(
                 child: Text(
-                  'Last Known GPS: $_lastKnownLat, $_lastKnownLng (Akurasi ±4m)',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.ink900),
+                  'GPS Satelit: ${_activeLat.toStringAsFixed(4)}, ${_activeLng.toStringAsFixed(4)}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.ink900,
+                  ),
                 ),
               ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                decoration: BoxDecoration(
-                  color: AppColors.sage100,
-                  borderRadius: BorderRadius.circular(6),
+              const SizedBox(width: 6),
+              InkWell(
+                onTap: _openOfflineMapFromSos,
+                borderRadius: BorderRadius.circular(8),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: AppColors.sage100,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: AppColors.sageBorder),
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.map_rounded, size: 12, color: AppColors.green800),
+                      SizedBox(width: 4),
+                      Text(
+                        'Peta Offline',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.green800,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-                child: const Text('Cached', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.green800)),
               ),
             ],
           ),
@@ -710,6 +838,196 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                     child: const Text('Sinkronkan', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
                   ),
                 ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// Panel khusus Mode Offline (Blank Spot): Peta Offline 1-ketuk, Salin Koordinat GPS
+  /// untuk SMS, dan pintasan Kontak Darurat Keluarga dari profil pengguna.
+  Widget _buildOfflineRescuePanel() {
+    final savedAreas = OfflineMapTileService.instance.downloadedAreas;
+    final emergencyName = AuthSession.instance.emergencyContactName.trim();
+    final emergencyPhone = AuthSession.instance.emergencyContactPhone.trim();
+
+    return Container(
+      padding: const EdgeInsets.all(15),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF143824), Color(0xFF0E291B)],
+        ),
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.forest.withValues(alpha: 0.24),
+            blurRadius: 14,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(11),
+                ),
+                alignment: Alignment.center,
+                child: const Icon(
+                  Icons.satellite_alt_rounded,
+                  color: AppColors.goldSoft,
+                  size: 20,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Mode Siaga Offline (Zero-Signal)',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    Text(
+                      savedAreas.isNotEmpty
+                          ? '${savedAreas.length} peta area offline siap dipakai tanpa internet'
+                          : 'GPS satelit tetap aktif meski sinyal data terputus',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.80),
+                        fontSize: 11.2,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: SizedBox(
+                  height: 40,
+                  child: ElevatedButton.icon(
+                    onPressed: _openOfflineMapFromSos,
+                    icon: const Icon(Icons.map_rounded, size: 16),
+                    label: Text(
+                      savedAreas.isNotEmpty
+                          ? 'Buka Peta Offline'
+                          : 'Kantong Offline',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.cream,
+                      foregroundColor: AppColors.forest,
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: SizedBox(
+                  height: 40,
+                  child: OutlinedButton.icon(
+                    onPressed: _copyGpsCoordinatesForSms,
+                    icon: const Icon(
+                      Icons.my_location_rounded,
+                      size: 15,
+                      color: Colors.white,
+                    ),
+                    label: const Text(
+                      'Salin GPS (SMS)',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: Colors.white,
+                      ),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      backgroundColor: Colors.white.withValues(alpha: 0.10),
+                      side: BorderSide(
+                        color: Colors.white.withValues(alpha: 0.30),
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (emergencyPhone.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            InkWell(
+              onTap: () => _showCallSimulationDialog(
+                emergencyName.isNotEmpty
+                    ? '$emergencyName (Kontak Darurat Anda)'
+                    : 'Kontak Darurat Keluarga',
+                emergencyPhone,
+                Icons.family_restroom_rounded,
+                AppColors.terracotta,
+              ),
+              borderRadius: BorderRadius.circular(12),
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+                decoration: BoxDecoration(
+                  color: AppColors.terracotta.withValues(alpha: 0.24),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: AppColors.goldSoft.withValues(alpha: 0.45),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.phone_forwarded_rounded,
+                      size: 16,
+                      color: AppColors.goldSoft,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Kontak Darurat Profil: ${emergencyName.isNotEmpty ? emergencyName : 'Keluarga'} ($emergencyPhone)',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ],
@@ -876,21 +1194,24 @@ class _HazardSosScreenState extends State<HazardSosScreen>
   }
 
   String _formatNewsTime(String publishedAt, String domain) {
-    if (publishedAt.contains('lalu') || publishedAt.contains('•')) {
-      return publishedAt;
+    final cleaned = publishedAt.split('•').first.trim();
+    if (cleaned.contains('lalu') ||
+        cleaned.toLowerCase().contains('hari ini') ||
+        cleaned.toLowerCase().contains('baru')) {
+      return cleaned;
     }
     final parsed = DateTime.tryParse(publishedAt);
     if (parsed != null) {
       final diff = DateTime.now().toUtc().difference(parsed.toUtc());
       if (diff.inHours <= 0) {
-        return 'Baru saja • $domain';
+        return 'Baru saja';
       }
       if (diff.inHours < 24) {
-        return '${diff.inHours} jam lalu • $domain';
+        return '${diff.inHours} jam lalu';
       }
-      return '${parsed.day}/${parsed.month}/${parsed.year} • $domain';
+      return '${parsed.day}/${parsed.month}/${parsed.year}';
     }
-    return domain;
+    return cleaned.isNotEmpty ? cleaned : 'Hari ini';
   }
 
   List<Map<String, dynamic>> get _wisataDisasterNews {
@@ -959,12 +1280,16 @@ class _HazardSosScreenState extends State<HazardSosScreen>
         children: [
           const Icon(Icons.public_rounded, size: 11, color: Colors.white),
           const SizedBox(width: 4),
-          Text(
-            label,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ),
         ],
@@ -1025,6 +1350,74 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                               fontWeight: FontWeight.w700,
                             ),
                           ),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Expanded(
+                      child: Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          _buildPortalBadge(portalDomain),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: color.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              news['category'] as String,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: color,
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      news['time'] as String,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.right,
+                      style: const TextStyle(
+                        fontSize: 10.5,
+                        color: AppColors.muted,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(12),
+                      child: SizedBox(
+                        width: 82,
+                        height: 82,
+                        child: WisgoDestinationImage(
+                          source: resolveSumbarNewsImage(
+                            imageUrl: news['image_url'] as String? ?? '',
+                            title: news['title'] as String? ?? '',
+                            region: news['region'] as String? ?? '',
+                          ),
+                          destinationTitle: news['title'] as String? ?? '',
+                          fit: BoxFit.cover,
                         ),
                         const SizedBox(width: 6),
                         Expanded(
@@ -1057,6 +1450,53 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                         fontSize: 13,
                         color: AppColors.muted,
                         height: 1.4,
+                    const SizedBox(width: 11),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            news['title'] as String,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.ink,
+                              height: 1.3,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            news['summary'] as String,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              color: AppColors.muted,
+                              height: 1.38,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    const Icon(Icons.location_on_outlined, size: 14, color: AppColors.forest),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: Text(
+                        news['region'] as String,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.forest,
+                        ),
                       ),
                     ),
                     const SizedBox(height: 10),
@@ -1177,6 +1617,83 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                   ),
                 ],
               const SizedBox(height: 6),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: AppColors.warmBorder,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          _buildPortalBadge(portalDomain),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 9,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: color.withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              '${news['category']} • ${news['severity']}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: color,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  IconButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    icon: const Icon(Icons.close_rounded, color: AppColors.ink),
+                    constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(18),
+                child: SizedBox(
+                  height: 164,
+                  width: double.infinity,
+                  child: WisgoDestinationImage(
+                    source: resolveSumbarNewsImage(
+                      imageUrl: news['image_url'] as String? ?? '',
+                      title: news['title'] as String? ?? '',
+                      region: news['region'] as String? ?? '',
+                    ),
+                    destinationTitle: news['title'] as String? ?? '',
+                    fit: BoxFit.cover,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
               Text(
                 news['title'] as String,
                 style: const TextStyle(

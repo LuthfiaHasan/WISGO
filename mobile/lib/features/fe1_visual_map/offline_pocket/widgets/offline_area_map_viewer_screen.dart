@@ -39,7 +39,8 @@ class _OfflineAreaMapViewerScreenState
     if (r <= 5) return 12.6;
     if (r <= 15) return 11.0;
     if (r <= 30) return 10.0;
-    return 9.2;
+    if (r <= 50) return 9.2;
+    return 8.2;
   }
 
   /// Menggeser sedikit titik tengah peta ke selatan agar lingkaran & pin tampak
@@ -52,7 +53,9 @@ class _OfflineAreaMapViewerScreenState
             ? 0.038
             : r <= 30
                 ? 0.075
-                : 0.13;
+                : r <= 50
+                    ? 0.13
+                    : 0.25;
     return LatLng(
       widget.area.center.latitude - latOffset,
       widget.area.center.longitude,

@@ -36,6 +36,8 @@ import '../../../fe1_visual_map/destination_detail/widgets/destination_share_pos
 import '../../../fe1_visual_map/destination_detail/widgets/jejak_petualang_map_view.dart';
 import '../../../fe1_visual_map/destination_detail/widgets/new_destination_popup_dialog.dart';
 import '../../../fe1_visual_map/hazard_alert_sos/hazard_sos_screen.dart';
+import '../../../fe1_visual_map/hazard_alert_sos/widgets/sumbar_news_section.dart';
+import 'all_destinations_screen.dart';
 import '../../../fe1_visual_map/map_explore_shunlu/map_explore_screen.dart';
 import '../../../fe1_visual_map/map_explore_shunlu/widgets/sumbar_real_map_widget.dart';
 import '../../../fe1_visual_map/models/destination_model.dart';
@@ -322,7 +324,34 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
   ScrollController? _exploreScrollController;
   GlobalKey? _wisataSectionKey;
   List<SavedDestinationModel>? _cachedHeroLandmarks;
-  bool _showAllExploreDestinations = false;
+  void _openAllDestinationsScreen({
+    String? initialRegion,
+    String? initialType,
+    String? initialQuery,
+    String? initialSortMode,
+  }) {
+    Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => AllDestinationsScreen(
+          destinations: kAllSumbarDestinations,
+          isBookmarkedResolver: (id) => _savedIds.contains(id),
+          onToggleBookmark: (id) {
+            _toggleBookmark(id);
+          },
+          onOpenDestination: (place) {
+            _openDestinationDetailModal(place);
+          },
+          initialRegion: initialRegion ?? _currentExploreRegion,
+          initialType: initialType ?? _currentExploreType,
+          initialSearchQuery: initialQuery ?? _searchQuery,
+          initialSortMode: initialSortMode ?? _sortMode,
+        ),
+      ),
+    ).then((_) {
+      if (mounted) setState(() {});
+    });
+  }
 
   ScrollController get _safeExploreScrollController =>
       _exploreScrollController ??= ScrollController();
@@ -575,6 +604,10 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
     TripETicketStore.instance.removeListener(_handleNewETicket);
     OrganizerNotificationBridge.latestNotif
         .removeListener(_handleAdminVerificationNotif);
+    DestinationClosureReportService.instance.reports
+        .removeListener(_handleClosureUpdates);
+    DestinationClosureReportService.instance.closedDestinations
+        .removeListener(_handleClosureUpdates);
     _exploreScrollController?.dispose();
     _petaScrollController.dispose();
     _searchController.dispose();
@@ -645,6 +678,56 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
     });
   }
 
+  void _handleClosureUpdates() {
+    if (!mounted) return;
+    final reports = DestinationClosureReportService.instance.reports.value;
+    final closedMap = DestinationClosureReportService.instance.closedDestinations.value;
+    bool changed = false;
+
+    for (final r in reports) {
+      if (r.id == 'REP-2026-001') continue; // sample lama
+      final notifId = 'notif_closure_rep_${r.id}';
+      if (!_appNotifications.any((n) => n['id'] == notifId)) {
+        _appNotifications.insert(0, {
+          'id': notifId,
+          'title': r.status == 'approved_closed'
+              ? 'Lokasi Ditutup Resmi: ${r.destinationTitle}'
+              : 'Laporan Lapangan Terkirim: ${r.destinationTitle}',
+          'message': r.status == 'approved_closed'
+              ? 'Penyebab: ${r.category}. Akses lokasi dinonaktifkan demi keselamatan.'
+              : 'Menunggu verifikasi Tim Mitigasi • Penyebab: ${r.category}',
+          'time': 'Baru saja',
+          'isRead': false,
+          'type': r.status == 'approved_closed' ? 'closure_alert' : 'closure_report',
+          'destinationId': r.destinationId,
+        });
+        changed = true;
+      }
+    }
+
+    for (final status in closedMap.values) {
+      if (status.destinationId == 'dest_lembah_anai_lama' ||
+          status.destinationId == 'nyarai-terpencil') {
+        continue; // seed bawaan
+      }
+      final notifId = 'notif_closure_closed_${status.destinationId}';
+      if (!_appNotifications.any((n) => n['id'] == notifId)) {
+        _appNotifications.insert(0, {
+          'id': notifId,
+          'title': 'Peringatan Penutupan: ${status.destinationTitle}',
+          'message': '${status.reason} (${status.verifiedBy})',
+          'time': 'Baru saja',
+          'isRead': false,
+          'type': 'closure_alert',
+          'destinationId': status.destinationId,
+        });
+        changed = true;
+      }
+    }
+
+    if (changed) setState(() {});
+  }
+
   @override
   void initState() {
     super.initState();
@@ -667,6 +750,10 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
     TripETicketStore.instance.addListener(_handleNewETicket);
     OrganizerNotificationBridge.latestNotif
         .addListener(_handleAdminVerificationNotif);
+    DestinationClosureReportService.instance.reports
+        .addListener(_handleClosureUpdates);
+    DestinationClosureReportService.instance.closedDestinations
+        .addListener(_handleClosureUpdates);
     _activeTabIndex = widget.initialTabIndex;
     _isOfflineMode =
         widget.initialOfflineMode || NetworkGpsMonitorService.instance.isOffline;
@@ -2937,56 +3024,44 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                       filtered[index],
                     ),
                     childCount:
-                        (!isExploreFiltering &&
-                            !_showAllExploreDestinations &&
-                            filtered.length > 6)
-                        ? 6
+                        (!isExploreFiltering && filtered.length > 4)
+                        ? 4
                         : filtered.length,
                   ),
                 ),
               ),
-              if (!isExploreFiltering && filtered.length > 6)
+              if (filtered.length > 4 || !isExploreFiltering)
                 SliverToBoxAdapter(
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 2, 16, 10),
+                    padding: const EdgeInsets.fromLTRB(16, 2, 16, 12),
                     child: Center(
                       child: OutlinedButton.icon(
-                        onPressed: () => setState(
-                          () => _showAllExploreDestinations =
-                              !_showAllExploreDestinations,
-                        ),
+                        onPressed: () => _openAllDestinationsScreen(),
                         style: OutlinedButton.styleFrom(
                           backgroundColor: const Color(0xFFFFFCF7),
                           foregroundColor: AppColors.forest,
                           side: const BorderSide(color: AppColors.sageBorder),
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 9,
+                            horizontal: 18,
+                            vertical: 10,
                           ),
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(999),
                           ),
                         ),
-                        icon: Icon(
-                          _showAllExploreDestinations
-                              ? Icons.keyboard_arrow_up_rounded
-                              : Icons.keyboard_arrow_down_rounded,
-                          size: 18,
+                        icon: const Icon(
+                          Icons.grid_view_rounded,
+                          size: 16,
                           color: AppColors.forest,
                         ),
                         label: Text(
-                          _showAllExploreDestinations
-                              ? AppLocale.tr(
-                                  'Tampilkan Lebih Ringkas (6)',
-                                  'Show Less (6)',
-                                )
-                              : AppLocale.tr(
-                                  'Lihat Semua Destinasi (${filtered.length})',
-                                  'View All Destinations (${filtered.length})',
-                                ),
+                          AppLocale.tr(
+                            'Lihat Semua Destinasi (${kAllSumbarDestinations.length})',
+                            'View All Destinations (${kAllSumbarDestinations.length})',
+                          ),
                           style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w800,
                           ),
                         ),
                       ),
@@ -2994,6 +3069,24 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                   ),
                 ),
             ],
+
+            // 8b. Berita Wisata & Info Jalur Sumbar (tepat di bawah Destinasi Wisata Pilihan)
+            if (!isExploreFiltering)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 6, 16, 14),
+                  child: SumbarNewsSection(
+                    onOpenHazardSos: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute<void>(
+                          builder: (_) => const HazardSosScreen(),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ),
 
             // 9. Kartu Budaya "Tahukah Kamu?" + Ruang Scroll Aman di atas FAB & Tab Bar
             SliverToBoxAdapter(
@@ -4860,6 +4953,16 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                                   iconColor = AppColors.danger;
                                   iconBg = AppColors.dangerBg;
                                   break;
+                                case 'closure_alert':
+                                  notifIcon = Icons.block_rounded;
+                                  iconColor = AppColors.danger;
+                                  iconBg = AppColors.dangerBg;
+                                  break;
+                                case 'closure_report':
+                                  notifIcon = Icons.report_problem_rounded;
+                                  iconColor = AppColors.terracotta;
+                                  iconBg = AppColors.warningBg;
+                                  break;
                                 case 'eticket':
                                   notifIcon = Icons.confirmation_number_rounded;
                                   iconColor = AppColors.forest;
@@ -4928,6 +5031,32 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                                             .findByCode(notif['ticketCode'] as String);
                                         if (ticket != null) {
                                           showTripETicketSheet(context, ticket);
+                                        }
+                                      } else if ((type == 'closure_alert' ||
+                                              type == 'closure_report') &&
+                                          notif['destinationId'] != null) {
+                                        final destId =
+                                            notif['destinationId'] as String;
+                                        final matchedPlace =
+                                            kAllSumbarDestinations.firstWhere(
+                                          (d) => d.id == destId,
+                                          orElse: () =>
+                                              kAllSumbarDestinations.first,
+                                        );
+                                        final closure =
+                                            DestinationClosureReportService
+                                                .instance
+                                                .getClosureStatus(destId);
+                                        if (closure != null) {
+                                          _showDestinationClosedDialog(
+                                            context,
+                                            matchedPlace,
+                                            closure,
+                                          );
+                                        } else {
+                                          _openDestinationDetailModal(
+                                            matchedPlace,
+                                          );
                                         }
                                       } else if (type == 'readiness_reminder' && notif['tripId'] != null) {
                                         final tripId = notif['tripId'] as String;

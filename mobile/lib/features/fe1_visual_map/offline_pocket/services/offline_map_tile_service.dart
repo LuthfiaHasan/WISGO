@@ -82,8 +82,14 @@ class OfflineMapTileService extends ChangeNotifier {
   OfflineMapTileService._();
   static final OfflineMapTileService instance = OfflineMapTileService._();
 
-  /// Pilihan radius cakupan peta offline (5 km hingga 50 km lintas kota/kabupaten)
-  static const List<double> supportedRadiusOptionsKm = [5.0, 15.0, 30.0, 50.0];
+  /// Pilihan radius cakupan peta offline (5 km hingga 100 km lintas provinsi)
+  static const List<double> supportedRadiusOptionsKm = [
+    5.0,
+    15.0,
+    30.0,
+    50.0,
+    100.0,
+  ];
 
   /// URL aktif untuk unduh & baca ubin offline (Mapbox Outdoors jika token aktif,
   /// atau Voyager modern sebagai fallback bebas layar blank).
@@ -154,15 +160,17 @@ class OfflineMapTileService extends ChangeNotifier {
     if (radiusKm <= 5) return 'Kawasan Wisata (Detail Penuh)';
     if (radiusKm <= 15) return 'Area Kecamatan & Akses Jalan';
     if (radiusKm <= 30) return '1 Kabupaten / Koridor Wisata';
-    return 'Lintas Kota / Jalur Panjang';
+    if (radiusKm <= 50) return 'Lintas Kota / Jalur Panjang';
+    return '1 Provinsi / Lintas Sumatera Barat';
   }
 
-  /// Rentang zoom adaptif agar cakupan luas (30–50 km) tetap cepat & hemat memori.
+  /// Rentang zoom adaptif agar cakupan luas (30–100 km) tetap cepat & hemat memori.
   static ({int minZoom, int maxZoom}) zoomRangeForRadius(double radiusKm) {
     if (radiusKm <= 5) return (minZoom: 11, maxZoom: 14);
     if (radiusKm <= 15) return (minZoom: 10, maxZoom: 13);
     if (radiusKm <= 30) return (minZoom: 9, maxZoom: 13);
-    return (minZoom: 9, maxZoom: 12);
+    if (radiusKm <= 50) return (minZoom: 9, maxZoom: 12);
+    return (minZoom: 8, maxZoom: 11);
   }
 
   Future<void> refreshStats() async {

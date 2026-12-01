@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Archive,
@@ -14,7 +14,12 @@ import {
   DestinationClosureReport,
   DestinationClosureReportCategory,
 } from '../types/contract';
-import { DestinationReportsRepo, DestinationsRepo } from '../services/dbRepository';
+import { DestinationReportsRepo } from '../services/dbRepository';
+import {
+  fetchClosureReportsWithBridge,
+  reopenClosedDestinationWithBridge,
+  resolveClosureReportWithBridge,
+} from '../services/api';
 
 interface DestinationReportsSubTabProps {
   destinations: Destination[];
@@ -55,6 +60,17 @@ export const DestinationReportsSubTab: React.FC<DestinationReportsSubTabProps> =
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'pending' | 'resolved'>('ALL');
   const [notesById, setNotesById] = useState<Record<string, string>>({});
 
+  useEffect(() => {
+    let active = true;
+    fetchClosureReportsWithBridge().then((res) => {
+      if (!active) return;
+      setReports(res.reports);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const closedDestinations = useMemo(
     () =>
       destinations.filter(
@@ -65,15 +81,18 @@ export const DestinationReportsSubTab: React.FC<DestinationReportsSubTabProps> =
     [destinations]
   );
 
+  const isPendingReport = (r: DestinationClosureReport) =>
+    r.status === 'pending' || r.status === 'PENDING_REVIEW';
+
   const filteredReports = useMemo(() => {
     return reports.filter((r) => {
-      if (statusFilter === 'pending') return r.status === 'pending';
-      if (statusFilter === 'resolved') return r.status !== 'pending';
+      if (statusFilter === 'pending') return isPendingReport(r);
+      if (statusFilter === 'resolved') return !isPendingReport(r);
       return true;
     });
   }, [reports, statusFilter]);
 
-  const pendingCount = reports.filter((r) => r.status === 'pending').length;
+  const pendingCount = reports.filter(isPendingReport).length;
   const tempClosedCount = closedDestinations.filter(
     (d) => d.operational_status === 'temporarily_closed'
   ).length;
@@ -81,12 +100,12 @@ export const DestinationReportsSubTab: React.FC<DestinationReportsSubTabProps> =
     (d) => d.operational_status === 'permanently_closed'
   ).length;
 
-  const handleResolve = (
+  const handleResolve = async (
     report: DestinationClosureReport,
     decision: 'temporarily_closed' | 'permanently_closed' | 'rejected'
   ) => {
     const note = notesById[report.id]?.trim();
-    const { reports: nextReports } = DestinationReportsRepo.resolveReport(
+    const { reports: nextReports, syncedRemote } = await resolveClosureReportWithBridge(
       report.id,
       decision,
       note
@@ -94,31 +113,33 @@ export const DestinationReportsSubTab: React.FC<DestinationReportsSubTabProps> =
     setReports(nextReports);
     onRefreshDestinations();
 
+    const syncSuffix = syncedRemote ? ' (Tersinkron ke Backend Go)' : '';
     if (decision === 'temporarily_closed') {
       showToast(
-        `"${report.destination_name}" ditandai Tutup Sementara (disembunyikan dari rekomendasi aktif).`,
+        `"${report.destination_name}" ditandai Tutup Sementara (disembunyikan dari rekomendasi aktif)${syncSuffix}.`,
         'warning'
       );
     } else if (decision === 'permanently_closed') {
       showToast(
-        `"${report.destination_name}" ditutup permanen / diarsipkan dari mobile (riwayat paspor lama tetap aman).`,
+        `"${report.destination_name}" ditutup permanen / diarsipkan dari mobile (riwayat paspor lama tetap aman)${syncSuffix}.`,
         'info'
       );
     } else {
-      showToast(`Laporan untuk "${report.destination_name}" ditolak — lokasi tetap aktif.`, 'success');
+      showToast(
+        `Laporan untuk "${report.destination_name}" ditolak — lokasi tetap aktif${syncSuffix}.`,
+        'success'
+      );
     }
   };
 
-  const handleReopenDestination = (dest: Destination) => {
-    DestinationsRepo.save({
-      ...dest,
-      operational_status: 'active',
-      closure_reason: undefined,
-      closed_at: undefined,
-      updated_at: new Date().toISOString(),
-    });
+  const handleReopenDestination = async (dest: Destination) => {
+    const relatedReport = reports.find((r) => r.destination_id === dest.id);
+    const { syncedRemote } = await reopenClosedDestinationWithBridge(dest, relatedReport?.id);
     onRefreshDestinations();
-    showToast(`"${dest.name}" diaktifkan kembali di Direktori & aplikasi mobile.`, 'success');
+    showToast(
+      `"${dest.name}" diaktifkan kembali di Direktori & aplikasi mobile${syncedRemote ? ' (Tersinkron ke Backend Go)' : ''}.`,
+      'success'
+    );
   };
 
   return (

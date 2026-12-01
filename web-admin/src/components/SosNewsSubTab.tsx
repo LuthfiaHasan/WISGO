@@ -275,10 +275,11 @@ export const SosNewsSubTab: React.FC<SosNewsSubTabProps> = ({
             )}
           </div>
           <p className="text-xs text-[#4A5248]">
-            Agregasi berita resmi kebencanaan, jalur lintas, dan info wisata dari{' '}
+            Kurasi berita resmi kebencanaan &amp; wisata dari{' '}
             <strong className="text-[#234B24]">sumbarkita.id</strong> &amp;{' '}
-            <strong className="text-red-800">sumbar.antaranews.com</strong> yang tayang langsung di layar{' '}
-            <code className="font-mono font-bold">hazard_sos_screen.dart</code> aplikasi Mobile.
+            <strong className="text-red-800">sumbar.antaranews.com</strong> (endpoint{' '}
+            <code className="font-mono font-bold">/api/v1/spatial/news</code>). Admin mengatur status tayang,
+            level bahaya, himbauan resmi Dispar, serta input rilis darurat manual untuk layar Siaga SOS Mobile.
           </p>
         </div>
 
@@ -476,7 +477,7 @@ export const SosNewsSubTab: React.FC<SosNewsSubTabProps> = ({
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
         >
           <form
             onSubmit={handleSave}

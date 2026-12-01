@@ -10,7 +10,7 @@ import '../../models/open_trip_model.dart';
 /// 3. Akun Media Sosial
 /// 4. Lisensi / Sertifikasi (Wajib untuk jalur berat / hard)
 /// 5. Pengalaman Penyelenggara
-/// (Upload KTP & Verifikasi Wajah dipindahkan khusus ke form pembuatan trip penyelenggara)
+/// (Upload KTP dipindahkan khusus ke form pembuatan trip penyelenggara)
 class VerifiedOrganizerSheet extends StatelessWidget {
   final VerifiedOrganizer organizer;
 
