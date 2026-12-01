@@ -42,11 +42,53 @@ class NetworkGpsMonitorService extends ChangeNotifier {
   String get gpsNote => _gpsNote;
 
   /// Memulai listener koneksi & GPS satelit secara aman (toleran lingkungan test/web).
-  Future<void> ensureStarted() async {
-    if (_started) return;
-    _started = true;
-    await _startConnectivityListener();
-    unawaited(_startSatelliteGpsTracking());
+  /// Secara default TIDAK memunculkan dialog izin lokasi OS secara mendadak di Beranda;
+  /// dialog izin lokasi OS diminta secara resmi pada layar LocationOnboardingScreen.
+  Future<void> ensureStarted({bool requestPermissionIfDenied = false}) async {
+    if (!_started) {
+      _started = true;
+      await _startConnectivityListener();
+    }
+    unawaited(
+      _startSatelliteGpsTracking(
+        requestPermissionIfDenied: requestPermissionIfDenied,
+      ),
+    );
+  }
+
+  /// Meminta persetujuan izin lokasi OS/Browser secara eksplisit (dipanggil saat
+  /// pengguna menekan tombol "Aktifkan Lokasi" di layar Izin Lokasi), lalu mulai
+  /// melacak GPS satelit sebelum masuk ke Beranda.
+  Future<LocationPermission> requestLocationPermissionAndStart() async {
+    if (!_started) {
+      _started = true;
+      await _startConnectivityListener();
+    }
+    try {
+      final serviceEnabled = await Geolocator.isLocationServiceEnabled();
+      if (!serviceEnabled) {
+        _gpsNote = 'GPS Perangkat Nonaktif (Pakai Titik Padang)';
+        notifyListeners();
+        return LocationPermission.denied;
+      }
+
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+      if (permission == LocationPermission.whileInUse ||
+          permission == LocationPermission.always) {
+        unawaited(
+          _startSatelliteGpsTracking(requestPermissionIfDenied: false),
+        );
+      } else {
+        _gpsNote = 'Izin GPS Ditolak (Pakai Titik Padang)';
+        notifyListeners();
+      }
+      return permission;
+    } catch (_) {
+      return LocationPermission.denied;
+    }
   }
 
   Future<void> _startConnectivityListener() async {
@@ -88,7 +130,9 @@ class NetworkGpsMonitorService extends ChangeNotifier {
   }
 
   /// Menjalankan pelacakan koordinat satelit GPS (berfungsi 100% tanpa internet).
-  Future<void> _startSatelliteGpsTracking() async {
+  Future<void> _startSatelliteGpsTracking({
+    bool requestPermissionIfDenied = false,
+  }) async {
     try {
       final serviceEnabled = await Geolocator.isLocationServiceEnabled();
       if (!serviceEnabled) {
@@ -98,7 +142,8 @@ class NetworkGpsMonitorService extends ChangeNotifier {
       }
 
       var permission = await Geolocator.checkPermission();
-      if (permission == LocationPermission.denied) {
+      if (permission == LocationPermission.denied &&
+          requestPermissionIfDenied) {
         permission = await Geolocator.requestPermission();
       }
       if (permission == LocationPermission.denied ||

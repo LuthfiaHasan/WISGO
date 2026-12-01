@@ -8,12 +8,15 @@ import '../../../core/widgets/crowd_badge.dart';
 import '../../auth/presentation/screens/login_screen.dart';
 import '../../auth/services/auth_session.dart';
 import '../../fair_price/data/models/fair_price_tariff_model.dart';
-import '../../fair_price/presentation/widgets/fair_price_barometer_table.dart';
 import '../../reports/presentation/widgets/destination_closure_report_sheet.dart';
+import '../../reports/presentation/widgets/lapor_pungli_sheet.dart';
 import '../../reports/services/destination_closure_report_service.dart';
 import '../../saved/presentation/widgets/destination_story_share_sheet.dart';
 import '../../saved/services/destination_review_store.dart';
 import '../models/destination_model.dart';
+import '../offline_pocket/services/offline_map_tile_service.dart';
+import '../offline_pocket/widgets/save_offline_map_sheet.dart';
+import 'widgets/destination_share_poster_sheet.dart';
 
 /// Halaman Panduan & Detail Lengkap Destinasi (FE-1)
 /// Tampilan clean, terstruktur dalam 3 tab (Panduan, Tarif & Fasilitas, Ulasan)
@@ -69,13 +72,30 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
         .reviewsForDestination(_matchedPlace);
     _extraReviewsCount = DestinationReviewStore.instance
         .extraCountFor(_matchedPlace.id);
+    _isSavedOffline = OfflineMapTileService.instance.isAreaDownloaded(
+      widget.destination.id,
+      areaName: widget.destination.name,
+    );
+    OfflineMapTileService.instance.addListener(_onOfflineMapChanged);
   }
 
   @override
   void dispose() {
+    OfflineMapTileService.instance.removeListener(_onOfflineMapChanged);
     DestinationClosureReportService.instance.closedDestinations
         .removeListener(_onClosureChanged);
     super.dispose();
+  }
+
+  void _onOfflineMapChanged() {
+    if (!mounted) return;
+    final nowSaved = OfflineMapTileService.instance.isAreaDownloaded(
+      widget.destination.id,
+      areaName: widget.destination.name,
+    );
+    if (nowSaved != _isSavedOffline) {
+      setState(() => _isSavedOffline = nowSaved);
+    }
   }
 
   void _onClosureChanged() {
@@ -139,16 +159,14 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                 padding: const EdgeInsets.only(right: 6),
                 child: Center(
                   child: _buildHeroCircleAction(
-                    icon: Icons.ios_share_rounded,
-                    tooltip: 'Bagikan Story Foto',
+                    icon: Icons.share_rounded,
+                    tooltip: 'Bagikan Poster Foto',
                     onTap: () {
-                      showModalBottomSheet(
-                        context: context,
-                        isScrollControlled: true,
-                        backgroundColor: Colors.transparent,
-                        builder: (_) => DestinationStoryShareSheet(
-                          place: _matchedPlace,
-                        ),
+                      showDestinationSharePosterSheet(
+                        context,
+                        destination: dest,
+                        rating: _matchedPlace.rating,
+                        facilities: _matchedPlace.facilities,
                       );
                     },
                   ),
@@ -190,20 +208,9 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                         : 'Simpan Offline',
                     isActive: _isSavedOffline,
                     onTap: () {
-                      setState(() => _isSavedOffline = !_isSavedOffline);
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          backgroundColor: AppColors.forest,
-                          behavior: SnackBarBehavior.floating,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          content: Text(
-                            _isSavedOffline
-                                ? '${dest.name} disimpan ke Kantong Offline.'
-                                : '${dest.name} dihapus dari Kantong Offline.',
-                          ),
-                        ),
+                      showSaveOfflineMapSheet(
+                        context,
+                        destination: dest,
                       );
                     },
                   ),
@@ -633,16 +640,59 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Row(
+              Row(
                 children: [
-                  Icon(Icons.auto_stories_rounded, size: 16, color: AppColors.forest),
-                  SizedBox(width: 6),
-                  Text(
-                    'Tentang Destinasi & Rute',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.ink,
+                  const Icon(Icons.auto_stories_rounded, size: 16, color: AppColors.forest),
+                  const SizedBox(width: 6),
+                  const Expanded(
+                    child: Text(
+                      'Tentang Destinasi & Rute',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.ink,
+                      ),
+                    ),
+                  ),
+                  InkWell(
+                    borderRadius: BorderRadius.circular(999),
+                    onTap: () {
+                      showDestinationSharePosterSheet(
+                        context,
+                        destination: dest,
+                        rating: _matchedPlace.rating,
+                        facilities: _matchedPlace.facilities,
+                      );
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.sage,
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: AppColors.sageBorder),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.photo_camera_back_rounded,
+                            size: 13,
+                            color: AppColors.forest,
+                          ),
+                          SizedBox(width: 4),
+                          Text(
+                            'Bagikan Foto',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.forest,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ],
@@ -1354,76 +1404,43 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
   }
 
   // ===========================================================================
-  // TAB 2: TARIF RESMI & FASILITAS LENGKAP
+  // TAB 2: TARIF RESMI, FASILITAS & LAPORAN LANGSUNG (TANPA BAROMETER)
   // ===========================================================================
-  void _openFairPriceBarometerSheet() {
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: AppColors.cream,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-      ),
-      builder: (ctx) => DraggableScrollableSheet(
-        initialChildSize: 0.85,
-        minChildSize: 0.5,
-        maxChildSize: 0.95,
-        expand: false,
-        builder: (_, scrollCtrl) => SafeArea(
-          top: false,
-          child: Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(top: 10, bottom: 4),
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: AppColors.warmBorder,
-                    borderRadius: BorderRadius.circular(99),
+  void _openDirectReportSheet({String initialTab = 'pungli'}) {
+    _runWithAuthGuard(
+      title: 'Masuk untuk Kirim Laporan',
+      description:
+          'Masuk ke akun WISGO agar laporan pungli, ketidaksesuaian tarif, atau fasilitas rusak Anda tercatat resmi oleh Satgas Dispar Sumbar.',
+      onAllowed: () {
+        showModalBottomSheet<void>(
+          context: context,
+          isScrollControlled: true,
+          backgroundColor: Colors.transparent,
+          builder: (_) => LaporPungliSheet(
+            initialTab: initialTab,
+            onSubmitSuccess: (ticket) {
+              if (!mounted) return;
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  backgroundColor: AppColors.forest,
+                  behavior: SnackBarBehavior.floating,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  content: Text(
+                    'Laporan Resmi #$ticket berhasil diteruskan ke Satgas!',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.white,
+                    ),
                   ),
                 ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(18, 4, 12, 8),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text(
-                      'Barometer Tarif Wajar',
-                      style: TextStyle(
-                        fontSize: 16.5,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.ink,
-                      ),
-                    ),
-                    IconButton(
-                      onPressed: () => Navigator.pop(ctx),
-                      icon: const Icon(
-                        Icons.close_rounded,
-                        size: 20,
-                        color: AppColors.muted,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Expanded(
-                child: ListView(
-                  controller: scrollCtrl,
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-                  children: [
-                    FairPriceBarometerTable(
-                      destinationData: _matchedPlace,
-                      selectedCategory: 'ALL',
-                    ),
-                  ],
-                ),
-              ),
-            ],
+              );
+            },
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 
@@ -1508,41 +1525,13 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Expanded(
-                    child: Text(
-                      'Rincian Biaya Resmi',
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.ink,
-                      ),
-                    ),
-                  ),
-                  GestureDetector(
-                    onTap: _openFairPriceBarometerSheet,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppColors.sage,
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: const Text(
-                        'Barometer →',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.forest,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
+              const Text(
+                'Rincian Biaya Resmi',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.ink,
+                ),
               ),
               const SizedBox(height: 3),
               Text(
@@ -1604,11 +1593,48 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                   ),
                 );
               }),
+              const SizedBox(height: 12),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: AppColors.creamSubtle,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: AppColors.warmBorder.withValues(alpha: 0.9),
+                  ),
+                ),
+                child: const Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      Icons.info_outline_rounded,
+                      size: 14,
+                      color: AppColors.muted,
+                    ),
+                    SizedBox(width: 7),
+                    Expanded(
+                      child: Text(
+                        'Catatan: Harga tiket dan retribusi dapat berubah sewaktu-waktu sesuai kebijakan pengelola.',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontStyle: FontStyle.italic,
+                          color: AppColors.muted,
+                          height: 1.38,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ],
           ),
         ),
                 const SizedBox(height: 12),
-                // Strip Ringkas Anti-Pungli & Pintasan Barometer Tarif Wajar (Tanpa Duplikasi Tabel/Foto)
+                // Kartu Laporan Langsung di Bagian Luar (Anti-Pungli & Fasilitas Rusak — Tanpa Barometer)
                 if (widget.fe2FairPriceSlot != null) ...[
                   const SizedBox(height: 4),
                   widget.fe2FairPriceSlot!,
@@ -1617,10 +1643,10 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                     width: double.infinity,
                     padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
-                      color: AppColors.sage.withValues(alpha: 0.45),
+                      color: AppColors.coralTint.withValues(alpha: 0.6),
                       borderRadius: BorderRadius.circular(18),
                       border: Border.all(
-                        color: AppColors.brush.withValues(alpha: 0.25),
+                        color: AppColors.terracotta.withValues(alpha: 0.28),
                       ),
                     ),
                     child: Column(
@@ -1629,17 +1655,20 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                         Row(
                           children: [
                             Container(
-                              width: 34,
-                              height: 34,
+                              width: 36,
+                              height: 36,
                               decoration: BoxDecoration(
-                                color: Colors.white.withValues(alpha: 0.85),
-                                borderRadius: BorderRadius.circular(10),
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(11),
+                                border: Border.all(
+                                  color: AppColors.terracotta.withValues(alpha: 0.2),
+                                ),
                               ),
                               alignment: Alignment.center,
                               child: const Icon(
-                                Icons.verified_user_rounded,
-                                size: 18,
-                                color: AppColors.forest,
+                                Icons.report_gmailerrorred_rounded,
+                                size: 19,
+                                color: AppColors.terracotta,
                               ),
                             ),
                             const SizedBox(width: 10),
@@ -1648,16 +1677,16 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    'Barometer Tarif Wajar (Anti-Pungli)',
+                                    'Lapor Pungli & Fasilitas Rusak',
                                     style: TextStyle(
-                                      fontSize: 13,
+                                      fontSize: 13.5,
                                       fontWeight: FontWeight.w800,
                                       color: AppColors.ink,
                                     ),
                                   ),
                                   SizedBox(height: 2),
                                   Text(
-                                    'Bandingkan tarif resmi vs batas wajar & laporkan jika ada pungli.',
+                                    'Temui tarif tidak wajar atau fasilitas rusak? Laporkan langsung ke Satgas Dispar Sumbar.',
                                     style: TextStyle(
                                       fontSize: 11.5,
                                       color: AppColors.muted,
@@ -1670,33 +1699,71 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                           ],
                         ),
                         const SizedBox(height: 12),
-                        SizedBox(
-                          width: double.infinity,
-                          height: 40,
-                          child: OutlinedButton.icon(
-                            onPressed: _openFairPriceBarometerSheet,
-                            icon: const Icon(
-                              Icons.balance_rounded,
-                              size: 16,
-                              color: AppColors.forest,
-                            ),
-                            label: const Text(
-                              'Lihat Barometer Tarif Wajar',
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.forest,
+                        Row(
+                          children: [
+                            Expanded(
+                              child: SizedBox(
+                                height: 40,
+                                child: ElevatedButton.icon(
+                                  onPressed: () => _openDirectReportSheet(
+                                    initialTab: 'pungli',
+                                  ),
+                                  icon: const Icon(
+                                    Icons.gavel_rounded,
+                                    size: 15,
+                                  ),
+                                  label: const Text(
+                                    'Lapor Pungli',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: AppColors.terracotta,
+                                    foregroundColor: Colors.white,
+                                    elevation: 0,
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                  ),
+                                ),
                               ),
                             ),
-                            style: OutlinedButton.styleFrom(
-                              backgroundColor:
-                                  Colors.white.withValues(alpha: 0.85),
-                              side: BorderSide(
-                                color: AppColors.brush.withValues(alpha: 0.35),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: SizedBox(
+                                height: 40,
+                                child: OutlinedButton.icon(
+                                  onPressed: () => _openDirectReportSheet(
+                                    initialTab: 'fasilitas',
+                                  ),
+                                  icon: const Icon(
+                                    Icons.build_circle_outlined,
+                                    size: 15,
+                                    color: AppColors.forest,
+                                  ),
+                                  label: const Text(
+                                    'Fasilitas Rusak',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.forest,
+                                    ),
+                                  ),
+                                  style: OutlinedButton.styleFrom(
+                                    backgroundColor: Colors.white,
+                                    side: const BorderSide(
+                                      color: AppColors.sageBorder,
+                                    ),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                  ),
+                                ),
                               ),
-                              shape: const StadiumBorder(),
                             ),
-                          ),
+                          ],
                         ),
                       ],
                     ),
