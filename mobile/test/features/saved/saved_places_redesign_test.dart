@@ -145,6 +145,16 @@ void main() {
 
   testWidgets('Usul Wisata modal opens and renders without unbounded layout error', (tester) async {
     await tester.binding.setSurfaceSize(const Size(430, 932));
+    ApiConfig.setAuthSession(
+      token: 'test-token',
+      user: const UserProfile(
+        id: 'usr-test-1',
+        phoneNumber: '+62 812-0000-0001',
+        fullName: 'Tester Wisata',
+        role: 'tourist',
+      ),
+    );
+    addTearDown(ApiConfig.clearAuth);
 
     await tester.pumpWidget(
       const MaterialApp(
@@ -165,6 +175,31 @@ void main() {
     expect(find.text('Ajukan Destinasi'), findsOneWidget);
     expect(find.text('Riwayat Usulan Saya'), findsOneWidget);
     expect(find.text('Isi Contoh Narasi'), findsNothing);
+  });
+
+  testWidgets('Guest tapping Usul Wisata navigates to LoginScreen instead of opening UsulDestinasiSheet', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(800, 1000));
+    ApiConfig.clearAuth();
+    addTearDown(ApiConfig.clearAuth);
+    expect(ApiConfig.isAuthenticated, isFalse);
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: SavedPlacesScreen(
+          initialTabIndex: 0,
+          initialLoading: false,
+          initialOfflineMode: false,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Usul Wisata'), findsOneWidget);
+    await tester.tap(find.text('Usul Wisata'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(LoginScreen), findsOneWidget);
+    expect(find.text('USUL DESTINASI WISATA BARU'), findsNothing);
   });
 
   testWidgets(

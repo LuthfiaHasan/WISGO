@@ -2115,12 +2115,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
         'iconAsset': 'assets/images/cat_usul.png',
         'iconColor': AppColors.warningDark,
         'bgColor': AppColors.warningBg,
-        'onTap': () => _runWithAuthGuard(
-              title: 'Masuk untuk Usul Wisata',
-              description:
-                  'Masuk dengan akun WISGO agar usulan hidden gem kamu dapat diverifikasi dan diberi poin XP.',
-              onAllowed: _openUsulDestinasiModal,
-            ),
+        'onTap': _openUsulDestinasiModal,
       },
     ];
   }
@@ -8395,7 +8390,15 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
   // ===========================================================================
   // MODAL 8: FORMULIR USULAN DESTINASI WISATA BARU (ITEM 13)
   // ===========================================================================
-  void _openUsulDestinasiModal() {
+  Future<void> _openUsulDestinasiModal() async {
+    if (_isCurrentGuest) {
+      final loggedIn = await Navigator.of(context).push<bool>(
+        MaterialPageRoute<bool>(
+          builder: (_) => const LoginScreen(),
+        ),
+      );
+      if (!mounted || (loggedIn != true && _isCurrentGuest)) return;
+    }
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
