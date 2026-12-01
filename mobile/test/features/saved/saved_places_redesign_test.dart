@@ -306,4 +306,51 @@ void main() {
       expect(find.text('Terverifikasi'), findsNothing);
     },
   );
+
+  testWidgets('SavedPlacesScreen renders Base64 Data URI cover_image from backend as MemoryImage', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(430, 932));
+    const pngBase64 =
+        'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+
+    ApiClient.testHttpClient = MockClient((request) async {
+      if (request.method == 'GET' && request.url.path == '/api/v1/destinations') {
+        return http.Response(
+          jsonEncode([
+            {
+              'id': 'dest-base64-1',
+              'slug': 'dest-base64-1',
+              'name': 'Puncak Bukik Base64',
+              'category': 'Alam & Geopark',
+              'city_regency': 'Kab. Agam',
+              'description': 'Destinasi uji sampul Base64 dari CMS admin.',
+              'cover_image': pngBase64,
+              'estimated_cost': 15000,
+              'distance_km': 42.0,
+              'travel_time_min': 65,
+            },
+          ]),
+          200,
+        );
+      }
+      return http.Response('[]', 200);
+    });
+    addTearDown(() => ApiClient.testHttpClient = null);
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: SavedPlacesScreen(
+          initialTabIndex: 0,
+          initialLoading: false,
+          initialOfflineMode: false,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Puncak Bukik Base64'), findsWidgets);
+    final memoryImages = find.byWidgetPredicate(
+      (w) => w is Image && w.image is MemoryImage,
+    );
+    expect(memoryImages, findsWidgets);
+  });
 }

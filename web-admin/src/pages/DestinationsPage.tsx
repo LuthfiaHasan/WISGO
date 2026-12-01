@@ -148,6 +148,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
     String(DEFAULT_NOTIFY_RADIUS_KM)
   );
   const [editorTab, setEditorTab] = useState<EditorTabKey>('A');
+  const [editorError, setEditorError] = useState<string>('');
   const [mapsPasteInput, setMapsPasteInput] = useState<string>('');
   const [mapsPasteStatus, setMapsPasteStatus] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [locatingGps, setLocatingGps] = useState<boolean>(false);
@@ -452,6 +453,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
       setNotifyRadiusInput(String(res.radiusKm));
     });
     setEditorTab('A');
+    setEditorError('');
     setMapsPasteInput('');
     setMapsPasteStatus(null);
     const defaultLat = -0.3056;
@@ -522,6 +524,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
   const handleOpenEditModal = (dest: Destination) => {
     setIsNewDest(false);
     setEditorTab('A');
+    setEditorError('');
     setMapsPasteInput('');
     setMapsPasteStatus(null);
     const normalizedCat = normalizeDestinationCategory(dest.category);
@@ -576,12 +579,26 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
     if (!editingDest) return;
     if (!editingDest.name.trim()) {
       setEditorTab('A');
+      setEditorError('Nama destinasi wisata wajib diisi.');
       return;
     }
+    if (!Number.isFinite(editingDest.latitude) || !Number.isFinite(editingDest.longitude)) {
+      setEditorTab('A');
+      setEditorError('Koordinat GPS (Latitude & Longitude) wajib diisi dengan angka valid.');
+      return;
+    }
+    const coverImage = (editingDest.cover_image || '').trim();
+    if (!coverImage) {
+      setEditorTab('C');
+      setEditorError('Foto sampul destinasi wajib diisi atau diunggah sebelum menyimpan.');
+      return;
+    }
+    setEditorError('');
 
     const cat = normalizeDestinationCategory(editingDest.category);
     const finalDest: Destination = {
       ...editingDest,
+      cover_image: coverImage,
       category: cat,
       category_id: categoryNameToId(cat),
       slug: editingDest.slug || toDestinationSlug(editingDest.name),
@@ -1227,6 +1244,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
       >
         {editingDest && (
           <form
+            noValidate
             onSubmit={handleSaveEditorForm}
             className="bg-[#F6F3EC] text-[#1B1F1A] rounded-[28px] border border-[#CFD8BE] shadow-2xl overflow-hidden max-h-[90vh] flex flex-col"
           >
@@ -1299,6 +1317,14 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
             </div>
 
             <div className="flex-1 min-h-0 overflow-y-auto p-6 space-y-5">
+              {editorError && (
+                <div
+                  role="alert"
+                  className="p-3.5 rounded-2xl bg-[#F26B4B]/15 border border-[#F26B4B]/40 text-xs font-bold text-[#9A2E17]"
+                >
+                  {editorError}
+                </div>
+              )}
               {/* PANEL A */}
               <div role="tabpanel" aria-labelledby="editor-tab-A" hidden={editorTab !== 'A'}>
                 <div className="space-y-5">
@@ -1951,10 +1977,12 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                       <div className="space-y-3">
                         <ImageDropzone
                           label="Foto Sampul Utama Destinasi"
+                          required
                           value={editingDest.cover_image}
-                          onChange={(dataUrl) =>
-                            setEditingDest({ ...editingDest, cover_image: dataUrl })
-                          }
+                          onChange={(dataUrl) => {
+                            setEditorError('');
+                            setEditingDest({ ...editingDest, cover_image: dataUrl });
+                          }}
                           onClear={() => setEditingDest({ ...editingDest, cover_image: '' })}
                           helperText="Unggah foto lanskap (JPG, PNG, WebP)."
                         />

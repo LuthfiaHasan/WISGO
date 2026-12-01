@@ -26,6 +26,9 @@ const (
 // ErrDuplicateHiddenGem menandakan usulan destinasi duplikat nama atau berada dalam radius <= 200m dari destinasi aktif/pending
 var ErrDuplicateHiddenGem = errors.New("destinasi sudah terdaftar atau terlalu berdekatan")
 
+// ErrInvalidCMSPayload menandakan payload CMS create/update gagal validasi domain
+var ErrInvalidCMSPayload = errors.New("data destinasi tidak valid")
+
 // DestinationNotifier antarmuka pengiriman notifikasi push saat destinasi baru diverifikasi/dipublikasikan
 type DestinationNotifier interface {
 	NotifyNewDestination(ctx context.Context, ev push.NewDestinationEvent) push.BroadcastResult
@@ -224,6 +227,11 @@ func (s *service) CreateCMSWithNotify(input models.Destination, notifyNearby boo
 	if strings.TrimSpace(input.Name) == "" {
 		return models.Destination{}, errors.New("Body JSON tidak valid; field 'name' wajib diisi.")
 	}
+	coverImage := strings.TrimSpace(input.CoverImage)
+	if err := common.ValidatePhotoURL(coverImage, common.DefaultMaxPhotoDataURILen, true); err != nil {
+		return models.Destination{}, fmt.Errorf("%w: Foto cover tidak valid: %v", ErrInvalidCMSPayload, err)
+	}
+	input.CoverImage = coverImage
 	if input.VerificationStatus == "" {
 		input.VerificationStatus = "verified"
 	}
@@ -235,6 +243,12 @@ func (s *service) CreateCMSWithNotify(input models.Destination, notifyNearby boo
 }
 
 func (s *service) UpdateCMS(id string, payload models.Destination) (*models.Destination, error) {
+	if coverImage := strings.TrimSpace(payload.CoverImage); coverImage != "" {
+		if err := common.ValidatePhotoURL(coverImage, common.DefaultMaxPhotoDataURILen, false); err != nil {
+			return nil, fmt.Errorf("%w: Foto cover tidak valid: %v", ErrInvalidCMSPayload, err)
+		}
+		payload.CoverImage = coverImage
+	}
 	return s.repo.UpdateCMS(id, payload)
 }
 

@@ -2,6 +2,7 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/localization/app_locale.dart';
+import '../../saved/presentation/widgets/review_photo_helper.dart';
 import '../data/destination_repository.dart';
 import '../models/destination_model.dart';
 import 'virtual_tour_360_screen.dart';
@@ -515,7 +516,9 @@ class _VirtualTour360GalleryScreenState
   }
 
   Widget _buildPanoramaCard(DestinationModel dest) {
-    final hasNetworkCover = dest.coverImage.startsWith('http');
+    final trimmedCover = dest.coverImage.trim();
+    final hasSupportedCover = trimmedCover.startsWith('http') ||
+        isReviewPhotoDataUri(trimmedCover);
     final isBeLive = _syncedIds.contains(dest.id);
     final sceneCount = dest.scenes360.isNotEmpty ? dest.scenes360.length : 2;
     final hotspotCount = dest.scenes360.fold<int>(
@@ -546,11 +549,11 @@ class _VirtualTour360GalleryScreenState
             fit: StackFit.expand,
             children: [
               // Cover Panorama Photo
-              if (hasNetworkCover)
-                Image.network(
-                  dest.coverImage,
+              if (hasSupportedCover)
+                ReviewPhotoImage(
+                  photoUrl: trimmedCover,
                   fit: BoxFit.cover,
-                  errorBuilder: (_, __, ___) => Image.asset(
+                  errorBuilder: (_) => Image.asset(
                     'assets/images/panorama_sumbar_default.jpg',
                     fit: BoxFit.cover,
                   ),

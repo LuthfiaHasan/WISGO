@@ -2,6 +2,7 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/localization/app_locale.dart';
+import '../../saved/presentation/widgets/review_photo_helper.dart';
 import '../data/destination_repository.dart';
 import '../models/destination_model.dart';
 
@@ -90,18 +91,21 @@ class _VirtualTour360ScreenState extends State<VirtualTour360Screen> {
         return candidate;
       }
     }
-    if (_dest.coverImage.isNotEmpty && _dest.coverImage.startsWith('http')) {
-      return _dest.coverImage;
+    if (_isSupportedCoverImage(_dest.coverImage)) {
+      return _dest.coverImage.trim();
     }
     return null;
+  }
+
+  bool _isSupportedCoverImage(String raw) {
+    final trimmed = raw.trim();
+    return trimmed.startsWith('http') || isReviewPhotoDataUri(trimmed);
   }
 
   Widget _buildPanoramaPhotoTile({bool flipX = false}) {
     final url = _resolvedNetworkPanoramaUrl();
     final fallbackCover =
-        (_dest.coverImage.isNotEmpty && _dest.coverImage.startsWith('http'))
-            ? _dest.coverImage
-            : null;
+        _isSupportedCoverImage(_dest.coverImage) ? _dest.coverImage.trim() : null;
 
     Widget buildAssetFallback() => Image.asset(
           'assets/images/panorama_sumbar_default.jpg',
@@ -111,8 +115,8 @@ class _VirtualTour360ScreenState extends State<VirtualTour360Screen> {
         );
 
     final Widget imageWidget = url != null
-        ? Image.network(
-            url,
+        ? ReviewPhotoImage(
+            photoUrl: url,
             fit: BoxFit.cover,
             width: double.infinity,
             height: double.infinity,
@@ -131,14 +135,14 @@ class _VirtualTour360ScreenState extends State<VirtualTour360Screen> {
                 ),
               );
             },
-            errorBuilder: (_, __, ___) {
+            errorBuilder: (_) {
               if (fallbackCover != null && fallbackCover != url) {
-                return Image.network(
-                  fallbackCover,
+                return ReviewPhotoImage(
+                  photoUrl: fallbackCover,
                   fit: BoxFit.cover,
                   width: double.infinity,
                   height: double.infinity,
-                  errorBuilder: (_, __, ___) => buildAssetFallback(),
+                  errorBuilder: (_) => buildAssetFallback(),
                 );
               }
               return buildAssetFallback();

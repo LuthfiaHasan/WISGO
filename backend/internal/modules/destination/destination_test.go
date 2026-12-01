@@ -1282,3 +1282,70 @@ func TestGetDestinations_UsesAdminGlobalDiscoveryRadiusWhenOmitted(t *testing.T)
 		t.Fatalf("expected Harau with explicit radius_km=150 override, got %+v", listExplicit)
 	}
 }
+
+func TestCMS_UpdateCoverImagePersistenceAndValidation(t *testing.T) {
+	r := setupTestRouter()
+
+	const validWebPDataURI = "data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA="
+
+	// 1. Update cover_image with valid Base64 WebP Data URI persists via GET
+	updatePayload, _ := json.Marshal(map[string]any{
+		"cover_image": validWebPDataURI,
+	})
+	reqPut := httptest.NewRequest(http.MethodPut, "/api/v1/admin/destinations/dest-001", bytes.NewBuffer(updatePayload))
+	reqPut.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+	reqPut.Header.Set("Content-Type", "application/json")
+	recPut := httptest.NewRecorder()
+	r.ServeHTTP(recPut, reqPut)
+
+	if recPut.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK updating cover_image, got %d: %s", recPut.Code, recPut.Body.String())
+	}
+
+	reqGet := httptest.NewRequest(http.MethodGet, "/api/v1/destinations/dest-001", nil)
+	recGet := httptest.NewRecorder()
+	r.ServeHTTP(recGet, reqGet)
+	if recGet.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK on GET destination, got %d", recGet.Code)
+	}
+	var got models.Destination
+	if err := json.Unmarshal(recGet.Body.Bytes(), &got); err != nil {
+		t.Fatalf("failed to decode destination response: %v", err)
+	}
+	if got.CoverImage != validWebPDataURI {
+		t.Fatalf("expected cover_image to persist %q, got %q", validWebPDataURI, got.CoverImage)
+	}
+
+	// 2. Reject invalid cover_image formats on PUT and POST with 400 Bad Request
+	for _, badCover := range []string{"javascript:alert(1)", "data:image/png;base64,!!!invalid!!!"} {
+		badPutBody, _ := json.Marshal(map[string]any{"cover_image": badCover})
+		reqBadPut := httptest.NewRequest(http.MethodPut, "/api/v1/admin/destinations/dest-001", bytes.NewBuffer(badPutBody))
+		reqBadPut.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+		reqBadPut.Header.Set("Content-Type", "application/json")
+		recBadPut := httptest.NewRecorder()
+		r.ServeHTTP(recBadPut, reqBadPut)
+		if recBadPut.Code != http.StatusBadRequest {
+			t.Fatalf("expected 400 Bad Request on PUT invalid cover_image %q, got %d: %s", badCover, recBadPut.Code, recBadPut.Body.String())
+		}
+
+		badPostBody, _ := json.Marshal(map[string]any{"name": "Destinasi Uji", "cover_image": badCover})
+		reqBadPost := httptest.NewRequest(http.MethodPost, "/api/v1/admin/destinations", bytes.NewBuffer(badPostBody))
+		reqBadPost.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+		reqBadPost.Header.Set("Content-Type", "application/json")
+		recBadPost := httptest.NewRecorder()
+		r.ServeHTTP(recBadPost, reqBadPost)
+		if recBadPost.Code != http.StatusBadRequest {
+			t.Fatalf("expected 400 Bad Request on POST invalid cover_image %q, got %d: %s", badCover, recBadPost.Code, recBadPost.Body.String())
+		}
+	}
+
+	// 3. PostgresRepository with nil DB still updates fallback CoverImage without panicking
+	pgRepo := NewPostgresRepository(nil)
+	updated, err := pgRepo.UpdateCMS("dest-001", models.Destination{CoverImage: "https://example.com/updated-pg.jpg"})
+	if err != nil {
+		t.Fatalf("expected nil-DB UpdateCMS to succeed, got err: %v", err)
+	}
+	if updated.CoverImage != "https://example.com/updated-pg.jpg" {
+		t.Fatalf("expected updated CoverImage on postgresRepository, got %q", updated.CoverImage)
+	}
+}

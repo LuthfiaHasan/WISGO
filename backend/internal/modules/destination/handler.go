@@ -433,6 +433,10 @@ func (h *Handler) UpdateDestination(c *gin.Context) {
 
 	updated, err := h.service.UpdateCMS(id, payload)
 	if err != nil {
+		if errors.Is(err, ErrInvalidCMSPayload) {
+			c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": err.Error()})
+			return
+		}
 		c.JSON(http.StatusNotFound, gin.H{"status": "error", "message": "Destinasi tidak ditemukan"})
 		return
 	}

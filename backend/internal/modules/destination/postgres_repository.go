@@ -458,13 +458,18 @@ func (r *postgresRepository) UpdateCMS(id string, payload models.Destination) (*
 	if payload.CrowdLevel != "" {
 		d.CrowdLevel = payload.CrowdLevel
 	}
+	if cover := strings.TrimSpace(payload.CoverImage); cover != "" {
+		d.CoverImage = cover
+	}
 	d.UpdatedAt = time.Now()
 
-	_, _ = r.db.Exec(`
-		UPDATE destinations
-		SET name = $1, category_id = $2, category = $3, city_regency = $4, description = $5, crowd_level = $6, updated_at = $7
-		WHERE id = $8;
-	`, d.Name, d.CategoryID, d.Category, d.CityRegency, d.Description, d.CrowdLevel, d.UpdatedAt, d.ID)
+	if r.db != nil {
+		_, _ = r.db.Exec(`
+			UPDATE destinations
+			SET name = $1, category_id = $2, category = $3, city_regency = $4, description = $5, crowd_level = $6, cover_image = $7, updated_at = $8
+			WHERE id = $9;
+		`, d.Name, d.CategoryID, d.Category, d.CityRegency, d.Description, d.CrowdLevel, d.CoverImage, d.UpdatedAt, d.ID)
+	}
 
 	_, _ = r.fallback.UpdateCMS(id, payload)
 	return d, nil

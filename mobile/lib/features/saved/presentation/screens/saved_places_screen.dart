@@ -1621,10 +1621,10 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
         fit: StackFit.expand,
         children: [
           Container(color: AppColors.forest),
-          Image.network(
-            hero.imageUrl,
+          ReviewPhotoImage(
+            photoUrl: hero.imageUrl,
             fit: BoxFit.cover,
-            errorBuilder: (_, __, ___) => Container(color: AppColors.forest),
+            errorBuilder: (_) => Container(color: AppColors.forest),
           ),
           // Smooth Editorial Bottom Scrim
           Container(
@@ -7006,10 +7006,10 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                               child: Stack(
                                 fit: StackFit.expand,
                                 children: [
-                                  Image.network(
-                                    photoUrl,
+                                  ReviewPhotoImage(
+                                    photoUrl: photoUrl,
                                     fit: BoxFit.cover,
-                                    errorBuilder: (_, __, ___) => Image.asset(
+                                    errorBuilder: (_) => Image.asset(
                                       'assets/images/splash_bg_1.jpg',
                                       fit: BoxFit.cover,
                                     ),
@@ -7033,10 +7033,10 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                                         sigmaY: 8,
                                         tileMode: TileMode.clamp,
                                       ),
-                                      child: Image.network(
-                                        photoUrl,
+                                      child: ReviewPhotoImage(
+                                        photoUrl: photoUrl,
                                         fit: BoxFit.cover,
-                                        errorBuilder: (_, __, ___) => Image.asset(
+                                        errorBuilder: (_) => Image.asset(
                                           'assets/images/splash_bg_1.jpg',
                                           fit: BoxFit.cover,
                                         ),

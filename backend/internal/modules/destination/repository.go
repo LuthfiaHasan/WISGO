@@ -294,6 +294,9 @@ func (r *inMemoryRepository) UpdateCMS(id string, payload models.Destination) (*
 			if payload.CrowdLevel != "" {
 				r.destinations[i].CrowdLevel = payload.CrowdLevel
 			}
+			if cover := strings.TrimSpace(payload.CoverImage); cover != "" {
+				r.destinations[i].CoverImage = cover
+			}
 			if payload.MedanIndicator != nil {
 				r.destinations[i].MedanIndicator = payload.MedanIndicator
 			}
