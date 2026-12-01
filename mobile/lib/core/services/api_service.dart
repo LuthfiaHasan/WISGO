@@ -147,6 +147,22 @@ class ApiService {
     return await ApiClient.get('/destinations', queryParams: params);
   }
 
+  /// Ambil setelan radius notifikasi & penemuan destinasi aktif dari server (default 100 km).
+  static Future<double> getDiscoveryRadiusKm({double fallback = 100.0}) async {
+    try {
+      final res = await ApiClient.get('/settings/discovery-radius');
+      if (res.isSuccess && res.data is Map<String, dynamic>) {
+        final raw = (res.data as Map<String, dynamic>)['discovery_radius_km'];
+        if (raw is num && raw.isFinite && raw > 0) {
+          return raw.toDouble().clamp(10.0, 500.0).toDouble();
+        }
+      }
+    } catch (_) {
+      // Gunakan fallback saat luring atau mock tanpa endpoint settings.
+    }
+    return fallback;
+  }
+
   /// Ambil detail destinasi, 5 indikator medan, tips, dan tarif Perda
   static Future<ApiResponse<dynamic>> getDestinationDetail(
     String idOrSlug, {

@@ -789,6 +789,114 @@ void main() {
         expect(find.byIcon(Icons.fact_check_rounded), findsOneWidget);
       },
     );
+
+    testWidgets(
+      'Delayed GPS resolves BEFORE calling newly_approved & notifications and excludes destinations > 100km from popup',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(430, 932));
+        SharedPreferences.setMockInitialValues({});
+
+        final newlyQueries = <Map<String, String>>[];
+        final notifQueries = <Map<String, String>>[];
+        final farDestWithoutGps = buildNewDestinationJson(
+          id: 'dest-far-258',
+          name: 'eww',
+          distanceKm: 258.9,
+        )
+          ..['latitude'] = 0.503396
+          ..['longitude'] = 101.420685;
+
+        ApiClient.testHttpClient = MockClient((request) async {
+          if (request.url.path.endsWith('/settings/discovery-radius')) {
+            return http.Response(
+              jsonEncode({
+                'status': 'success',
+                'data': {'discovery_radius_km': 100},
+              }),
+              200,
+              headers: {'content-type': 'application/json'},
+            );
+          }
+          if (request.url.path.endsWith('/destinations')) {
+            if (request.url.queryParameters['newly_approved'] == 'true') {
+              newlyQueries.add(request.url.queryParameters);
+              // Simulate a server response still containing a 258.9 km destination
+              return http.Response(
+                jsonEncode([farDestWithoutGps]),
+                200,
+                headers: {'content-type': 'application/json'},
+              );
+            }
+            return http.Response(
+              jsonEncode([farDestWithoutGps]),
+              200,
+              headers: {'content-type': 'application/json'},
+            );
+          }
+          if (request.url.path.endsWith('/notifications')) {
+            notifQueries.add(request.url.queryParameters);
+            return http.Response(
+              jsonEncode({'status': 'ok', 'total': 0, 'notifications': []}),
+              200,
+              headers: {'content-type': 'application/json'},
+            );
+          }
+          return http.Response(
+            jsonEncode({'status': 'success', 'data': []}),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        });
+
+        // 1. Slow GPS (50ms) -> every newly_approved and notification request must already contain lat & lng (no pre-GPS race)
+        await tester.pumpWidget(
+          MaterialApp(
+            home: SavedPlacesScreen(
+              initialOfflineMode: false,
+              initialLoading: false,
+              onFetchDeviceGps: () async {
+                await Future<void>.delayed(const Duration(milliseconds: 50));
+                return (lat: -0.9471, lng: 100.4172);
+              },
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(newlyQueries, isNotEmpty);
+        expect(
+          newlyQueries.every(
+            (q) => q['lat'] == '-0.9471' && q['lng'] == '100.4172',
+          ),
+          isTrue,
+        );
+        expect(notifQueries, isNotEmpty);
+        expect(
+          notifQueries.every(
+            (q) => q['lat'] == '-0.9471' && q['lng'] == '100.4172',
+          ),
+          isTrue,
+        );
+        // Even with GPS resolved, destination > 100km from Padang must NOT show in showcase/popup
+        expect(find.text('Baru Disetujui di Sekitarmu'), findsNothing);
+        expect(find.text('Jelajahi Lokasi'), findsNothing);
+
+        // 2. Without GPS too, out-of-radius destination (distance_km: 258.9 > 100 km) must NEVER show in showcase or popup
+        await tester.pumpWidget(
+          const MaterialApp(
+            home: SavedPlacesScreen(
+              key: ValueKey('no-gps-out-of-radius'),
+              initialOfflineMode: false,
+              initialLoading: false,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Baru Disetujui di Sekitarmu'), findsNothing);
+        expect(find.text('Jelajahi Lokasi'), findsNothing);
+      },
+    );
   });
 
   group('Shared Data URI Photo Renderer, Submission Metadata & ApiService Contracts', () {

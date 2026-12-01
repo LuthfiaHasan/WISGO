@@ -146,9 +146,13 @@ func (r *inMemoryRepository) FindAllWithSpatial(params SpatialFilterParams) []mo
 			}
 		}
 
-		if params.HasUserGPS && params.RadiusKm > 0 {
-			straightKm := common.CalculateHaversineDistance(params.UserLat, params.UserLng, d.Latitude, d.Longitude) / 1000.0
-			if straightKm > params.RadiusKm {
+		if params.RadiusKm > 0 {
+			if params.HasUserGPS {
+				straightKm := common.CalculateHaversineDistance(params.UserLat, params.UserLng, d.Latitude, d.Longitude) / 1000.0
+				if straightKm > params.RadiusKm {
+					continue
+				}
+			} else if params.NewlyApproved && d.DistanceKm > params.RadiusKm {
 				continue
 			}
 		}

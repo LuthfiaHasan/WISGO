@@ -165,6 +165,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
   DateTime? _lastBerandaRefreshAt;
   double? _userLat;
   double? _userLng;
+  double _activeDiscoveryRadiusKm = 100.0;
   String _currentExploreRegion = 'ALL';
   String _currentExploreType = 'ALL';
   final TextEditingController _searchController = TextEditingController();
@@ -509,12 +510,53 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
             _refreshBerandaData(force: true, triggerPopup: true),
       ),
     );
-    unawaited(_resolveAndSyncDeviceGps());
-    unawaited(_refreshBerandaData(force: true));
+    unawaited(_bootstrapBerandaData());
     _fetchOpenTripsFromBackend();
     if (ApiConfig.isAuthenticated) {
       _fetchSavedPlacesFromBackend();
     }
+  }
+
+  Future<void> _bootstrapBerandaData() async {
+    if (!mounted) return;
+    _lastBerandaRefreshAt = _now();
+    await Future.wait([
+      _resolveAndSyncDeviceGps(fetchAfterSync: false),
+      _fetchActiveDiscoveryRadius(),
+      _fetchDestinationsFromBackend(),
+    ]);
+    if (!mounted || _isOfflineMode) return;
+    await Future.wait([
+      _fetchNewlyApprovedDestinations(triggerPopup: true),
+      _fetchLiveNotificationsFromBackend(),
+    ]);
+  }
+
+  Future<void> _fetchActiveDiscoveryRadius() async {
+    if (_isOfflineMode) return;
+    final resolved = await ApiService.getDiscoveryRadiusKm(
+      fallback: _activeDiscoveryRadiusKm,
+    );
+    if (!mounted) return;
+    _activeDiscoveryRadiusKm = resolved;
+  }
+
+  bool _isWithinDiscoveryRadius(SavedDestinationModel item) {
+    final lat = _userLat;
+    final lng = _userLng;
+    final destLat = item.latitude;
+    final destLng = item.longitude;
+    if (lat != null &&
+        lng != null &&
+        _isValidGps(lat, lng) &&
+        destLat != null &&
+        destLng != null &&
+        _isValidGps(destLat, destLng)) {
+      final straightKm =
+          Geolocator.distanceBetween(lat, lng, destLat, destLng) / 1000.0;
+      return straightKm <= _activeDiscoveryRadiusKm;
+    }
+    return item.distanceKm <= _activeDiscoveryRadiusKm;
   }
 
   bool _isValidGps(double lat, double lng) {
@@ -529,14 +571,18 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
     }
     if (_isOfflineMode) return null;
     try {
-      final permission = await Geolocator.checkPermission();
+      final permission = await Geolocator.checkPermission().timeout(
+        const Duration(seconds: 2),
+      );
       if (permission != LocationPermission.whileInUse &&
           permission != LocationPermission.always) {
         return null;
       }
       if (!kIsWeb) {
         try {
-          final lastKnown = await Geolocator.getLastKnownPosition();
+          final lastKnown = await Geolocator.getLastKnownPosition().timeout(
+            const Duration(seconds: 2),
+          );
           if (lastKnown != null &&
               _isValidGps(lastKnown.latitude, lastKnown.longitude)) {
             return (lat: lastKnown.latitude, lng: lastKnown.longitude);
@@ -560,7 +606,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
     return null;
   }
 
-  Future<void> _resolveAndSyncDeviceGps() async {
+  Future<void> _resolveAndSyncDeviceGps({bool fetchAfterSync = true}) async {
     if (_isOfflineMode && widget.onFetchDeviceGps == null) return;
     try {
       final coords = await _fetchDeviceGpsCoords();
@@ -574,7 +620,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
         lat: coords.lat,
         lng: coords.lng,
       );
-      if (!mounted || _isOfflineMode) return;
+      if (!fetchAfterSync || !mounted || _isOfflineMode) return;
       await Future.wait([
         _fetchNewlyApprovedDestinations(),
         _fetchLiveNotificationsFromBackend(),
@@ -700,11 +746,21 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
       if (response.isSuccess) {
         fresh = response.data != null
             ? _extractDestinationModels(response.data)
-                .where(_isNewlyApprovedDestination)
+                .where(
+                  (d) =>
+                      _isNewlyApprovedDestination(d) &&
+                      _isWithinDiscoveryRadius(d),
+                )
                 .toList()
             : <SavedDestinationModel>[];
       } else {
-        fresh = _destinations.where(_isNewlyApprovedDestination).toList();
+        fresh = _destinations
+            .where(
+              (d) =>
+                  _isNewlyApprovedDestination(d) &&
+                  _isWithinDiscoveryRadius(d),
+            )
+            .toList();
       }
       if (!mounted) return;
       setState(() {
@@ -734,7 +790,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
       SavedDestinationModel? unseen;
       for (final item in candidates) {
         final id = item.id.trim();
-        if (id.isEmpty) continue;
+        if (id.isEmpty || !_isWithinDiscoveryRadius(item)) continue;
         final alreadySeen =
             await PushNotificationService.instance.hasSeenNewDestination(id);
         if (!mounted || _isOfflineMode || _activeTabIndex != 0) {
@@ -782,7 +838,13 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
     }
     _lastBerandaRefreshAt = now;
     await Future.wait([
+      if (_userLat == null || _userLng == null)
+        _resolveAndSyncDeviceGps(fetchAfterSync: false),
+      _fetchActiveDiscoveryRadius(),
       _fetchDestinationsFromBackend(showFeedback: showFeedback),
+    ]);
+    if (!mounted || _isOfflineMode) return;
+    await Future.wait([
       _fetchNewlyApprovedDestinations(triggerPopup: triggerPopup),
       _fetchLiveNotificationsFromBackend(),
     ]);

@@ -1359,3 +1359,60 @@ func TestCMS_UpdateCoverImagePersistenceAndValidation(t *testing.T) {
 		t.Fatalf("expected CreateCMS upsert to add 1 row, got delta %d", len(afterList)-beforeCount)
 	}
 }
+
+func TestGetDestinations_NewlyApprovedWithoutGPS_FiltersByAdminRadius(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	repo := NewRepository()
+	now := time.Now()
+
+	repo.CreateCMS(models.Destination{
+		ID:                 "dest-no-gps-far",
+		Name:               "eww",
+		CityRegency:        "Kota Padang",
+		Latitude:           0.503396,
+		Longitude:          101.420685,
+		DistanceKm:         258.9,
+		VerificationStatus: "verified",
+		VerifiedAt:         &now,
+	})
+	repo.CreateCMS(models.Destination{
+		ID:                 "dest-no-gps-near",
+		Name:               "aw",
+		CityRegency:        "Kota Bukittinggi",
+		Latitude:           -0.3056,
+		Longitude:          100.3692,
+		DistanceKm:         94.4,
+		VerificationStatus: "verified",
+		VerifiedAt:         &now,
+	})
+
+	pushSvc := push.NewService(push.NewRepository(), nil, 100)
+	svc := NewServiceWithNotifier(repo, pushSvc, 100)
+	cache := middleware.NewInMemoryTTLCache(5 * time.Minute)
+	handler := NewHandler(svc, cache)
+	handler.RegisterRoutes(r.Group("/api/v1"))
+
+	// 1. Default 100km without GPS excludes distance_km=258.9 and keeps 94.4
+	rec100 := httptest.NewRecorder()
+	r.ServeHTTP(rec100, httptest.NewRequest(http.MethodGet, "/api/v1/destinations?newly_approved=true&recent_days=14", nil))
+	var list100 []models.Destination
+	_ = json.Unmarshal(rec100.Body.Bytes(), &list100)
+	if len(list100) != 1 || list100[0].ID != "dest-no-gps-near" {
+		t.Fatalf("expected only dest-no-gps-near within 100km without GPS, got %+v", list100)
+	}
+
+	// 2. Lowering admin radius to 50km excludes 94.4km as well
+	if _, err := pushSvc.SetDiscoveryRadiusKm(50); err != nil {
+		t.Fatalf("SetDiscoveryRadiusKm(50) failed: %v", err)
+	}
+	cache.FlushAll()
+
+	rec50 := httptest.NewRecorder()
+	r.ServeHTTP(rec50, httptest.NewRequest(http.MethodGet, "/api/v1/destinations?newly_approved=true&recent_days=14", nil))
+	var list50 []models.Destination
+	_ = json.Unmarshal(rec50.Body.Bytes(), &list50)
+	if len(list50) != 0 {
+		t.Fatalf("expected 0 destinations within 50km without GPS, got %+v", list50)
+	}
+}
