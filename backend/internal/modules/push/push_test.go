@@ -742,3 +742,9 @@ func TestPushService_DiscoveryRadiusSettingAndBroadcastFilter(t *testing.T) {
 		t.Fatalf("expected 1 broadcast within 120km global radius, got %d", len(got))
 	}
 }
+
+func TestPostgresRadiusBroadcastsQuery_ExplicitDoublePrecisionCast(t *testing.T) {
+	if !strings.Contains(listRadiusBroadcastsGPSQuery, "$3::double precision") {
+		t.Fatalf("expected PostgreSQL radius broadcast query to explicitly cast $3::double precision for float64 support, got:\n%s", listRadiusBroadcastsGPSQuery)
+	}
+}

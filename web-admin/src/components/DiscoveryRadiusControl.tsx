@@ -36,6 +36,7 @@ export const DiscoveryRadiusControl: React.FC<DiscoveryRadiusControlProps> = ({
     setDraftInput(String(clamped));
     if (!forceSave && clamped === radiusKm && nextKm === clamped) return;
 
+    onChange(clamped);
     setSaving(true);
     try {
       const res = await updateDiscoveryRadiusSetting(clamped);
@@ -80,10 +81,22 @@ export const DiscoveryRadiusControl: React.FC<DiscoveryRadiusControlProps> = ({
           type="number"
           min={MIN_NOTIFY_RADIUS_KM}
           max={MAX_NOTIFY_RADIUS_KM}
-          step={5}
+          step={1}
           disabled={saving}
           value={draftInput}
-          onChange={(e) => setDraftInput(e.target.value)}
+          onChange={(e) => {
+            const raw = e.target.value;
+            setDraftInput(raw);
+            const parsed = Number(raw);
+            if (
+              raw.trim() !== '' &&
+              Number.isFinite(parsed) &&
+              parsed >= MIN_NOTIFY_RADIUS_KM &&
+              parsed <= MAX_NOTIFY_RADIUS_KM
+            ) {
+              onChange(Math.round(parsed));
+            }
+          }}
           onKeyDown={(e) => {
             if (e.key === 'Enter') {
               e.preventDefault();

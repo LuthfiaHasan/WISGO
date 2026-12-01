@@ -299,6 +299,35 @@ func (r *postgresRepository) SaveRadiusBroadcast(rec RadiusNotificationRecord) e
 	return err
 }
 
+const listRadiusBroadcastsGPSQuery = `
+	SELECT
+		id,
+		notification_type,
+		title,
+		message,
+		COALESCE(reference_id, ''),
+		COALESCE(target_scope, 'radius_broadcast'),
+		COALESCE(target_lat, 0),
+		COALESCE(target_lng, 0),
+		CASE WHEN $3::double precision > 0 THEN $3::double precision ELSE COALESCE(radius_km, 100.0) END,
+		ST_Distance(
+			ST_SetSRID(ST_MakePoint(target_lng, target_lat), 4326)::geography,
+			ST_SetSRID(ST_MakePoint($2, $1), 4326)::geography
+		) / 1000.0 AS distance_km,
+		created_at
+	FROM notifikasi
+	WHERE target_scope = 'radius_broadcast'
+	  AND target_lat IS NOT NULL
+	  AND target_lng IS NOT NULL
+	  AND ST_DWithin(
+		  ST_SetSRID(ST_MakePoint(target_lng, target_lat), 4326)::geography,
+		  ST_SetSRID(ST_MakePoint($2, $1), 4326)::geography,
+		  (CASE WHEN $3::double precision > 0 THEN $3::double precision ELSE COALESCE(radius_km, 100.0) END) * 1000.0
+	  )
+	ORDER BY created_at DESC
+	LIMIT 20;
+`
+
 func (r *postgresRepository) ListRadiusBroadcasts(lat, lng float64, hasGPS bool, globalRadiusKm float64) ([]RadiusNotificationRecord, error) {
 	if r.db == nil {
 		return nil, errors.New("koneksi database belum tersedia")
@@ -310,35 +339,7 @@ func (r *postgresRepository) ListRadiusBroadcasts(lat, lng float64, hasGPS bool,
 	)
 
 	if hasGPS && hasValidCoordinates(lat, lng) {
-		query := `
-			SELECT
-				id,
-				notification_type,
-				title,
-				message,
-				COALESCE(reference_id, ''),
-				COALESCE(target_scope, 'radius_broadcast'),
-				COALESCE(target_lat, 0),
-				COALESCE(target_lng, 0),
-				CASE WHEN $3 > 0 THEN $3 ELSE COALESCE(radius_km, 100.0) END,
-				ST_Distance(
-					ST_SetSRID(ST_MakePoint(target_lng, target_lat), 4326)::geography,
-					ST_SetSRID(ST_MakePoint($2, $1), 4326)::geography
-				) / 1000.0 AS distance_km,
-				created_at
-			FROM notifikasi
-			WHERE target_scope = 'radius_broadcast'
-			  AND target_lat IS NOT NULL
-			  AND target_lng IS NOT NULL
-			  AND ST_DWithin(
-				  ST_SetSRID(ST_MakePoint(target_lng, target_lat), 4326)::geography,
-				  ST_SetSRID(ST_MakePoint($2, $1), 4326)::geography,
-				  (CASE WHEN $3 > 0 THEN $3 ELSE COALESCE(radius_km, 100.0) END) * 1000.0
-			  )
-			ORDER BY created_at DESC
-			LIMIT 20;
-		`
-		rows, err = r.db.Query(query, lat, lng, globalRadiusKm)
+		rows, err = r.db.Query(listRadiusBroadcastsGPSQuery, lat, lng, globalRadiusKm)
 	} else {
 		query := `
 			SELECT
