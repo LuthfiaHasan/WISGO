@@ -32,7 +32,7 @@ const CORE_FEATURES = [
     title: 'Trip Go & Smart Trip Planner',
     description:
       'Open trip resmi berverifikasi KYC penyelenggara, rekening Escrow aman, e-Tiket Boarding Pass, dan Grup Chat In-App.',
-    icon: '/assets/icons/ikon-kategori/cat_peta.png',
+    icon: '/assets/icons/ikon-kategori/cat_tripgo.png',
     tint: 'bg-[#EDF5F1]',
   },
   {

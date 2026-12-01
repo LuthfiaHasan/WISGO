@@ -2136,20 +2136,65 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                       </div>
 
                       <div className="space-y-1">
-                        <label className="block font-bold text-[#1B1F1A]">Radius Peta Offline (m)</label>
+                        <label className="block font-bold text-[#1B1F1A]">Radius Peta Offline (5–50 km)</label>
                         <input
                           type="number"
-                          min={200}
-                          max={10000}
-                          step={100}
-                          value={editingDest.offline_radius_m ?? 1000}
-                          onChange={(e) =>
+                          min={5}
+                          max={50}
+                          step={5}
+                          value={
+                            editingDest.offline_radius_km ??
+                            Math.min(50, Math.max(5, Math.round((editingDest.offline_radius_m ?? 10000) / 1000)))
+                          }
+                          onChange={(e) => {
+                            const km = Math.min(50, Math.max(5, Number(e.target.value) || 10));
                             setEditingDest({
                               ...editingDest,
-                              offline_radius_m: Math.max(200, Number(e.target.value) || 1000),
-                            })
-                          }
+                              offline_radius_km: km,
+                              offline_radius_m: km * 1000,
+                            });
+                          }}
                           className="w-full h-10 px-3 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] font-mono font-bold"
+                        />
+                      </div>
+                    </div>
+
+                    {/* Detail Tambahan Tab Panduan Mobile (Migrasi 000008) */}
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs pt-1">
+                      <div className="space-y-1">
+                        <label className="block font-bold text-[#1B1F1A]">Sub-Wilayah / Kecamatan</label>
+                        <input
+                          type="text"
+                          placeholder="cth: Kec. Harau, Dekat Payakumbuh"
+                          value={editingDest.sub_region || ''}
+                          onChange={(e) =>
+                            setEditingDest({ ...editingDest, sub_region: e.target.value })
+                          }
+                          className="w-full h-10 px-3 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] font-semibold"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label className="block font-bold text-[#1B1F1A]">Estimasi Durasi Tempuh</label>
+                        <input
+                          type="text"
+                          placeholder="cth: 25 mnt dari Payakumbuh"
+                          value={editingDest.duration_text || ''}
+                          onChange={(e) =>
+                            setEditingDest({ ...editingDest, duration_text: e.target.value })
+                          }
+                          className="w-full h-10 px-3 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] font-semibold"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label className="block font-bold text-[#1B1F1A]">Referensi Perda Retribusi</label>
+                        <input
+                          type="text"
+                          placeholder="cth: Perda Kab. Lima Puluh Kota"
+                          value={editingDest.perda_ref || ''}
+                          onChange={(e) =>
+                            setEditingDest({ ...editingDest, perda_ref: e.target.value })
+                          }
+                          className="w-full h-10 px-3 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] font-semibold"
                         />
                       </div>
                     </div>
@@ -2195,10 +2240,12 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                                   onChange={(e) => setNotifRadiusKm(Number(e.target.value))}
                                   className="h-8 px-2.5 rounded-lg bg-white border border-[#CFD8BE] text-xs font-bold"
                                 >
+                                  <option value={5}>5 km</option>
                                   <option value={10}>10 km</option>
                                   <option value={25}>25 km</option>
                                   <option value={50}>50 km</option>
-                                  <option value={100}>100 km</option>
+                                  <option value={75}>75 km</option>
+                                  <option value={100}>100 km (Maks Mobile)</option>
                                 </select>
                               )}
                               <select

@@ -233,6 +233,14 @@ export const DESTINATION_ICON_PACK: readonly DestinationIconItem[] = [
     keywords: ['peta', 'map', 'lokasi'],
   },
   {
+    key: 'cat_tripgo',
+    label: 'Trip Go Open Trip',
+    group: 'Kategori & Fitur',
+    webPath: '/assets/icons/ikon-kategori/cat_tripgo.png',
+    mobileAssetPath: 'assets/images/ikon-kategori/cat_tripgo.png',
+    keywords: ['trip', 'tripgo', 'open trip', 'rombongan'],
+  },
+  {
     key: 'cat_tur360',
     label: 'Panorama 360°',
     group: 'Kategori & Fitur',
