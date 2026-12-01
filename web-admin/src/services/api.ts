@@ -523,7 +523,7 @@ export async function saveDestinationWithBridge(
   destination: Destination,
   currentList?: Destination[],
   opts?: SaveDestinationOptions
-): Promise<{ updatedList: Destination[]; syncedRemote: boolean }> {
+): Promise<{ updatedList: Destination[]; syncedRemote: boolean; errorMessage?: string }> {
   const normalized: Destination = {
     ...destination,
     slug: destination.slug || toDestinationSlug(destination.name),
@@ -536,6 +536,7 @@ export async function saveDestinationWithBridge(
   const isCreate = opts?.isNew ?? !existsLocally;
 
   let syncedRemote = false;
+  let errorMessage: string | undefined;
   let finalToCache = normalized;
 
   try {
@@ -545,11 +546,14 @@ export async function saveDestinationWithBridge(
       notify_nearby: opts?.notifyNearby ?? true,
       notify_radius_km: clampNotifyRadiusKm(opts?.notifyRadiusKm),
     };
+    // Unggah Base64 cover_image + query remote Postgres butuh timeout lebih panjang dari default 4 dtk
+    const requestConfig = { timeout: 20000 };
     const res = isCreate
-      ? await apiClient.post<Destination>('/admin/destinations', createPayload)
+      ? await apiClient.post<Destination>('/admin/destinations', createPayload, requestConfig)
       : await apiClient.put<Destination>(
           `/admin/destinations/${encodeURIComponent(normalized.id)}`,
-          basePayload
+          basePayload,
+          requestConfig
         );
 
     if (res.status >= 200 && res.status < 300) {
@@ -573,12 +577,19 @@ export async function saveDestinationWithBridge(
         await syncDestinationTariffsWithBridge(finalToCache.id, finalToCache.tariffs);
       }
     }
-  } catch {
+  } catch (err) {
     syncedRemote = false;
+    if (axios.isAxiosError(err)) {
+      if (err.code === 'ECONNABORTED') {
+        errorMessage = 'Waktu tunggu server habis (>20 dtk) — cek daftar atau muat ulang.';
+      } else if (err.response) {
+        errorMessage = `${extractApiErrorMessage(err, 'Server menolak penyimpanan')} (HTTP ${err.response.status})`;
+      }
+    }
   }
 
   const updatedList = DestinationsRepo.save(finalToCache);
-  return { updatedList, syncedRemote };
+  return { updatedList, syncedRemote, errorMessage };
 }
 
 export async function deleteDestinationWithBridge(

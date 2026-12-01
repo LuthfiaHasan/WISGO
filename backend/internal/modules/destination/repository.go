@@ -266,6 +266,14 @@ func (r *inMemoryRepository) CreateCMS(input models.Destination) models.Destinat
 	input.VerifiedAt = cloneTimePtr(input.VerifiedAt)
 	input.NotificationSentAt = cloneTimePtr(input.NotificationSentAt)
 	input.IsNew = isDestinationNew(input.VerifiedAt)
+	for i, existing := range r.destinations {
+		if strings.EqualFold(existing.ID, input.ID) {
+			r.destinations[i] = input
+			out := input
+			enrichDestinationMeta(&out)
+			return out
+		}
+	}
 	r.destinations = append(r.destinations, input)
 	out := input
 	enrichDestinationMeta(&out)

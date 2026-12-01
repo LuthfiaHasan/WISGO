@@ -149,6 +149,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
   );
   const [editorTab, setEditorTab] = useState<EditorTabKey>('A');
   const [editorError, setEditorError] = useState<string>('');
+  const [isSaving, setIsSaving] = useState<boolean>(false);
   const [mapsPasteInput, setMapsPasteInput] = useState<string>('');
   const [mapsPasteStatus, setMapsPasteStatus] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [locatingGps, setLocatingGps] = useState<boolean>(false);
@@ -576,7 +577,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
 
   const handleSaveEditorForm = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingDest) return;
+    if (!editingDest || isSaving) return;
     if (!editingDest.name.trim()) {
       setEditorTab('A');
       setEditorError('Nama destinasi wisata wajib diisi.');
@@ -609,16 +610,21 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
     const parsedRadius =
       notifyRadiusInput.trim() === '' ? undefined : Number(notifyRadiusInput);
     const clampedRadius = clampNotifyRadiusKm(parsedRadius);
-    await onSaveDestination(
-      finalDest,
-      isNewDest
-        ? `Destinasi baru "${finalDest.name}" (${finalDest.city_regency}) berhasil ditambahkan dan disinkronkan.`
-        : `Perubahan destinasi "${finalDest.name}", 4 Indikator Medan, dan Tips Menjaga Tempat berhasil disimpan.`,
-      isNewDest
-        ? { isNew: true, notifyNearby, notifyRadiusKm: clampedRadius }
-        : { isNew: false }
-    );
-    setEditingDest(null);
+    setIsSaving(true);
+    try {
+      await onSaveDestination(
+        finalDest,
+        isNewDest
+          ? `Destinasi baru "${finalDest.name}" (${finalDest.city_regency}) berhasil ditambahkan dan disinkronkan.`
+          : `Perubahan destinasi "${finalDest.name}", 4 Indikator Medan, dan Tips Menjaga Tempat berhasil disimpan.`,
+        isNewDest
+          ? { isNew: true, notifyNearby, notifyRadiusKm: clampedRadius }
+          : { isNew: false }
+      );
+      setEditingDest(null);
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const handleAddTipRow = () => {
@@ -2149,9 +2155,14 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="min-h-[46px] px-7 rounded-pill bg-[#234B24] hover:bg-[#1B3B1C] text-[#F6F3EC] text-sm font-bold shadow-md transition"
+                  disabled={isSaving}
+                  className="min-h-[46px] px-7 rounded-pill bg-[#234B24] hover:bg-[#1B3B1C] disabled:opacity-60 disabled:cursor-not-allowed text-[#F6F3EC] text-sm font-bold shadow-md transition"
                 >
-                  {isNewDest ? 'Simpan Destinasi Baru' : 'Simpan Seluruh Perubahan'}
+                  {isSaving
+                    ? 'Menyimpan...'
+                    : isNewDest
+                    ? 'Simpan Destinasi Baru'
+                    : 'Simpan Seluruh Perubahan'}
                 </button>
               </div>
             </div>

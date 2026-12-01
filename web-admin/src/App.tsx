@@ -171,12 +171,13 @@ export const App: React.FC = () => {
       showToast(`${message} (Tersinkron ke Backend Go${pushSuffix})`, 'success');
     } else {
       const offlineNote =
-        opts?.isNew && opts?.notifyNearby === true
+        res.errorMessage ||
+        (opts?.isNew && opts?.notifyNearby === true
           ? 'Tersimpan lokal — backend offline, push notifikasi TIDAK dikirim'
-          : 'Tersimpan lokal — backend offline';
+          : 'Tersimpan lokal — backend offline');
       showToast(
         `${message} (${offlineNote})`,
-        opts?.isNew && opts?.notifyNearby === true ? 'warning' : 'success'
+        res.errorMessage || (opts?.isNew && opts?.notifyNearby === true) ? 'warning' : 'success'
       );
     }
   };

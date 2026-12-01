@@ -1348,4 +1348,14 @@ func TestCMS_UpdateCoverImagePersistenceAndValidation(t *testing.T) {
 	if updated.CoverImage != "https://example.com/updated-pg.jpg" {
 		t.Fatalf("expected updated CoverImage on postgresRepository, got %q", updated.CoverImage)
 	}
+
+	// 4. Repeated CreateCMS with the same ID upserts without duplicate rows
+	memRepo := NewRepository()
+	beforeCount := len(memRepo.FindAllWithSpatial(SpatialFilterParams{IncludePending: true}))
+	memRepo.CreateCMS(models.Destination{ID: "dest-dup-1", Name: "Pertama", CoverImage: "https://example.com/a.jpg"})
+	memRepo.CreateCMS(models.Destination{ID: "dest-dup-1", Name: "Kedua", CoverImage: "https://example.com/b.jpg"})
+	afterList := memRepo.FindAllWithSpatial(SpatialFilterParams{IncludePending: true})
+	if len(afterList) != beforeCount+1 {
+		t.Fatalf("expected CreateCMS upsert to add 1 row, got delta %d", len(afterList)-beforeCount)
+	}
 }
