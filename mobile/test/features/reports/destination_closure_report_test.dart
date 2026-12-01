@@ -117,7 +117,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(wasProcessed, isTrue);
-      expect(find.text('Laporan Diterima'), findsOneWidget);
+      expect(find.text('Laporan Kamu Sudah Dikirim'), findsOneWidget);
       expect(find.textContaining('Tertimbun Galodo Gunung Marapi'), findsWidgets);
       expect(find.textContaining('Rian Pratama'), findsWidgets);
       expect(find.text('Setujui & Tutup Lokasi (Admin)'), findsOneWidget);

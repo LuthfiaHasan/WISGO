@@ -104,7 +104,7 @@ void main() {
         await tester.tap(find.text('Kirim Laporan Validasi Lapangan'));
         await tester.pumpAndSettle();
 
-        expect(find.text('Laporan Diterima'), findsOneWidget);
+        expect(find.text('Laporan Kamu Sudah Dikirim'), findsOneWidget);
         await tester.tap(find.text('Setujui & Tutup Lokasi (Admin)'));
         await tester.pumpAndSettle();
 

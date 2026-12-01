@@ -34,6 +34,7 @@ class _DestinationClosureReportSheetState
   PickedReportMedia? _uploadedPhoto;
   PickedReportMedia? _uploadedVideo;
   bool _isSubmitting = false;
+  String? _validationError;
 
   static const List<String> _indonesianMonths = [
     'Januari',
@@ -101,15 +102,7 @@ class _DestinationClosureReportSheetState
   }
 
   void _showErrorSnack(String message) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(message),
-          backgroundColor: AppColors.terracotta,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
+    setState(() => _validationError = message);
   }
 
   Future<void> _pickPhoto() async {
@@ -119,8 +112,10 @@ class _DestinationClosureReportSheetState
       _showErrorSnack(result.errorMessage!);
       return;
     }
-    ScaffoldMessenger.of(context).hideCurrentSnackBar();
-    setState(() => _uploadedPhoto = result);
+    setState(() {
+      _uploadedPhoto = result;
+      _validationError = null;
+    });
   }
 
   Future<void> _pickVideo() async {
@@ -130,8 +125,10 @@ class _DestinationClosureReportSheetState
       _showErrorSnack(result.errorMessage!);
       return;
     }
-    ScaffoldMessenger.of(context).hideCurrentSnackBar();
-    setState(() => _uploadedVideo = result);
+    setState(() {
+      _uploadedVideo = result;
+      _validationError = null;
+    });
   }
 
   Future<void> _pickIncidentDate() async {
@@ -196,31 +193,44 @@ class _DestinationClosureReportSheetState
       return;
     }
 
-    setState(() => _isSubmitting = true);
-    await Future<void>.delayed(const Duration(milliseconds: 120));
-    if (!mounted) return;
+    setState(() {
+      _isSubmitting = true;
+      _validationError = null;
+    });
 
-    final report = DestinationClosureReportService.instance.submitReport(
-      destinationId: _selectedDestination.id,
-      destinationTitle: _selectedDestination.title,
-      region: _selectedDestination.subRegion,
-      category: reason,
-      description: desc,
-      evidencePhoto: _uploadedPhoto!.name!,
-      evidenceVideo: _uploadedVideo!.name!,
-      incidentDate: _incidentDate,
-      reporterName: reporterName,
-      reporterContact: reporterContact,
-    );
+    try {
+      final report = DestinationClosureReportService.instance.submitReport(
+        destinationId: _selectedDestination.id,
+        destinationTitle: _selectedDestination.title,
+        region: _selectedDestination.subRegion,
+        category: reason,
+        description: desc,
+        evidencePhoto: _uploadedPhoto!.name!,
+        evidenceVideo: _uploadedVideo!.name!,
+        incidentDate: _incidentDate,
+        reporterName: reporterName,
+        reporterContact: reporterContact,
+      );
 
-    setState(() => _isSubmitting = false);
-    widget.onReportProcessed?.call();
-    _showReportConfirmationDialog(report);
+      if (!mounted) return;
+      widget.onReportProcessed?.call();
+      _showReportConfirmationDialog(report);
+    } catch (e) {
+      if (mounted) {
+        _showErrorSnack('Gagal mengirim laporan: $e');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isSubmitting = false);
+      }
+    }
   }
 
   void _showReportConfirmationDialog(ClosureReport report) {
-    showDialog(
+    showDialog<void>(
       context: context,
+      useRootNavigator: true,
+      barrierDismissible: false,
       builder: (ctx) => AlertDialog(
         backgroundColor: AppColors.cream,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
@@ -229,19 +239,19 @@ class _DestinationClosureReportSheetState
             Container(
               padding: const EdgeInsets.all(8),
               decoration: BoxDecoration(
-                color: AppColors.terracotta.withValues(alpha: 0.12),
+                color: AppColors.success.withValues(alpha: 0.14),
                 shape: BoxShape.circle,
               ),
               child: const Icon(
-                Icons.assignment_turned_in_rounded,
-                color: AppColors.terracotta,
+                Icons.check_circle_rounded,
+                color: AppColors.success,
                 size: 24,
               ),
             ),
             const SizedBox(width: 10),
             const Expanded(
               child: Text(
-                'Laporan Diterima',
+                'Laporan Kamu Sudah Dikirim',
                 style: TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w800,
@@ -819,7 +829,43 @@ class _DestinationClosureReportSheetState
                 ),
               ],
             ),
-            const SizedBox(height: 18),
+            const SizedBox(height: 14),
+
+            if (_validationError != null) ...[
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: AppColors.dangerBg,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: AppColors.terracotta.withValues(alpha: 0.5)),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.error_outline_rounded,
+                      size: 16,
+                      color: AppColors.terracotta,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        _validationError!,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.terracotta,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
 
             // 6. Tombol Kirim Laporan Validasi Lapangan
             SizedBox(
