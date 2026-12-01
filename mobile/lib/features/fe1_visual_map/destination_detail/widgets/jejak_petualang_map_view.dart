@@ -327,6 +327,77 @@ class _SumbarGeoProjection {
   }
 }
 
+/// Model cluster untuk penggabungan otomatis pin yang terlalu berdekatan
+/// saat peta Jejak Petualanganku dilihat pada zoom awal (`< 1.6×`).
+class VisitedPinCluster {
+  final List<VisitedSumbarPin> pins;
+  final Offset center;
+
+  const VisitedPinCluster({
+    required this.pins,
+    required this.center,
+  });
+
+  bool get isCluster => pins.length > 1;
+  VisitedSumbarPin get primaryPin => pins.first;
+
+  /// Ambang zoom di mana pin cluster otomatis pecah menjadi pin satuan.
+  static const double splitZoomThreshold = 1.6;
+
+  /// Mengelompokkan pin yang jarak proyeksi layarnya < `clusterRadiusPx` saat zoom < 1.6×.
+  /// Begitu zoom >= 1.6×, semua pin otomatis pecah menjadi pin satuan.
+  static List<VisitedPinCluster> buildClusters({
+    required List<VisitedSumbarPin> pins,
+    required Size mapSize,
+    required double zoom,
+    double clusterRadiusPx = 22.0,
+  }) {
+    final projected = <MapEntry<VisitedSumbarPin, Offset>>[
+      for (final p in pins)
+        MapEntry(p, _SumbarGeoProjection.project(p.latitude, p.longitude, mapSize)),
+    ];
+
+    if (zoom >= splitZoomThreshold) {
+      return projected
+          .map((e) => VisitedPinCluster(pins: [e.key], center: e.value))
+          .toList();
+    }
+
+    final visited = List<bool>.filled(projected.length, false);
+    final result = <VisitedPinCluster>[];
+
+    for (int i = 0; i < projected.length; i++) {
+      if (visited[i]) continue;
+      visited[i] = true;
+      final groupPins = <VisitedSumbarPin>[projected[i].key];
+      double sumX = projected[i].value.dx;
+      double sumY = projected[i].value.dy;
+
+      for (int j = i + 1; j < projected.length; j++) {
+        if (visited[j]) continue;
+        final cx = sumX / groupPins.length;
+        final cy = sumY / groupPins.length;
+        final dist = (projected[j].value - Offset(cx, cy)).distance;
+        if (dist <= clusterRadiusPx) {
+          visited[j] = true;
+          groupPins.add(projected[j].key);
+          sumX += projected[j].value.dx;
+          sumY += projected[j].value.dy;
+        }
+      }
+
+      result.add(
+        VisitedPinCluster(
+          pins: groupPins,
+          center: Offset(sumX / groupPins.length, sumY / groupPins.length),
+        ),
+      );
+    }
+
+    return result;
+  }
+}
+
 /// Widget "Jejak Petualanganku" (Persis Desain Kartu Kanan):
 /// - Background hijau hutan topografi + profil pengguna & badge Penjelajah Lv. 4
 /// - Peta siluet geografis AKURAT Sumatera Barat & Kepulauan Mentawai + 14 pin merah INTERAKTIF
@@ -353,6 +424,7 @@ class _JejakPetualangMapViewState extends State<JejakPetualangMapView> {
   final GlobalKey _posterKey = GlobalKey();
   final TransformationController _mapTransformCtrl = TransformationController();
   late VisitedSumbarPin _selectedPin;
+  VisitedPinCluster? _selectedCluster;
   bool _showPinCallout = false;
   bool _hideControlsForCapture = false;
   bool _isExporting = false;
@@ -375,25 +447,42 @@ class _JejakPetualangMapViewState extends State<JejakPetualangMapView> {
   void _onMapTransformChanged() {
     final scale = _mapTransformCtrl.value.getMaxScaleOnAxis();
     if ((scale - _currentZoom).abs() > 0.05 && mounted) {
-      setState(() => _currentZoom = scale);
+      setState(() {
+        _currentZoom = scale;
+        if (_currentZoom >= VisitedPinCluster.splitZoomThreshold) {
+          _selectedCluster = null;
+        }
+      });
     }
   }
 
-  void _applyZoomFactor(double targetScale, Size viewportSize) {
+  void _applyZoomFactor(
+    double targetScale,
+    Size viewportSize, {
+    Offset? focalPoint,
+  }) {
     final clamped = targetScale.clamp(1.0, 4.0);
     if (clamped <= 1.02) {
       _mapTransformCtrl.value = Matrix4.identity();
-      setState(() => _currentZoom = 1.0);
+      setState(() {
+        _currentZoom = 1.0;
+      });
       return;
     }
-    final cx = viewportSize.width / 2;
-    final cy = viewportSize.height / 2;
+    final cx = focalPoint?.dx ?? (viewportSize.width / 2);
+    final cy = focalPoint?.dy ?? (viewportSize.height / 2);
+    final tx = (viewportSize.width / 2) - cx * clamped;
+    final ty = (viewportSize.height / 2) - cy * clamped;
     final matrix = Matrix4.identity()
-      ..translateByDouble(cx, cy, 0, 1)
-      ..scaleByDouble(clamped, clamped, 1, 1)
-      ..translateByDouble(-cx, -cy, 0, 1);
+      ..translateByDouble(tx, ty, 0, 1)
+      ..scaleByDouble(clamped, clamped, 1, 1);
     _mapTransformCtrl.value = matrix;
-    setState(() => _currentZoom = clamped);
+    setState(() {
+      _currentZoom = clamped;
+      if (_currentZoom >= VisitedPinCluster.splitZoomThreshold) {
+        _selectedCluster = null;
+      }
+    });
   }
 
   int get _uniqueRegencyCount =>
@@ -402,7 +491,16 @@ class _JejakPetualangMapViewState extends State<JejakPetualangMapView> {
   void _selectPin(VisitedSumbarPin pin, {bool showCallout = true}) {
     setState(() {
       _selectedPin = pin;
+      _selectedCluster = null;
       _showPinCallout = showCallout;
+    });
+  }
+
+  void _selectCluster(VisitedPinCluster cluster) {
+    setState(() {
+      _selectedCluster = cluster;
+      _selectedPin = cluster.primaryPin;
+      _showPinCallout = false;
     });
   }
 
@@ -433,11 +531,13 @@ class _JejakPetualangMapViewState extends State<JejakPetualangMapView> {
   }
 
   Future<Uint8List?> _captureJejakPng() async {
-    // Sembunyikan callout & tombol zoom sementara saat merender poster agar hasil PNG bersih
+    // Sembunyikan callout, cluster picker & tombol zoom sementara saat merender poster agar hasil PNG bersih
     final wasShowing = _showPinCallout;
+    final prevCluster = _selectedCluster;
     if (mounted) {
       setState(() {
         _showPinCallout = false;
+        _selectedCluster = null;
         _hideControlsForCapture = true;
       });
       await WidgetsBinding.instance.endOfFrame;
@@ -452,6 +552,7 @@ class _JejakPetualangMapViewState extends State<JejakPetualangMapView> {
     if (mounted) {
       setState(() {
         _showPinCallout = wasShowing;
+        _selectedCluster = prevCluster;
         _hideControlsForCapture = false;
       });
     }
@@ -566,8 +667,8 @@ class _JejakPetualangMapViewState extends State<JejakPetualangMapView> {
                 Expanded(
                   child: Text(
                     AppLocale.tr(
-                      'Ketuk salah satu pin merah di peta Sumatera Barat untuk langsung melihat & membuka wisatanya!',
-                      'Tap any red pin on the West Sumatra map to preview & open the destination!',
+                      'Pin berdekatan otomatis digabung (angka) biar rapi. Ketuk pin angka atau zoom (≥ 1.6×) untuk memecah tiap lokasi!',
+                      'Nearby pins auto-cluster cleanly. Tap a numbered cluster or zoom (≥ 1.6×) to expand individual pins!',
                     ),
                     style: const TextStyle(
                       fontSize: 11.5,
@@ -729,9 +830,12 @@ class _JejakPetualangMapViewState extends State<JejakPetualangMapView> {
                                               behavior:
                                                   HitTestBehavior.translucent,
                                               onTap: () {
-                                                if (_showPinCallout) {
-                                                  setState(() =>
-                                                      _showPinCallout = false);
+                                                if (_showPinCallout ||
+                                                    _selectedCluster != null) {
+                                                  setState(() {
+                                                    _showPinCallout = false;
+                                                    _selectedCluster = null;
+                                                  });
                                                 }
                                               },
                                               child: CustomPaint(
@@ -740,19 +844,52 @@ class _JejakPetualangMapViewState extends State<JejakPetualangMapView> {
                                               ),
                                             ),
                                           ),
-                                          // 14 Pin Merah pada Koordinat GPS Asli Sumatera Barat
-                                          ...kUserVisitedSumbarPins.map((pin) {
+                                          // Pin Merah & Cluster Otomatis pada Koordinat GPS Asli Sumatera Barat
+                                          ...VisitedPinCluster.buildClusters(
+                                            pins: kUserVisitedSumbarPins,
+                                            mapSize: mapSize,
+                                            zoom: _currentZoom,
+                                          ).map((cluster) {
+                                            if (cluster.isCluster) {
+                                              final isClusterActive =
+                                                  _selectedCluster?.pins.first.id ==
+                                                      cluster.pins.first.id;
+                                              return Positioned(
+                                                left: cluster.center.dx - 16,
+                                                top: cluster.center.dy - 16,
+                                                child: GestureDetector(
+                                                  behavior:
+                                                      HitTestBehavior.opaque,
+                                                  onTap: () =>
+                                                      _selectCluster(cluster),
+                                                  child: Tooltip(
+                                                    message:
+                                                        '${cluster.pins.length} lokasi di sekitar ${cluster.primaryPin.regency}',
+                                                    child: AnimatedScale(
+                                                      duration: const Duration(
+                                                        milliseconds: 180,
+                                                      ),
+                                                      scale: isClusterActive
+                                                          ? 1.18
+                                                          : 1.0,
+                                                      child: _buildClusterBadge(
+                                                        count:
+                                                            cluster.pins.length,
+                                                        isSelected:
+                                                            isClusterActive,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ),
+                                              );
+                                            }
+
+                                            final pin = cluster.primaryPin;
                                             final isSelected =
                                                 pin.id == _selectedPin.id;
-                                            final pt =
-                                                _SumbarGeoProjection.project(
-                                              pin.latitude,
-                                              pin.longitude,
-                                              mapSize,
-                                            );
                                             return Positioned(
-                                              left: pt.dx - 15,
-                                              top: pt.dy - 26,
+                                              left: cluster.center.dx - 15,
+                                              top: cluster.center.dy - 26,
                                               child: GestureDetector(
                                                 behavior:
                                                     HitTestBehavior.opaque,
@@ -777,6 +914,41 @@ class _JejakPetualangMapViewState extends State<JejakPetualangMapView> {
                                       ),
                                     ),
                                   ),
+
+                                  // Indikator Zoom & Cluster di pojok kiri atas peta
+                                  if (!_hideControlsForCapture)
+                                    Positioned(
+                                      top: 6,
+                                      left: 10,
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                          vertical: 4,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: Colors.black
+                                              .withValues(alpha: 0.42),
+                                          borderRadius:
+                                              BorderRadius.circular(999),
+                                          border: Border.all(
+                                            color: Colors.white
+                                                .withValues(alpha: 0.22),
+                                          ),
+                                        ),
+                                        child: Text(
+                                          _currentZoom >=
+                                                  VisitedPinCluster
+                                                      .splitZoomThreshold
+                                              ? '${_currentZoom.toStringAsFixed(1)}× • Semua Pin'
+                                              : '${_currentZoom.toStringAsFixed(1)}× • Cluster Aktif',
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 9.5,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
 
                                   // Tombol Kontrol Zoom (+ / - / Reset) di pojok kanan atas peta
                                   if (!_hideControlsForCapture)
@@ -840,8 +1012,20 @@ class _JejakPetualangMapViewState extends State<JejakPetualangMapView> {
                                       ),
                                     ),
 
+                                  // DAFTAR LOKASI DI DALAM CLUSTER SAAT PIN ANGKA DIKETUK!
+                                  if (_selectedCluster != null &&
+                                      !_hideControlsForCapture)
+                                    Positioned(
+                                      left: 10,
+                                      right: 10,
+                                      bottom: 6,
+                                      child: _buildFloatingClusterCallout(
+                                        _selectedCluster!,
+                                        mapSize,
+                                      ),
+                                    )
                                   // CALLOUT FLOATING LANGSUNG DI ATAS PETA SAAT 1 PIN DIKLIK!
-                                  if (_showPinCallout)
+                                  else if (_showPinCallout)
                                     Positioned(
                                       left: 12,
                                       right: 12,
@@ -1269,6 +1453,235 @@ class _JejakPetualangMapViewState extends State<JejakPetualangMapView> {
           width: 30,
           height: 30,
           child: Icon(icon, size: 17, color: Colors.white),
+        ),
+      ),
+    );
+  }
+
+  /// Pin bulat berangka untuk gabungan beberapa destinasi yang saling berdekatan.
+  Widget _buildClusterBadge({
+    required int count,
+    required bool isSelected,
+  }) {
+    return Container(
+      width: 32,
+      height: 32,
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: isSelected
+              ? const [Color(0xFFF59E0B), Color(0xFFD97706)]
+              : const [Color(0xFFEF4444), Color(0xFFB91C1C)],
+        ),
+        shape: BoxShape.circle,
+        border: Border.all(
+          color: Colors.white,
+          width: isSelected ? 2.4 : 2.0,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.38),
+            blurRadius: 7,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      alignment: Alignment.center,
+      child: Text(
+        '$count',
+        style: const TextStyle(
+          color: Colors.white,
+          fontSize: 12.5,
+          fontWeight: FontWeight.w900,
+        ),
+      ),
+    );
+  }
+
+  /// Panel daftar destinasi saat pengguna mengetuk pin cluster berangka.
+  Widget _buildFloatingClusterCallout(
+    VisitedPinCluster cluster,
+    Size mapSize,
+  ) {
+    return Material(
+      color: Colors.transparent,
+      child: Container(
+        constraints: const BoxConstraints(maxHeight: 146),
+        padding: const EdgeInsets.fromLTRB(10, 8, 8, 8),
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.97),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: AppColors.warmBorder),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.30),
+              blurRadius: 14,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 7,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFEE2E2),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    '${cluster.pins.length} lokasi',
+                    style: const TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w800,
+                      color: Color(0xFFB91C1C),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    cluster.primaryPin.regency,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.ink,
+                    ),
+                  ),
+                ),
+                InkWell(
+                  onTap: () => _applyZoomFactor(
+                    2.2,
+                    mapSize,
+                    focalPoint: cluster.center,
+                  ),
+                  borderRadius: BorderRadius.circular(8),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.sage,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.zoom_in_rounded,
+                          size: 12,
+                          color: AppColors.forest,
+                        ),
+                        SizedBox(width: 3),
+                        Text(
+                          'Zoom',
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.forest,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                InkWell(
+                  onTap: () => setState(() => _selectedCluster = null),
+                  borderRadius: BorderRadius.circular(999),
+                  child: const Padding(
+                    padding: EdgeInsets.all(2),
+                    child: Icon(
+                      Icons.close_rounded,
+                      size: 15,
+                      color: AppColors.muted,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Flexible(
+              child: ListView.separated(
+                shrinkWrap: true,
+                padding: EdgeInsets.zero,
+                itemCount: cluster.pins.length,
+                separatorBuilder: (_, __) => const Divider(
+                  height: 6,
+                  color: AppColors.warmBorder,
+                ),
+                itemBuilder: (_, idx) {
+                  final pin = cluster.pins[idx];
+                  return InkWell(
+                    onTap: () => _selectPin(pin),
+                    borderRadius: BorderRadius.circular(8),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 2),
+                      child: Row(
+                        children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(6),
+                            child: SizedBox(
+                              width: 28,
+                              height: 28,
+                              child: WisgoDestinationImage(
+                                source: pin.imageUrl,
+                                destinationId: pin.id,
+                                destinationTitle: pin.name,
+                                fit: BoxFit.cover,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  pin.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.ink,
+                                  ),
+                                ),
+                                Text(
+                                  '${pin.category} • ★ ${pin.rating.toStringAsFixed(1)}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 9.8,
+                                    color: AppColors.muted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const Icon(
+                            Icons.chevron_right_rounded,
+                            size: 16,
+                            color: AppColors.forest,
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
         ),
       ),
     );

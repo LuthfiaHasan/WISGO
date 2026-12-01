@@ -11,6 +11,8 @@ import '../../fair_price/data/models/fair_price_tariff_model.dart';
 import '../../reports/presentation/widgets/lapor_pungli_sheet.dart';
 import '../../saved/services/destination_review_store.dart';
 import '../models/destination_model.dart';
+import '../offline_pocket/services/offline_map_tile_service.dart';
+import '../offline_pocket/widgets/save_offline_map_sheet.dart';
 import 'widgets/destination_share_poster_sheet.dart';
 
 /// Halaman Panduan & Detail Lengkap Destinasi (FE-1)
@@ -65,6 +67,28 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
         .reviewsForDestination(_matchedPlace);
     _extraReviewsCount = DestinationReviewStore.instance
         .extraCountFor(_matchedPlace.id);
+    _isSavedOffline = OfflineMapTileService.instance.isAreaDownloaded(
+      widget.destination.id,
+      areaName: widget.destination.name,
+    );
+    OfflineMapTileService.instance.addListener(_onOfflineMapChanged);
+  }
+
+  @override
+  void dispose() {
+    OfflineMapTileService.instance.removeListener(_onOfflineMapChanged);
+    super.dispose();
+  }
+
+  void _onOfflineMapChanged() {
+    if (!mounted) return;
+    final nowSaved = OfflineMapTileService.instance.isAreaDownloaded(
+      widget.destination.id,
+      areaName: widget.destination.name,
+    );
+    if (nowSaved != _isSavedOffline) {
+      setState(() => _isSavedOffline = nowSaved);
+    }
   }
 
   IconData _getFacilityIcon(String facility) {
@@ -173,20 +197,9 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                         : 'Simpan Offline',
                     isActive: _isSavedOffline,
                     onTap: () {
-                      setState(() => _isSavedOffline = !_isSavedOffline);
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          backgroundColor: AppColors.forest,
-                          behavior: SnackBarBehavior.floating,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          content: Text(
-                            _isSavedOffline
-                                ? '${dest.name} disimpan ke Kantong Offline.'
-                                : '${dest.name} dihapus dari Kantong Offline.',
-                          ),
-                        ),
+                      showSaveOfflineMapSheet(
+                        context,
+                        destination: dest,
                       );
                     },
                   ),
@@ -1223,6 +1236,43 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                   ),
                 );
               }),
+              const SizedBox(height: 12),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: AppColors.creamSubtle,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: AppColors.warmBorder.withValues(alpha: 0.9),
+                  ),
+                ),
+                child: const Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      Icons.info_outline_rounded,
+                      size: 14,
+                      color: AppColors.muted,
+                    ),
+                    SizedBox(width: 7),
+                    Expanded(
+                      child: Text(
+                        'Catatan: Harga tiket dan retribusi dapat berubah sewaktu-waktu sesuai kebijakan pengelola.',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontStyle: FontStyle.italic,
+                          color: AppColors.muted,
+                          height: 1.38,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ],
           ),
         ),

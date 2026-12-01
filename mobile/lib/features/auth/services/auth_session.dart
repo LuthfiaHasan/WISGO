@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/models/user_profile.dart';
 import '../../../core/network/api_config.dart';
 
@@ -15,8 +17,13 @@ class AuthSession extends ChangeNotifier {
   AuthSession._internal();
 
   static const String defaultAvatarAsset = 'assets/images/avatar_default.png';
+  static const int deletionGracePeriodDays = 7;
+
+  static const String _prefKeyLoggedIn = 'wisgo_session_logged_in';
+  static const String _prefKeyProfileJson = 'wisgo_session_profile_json';
 
   bool _isGuest = true;
+  DateTime? _deletionScheduledAt;
   String _userName = 'Wisatawan WISGO';
   String _userPhone = '';
   String _userEmail = '';
@@ -59,6 +66,105 @@ class AuthSession extends ChangeNotifier {
       _avatarMode == 'custom_photo' &&
       (_avatarBytes != null || (_avatarUrl != null && _avatarUrl!.isNotEmpty));
   bool get isProfileComplete => _isProfileComplete;
+  DateTime? get deletionScheduledAt => isGuest ? null : _deletionScheduledAt;
+  bool get isDeletionScheduled => !isGuest && _deletionScheduledAt != null;
+
+  int get deletionDaysRemaining {
+    if (_deletionScheduledAt == null) return 0;
+    final diffHours =
+        _deletionScheduledAt!.difference(DateTime.now()).inHours;
+    if (diffHours <= 0) return 0;
+    return (diffHours / 24).ceil().clamp(1, deletionGracePeriodDays);
+  }
+
+  String get formattedDeletionDate {
+    final dt = _deletionScheduledAt;
+    if (dt == null) return '-';
+    const months = [
+      'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
+      'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des',
+    ];
+    return '${dt.day} ${months[dt.month - 1]} ${dt.year}';
+  }
+
+  /// Memulihkan sesi login yang tersimpan di memori perangkat agar pengguna yang
+  /// sudah pernah login langsung masuk ke Beranda tanpa mengulang onboarding/login.
+  Future<bool> restorePersistedSession() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final loggedIn = prefs.getBool(_prefKeyLoggedIn) ?? false;
+      if (!loggedIn) return false;
+
+      final raw = prefs.getString(_prefKeyProfileJson);
+      if (raw != null && raw.isNotEmpty) {
+        final map = jsonDecode(raw);
+        if (map is Map<String, dynamic>) {
+          final scheduledIso = map['deletionScheduledAt']?.toString();
+          if (scheduledIso != null && scheduledIso.isNotEmpty) {
+            final parsed = DateTime.tryParse(scheduledIso);
+            if (parsed != null && DateTime.now().isAfter(parsed)) {
+              // Masa tenggang 7 hari telah habis -> hapus permanen otomatis
+              deleteAccount();
+              return false;
+            }
+            _deletionScheduledAt = parsed;
+          }
+          _provinceId = (map['provinceId'] ?? '13').toString();
+          _provinceName = (map['provinceName'] ?? 'Sumatera Barat').toString();
+          _cityId = (map['cityId'] ?? '1371').toString();
+          _cityName = (map['cityName'] ?? 'Kota Padang').toString();
+          setAuthenticatedUser(
+            name: (map['name'] ?? 'Wisatawan WISGO').toString(),
+            phone: (map['phone'] ?? '').toString(),
+            email: (map['email'] ?? '').toString(),
+            role: (map['role'] ?? 'Wisatawan Nusantara').toString(),
+            origin: (map['origin'] ?? 'Kota Padang, Sumatera Barat').toString(),
+            emergencyContactName:
+                (map['emergencyContactName'] ?? '').toString(),
+            emergencyContactPhone:
+                (map['emergencyContactPhone'] ?? '').toString(),
+            emergencyContactRelation:
+                (map['emergencyContactRelation'] ?? 'Orang Tua').toString(),
+            isProfileComplete: map['isProfileComplete'] == true,
+            persist: false,
+          );
+          return true;
+        }
+      }
+    } catch (_) {
+      // Aman di lingkungan widget test tanpa plugin SharedPreferences
+    }
+    return false;
+  }
+
+  Future<void> _persistSessionState() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (_isGuest) {
+        await prefs.setBool(_prefKeyLoggedIn, false);
+        await prefs.remove(_prefKeyProfileJson);
+        return;
+      }
+      await prefs.setBool(_prefKeyLoggedIn, true);
+      final payload = <String, dynamic>{
+        'name': _userName,
+        'phone': _userPhone,
+        'email': _userEmail,
+        'role': _userRole,
+        'origin': _userOrigin,
+        'provinceId': _provinceId,
+        'provinceName': _provinceName,
+        'cityId': _cityId,
+        'cityName': _cityName,
+        'emergencyContactName': _emergencyContactName,
+        'emergencyContactPhone': _emergencyContactPhone,
+        'emergencyContactRelation': _emergencyContactRelation,
+        'isProfileComplete': _isProfileComplete,
+        'deletionScheduledAt': _deletionScheduledAt?.toIso8601String(),
+      };
+      await prefs.setString(_prefKeyProfileJson, jsonEncode(payload));
+    } catch (_) {}
+  }
 
   /// Persentase kelengkapan profil (5 field: Nama, WA, Wilayah Asal, Email, Kontak Darurat)
   int get profileCompletionPercent {
@@ -93,13 +199,34 @@ class AuthSession extends ChangeNotifier {
 
   void setGuestMode() {
     _isGuest = true;
+    _deletionScheduledAt = null;
     ApiConfig.clearAuth();
+    unawaited(_persistSessionState());
+    notifyListeners();
+  }
+
+  /// Mengajukan penghapusan akun dengan masa tenggang 7 hari (Grace Period).
+  /// Selama 7 hari pengguna masih dapat membatalkan pengajuan dari Tab Profil.
+  DateTime requestAccountDeletion({int graceDays = deletionGracePeriodDays}) {
+    final scheduled = DateTime.now().add(Duration(days: graceDays));
+    _deletionScheduledAt = scheduled;
+    unawaited(_persistSessionState());
+    notifyListeners();
+    return scheduled;
+  }
+
+  /// Membatalkan pengajuan penghapusan akun selama masih dalam masa tenggang 7 hari.
+  void cancelAccountDeletion() {
+    if (_deletionScheduledAt == null) return;
+    _deletionScheduledAt = null;
+    unawaited(_persistSessionState());
     notifyListeners();
   }
 
   /// Menghapus data profil & akun lokal secara permanen lalu beralih ke Mode Tamu
   void deleteAccount() {
     _isGuest = true;
+    _deletionScheduledAt = null;
     _userName = 'Wisatawan WISGO';
     _userPhone = '';
     _userEmail = '';
@@ -117,6 +244,7 @@ class AuthSession extends ChangeNotifier {
     _avatarUrl = null;
     _isProfileComplete = false;
     ApiConfig.clearAuth();
+    unawaited(_persistSessionState());
     notifyListeners();
   }
 
@@ -130,6 +258,7 @@ class AuthSession extends ChangeNotifier {
     String emergencyContactPhone = '',
     String emergencyContactRelation = 'Orang Tua',
     bool isProfileComplete = false,
+    bool persist = true,
   }) {
     _isGuest = false;
     _userName = name.trim().isEmpty ? 'Wisatawan WISGO' : name.trim();
@@ -156,6 +285,9 @@ class AuthSession extends ChangeNotifier {
         role: 'tourist',
       ),
     );
+    if (persist) {
+      unawaited(_persistSessionState());
+    }
     notifyListeners();
   }
 
@@ -237,6 +369,9 @@ class AuthSession extends ChangeNotifier {
           role: ApiConfig.currentUser?.role ?? 'tourist',
         ),
       );
+    }
+    if (!_isGuest) {
+      unawaited(_persistSessionState());
     }
     notifyListeners();
   }
