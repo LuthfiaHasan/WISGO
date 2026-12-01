@@ -27,14 +27,14 @@ void main() {
     expect(find.textContaining('Tiket: Rp'), findsNothing);
 
     // Scroll down to verify the destination cards & compact facility icons
-    await tester.drag(find.byType(CustomScrollView), const Offset(0, -850));
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -1150));
     await tester.pumpAndSettle();
     expect(find.byTooltip('Tempat Parkir Warga'), findsOneWidget);
     expect(find.text('Panorama 360°'), findsWidgets);
     expect(find.text('Detail'), findsWidgets);
 
     // Scroll back up to Search Bar
-    await tester.drag(find.byType(CustomScrollView), const Offset(0, 850));
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, 1150));
     await tester.pumpAndSettle();
 
     // Initial card must NOT have the fee list directly visible
@@ -101,9 +101,10 @@ void main() {
     expect(find.text('Bagikan Pengalaman Anda'), findsOneWidget);
 
     await tester.enterText(find.byType(TextField).last, 'Sangat asri dan tarif transparan!');
+    await tester.ensureVisible(find.text('Kirim Ulasan'));
     await tester.tap(find.text('Kirim Ulasan'));
     await tester.pumpAndSettle();
-    expect(find.text('"Sangat asri dan tarif transparan!"'), findsOneWidget);
+    expect(find.textContaining('Sangat asri dan tarif transparan!'), findsOneWidget);
   });
 
   testWidgets('Usul Wisata modal opens and renders without unbounded layout error', (tester) async {

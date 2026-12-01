@@ -1,9 +1,6 @@
 import 'package:flutter/material.dart';
-import '../../../../core/network/api_client.dart';
-import '../../../../core/network/api_config.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../models/open_trip_model.dart';
-import 'trip_group_chat_sheet.dart';
 import '../../services/trip_eticket_store.dart';
 import 'trip_eticket_sheet.dart';
 

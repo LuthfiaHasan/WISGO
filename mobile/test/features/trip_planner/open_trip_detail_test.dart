@@ -108,8 +108,8 @@ void main() {
       await tester.pumpAndSettle();
 
       // Non-host requirements:
-      // A. Tombol Gabung Open Trip harus tampil
-      expect(find.text('Gabung Trip Go'), findsOneWidget);
+      // A. Tombol Daftar & Bayar Trip Go harus tampil
+      expect(find.text('Daftar & Bayar Trip Go'), findsOneWidget);
 
       // B. Tombol Edit TIDAK boleh tampil
       expect(find.text('Edit Trip Go'), findsNothing);

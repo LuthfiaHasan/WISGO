@@ -3,6 +3,7 @@ import '../../../../core/network/api_config.dart';
 import '../../../../core/network/auth_guard.dart';
 import '../../../../core/services/api_service.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../saved/presentation/widgets/destination_story_share_sheet.dart';
 import '../../models/open_trip_model.dart';
 import 'open_trip_offline_rules_sheet.dart';
 import 'open_trip_payment_sheet.dart';
@@ -35,7 +36,7 @@ class OpenTripDetailSheet extends StatefulWidget {
 class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
   late OpenTripItem _currentTrip;
   bool _isLoading = true;
-  bool _isJoining = false;
+  final bool _isJoining = false;
   List<OpenTripParticipant> _participants = [];
   int _totalParticipants = 0;
 
@@ -401,6 +402,24 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
                         ),
                       ),
                     ],
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Bagikan Trip Go',
+                  onPressed: () {
+                    showModalBottomSheet(
+                      context: context,
+                      isScrollControlled: true,
+                      backgroundColor: Colors.transparent,
+                      builder: (_) => DestinationStoryShareSheet.forOpenTrip(
+                        trip: _currentTrip,
+                      ),
+                    );
+                  },
+                  icon: const Icon(
+                    Icons.ios_share_rounded,
+                    color: AppColors.forest,
+                    size: 20,
                   ),
                 ),
                 IconButton(
@@ -909,19 +928,15 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
                                     onProceedToDaftarAndBayar: _handleJoinTrip,
                                   );
                                 },
-                                icon: Icon(
-                                  canUserAccessTripGroupChat(_currentTrip)
-                                      ? Icons.forum_rounded
-                                      : Icons.lock_outline_rounded,
+                                icon: const Icon(
+                                  Icons.chat_bubble_outline_rounded,
                                   size: 16,
                                 ),
-                                label: Text(
-                                  canUserAccessTripGroupChat(_currentTrip)
-                                      ? 'Chat ✓'
-                                      : 'Chat 🔒',
+                                label: const Text(
+                                  'Chat',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w700,
                                   ),

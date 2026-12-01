@@ -115,6 +115,28 @@ Future<PickedPhotoResult> pickOrganizerPhotoMax250Kb({
   return completer.future;
 }
 
+Future<bool> downloadStoryPngFile({
+  required Uint8List pngBytes,
+  required String fileName,
+}) async {
+  try {
+    final jsBytes = pngBytes.toJS;
+    final parts = <JSAny>[jsBytes].toJS;
+    final blob = web.Blob(parts, web.BlobPropertyBag(type: 'image/png'));
+    final url = web.URL.createObjectURL(blob);
+    final anchor = web.HTMLAnchorElement()
+      ..href = url
+      ..download = fileName;
+    web.document.body?.append(anchor);
+    anchor.click();
+    anchor.remove();
+    web.URL.revokeObjectURL(url);
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
 Widget buildLiveFaceCameraView({
   VoidCallback? onCameraReady,
   ValueChanged<String>? onCameraError,

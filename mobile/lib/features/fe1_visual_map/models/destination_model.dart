@@ -24,6 +24,9 @@ class DestinationModel {
   final List<LocalTipModel> tips;
   final List<OfficialTariffModel> tariffs;
   final List<Scene360Model> scenes360;
+  final String proposerName;
+  final String province;
+  final bool isNewDestination;
 
   const DestinationModel({
     required this.id,
@@ -44,6 +47,9 @@ class DestinationModel {
     this.tips = const [],
     this.tariffs = const [],
     this.scenes360 = const [],
+    this.proposerName = '',
+    this.province = 'Sumatera Barat',
+    this.isNewDestination = false,
   });
 
   CrowdLevel get crowdLevelEnum {
@@ -119,6 +125,11 @@ class DestinationModel {
               ?.map((e) => Scene360Model.fromJson(e as Map<String, dynamic>))
               .toList() ??
           const [],
+      proposerName: (json['submitter_name'] as String?) ??
+          (json['proposer_name'] as String?) ??
+          '',
+      province: (json['province'] as String?) ?? 'Sumatera Barat',
+      isNewDestination: json['is_new_destination'] == true,
     );
   }
 }

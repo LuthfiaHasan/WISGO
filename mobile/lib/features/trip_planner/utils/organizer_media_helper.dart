@@ -31,6 +31,14 @@ Future<PickedPhotoResult> pickOrganizerPhotoMax250Kb({
   return impl.pickOrganizerPhotoMax250Kb(defaultFileName: defaultFileName);
 }
 
+/// Mengunduh bytes PNG sebagai file gambar (.png) untuk dibagikan ke WhatsApp / IG Story.
+Future<bool> downloadStoryPngFile({
+  required Uint8List pngBytes,
+  required String fileName,
+}) {
+  return impl.downloadStoryPngFile(pngBytes: pngBytes, fileName: fileName);
+}
+
 /// Widget kamera depan live untuk verifikasi / autentikasi wajah.
 class LiveFaceCameraView extends StatelessWidget {
   final VoidCallback? onCameraReady;

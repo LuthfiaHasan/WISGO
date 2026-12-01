@@ -2,6 +2,8 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/localization/app_locale.dart';
+import '../../fair_price/data/models/fair_price_tariff_model.dart';
+import '../../saved/presentation/widgets/destination_story_share_sheet.dart';
 import '../data/destination_repository.dart';
 import '../models/destination_model.dart';
 
@@ -373,7 +375,7 @@ class _VirtualTour360ScreenState extends State<VirtualTour360Screen> {
                                             'Mode VR Stereoscopic',
                                             'Stereoscopic VR Mode',
                                           )
-                                        : '${AppLocale.tr('Panorama 360°', '360° Panorama')} · ${_yawAngle.toStringAsFixed(0)}° / ${_pitchAngle.toStringAsFixed(0)}°${(_isBeSceneLoaded ?? false) ? ' · BE-1' : ''}',
+                                        : '${AppLocale.tr('Panorama 360°', '360° Panorama')}${(_isBeSceneLoaded ?? false) ? ' · Online' : ''} • Foto: ${_dest.proposerName.trim().isNotEmpty ? _dest.proposerName : 'Komunitas WISGO'}',
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
@@ -391,7 +393,28 @@ class _VirtualTour360ScreenState extends State<VirtualTour360Screen> {
                     ),
                   ),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 6),
+                _buildGlassCircleButton(
+                  icon: Icons.ios_share_rounded,
+                  tooltip: AppLocale.tr('Bagikan', 'Share'),
+                  onTap: () {
+                    final matched = kAllSumbarDestinations.firstWhere(
+                      (d) =>
+                          d.id == _dest.id ||
+                          d.title
+                              .toLowerCase()
+                              .contains(_dest.name.toLowerCase().split(' ').first),
+                      orElse: () => kAllSumbarDestinations.first,
+                    );
+                    showModalBottomSheet(
+                      context: context,
+                      isScrollControlled: true,
+                      backgroundColor: Colors.transparent,
+                      builder: (_) => DestinationStoryShareSheet(place: matched),
+                    );
+                  },
+                ),
+                const SizedBox(width: 6),
                 _buildGlassCircleButton(
                   icon: Icons.vrpano_rounded,
                   tooltip: _isVrMode

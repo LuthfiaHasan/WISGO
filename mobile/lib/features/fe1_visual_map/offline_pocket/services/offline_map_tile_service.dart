@@ -494,7 +494,7 @@ class _WisgoCachedTileImageProvider
           unawaited(OfflineTileStore.writeTile(z, x, y, resp.bodyBytes));
         }
         final buffer = await ui.ImmutableBuffer.fromUint8List(resp.bodyBytes);
-        return decode(buffer);
+        return await decode(buffer);
       }
     } catch (_) {
       // Fallback mulus bila jaringan putus mendadak saat memuat tile
