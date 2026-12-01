@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import '../../../../core/network/api_config.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../auth/services/auth_session.dart';
 import '../../../fair_price/data/models/fair_price_tariff_model.dart';
 import '../../services/destination_closure_report_service.dart';
+import '../../utils/report_media_helper.dart';
 
 /// Modal Bottom Sheet Formulir Pelaporan Lokasi Wisata Hilang / Tutup Permanen
 /// (Misal: Tertimbun Galodo lahar dingin Marapi, tersapu banjir bandang, tebing longsor, atau ditutup adat/otoritas)
@@ -24,93 +26,186 @@ class DestinationClosureReportSheet extends StatefulWidget {
 class _DestinationClosureReportSheetState
     extends State<DestinationClosureReportSheet> {
   late SavedDestinationModel _selectedDestination;
-  late String _selectedCategory;
+  final _reasonController = TextEditingController();
   final _descController = TextEditingController();
   final _nameController = TextEditingController();
   final _contactController = TextEditingController();
-  late String _selectedPhoto;
+  DateTime _incidentDate = DateTime.now();
+  PickedReportMedia? _uploadedPhoto;
+  PickedReportMedia? _uploadedVideo;
+  bool _isSubmitting = false;
 
-  final List<String> _categories = [
-    'Bencana Galodo & Lahar Dingin',
-    'Banjir Bandang & Taman Hanyut',
-    'Longsor & Akses Putus Total',
-    'Ditutup Permanen Otoritas / Adat',
-    'Lokasi Fiktif / Tidak Ditemukan',
+  static const List<String> _indonesianMonths = [
+    'Januari',
+    'Februari',
+    'Maret',
+    'April',
+    'Mei',
+    'Juni',
+    'Juli',
+    'Agustus',
+    'September',
+    'Oktober',
+    'November',
+    'Desember',
   ];
-
-  late final List<Map<String, String>> _sampleEvidencePhotos;
 
   @override
   void initState() {
     super.initState();
     _selectedDestination = widget.destination ?? kAllSumbarDestinations.first;
-    _selectedCategory = _categories.first;
-    _selectedPhoto = 'assets/images/activity_lembah_anai.jpg';
-
-    _sampleEvidencePhotos = [
-      {
-        'label': 'Endapan Galodo & Batu',
-        'path': 'assets/images/activity_lembah_anai.jpg',
-      },
-      {
-        'label': 'Tanah Longsor & Tebing',
-        'path': 'assets/images/activity_pariangan.jpg',
-      },
-      {
-        'label': 'Kondisi Foto Destinasi',
-        'path': _selectedDestination.imageUrl,
-      },
-    ];
 
     final user = ApiConfig.currentUser;
-    if (user != null) {
-      _nameController.text = user.fullName;
-      _contactController.text = user.phoneNumber;
-    } else {
-      _nameController.text = 'Wisatawan Peduli Sumbar';
-      _contactController.text = '+62 812-7000-8899';
+    final sessionName = AuthSession.instance.userName.trim();
+    final apiName = user?.fullName.trim() ?? '';
+    final candidateName = apiName.isNotEmpty ? apiName : sessionName;
+    final lowerName = candidateName.toLowerCase();
+    final isGenericDefault = lowerName.isEmpty ||
+        lowerName == 'wisatawan wisgo' ||
+        lowerName == 'wisatawan ranah minang' ||
+        lowerName == 'wisatawan peduli sumbar';
+    if (!isGenericDefault && !AuthSession.instance.isGuest) {
+      _nameController.text = candidateName;
+    }
+
+    final sessionPhone = AuthSession.instance.userPhone.trim();
+    if (user != null && user.phoneNumber.trim().isNotEmpty) {
+      _contactController.text = user.phoneNumber.trim();
+    } else if (sessionPhone.isNotEmpty && sessionPhone != '-') {
+      _contactController.text = sessionPhone;
     }
   }
 
   @override
   void dispose() {
+    _reasonController.dispose();
     _descController.dispose();
     _nameController.dispose();
     _contactController.dispose();
     super.dispose();
   }
 
-  void _submit() {
-    final desc = _descController.text.trim();
-    if (desc.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Silakan tuliskan deskripsi kondisi lokasi terkini.'),
+  String _formatDate(DateTime dt) {
+    final day = dt.day.toString().padLeft(2, '0');
+    final month = _indonesianMonths[dt.month - 1];
+    return '$day $month ${dt.year}';
+  }
+
+  void _showErrorSnack(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
           backgroundColor: AppColors.terracotta,
           behavior: SnackBarBehavior.floating,
         ),
       );
+  }
+
+  Future<void> _pickPhoto() async {
+    final result = await pickReportEvidencePhoto();
+    if (!mounted || result.cancelled) return;
+    if (result.errorMessage != null) {
+      _showErrorSnack(result.errorMessage!);
+      return;
+    }
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    setState(() => _uploadedPhoto = result);
+  }
+
+  Future<void> _pickVideo() async {
+    final result = await pickReportEvidenceVideo();
+    if (!mounted || result.cancelled) return;
+    if (result.errorMessage != null) {
+      _showErrorSnack(result.errorMessage!);
+      return;
+    }
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    setState(() => _uploadedVideo = result);
+  }
+
+  Future<void> _pickIncidentDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _incidentDate,
+      firstDate: DateTime(2020),
+      lastDate: DateTime.now(),
+      builder: (context, child) {
+        return Theme(
+          data: Theme.of(context).copyWith(
+            colorScheme: const ColorScheme.light(
+              primary: AppColors.forest,
+              onPrimary: Colors.white,
+              surface: AppColors.cream,
+              onSurface: AppColors.ink,
+            ),
+          ),
+          child: child!,
+        );
+      },
+    );
+    if (picked != null && mounted) {
+      setState(() => _incidentDate = picked);
+    }
+  }
+
+  Future<void> _submit() async {
+    if (_isSubmitting) return;
+
+    final reason = _reasonController.text.trim();
+    if (reason.isEmpty) {
+      _showErrorSnack('Silakan ketik penyebab lokasi tidak aktif / hilang.');
       return;
     }
 
-    final reporterName = _nameController.text.trim().isNotEmpty
-        ? _nameController.text.trim()
-        : 'Wisatawan Peduli Sumbar';
-    final reporterContact = _contactController.text.trim().isNotEmpty
-        ? _contactController.text.trim()
-        : '+62 812-0000-0000';
+    if (_uploadedPhoto == null || !_uploadedPhoto!.isValid) {
+      _showErrorSnack('Wajib mengunggah bukti foto kondisi lapangan.');
+      return;
+    }
+
+    if (_uploadedVideo == null || !_uploadedVideo!.isValid) {
+      _showErrorSnack('Wajib mengunggah bukti video kondisi lapangan.');
+      return;
+    }
+
+    final desc = _descController.text.trim();
+    if (desc.isEmpty) {
+      _showErrorSnack('Silakan tuliskan kronologi kejadian.');
+      return;
+    }
+
+    final reporterName = _nameController.text.trim();
+    if (reporterName.isEmpty) {
+      _showErrorSnack('Silakan masukkan nama pelapor.');
+      return;
+    }
+
+    final reporterContact = _contactController.text.trim();
+    if (reporterContact.isEmpty) {
+      _showErrorSnack('Silakan masukkan nomor WhatsApp / kontak aktif.');
+      return;
+    }
+
+    setState(() => _isSubmitting = true);
+    await Future<void>.delayed(const Duration(milliseconds: 120));
+    if (!mounted) return;
 
     final report = DestinationClosureReportService.instance.submitReport(
       destinationId: _selectedDestination.id,
       destinationTitle: _selectedDestination.title,
       region: _selectedDestination.subRegion,
-      category: _selectedCategory,
+      category: reason,
       description: desc,
-      evidencePhoto: _selectedPhoto,
+      evidencePhoto: _uploadedPhoto!.name!,
+      evidenceVideo: _uploadedVideo!.name!,
+      incidentDate: _incidentDate,
       reporterName: reporterName,
       reporterContact: reporterContact,
     );
 
+    setState(() => _isSubmitting = false);
+    widget.onReportProcessed?.call();
     _showReportConfirmationDialog(report);
   }
 
@@ -170,11 +265,37 @@ class _DestinationClosureReportSheetState
             ),
             const SizedBox(height: 4),
             Text(
-              'Kategori: ${report.category}',
+              'Penyebab: ${report.category}',
               style: const TextStyle(
                 fontSize: 11.5,
                 fontWeight: FontWeight.w600,
                 color: AppColors.terracotta,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Tanggal: ${_formatDate(report.incidentDate)}',
+              style: const TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+                color: AppColors.ink,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Pelapor: ${report.reporterName} (${report.reporterContact})',
+              style: const TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+                color: AppColors.ink,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Bukti: ${report.evidencePhoto}${report.evidenceVideo != null ? ' & ${report.evidenceVideo}' : ''}',
+              style: const TextStyle(
+                fontSize: 11,
+                color: AppColors.muted,
               ),
             ),
             const SizedBox(height: 10),
@@ -186,7 +307,7 @@ class _DestinationClosureReportSheetState
                 border: Border.all(color: AppColors.sageBorder),
               ),
               child: const Text(
-                '📢 Prosedur Verifikasi: Laporan telah masuk ke antrean Tim Mitigasi Dispar & BPBD Sumatera Barat. Jika tervalidasi di lapangan, destinasi akan resmi ditutup di aplikasi demi keselamatan wisatawan.',
+                'Prosedur Verifikasi: Laporan beserta bukti foto & video telah masuk ke antrean Tim Mitigasi Dispar & BPBD Sumatera Barat. Jika tervalidasi di lapangan, destinasi akan resmi ditutup di aplikasi demi keselamatan wisatawan.',
                 style: TextStyle(
                   fontSize: 11,
                   height: 1.4,
@@ -228,7 +349,7 @@ class _DestinationClosureReportSheetState
                     backgroundColor: AppColors.terracotta,
                     behavior: SnackBarBehavior.floating,
                     content: Text(
-                      '⚠️ Destinasi "${report.destinationTitle}" resmi DITUTUP di WISGO.',
+                      'Destinasi "${report.destinationTitle}" resmi DITUTUP di WISGO.',
                     ),
                   ),
                 );
@@ -419,9 +540,9 @@ class _DestinationClosureReportSheetState
             ),
             const SizedBox(height: 14),
 
-            // Kategori Alasan
+            // 1. Penyebab Lokasi Tidak Aktif / Hilang (Ketik Sendiri)
             const Text(
-              'Penyebab Lokasi Tidak Aktif / Hilang',
+              'Penyebab Lokasi Tidak Aktif / Hilang *',
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w700,
@@ -429,40 +550,19 @@ class _DestinationClosureReportSheetState
               ),
             ),
             const SizedBox(height: 6),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: _categories.map((cat) {
-                final selected = _selectedCategory == cat;
-                return ChoiceChip(
-                  label: Text(cat),
-                  selected: selected,
-                  onSelected: (val) {
-                    if (val) setState(() => _selectedCategory = cat);
-                  },
-                  selectedColor: AppColors.terracotta,
-                  backgroundColor: Colors.white,
-                  labelStyle: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: selected ? Colors.white : AppColors.ink,
-                  ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    side: BorderSide(
-                      color: selected
-                          ? AppColors.terracotta
-                          : AppColors.warmBorder,
-                    ),
-                  ),
-                );
-              }).toList(),
+            TextField(
+              controller: _reasonController,
+              style: const TextStyle(fontSize: 12.5, color: AppColors.ink),
+              decoration: _fieldDecoration(
+                hintText:
+                    'Ketik penyebab (misal: Tertimbun galodo, banjir bandang, longsor, atau ditutup adat)',
+              ),
             ),
             const SizedBox(height: 14),
 
-            // Bukti Foto Lapangan
+            // 2. Bukti Lapangan / Kondisi Saat Ini (Wajib Upload Foto & Video)
             const Text(
-              'Bukti Foto Lapangan / Kondisi Saat Ini',
+              'Bukti Lapangan / Kondisi Saat Ini (Wajib Foto & Video) *',
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w700,
@@ -470,61 +570,37 @@ class _DestinationClosureReportSheetState
               ),
             ),
             const SizedBox(height: 6),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(12),
-              child: SizedBox(
-                height: 100,
-                width: double.infinity,
-                child: _selectedPhoto.startsWith('assets/')
-                    ? Image.asset(
-                        _selectedPhoto,
-                        fit: BoxFit.cover,
-                      )
-                    : Image.network(
-                        _selectedPhoto,
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, __, ___) => Container(
-                          color: AppColors.creamSubtle,
-                          child: const Icon(Icons.image_not_supported_rounded),
-                        ),
-                      ),
-              ),
+            _buildUploadEvidenceBox(
+              title: 'Upload Foto Lapangan (Wajib)',
+              subtitle: _uploadedPhoto != null
+                  ? '${_uploadedPhoto!.name} • ${_uploadedPhoto!.formattedSize}'
+                  : 'Unggah foto kondisi lokasi terkini (maks. 5 MB)',
+              icon: _uploadedPhoto != null
+                  ? Icons.check_circle_rounded
+                  : Icons.add_a_photo_rounded,
+              isUploaded: _uploadedPhoto != null,
+              buttonLabel: _uploadedPhoto != null ? 'Ganti Foto' : 'Upload Foto',
+              onPressed: _pickPhoto,
+              previewBytes: _uploadedPhoto?.bytes,
             ),
             const SizedBox(height: 8),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: _sampleEvidencePhotos.map((sample) {
-                final isSelected = _selectedPhoto == sample['path'];
-                return ChoiceChip(
-                  label: Text(sample['label']!),
-                  selected: isSelected,
-                  onSelected: (val) {
-                    if (val) setState(() => _selectedPhoto = sample['path']!);
-                  },
-                  selectedColor: AppColors.forest,
-                  backgroundColor: Colors.white,
-                  labelStyle: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: isSelected ? Colors.white : AppColors.ink,
-                  ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    side: BorderSide(
-                      color: isSelected
-                          ? AppColors.forest
-                          : AppColors.warmBorder,
-                    ),
-                  ),
-                );
-              }).toList(),
+            _buildUploadEvidenceBox(
+              title: 'Upload Video Lapangan (Wajib)',
+              subtitle: _uploadedVideo != null
+                  ? '${_uploadedVideo!.name} • ${_uploadedVideo!.formattedSize}'
+                  : 'Unggah video kondisi nyata di lapangan (maks. 25 MB)',
+              icon: _uploadedVideo != null
+                  ? Icons.check_circle_rounded
+                  : Icons.videocam_rounded,
+              isUploaded: _uploadedVideo != null,
+              buttonLabel: _uploadedVideo != null ? 'Ganti Video' : 'Upload Video',
+              onPressed: _pickVideo,
             ),
             const SizedBox(height: 14),
 
-            // Penjelasan Kondisi Terkini
+            // 3. Kronologi Kejadian
             const Text(
-              'Kronologi / Penjelasan Kondisi Terkini',
+              'Kronologi Kejadian *',
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w700,
@@ -536,26 +612,9 @@ class _DestinationClosureReportSheetState
               controller: _descController,
               maxLines: 3,
               style: const TextStyle(fontSize: 12.5, color: AppColors.ink),
-              decoration: InputDecoration(
+              decoration: _fieldDecoration(
                 hintText:
-                    'Jelaskan kondisi lokasi saat ini (misal: "Air terjun tertimbun endapan galodo lahar dingin Marapi setinggi 3 meter, jembatan akses putus total dan tidak ada warga lagi di lokasi").',
-                hintStyle: const TextStyle(fontSize: 11.5, color: AppColors.muted),
-                filled: true,
-                fillColor: Colors.white,
-                contentPadding: const EdgeInsets.all(12),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: const BorderSide(color: AppColors.warmBorder),
-                ),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: const BorderSide(color: AppColors.warmBorder),
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide:
-                      const BorderSide(color: AppColors.terracotta, width: 1.5),
-                ),
+                    'Jelaskan kronologi kejadian & kondisi lokasi saat ini (misal: "Air terjun tertimbun endapan galodo lahar dingin Marapi setinggi 3 meter, jembatan akses putus total").',
               ),
             ),
             const SizedBox(height: 10),
@@ -594,7 +653,62 @@ class _DestinationClosureReportSheetState
             ),
             const SizedBox(height: 14),
 
-            // Data Pelapor
+            // 4. Tanggal Kejadian
+            const Text(
+              'Tanggal Kejadian *',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: AppColors.ink,
+              ),
+            ),
+            const SizedBox(height: 6),
+            InkWell(
+              onTap: _pickIncidentDate,
+              borderRadius: BorderRadius.circular(12),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 12,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: AppColors.warmBorder),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.calendar_today_rounded,
+                      size: 16,
+                      color: AppColors.forest,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        _formatDate(_incidentDate),
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.ink,
+                        ),
+                      ),
+                    ),
+                    const Text(
+                      'Ubah',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.forest,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+
+            // 5. Data Pelapor (Tanpa Tulisan Wisatawan WISGO)
             Row(
               children: [
                 Expanded(
@@ -602,7 +716,7 @@ class _DestinationClosureReportSheetState
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const Text(
-                        'Nama Pelapor',
+                        'Nama Pelapor *',
                         style: TextStyle(
                           fontSize: 11.5,
                           fontWeight: FontWeight.w700,
@@ -613,17 +727,12 @@ class _DestinationClosureReportSheetState
                       TextField(
                         controller: _nameController,
                         style: const TextStyle(fontSize: 12),
-                        decoration: InputDecoration(
-                          filled: true,
-                          fillColor: Colors.white,
+                        decoration: _fieldDecoration(
+                          hintText: 'Masukkan nama pelapor',
+                          radius: 10,
                           contentPadding: const EdgeInsets.symmetric(
                             horizontal: 10,
                             vertical: 9,
-                          ),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(10),
-                            borderSide:
-                                const BorderSide(color: AppColors.warmBorder),
                           ),
                         ),
                       ),
@@ -636,7 +745,7 @@ class _DestinationClosureReportSheetState
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const Text(
-                        'No. WhatsApp / Kontak',
+                        'No. WhatsApp / Kontak *',
                         style: TextStyle(
                           fontSize: 11.5,
                           fontWeight: FontWeight.w700,
@@ -646,18 +755,14 @@ class _DestinationClosureReportSheetState
                       const SizedBox(height: 4),
                       TextField(
                         controller: _contactController,
+                        keyboardType: TextInputType.phone,
                         style: const TextStyle(fontSize: 12),
-                        decoration: InputDecoration(
-                          filled: true,
-                          fillColor: Colors.white,
+                        decoration: _fieldDecoration(
+                          hintText: '08xxxxxxxxxx',
+                          radius: 10,
                           contentPadding: const EdgeInsets.symmetric(
                             horizontal: 10,
                             vertical: 9,
-                          ),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(10),
-                            borderSide:
-                                const BorderSide(color: AppColors.warmBorder),
                           ),
                         ),
                       ),
@@ -668,15 +773,29 @@ class _DestinationClosureReportSheetState
             ),
             const SizedBox(height: 18),
 
-            // Tombol Kirim
+            // 6. Tombol Kirim Laporan Validasi Lapangan
             SizedBox(
               width: double.infinity,
               child: ElevatedButton.icon(
-                onPressed: _submit,
-                icon: const Icon(Icons.send_rounded, size: 16),
-                label: const Text(
-                  'Kirim Laporan Validasi Lapangan',
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
+                onPressed: _isSubmitting ? null : _submit,
+                icon: _isSubmitting
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Icon(Icons.send_rounded, size: 16),
+                label: Text(
+                  _isSubmitting
+                      ? 'Mengirim Laporan Validasi...'
+                      : 'Kirim Laporan Validasi Lapangan',
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.terracotta,
@@ -691,6 +810,134 @@ class _DestinationClosureReportSheetState
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  InputDecoration _fieldDecoration({
+    required String hintText,
+    double radius = 12,
+    EdgeInsetsGeometry contentPadding = const EdgeInsets.all(12),
+  }) {
+    return InputDecoration(
+      hintText: hintText,
+      hintStyle: const TextStyle(fontSize: 11.5, color: AppColors.muted),
+      filled: true,
+      fillColor: Colors.white,
+      contentPadding: contentPadding,
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(radius),
+        borderSide: const BorderSide(color: AppColors.warmBorder),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(radius),
+        borderSide: const BorderSide(color: AppColors.warmBorder),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(radius),
+        borderSide: const BorderSide(color: AppColors.terracotta, width: 1.5),
+      ),
+    );
+  }
+
+  Widget _buildUploadEvidenceBox({
+    required String title,
+    required String subtitle,
+    required IconData icon,
+    required bool isUploaded,
+    required String buttonLabel,
+    required VoidCallback onPressed,
+    dynamic previewBytes,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: isUploaded ? AppColors.successBorder : AppColors.warmBorder,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(9),
+                decoration: BoxDecoration(
+                  color: isUploaded ? AppColors.successBg : AppColors.creamSubtle,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(
+                  icon,
+                  size: 19,
+                  color: isUploaded ? AppColors.success : AppColors.forest,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.ink,
+                      ),
+                    ),
+                    const SizedBox(height: 1),
+                    Text(
+                      subtitle,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: isUploaded ? AppColors.success : AppColors.muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              OutlinedButton(
+                onPressed: onPressed,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.forest,
+                  side: const BorderSide(color: AppColors.sageBorder),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 8,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                ),
+                child: Text(
+                  buttonLabel,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (isUploaded && previewBytes != null) ...[
+            const SizedBox(height: 10),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(10),
+              child: Image.memory(
+                previewBytes,
+                height: 110,
+                width: double.infinity,
+                fit: BoxFit.cover,
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }

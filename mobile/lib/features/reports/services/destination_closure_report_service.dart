@@ -9,13 +9,15 @@ class ClosureReport {
   final String category; // 'Galodo / Lahar Dingin', 'Banjir Bandang', 'Longsor', 'Tutup Otoritas/Adat', 'Lokasi Fiktif'
   final String description;
   final String evidencePhoto;
+  final String? evidenceVideo;
   final String reporterName;
   final String reporterContact;
+  final DateTime incidentDate;
   final DateTime reportedAt;
   final String status; // 'pending' | 'approved_closed' | 'rejected'
   final String? adminNote;
 
-  const ClosureReport({
+  ClosureReport({
     required this.id,
     required this.destinationId,
     required this.destinationTitle,
@@ -23,12 +25,14 @@ class ClosureReport {
     required this.category,
     required this.description,
     required this.evidencePhoto,
+    this.evidenceVideo,
     required this.reporterName,
     required this.reporterContact,
+    DateTime? incidentDate,
     required this.reportedAt,
     this.status = 'pending',
     this.adminNote,
-  });
+  }) : incidentDate = incidentDate ?? reportedAt;
 
   ClosureReport copyWith({
     String? status,
@@ -42,8 +46,10 @@ class ClosureReport {
       category: category,
       description: description,
       evidencePhoto: evidencePhoto,
+      evidenceVideo: evidenceVideo,
       reporterName: reporterName,
       reporterContact: reporterContact,
+      incidentDate: incidentDate,
       reportedAt: reportedAt,
       status: status ?? this.status,
       adminNote: adminNote ?? this.adminNote,
@@ -123,7 +129,7 @@ class DestinationClosureReportService {
     ),
   });
 
-  /// Mengajukan laporan baru dari masyarakat / wisatawan
+  /// Mengajukan laporan baru dari masyarakat / pelapor lapangan
   ClosureReport submitReport({
     required String destinationId,
     required String destinationTitle,
@@ -131,20 +137,25 @@ class DestinationClosureReportService {
     required String category,
     required String description,
     required String evidencePhoto,
+    String? evidenceVideo,
+    DateTime? incidentDate,
     required String reporterName,
     required String reporterContact,
   }) {
+    final now = DateTime.now();
     final report = ClosureReport(
-      id: 'REP-${DateTime.now().millisecondsSinceEpoch}',
+      id: 'REP-${now.millisecondsSinceEpoch}',
       destinationId: destinationId,
       destinationTitle: destinationTitle,
       region: region,
       category: category,
       description: description,
       evidencePhoto: evidencePhoto,
+      evidenceVideo: evidenceVideo,
       reporterName: reporterName,
       reporterContact: reporterContact,
-      reportedAt: DateTime.now(),
+      incidentDate: incidentDate ?? now,
+      reportedAt: now,
       status: 'pending',
     );
 

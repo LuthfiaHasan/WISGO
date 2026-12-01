@@ -48,7 +48,7 @@ void main() {
       expect(service.isDestinationClosed(testDestId), isFalse);
     });
 
-    testWidgets('DestinationClosureReportSheet renders and submits report', (tester) async {
+    testWidgets('DestinationClosureReportSheet renders and submits report with typed reason, photo, video, date, and chronology', (tester) async {
       await tester.binding.setSurfaceSize(const Size(430, 932));
 
       final testPlace = kAllSumbarDestinations.first;
@@ -69,29 +69,63 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('LAPOR LOKASI TUTUP / BENCANA'), findsOneWidget);
-      expect(find.text('Laporkan Kondisi Destinasi'), findsOneWidget);
-      expect(find.text('Bencana Galodo & Lahar Dingin'), findsOneWidget);
+      expect(find.text('Penyebab Lokasi Tidak Aktif / Hilang *'), findsOneWidget);
+      expect(find.text('Kronologi Kejadian *'), findsOneWidget);
+      expect(find.text('Tanggal Kejadian *'), findsOneWidget);
+      expect(find.text('Wisatawan WISGO'), findsNothing);
+      expect(find.text('Wisatawan Peduli Sumbar'), findsNothing);
 
-      // Masukkan penjelasan
+      // 1. Ketik penyebab (TextField index 0)
       await tester.enterText(
-        find.byType(TextField).first,
-        'Lokasi terkena galodo parah dan tidak bisa diakses.',
+        find.byType(TextField).at(0),
+        'Tertimbun Galodo Gunung Marapi',
       );
       await tester.pumpAndSettle();
 
-      // Tap Kirim Laporan
+      // 2. Coba kirim sebelum upload foto & video -> harus ditolak
+      await tester.ensureVisible(find.text('Kirim Laporan Validasi Lapangan'));
+      await tester.tap(find.text('Kirim Laporan Validasi Lapangan'));
+      await tester.pumpAndSettle();
+      expect(find.text('Wajib mengunggah bukti foto kondisi lapangan.'), findsOneWidget);
+
+      // Upload Foto
+      await tester.ensureVisible(find.text('Upload Foto'));
+      await tester.tap(find.text('Upload Foto'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('bukti_foto_lapangan.jpg'), findsOneWidget);
+
+      // Upload Video
+      await tester.ensureVisible(find.text('Upload Video'));
+      await tester.tap(find.text('Upload Video'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('bukti_video_lapangan.mp4'), findsOneWidget);
+
+      // 3. Isi Kronologi Kejadian (TextField index 1)
+      await tester.enterText(
+        find.byType(TextField).at(1),
+        'Lokasi terkena galodo parah dan jembatan putus total.',
+      );
+
+      // 5. Isi Nama Pelapor & No. WA (TextField index 2 & 3)
+      await tester.enterText(find.byType(TextField).at(2), 'Rian Pratama');
+      await tester.enterText(find.byType(TextField).at(3), '081270008899');
+      await tester.pumpAndSettle();
+
+      // 6. Tap Kirim Laporan Validasi Lapangan
       await tester.ensureVisible(find.text('Kirim Laporan Validasi Lapangan'));
       await tester.tap(find.text('Kirim Laporan Validasi Lapangan'));
       await tester.pumpAndSettle();
 
+      expect(wasProcessed, isTrue);
       expect(find.text('Laporan Diterima'), findsOneWidget);
+      expect(find.textContaining('Tertimbun Galodo Gunung Marapi'), findsWidgets);
+      expect(find.textContaining('Rian Pratama'), findsWidgets);
       expect(find.text('Setujui & Tutup Lokasi (Admin)'), findsOneWidget);
 
       // Tap Setujui & Tutup Lokasi (Admin)
       await tester.tap(find.text('Setujui & Tutup Lokasi (Admin)'));
       await tester.pumpAndSettle();
 
-      expect(wasProcessed, isTrue);
       expect(
         DestinationClosureReportService.instance.isDestinationClosed(testPlace.id),
         isTrue,
