@@ -32,9 +32,13 @@ type Service interface {
 	RejectNewTour(id string, reason string) (*models.NewTour, error)
 	MergeNewTours(req MergeNewToursInput) (*models.Destination, []models.NewTour, error)
 
-	// Kartu Berbagi Foto Visual Tanpa Link (Kartu Kiri: Lokasi Wisata & Kartu Kanan: Jejak Petualanganku)
+	// Kartu Berbagi Foto Visual Tanpa Link (Stiker Transparan PNG, Kartu Penuh, Jejak Petualanganku, Upload Foto, Preset, & Riwayat Cloud)
 	GenerateDestinationShareCard(idOrSlug string, req DestinationShareCardRequest) (*DestinationShareCardResponse, []byte, []byte, error)
 	GenerateExplorerFootprintShareCard(req ExplorerFootprintShareRequest) (*ExplorerFootprintShareResponse, []byte, []byte)
+	GetShareCardPhotoPresets(destinationID string) []ShareCardPhotoPreset
+	SaveUploadedSharePhoto(rawBytes []byte, originalName, contentType, uploadFormat string) (*UploadedSharePhotoResponse, error)
+	ListSavedShareCards(userID, destinationID, mode string) []SavedShareCardRecord
+	DeleteSavedShareCard(cardID, userID string) error
 
 	// Sistem Pelaporan & Penutupan Lokasi Wisata yang Sudah Hilang / Tertutup Bencana (Galodo, Banjir, Longsor, Tutup Permanen)
 	SubmitClosureReport(destIDParam string, req CreateClosureReportRequest) (*models.DestinationClosureReport, error)

@@ -1136,8 +1136,8 @@ class _JejakPetualangMapViewState extends State<JejakPetualangMapView> {
                               ),
                               const SizedBox(width: 10),
                               Container(
-                                width: 42,
-                                height: 42,
+                                width: 54,
+                                height: 54,
                                 padding: const EdgeInsets.all(2),
                                 decoration: BoxDecoration(
                                   color: Colors.white,
@@ -1145,6 +1145,7 @@ class _JejakPetualangMapViewState extends State<JejakPetualangMapView> {
                                 ),
                                 child: CustomPaint(
                                   painter: WisgoQrCodePainter(
+                                    data: WisgoQrCodePainter.buildExplorerShareUrl(),
                                     darkColor: const Color(0xFF0A2619),
                                     lightColor: Colors.white,
                                   ),

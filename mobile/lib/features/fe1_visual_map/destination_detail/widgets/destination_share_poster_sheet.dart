@@ -872,8 +872,8 @@ class _DestinationSharePosterSheetState
                 ),
                 const SizedBox(width: 10),
                 Container(
-                  width: 44,
-                  height: 44,
+                  width: 56,
+                  height: 56,
                   padding: const EdgeInsets.all(2),
                   decoration: BoxDecoration(
                     color: Colors.white,
@@ -881,6 +881,7 @@ class _DestinationSharePosterSheetState
                   ),
                   child: CustomPaint(
                     painter: WisgoQrCodePainter(
+                      data: WisgoQrCodePainter.buildDestinationShareUrl(dest.id),
                       darkColor: const Color(0xFF0E291C),
                       lightColor: Colors.white,
                     ),

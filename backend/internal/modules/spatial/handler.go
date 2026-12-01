@@ -38,6 +38,8 @@ func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	rg.GET("/spatial/hazards", h.GetLiveHazardAlerts)
 	rg.GET("/hazards/active", h.GetLiveHazardAlerts)
 	rg.GET("/hazards/alerts", h.GetLiveHazardAlerts)
+	rg.GET("/spatial/bmkg-alerts", h.GetBMKGNowcastAlerts)
+	rg.GET("/hazards/bmkg-alerts", h.GetBMKGNowcastAlerts)
 	rg.GET("/spatial/nearby", h.GetNearbyDestinations)
 	rg.GET("/spatial/emergency-contacts", h.GetEmergencyContacts)
 	rg.GET("/spatial/news", h.GetSosNews)
@@ -135,6 +137,14 @@ func (h *Handler) PostCheckAudioGPSTrigger(c *gin.Context) {
 		return
 	}
 
+	c.JSON(http.StatusOK, resp)
+}
+
+// GetBMKGNowcastAlerts GET /api/v1/spatial/bmkg-alerts & GET /api/v1/hazards/bmkg-alerts
+func (h *Handler) GetBMKGNowcastAlerts(c *gin.Context) {
+	scope := c.Query("scope")
+	forceRefresh := strings.EqualFold(strings.TrimSpace(c.Query("refresh")), "true")
+	resp := GetCachedBMKGNowcast(scope, forceRefresh)
 	c.JSON(http.StatusOK, resp)
 }
 
@@ -374,10 +384,12 @@ func (h *Handler) GetSosNews(c *gin.Context) {
 	}
 	news := h.service.GetSosNews(portal, category, onlyPub)
 	c.JSON(http.StatusOK, gin.H{
-		"status":  "ok",
-		"sources": []string{"sumbarkita.id", "sumbar.antaranews.com"},
-		"total":   len(news),
-		"news":    news,
+		"status":            "ok",
+		"rss_feed":          AntaraSumbarPariwisataRSSURL,
+		"cache_ttl_minutes": int(LiveNewsCacheTTL.Minutes()),
+		"sources":           []string{"sumbar.antaranews.com"},
+		"total":             len(news),
+		"news":              news,
 	})
 }
 
@@ -386,7 +398,9 @@ func (h *Handler) SyncLivePortalNews(c *gin.Context) {
 	news, liveFetched := h.service.SyncLivePortalNews()
 	c.JSON(http.StatusOK, gin.H{
 		"status":            "synced",
-		"sources":           []string{"sumbarkita.id", "sumbar.antaranews.com"},
+		"rss_feed":          AntaraSumbarPariwisataRSSURL,
+		"cache_ttl_minutes": int(LiveNewsCacheTTL.Minutes()),
+		"sources":           []string{"sumbar.antaranews.com"},
 		"live_rss_fetched":  liveFetched,
 		"total":             len(news),
 		"news":              news,

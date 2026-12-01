@@ -31,6 +31,7 @@ class _HazardSosScreenState extends State<HazardSosScreen>
   List<HazardAlertModel> _corridors = [];
   List<EmergencyContactModel> _officialContacts = [];
   List<SumbarNewsModel> _portalNews = [];
+  BMKGNowcastStatusModel? _bmkgStatus;
   String _selectedNewsPortal = 'Semua';
   bool _isSyncingPortalNews = false;
 
@@ -119,12 +120,14 @@ class _HazardSosScreenState extends State<HazardSosScreen>
       _repository.getHazardAlerts(),
       _repository.getEmergencyContacts(),
       _repository.getSumbarDisasterNews(),
+      _repository.getBMKGNowcastAlerts(),
     ]);
     if (!mounted) return;
     setState(() {
       _corridors = results[0] as List<HazardAlertModel>;
       _officialContacts = results[1] as List<EmergencyContactModel>;
       _portalNews = results[2] as List<SumbarNewsModel>;
+      _bmkgStatus = results[3] as BMKGNowcastStatusModel;
       _isLoading = false;
     });
   }
@@ -139,7 +142,7 @@ class _HazardSosScreenState extends State<HazardSosScreen>
     });
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
-        content: Text('Berita sumbarkita.id & sumbar.antaranews.com berhasil diperbarui!'),
+        content: Text('Berita live ANTARA Sumbar Pariwisata berhasil diperbarui!'),
         backgroundColor: AppColors.green800,
       ),
     );
@@ -216,6 +219,11 @@ class _HazardSosScreenState extends State<HazardSosScreen>
               children: [
                 // 1. STATUS BAR JARINGAN & OFFLINE CACHING GPS TERAKHIR
                 _buildOfflineCacheStatusBar(),
+                const SizedBox(height: 12),
+
+                // 1B. BANNER LIVE PERINGATAN DINI CUACA BMKG SUMATERA BARAT (bmkg.go.id)
+                _buildBMKGNowcastBanner(),
+                const SizedBox(height: 16),
                 const SizedBox(height: 14),
 
                 // 1B. PANEL SIAGA OFFLINE & PETA TANPA SINYAL (Prioritas Utama Saat Blank Spot!)
@@ -319,7 +327,7 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                 ..._buildOfficialEmergencyCards(),
                 const SizedBox(height: 24),
 
-                // 4. BERITA KHUSUS WISATA & BENCANA SUMATERA BARAT (sumbarkita.id & sumbar.antaranews.com)
+                // 4. BERITA PARIWISATA & INFO SUMATERA BARAT (Live RSS ANTARA Sumbar)
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
@@ -328,7 +336,7 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Berita Wisata & Bencana Sumbar',
+                            'Berita Pariwisata & Info Sumbar',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
@@ -339,7 +347,7 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                           ),
                           SizedBox(height: 2),
                           Text(
-                            'Sumber resmi: sumbarkita.id & sumbar.antaranews.com',
+                            'Live RSS Resmi: ANTARA Sumbar (Pariwisata)',
                             style: TextStyle(
                               fontSize: 11.5,
                               fontWeight: FontWeight.w600,
@@ -362,7 +370,7 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(
+                            const Icon(
                               Icons.sync_rounded,
                               size: 14,
                               color: AppColors.terracotta,
@@ -427,8 +435,7 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                   child: Row(
                     children: [
                       'Semua',
-                      'sumbarkita.id',
-                      'sumbar.antaranews',
+                      'ANTARA Pariwisata',
                       'Info Jalur BPBD',
                     ].map((portal) {
                       final isSelected = _selectedNewsPortal == portal;
@@ -1248,17 +1255,8 @@ class _HazardSosScreenState extends State<HazardSosScreen>
     }).toList();
 
     final combined = <Map<String, dynamic>>[...portalArticles, ...liveAlerts];
-    if (_selectedNewsPortal == 'sumbarkita.id') {
-      return combined
-          .where((item) =>
-              (item['portal_domain'] as String? ?? '').toLowerCase().contains('sumbarkita'))
-          .toList();
-    }
-    if (_selectedNewsPortal == 'sumbar.antaranews') {
-      return combined
-          .where((item) =>
-              (item['portal_domain'] as String? ?? '').toLowerCase().contains('antara'))
-          .toList();
+    if (_selectedNewsPortal == 'ANTARA Pariwisata') {
+      return portalArticles;
     }
     if (_selectedNewsPortal == 'Info Jalur BPBD') {
       return liveAlerts;
@@ -1267,18 +1265,9 @@ class _HazardSosScreenState extends State<HazardSosScreen>
   }
 
   Widget _buildPortalBadge(String portalDomain) {
-    final isSumbarkita = portalDomain.toLowerCase().contains('sumbarkita');
     final isAntara = portalDomain.toLowerCase().contains('antara');
-    final Color bg = isSumbarkita
-        ? const Color(0xFF064E3B)
-        : isAntara
-            ? const Color(0xFF991B1B)
-            : AppColors.green800;
-    final String label = isSumbarkita
-        ? 'sumbarkita.id'
-        : isAntara
-            ? 'sumbar.antaranews.com'
-            : 'BPBD Sumbar';
+    final Color bg = isAntara ? const Color(0xFF991B1B) : AppColors.green800;
+    final String label = isAntara ? 'ANTARA Sumbar' : 'BPBD Sumbar';
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
@@ -1310,7 +1299,9 @@ class _HazardSosScreenState extends State<HazardSosScreen>
 
   Widget _buildNewsCard(Map<String, dynamic> news) {
     final Color color = news['color'] as Color;
-    final String portalDomain = news['portal_domain'] as String? ?? 'sumbarkita.id';
+    final String portalDomain =
+        news['portal_domain'] as String? ?? 'sumbar.antaranews.com';
+    final String imageUrl = news['image_url'] as String? ?? '';
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
@@ -1318,12 +1309,47 @@ class _HazardSosScreenState extends State<HazardSosScreen>
         borderRadius: BorderRadius.circular(18),
         border: Border.all(color: AppColors.warmBorder),
       ),
+      clipBehavior: Clip.antiAlias,
       child: Material(
         color: Colors.transparent,
         borderRadius: BorderRadius.circular(18),
         child: InkWell(
           borderRadius: BorderRadius.circular(18),
           onTap: () => _showNewsDetailSheet(news),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (imageUrl.isNotEmpty)
+                Image.network(
+                  imageUrl,
+                  height: 152,
+                  width: double.infinity,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                ),
+              Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        _buildPortalBadge(portalDomain),
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: color.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            news['category'] as String,
+                            style: TextStyle(
+                              color: color,
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
           child: Padding(
             padding: const EdgeInsets.all(14),
             child: Column(
@@ -1393,8 +1419,37 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                           destinationTitle: news['title'] as String? ?? '',
                           fit: BoxFit.cover,
                         ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            news['time'] as String,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.right,
+                            style: const TextStyle(fontSize: 11.5, color: AppColors.muted),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      news['title'] as String,
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.ink,
+                        height: 1.3,
                       ),
                     ),
+                    const SizedBox(height: 5),
+                    Text(
+                      news['summary'] as String,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        color: AppColors.muted,
+                        height: 1.4,
                     const SizedBox(width: 11),
                     Expanded(
                       child: Column(
@@ -1444,19 +1499,38 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                         ),
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    const Text(
-                      'Baca detail →',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.terracotta,
-                      ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        const Icon(Icons.location_on_outlined, size: 14, color: AppColors.forest),
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: Text(
+                            news['region'] as String,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.forest,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        const Text(
+                          'Baca detail →',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.terracotta,
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),
@@ -1465,8 +1539,11 @@ class _HazardSosScreenState extends State<HazardSosScreen>
 
   void _showNewsDetailSheet(Map<String, dynamic> news) {
     final Color color = news['color'] as Color;
-    final String portalDomain = news['portal_domain'] as String? ?? 'sumbarkita.id';
-    final String sourceUrl = news['source_url'] as String? ?? 'https://sumbarkita.id/';
+    final String portalDomain =
+        news['portal_domain'] as String? ?? 'sumbar.antaranews.com';
+    final String sourceUrl =
+        news['source_url'] as String? ?? 'https://sumbar.antaranews.com/pariwisata';
+    final String imageUrl = news['image_url'] as String? ?? '';
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -1479,6 +1556,67 @@ class _HazardSosScreenState extends State<HazardSosScreen>
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
         child: SafeArea(
           top: false,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: AppColors.warmBorder,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    _buildPortalBadge(portalDomain),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: color.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          '${news['category']} • ${news['severity']}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: color,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    IconButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      icon: const Icon(Icons.close_rounded, color: AppColors.ink),
+                      constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+                    ),
+                  ],
+                ),
+                if (imageUrl.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(14),
+                    child: Image.network(
+                      imageUrl,
+                      height: 180,
+                      width: double.infinity,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                    ),
+                  ),
+                ],
+              const SizedBox(height: 6),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1661,7 +1799,112 @@ class _HazardSosScreenState extends State<HazardSosScreen>
               ),
             ],
           ),
+          ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildBMKGNowcastBanner() {
+    final bmkg = _bmkgStatus;
+    final bool hasAlert = bmkg?.hasActiveSumbarAlert == true;
+    final Color borderColor =
+        hasAlert ? Colors.red.shade300 : AppColors.sageBorder;
+    final Color bgColor =
+        hasAlert ? const Color(0xFFFEF2F2) : AppColors.sage;
+    final Color accentColor =
+        hasAlert ? Colors.red.shade800 : AppColors.forest;
+    final String summaryText = bmkg?.sumbarSummary ??
+        'BMKG: Tidak Ada Peringatan Dini Cuaca Ekstrem di Sumatera Barat Saat Ini (Kondisi Kondusif).';
+    final firstAlert =
+        (bmkg != null && bmkg.alerts.isNotEmpty) ? bmkg.alerts.first : null;
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: bgColor,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: borderColor),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                hasAlert
+                    ? Icons.thunderstorm_rounded
+                    : Icons.verified_user_rounded,
+                size: 18,
+                color: accentColor,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  hasAlert
+                      ? 'Peringatan Dini Cuaca BMKG (Sumbar)'
+                      : 'BMKG Nowcast Sumbar • Kondusif',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                    color: accentColor,
+                  ),
+                ),
+              ),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: accentColor,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  hasAlert ? 'SIAGA BMKG' : 'AMAN',
+                  style: const TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            summaryText,
+            style: const TextStyle(
+              fontSize: 12,
+              color: AppColors.ink,
+              height: 1.4,
+            ),
+          ),
+          if (firstAlert != null && firstAlert.affectedAreas.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              'Wilayah terdampak: ${firstAlert.affectedAreas}',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+                color: accentColor,
+                height: 1.35,
+              ),
+            ),
+          ],
+          const SizedBox(height: 6),
+          Text(
+            'Sumber live: bmkg.go.id/alerts/nowcast/id/rss.xml${bmkg != null && bmkg.totalNationalAlerts > 0 ? ' • ${bmkg.totalNationalAlerts} alert nasional aktif' : ''}',
+            style: const TextStyle(
+              fontSize: 10.5,
+              fontWeight: FontWeight.w600,
+              color: AppColors.muted,
+            ),
+          ),
+        ],
       ),
     );
   }

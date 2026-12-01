@@ -96,6 +96,7 @@ func main() {
 		"migrations/000006_trip_chat_messages_90d_retention.sql",
 		"migrations/000007_destination_closure_reports.sql",
 		"migrations/000008_destination_detail_full_alignment.sql",
+		"migrations/000009_jejak_wisgo_sticker_cards.sql",
 	}
 
 	for _, fileRel := range migrationFiles {

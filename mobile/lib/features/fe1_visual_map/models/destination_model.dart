@@ -563,17 +563,17 @@ class TraditionalAttireModel {
   });
 }
 
-/// Berita Wisata & Bencana Sumatera Barat (sumbarkita.id & sumbar.antaranews.com)
+/// Berita Pariwisata & Info Sumatera Barat (Live RSS ANTARA Sumbar)
 class SumbarNewsModel {
   final String id;
-  final String category; // Bencana & Vulkanologi, Cuaca & Bahari, Akses Wisata, Info Jalur & Bencana
+  final String category; // Pariwisata Sumbar, Cuaca & Bahari, Bencana & Vulkanologi, Info Jalur & Bencana
   final String severity; // INFO WISATA, WASPADA, SIAGA HUJAN, DARURAT
   final String title;
   final String region;
   final String summary;
   final String advice;
   final String source;
-  final String portalDomain; // sumbarkita.id | sumbar.antaranews.com
+  final String portalDomain; // sumbar.antaranews.com
   final String sourceUrl;
   final String imageUrl;
   final String publishedAt;
@@ -596,22 +596,22 @@ class SumbarNewsModel {
   });
 
   factory SumbarNewsModel.fromJson(Map<String, dynamic> json) {
-    final rawSource = json['source'] as String? ?? 'Sumbarkita.id';
+    final rawSource = json['source'] as String? ?? 'ANTARA Sumbar • Pariwisata';
     final rawUrl = json['source_url'] as String? ?? '';
     String domain = json['portal_domain'] as String? ?? '';
     if (domain.isEmpty) {
       final low = '$rawSource $rawUrl'.toLowerCase();
-      if (low.contains('sumbarkita')) {
-        domain = 'sumbarkita.id';
-      } else if (low.contains('antara')) {
+      if (low.contains('antara')) {
         domain = 'sumbar.antaranews.com';
+      } else if (low.contains('sumbarkita')) {
+        domain = 'sumbarkita.id';
       } else {
-        domain = 'dispar.sumbarprov.go.id';
+        domain = 'sumbar.antaranews.com';
       }
     }
     return SumbarNewsModel(
       id: json['id'] as String? ?? '',
-      category: json['category'] as String? ?? 'Info Jalur & Bencana',
+      category: json['category'] as String? ?? 'Pariwisata Sumbar',
       severity: json['severity'] as String? ?? 'INFO WISATA',
       title: json['title'] as String? ?? '',
       region: json['region'] as String? ?? 'Sumatera Barat',
@@ -621,6 +621,8 @@ class SumbarNewsModel {
       portalDomain: domain,
       sourceUrl: rawUrl.isNotEmpty
           ? rawUrl
+          : 'https://sumbar.antaranews.com/pariwisata',
+      imageUrl: json['image_url'] as String? ?? '',
           : (domain == 'sumbar.antaranews.com'
               ? 'https://sumbar.antaranews.com/'
               : 'https://sumbarkita.id/'),
@@ -628,6 +630,87 @@ class SumbarNewsModel {
           .toString(),
       publishedAt: json['published_at'] as String? ?? 'Hari ini',
       isPublished: json['is_published'] as bool? ?? true,
+    );
+  }
+}
+
+/// Peringatan Dini Cuaca Resmi BMKG Nowcast (https://www.bmkg.go.id/alerts/nowcast/id/rss.xml)
+class BMKGNowcastAlertItem {
+  final String id;
+  final String title;
+  final String province;
+  final bool isSumbar;
+  final String severity;
+  final String description;
+  final String affectedAreas;
+  final String validUntil;
+  final String capXmlUrl;
+  final String publishedAt;
+
+  const BMKGNowcastAlertItem({
+    required this.id,
+    required this.title,
+    required this.province,
+    required this.isSumbar,
+    required this.severity,
+    required this.description,
+    this.affectedAreas = '',
+    this.validUntil = '',
+    this.capXmlUrl = '',
+    this.publishedAt = '',
+  });
+
+  factory BMKGNowcastAlertItem.fromJson(Map<String, dynamic> json) {
+    return BMKGNowcastAlertItem(
+      id: json['id'] as String? ?? '',
+      title: json['title'] as String? ?? 'Peringatan Dini Cuaca BMKG',
+      province: json['province'] as String? ?? 'Sumatera Barat',
+      isSumbar: json['is_sumbar'] as bool? ?? false,
+      severity: json['severity'] as String? ?? 'Waspada',
+      description: json['description'] as String? ?? '',
+      affectedAreas: json['affected_areas'] as String? ?? '',
+      validUntil: json['valid_until'] as String? ?? '',
+      capXmlUrl: json['cap_xml_url'] as String? ?? '',
+      publishedAt: json['published_at'] as String? ?? '',
+    );
+  }
+}
+
+class BMKGNowcastStatusModel {
+  final bool hasActiveSumbarAlert;
+  final String sumbarStatus; // SIAGA_BMKG | WASPADA_BMKG | KONDUSIF
+  final String sumbarSummary;
+  final int totalNationalAlerts;
+  final String syncedAt;
+  final List<BMKGNowcastAlertItem> alerts;
+
+  const BMKGNowcastStatusModel({
+    required this.hasActiveSumbarAlert,
+    required this.sumbarStatus,
+    required this.sumbarSummary,
+    this.totalNationalAlerts = 0,
+    this.syncedAt = '',
+    this.alerts = const [],
+  });
+
+  factory BMKGNowcastStatusModel.fromJson(Map<String, dynamic> json) {
+    final rawAlerts = json['alerts'];
+    final parsedAlerts = <BMKGNowcastAlertItem>[];
+    if (rawAlerts is List) {
+      for (final a in rawAlerts) {
+        if (a is Map<String, dynamic>) {
+          parsedAlerts.add(BMKGNowcastAlertItem.fromJson(a));
+        }
+      }
+    }
+    return BMKGNowcastStatusModel(
+      hasActiveSumbarAlert: json['has_active_sumbar_alert'] as bool? ?? false,
+      sumbarStatus: json['sumbar_status'] as String? ?? 'KONDUSIF',
+      sumbarSummary: json['sumbar_summary'] as String? ??
+          'BMKG: Tidak Ada Peringatan Dini Cuaca Ekstrem di Sumatera Barat Saat Ini (Kondisi Kondusif).',
+      totalNationalAlerts: (json['total_national_alerts'] as num?)?.toInt() ?? 0,
+      syncedAt: json['synced_at'] as String? ?? '',
+      alerts: parsedAlerts,
     );
   }
 }
