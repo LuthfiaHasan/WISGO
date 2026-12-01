@@ -15,9 +15,10 @@ void _ensureViewFactoryRegistered() {
       ..style.border = 'none'
       ..style.width = '100%'
       ..style.height = '100%'
-      ..style.pointerEvents = 'none'
-      ..setAttribute('title', 'Panorama 360 Air Terjun Ngarai Pagi')
-      ..setAttribute('aria-hidden', 'true');
+      ..style.borderRadius = '50%'
+      ..style.overflow = 'hidden'
+      ..style.display = 'block'
+      ..setAttribute('title', 'Panorama 360 Air Terjun Ngarai Pagi');
     return iframe;
   });
 }

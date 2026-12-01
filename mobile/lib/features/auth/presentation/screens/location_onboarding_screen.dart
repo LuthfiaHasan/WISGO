@@ -5,7 +5,6 @@ import '../../../../core/services/network_gps_monitor_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../saved/presentation/screens/saved_places_screen.dart';
 import '../../services/auth_session.dart';
-import '../widgets/animated_3d_route_scene.dart';
 
 class LocationOnboardingScreen extends StatefulWidget {
   const LocationOnboardingScreen({super.key});
@@ -17,7 +16,6 @@ class LocationOnboardingScreen extends StatefulWidget {
 
 class _LocationOnboardingScreenState extends State<LocationOnboardingScreen> {
   bool _isLockingGps = false;
-  double _spinBoost = 0.0;
   bool _isButtonPressed = false;
 
   /// Setelah izin lokasi diberikan, langsung masuk ke Beranda (Mode Jelajah)
@@ -43,7 +41,6 @@ class _LocationOnboardingScreenState extends State<LocationOnboardingScreen> {
     if (_isLockingGps) return;
     setState(() {
       _isLockingGps = true;
-      _spinBoost = 0.08;
     });
 
     // Minta persetujuan izin lokasi OS/Browser LANGSUNG di halaman Izin Lokasi ini
@@ -53,7 +50,6 @@ class _LocationOnboardingScreenState extends State<LocationOnboardingScreen> {
     if (!mounted) return;
     setState(() {
       _isLockingGps = false;
-      _spinBoost = 0.0;
     });
     _goToBeranda();
   }
@@ -65,9 +61,13 @@ class _LocationOnboardingScreenState extends State<LocationOnboardingScreen> {
       body: Stack(
         fit: StackFit.expand,
         children: [
-          // 1. Background 360° Air Terjun Pagi (Three.js pada Web + fallback HD)
-          const Positioned.fill(
-            child: LocationWaterfall360Bg(),
+          // 1. Background Penuh Layar Air Terjun HD (waterfall_hd_1796110897692.jpg)
+          Positioned.fill(
+            child: Image.asset(
+              'assets/images/onboarding_location_bg.jpg',
+              fit: BoxFit.cover,
+              alignment: Alignment.center,
+            ),
           ),
 
           // 2. Gradiasi Ivory Ambient Halus (menjaga pemandangan air terjun tetap terlihat)
@@ -124,16 +124,29 @@ class _LocationOnboardingScreenState extends State<LocationOnboardingScreen> {
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          // Panggung 3D Rumah Gadang Interaktif di dalam Kartu Kaca
+                          // Lingkaran 360° Air Terjun Ngarai Pagi Interaktif di dalam Kartu Kaca
                           Center(
-                            child: SizedBox(
+                            child: Container(
                               width: 210,
                               height: 210,
-                              child: FittedBox(
-                                fit: BoxFit.contain,
-                                child: Animated3DRouteScene(
-                                  spinBoost: _spinBoost,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: AppColors.sage.withValues(alpha: 0.85),
+                                border: Border.all(
+                                  color: Colors.white,
+                                  width: 5,
                                 ),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color:
+                                        AppColors.forest.withValues(alpha: 0.12),
+                                    blurRadius: 28,
+                                    offset: const Offset(0, 12),
+                                  ),
+                                ],
+                              ),
+                              child: const ClipOval(
+                                child: LocationWaterfall360Bg(),
                               ),
                             ),
                           ),

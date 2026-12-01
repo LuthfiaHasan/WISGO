@@ -25,8 +25,9 @@
             width: 100vw;
             height: 100vh;
             overflow: hidden;
+            border-radius: 50%;
             font-family: 'Inter', sans-serif;
-            background-color: #0e1c17;
+            background-color: transparent;
             user-select: none;
             -webkit-tap-highlight-color: transparent;
         }
@@ -35,6 +36,8 @@
             inset: 0;
             width: 100vw;
             height: 100vh;
+            border-radius: 50%;
+            overflow: hidden;
             cursor: grab;
         }
         #canvas-container:active {
@@ -324,8 +327,10 @@
             controls.target.copy(HERO_TARGET);
             controls.enableDamping = true;
             controls.dampingFactor = 0.05;
+            controls.enableZoom = false;
+            controls.enablePan = false;
             controls.autoRotate = true;
-            controls.autoRotateSpeed = 0.55; // Rotasi 360° halus & sinematik
+            controls.autoRotateSpeed = 0.85; // Rotasi 360° halus & sinematik
             controls.minDistance = 5.5;
             controls.maxDistance = 32.0;
             controls.minPolarAngle = Math.PI * 0.14;
