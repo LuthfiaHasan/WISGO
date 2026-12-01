@@ -608,6 +608,19 @@ export async function saveDestinationWithBridge(
   return { updatedList, syncedRemote, errorMessage };
 }
 
+export async function resolveGoogleMapsUrl(rawUrl: string): Promise<string | null> {
+  try {
+    const res = await apiClient.post<{
+      status?: string;
+      data?: { resolved_url?: string };
+    }>('/admin/destinations/resolve-maps-url', { url: rawUrl }, { timeout: 8000 });
+    const resolved = res.data?.data?.resolved_url;
+    return typeof resolved === 'string' && resolved.trim().length > 0 ? resolved.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function deleteDestinationWithBridge(
   destinationId: string,
   _currentList?: Destination[]

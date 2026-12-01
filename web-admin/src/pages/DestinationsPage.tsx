@@ -43,6 +43,7 @@ import {
   DEFAULT_NOTIFY_RADIUS_KM,
   SaveDestinationOptions,
   fetchDiscoveryRadiusSetting,
+  resolveGoogleMapsUrl,
 } from '../services/api';
 import { DiscoveryRadiusControl } from '../components/DiscoveryRadiusControl';
 import {
@@ -150,7 +151,11 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
   const [editorError, setEditorError] = useState<string>('');
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [mapsPasteInput, setMapsPasteInput] = useState<string>('');
-  const [mapsPasteStatus, setMapsPasteStatus] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [mapsPasteStatus, setMapsPasteStatus] = useState<{
+    type: 'success' | 'warning' | 'error';
+    text: string;
+  } | null>(null);
+  const [resolvingMapsUrl, setResolvingMapsUrl] = useState<boolean>(false);
   const [locatingGps, setLocatingGps] = useState<boolean>(false);
   const [viewingDest, setViewingDest] = useState<Destination | null>(null);
   const [deletingDest, setDeletingDest] = useState<Destination | null>(null);
@@ -333,68 +338,172 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
     );
   };
 
-  const parseCoordinatesFromText = (raw: string): { lat: number; lng: number } | null => {
-    const text = raw.trim();
-    if (!text) return null;
+  const isValidCoord = (lat: number, lng: number): boolean =>
+    Number.isFinite(lat) &&
+    Number.isFinite(lng) &&
+    lat >= -90 &&
+    lat <= 90 &&
+    lng >= -180 &&
+    lng <= 180 &&
+    !(lat === 0 && lng === 0);
 
-    // 1. Format Google Maps !3d<lat>!4d<lng> (paling presisi untuk pin lokasi)
-    const bangMatch = text.match(/!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/);
-    if (bangMatch) {
-      const lat = Number(bangMatch[1]);
-      const lng = Number(bangMatch[2]);
-      if (lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) return { lat, lng };
+  const isOutsideSumbarBounds = (lat: number, lng: number): boolean =>
+    lat < -3.6 || lat > 1.2 || lng < 98.3 || lng > 102.0;
+
+  const parseCoordinatesFromText = (
+    raw: string
+  ): { lat: number; lng: number; source: 'pin' | 'direct' | 'viewport' } | null => {
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+
+    let text = trimmed;
+    try {
+      text = decodeURIComponent(trimmed);
+    } catch {
+      text = trimmed;
     }
 
-    // 2. Format Google Maps /@<lat>,<lng>
-    const atMatch = text.match(/@(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)/);
-    if (atMatch) {
-      const lat = Number(atMatch[1]);
-      const lng = Number(atMatch[2]);
-      if (lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) return { lat, lng };
+    // 1. Format pin Google Maps !3d<lat>!4d<lng> — ambil match TERAKHIR (pin tujuan terbaru)
+    const bangMatches = Array.from(text.matchAll(/!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/g));
+    for (let i = bangMatches.length - 1; i >= 0; i -= 1) {
+      const lat = Number(bangMatches[i][1]);
+      const lng = Number(bangMatches[i][2]);
+      if (isValidCoord(lat, lng)) return { lat, lng, source: 'pin' };
     }
 
-    // 3. Format query ?q=lat,lng atau ll=lat,lng
-    const queryMatch = text.match(/[?&](?:q|ll|query)=(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)/);
+    // 2. Format terbalik !2d<lng>!3d<lat> (embed/place Google Maps)
+    const revMatches = Array.from(text.matchAll(/!2d(-?\d+(?:\.\d+)?)!3d(-?\d+(?:\.\d+)?)/g));
+    for (let i = revMatches.length - 1; i >= 0; i -= 1) {
+      const lng = Number(revMatches[i][1]);
+      const lat = Number(revMatches[i][2]);
+      if (isValidCoord(lat, lng)) return { lat, lng, source: 'pin' };
+    }
+
+    // 3. Query params ?q=lat,lng / ?ll=lat,lng / ?query=lat,lng / ?destination=lat,lng
+    const queryMatch = text.match(
+      /[?&](?:q|ll|query|destination)=(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)/
+    );
     if (queryMatch) {
       const lat = Number(queryMatch[1]);
       const lng = Number(queryMatch[2]);
-      if (lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) return { lat, lng };
+      if (isValidCoord(lat, lng)) return { lat, lng, source: 'pin' };
     }
 
-    // 4. Format koordinat langsung: "-0.3056, 100.3692" atau "-0.3056 100.3692"
+    // 4. Koordinat langsung: "-0.3056, 100.3692" atau "-0.3056 100.3692"
     const directMatch = text.match(/^(-?\d+(?:\.\d+)?)[,\s]+(-?\d+(?:\.\d+)?)$/);
     if (directMatch) {
       const lat = Number(directMatch[1]);
       const lng = Number(directMatch[2]);
-      if (lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) return { lat, lng };
+      if (isValidCoord(lat, lng)) return { lat, lng, source: 'direct' };
+    }
+
+    // 5. Format DMS Google Maps: 0°18'20.2"S 100°22'09.1"E
+    const dmsMatch = text.match(
+      /(\d+)[°]\s*(\d+)['′]\s*(\d+(?:\.\d+)?)["″]?\s*([NS])[,\s]+(\d+)[°]\s*(\d+)['′]\s*(\d+(?:\.\d+)?)["″]?\s*([EW])/i
+    );
+    if (dmsMatch) {
+      const latAbs = Number(dmsMatch[1]) + Number(dmsMatch[2]) / 60 + Number(dmsMatch[3]) / 3600;
+      const lngAbs = Number(dmsMatch[5]) + Number(dmsMatch[6]) / 60 + Number(dmsMatch[7]) / 3600;
+      const lat = dmsMatch[4].toUpperCase() === 'S' ? -latAbs : latAbs;
+      const lng = dmsMatch[8].toUpperCase() === 'W' ? -lngAbs : lngAbs;
+      if (isValidCoord(lat, lng)) return { lat, lng, source: 'direct' };
+    }
+
+    // 6. Fallback kamera peta /@<lat>,<lng>
+    const atMatch = text.match(/@(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)/);
+    if (atMatch) {
+      const lat = Number(atMatch[1]);
+      const lng = Number(atMatch[2]);
+      if (isValidCoord(lat, lng)) return { lat, lng, source: 'viewport' };
     }
 
     return null;
   };
 
-  const handleApplyMapsPaste = () => {
+  const applyExtractedCoordinates = (
+    rawLat: number,
+    rawLng: number,
+    opts: { prefix: string; isPlaceViewportFallback?: boolean }
+  ) => {
+    const lat = Number(rawLat.toFixed(6));
+    const lng = Number(rawLng.toFixed(6));
+    const est = estimateFromPadang(lat, lng);
+    setEditingDest((prev) =>
+      prev
+        ? {
+            ...prev,
+            latitude: lat,
+            longitude: lng,
+            distance_km: est.distance_km,
+            travel_time_min: est.travel_time_min,
+          }
+        : prev
+    );
+
+    const warnings: string[] = [];
+    if (opts.isPlaceViewportFallback) {
+      warnings.push(
+        'URL tidak memuat pin presisi (!3d!4d) sehingga diambil dari posisi kamera peta (@lat,lng) — pastikan pin di peta sudah tepat atau klik kanan lokasi di Google Maps untuk menyalin koordinat.'
+      );
+    }
+    if (isOutsideSumbarBounds(lat, lng)) {
+      warnings.push(
+        'Titik koordinat terdeteksi di luar batas wilayah Sumatera Barat — periksa kembali link dan pilihan Kab/Kota.'
+      );
+    }
+
+    const baseMsg = `${opts.prefix}: ${lat}, ${lng} (±${est.distance_km} km / ${est.travel_time_min} mnt dari Padang)`;
+    if (warnings.length > 0) {
+      setMapsPasteStatus({ type: 'warning', text: `${baseMsg}. Perhatian: ${warnings.join(' ')}` });
+    } else {
+      setMapsPasteStatus({ type: 'success', text: baseMsg });
+    }
+  };
+
+  const handleApplyMapsPaste = async (rawOverride?: string) => {
     if (!editingDest) return;
-    const parsed = parseCoordinatesFromText(mapsPasteInput);
-    if (!parsed) {
+    const raw = (rawOverride ?? mapsPasteInput).trim();
+    if (!raw) {
       setMapsPasteStatus({
         type: 'error',
-        text: 'Format tidak dikenali. Tempel URL Google Maps (yang memuat @lat,lng) atau koordinat seperti -0.3056, 100.3692.',
+        text: 'Tempel tautan Google Maps (termasuk maps.app.goo.gl) atau koordinat seperti -0.3056, 100.3692.',
       });
       return;
     }
-    const lat = Number(parsed.lat.toFixed(6));
-    const lng = Number(parsed.lng.toFixed(6));
-    const est = estimateFromPadang(lat, lng);
-    setEditingDest({
-      ...editingDest,
-      latitude: lat,
-      longitude: lng,
-      distance_km: est.distance_km,
-      travel_time_min: est.travel_time_min,
-    });
-    setMapsPasteStatus({
-      type: 'success',
-      text: `Koordinat berhasil diekstrak: ${lat}, ${lng} (±${est.distance_km} km / ${est.travel_time_min} mnt dari Padang)`,
+
+    let sourceText = raw;
+    let parsed = parseCoordinatesFromText(sourceText);
+
+    // Dukung shortlink Google Maps (maps.app.goo.gl / goo.gl/maps) melalui resolver backend
+    const isShortlink = /^https?:\/\/(?:maps\.app\.goo\.gl|goo\.gl\/maps)\//i.test(raw);
+    if (!parsed && isShortlink) {
+      setResolvingMapsUrl(true);
+      setMapsPasteStatus(null);
+      try {
+        const resolved = await resolveGoogleMapsUrl(raw);
+        if (resolved) {
+          sourceText = resolved;
+          parsed = parseCoordinatesFromText(resolved);
+        }
+      } finally {
+        setResolvingMapsUrl(false);
+      }
+    }
+
+    if (!parsed) {
+      setMapsPasteStatus({
+        type: 'error',
+        text: isShortlink
+          ? 'Gagal mengurai tautan singkat Google Maps. Pastikan server backend aktif atau salin koordinat langsung dari Google Maps.'
+          : 'Format tidak dikenali. Tempel URL Google Maps (yang memuat !3d!4d, @lat,lng, atau maps.app.goo.gl) atau koordinat seperti -0.3056, 100.3692.',
+      });
+      return;
+    }
+
+    applyExtractedCoordinates(parsed.lat, parsed.lng, {
+      prefix: 'Koordinat berhasil diekstrak',
+      isPlaceViewportFallback:
+        parsed.source === 'viewport' && /\/maps\/place\//i.test(sourceText),
     });
   };
 
@@ -411,30 +520,21 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
     setMapsPasteStatus(null);
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        const lat = Number(pos.coords.latitude.toFixed(6));
-        const lng = Number(pos.coords.longitude.toFixed(6));
-        const est = estimateFromPadang(lat, lng);
-        setEditingDest((prev) =>
-          prev
-            ? {
-                ...prev,
-                latitude: lat,
-                longitude: lng,
-                distance_km: est.distance_km,
-                travel_time_min: est.travel_time_min,
-              }
-            : prev
-        );
-        setMapsPasteStatus({
-          type: 'success',
-          text: `Koordinat GPS perangkat diambil: ${lat}, ${lng} (±${est.distance_km} km / ${est.travel_time_min} mnt dari Padang)`,
+        applyExtractedCoordinates(pos.coords.latitude, pos.coords.longitude, {
+          prefix: 'Koordinat GPS perangkat diambil',
         });
         setLocatingGps(false);
       },
-      () => {
+      (geoErr) => {
+        const reason =
+          geoErr.code === geoErr.PERMISSION_DENIED
+            ? 'Izin lokasi browser ditolak.'
+            : geoErr.code === geoErr.TIMEOUT
+            ? 'Waktu tunggu pencarian GPS habis.'
+            : 'Lokasi perangkat tidak tersedia.';
         setMapsPasteStatus({
           type: 'error',
-          text: 'Gagal mengambil lokasi perangkat. Pastikan izin lokasi browser aktif.',
+          text: `Gagal mengambil lokasi perangkat (${reason})`,
         });
         setLocatingGps(false);
       },
@@ -1419,7 +1519,9 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                         required
                         value={editingDest.latitude}
                         onChange={(e) => {
+                          if (e.target.value.trim() === '') return;
                           const lat = Number(e.target.value);
+                          if (!Number.isFinite(lat)) return;
                           const est = estimateFromPadang(lat, editingDest.longitude);
                           setEditingDest({
                             ...editingDest,
@@ -1443,7 +1545,9 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                         required
                         value={editingDest.longitude}
                         onChange={(e) => {
+                          if (e.target.value.trim() === '') return;
                           const lng = Number(e.target.value);
+                          if (!Number.isFinite(lng)) return;
                           const est = estimateFromPadang(editingDest.latitude, lng);
                           setEditingDest({
                             ...editingDest,
@@ -1494,43 +1598,37 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                             if (mapsPasteStatus) setMapsPasteStatus(null);
                           }}
                           onPaste={(e) => {
-                            const pasted = e.clipboardData.getData('text');
-                            const parsed = parseCoordinatesFromText(pasted);
-                            if (parsed) {
+                            const pasted = e.clipboardData.getData('text').trim();
+                            if (
+                              parseCoordinatesFromText(pasted) ||
+                              /^https?:\/\/(?:maps\.app\.goo\.gl|goo\.gl\/maps)\//i.test(pasted)
+                            ) {
                               e.preventDefault();
-                              const lat = Number(parsed.lat.toFixed(6));
-                              const lng = Number(parsed.lng.toFixed(6));
-                              const est = estimateFromPadang(lat, lng);
                               setMapsPasteInput(pasted);
-                              setEditingDest({
-                                ...editingDest,
-                                latitude: lat,
-                                longitude: lng,
-                                distance_km: est.distance_km,
-                                travel_time_min: est.travel_time_min,
-                              });
-                              setMapsPasteStatus({
-                                type: 'success',
-                                text: `Koordinat otomatis terisi: ${lat}, ${lng} (±${est.distance_km} km / ${est.travel_time_min} mnt dari Padang)`,
-                              });
+                              void handleApplyMapsPaste(pasted);
                             }
                           }}
-                          placeholder="Tempel link Google Maps (contoh: .../@-0.3056,100.3692,17z) atau -0.3056, 100.3692"
+                          placeholder="Tempel link Google Maps (maps.app.goo.gl / !3d!4d / @lat,lng) atau -0.3056, 100.3692"
                           className="flex-1 min-h-[42px] px-3.5 py-2 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] text-xs font-mono"
                         />
                         <button
                           type="button"
-                          onClick={handleApplyMapsPaste}
-                          className="min-h-[42px] px-4 py-2 rounded-xl bg-[#234B24] text-white text-xs font-bold hover:bg-[#1b3a1c] transition shrink-0"
+                          disabled={resolvingMapsUrl}
+                          onClick={() => void handleApplyMapsPaste()}
+                          className="min-h-[42px] px-4 py-2 rounded-xl bg-[#234B24] text-white text-xs font-bold hover:bg-[#1b3a1c] disabled:opacity-60 transition shrink-0"
                         >
-                          Ekstrak Koordinat
+                          {resolvingMapsUrl ? 'Mengurai...' : 'Ekstrak Koordinat'}
                         </button>
                       </div>
 
                       {mapsPasteStatus && (
                         <p
                           className={`text-xs font-semibold ${
-                            mapsPasteStatus.type === 'success' ? 'text-[#1E9E5A]' : 'text-red-600'
+                            mapsPasteStatus.type === 'success'
+                              ? 'text-[#1E9E5A]'
+                              : mapsPasteStatus.type === 'warning'
+                              ? 'text-amber-700'
+                              : 'text-red-600'
                           }`}
                         >
                           {mapsPasteStatus.text}

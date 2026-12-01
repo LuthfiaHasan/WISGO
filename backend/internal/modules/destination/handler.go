@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/LuthfiaHasan/WISGO/backend/internal/middleware"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/models"
@@ -53,6 +55,7 @@ func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	rg.DELETE("/destinations/:id", cmsDisparOnly, h.DeleteDestination)
 
 	// Alias rute /admin/destinations (FS-1 CMS)
+	rg.POST("/admin/destinations/resolve-maps-url", cmsDisparOrPokdarwis, h.ResolveGoogleMapsURL)
 	rg.POST("/admin/destinations", cmsDisparOrPokdarwis, h.CreateDestination)
 	rg.PUT("/admin/destinations/:id", cmsDisparOrPokdarwis, h.UpdateDestination)
 	rg.PUT("/admin/destinations/:id/tariffs", cmsDisparOrPokdarwis, h.UpdateDestinationTariffsCMS)
@@ -521,4 +524,66 @@ func (h *Handler) UpdateDestinationTariffsCMS(c *gin.Context) {
 func (h *Handler) GetCategories(c *gin.Context) {
 	resp := h.service.GetCategories()
 	c.JSON(http.StatusOK, resp)
+}
+
+func isAllowedGoogleMapsHost(host string) bool {
+	h := strings.ToLower(strings.TrimSpace(host))
+	switch h {
+	case "maps.app.goo.gl", "goo.gl", "maps.google.com", "www.google.com", "google.com", "www.google.co.id", "google.co.id":
+		return true
+	default:
+		return strings.HasSuffix(h, ".google.com") || strings.HasSuffix(h, ".google.co.id")
+	}
+}
+
+// ResolveGoogleMapsURL menangani POST /api/v1/admin/destinations/resolve-maps-url
+// Mengikuti redirect shortlink Google Maps (maps.app.goo.gl / goo.gl/maps) dengan allowlist domain ketat anti-SSRF.
+func (h *Handler) ResolveGoogleMapsURL(c *gin.Context) {
+	var req struct {
+		URL string `json:"url"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil || strings.TrimSpace(req.URL) == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "Field 'url' wajib diisi."})
+		return
+	}
+
+	parsed, err := url.Parse(strings.TrimSpace(req.URL))
+	if err != nil || (parsed.Scheme != "https" && parsed.Scheme != "http") || !isAllowedGoogleMapsHost(parsed.Hostname()) {
+		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "Hanya URL Google Maps resmi yang diperbolehkan."})
+		return
+	}
+
+	client := &http.Client{
+		Timeout: 6 * time.Second,
+		CheckRedirect: func(nextReq *http.Request, via []*http.Request) error {
+			if len(via) >= 5 {
+				return errors.New("terlalu banyak redirect")
+			}
+			if (nextReq.URL.Scheme != "https" && nextReq.URL.Scheme != "http") || !isAllowedGoogleMapsHost(nextReq.URL.Hostname()) {
+				return errors.New("redirect ke domain di luar Google Maps ditolak")
+			}
+			return nil
+		},
+	}
+
+	httpReq, err := http.NewRequestWithContext(c.Request.Context(), http.MethodGet, parsed.String(), nil)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "URL Google Maps tidak valid."})
+		return
+	}
+	httpReq.Header.Set("User-Agent", "Mozilla/5.0 (compatible; WISGO-Admin/1.0)")
+
+	resp, err := client.Do(httpReq)
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"status": "error", "message": "Gagal membuka tautan Google Maps."})
+		return
+	}
+	defer resp.Body.Close()
+
+	c.JSON(http.StatusOK, gin.H{
+		"status": "success",
+		"data": gin.H{
+			"resolved_url": resp.Request.URL.String(),
+		},
+	})
 }

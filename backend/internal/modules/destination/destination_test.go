@@ -1474,3 +1474,29 @@ func TestCMS_UpdateCoordinatesAndDistancePersistence(t *testing.T) {
 		t.Fatalf("expected edited destination to match Padang radius after coordinate update, got %+v", nearList)
 	}
 }
+
+func TestResolveGoogleMapsURL_RejectsNonGoogleAndUnauthenticated(t *testing.T) {
+	r := setupTestRouter()
+
+	// 1. Unauthenticated rejected with 401
+	reqUnauth := httptest.NewRequest(http.MethodPost, "/api/v1/admin/destinations/resolve-maps-url", bytes.NewBufferString(`{"url":"https://maps.app.goo.gl/test"}`))
+	reqUnauth.Header.Set("Content-Type", "application/json")
+	recUnauth := httptest.NewRecorder()
+	r.ServeHTTP(recUnauth, reqUnauth)
+	if recUnauth.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 Unauthorized, got %d", recUnauth.Code)
+	}
+
+	// 2. Non-Google / SSRF hosts rejected with 400
+	for _, badURL := range []string{"http://127.0.0.1:8080/health", "https://evil.example.com/maps", "javascript:alert(1)"} {
+		body, _ := json.Marshal(map[string]string{"url": badURL})
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/admin/destinations/resolve-maps-url", bytes.NewBuffer(body))
+		req.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("expected 400 Bad Request for non-Google URL %q, got %d: %s", badURL, rec.Code, rec.Body.String())
+		}
+	}
+}
