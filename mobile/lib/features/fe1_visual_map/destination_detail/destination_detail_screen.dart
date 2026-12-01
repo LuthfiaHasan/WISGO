@@ -16,7 +16,6 @@ import '../../saved/services/destination_review_store.dart';
 import '../models/destination_model.dart';
 import '../offline_pocket/services/offline_map_tile_service.dart';
 import '../offline_pocket/widgets/save_offline_map_sheet.dart';
-import 'widgets/destination_share_poster_sheet.dart';
 
 /// Halaman Panduan & Detail Lengkap Destinasi (FE-1)
 /// Tampilan clean, terstruktur dalam 3 tab (Panduan, Tarif & Fasilitas, Ulasan)
@@ -102,6 +101,17 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
     if (mounted) setState(() {});
   }
 
+  void _openFrontend2ShareSheet() {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => DestinationStoryShareSheet(
+        place: _matchedPlace,
+      ),
+    );
+  }
+
   IconData _getFacilityIcon(String facility) {
     final f = facility.toLowerCase();
     if (f.contains('parkir')) return Icons.local_parking_rounded;
@@ -159,16 +169,9 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                 padding: const EdgeInsets.only(right: 6),
                 child: Center(
                   child: _buildHeroCircleAction(
-                    icon: Icons.share_rounded,
-                    tooltip: 'Bagikan Poster Foto',
-                    onTap: () {
-                      showDestinationSharePosterSheet(
-                        context,
-                        destination: dest,
-                        rating: _matchedPlace.rating,
-                        facilities: _matchedPlace.facilities,
-                      );
-                    },
+                    icon: Icons.ios_share_rounded,
+                    tooltip: 'Bagikan Destinasi',
+                    onTap: _openFrontend2ShareSheet,
                   ),
                 ),
               ),
@@ -597,16 +600,7 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
               ),
               const SizedBox(width: 8),
               OutlinedButton.icon(
-                onPressed: () {
-                  showModalBottomSheet(
-                    context: context,
-                    isScrollControlled: true,
-                    backgroundColor: Colors.transparent,
-                    builder: (_) => DestinationStoryShareSheet(
-                      place: _matchedPlace,
-                    ),
-                  );
-                },
+                onPressed: _openFrontend2ShareSheet,
                   icon: const Icon(Icons.share_rounded, size: 14),
                 label: const Text(
                   'Bagikan',
@@ -656,14 +650,7 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                   ),
                   InkWell(
                     borderRadius: BorderRadius.circular(999),
-                    onTap: () {
-                      showDestinationSharePosterSheet(
-                        context,
-                        destination: dest,
-                        rating: _matchedPlace.rating,
-                        facilities: _matchedPlace.facilities,
-                      );
-                    },
+                    onTap: _openFrontend2ShareSheet,
                     child: Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 10,

@@ -32,9 +32,9 @@ import '../../../reports/presentation/widgets/lapor_pungli_sheet.dart';
 import '../../../reports/services/destination_closure_report_service.dart';
 import '../../../fe1_visual_map/audio_guide_culture/audio_culture_screen.dart';
 import '../../../fe1_visual_map/destination_detail/destination_detail_screen.dart';
-import '../../../fe1_visual_map/destination_detail/widgets/destination_share_poster_sheet.dart';
 import '../../../fe1_visual_map/destination_detail/widgets/jejak_petualang_map_view.dart';
 import '../../../fe1_visual_map/destination_detail/widgets/new_destination_popup_dialog.dart';
+import '../widgets/destination_story_share_sheet.dart';
 import '../../../fe1_visual_map/hazard_alert_sos/hazard_sos_screen.dart';
 import '../../../fe1_visual_map/map_explore_shunlu/map_explore_screen.dart';
 import '../../../fe1_visual_map/map_explore_shunlu/widgets/sumbar_real_map_widget.dart';
@@ -492,13 +492,41 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
       },
       onSharePosterPressed: () {
         final matched = _findSavedForAnnouncement(ann);
-        showDestinationSharePosterSheet(
-          context,
-          destination: _destinationModelForAnnouncement(ann),
-          provinceName: ann.provinceName,
-          rating: matched?.rating ?? ann.rating,
-          facilities: matched?.facilities ??
-              const ['Area Parkir', 'Spot Foto', 'Pemandu Lokal'],
+        final place = matched ??
+            SavedDestinationModel(
+              id: ann.destinationId,
+              baroIndex: 0,
+              region: ann.regency,
+              subRegion: ann.regency,
+              natureType: ann.category,
+              categoryTag: ann.category,
+              title: ann.name,
+              distance:
+                  '${(NewDestinationAlertService.instance.distanceFromCurrentUserKm(ann) ?? 28.0).toStringAsFixed(0)} km',
+              distanceKm:
+                  NewDestinationAlertService.instance
+                          .distanceFromCurrentUserKm(ann) ??
+                      28.0,
+              duration: '45 mnt',
+              terrainNote: ann.highlightNote,
+              imageUrl: ann.imageUrl,
+              perdaRef: 'Perda Sumbar',
+              rating: ann.rating,
+              reviewsCount: 0,
+              facilities: const ['Area Parkir', 'Spot Foto', 'Pemandu Lokal'],
+              reviews: const [],
+              denahPoints: const [],
+              verticalFees: const [],
+              calcRates: const CalcRates(tiket: 10000, motor: 5000, mobil: 10000),
+              tariffs: const [],
+              province: ann.provinceName,
+              isNewDestination: true,
+            );
+        showModalBottomSheet(
+          context: context,
+          isScrollControlled: true,
+          backgroundColor: Colors.transparent,
+          builder: (_) => DestinationStoryShareSheet(place: place),
         );
       },
     ).whenComplete(() {
