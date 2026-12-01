@@ -31,6 +31,7 @@ func setupRouter(cfg *config.Config) *gin.Engine {
 	r := gin.Default()
 	r.Use(middleware.CORSMiddleware())
 	r.Use(middleware.SecurityHeadersAndGuardMiddleware())
+	r.Static("/uploads", "./uploads")
 
 	db := database.GetDB()
 	r.Use(middleware.TelemetryAuditMiddleware(db))
@@ -72,6 +73,7 @@ func setupRouter(cfg *config.Config) *gin.Engine {
 	destService := destination.NewService(destRepo)
 	destHandler := destination.NewHandler(destService, cache).WithRateLimiter(rateLimiter)
 	destHandler.RegisterRoutes(v1)
+	destHandler.RegisterPublicShareRoutes(r)
 
 	// Modul D2: Tur Imersif 360° Aerial-to-Ground & CMS Studio 4-Pin (Pilar 1)
 	var scenesRepo scenes360.Repository

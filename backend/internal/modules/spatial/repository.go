@@ -67,6 +67,8 @@ type inMemoryRepository struct {
 	telemetries       map[string]*models.GaodeBehaviorRanking
 	emergencyContacts []models.EmergencyContact
 	sosNews           []models.SosNewsItem
+	newsLastSyncedAt  time.Time
+	hasLiveRSSNews    bool
 }
 
 // NewRepository membuat instance repositori spasial baru dengan seeder awal
@@ -413,6 +415,16 @@ func (r *inMemoryRepository) DeleteEmergencyContact(id string) error {
 }
 
 func (r *inMemoryRepository) ListSosNews(portalFilter, categoryFilter string, onlyPublished bool) []models.SosNewsItem {
+	// Tarik otomatis berita live dari https://sumbar.antaranews.com/rss/pariwisata.xml
+	// dengan cache 15 menit (LiveNewsCacheTTL) agar selalu segar namun tetap cepat.
+	r.mu.RLock()
+	needSync := r.newsLastSyncedAt.IsZero() || time.Since(r.newsLastSyncedAt) >= LiveNewsCacheTTL
+	r.mu.RUnlock()
+
+	if needSync {
+		r.SyncLivePortalNews()
+	}
+
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
@@ -506,20 +518,11 @@ func (r *inMemoryRepository) SyncLivePortalNews() ([]models.SosNewsItem, int) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	addedCount := 0
-	for _, item := range liveItems {
-		exists := false
-		for i, cur := range r.sosNews {
-			if strings.EqualFold(cur.ID, item.ID) || strings.EqualFold(cur.Title, item.Title) {
-				r.sosNews[i] = item
-				exists = true
-				break
-			}
-		}
-		if !exists {
-			r.sosNews = append([]models.SosNewsItem{item}, r.sosNews...)
-			addedCount++
-		}
+	r.newsLastSyncedAt = time.Now()
+	// Saat online & RSS pariwisata.xml berhasil ditarik: 100% tampilkan berita asli dari rss/pariwisata.xml
+	if len(liveItems) > 0 {
+		r.sosNews = liveItems
+		r.hasLiveRSSNews = true
 	}
 
 	out := make([]models.SosNewsItem, len(r.sosNews))

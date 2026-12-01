@@ -2,7 +2,10 @@ package destination
 
 import (
 	"bytes"
+	"crypto/rand"
 	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"html"
 	"image"
@@ -10,56 +13,144 @@ import (
 	"image/draw"
 	"image/png"
 	"math"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/LuthfiaHasan/WISGO/backend/internal/database"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/models"
 )
 
-// DestinationShareCardRequest opsional override saat POST /api/v1/destinations/:id/share-card
+// ShareCardFacilityChip pill fasilitas yang tampil di bagian "Fasilitas Tersedia" Kartu/Stiker Jejak WISGO
+type ShareCardFacilityChip struct {
+	Key   string `json:"key"`   // parking | musholla | toilet | photo_spot | umkm | gazebo | wifi
+	Label string `json:"label"` // Parkir | Musholla | Toilet | Spot Foto
+	Icon  string `json:"icon"`  // parking | mosque | wc | camera | storefront | deck | wifi
+}
+
+// ShareCardPhotoPreset katalog preset foto wisata Sumbar untuk fitur "Ganti Foto Sendiri"
+type ShareCardPhotoPreset struct {
+	ID            string `json:"id"`
+	DestinationID string `json:"destination_id,omitempty"`
+	Title         string `json:"title"`
+	Region        string `json:"region"`
+	Category      string `json:"category"`
+	PhotoURL      string `json:"photo_url"`
+	Description   string `json:"description"`
+}
+
+// UploadedSharePhotoResponse respons setelah wisatawan mengunggah foto pribadi (multipart / base64 / url)
+type UploadedSharePhotoResponse struct {
+	PhotoID      string `json:"photo_id"`
+	PhotoURL     string `json:"photo_url"`
+	UploadFormat string `json:"upload_format"` // multipart | base64 | url
+	MimeType     string `json:"mime_type"`
+	SizeBytes    int    `json:"size_bytes"`
+	UploadedAt   string `json:"uploaded_at"`
+}
+
+// SavedShareCardRecord arsip kartu/stiker Jejak WISGO yang tersimpan di cloud (tabel user_share_cards)
+type SavedShareCardRecord struct {
+	CardID          string                  `json:"card_id"`
+	UserID          string                  `json:"user_id"`
+	TripID          string                  `json:"trip_id,omitempty"`
+	DestinationID   string                  `json:"destination_id"`
+	DestinationName string                  `json:"destination_name"`
+	LocationRegion  string                  `json:"location_region"`
+	CategoryBadge   string                  `json:"category_badge"`
+	Mode            string                  `json:"mode"` // full_card | transparent_sticker | explorer_footprint_card
+	ShowQRCode      bool                    `json:"show_qr_code"`
+	CustomPhotoURL  string                  `json:"custom_photo_url"`
+	ProposerName    string                  `json:"proposer_name"`
+	Caption         string                  `json:"caption"`
+	Tagline         string                  `json:"tagline"`
+	RatingScore     float64                 `json:"rating_score"`
+	ExplorerCount   int                     `json:"explorer_count"`
+	Facilities      []ShareCardFacilityChip `json:"facilities"`
+	SVGImageURL     string                  `json:"svg_image_url"`
+	PNGImageURL     string                  `json:"png_image_url"`
+	CreatedAt       string                  `json:"created_at"`
+}
+
+// DestinationShareCardRequest opsional override saat GET/POST /api/v1/destinations/:id/share-card
 type DestinationShareCardRequest struct {
-	UserID         string  `json:"user_id,omitempty"`
-	ProposerName   string  `json:"proposer_name,omitempty"`
-	CustomPhotoURL string  `json:"custom_photo_url,omitempty"`
-	CategoryLabel  string  `json:"category_label,omitempty"`
-	Rating         float64 `json:"rating,omitempty"`
-	ExplorerCount  int     `json:"explorer_count,omitempty"`
-	Tagline        string  `json:"tagline,omitempty"`
+	UserID            string   `json:"user_id,omitempty"`
+	TripID            string   `json:"trip_id,omitempty"`
+	Mode              string   `json:"mode,omitempty"` // full_card (default) | transparent_sticker
+	ShowQRCode        *bool    `json:"show_qr_code,omitempty"`
+	ProposerName      string   `json:"proposer_name,omitempty"`
+	CustomPhotoURL    string   `json:"custom_photo_url,omitempty"`
+	CustomPhotoBase64 string   `json:"custom_photo_base64,omitempty"`
+	CategoryLabel     string   `json:"category_label,omitempty"`
+	Rating            float64  `json:"rating,omitempty"`
+	ExplorerCount     int      `json:"explorer_count,omitempty"`
+	Caption           string   `json:"caption,omitempty"`
+	Tagline           string   `json:"tagline,omitempty"`
+	Facilities        []string `json:"facilities,omitempty"`
+	StampNumber       int      `json:"stamp_number,omitempty"`
+	VisitedCount      int      `json:"visited_count,omitempty"`
+	TotalDestinations int      `json:"total_destinations,omitempty"`
+	LevelTitle        string   `json:"level_title,omitempty"`
+	TripDate          string   `json:"trip_date,omitempty"`
+	BadgeTitle        string   `json:"badge_title,omitempty"`
+	QRPayload         string   `json:"qr_payload,omitempty"`
+	RequestBaseURL    string   `json:"-"`
+	SaveToCloud       *bool    `json:"save_to_cloud,omitempty"`
 }
 
-// DestinationShareCardResponse struktur JSON + Gambar Visual untuk Kartu Kiri (Share Lokasi Wisata Tanpa Link)
+// DestinationShareCardResponse struktur JSON + Gambar Visual untuk Tab "Stiker & Kartu" Jejak WISGO
 type DestinationShareCardResponse struct {
-	CardID            string             `json:"card_id"`
-	CardType          string             `json:"card_type"`  // DESTINATION_PHOTO_CARD
-	ShareMode         string             `json:"share_mode"` // PHOTO_ONLY_NO_LINK
-	BrandLogoText     string             `json:"brand_logo_text"`
-	CategoryBadge     string             `json:"category_badge"`
-	DestinationID     string             `json:"destination_id"`
-	LocationNameLabel string             `json:"location_name_label"`
-	LocationName      string             `json:"location_name"`
-	LocationSubLabel  string             `json:"location_sub_label"`
-	LocationRegion    string             `json:"location_region"`
-	HeroPhotoURL      string             `json:"hero_photo_url"`
-	RatingLabel       string             `json:"rating_label"`
-	RatingScore       float64            `json:"rating_score"`
-	ExplorerCount     int                `json:"explorer_count"`
-	RatingSummaryText string             `json:"rating_summary_text"`
-	ProposerLabel     string             `json:"proposer_label"`
-	ProposerName      string             `json:"proposer_name"`
-	ProposerDisplay   string             `json:"proposer_display"`
-	FooterTagline     string                 `json:"footer_tagline"`
-	QRPlacardCode     string                 `json:"qr_placard_code"`
-	MedanIndicator    *models.MedanIndicator `json:"medan_indicator,omitempty"`
-	TicketPriceText   string                 `json:"ticket_price_text"`
-	SVGImageURL       string             `json:"svg_image_url"`
-	PNGImageURL       string             `json:"png_image_url"`
-	SVGDataURI        string             `json:"svg_data_uri"`
-	PNGDataURI        string             `json:"png_data_uri"`
-	GeneratedAt       string             `json:"generated_at"`
+	CardID            string                  `json:"card_id"`
+	CardType          string                  `json:"card_type"`  // DESTINATION_PHOTO_CARD | DESTINATION_TRANSPARENT_STICKER
+	ShareMode         string                  `json:"share_mode"` // PHOTO_ONLY_NO_LINK
+	Mode              string                  `json:"mode"`       // full_card | transparent_sticker
+	IsTransparent     bool                    `json:"is_transparent"`
+	ShowQRCode        bool                    `json:"show_qr_code"`
+	BrandLogoText     string                  `json:"brand_logo_text"`
+	CategoryBadge     string                  `json:"category_badge"`
+	DestinationID     string                  `json:"destination_id"`
+	LocationNameLabel string                  `json:"location_name_label"`
+	LocationName      string                  `json:"location_name"`
+	LocationSubLabel  string                  `json:"location_sub_label"`
+	LocationRegion    string                  `json:"location_region"`
+	HeroPhotoURL      string                  `json:"hero_photo_url"`
+	RatingLabel       string                  `json:"rating_label"`
+	RatingScore       float64                 `json:"rating_score"`
+	ExplorerCount     int                     `json:"explorer_count"`
+	RatingSummaryText string                  `json:"rating_summary_text"`
+	FacilitiesLabel   string                  `json:"facilities_label"`
+	Facilities        []ShareCardFacilityChip `json:"facilities"`
+	ProposerLabel     string                  `json:"proposer_label"`
+	ProposerName      string                  `json:"proposer_name"`
+	ProposerDisplay   string                  `json:"proposer_display"`
+	Caption           string                  `json:"caption"`
+	FooterTagline     string                  `json:"footer_tagline"`
+	QRPlacardCode     string                  `json:"qr_placard_code"`
+	QRPayload         string                  `json:"qr_payload"`
+	QRImageURL        string                  `json:"qr_image_url"`
+	QRSVGURL          string                  `json:"qr_svg_url"`
+	SharePreviewURL   string                  `json:"share_preview_url"`
+	StampNumber       int                     `json:"stamp_number"`
+	VisitedCount      int                     `json:"visited_count"`
+	TotalDestinations int                     `json:"total_destinations"`
+	LevelTitle        string                  `json:"level_title"`
+	TripDate          string                  `json:"trip_date"`
+	BadgeTitle        string                  `json:"badge_title"`
+	MedanIndicator    *models.MedanIndicator  `json:"medan_indicator,omitempty"`
+	TicketPriceText   string                  `json:"ticket_price_text"`
+	SavedToCloud      bool                    `json:"saved_to_cloud"`
+	SVGImageURL       string                  `json:"svg_image_url"`
+	PNGImageURL       string                  `json:"png_image_url"`
+	SVGDataURI        string                  `json:"svg_data_uri"`
+	PNGDataURI        string                  `json:"png_data_uri"`
+	GeneratedAt       string                  `json:"generated_at"`
 }
 
-// ExplorerMapPin titik merah pada siluet Peta Sumatera Barat di Kartu Kanan
+// ExplorerMapPin titik merah pada siluet Peta Sumatera Barat di Kartu Kanan (sudah bebas tumpuk / anti-dempet)
 type ExplorerMapPin struct {
 	DestinationID   string  `json:"destination_id"`
 	DestinationName string  `json:"destination_name"`
@@ -68,12 +159,28 @@ type ExplorerMapPin struct {
 	Longitude       float64 `json:"longitude"`
 	CanvasX         int     `json:"canvas_x"`
 	CanvasY         int     `json:"canvas_y"`
+	NormX           float64 `json:"norm_x"` // 0.0..1.0 relatif kanvas peta (siap pakai FE tanpa tumpuk)
+	NormY           float64 `json:"norm_y"` // 0.0..1.0 relatif kanvas peta (siap pakai FE tanpa tumpuk)
+}
+
+// ExplorerMapCluster bulatan cluster lokasi wisata yang dijamin anti-dempet (jarak >= 44px antar bulatan)
+type ExplorerMapCluster struct {
+	ID           string   `json:"id"`
+	Label        string   `json:"label"`
+	Count        int      `json:"count"`
+	CanvasX      int      `json:"canvas_x"`
+	CanvasY      int      `json:"canvas_y"`
+	NormX        float64  `json:"norm_x"`
+	NormY        float64  `json:"norm_y"`
+	RadiusPx     int      `json:"radius_px"`
+	Destinations []string `json:"destinations"`
 }
 
 // ExplorerFootprintShareRequest input opsional saat POST /api/v1/gamification/share-card
 type ExplorerFootprintShareRequest struct {
 	UserID                string `json:"user_id,omitempty"`
 	TripID                string `json:"trip_id,omitempty"`
+	DestinationID         string `json:"destination_id,omitempty"`
 	FullName              string `json:"full_name,omitempty"`
 	AvatarURL             string `json:"avatar_url,omitempty"`
 	LevelNumber           int    `json:"level_number,omitempty"`
@@ -82,66 +189,210 @@ type ExplorerFootprintShareRequest struct {
 	VisitedRegenciesCount int    `json:"visited_regencies_count,omitempty"`
 	FavoriteCategory      string `json:"favorite_category,omitempty"`
 	Mode                  string `json:"mode,omitempty"`
+	ShowQRCode            *bool  `json:"show_qr_code,omitempty"`
+	CustomPhotoURL        string `json:"custom_photo_url,omitempty"`
 	Caption               string `json:"caption,omitempty"`
+	QRPayload             string `json:"qr_payload,omitempty"`
+	RequestBaseURL        string `json:"-"`
 }
 
 // ExplorerFootprintShareResponse struktur JSON + Gambar Visual untuk Kartu Kanan (Jejak Petualanganku)
 type ExplorerFootprintShareResponse struct {
-	CardID                string           `json:"card_id"`
-	CardType              string           `json:"card_type"`  // EXPLORER_FOOTPRINT_PHOTO_CARD
-	ShareMode             string           `json:"share_mode"` // PHOTO_ONLY_NO_LINK
-	UserID                string           `json:"user_id"`
-	FullName              string           `json:"full_name"`
-	AvatarURL             string           `json:"avatar_url"`
-	LevelNumber           int              `json:"level_number"`
-	LevelBadgeText        string           `json:"level_badge_text"` // Penjelajah Lv. 4
-	SectionTitle          string           `json:"section_title"`    // Jejak Petualanganku
-	VisitedLocationsCount int              `json:"visited_locations_count"`
-	VisitedRegenciesCount int              `json:"visited_regencies_count"`
-	FavoriteCategory      string           `json:"favorite_category"`
-	MapPins               []ExplorerMapPin `json:"map_pins"`
-	FooterBrand           string           `json:"footer_brand"`
-	FooterCTA             string           `json:"footer_cta"`
-	QRVerifyCode          string           `json:"qr_verify_code"`
-	SVGImageURL           string           `json:"svg_image_url"`
-	PNGImageURL           string           `json:"png_image_url"`
-	SVGDataURI            string           `json:"svg_data_uri"`
-	PNGDataURI            string           `json:"png_data_uri"`
-	GeneratedAt           string           `json:"generated_at"`
+	CardID                string               `json:"card_id"`
+	CardType              string               `json:"card_type"`  // EXPLORER_FOOTPRINT_PHOTO_CARD
+	ShareMode             string               `json:"share_mode"` // PHOTO_ONLY_NO_LINK
+	UserID                string               `json:"user_id"`
+	FullName              string               `json:"full_name"`
+	AvatarURL             string               `json:"avatar_url"`
+	LevelNumber           int                  `json:"level_number"`
+	LevelBadgeText        string               `json:"level_badge_text"` // Penjelajah Lv. 4
+	SectionTitle          string               `json:"section_title"`    // Jejak Petualanganku
+	VisitedLocationsCount int                  `json:"visited_locations_count"`
+	VisitedRegenciesCount int                  `json:"visited_regencies_count"`
+	FavoriteCategory      string               `json:"favorite_category"`
+	PinSpacingPolicy      string               `json:"pin_spacing_policy"` // ANTI_OVERLAP_REPULSION_32PX_CLUSTER_52PX
+	MapPins               []ExplorerMapPin     `json:"map_pins"`
+	MapClusters           []ExplorerMapCluster `json:"map_clusters"`
+	FooterBrand           string               `json:"footer_brand"`
+	FooterCTA             string               `json:"footer_cta"`
+	QRVerifyCode          string               `json:"qr_verify_code"`
+	QRPayload             string               `json:"qr_payload"`
+	QRImageURL            string               `json:"qr_image_url"`
+	SharePreviewURL       string               `json:"share_preview_url"`
+	SVGImageURL           string               `json:"svg_image_url"`
+	PNGImageURL           string               `json:"png_image_url"`
+	SVGDataURI            string               `json:"svg_data_uri"`
+	PNGDataURI            string               `json:"png_data_uri"`
+	GeneratedAt           string               `json:"generated_at"`
 }
 
-// GenerateDestinationShareCard menyusun data Kartu Kiri (Share Lokasi Wisata) dari DB + merender SVG & PNG
+// In-memory store riwayat kartu (fallback saat offline / unit test & mirror cepat)
+var (
+	savedShareCardsMu  sync.RWMutex
+	savedShareCardsMem = []SavedShareCardRecord{
+		{
+			CardID:          "share-dest-001-seed",
+			UserID:          "usr-001",
+			TripID:          "dest-001",
+			DestinationID:   "dest-001",
+			DestinationName: "Lembah Harau",
+			LocationRegion:  "Kab. Lima Puluh Kota, Sumatera Barat",
+			CategoryBadge:   "Wisata Alam",
+			Mode:            "full_card",
+			ShowQRCode:      true,
+			CustomPhotoURL:  "https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=1200&q=80",
+			ProposerName:    "fia",
+			Caption:         "Menikmati megahnya tebing granit Lembah Harau tanpa khawatir hilang sinyal bersama WISGO!",
+			Tagline:         "Jelajahi tanpa sinyal di WISGO",
+			RatingScore:     4.9,
+			ExplorerCount:   240,
+			Facilities: []ShareCardFacilityChip{
+				{Key: "parking", Label: "Parkir", Icon: "parking"},
+				{Key: "musholla", Label: "Musholla", Icon: "mosque"},
+				{Key: "toilet", Label: "Toilet", Icon: "wc"},
+				{Key: "photo_spot", Label: "Spot Foto", Icon: "camera"},
+			},
+			SVGImageURL: "/api/v1/destinations/dest-001/share-card.svg?mode=full_card&show_qr_code=true",
+			PNGImageURL: "/api/v1/destinations/dest-001/share-card.png?mode=full_card&show_qr_code=true",
+			CreatedAt:   time.Now().Add(-2 * time.Hour).Format(time.RFC3339),
+		},
+	}
+)
+
+func normalizeShareCardMode(raw string) string {
+	lower := strings.ToLower(strings.TrimSpace(raw))
+	switch lower {
+	case "transparent_sticker", "sticker", "transparent", "png_transparent", "stiker_transparan":
+		return "transparent_sticker"
+	default:
+		return "full_card"
+	}
+}
+
+func resolveShowQRCode(ptr *bool) bool {
+	if ptr == nil {
+		return true
+	}
+	return *ptr
+}
+
+// extractShareCardFacilities mengekstrak maksimal 4 chip "Fasilitas Tersedia" (Parkir, Musholla, Toilet, Spot Foto, dll.)
+func extractShareCardFacilities(medan *models.MedanIndicator, custom []string) []ShareCardFacilityChip {
+	var rawItems []string
+	if len(custom) > 0 {
+		rawItems = custom
+	} else if medan != nil {
+		if len(medan.FacilitiesList) > 0 {
+			rawItems = append(rawItems, medan.FacilitiesList...)
+		}
+		if strings.TrimSpace(medan.Facilities) != "" {
+			for _, part := range strings.Split(medan.Facilities, ",") {
+				p := strings.TrimSpace(part)
+				if p != "" && !strings.HasPrefix(p, "+") {
+					rawItems = append(rawItems, p)
+				}
+			}
+		}
+	}
+
+	seen := make(map[string]bool)
+	var chips []ShareCardFacilityChip
+	addChip := func(chip ShareCardFacilityChip) {
+		if seen[chip.Key] || len(chips) >= 4 {
+			return
+		}
+		seen[chip.Key] = true
+		chips = append(chips, chip)
+	}
+
+	for _, item := range rawItems {
+		lower := strings.ToLower(strings.TrimSpace(item))
+		if lower == "" {
+			continue
+		}
+		switch {
+		case strings.Contains(lower, "parkir"):
+			addChip(ShareCardFacilityChip{Key: "parking", Label: "Parkir", Icon: "parking"})
+		case strings.Contains(lower, "mushol") || strings.Contains(lower, "masjid") || strings.Contains(lower, "surau") || strings.Contains(lower, "ibadah"):
+			addChip(ShareCardFacilityChip{Key: "musholla", Label: "Musholla", Icon: "mosque"})
+		case strings.Contains(lower, "toilet") || strings.Contains(lower, "wc") || strings.Contains(lower, "kamar mandi"):
+			addChip(ShareCardFacilityChip{Key: "toilet", Label: "Toilet", Icon: "wc"})
+		case strings.Contains(lower, "foto") || strings.Contains(lower, "spot") || strings.Contains(lower, "menara") || strings.Contains(lower, "view") || strings.Contains(lower, "gazebo"):
+			addChip(ShareCardFacilityChip{Key: "photo_spot", Label: "Spot Foto", Icon: "camera"})
+		case strings.Contains(lower, "warung") || strings.Contains(lower, "umkm") || strings.Contains(lower, "kuliner") || strings.Contains(lower, "kopi") || strings.Contains(lower, "kafe"):
+			addChip(ShareCardFacilityChip{Key: "umkm", Label: "Kuliner UMKM", Icon: "storefront"})
+		case strings.Contains(lower, "wifi") || strings.Contains(lower, "internet"):
+			addChip(ShareCardFacilityChip{Key: "wifi", Label: "Wi-Fi", Icon: "wifi"})
+		default:
+			// Ambil label ringkas maksimal 14 karakter jika user mengirim fasilitas khusus
+			if len(custom) > 0 {
+				label := strings.TrimSpace(item)
+				if len(label) > 14 {
+					label = strings.TrimSpace(label[:14])
+				}
+				addChip(ShareCardFacilityChip{
+					Key:   "custom_" + strings.ToLower(strings.ReplaceAll(label, " ", "_")),
+					Label: label,
+					Icon:  "check_circle",
+				})
+			}
+		}
+	}
+
+	// Lengkapi hingga 4 chip default standar WISGO agar tampilan selalu proporsional seperti di desain UI
+	defaults := []ShareCardFacilityChip{
+		{Key: "parking", Label: "Parkir", Icon: "parking"},
+		{Key: "musholla", Label: "Musholla", Icon: "mosque"},
+		{Key: "toilet", Label: "Toilet", Icon: "wc"},
+		{Key: "photo_spot", Label: "Spot Foto", Icon: "camera"},
+	}
+	if len(custom) == 0 {
+		for _, def := range defaults {
+			if len(chips) >= 4 {
+				break
+			}
+			addChip(def)
+		}
+	}
+	return chips
+}
+
+// GenerateDestinationShareCard menyusun data Tab "Stiker & Kartu" (Kartu Penuh & Stiker Transparan PNG) + merender SVG & PNG
 func (s *service) GenerateDestinationShareCard(idOrSlug string, req DestinationShareCardRequest) (*DestinationShareCardResponse, []byte, []byte, error) {
 	dest, err := s.repo.FindByID(idOrSlug, false, 0, 0)
 	if err != nil || dest == nil {
 		return nil, nil, nil, fmt.Errorf("destinasi '%s' tidak ditemukan", idOrSlug)
 	}
 
+	mode := normalizeShareCardMode(req.Mode)
+	isTransparent := mode == "transparent_sticker"
+	showQR := resolveShowQRCode(req.ShowQRCode)
+
 	// 1. Default cerdas berbasis data destinasi BE-1
-	ratingScore := 4.9
+	ratingScore := dest.Rating
+	if ratingScore <= 0 {
+		ratingScore = 4.9
+	}
 	explorerCount := 240
 	proposerName := "Budi"
 
-	// Variasi natural berdasarkan ID destinasi bila belum ada di tabel review
 	switch dest.ID {
 	case "dest-001":
-		ratingScore = 4.9
+		if ratingScore <= 0 {
+			ratingScore = 4.9
+		}
 		explorerCount = 240
 		proposerName = "Budi"
 	case "dest-002":
-		ratingScore = 4.9
 		explorerCount = 315
 		proposerName = "Siti Rahma"
 	case "dest-003", "dest-004":
-		ratingScore = 4.8
 		explorerCount = 420
 		proposerName = "Doni Pratama"
 	case "dest-005":
-		ratingScore = 4.9
 		explorerCount = 285
 		proposerName = "Hendra Saputra"
 	default:
-		ratingScore = 4.8
 		explorerCount = 180
 		proposerName = "Komunitas Pokdarwis"
 	}
@@ -154,7 +405,14 @@ func (s *service) GenerateDestinationShareCard(idOrSlug string, req DestinationS
 		}
 	}
 
-	// 3. Tarik langsung dari PostgreSQL (destination_reviews, stemp_visit, gaode_behavior_rankings, new_tour) bila terkoneksi
+	// 3. Tarik langsung dari PostgreSQL (destination_reviews, stemp_visit, gaode_behavior_rankings, new_tour, users) bila terkoneksi
+	stampNum := req.StampNumber
+	visitedCount := req.VisitedCount
+	totalDests := req.TotalDestinations
+	if totalDests <= 0 {
+		totalDests = 20
+	}
+
 	if db := database.GetDB(); db != nil && database.IsConnected() {
 		var dbAvgRating float64
 		var dbReviewCount int
@@ -192,6 +450,29 @@ func (s *service) GenerateDestinationShareCard(idOrSlug string, req DestinationS
 		`, dest.Name).Scan(&dbProposer); err == nil && strings.TrimSpace(dbProposer) != "" {
 			proposerName = strings.TrimSpace(dbProposer)
 		}
+
+		// Jika user_id diberikan dan belum ada override proposer_name, cek nama user & progres stempel user
+		if uid := strings.TrimSpace(req.UserID); uid != "" {
+			if strings.TrimSpace(req.ProposerName) == "" {
+				var uName string
+				if err := db.QueryRow(`SELECT COALESCE(full_name, '') FROM users WHERE id = $1;`, uid).Scan(&uName); err == nil && strings.TrimSpace(uName) != "" {
+					proposerName = strings.TrimSpace(uName)
+				}
+			}
+			if visitedCount <= 0 {
+				var uStamps int
+				if err := db.QueryRow(`SELECT COUNT(1) FROM stemp_visit WHERE user_id = $1;`, uid).Scan(&uStamps); err == nil && uStamps > 0 {
+					visitedCount = uStamps
+				}
+			}
+		}
+	}
+
+	if visitedCount <= 0 {
+		visitedCount = 14
+	}
+	if stampNum <= 0 {
+		stampNum = 4
 	}
 
 	// 4. Terapkan override bila dikirim lewat parameter/body
@@ -205,9 +486,28 @@ func (s *service) GenerateDestinationShareCard(idOrSlug string, req DestinationS
 		proposerName = strings.TrimSpace(req.ProposerName)
 	}
 
-	heroPhoto := dest.CoverImage
-	if strings.TrimSpace(req.CustomPhotoURL) != "" {
-		heroPhoto = strings.TrimSpace(req.CustomPhotoURL)
+	// 5. Resolusi foto custom: bisa dari inline base64, URL custom, foto bawaan destinasi, atau fallback preset
+	heroPhoto := strings.TrimSpace(dest.CoverImage)
+	if heroPhoto == "" {
+		if presets := s.GetShareCardPhotoPresets(dest.ID); len(presets) > 0 {
+			heroPhoto = presets[0].PhotoURL
+		}
+	}
+	if strings.TrimSpace(req.CustomPhotoBase64) != "" {
+		if uploaded, upErr := s.saveBase64SharePhoto(req.CustomPhotoBase64); upErr == nil && uploaded != nil {
+			heroPhoto = uploaded.PhotoURL
+		}
+	} else if strings.TrimSpace(req.CustomPhotoURL) != "" {
+		customURL := strings.TrimSpace(req.CustomPhotoURL)
+		if strings.HasPrefix(customURL, "data:image/") {
+			if uploaded, upErr := s.saveBase64SharePhoto(customURL); upErr == nil && uploaded != nil {
+				heroPhoto = uploaded.PhotoURL
+			} else {
+				heroPhoto = customURL
+			}
+		} else {
+			heroPhoto = customURL
+		}
 	}
 
 	catBadge := mapCategoryBadgeLabel(dest.Category)
@@ -215,17 +515,54 @@ func (s *service) GenerateDestinationShareCard(idOrSlug string, req DestinationS
 		catBadge = strings.TrimSpace(req.CategoryLabel)
 	}
 
-	cityClean := strings.TrimPrefix(strings.TrimPrefix(dest.CityRegency, "Kab. "), "Kota ")
-	locationRegion := fmt.Sprintf("%s, Sumatera Barat", cityClean)
+	// Pertahankan format rapi seperti screenshot: "Kab. Lima Puluh Kota, Sumatera Barat"
+	cityDisplay := strings.TrimSpace(dest.CityRegency)
+	if cityDisplay == "" {
+		cityDisplay = "Sumatera Barat"
+	}
+	locationRegion := cityDisplay
+	if !strings.Contains(strings.ToLower(cityDisplay), "sumatera barat") {
+		locationRegion = fmt.Sprintf("%s, Sumatera Barat", cityDisplay)
+	}
 
 	tagline := "Jelajahi tanpa sinyal di WISGO"
+	if isTransparent {
+		tagline = "Dijelajahi bersama WISGO"
+	}
 	if strings.TrimSpace(req.Tagline) != "" {
 		tagline = strings.TrimSpace(req.Tagline)
+	}
+
+	caption := strings.TrimSpace(req.Caption)
+	if caption == "" {
+		caption = fmt.Sprintf("Menjelajahi keindahan %s (%s) tanpa khawatir hilang sinyal bersama WISGO!", dest.Name, locationRegion)
+	}
+
+	levelTitle := strings.TrimSpace(req.LevelTitle)
+	if levelTitle == "" {
+		levelTitle = fmt.Sprintf("Penjelajah Lv. %d", stampNum)
+	}
+	tripDate := strings.TrimSpace(req.TripDate)
+	if tripDate == "" {
+		tripDate = time.Now().Format("02 Jan 2006")
+	}
+	badgeTitle := strings.TrimSpace(req.BadgeTitle)
+	if badgeTitle == "" {
+		badgeTitle = fmt.Sprintf("Terverifikasi %s", catBadge)
 	}
 
 	qrCode := dest.QRPlacardCode
 	if qrCode == "" {
 		qrCode = fmt.Sprintf("WISGO-%s", strings.ToUpper(dest.ID))
+	}
+	sharePreviewURL := BuildShareDestinationQRPayload(req.RequestBaseURL, dest.ID, "")
+	qrPayload := BuildShareDestinationQRPayload(req.RequestBaseURL, dest.ID, req.QRPayload)
+	qrImageURL := fmt.Sprintf("/api/v1/destinations/%s/qr.png", dest.ID)
+	qrSVGURL := fmt.Sprintf("/api/v1/destinations/%s/qr.svg", dest.ID)
+	if strings.TrimSpace(req.QRPayload) != "" {
+		encP := url.QueryEscape(strings.TrimSpace(req.QRPayload))
+		qrImageURL += "?qr_payload=" + encP
+		qrSVGURL += "?qr_payload=" + encP
 	}
 
 	ticketSummary := "Gratis / Area Publik"
@@ -233,11 +570,39 @@ func (s *service) GenerateDestinationShareCard(idOrSlug string, req DestinationS
 		ticketSummary = fmt.Sprintf("Rp %d / orang (Sesuai Perda)", int(dest.EstimatedCost))
 	}
 
+	facilities := extractShareCardFacilities(dest.MedanIndicator, req.Facilities)
+
+	cardType := "DESTINATION_PHOTO_CARD"
+	if isTransparent {
+		cardType = "DESTINATION_TRANSPARENT_STICKER"
+	}
+
 	now := time.Now()
+	cardID := fmt.Sprintf("share-%s-%s-%d", dest.ID, mode, now.UnixNano()%1000000)
+
+	qParams := url.Values{}
+	qParams.Set("mode", mode)
+	qParams.Set("show_qr_code", fmt.Sprintf("%t", showQR))
+	if strings.TrimSpace(req.ProposerName) != "" {
+		qParams.Set("proposer_name", strings.TrimSpace(req.ProposerName))
+	}
+	if strings.TrimSpace(req.CustomPhotoURL) != "" && !strings.HasPrefix(strings.TrimSpace(req.CustomPhotoURL), "data:") {
+		qParams.Set("custom_photo_url", strings.TrimSpace(req.CustomPhotoURL))
+	}
+	querySuffix := "?" + qParams.Encode()
+
+	shouldSave := true
+	if req.SaveToCloud != nil {
+		shouldSave = *req.SaveToCloud
+	}
+
 	card := &DestinationShareCardResponse{
-		CardID:            fmt.Sprintf("share-dest-%s-%d", dest.ID, now.Unix()%100000),
-		CardType:          "DESTINATION_PHOTO_CARD",
+		CardID:            cardID,
+		CardType:          cardType,
 		ShareMode:         "PHOTO_ONLY_NO_LINK",
+		Mode:              mode,
+		IsTransparent:     isTransparent,
+		ShowQRCode:        showQR,
 		BrandLogoText:     "WISGO",
 		CategoryBadge:     catBadge,
 		DestinationID:     dest.ID,
@@ -250,15 +615,29 @@ func (s *service) GenerateDestinationShareCard(idOrSlug string, req DestinationS
 		RatingScore:       ratingScore,
 		ExplorerCount:     explorerCount,
 		RatingSummaryText: fmt.Sprintf("%.1f • %d+ Penjelajah Telah Berkunjung", ratingScore, explorerCount),
+		FacilitiesLabel:   "Fasilitas Tersedia",
+		Facilities:        facilities,
 		ProposerLabel:     "Pengusul",
 		ProposerName:      proposerName,
 		ProposerDisplay:   fmt.Sprintf("Diusulkan oleh: %s", proposerName),
+		Caption:           caption,
 		FooterTagline:     tagline,
 		QRPlacardCode:     qrCode,
+		QRPayload:         qrPayload,
+		QRImageURL:        qrImageURL,
+		QRSVGURL:          qrSVGURL,
+		SharePreviewURL:   sharePreviewURL,
+		StampNumber:       stampNum,
+		VisitedCount:      visitedCount,
+		TotalDestinations: totalDests,
+		LevelTitle:        levelTitle,
+		TripDate:          tripDate,
+		BadgeTitle:        badgeTitle,
 		MedanIndicator:    dest.MedanIndicator,
 		TicketPriceText:   ticketSummary,
-		SVGImageURL:       fmt.Sprintf("/api/v1/destinations/%s/share-card.svg", dest.ID),
-		PNGImageURL:       fmt.Sprintf("/api/v1/destinations/%s/share-card.png", dest.ID),
+		SavedToCloud:      shouldSave,
+		SVGImageURL:       fmt.Sprintf("/api/v1/destinations/%s/share-card.svg%s", dest.ID, querySuffix),
+		PNGImageURL:       fmt.Sprintf("/api/v1/destinations/%s/share-card.png%s", dest.ID, querySuffix),
 		GeneratedAt:       now.Format(time.RFC3339),
 	}
 
@@ -268,16 +647,386 @@ func (s *service) GenerateDestinationShareCard(idOrSlug string, req DestinationS
 	card.SVGDataURI = "data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString(svgBytes)
 	card.PNGDataURI = "data:image/png;base64," + base64.StdEncoding.EncodeToString(pngBytes)
 
-	// Catat ke tabel posting_share_templates jika dipanggil dan tabel tersedia di DB
-	if db := database.GetDB(); db != nil && database.IsConnected() {
-		_, _ = db.Exec(`
-			INSERT INTO posting_share_templates (id, user_id, trip_id, mode, caption, created_at)
-			VALUES ($1, COALESCE(NULLIF($2, ''), 'usr-001'), $3, 'destination_photo_card', $4, NOW())
-			ON CONFLICT DO NOTHING;
-		`, card.CardID, strings.TrimSpace(req.UserID), dest.ID, fmt.Sprintf("%s - %s (%s)", card.LocationName, card.LocationRegion, card.ProposerDisplay))
+	if shouldSave {
+		uid := strings.TrimSpace(req.UserID)
+		if uid == "" {
+			uid = "usr-001"
+		}
+		tripID := strings.TrimSpace(req.TripID)
+		if tripID == "" {
+			tripID = dest.ID
+		}
+		record := SavedShareCardRecord{
+			CardID:          card.CardID,
+			UserID:          uid,
+			TripID:          tripID,
+			DestinationID:   dest.ID,
+			DestinationName: card.LocationName,
+			LocationRegion:  card.LocationRegion,
+			CategoryBadge:   card.CategoryBadge,
+			Mode:            card.Mode,
+			ShowQRCode:      card.ShowQRCode,
+			CustomPhotoURL:  card.HeroPhotoURL,
+			ProposerName:    card.ProposerName,
+			Caption:         card.Caption,
+			Tagline:         card.FooterTagline,
+			RatingScore:     card.RatingScore,
+			ExplorerCount:   card.ExplorerCount,
+			Facilities:      card.Facilities,
+			SVGImageURL:     card.SVGImageURL,
+			PNGImageURL:     card.PNGImageURL,
+			CreatedAt:       card.GeneratedAt,
+		}
+		persistSavedShareCard(record)
 	}
 
 	return card, svgBytes, pngBytes, nil
+}
+
+// GetShareCardPhotoPresets mengembalikan katalog foto wisata Sumbar untuk fitur "Ganti Foto Sendiri"
+func (s *service) GetShareCardPhotoPresets(destinationID string) []ShareCardPhotoPreset {
+	presets := []ShareCardPhotoPreset{
+		{
+			ID:            "preset-harau-tebing",
+			DestinationID: "dest-001",
+			Title:         "Tebing Granit Lembah Harau",
+			Region:        "Kab. Lima Puluh Kota",
+			Category:      "Wisata Alam",
+			PhotoURL:      "https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=1200&q=80",
+			Description:   "Lanskap lembah hijau dengan tebing granit menjulang di bawah langit cerah.",
+		},
+		{
+			ID:            "preset-maninjau-sunrise",
+			DestinationID: "dest-003",
+			Title:         "Kabut Pagi Danau Maninjau",
+			Region:        "Kab. Agam",
+			Category:      "Wisata Alam",
+			PhotoURL:      "https://images.unsplash.com/photo-1470071459604-3b5ec3a7fe05?auto=format&fit=crop&w=1200&q=80",
+			Description:   "Panorama danau kaldera dan perbukitan berkabut dari Kelok 44 & Puncak Lawang.",
+		},
+		{
+			ID:            "preset-jam-gadang",
+			DestinationID: "dest-002",
+			Title:         "Ikon Jam Gadang Bukittinggi",
+			Region:        "Kota Bukittinggi",
+			Category:      "Wisata Budaya",
+			PhotoURL:      "https://images.unsplash.com/photo-1588668214407-6ea9a6d8c272?auto=format&fit=crop&w=1200&q=80",
+			Description:   "Suasana senja hangat di jantung kota wisata Bukittinggi.",
+		},
+		{
+			ID:            "preset-carocok-senja",
+			DestinationID: "dest-005",
+			Title:         "Teluk & Pantai Carocok Painan",
+			Region:        "Kab. Pesisir Selatan",
+			Category:      "Wisata Alam",
+			PhotoURL:      "https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=1200&q=80",
+			Description:   "Air laut jernih kebiruan di pesisir selatan Ranah Minang.",
+		},
+		{
+			ID:            "preset-pagaruyung-adat",
+			DestinationID: "dest-004",
+			Title:         "Istano Basa Pagaruyung",
+			Region:        "Kab. Tanah Datar",
+			Category:      "Wisata Budaya",
+			PhotoURL:      "https://images.unsplash.com/photo-1501785888041-af3ef285b470?auto=format&fit=crop&w=1200&q=80",
+			Description:   "Kemegahan arsitektur Rumah Gadang di dataran tinggi Tanah Datar.",
+		},
+		{
+			ID:            "preset-kelok-sembilan",
+			DestinationID: "dest-006",
+			Title:         "Jembatan Layang Kelok 9",
+			Region:        "Kab. Lima Puluh Kota",
+			Category:      "Wisata Alam",
+			PhotoURL:      "https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?auto=format&fit=crop&w=1200&q=80",
+			Description:   "Liku ikonik perbukitan hijau penghubung Sumatera Barat dan Riau.",
+		},
+	}
+
+	destID := strings.TrimSpace(destinationID)
+	if destID == "" {
+		return presets
+	}
+
+	// Tambahkan foto resmi destinasi target (jika ada di repo) di posisi paling atas
+	var prioritized []ShareCardPhotoPreset
+	if dest, err := s.repo.FindByID(destID, false, 0, 0); err == nil && dest != nil && strings.TrimSpace(dest.CoverImage) != "" {
+		prioritized = append(prioritized, ShareCardPhotoPreset{
+			ID:            "preset-official-" + dest.ID,
+			DestinationID: dest.ID,
+			Title:         "Foto Resmi " + dest.Name,
+			Region:        dest.CityRegency,
+			Category:      mapCategoryBadgeLabel(dest.Category),
+			PhotoURL:      dest.CoverImage,
+			Description:   "Foto sampul resmi katalog WISGO untuk " + dest.Name,
+		})
+	}
+	for _, p := range presets {
+		if strings.EqualFold(p.DestinationID, destID) {
+			prioritized = append(prioritized, p)
+		}
+	}
+	for _, p := range presets {
+		if !strings.EqualFold(p.DestinationID, destID) {
+			prioritized = append(prioritized, p)
+		}
+	}
+	return prioritized
+}
+
+// SaveUploadedSharePhoto menyimpan file foto pribadi hasil upload (multipart / base64) ke ./uploads/share-cards/
+func (s *service) SaveUploadedSharePhoto(rawBytes []byte, originalName, contentType, uploadFormat string) (*UploadedSharePhotoResponse, error) {
+	const maxSize = 8 << 20 // 8 MB
+	if len(rawBytes) == 0 {
+		return nil, fmt.Errorf("file foto kosong")
+	}
+	if len(rawBytes) > maxSize {
+		return nil, fmt.Errorf("ukuran foto melebihi batas maksimal 8 MB")
+	}
+
+	detectedMime := strings.ToLower(strings.TrimSpace(contentType))
+	if detectedMime == "" || detectedMime == "application/octet-stream" {
+		detectedMime = strings.ToLower(http.DetectContentType(rawBytes))
+	}
+
+	ext := ".jpg"
+	switch {
+	case strings.Contains(detectedMime, "png") || strings.HasSuffix(strings.ToLower(originalName), ".png"):
+		ext = ".png"
+		detectedMime = "image/png"
+	case strings.Contains(detectedMime, "webp") || strings.HasSuffix(strings.ToLower(originalName), ".webp"):
+		ext = ".webp"
+		detectedMime = "image/webp"
+	case strings.Contains(detectedMime, "jpeg") || strings.Contains(detectedMime, "jpg") ||
+		strings.HasSuffix(strings.ToLower(originalName), ".jpg") || strings.HasSuffix(strings.ToLower(originalName), ".jpeg"):
+		ext = ".jpg"
+		detectedMime = "image/jpeg"
+	default:
+		return nil, fmt.Errorf("format foto tidak didukung (%s): gunakan JPG, PNG, atau WEBP", detectedMime)
+	}
+
+	randBuf := make([]byte, 6)
+	_, _ = rand.Read(randBuf)
+	photoID := fmt.Sprintf("scphoto-%d-%s", time.Now().Unix(), hex.EncodeToString(randBuf))
+	fileName := photoID + ext
+
+	uploadDir := filepath.Join("uploads", "share-cards")
+	if err := os.MkdirAll(uploadDir, 0o755); err != nil {
+		return nil, fmt.Errorf("gagal menyiapkan direktori upload: %w", err)
+	}
+
+	fullPath := filepath.Join(uploadDir, fileName)
+	if err := os.WriteFile(fullPath, rawBytes, 0o644); err != nil {
+		return nil, fmt.Errorf("gagal menyimpan file foto: %w", err)
+	}
+
+	if uploadFormat == "" {
+		uploadFormat = "multipart"
+	}
+
+	return &UploadedSharePhotoResponse{
+		PhotoID:      photoID,
+		PhotoURL:     "/uploads/share-cards/" + fileName,
+		UploadFormat: uploadFormat,
+		MimeType:     detectedMime,
+		SizeBytes:    len(rawBytes),
+		UploadedAt:   time.Now().Format(time.RFC3339),
+	}, nil
+}
+
+func (s *service) saveBase64SharePhoto(raw string) (*UploadedSharePhotoResponse, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return nil, fmt.Errorf("data base64 kosong")
+	}
+
+	mimeType := "image/png"
+	payload := trimmed
+	if strings.HasPrefix(trimmed, "data:") {
+		parts := strings.SplitN(trimmed, ",", 2)
+		if len(parts) != 2 {
+			return nil, fmt.Errorf("format data URI base64 tidak valid")
+		}
+		header := parts[0]
+		payload = parts[1]
+		if strings.Contains(header, "image/jpeg") || strings.Contains(header, "image/jpg") {
+			mimeType = "image/jpeg"
+		} else if strings.Contains(header, "image/webp") {
+			mimeType = "image/webp"
+		} else if strings.Contains(header, "image/png") {
+			mimeType = "image/png"
+		}
+	}
+
+	decoded, err := base64.StdEncoding.DecodeString(strings.TrimSpace(payload))
+	if err != nil {
+		decoded, err = base64.RawStdEncoding.DecodeString(strings.TrimSpace(payload))
+		if err != nil {
+			return nil, fmt.Errorf("gagal mendekode gambar base64: %w", err)
+		}
+	}
+
+	return s.SaveUploadedSharePhoto(decoded, "upload", mimeType, "base64")
+}
+
+func persistSavedShareCard(rec SavedShareCardRecord) {
+	// 1. Simpan ke memori (terbaru di paling atas)
+	savedShareCardsMu.Lock()
+	filtered := make([]SavedShareCardRecord, 0, len(savedShareCardsMem)+1)
+	filtered = append(filtered, rec)
+	for _, existing := range savedShareCardsMem {
+		if existing.CardID != rec.CardID {
+			filtered = append(filtered, existing)
+		}
+	}
+	if len(filtered) > 200 {
+		filtered = filtered[:200]
+	}
+	savedShareCardsMem = filtered
+	savedShareCardsMu.Unlock()
+
+	// 2. Simpan persisten ke PostgreSQL (tabel user_share_cards) bila terkoneksi
+	if db := database.GetDB(); db != nil && database.IsConnected() {
+		facBytes, _ := json.Marshal(rec.Facilities)
+		if len(facBytes) == 0 {
+			facBytes = []byte("[]")
+		}
+		_, _ = db.Exec(`
+			INSERT INTO user_share_cards (
+				id, user_id, trip_id, destination_id, destination_name, location_region,
+				category_badge, mode, show_qr_code, custom_photo_url, proposer_name,
+				caption, tagline, rating_score, explorer_count, facilities_json,
+				svg_url, png_url, created_at, updated_at
+			)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16::jsonb, $17, $18, NOW(), NOW())
+			ON CONFLICT (id) DO UPDATE SET
+				mode = EXCLUDED.mode,
+				show_qr_code = EXCLUDED.show_qr_code,
+				custom_photo_url = EXCLUDED.custom_photo_url,
+				proposer_name = EXCLUDED.proposer_name,
+				caption = EXCLUDED.caption,
+				facilities_json = EXCLUDED.facilities_json,
+				svg_url = EXCLUDED.svg_url,
+				png_url = EXCLUDED.png_url,
+				updated_at = NOW();
+		`, rec.CardID, rec.UserID, rec.TripID, rec.DestinationID, rec.DestinationName, rec.LocationRegion,
+			rec.CategoryBadge, rec.Mode, rec.ShowQRCode, rec.CustomPhotoURL, rec.ProposerName,
+			rec.Caption, rec.Tagline, rec.RatingScore, rec.ExplorerCount, string(facBytes),
+			rec.SVGImageURL, rec.PNGImageURL)
+	}
+}
+
+// ListSavedShareCards mengambil riwayat kartu & stiker Jejak WISGO tersimpan milik user
+func (s *service) ListSavedShareCards(userID, destinationID, mode string) []SavedShareCardRecord {
+	uid := strings.TrimSpace(userID)
+	destID := strings.TrimSpace(destinationID)
+	modeFilter := strings.TrimSpace(mode)
+	if modeFilter != "" {
+		modeFilter = normalizeShareCardMode(modeFilter)
+	}
+
+	if db := database.GetDB(); db != nil && database.IsConnected() {
+		query := `
+			SELECT id, user_id, COALESCE(trip_id, ''), COALESCE(destination_id, ''),
+			       COALESCE(destination_name, ''), COALESCE(location_region, ''),
+			       COALESCE(category_badge, ''), COALESCE(mode, 'full_card'),
+			       COALESCE(show_qr_code, TRUE), COALESCE(custom_photo_url, ''),
+			       COALESCE(proposer_name, ''), COALESCE(caption, ''),
+			       COALESCE(tagline, 'Jelajahi tanpa sinyal di WISGO'),
+			       COALESCE(rating_score, 4.9), COALESCE(explorer_count, 240),
+			       COALESCE(facilities_json::text, '[]'),
+			       COALESCE(svg_url, ''), COALESCE(png_url, ''), created_at
+			FROM user_share_cards
+			WHERE ($1 = '' OR user_id = $1)
+			  AND ($2 = '' OR destination_id = $2)
+			  AND ($3 = '' OR mode = $3)
+			ORDER BY created_at DESC
+			LIMIT 50;
+		`
+		rows, err := db.Query(query, uid, destID, modeFilter)
+		if err == nil {
+			defer rows.Close()
+			var list []SavedShareCardRecord
+			for rows.Next() {
+				var r SavedShareCardRecord
+				var facJSON string
+				var createdAt time.Time
+				if err := rows.Scan(
+					&r.CardID, &r.UserID, &r.TripID, &r.DestinationID,
+					&r.DestinationName, &r.LocationRegion, &r.CategoryBadge, &r.Mode,
+					&r.ShowQRCode, &r.CustomPhotoURL, &r.ProposerName, &r.Caption,
+					&r.Tagline, &r.RatingScore, &r.ExplorerCount, &facJSON,
+					&r.SVGImageURL, &r.PNGImageURL, &createdAt,
+				); err == nil {
+					_ = json.Unmarshal([]byte(facJSON), &r.Facilities)
+					r.CreatedAt = createdAt.Format(time.RFC3339)
+					list = append(list, r)
+				}
+			}
+			if list != nil {
+				return list
+			}
+		}
+	}
+
+	// Fallback in-memory
+	savedShareCardsMu.RLock()
+	defer savedShareCardsMu.RUnlock()
+	var out []SavedShareCardRecord
+	for _, r := range savedShareCardsMem {
+		if uid != "" && !strings.EqualFold(r.UserID, uid) {
+			continue
+		}
+		if destID != "" && !strings.EqualFold(r.DestinationID, destID) {
+			continue
+		}
+		if modeFilter != "" && !strings.EqualFold(r.Mode, modeFilter) {
+			continue
+		}
+		out = append(out, r)
+	}
+	if out == nil {
+		return []SavedShareCardRecord{}
+	}
+	return out
+}
+
+// DeleteSavedShareCard menghapus kartu/stiker dari arsip cloud user
+func (s *service) DeleteSavedShareCard(cardID, userID string) error {
+	cid := strings.TrimSpace(cardID)
+	uid := strings.TrimSpace(userID)
+	if cid == "" {
+		return fmt.Errorf("card_id tidak boleh kosong")
+	}
+
+	deleted := false
+	if db := database.GetDB(); db != nil && database.IsConnected() {
+		res, err := db.Exec(`
+			DELETE FROM user_share_cards
+			WHERE id = $1 AND ($2 = '' OR user_id = $2);
+		`, cid, uid)
+		if err == nil {
+			if n, _ := res.RowsAffected(); n > 0 {
+				deleted = true
+			}
+		}
+	}
+
+	savedShareCardsMu.Lock()
+	var kept []SavedShareCardRecord
+	for _, r := range savedShareCardsMem {
+		if r.CardID == cid && (uid == "" || strings.EqualFold(r.UserID, uid)) {
+			deleted = true
+			continue
+		}
+		kept = append(kept, r)
+	}
+	savedShareCardsMem = kept
+	savedShareCardsMu.Unlock()
+
+	if !deleted {
+		return fmt.Errorf("kartu '%s' tidak ditemukan", cid)
+	}
+	return nil
 }
 
 // GenerateExplorerFootprintShareCard menyusun data Kartu Kanan (Jejak Petualanganku) dari DB + merender SVG & PNG
@@ -357,6 +1106,10 @@ func (s *service) GenerateExplorerFootprintShareCard(req ExplorerFootprintShareR
 		})
 	}
 
+	// Terapkan algoritma Anti-Tumpuk (Minimum Spacing / Force Repulsion) agar titik peta tidak dempet
+	pins = spreadOverlappingPins(pins, 32.0)
+	clusters := buildNonOverlappingMapClusters(pins, 52.0)
+
 	locCount := len(visitedDests)
 	if locCount == 0 {
 		locCount = 14
@@ -404,8 +1157,14 @@ func (s *service) GenerateExplorerFootprintShareCard(req ExplorerFootprintShareR
 	}
 
 	now := time.Now()
+	expPreviewURL := BuildShareExplorerQRPayload(req.RequestBaseURL, userID, "")
+	expQRPayload := BuildShareExplorerQRPayload(req.RequestBaseURL, userID, req.QRPayload)
+	expQRImageURL := fmt.Sprintf("/api/v1/gamification/qr.png?user_id=%s", url.QueryEscape(userID))
+	if strings.TrimSpace(req.QRPayload) != "" {
+		expQRImageURL += "&qr_payload=" + url.QueryEscape(strings.TrimSpace(req.QRPayload))
+	}
 	card := &ExplorerFootprintShareResponse{
-		CardID:                fmt.Sprintf("share-footprint-%s-%d", userID, now.Unix()%100000),
+		CardID:                fmt.Sprintf("share-footprint-%s-%d", userID, now.UnixNano()%1000000),
 		CardType:              "EXPLORER_FOOTPRINT_PHOTO_CARD",
 		ShareMode:             "PHOTO_ONLY_NO_LINK",
 		UserID:                userID,
@@ -417,10 +1176,15 @@ func (s *service) GenerateExplorerFootprintShareCard(req ExplorerFootprintShareR
 		VisitedLocationsCount: locCount,
 		VisitedRegenciesCount: regCount,
 		FavoriteCategory:      favCat,
+		PinSpacingPolicy:      "ANTI_OVERLAP_REPULSION_32PX_CLUSTER_52PX",
 		MapPins:               pins,
+		MapClusters:           clusters,
 		FooterBrand:           "WISGO",
 		FooterCTA:             "Sudah sejauh mana jejakmu? Unduh WISGO sekarang!",
 		QRVerifyCode:          fmt.Sprintf("WISGO-PASS-%s-LV%d", strings.ToUpper(userID), levelNum),
+		QRPayload:             expQRPayload,
+		QRImageURL:            expQRImageURL,
+		SharePreviewURL:       expPreviewURL,
 		SVGImageURL:           fmt.Sprintf("/api/v1/gamification/share-card.svg?user_id=%s", userID),
 		PNGImageURL:           fmt.Sprintf("/api/v1/gamification/share-card.png?user_id=%s", userID),
 		GeneratedAt:           now.Format(time.RFC3339),
@@ -432,14 +1196,36 @@ func (s *service) GenerateExplorerFootprintShareCard(req ExplorerFootprintShareR
 	card.SVGDataURI = "data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString(svgBytes)
 	card.PNGDataURI = "data:image/png;base64," + base64.StdEncoding.EncodeToString(pngBytes)
 
-	if db := database.GetDB(); db != nil && database.IsConnected() {
-		_, _ = db.Exec(`
-			INSERT INTO posting_share_templates (id, user_id, trip_id, mode, caption, created_at)
-			VALUES ($1, $2, COALESCE(NULLIF($3, ''), 'jejak-sumbar'), COALESCE(NULLIF($4, ''), 'explorer_footprint_card'), $5, NOW())
-			ON CONFLICT DO NOTHING;
-		`, card.CardID, userID, strings.TrimSpace(req.TripID), strings.TrimSpace(req.Mode),
-			fmt.Sprintf("%s (%s) - %d Lokasi Wisata, %d Kab/Kota", card.FullName, card.LevelBadgeText, card.VisitedLocationsCount, card.VisitedRegenciesCount))
+	// Catat juga ke user_share_cards (kompatibel dengan tombol "Simpan Cloud" Mobile yang mengirim trip_id, mode, caption)
+	savedMode := strings.TrimSpace(req.Mode)
+	if savedMode == "" {
+		savedMode = "explorer_footprint_card"
 	}
+	savedCaption := strings.TrimSpace(req.Caption)
+	if savedCaption == "" {
+		savedCaption = fmt.Sprintf("%s (%s) - %d Lokasi Wisata, %d Kab/Kota", card.FullName, card.LevelBadgeText, card.VisitedLocationsCount, card.VisitedRegenciesCount)
+	}
+	persistSavedShareCard(SavedShareCardRecord{
+		CardID:          card.CardID,
+		UserID:          userID,
+		TripID:          strings.TrimSpace(req.TripID),
+		DestinationID:   strings.TrimSpace(req.DestinationID),
+		DestinationName: card.SectionTitle,
+		LocationRegion:  "Sumatera Barat",
+		CategoryBadge:   card.FavoriteCategory,
+		Mode:            savedMode,
+		ShowQRCode:      resolveShowQRCode(req.ShowQRCode),
+		CustomPhotoURL:  strings.TrimSpace(req.CustomPhotoURL),
+		ProposerName:    card.FullName,
+		Caption:         savedCaption,
+		Tagline:         card.FooterCTA,
+		RatingScore:     4.9,
+		ExplorerCount:   card.VisitedLocationsCount,
+		Facilities:      []ShareCardFacilityChip{},
+		SVGImageURL:     card.SVGImageURL,
+		PNGImageURL:     card.PNGImageURL,
+		CreatedAt:       card.GeneratedAt,
+	})
 
 	return card, svgBytes, pngBytes
 }
@@ -482,28 +1268,240 @@ func mapShortFavoriteCategory(raw string) string {
 
 // projectSumbarGPSOnCard memetakan koordinat GPS Sumatera Barat ke kanvas siluet peta Kartu Kanan (540x960)
 func projectSumbarGPSOnCard(lat, lng float64) (int, int) {
-	// Bounding box daratan utama Sumbar: lat [0.5 .. -2.1], lng [99.6 .. 101.5]
-	normX := (lng - 99.6) / (101.5 - 99.6)
-	normY := (0.5 - lat) / (0.5 - (-2.1))
-	if normX < 0.15 {
-		normX = 0.25
+	if lng < 99.6 {
+		return 125, 470
 	}
-	if normX > 0.88 {
-		normX = 0.82
+	normX := (lng - 99.85) / (101.25 - 99.85)
+	normY := (0.25 - lat) / (0.25 - (-1.45))
+	if normX < 0.08 {
+		normX = 0.08
 	}
-	if normY < 0.12 {
-		normY = 0.20
+	if normX > 0.92 {
+		normX = 0.92
 	}
-	if normY > 0.88 {
-		normY = 0.82
+	if normY < 0.08 {
+		normY = 0.08
 	}
-	cx := int(185 + normX*200)
-	cy := int(310 + normY*245)
+	if normY > 0.92 {
+		normY = 0.92
+	}
+	cx := int(196 + normX*214)
+	cy := int(282 + normY*290)
 	return cx, cy
 }
 
-// RenderDestinationShareCardSVG merender Kartu Kiri (Share Lokasi Wisata) persis sesuai gambar referensi
+// spreadOverlappingPins menjalankan algoritma Force-Directed Repulsion (anti-dempet)
+func spreadOverlappingPins(pins []ExplorerMapPin, minDistPx float64) []ExplorerMapPin {
+	n := len(pins)
+	if n == 0 {
+		return pins
+	}
+
+	xs := make([]float64, n)
+	ys := make([]float64, n)
+	for i, p := range pins {
+		xs[i] = float64(p.CanvasX)
+		ys[i] = float64(p.CanvasY)
+	}
+
+	const (
+		minX, maxX = 188.0, 418.0
+		minY, maxY = 278.0, 578.0
+	)
+
+	for iter := 0; iter < 45; iter++ {
+		moved := false
+		for i := 0; i < n; i++ {
+			for j := i + 1; j < n; j++ {
+				dx := xs[j] - xs[i]
+				dy := ys[j] - ys[i]
+				dist := math.Hypot(dx, dy)
+				if dist < minDistPx {
+					moved = true
+					if dist < 0.01 {
+						angle := float64(i*7+j*13) * 0.65
+						dx = math.Cos(angle)
+						dy = math.Sin(angle)
+						dist = 1.0
+					}
+					push := (minDistPx - dist) * 0.55
+					ux := dx / dist
+					uy := dy / dist
+					xs[i] -= ux * push
+					ys[i] -= uy * push
+					xs[j] += ux * push
+					ys[j] += uy * push
+				}
+			}
+		}
+
+		for i := 0; i < n; i++ {
+			if pins[i].Longitude < 99.6 {
+				continue
+			}
+			if xs[i] < minX {
+				xs[i] = minX
+			} else if xs[i] > maxX {
+				xs[i] = maxX
+			}
+			if ys[i] < minY {
+				ys[i] = minY
+			} else if ys[i] > maxY {
+				ys[i] = maxY
+			}
+		}
+		if !moved {
+			break
+		}
+	}
+
+	for i := range pins {
+		pins[i].CanvasX = int(math.Round(xs[i]))
+		pins[i].CanvasY = int(math.Round(ys[i]))
+		pins[i].NormX = math.Round(((xs[i]-160.0)/280.0)*1000) / 1000
+		pins[i].NormY = math.Round(((ys[i]-260.0)/340.0)*1000) / 1000
+	}
+	return pins
+}
+
+// buildNonOverlappingMapClusters mengelompokkan pin berdekatan (radius >= 52px) dan menjalankan repulsion
+func buildNonOverlappingMapClusters(pins []ExplorerMapPin, mergeRadiusPx float64) []ExplorerMapCluster {
+	var clusters []ExplorerMapCluster
+	used := make([]bool, len(pins))
+
+	for i, p := range pins {
+		if used[i] {
+			continue
+		}
+		used[i] = true
+		sumX := float64(p.CanvasX)
+		sumY := float64(p.CanvasY)
+		count := 1
+		names := []string{p.DestinationName}
+		label := p.CityRegency
+
+		for j := i + 1; j < len(pins); j++ {
+			if used[j] {
+				continue
+			}
+			d := math.Hypot(float64(pins[j].CanvasX-p.CanvasX), float64(pins[j].CanvasY-p.CanvasY))
+			if d <= mergeRadiusPx {
+				used[j] = true
+				sumX += float64(pins[j].CanvasX)
+				sumY += float64(pins[j].CanvasY)
+				count++
+				names = append(names, pins[j].DestinationName)
+			}
+		}
+
+		rad := 12
+		if count > 1 {
+			rad = 15
+		}
+		clusters = append(clusters, ExplorerMapCluster{
+			ID:           fmt.Sprintf("cluster-%02d", len(clusters)+1),
+			Label:        label,
+			Count:        count,
+			CanvasX:      int(math.Round(sumX / float64(count))),
+			CanvasY:      int(math.Round(sumY / float64(count))),
+			RadiusPx:     rad,
+			Destinations: names,
+		})
+	}
+
+	const minClusterGap = 46.0
+	for iter := 0; iter < 30; iter++ {
+		moved := false
+		for i := 0; i < len(clusters); i++ {
+			for j := i + 1; j < len(clusters); j++ {
+				dx := float64(clusters[j].CanvasX - clusters[i].CanvasX)
+				dy := float64(clusters[j].CanvasY - clusters[i].CanvasY)
+				dist := math.Hypot(dx, dy)
+				if dist < minClusterGap {
+					moved = true
+					if dist < 0.01 {
+						dx, dy, dist = 1.0, 0.5, 1.12
+					}
+					push := (minClusterGap - dist) * 0.55
+					clusters[i].CanvasX -= int(math.Round((dx / dist) * push))
+					clusters[i].CanvasY -= int(math.Round((dy / dist) * push))
+					clusters[j].CanvasX += int(math.Round((dx / dist) * push))
+					clusters[j].CanvasY += int(math.Round((dy / dist) * push))
+				}
+			}
+		}
+		if !moved {
+			break
+		}
+	}
+
+	for i := range clusters {
+		clusters[i].NormX = math.Round(((float64(clusters[i].CanvasX)-160.0)/280.0)*1000) / 1000
+		clusters[i].NormY = math.Round(((float64(clusters[i].CanvasY)-260.0)/340.0)*1000) / 1000
+	}
+	return clusters
+}
+
+func buildFacilityBadgeIconChar(icon string) string {
+	switch icon {
+	case "parking":
+		return "P"
+	case "mosque":
+		return "M"
+	case "wc":
+		return "W"
+	case "camera":
+		return "S"
+	case "storefront":
+		return "U"
+	default:
+		return "✓"
+	}
+}
+
+func buildFacilityChipsSVG(chips []ShareCardFacilityChip, startX, startY int) string {
+	var b strings.Builder
+	x := startX
+	y := startY
+	for idx, ch := range chips {
+		if idx >= 4 {
+			break
+		}
+		pillW := 52 + len(ch.Label)*9
+		if pillW < 108 {
+			pillW = 108
+		}
+		if pillW > 165 {
+			pillW = 165
+		}
+		if x+pillW > 504 {
+			x = startX
+			y += 42
+		}
+		escLabel := html.EscapeString(ch.Label)
+		iconChar := buildFacilityBadgeIconChar(ch.Icon)
+		b.WriteString(fmt.Sprintf(`
+    <g>
+      <rect x="%d" y="%d" width="%d" height="34" rx="17" fill="#0F2C1B" fill-opacity="0.88" stroke="#537D64" stroke-width="1.2"/>
+      <rect x="%d" y="%d" width="22" height="22" rx="6" fill="#E6F4EC"/>
+      <text x="%d" y="%d" font-family="Arial, sans-serif" font-size="12" font-weight="900" fill="#134E2E" text-anchor="middle">%s</text>
+      <text x="%d" y="%d" font-family="Arial, sans-serif" font-size="14" font-weight="700" fill="#FFFFFF">%s</text>
+    </g>`, x, y, pillW, x+7, y+6, x+18, y+21, iconChar, x+36, y+22, escLabel))
+		x += pillW + 10
+	}
+	return b.String()
+}
+
+// RenderDestinationShareCardSVG merender Kartu Penuh (full_card) ATAU Stiker Transparan (transparent_sticker)
 func RenderDestinationShareCardSVG(c *DestinationShareCardResponse) []byte {
+	if c.IsTransparent || c.Mode == "transparent_sticker" {
+		return renderDestinationTransparentStickerSVG(c)
+	}
+	return renderDestinationFullCardSVG(c)
+}
+
+// renderDestinationFullCardSVG merender Mode "Kartu Penuh" persis sesuai screenshot Jejak WISGO
+func renderDestinationFullCardSVG(c *DestinationShareCardResponse) []byte {
 	escName := html.EscapeString(c.LocationName)
 	escRegion := html.EscapeString(c.LocationRegion)
 	escCategory := html.EscapeString(c.CategoryBadge)
@@ -511,7 +1509,16 @@ func RenderDestinationShareCardSVG(c *DestinationShareCardResponse) []byte {
 	escProposer := html.EscapeString(c.ProposerDisplay)
 	escFooter := html.EscapeString(c.FooterTagline)
 	escPhoto := html.EscapeString(c.HeroPhotoURL)
-	qrSVG := buildMiniQRSVG(432, 868, 72, c.QRPlacardCode)
+
+	facilitiesSVG := buildFacilityChipsSVG(c.Facilities, 36, 676)
+	qrSVG := ""
+	if c.ShowQRCode {
+		qrData := c.QRPayload
+		if qrData == "" {
+			qrData = BuildShareDestinationQRPayload("", c.DestinationID, "")
+		}
+		qrSVG = RenderRealQRSVG(422, 862, 84, qrData)
+	}
 
 	svg := fmt.Sprintf(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 540 960" width="540" height="960">
   <defs>
@@ -519,10 +1526,10 @@ func RenderDestinationShareCardSVG(c *DestinationShareCardResponse) []byte {
       <rect x="0" y="0" width="540" height="960" rx="36" ry="36"/>
     </clipPath>
     <linearGradient id="forestFade" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%%" stop-color="#0A1F12" stop-opacity="0.35"/>
+      <stop offset="0%%" stop-color="#0A1F12" stop-opacity="0.25"/>
       <stop offset="22%%" stop-color="#0A1F12" stop-opacity="0.0"/>
-      <stop offset="52%%" stop-color="#0D2818" stop-opacity="0.65"/>
-      <stop offset="68%%" stop-color="#0B2214" stop-opacity="0.98"/>
+      <stop offset="46%%" stop-color="#0D2818" stop-opacity="0.72"/>
+      <stop offset="62%%" stop-color="#0B2214" stop-opacity="0.98"/>
       <stop offset="100%%" stop-color="#081A0F" stop-opacity="1.0"/>
     </linearGradient>
     <linearGradient id="scenicSky" x1="0" y1="0" x2="0" y2="1">
@@ -535,47 +1542,118 @@ func RenderDestinationShareCardSVG(c *DestinationShareCardResponse) []byte {
   <g clip-path="url(#cardClip)">
     <!-- Latar Belakang Utama -->
     <rect x="0" y="0" width="540" height="960" fill="#0B2214"/>
-    <rect x="0" y="0" width="540" height="620" fill="url(#scenicSky)"/>
+    <rect x="0" y="0" width="540" height="580" fill="url(#scenicSky)"/>
 
-    <!-- Foto Lokasi Wisata -->
-    <image href="%s" x="0" y="0" width="540" height="620" preserveAspectRatio="xMidYMid slice"/>
+    <!-- Foto Lokasi Wisata (Bawaan atau Foto Pribadi User) -->
+    <image href="%s" x="0" y="0" width="540" height="580" preserveAspectRatio="xMidYMid slice"/>
 
     <!-- Gradasi Halus Menyatu ke Panel Info Hijau Tua -->
-    <rect x="0" y="0" width="540" height="845" fill="url(#forestFade)"/>
+    <rect x="0" y="0" width="540" height="848" fill="url(#forestFade)"/>
 
-    <!-- Header Kiri: Logo W WISGO -->
-    <rect x="34" y="36" width="44" height="44" rx="12" fill="#1F7A4C"/>
-    <text x="56" y="66" font-family="Arial, sans-serif" font-size="22" font-weight="900" fill="#FFFFFF" text-anchor="middle">W</text>
-    <text x="90" y="67" font-family="Arial, sans-serif" font-size="26" font-weight="900" fill="#FFFFFF" letter-spacing="0.5">WISGO</text>
+    <!-- Header Kiri: Kotak Putih Logo WISGO (sesuai screenshot) -->
+    <rect x="30" y="28" width="114" height="104" rx="20" fill="#FFFFFF" fill-opacity="0.96"/>
+    <text x="87" y="80" font-family="Arial, sans-serif" font-size="44" font-weight="900" fill="#1F5E36" text-anchor="middle">W</text>
+    <text x="87" y="108" font-family="Arial, sans-serif" font-size="22" font-weight="900" fill="#111827" text-anchor="middle" letter-spacing="0.8">WISGO</text>
 
     <!-- Header Kanan: Pill Kategori (Wisata Alam) -->
-    <rect x="364" y="38" width="142" height="40" rx="20" fill="#FFFFFF" fill-opacity="0.22" stroke="#FFFFFF" stroke-opacity="0.45" stroke-width="1.2"/>
-    <text x="435" y="63" font-family="Arial, sans-serif" font-size="15" font-weight="700" fill="#FFFFFF" text-anchor="middle">%s</text>
+    <rect x="364" y="42" width="144" height="40" rx="20" fill="#111827" fill-opacity="0.45" stroke="#FFFFFF" stroke-opacity="0.45" stroke-width="1.2"/>
+    <text x="436" y="67" font-family="Arial, sans-serif" font-size="15" font-weight="700" fill="#FFFFFF" text-anchor="middle">%s</text>
 
     <!-- Informasi Lokasi Wisata -->
-    <text x="36" y="540" font-family="Arial, sans-serif" font-size="16" font-weight="500" fill="#A7C4B5">Nama Lokasi</text>
-    <text x="36" y="586" font-family="Arial, sans-serif" font-size="40" font-weight="900" fill="#FFFFFF">%s</text>
+    <text x="36" y="446" font-family="Arial, sans-serif" font-size="15" font-weight="500" fill="#A7C4B5">Nama Lokasi</text>
+    <text x="36" y="492" font-family="Arial, sans-serif" font-size="40" font-weight="900" fill="#FFFFFF">%s</text>
 
-    <text x="36" y="625" font-family="Arial, sans-serif" font-size="15" font-weight="500" fill="#A7C4B5">Lokasi</text>
-    <circle cx="45" cy="648" r="6" fill="#D9E8DF"/>
-    <text x="60" y="654" font-family="Arial, sans-serif" font-size="18" font-weight="600" fill="#E6F2EB">%s</text>
+    <text x="36" y="528" font-family="Arial, sans-serif" font-size="14" font-weight="500" fill="#A7C4B5">Lokasi</text>
+    <circle cx="45" cy="552" r="6" fill="#FFFFFF"/>
+    <text x="60" y="558" font-family="Arial, sans-serif" font-size="18" font-weight="600" fill="#E6F2EB">%s</text>
 
-    <text x="36" y="704" font-family="Arial, sans-serif" font-size="15" font-weight="500" fill="#A7C4B5">Rating &amp; Aktivitas</text>
-    <text x="36" y="734" font-family="Arial, sans-serif" font-size="19" font-weight="700" fill="#FBBF24">★</text>
-    <text x="60" y="734" font-family="Arial, sans-serif" font-size="18" font-weight="700" fill="#FFFFFF">%s</text>
+    <text x="36" y="596" font-family="Arial, sans-serif" font-size="14" font-weight="500" fill="#A7C4B5">Rating &amp; Aktivitas</text>
+    <text x="36" y="624" font-family="Arial, sans-serif" font-size="19" font-weight="700" fill="#FBBF24">★</text>
+    <text x="60" y="624" font-family="Arial, sans-serif" font-size="18" font-weight="700" fill="#FFFFFF">%s</text>
 
-    <text x="36" y="782" font-family="Arial, sans-serif" font-size="15" font-weight="500" fill="#A7C4B5">Pengusul</text>
-    <circle cx="46" cy="806" r="10" fill="#3B5E4C"/>
-    <circle cx="46" cy="803" r="4" fill="#D9E8DF"/>
-    <text x="64" y="812" font-family="Arial, sans-serif" font-size="17" font-weight="600" fill="#E6F2EB">%s</text>
+    <!-- Fasilitas Tersedia (4 Chip Ikon Otomatis dari DB indikator_medan) -->
+    <text x="36" y="662" font-family="Arial, sans-serif" font-size="14" font-weight="500" fill="#A7C4B5">Fasilitas Tersedia</text>
+    %s
 
-    <!-- Footer Hijau Tua + QR Code (Tanpa Link URL) -->
+    <!-- Pengusul -->
+    <text x="36" y="786" font-family="Arial, sans-serif" font-size="14" font-weight="500" fill="#A7C4B5">Pengusul</text>
+    <circle cx="46" cy="810" r="10" fill="#3B5E4C"/>
+    <circle cx="46" cy="807" r="4" fill="#D9E8DF"/>
+    <text x="64" y="816" font-family="Arial, sans-serif" font-size="17" font-weight="600" fill="#E6F2EB">%s</text>
+
+    <!-- Footer Hijau Tua + QR Code Opsional (Sesuai Toggle QR Kode: Aktif/Mati) -->
     <rect x="0" y="848" width="540" height="112" fill="#133A23"/>
     <line x1="0" y1="848" x2="540" y2="848" stroke="#275B3C" stroke-width="1.5"/>
     <text x="36" y="910" font-family="Arial, sans-serif" font-size="17" font-weight="600" fill="#E6F2EB">%s</text>
     %s
   </g>
-</svg>`, escPhoto, escCategory, escName, escRegion, escRating, escProposer, escFooter, qrSVG)
+</svg>`, escPhoto, escCategory, escName, escRegion, escRating, facilitiesSVG, escProposer, escFooter, qrSVG)
+
+	return []byte(svg)
+}
+
+// renderDestinationTransparentStickerSVG merender Mode "Stiker Transparan (PNG/SVG)" dengan latar 100% alpha transparan
+func renderDestinationTransparentStickerSVG(c *DestinationShareCardResponse) []byte {
+	escName := html.EscapeString(c.LocationName)
+	escRegion := html.EscapeString(c.LocationRegion)
+	escBadge := html.EscapeString(c.BadgeTitle)
+	escLevel := html.EscapeString(c.LevelTitle)
+	escDate := html.EscapeString(c.TripDate)
+	escFooter := html.EscapeString(c.FooterTagline)
+	escPhoto := html.EscapeString(c.HeroPhotoURL)
+
+	facilitiesSVG := buildFacilityChipsSVG(c.Facilities, 24, 524)
+	qrSVG := ""
+	if c.ShowQRCode {
+		qrData := c.QRPayload
+		if qrData == "" {
+			qrData = BuildShareDestinationQRPayload("", c.DestinationID, "")
+		}
+		qrSVG = RenderRealQRSVG(428, 632, 76, qrData)
+	}
+
+	// CATATAN: Tidak ada background rect opaque — kanvas luar 100% transparan siap ditempel ke IG Story / TikTok / WA Status
+	svg := fmt.Sprintf(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 540 740" width="540" height="740">
+  <defs>
+    <clipPath id="stickerPhotoClip">
+      <rect x="24" y="132" width="492" height="368" rx="22" ry="22"/>
+    </clipPath>
+  </defs>
+
+  <!-- Panel Header Transparan Kaca Gelap (3 Kolom: DESTINASI | JEJAK SUMBAR | GELAR) -->
+  <rect x="24" y="24" width="492" height="90" rx="18" fill="#0A1B11" fill-opacity="0.72" stroke="#FFFFFF" stroke-opacity="0.28" stroke-width="1.4"/>
+
+  <text x="42" y="50" font-family="Arial, sans-serif" font-size="12" font-weight="800" fill="#D1D5DB" letter-spacing="0.8">DESTINASI</text>
+  <text x="42" y="73" font-family="Arial, sans-serif" font-size="17" font-weight="900" fill="#FFFFFF">%s</text>
+  <text x="42" y="95" font-family="Arial, sans-serif" font-size="12" font-weight="600" fill="#CBD5E1">%s</text>
+
+  <line x1="215" y1="42" x2="215" y2="96" stroke="#FFFFFF" stroke-opacity="0.24" stroke-width="1"/>
+  <text x="292" y="50" font-family="Arial, sans-serif" font-size="12" font-weight="800" fill="#D1D5DB" text-anchor="middle" letter-spacing="0.8">JEJAK SUMBAR</text>
+  <text x="292" y="73" font-family="Arial, sans-serif" font-size="17" font-weight="900" fill="#4ADE80" text-anchor="middle">Stempel #%d</text>
+  <text x="292" y="95" font-family="Arial, sans-serif" font-size="12" font-weight="600" fill="#CBD5E1" text-anchor="middle">%d / %d Destinasi</text>
+
+  <line x1="368" y1="42" x2="368" y2="96" stroke="#FFFFFF" stroke-opacity="0.24" stroke-width="1"/>
+  <text x="498" y="50" font-family="Arial, sans-serif" font-size="12" font-weight="800" fill="#D1D5DB" text-anchor="end" letter-spacing="0.8">GELAR</text>
+  <text x="498" y="73" font-family="Arial, sans-serif" font-size="16" font-weight="900" fill="#FDE68A" text-anchor="end">%s</text>
+  <text x="498" y="95" font-family="Arial, sans-serif" font-size="12" font-weight="600" fill="#CBD5E1" text-anchor="end">%s</text>
+
+  <!-- Bingkai Foto Destinasi Berpinggir Putih Transparan -->
+  <rect x="24" y="132" width="492" height="368" rx="22" fill="#183A26" stroke="#FFFFFF" stroke-opacity="0.55" stroke-width="2"/>
+  <image href="%s" x="24" y="132" width="492" height="368" clip-path="url(#stickerPhotoClip)" preserveAspectRatio="xMidYMid slice"/>
+  <rect x="40" y="450" width="210" height="34" rx="10" fill="#000000" fill-opacity="0.65" stroke="#FFFFFF" stroke-opacity="0.28"/>
+  <text x="56" y="472" font-family="Arial, sans-serif" font-size="13" font-weight="800" fill="#FFFFFF">✓ %s</text>
+
+  <!-- Strip 4 Chip Fasilitas Tersedia (Mengambang di Atas Latar Transparan) -->
+  %s
+
+  <!-- Footer Stiker Transparan WISGO + QR Opsional -->
+  <rect x="24" y="622" width="492" height="96" rx="18" fill="#0A1B11" fill-opacity="0.74" stroke="#FFFFFF" stroke-opacity="0.28" stroke-width="1.4"/>
+  <rect x="42" y="642" width="64" height="56" rx="12" fill="#FFFFFF" fill-opacity="0.96"/>
+  <text x="74" y="676" font-family="Arial, sans-serif" font-size="24" font-weight="900" fill="#1F5E36" text-anchor="middle">W</text>
+  <text x="122" y="666" font-family="Arial, sans-serif" font-size="22" font-weight="900" fill="#FFFFFF" letter-spacing="1.2">WISGO</text>
+  <text x="122" y="690" font-family="Arial, sans-serif" font-size="14" font-weight="600" fill="#86EFAC">%s</text>
+  %s
+</svg>`, escName, escRegion, c.StampNumber, c.VisitedCount, c.TotalDestinations, escLevel, escDate, escPhoto, escBadge, facilitiesSVG, escFooter, qrSVG)
 
 	return []byte(svg)
 }
@@ -592,13 +1670,17 @@ func RenderExplorerFootprintCardSVG(c *ExplorerFootprintShareResponse) []byte {
 	for _, p := range c.MapPins {
 		pinsSVG.WriteString(fmt.Sprintf(`
     <g transform="translate(%d,%d)">
-      <ellipse cx="0" cy="12" rx="7" ry="3" fill="#06150C" fill-opacity="0.45"/>
-      <path d="M0 -14 C-8 -14 -13 -8 -13 -1 C-13 7 0 14 0 14 C0 14 13 7 13 -1 C13 -8 8 -14 0 -14 Z" fill="#EF4444" stroke="#FCA5A5" stroke-width="1.2"/>
-      <circle cx="0" cy="-2" r="4.2" fill="#FFFFFF"/>
+      <ellipse cx="0" cy="10" rx="5.5" ry="2.2" fill="#06150C" fill-opacity="0.45"/>
+      <path d="M0 -11 C-6.2 -11 -10 -6.2 -10 -0.8 C-10 5.5 0 11 0 11 C0 11 10 5.5 10 -0.8 C10 -6.2 6.2 -11 0 -11 Z" fill="#EF4444" stroke="#FFFFFF" stroke-width="1.4"/>
+      <circle cx="0" cy="-1.5" r="3.2" fill="#FFFFFF"/>
     </g>`, p.CanvasX, p.CanvasY))
 	}
 
-	qrSVG := buildMiniQRSVG(432, 868, 72, c.QRVerifyCode)
+	expQRData := c.QRPayload
+	if expQRData == "" {
+		expQRData = BuildShareExplorerQRPayload("", c.UserID, "")
+	}
+	qrSVG := RenderRealQRSVG(422, 862, 84, expQRData)
 
 	svg := fmt.Sprintf(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 540 960" width="540" height="960">
   <defs>
@@ -646,17 +1728,14 @@ func RenderExplorerFootprintCardSVG(c *ExplorerFootprintShareResponse) []byte {
     %s
 
     <!-- 3 Kotak Statistik Berbingkai -->
-    <!-- Box 1: Lokasi Wisata -->
     <rect x="34" y="646" width="146" height="156" rx="16" fill="#133A23" stroke="#749E86" stroke-width="1.6"/>
     <text x="107" y="724" font-family="Arial, sans-serif" font-size="44" font-weight="900" fill="#FFFFFF" text-anchor="middle">%d</text>
     <text x="107" y="768" font-family="Arial, sans-serif" font-size="14" font-weight="500" fill="#C4DDD0" text-anchor="middle">Lokasi Wisata</text>
 
-    <!-- Box 2: Kabupaten/Kota -->
     <rect x="197" y="646" width="146" height="156" rx="16" fill="#133A23" stroke="#749E86" stroke-width="1.6"/>
     <text x="270" y="724" font-family="Arial, sans-serif" font-size="44" font-weight="900" fill="#FFFFFF" text-anchor="middle">%d</text>
     <text x="270" y="768" font-family="Arial, sans-serif" font-size="14" font-weight="500" fill="#C4DDD0" text-anchor="middle">Kabupaten/Kota</text>
 
-    <!-- Box 3: Kategori Favorit -->
     <rect x="360" y="646" width="146" height="156" rx="16" fill="#133A23" stroke="#749E86" stroke-width="1.6"/>
     <rect x="411" y="668" width="44" height="40" rx="10" fill="#2A6F58"/>
     <path d="M425 674 L441 674 L445 702 L421 702 Z" fill="#7DD3FC"/>
@@ -676,62 +1755,107 @@ func RenderExplorerFootprintCardSVG(c *ExplorerFootprintShareResponse) []byte {
 	return []byte(svg)
 }
 
-// buildMiniQRSVG menggambar kotak matriks QR Code tajam di sudut kanan bawah kartu
-func buildMiniQRSVG(x, y, size int, seedCode string) string {
-	var b strings.Builder
-	b.WriteString(fmt.Sprintf(`<rect x="%d" y="%d" width="%d" height="%d" rx="8" fill="#FFFFFF"/>`, x, y, size, size))
-	cell := float64(size-10) / 15.0
-	ox := float64(x + 5)
-	oy := float64(y + 5)
-
-	drawFinder := func(gx, gy int) {
-		fx := ox + float64(gx)*cell
-		fy := oy + float64(gy)*cell
-		b.WriteString(fmt.Sprintf(`<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" fill="#0B2214"/>`, fx, fy, cell*5, cell*5))
-		b.WriteString(fmt.Sprintf(`<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" fill="#FFFFFF"/>`, fx+cell, fy+cell, cell*3, cell*3))
-		b.WriteString(fmt.Sprintf(`<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" fill="#0B2214"/>`, fx+cell*1.8, fy+cell*1.8, cell*1.4, cell*1.4))
-	}
-	drawFinder(0, 0)
-	drawFinder(10, 0)
-	drawFinder(0, 10)
-
-	hash := 0
-	for _, ch := range seedCode {
-		hash = (hash*31 + int(ch)) & 0x7fffffff
-	}
-	for row := 0; row < 15; row++ {
-		for col := 0; col < 15; col++ {
-			if (row < 6 && col < 6) || (row < 6 && col > 8) || (row > 8 && col < 6) {
-				continue
-			}
-			bit := ((row*17 + col*31 + hash) % 3) != 0
-			if bit {
-				cx := ox + float64(col)*cell
-				cy := oy + float64(row)*cell
-				b.WriteString(fmt.Sprintf(`<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" fill="#0B2214"/>`, cx, cy, cell*0.88, cell*0.88))
-			}
-		}
-	}
-	return b.String()
-}
-
-// RenderDestinationShareCardPNG merender file gambar PNG valid untuk Kartu Kiri
+// RenderDestinationShareCardPNG merender file gambar PNG valid (Full Card ATAU True Alpha-Transparent Sticker)
 func RenderDestinationShareCardPNG(c *DestinationShareCardResponse) []byte {
-	return renderShareCardRasterPNG(false, c.QRPlacardCode, nil)
+	if c.IsTransparent || c.Mode == "transparent_sticker" {
+		return renderTransparentStickerRasterPNG(c)
+	}
+	qrData := c.QRPayload
+	if qrData == "" {
+		qrData = BuildShareDestinationQRPayload("", c.DestinationID, "")
+	}
+	return renderShareCardRasterPNG(false, qrData, nil, c.ShowQRCode, len(c.Facilities))
 }
 
 // RenderExplorerFootprintCardPNG merender file gambar PNG valid untuk Kartu Kanan (dengan pin peta Sumbar)
 func RenderExplorerFootprintCardPNG(c *ExplorerFootprintShareResponse) []byte {
-	return renderShareCardRasterPNG(true, c.QRVerifyCode, c.MapPins)
+	qrData := c.QRPayload
+	if qrData == "" {
+		qrData = BuildShareExplorerQRPayload("", c.UserID, "")
+	}
+	return renderShareCardRasterPNG(true, qrData, c.MapPins, true, 0)
 }
 
-func renderShareCardRasterPNG(isFootprint bool, qrSeed string, pins []ExplorerMapPin) []byte {
+// renderTransparentStickerRasterPNG merender Stiker PNG 540x740 dengan background 100% ALPHA TRANSPARAN (RGBA A=0)
+func renderTransparentStickerRasterPNG(c *DestinationShareCardResponse) []byte {
+	const w, h = 540, 740
+	// image.NewRGBA diinisialisasi penuh dengan color.RGBA{0,0,0,0} (100% transparan!)
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+
+	glassDark := color.RGBA{10, 27, 17, 205}
+	glassBorder := color.RGBA{255, 255, 255, 90}
+	chipBg := color.RGBA{18, 52, 33, 225}
+	accentGreen := color.RGBA{31, 122, 76, 255}
+	gold := color.RGBA{251, 191, 36, 255}
+	white := color.RGBA{255, 255, 255, 255}
+
+	// 1. Top Glass Header Bar (dengan margin transparan 24px di sekeliling!)
+	fillRect(img, 24, 24, 516, 114, glassDark)
+	drawRectBorder(img, 24, 24, 516, 114, glassBorder)
+	// Accent indikator 3 kolom header
+	fillRect(img, 42, 46, 150, 56, white)
+	fillRect(img, 240, 46, 340, 56, accentGreen)
+	fillRect(img, 420, 46, 498, 56, gold)
+
+	// 2. Framed Photo Window (dengan margin transparan kiri/kanan 24px)
+	for y := 132; y < 500; y++ {
+		g := uint8(58 + ((y-132)*48)/368)
+		b := uint8(42 + ((y-132)*30)/368)
+		rowCol := color.RGBA{24, g, b, 255}
+		for x := 24; x < 516; x++ {
+			img.SetRGBA(x, y, rowCol)
+		}
+	}
+	drawRectBorder(img, 24, 132, 516, 500, white)
+	// Verified pill di dalam frame foto
+	fillRect(img, 40, 450, 240, 484, glassDark)
+
+	// 3. 4 Chip Fasilitas Tersedia (mengambang di atas ruang transparan)
+	chipCount := len(c.Facilities)
+	if chipCount == 0 {
+		chipCount = 4
+	}
+	if chipCount > 4 {
+		chipCount = 4
+	}
+	for i := 0; i < chipCount; i++ {
+		cx1 := 24 + i*124
+		cx2 := cx1 + 114
+		if cx2 > 516 {
+			cx2 = 516
+		}
+		fillRect(img, cx1, 524, cx2, 562, chipBg)
+		drawRectBorder(img, cx1, 524, cx2, 562, glassBorder)
+		fillRect(img, cx1+8, 532, cx1+28, 554, white)
+	}
+
+	// 4. Bottom Glass WISGO Brand Strip + QR Opsional
+	fillRect(img, 24, 622, 516, 718, glassDark)
+	drawRectBorder(img, 24, 622, 516, 718, glassBorder)
+	fillRect(img, 42, 642, 106, 698, white)
+	fillRect(img, 54, 654, 94, 686, accentGreen)
+
+	if c.ShowQRCode {
+		qrData := c.QRPayload
+		if qrData == "" {
+			qrData = BuildShareDestinationQRPayload("", c.DestinationID, "")
+		}
+		DrawRealQROnRGBA(img, 428, 632, 76, qrData)
+	}
+
+	var buf bytes.Buffer
+	_ = png.Encode(&buf, img)
+	return buf.Bytes()
+}
+
+func renderShareCardRasterPNG(isFootprint bool, qrSeed string, pins []ExplorerMapPin, showQR bool, facilityCount int) []byte {
 	const w, h = 540, 960
 	img := image.NewRGBA(image.Rect(0, 0, w, h))
 
 	bgDark := color.RGBA{11, 34, 20, 255}
 	footerGreen := color.RGBA{19, 58, 35, 255}
 	accentGreen := color.RGBA{31, 122, 76, 255}
+	chipFill := color.RGBA{18, 52, 33, 255}
 	mapTeal := color.RGBA{53, 122, 91, 255}
 	gold := color.RGBA{251, 191, 36, 255}
 	pinRed := color.RGBA{239, 68, 68, 255}
@@ -741,53 +1865,59 @@ func renderShareCardRasterPNG(isFootprint bool, qrSeed string, pins []ExplorerMa
 
 	if !isFootprint {
 		// Gradasi area foto destinasi di bagian atas
-		for y := 0; y < 560; y++ {
-			g := uint8(48 + (y*40)/560)
-			b := uint8(34 + (y*25)/560)
+		for y := 0; y < 540; y++ {
+			g := uint8(48 + (y*40)/540)
+			b := uint8(34 + (y*25)/540)
 			rowCol := color.RGBA{20, g, b, 255}
 			for x := 0; x < w; x++ {
 				img.SetRGBA(x, y, rowCol)
 			}
 		}
-		// Logo W WISGO
-		fillRect(img, 34, 36, 78, 80, accentGreen)
+		// Kotak Putih Logo WISGO (sesuai screenshot)
+		fillRect(img, 30, 28, 144, 132, white)
+		fillRect(img, 54, 46, 120, 96, accentGreen)
 		// Bintang Rating Emas
-		fillRect(img, 36, 714, 54, 732, gold)
+		fillRect(img, 36, 608, 54, 626, gold)
+		// 4 Chip Fasilitas Tersedia
+		if facilityCount > 4 {
+			facilityCount = 4
+		}
+		for i := 0; i < facilityCount; i++ {
+			row := i / 3
+			col := i % 3
+			fx1 := 36 + col*156
+			fy1 := 676 + row*42
+			fillRect(img, fx1, fy1, fx1+144, fy1+34, chipFill)
+			fillRect(img, fx1+7, fy1+6, fx1+29, fy1+28, white)
+		}
 	} else {
-		// Bingkai Avatar & Badge Level Emas
 		fillRect(img, 48, 50, 140, 142, accentGreen)
 		fillRect(img, 164, 102, 358, 140, gold)
-		// Siluet Peta Sumatera Barat
 		fillRect(img, 195, 270, 385, 560, mapTeal)
-		// Pin merah lokasi wisata
 		for _, p := range pins {
 			fillRect(img, p.CanvasX-6, p.CanvasY-6, p.CanvasX+6, p.CanvasY+6, pinRed)
 		}
-		// 3 Kotak Statistik
 		fillRect(img, 34, 646, 180, 802, footerGreen)
 		fillRect(img, 197, 646, 343, 802, footerGreen)
 		fillRect(img, 360, 646, 506, 802, footerGreen)
 	}
 
-	// Footer Bar & Kotak QR Code
+	// Footer Bar & Kotak QR Code ISO/IEC 18004 Asli (kondisional sesuai showQR)
 	fillRect(img, 0, 848, w, h, footerGreen)
-	fillRect(img, 432, 868, 504, 940, white)
-
-	// Matriks QR Code di dalam kotak putih
-	hash := len(qrSeed) * 19
-	for r := 0; r < 9; r++ {
-		for col := 0; col < 9; col++ {
-			if (r+col+hash)%2 == 0 {
-				qx := 438 + col*7
-				qy := 874 + r*7
-				fillRect(img, qx, qy, qx+5, qy+5, bgDark)
-			}
-		}
+	if showQR {
+		DrawRealQROnRGBA(img, 422, 862, 84, qrSeed)
 	}
 
 	var buf bytes.Buffer
 	_ = png.Encode(&buf, img)
 	return buf.Bytes()
+}
+
+func drawRectBorder(img *image.RGBA, x1, y1, x2, y2 int, col color.RGBA) {
+	fillRect(img, x1, y1, x2, y1+2, col)
+	fillRect(img, x1, y2-2, x2, y2, col)
+	fillRect(img, x1, y1, x1+2, y2, col)
+	fillRect(img, x2-2, y1, x2, y2, col)
 }
 
 func fillRect(img *image.RGBA, x1, y1, x2, y2 int, col color.RGBA) {

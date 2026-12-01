@@ -2,9 +2,17 @@ package destination
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
+	"image"
+	"image/color"
+	"image/png"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -23,6 +31,7 @@ func setupTestRouter() *gin.Engine {
 
 	v1 := r.Group("/api/v1")
 	handler.RegisterRoutes(v1)
+	handler.RegisterPublicShareRoutes(r)
 
 	return r
 }
@@ -513,8 +522,30 @@ func TestDestinationSuite(t *testing.T) {
 		}
 		if !bytes.Contains(recPost.Body.Bytes(), []byte("Latifa Keysha")) ||
 			!bytes.Contains(recPost.Body.Bytes(), []byte("Penjelajah Lv. 4")) ||
-			!bytes.Contains(recPost.Body.Bytes(), []byte("Jejak Petualanganku")) {
-			t.Fatalf("expected explorer footprint fields in JSON, got: %s", recPost.Body.String())
+			!bytes.Contains(recPost.Body.Bytes(), []byte("Jejak Petualanganku")) ||
+			!bytes.Contains(recPost.Body.Bytes(), []byte("ANTI_OVERLAP_REPULSION")) {
+			t.Fatalf("expected explorer footprint fields & anti-overlap policy in JSON, got: %s", recPost.Body.String())
+		}
+
+		// Verifikasi matematis: tidak ada 2 pin atau 2 cluster yang saling menindih (dempet)
+		var postWrapper struct {
+			Data ExplorerFootprintShareResponse `json:"data"`
+		}
+		if err := json.Unmarshal(recPost.Body.Bytes(), &postWrapper); err != nil {
+			t.Fatalf("failed to decode footprint response: %v", err)
+		}
+		if len(postWrapper.Data.MapClusters) == 0 {
+			t.Fatal("expected non-empty anti-overlap map_clusters")
+		}
+		for i := 0; i < len(postWrapper.Data.MapClusters); i++ {
+			for j := i + 1; j < len(postWrapper.Data.MapClusters); j++ {
+				dx := float64(postWrapper.Data.MapClusters[j].CanvasX - postWrapper.Data.MapClusters[i].CanvasX)
+				dy := float64(postWrapper.Data.MapClusters[j].CanvasY - postWrapper.Data.MapClusters[i].CanvasY)
+				if dx*dx+dy*dy < 40.0*40.0 {
+					t.Fatalf("expected map clusters to be non-overlapping (>= 40px apart), got %+v and %+v",
+						postWrapper.Data.MapClusters[i], postWrapper.Data.MapClusters[j])
+				}
+			}
 		}
 
 		// 2. GET /api/v1/gamification/share-card.svg (Gambar Poster Peta Sumbar SVG Langsung)
@@ -648,6 +679,229 @@ func TestDestinationSuite(t *testing.T) {
 		r.ServeHTTP(recUnlocked, reqUnlocked)
 		if recUnlocked.Code != http.StatusCreated {
 			t.Fatalf("expected 201 Created for verified explorer review, got %d: %s", recUnlocked.Code, recUnlocked.Body.String())
+		}
+	})
+
+	t.Run("TC-19: Jejak WISGO Stiker Transparan PNG, 4 Chip Fasilitas, Toggle QR, Upload Foto, Preset, & Riwayat Cloud", func(t *testing.T) {
+		// 1. Kartu Penuh (full_card) dengan 4 chip Fasilitas Tersedia & QR Aktif
+		reqFull := httptest.NewRequest(http.MethodGet, "/api/v1/destinations/dest-001/share-card?mode=full_card&show_qr_code=true&proposer_name=fia", nil)
+		recFull := httptest.NewRecorder()
+		r.ServeHTTP(recFull, reqFull)
+		if recFull.Code != http.StatusOK {
+			t.Fatalf("expected 200 OK on GET full_card share-card, got %d: %s", recFull.Code, recFull.Body.String())
+		}
+		var fullResp struct {
+			Data DestinationShareCardResponse `json:"data"`
+		}
+		if err := json.Unmarshal(recFull.Body.Bytes(), &fullResp); err != nil {
+			t.Fatalf("failed to decode full_card response: %v", err)
+		}
+		if fullResp.Data.Mode != "full_card" || fullResp.Data.IsTransparent || !fullResp.Data.ShowQRCode {
+			t.Fatalf("unexpected full_card flags: mode=%s transparent=%v qr=%v", fullResp.Data.Mode, fullResp.Data.IsTransparent, fullResp.Data.ShowQRCode)
+		}
+		if len(fullResp.Data.Facilities) != 4 {
+			t.Fatalf("expected 4 facility chips (Parkir, Musholla, Toilet, Spot Foto), got %d: %+v", len(fullResp.Data.Facilities), fullResp.Data.Facilities)
+		}
+		if fullResp.Data.ProposerDisplay != "Diusulkan oleh: fia" {
+			t.Fatalf("expected proposer 'Diusulkan oleh: fia', got %q", fullResp.Data.ProposerDisplay)
+		}
+
+		// 2. Stiker Transparan (PNG) dengan QR Kode Mati -> verifikasi pixel sudut benar-benar alpha == 0
+		reqStickerPNG := httptest.NewRequest(http.MethodGet, "/api/v1/destinations/dest-001/share-card.png?mode=transparent_sticker&show_qr_code=false", nil)
+		recStickerPNG := httptest.NewRecorder()
+		r.ServeHTTP(recStickerPNG, reqStickerPNG)
+		if recStickerPNG.Code != http.StatusOK {
+			t.Fatalf("expected 200 OK on transparent sticker PNG, got %d", recStickerPNG.Code)
+		}
+		decodedImg, err := png.Decode(bytes.NewReader(recStickerPNG.Body.Bytes()))
+		if err != nil {
+			t.Fatalf("failed to decode transparent sticker PNG: %v", err)
+		}
+		_, _, _, cornerAlpha := decodedImg.At(2, 2).RGBA()
+		if cornerAlpha != 0 {
+			t.Fatalf("expected transparent PNG corner alpha == 0, got %d", cornerAlpha)
+		}
+		// Pastikan area QR (450, 650) bukan kotak putih penuh karena show_qr_code=false
+		qrR, qrG, qrB, _ := decodedImg.At(450, 650).RGBA()
+		if qrR == 0xffff && qrG == 0xffff && qrB == 0xffff {
+			t.Fatalf("expected QR box hidden when show_qr_code=false, but got white pixel at QR coordinates")
+		}
+
+		// 3. Katalog Preset Foto Sumbar (Ganti Foto Sendiri)
+		reqPresets := httptest.NewRequest(http.MethodGet, "/api/v1/destinations/share-card/photo-presets?destination_id=dest-001", nil)
+		recPresets := httptest.NewRecorder()
+		r.ServeHTTP(recPresets, reqPresets)
+		if recPresets.Code != http.StatusOK || !bytes.Contains(recPresets.Body.Bytes(), []byte("preset-harau-tebing")) {
+			t.Fatalf("expected 200 OK with prioritized Harau preset for dest-001, got %d: %s", recPresets.Code, recPresets.Body.String())
+		}
+
+		// 4. Upload Foto Pribadi via multipart/form-data & base64
+		tinyImg := image.NewRGBA(image.Rect(0, 0, 8, 8))
+		tinyImg.SetRGBA(0, 0, color.RGBA{31, 122, 76, 255})
+		var pngBuf bytes.Buffer
+		_ = png.Encode(&pngBuf, tinyImg)
+
+		var mpBody bytes.Buffer
+		mw := multipart.NewWriter(&mpBody)
+		fw, _ := mw.CreateFormFile("photo", "harau-pribadi.png")
+		_, _ = fw.Write(pngBuf.Bytes())
+		_ = mw.Close()
+
+		reqUpMP := httptest.NewRequest(http.MethodPost, "/api/v1/destinations/share-card/upload-photo", &mpBody)
+		reqUpMP.Header.Set("Content-Type", mw.FormDataContentType())
+		recUpMP := httptest.NewRecorder()
+		r.ServeHTTP(recUpMP, reqUpMP)
+		if recUpMP.Code != http.StatusCreated {
+			t.Fatalf("expected 201 Created on multipart photo upload, got %d: %s", recUpMP.Code, recUpMP.Body.String())
+		}
+		var upResp struct {
+			Data UploadedSharePhotoResponse `json:"data"`
+		}
+		_ = json.Unmarshal(recUpMP.Body.Bytes(), &upResp)
+		if !strings.HasPrefix(upResp.Data.PhotoURL, "/uploads/share-cards/") || upResp.Data.UploadFormat != "multipart" {
+			t.Fatalf("unexpected multipart upload response: %+v", upResp.Data)
+		}
+		t.Cleanup(func() {
+			_ = os.Remove(filepath.FromSlash(strings.TrimPrefix(upResp.Data.PhotoURL, "/")))
+		})
+
+		b64Payload, _ := json.Marshal(map[string]string{
+			"photo_base64": "data:image/png;base64," + base64.StdEncoding.EncodeToString(pngBuf.Bytes()),
+		})
+		reqUpB64 := httptest.NewRequest(http.MethodPost, "/api/v1/destinations/share-card/upload-photo", bytes.NewReader(b64Payload))
+		reqUpB64.Header.Set("Content-Type", "application/json")
+		recUpB64 := httptest.NewRecorder()
+		r.ServeHTTP(recUpB64, reqUpB64)
+		if recUpB64.Code != http.StatusCreated {
+			t.Fatalf("expected 201 Created on base64 photo upload, got %d: %s", recUpB64.Code, recUpB64.Body.String())
+		}
+		var upB64Resp struct {
+			Data UploadedSharePhotoResponse `json:"data"`
+		}
+		_ = json.Unmarshal(recUpB64.Body.Bytes(), &upB64Resp)
+		t.Cleanup(func() {
+			_ = os.Remove(filepath.FromSlash(strings.TrimPrefix(upB64Resp.Data.PhotoURL, "/")))
+		})
+
+		// 5. POST buat & simpan Stiker Transparan ke Cloud, lalu cek Riwayat (GET) & Hapus (DELETE)
+		postBody := []byte(`{
+			"user_id": "usr-test-fia",
+			"mode": "transparent_sticker",
+			"show_qr_code": false,
+			"proposer_name": "fia",
+			"custom_photo_url": "` + upResp.Data.PhotoURL + `",
+			"caption": "Stiker transparan Lembah Harau siap tempel di IG Story!"
+		}`)
+		reqCreate := httptest.NewRequest(http.MethodPost, "/api/v1/destinations/dest-001/share-card", bytes.NewReader(postBody))
+		reqCreate.Header.Set("Content-Type", "application/json")
+		recCreate := httptest.NewRecorder()
+		r.ServeHTTP(recCreate, reqCreate)
+		if recCreate.Code != http.StatusCreated {
+			t.Fatalf("expected 201 Created on POST share-card, got %d: %s", recCreate.Code, recCreate.Body.String())
+		}
+		var createdResp struct {
+			Data DestinationShareCardResponse `json:"data"`
+		}
+		_ = json.Unmarshal(recCreate.Body.Bytes(), &createdResp)
+		if !createdResp.Data.IsTransparent || createdResp.Data.ShowQRCode || createdResp.Data.HeroPhotoURL != upResp.Data.PhotoURL {
+			t.Fatalf("unexpected created sticker card: %+v", createdResp.Data)
+		}
+
+		// Cek Riwayat Cloud
+		reqHist := httptest.NewRequest(http.MethodGet, "/api/v1/destinations/share-cards/history?user_id=usr-test-fia&mode=transparent_sticker", nil)
+		recHist := httptest.NewRecorder()
+		r.ServeHTTP(recHist, reqHist)
+		if recHist.Code != http.StatusOK || !bytes.Contains(recHist.Body.Bytes(), []byte(createdResp.Data.CardID)) {
+			t.Fatalf("expected created card %s in history, got %d: %s", createdResp.Data.CardID, recHist.Code, recHist.Body.String())
+		}
+
+		// Hapus dari Riwayat Cloud
+		reqDel := httptest.NewRequest(http.MethodDelete, "/api/v1/destinations/share-cards/"+createdResp.Data.CardID+"?user_id=usr-test-fia", nil)
+		recDel := httptest.NewRecorder()
+		r.ServeHTTP(recDel, reqDel)
+		if recDel.Code != http.StatusOK {
+			t.Fatalf("expected 200 OK on DELETE share-card history, got %d: %s", recDel.Code, recDel.Body.String())
+		}
+	})
+
+	t.Run("TC-20: Real Scannable ISO/IEC 18004 QR Code (PNG, SVG, Custom Payload, & Halaman Preview HTML /share/:id)", func(t *testing.T) {
+		// 1. Verifikasi matriks QR ISO/IEC 18004 memiliki quiet zone (0,0 == false) dan finder pattern 7x7 asli
+		bmp, err := GenerateRealQRBitmap("https://wisgo.sumbarprov.go.id/share/dest-001")
+		if err != nil || len(bmp) < 29 {
+			t.Fatalf("expected valid ISO QR bitmap >= 29x29 (with quiet zone), got err=%v len=%d", err, len(bmp))
+		}
+		if bmp[0][0] {
+			t.Fatalf("expected quiet zone at (0,0) to be white/false")
+		}
+		// Cari baris pertama gelap (awal finder pattern 7x7 top-left)
+		startRow := -1
+		for i := 0; i < len(bmp); i++ {
+			if bmp[i][i] {
+				startRow = i
+				break
+			}
+		}
+		if startRow < 1 {
+			t.Fatalf("expected quiet zone before top-left finder pattern, got startRow=%d", startRow)
+		}
+		// Verifikasi pola finder 7x7: sudut luar gelap, cincin dalam terang, inti 3x3 gelap
+		if !bmp[startRow][startRow] || bmp[startRow+1][startRow+1] || !bmp[startRow+3][startRow+3] {
+			t.Fatalf("invalid ISO/IEC 18004 finder pattern at offset %d", startRow)
+		}
+
+		// 2. GET /api/v1/destinations/dest-001/qr.png (PNG QR asli 320x320)
+		reqQRPNG := httptest.NewRequest(http.MethodGet, "/api/v1/destinations/dest-001/qr.png?size=320", nil)
+		recQRPNG := httptest.NewRecorder()
+		r.ServeHTTP(recQRPNG, reqQRPNG)
+		if recQRPNG.Code != http.StatusOK {
+			t.Fatalf("expected 200 OK on GET /destinations/dest-001/qr.png, got %d", recQRPNG.Code)
+		}
+		if !strings.HasSuffix(recQRPNG.Header().Get("X-WISGO-QR-Payload"), "/share/dest-001") {
+			t.Fatalf("expected X-WISGO-QR-Payload ending with /share/dest-001, got %q", recQRPNG.Header().Get("X-WISGO-QR-Payload"))
+		}
+		qrImg, err := png.Decode(bytes.NewReader(recQRPNG.Body.Bytes()))
+		if err != nil || qrImg.Bounds().Dx() != 320 || qrImg.Bounds().Dy() != 320 {
+			t.Fatalf("expected 320x320 valid PNG QR, got err=%v bounds=%v", err, qrImg.Bounds())
+		}
+
+		// 3. GET /api/v1/destinations/dest-001/qr.svg dengan custom qr_payload
+		reqQRSVG := httptest.NewRequest(http.MethodGet, "/api/v1/destinations/dest-001/qr.svg?qr_payload=QR-SMBR-LPK-001", nil)
+		recQRSVG := httptest.NewRecorder()
+		r.ServeHTTP(recQRSVG, reqQRSVG)
+		if recQRSVG.Code != http.StatusOK || !bytes.Contains(recQRSVG.Body.Bytes(), []byte("<svg")) {
+			t.Fatalf("expected 200 OK valid SVG QR, got %d", recQRSVG.Code)
+		}
+		if recQRSVG.Header().Get("X-WISGO-QR-Payload") != "QR-SMBR-LPK-001" {
+			t.Fatalf("expected custom qr_payload header QR-SMBR-LPK-001, got %q", recQRSVG.Header().Get("X-WISGO-QR-Payload"))
+		}
+
+		// 4. GET /api/v1/gamification/qr.png?user_id=usr-001
+		reqExpQR := httptest.NewRequest(http.MethodGet, "/api/v1/gamification/qr.png?user_id=usr-001", nil)
+		recExpQR := httptest.NewRecorder()
+		r.ServeHTTP(recExpQR, reqExpQR)
+		if recExpQR.Code != http.StatusOK || !strings.HasSuffix(recExpQR.Header().Get("X-WISGO-QR-Payload"), "/share/explorer/usr-001") {
+			t.Fatalf("expected 200 OK on explorer QR PNG, got %d payload=%q", recExpQR.Code, recExpQR.Header().Get("X-WISGO-QR-Payload"))
+		}
+
+		// 5. GET /share/dest-001 (Halaman Preview Web Mobile-Friendly saat QR di-scan kamera HP)
+		reqHTML := httptest.NewRequest(http.MethodGet, "/share/dest-001", nil)
+		recHTML := httptest.NewRecorder()
+		r.ServeHTTP(recHTML, reqHTML)
+		if recHTML.Code != http.StatusOK ||
+			!bytes.Contains(recHTML.Body.Bytes(), []byte("Lembah Harau")) ||
+			!bytes.Contains(recHTML.Body.Bytes(), []byte("Fasilitas Tersedia")) ||
+			!bytes.Contains(recHTML.Body.Bytes(), []byte("wisgo://destination/dest-001")) {
+			t.Fatalf("expected valid HTML destination preview page on /share/dest-001, got %d", recHTML.Code)
+		}
+
+		// 6. GET /share/explorer/usr-001 (Halaman Preview Jejak Petualanganku saat QR di-scan)
+		reqExpHTML := httptest.NewRequest(http.MethodGet, "/share/explorer/usr-001", nil)
+		recExpHTML := httptest.NewRecorder()
+		r.ServeHTTP(recExpHTML, reqExpHTML)
+		if recExpHTML.Code != http.StatusOK ||
+			!bytes.Contains(recExpHTML.Body.Bytes(), []byte("JEJAK PETUALANGANKU")) ||
+			!bytes.Contains(recExpHTML.Body.Bytes(), []byte("wisgo://explorer/usr-001")) {
+			t.Fatalf("expected valid HTML explorer preview page on /share/explorer/usr-001, got %d", recExpHTML.Code)
 		}
 	})
 }

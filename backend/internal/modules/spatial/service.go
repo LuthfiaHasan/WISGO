@@ -168,6 +168,12 @@ func (s *service) GetLiveHazards(severityFilter, corridorFilter string, hasGPS b
 		}
 	}
 
+	// Sinkronisasi Otomatis Peringatan Dini Cuaca BMKG (https://www.bmkg.go.id/alerts/nowcast/id/rss.xml)
+	bmkgResp := GetCachedBMKGNowcast("sumbar", false)
+	if bmkgResp != nil && bmkgResp.HasActiveSumbarAlert {
+		hazards, _ = ApplyBMKGAlertsToCorridors(hazards, bmkgResp.Alerts)
+	}
+
 	var intersectingBanner *models.HazardAlert
 	if hasGPS {
 		for i := range hazards {
@@ -185,6 +191,7 @@ func (s *service) GetLiveHazards(severityFilter, corridorFilter string, hasGPS b
 		MonitoredCorridorsCount: len(hazards),
 		UserInHazardZone:        intersectingBanner != nil,
 		FE1ActiveWarningBanner:  intersectingBanner,
+		BMKGNowcast:             bmkgResp,
 		Hazards:                 hazards,
 	}, nil
 }
