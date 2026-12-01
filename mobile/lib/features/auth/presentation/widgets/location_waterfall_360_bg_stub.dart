@@ -1,10 +1,6 @@
 import 'package:flutter/widgets.dart';
 
-/// Fallback non-web menampilkan background air terjun HD statis.
+/// Fallback non-web ringan (tanpa menduplikasi gambar background utama).
 Widget buildLocationWaterfall360Bg() {
-  return Image.asset(
-    'assets/images/onboarding_location_bg.jpg',
-    fit: BoxFit.cover,
-    alignment: Alignment.center,
-  );
+  return const ColoredBox(color: Color(0xFF193D22));
 }

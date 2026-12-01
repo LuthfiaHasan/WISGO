@@ -23,19 +23,8 @@ void _ensureViewFactoryRegistered() {
   });
 }
 
-/// Widget Web yang menampilkan pemandangan Three.js 360° air terjun pagi
-/// dengan fallback gambar HD di belakangnya saat scene sedang dimuat.
+/// Widget Web yang menampilkan pemandangan Three.js 360° air terjun pagi secara langsung.
 Widget buildLocationWaterfall360Bg() {
   _ensureViewFactoryRegistered();
-  return Stack(
-    fit: StackFit.expand,
-    children: [
-      Image.asset(
-        'assets/images/onboarding_location_bg.jpg',
-        fit: BoxFit.cover,
-        alignment: Alignment.center,
-      ),
-      const HtmlElementView(viewType: _viewType),
-    ],
-  );
+  return const HtmlElementView(viewType: _viewType);
 }

@@ -124,18 +124,15 @@ class _LocationOnboardingScreenState extends State<LocationOnboardingScreen> {
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          // Lingkaran 360° Air Terjun Ngarai Pagi Interaktif di dalam Kartu Kaca
+                          // Lingkaran 3D Three.js Air Terjun Pagi 360° langsung di dalam Kartu Kaca
                           Center(
                             child: Container(
                               width: 210,
                               height: 210,
+                              padding: const EdgeInsets.all(5),
                               decoration: BoxDecoration(
                                 shape: BoxShape.circle,
-                                color: AppColors.sage.withValues(alpha: 0.85),
-                                border: Border.all(
-                                  color: Colors.white,
-                                  width: 5,
-                                ),
+                                color: Colors.white,
                                 boxShadow: [
                                   BoxShadow(
                                     color:
