@@ -1227,3 +1227,58 @@ func TestPostgresRepository_NilDBCreateCMSWithRelationsFallback(t *testing.T) {
 		t.Fatalf("expected fallback submission with MedanIndicator & Tips, got %+v", subs)
 	}
 }
+
+func TestGetDestinations_UsesAdminGlobalDiscoveryRadiusWhenOmitted(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	repo := NewRepository()
+	now := time.Now()
+	repo.CreateCMS(models.Destination{
+		ID:                 "dest-harau-newly",
+		Name:               "Harau Global Radius",
+		Category:           "Alam & Geopark",
+		CityRegency:        "Kab. Lima Puluh Kota",
+		Latitude:           -0.1023,
+		Longitude:          100.6728,
+		VerificationStatus: "verified",
+		VerifiedAt:         &now,
+	})
+
+	pushSvc := push.NewService(push.NewRepository(), nil, 100)
+	svc := NewServiceWithNotifier(repo, pushSvc, 100)
+	cache := middleware.NewInMemoryTTLCache(5 * time.Minute)
+	handler := NewHandler(svc, cache)
+	handler.RegisterRoutes(r.Group("/api/v1"))
+
+	// 1. Omitted radius_km uses default 100km -> Harau (~98km from Padang) is included
+	rec100 := httptest.NewRecorder()
+	r.ServeHTTP(rec100, httptest.NewRequest(http.MethodGet, "/api/v1/destinations?newly_approved=true&lat=-0.9471&lng=100.4172", nil))
+	var list100 []models.Destination
+	_ = json.Unmarshal(rec100.Body.Bytes(), &list100)
+	if len(list100) != 1 || list100[0].ID != "dest-harau-newly" {
+		t.Fatalf("expected Harau within 100km global default, got %+v", list100)
+	}
+
+	// 2. Admin lowers global setting to 50km & flushes cache -> omitted radius_km excludes Harau (~98km)
+	if _, err := pushSvc.SetDiscoveryRadiusKm(50); err != nil {
+		t.Fatalf("SetDiscoveryRadiusKm(50) failed: %v", err)
+	}
+	cache.FlushAll()
+
+	rec50 := httptest.NewRecorder()
+	r.ServeHTTP(rec50, httptest.NewRequest(http.MethodGet, "/api/v1/destinations?newly_approved=true&lat=-0.9471&lng=100.4172", nil))
+	var list50 []models.Destination
+	_ = json.Unmarshal(rec50.Body.Bytes(), &list50)
+	if len(list50) != 0 {
+		t.Fatalf("expected 0 destinations after global radius lowered to 50km, got %+v", list50)
+	}
+
+	// 3. Explicit radius_km=150 query override still works
+	recExplicit := httptest.NewRecorder()
+	r.ServeHTTP(recExplicit, httptest.NewRequest(http.MethodGet, "/api/v1/destinations?newly_approved=true&lat=-0.9471&lng=100.4172&radius_km=150", nil))
+	var listExplicit []models.Destination
+	_ = json.Unmarshal(recExplicit.Body.Bytes(), &listExplicit)
+	if len(listExplicit) != 1 || listExplicit[0].ID != "dest-harau-newly" {
+		t.Fatalf("expected Harau with explicit radius_km=150 override, got %+v", listExplicit)
+	}
+}

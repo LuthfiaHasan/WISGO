@@ -120,6 +120,8 @@ func (h *Handler) GetDestinations(c *gin.Context) {
 		if parsed, err := strconv.ParseFloat(rawRadius, 64); err == nil && !math.IsNaN(parsed) && !math.IsInf(parsed, 0) && parsed > 0 {
 			radiusKm = clampNotifyRadius(parsed, defaultNotifyRadiusKm)
 		}
+	} else if newlyApproved && hasGPS {
+		radiusKm = h.service.GetActiveDiscoveryRadiusKm()
 	}
 
 	catID := c.Query("category_id")

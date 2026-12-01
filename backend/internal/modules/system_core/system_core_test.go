@@ -1,6 +1,7 @@
 package system_core
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -316,5 +317,105 @@ func TestGetNotifications_AnonymousExcludesPersonalRows(t *testing.T) {
 	}
 	if !foundSecret {
 		t.Fatalf("expected usr-secret personal notification when user_id=usr-secret, got %+v", userList)
+	}
+}
+
+func TestAdminDiscoveryRadiusEndpoint_RBACValidationAndSync(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	destRepo := destination.NewRepository()
+	scenesRepo := scenes360.NewRepository()
+	spatialRepo := spatial.NewRepository()
+	cultureRepo := culture_ranking.NewRepository()
+
+	sysRepo := NewRepository(destRepo, scenesRepo, spatialRepo, cultureRepo)
+	cache := middleware.NewInMemoryTTLCache(5 * time.Minute)
+	rateLimiter := middleware.NewTokenBucketRateLimiter(60, 60*time.Second)
+
+	pushRepo := push.NewRepository()
+	pushSvc := push.NewService(pushRepo, nil, 100)
+	_ = pushSvc.NotifyNewDestination(context.Background(), push.NewDestinationEvent{
+		DestinationID: "dest-harau-sync",
+		Name:          "Harau Sinkron",
+		CityRegency:   "Kab. Lima Puluh Kota",
+		Latitude:      -0.1023,
+		Longitude:     100.6728,
+	})
+
+	svc := NewServiceWithBroadcasts(sysRepo, cache, rateLimiter, pushSvc)
+	handler := NewHandler(svc)
+	handler.RegisterRoutes(r.Group("/api/v1"))
+
+	// Seed destination cache entry that must be invalidated on PUT discovery-radius
+	cache.Set("destinations:test-entry", map[string]interface{}{"id": "stale"})
+
+	// 1. Public GET returns default 100
+	recGet := httptest.NewRecorder()
+	r.ServeHTTP(recGet, httptest.NewRequest(http.MethodGet, "/api/v1/settings/discovery-radius", nil))
+	if recGet.Code != http.StatusOK {
+		t.Fatalf("expected 200 on GET discovery-radius, got %d: %s", recGet.Code, recGet.Body.String())
+	}
+	var getResp struct {
+		Data struct {
+			DiscoveryRadiusKm float64 `json:"discovery_radius_km"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(recGet.Body.Bytes(), &getResp); err != nil || getResp.Data.DiscoveryRadiusKm != 100.0 {
+		t.Fatalf("expected default discovery_radius_km=100, got %+v err=%v", getResp, err)
+	}
+
+	// 2. RBAC: unauthenticated 401 & tourist 403
+	recNoAuth := httptest.NewRecorder()
+	reqNoAuth := httptest.NewRequest(http.MethodPut, "/api/v1/admin/settings/discovery-radius", bytes.NewBufferString(`{"discovery_radius_km":50}`))
+	reqNoAuth.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(recNoAuth, reqNoAuth)
+	if recNoAuth.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 without auth, got %d", recNoAuth.Code)
+	}
+
+	recTourist := httptest.NewRecorder()
+	reqTourist := httptest.NewRequest(http.MethodPut, "/api/v1/admin/settings/discovery-radius", bytes.NewBufferString(`{"discovery_radius_km":50}`))
+	reqTourist.Header.Set("Authorization", "Bearer "+middleware.TokenTourist)
+	reqTourist.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(recTourist, reqTourist)
+	if recTourist.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for tourist role, got %d", recTourist.Code)
+	}
+
+	// 3. Invalid non-positive radius rejected with 400
+	recBad := httptest.NewRecorder()
+	reqBad := httptest.NewRequest(http.MethodPut, "/api/v1/admin/settings/discovery-radius", bytes.NewBufferString(`{"discovery_radius_km":-10}`))
+	reqBad.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+	reqBad.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(recBad, reqBad)
+	if recBad.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for non-positive radius, got %d", recBad.Code)
+	}
+
+	// 4. Valid Admin PUT to 50 km -> flushes cache and filters Harau (~98 km) out of /notifications
+	recOK := httptest.NewRecorder()
+	reqOK := httptest.NewRequest(http.MethodPut, "/api/v1/admin/settings/discovery-radius", bytes.NewBufferString(`{"discovery_radius_km":50}`))
+	reqOK.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+	reqOK.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(recOK, reqOK)
+	if recOK.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK on admin PUT discovery-radius, got %d: %s", recOK.Code, recOK.Body.String())
+	}
+	if _, cached := cache.Get("destinations:test-entry"); cached {
+		t.Fatal("expected TTL cache to be flushed after updating global discovery radius")
+	}
+
+	recNotif := httptest.NewRecorder()
+	r.ServeHTTP(recNotif, httptest.NewRequest(http.MethodGet, "/api/v1/notifications?lat=-0.9471&lng=100.4172", nil))
+	var notifResp struct {
+		Notifications []SystemNotificationItem `json:"notifications"`
+	}
+	if err := json.Unmarshal(recNotif.Body.Bytes(), &notifResp); err != nil {
+		t.Fatalf("decode notifications: %v", err)
+	}
+	for _, n := range notifResp.Notifications {
+		if n.ReferenceID == "dest-harau-sync" {
+			t.Fatalf("expected Harau (~98km) excluded after admin radius lowered to 50km, got %+v", notifResp.Notifications)
+		}
 	}
 }

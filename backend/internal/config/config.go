@@ -74,7 +74,7 @@ func LoadConfig() *Config {
 	fcmCredsJSON := strings.TrimSpace(os.Getenv("FCM_CREDENTIALS_JSON"))
 	fcmCredsFile := strings.TrimSpace(os.Getenv("FCM_CREDENTIALS_FILE"))
 
-	defaultNotifyRadiusKm := 200.0
+	defaultNotifyRadiusKm := 100.0
 	if rawRadius := strings.TrimSpace(os.Getenv("DEFAULT_NOTIFY_RADIUS_KM")); rawRadius != "" {
 		if parsed, err := strconv.ParseFloat(rawRadius, 64); err == nil && !math.IsNaN(parsed) && !math.IsInf(parsed, 0) {
 			if parsed < 10.0 {

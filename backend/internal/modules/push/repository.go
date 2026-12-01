@@ -18,7 +18,9 @@ type Repository interface {
 	FindActiveAndroidWithinRadius(lat, lng, radiusKm float64) ([]DeviceTarget, error)
 	DisableTokens(tokens []string) error
 	SaveRadiusBroadcast(rec RadiusNotificationRecord) error
-	ListRadiusBroadcasts(lat, lng float64, hasGPS bool) ([]RadiusNotificationRecord, error)
+	ListRadiusBroadcasts(lat, lng float64, hasGPS bool, globalRadiusKm float64) ([]RadiusNotificationRecord, error)
+	GetDiscoveryRadiusSetting() (float64, bool, error)
+	SaveDiscoveryRadiusSetting(radiusKm float64) error
 	RecordUserNotification(userID, notifType, title, message, referenceID string) error
 }
 
@@ -57,11 +59,13 @@ func normalizePlatform(p string) string {
 }
 
 type inMemoryRepository struct {
-	mu                sync.RWMutex
-	seq               uint64
-	devices           map[string]DeviceToken
-	broadcasts        []RadiusNotificationRecord
-	userNotifications []UserNotificationRecord
+	mu                 sync.RWMutex
+	seq                uint64
+	devices            map[string]DeviceToken
+	broadcasts         []RadiusNotificationRecord
+	userNotifications  []UserNotificationRecord
+	hasDiscoveryRadius bool
+	discoveryRadiusKm  float64
 }
 
 // NewRepository membuat repositori push in-memory menggunakan kalkulasi Haversine
@@ -223,7 +227,7 @@ func (r *inMemoryRepository) SaveRadiusBroadcast(rec RadiusNotificationRecord) e
 	return nil
 }
 
-func (r *inMemoryRepository) ListRadiusBroadcasts(lat, lng float64, hasGPS bool) ([]RadiusNotificationRecord, error) {
+func (r *inMemoryRepository) ListRadiusBroadcasts(lat, lng float64, hasGPS bool, globalRadiusKm float64) ([]RadiusNotificationRecord, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
@@ -236,9 +240,12 @@ func (r *inMemoryRepository) ListRadiusBroadcasts(lat, lng float64, hasGPS bool)
 			if !hasValidCoordinates(b.TargetLat, b.TargetLng) {
 				continue
 			}
-			effectiveRadius := b.RadiusKm
+			effectiveRadius := globalRadiusKm
 			if effectiveRadius <= 0 {
-				effectiveRadius = 200.0
+				effectiveRadius = b.RadiusKm
+			}
+			if effectiveRadius <= 0 {
+				effectiveRadius = defaultDiscoveryRadiusKm
 			}
 			distKm := common.CalculateHaversineDistance(lat, lng, b.TargetLat, b.TargetLng) / 1000.0
 			if distKm > effectiveRadius {
@@ -257,6 +264,23 @@ func (r *inMemoryRepository) ListRadiusBroadcasts(lat, lng float64, hasGPS bool)
 		result = result[:20]
 	}
 	return result, nil
+}
+
+func (r *inMemoryRepository) GetDiscoveryRadiusSetting() (float64, bool, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if !r.hasDiscoveryRadius || r.discoveryRadiusKm <= 0 {
+		return 0, false, nil
+	}
+	return r.discoveryRadiusKm, true, nil
+}
+
+func (r *inMemoryRepository) SaveDiscoveryRadiusSetting(radiusKm float64) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.discoveryRadiusKm = radiusKm
+	r.hasDiscoveryRadius = true
+	return nil
 }
 
 func (r *inMemoryRepository) RecordUserNotification(userID, notifType, title, message, referenceID string) error {

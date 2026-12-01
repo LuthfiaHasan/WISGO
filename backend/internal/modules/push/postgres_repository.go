@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"math"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -55,6 +56,11 @@ func (r *postgresRepository) ensureTables() {
 		`ALTER TABLE IF EXISTS notifikasi ADD COLUMN IF NOT EXISTS target_lat DOUBLE PRECISION NULL;`,
 		`ALTER TABLE IF EXISTS notifikasi ADD COLUMN IF NOT EXISTS target_lng DOUBLE PRECISION NULL;`,
 		`ALTER TABLE IF EXISTS notifikasi ADD COLUMN IF NOT EXISTS radius_km DOUBLE PRECISION NULL;`,
+		`CREATE TABLE IF NOT EXISTS app_settings (
+			setting_key VARCHAR(100) PRIMARY KEY,
+			setting_value TEXT NOT NULL,
+			updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+		);`,
 	}
 
 	for _, stmt := range stmts {
@@ -293,7 +299,7 @@ func (r *postgresRepository) SaveRadiusBroadcast(rec RadiusNotificationRecord) e
 	return err
 }
 
-func (r *postgresRepository) ListRadiusBroadcasts(lat, lng float64, hasGPS bool) ([]RadiusNotificationRecord, error) {
+func (r *postgresRepository) ListRadiusBroadcasts(lat, lng float64, hasGPS bool, globalRadiusKm float64) ([]RadiusNotificationRecord, error) {
 	if r.db == nil {
 		return nil, errors.New("koneksi database belum tersedia")
 	}
@@ -314,7 +320,7 @@ func (r *postgresRepository) ListRadiusBroadcasts(lat, lng float64, hasGPS bool)
 				COALESCE(target_scope, 'radius_broadcast'),
 				COALESCE(target_lat, 0),
 				COALESCE(target_lng, 0),
-				COALESCE(radius_km, 200.0),
+				CASE WHEN $3 > 0 THEN $3 ELSE COALESCE(radius_km, 100.0) END,
 				ST_Distance(
 					ST_SetSRID(ST_MakePoint(target_lng, target_lat), 4326)::geography,
 					ST_SetSRID(ST_MakePoint($2, $1), 4326)::geography
@@ -327,12 +333,12 @@ func (r *postgresRepository) ListRadiusBroadcasts(lat, lng float64, hasGPS bool)
 			  AND ST_DWithin(
 				  ST_SetSRID(ST_MakePoint(target_lng, target_lat), 4326)::geography,
 				  ST_SetSRID(ST_MakePoint($2, $1), 4326)::geography,
-				  COALESCE(radius_km, 200.0) * 1000.0
+				  (CASE WHEN $3 > 0 THEN $3 ELSE COALESCE(radius_km, 100.0) END) * 1000.0
 			  )
 			ORDER BY created_at DESC
 			LIMIT 20;
 		`
-		rows, err = r.db.Query(query, lat, lng)
+		rows, err = r.db.Query(query, lat, lng, globalRadiusKm)
 	} else {
 		query := `
 			SELECT
@@ -344,7 +350,7 @@ func (r *postgresRepository) ListRadiusBroadcasts(lat, lng float64, hasGPS bool)
 				COALESCE(target_scope, 'radius_broadcast'),
 				COALESCE(target_lat, 0),
 				COALESCE(target_lng, 0),
-				COALESCE(radius_km, 200.0),
+				COALESCE(radius_km, 100.0),
 				0.0 AS distance_km,
 				created_at
 			FROM notifikasi
@@ -420,5 +426,38 @@ func (r *postgresRepository) RecordUserNotification(userID, notifType, title, me
 			FALSE, 'user', NOW()
 		);
 	`, id, uid, nt, strings.TrimSpace(title), strings.TrimSpace(message), strings.TrimSpace(referenceID))
+	return err
+}
+
+func (r *postgresRepository) GetDiscoveryRadiusSetting() (float64, bool, error) {
+	if r.db == nil {
+		return 0, false, nil
+	}
+	var raw string
+	err := r.db.QueryRow(`SELECT setting_value FROM app_settings WHERE setting_key = 'discovery_radius_km' LIMIT 1;`).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, false, nil
+	}
+	if err != nil {
+		return 0, false, err
+	}
+	parsed, parseErr := strconv.ParseFloat(strings.TrimSpace(raw), 64)
+	if parseErr != nil || math.IsNaN(parsed) || math.IsInf(parsed, 0) || parsed <= 0 {
+		return 0, false, nil
+	}
+	return parsed, true, nil
+}
+
+func (r *postgresRepository) SaveDiscoveryRadiusSetting(radiusKm float64) error {
+	if r.db == nil {
+		return errors.New("koneksi database belum tersedia")
+	}
+	_, err := r.db.Exec(`
+		INSERT INTO app_settings (setting_key, setting_value, updated_at)
+		VALUES ('discovery_radius_km', $1, NOW())
+		ON CONFLICT (setting_key) DO UPDATE SET
+			setting_value = EXCLUDED.setting_value,
+			updated_at = NOW();
+	`, strconv.FormatFloat(radiusKm, 'f', -1, 64))
 	return err
 }

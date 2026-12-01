@@ -41,6 +41,14 @@ type RadiusBroadcastReader interface {
 	ListRadiusBroadcasts(lat, lng float64, hasGPS bool) []push.RadiusNotificationRecord
 }
 
+// DiscoveryRadiusManager antarmuka opsional pengelola setelan radius global terpusat (dipenuhi push.Service)
+type DiscoveryRadiusManager interface {
+	RadiusBroadcastReader
+	ListRadiusBroadcastsWithRadius(lat, lng float64, hasGPS bool, overrideRadiusKm float64) []push.RadiusNotificationRecord
+	GetDiscoveryRadiusKm() float64
+	SetDiscoveryRadiusKm(radiusKm float64) (float64, error)
+}
+
 // Service antarmuka logika bisnis untuk benchmark, cache flush, katalog kontrak, dan notifikasi
 type Service interface {
 	GetBenchmark() *SystemBenchmarkResponse
@@ -49,15 +57,18 @@ type Service interface {
 	ListNotifications(userID string) []SystemNotificationItem
 	ListNotificationsWithLocation(userID string, hasGPS bool, lat, lng, radiusKm float64) []SystemNotificationItem
 	BroadcastNotification(req BroadcastNotificationRequest) SystemNotificationItem
+	GetDiscoveryRadiusKm() float64
+	UpdateDiscoveryRadiusKm(radiusKm float64) (float64, error)
 }
 
 type service struct {
-	repo          Repository
-	cache         *middleware.InMemoryTTLCache
-	rateLimiter   *middleware.TokenBucketRateLimiter
-	broadcasts    RadiusBroadcastReader
-	mu            sync.RWMutex
-	notifications []SystemNotificationItem
+	repo             Repository
+	cache            *middleware.InMemoryTTLCache
+	rateLimiter      *middleware.TokenBucketRateLimiter
+	broadcasts       RadiusBroadcastReader
+	mu               sync.RWMutex
+	fallbackRadiusKm float64
+	notifications    []SystemNotificationItem
 }
 
 // NewService membuat instance Service baru untuk modul system_core (backward-compatible)
@@ -73,10 +84,11 @@ func NewServiceWithBroadcasts(
 	broadcasts RadiusBroadcastReader,
 ) Service {
 	return &service{
-		repo:        repo,
-		cache:       cache,
-		rateLimiter: rateLimiter,
-		broadcasts:  broadcasts,
+		repo:             repo,
+		cache:            cache,
+		rateLimiter:      rateLimiter,
+		broadcasts:       broadcasts,
+		fallbackRadiusKm: 100.0,
 		notifications: []SystemNotificationItem{
 			{
 				ID:               "notif-001",
@@ -242,11 +254,15 @@ func (s *service) listPersonalNotificationsFromDB(db *sql.DB, userID string) ([]
 	return list, true
 }
 
-func (s *service) listRadiusBroadcastsFromDB(db *sql.DB, hasGPS bool, lat, lng float64) []SystemNotificationItem {
+func (s *service) listRadiusBroadcastsFromDB(db *sql.DB, hasGPS bool, lat, lng, radiusKm float64) []SystemNotificationItem {
 	var (
 		rows *sql.Rows
 		err  error
 	)
+	effectiveRadius := radiusKm
+	if effectiveRadius <= 0 || math.IsNaN(effectiveRadius) || math.IsInf(effectiveRadius, 0) {
+		effectiveRadius = s.GetDiscoveryRadiusKm()
+	}
 	useGPS := hasGPS && isValidNotificationGPS(lat, lng)
 	if useGPS {
 		rows, err = db.Query(`
@@ -257,7 +273,7 @@ func (s *service) listRadiusBroadcastsFromDB(db *sql.DB, hasGPS bool, lat, lng f
 				message,
 				COALESCE(reference_id, ''),
 				COALESCE(target_scope, 'radius_broadcast'),
-				COALESCE(radius_km, 200.0),
+				$3::double precision,
 				ST_Distance(
 					ST_SetSRID(ST_MakePoint(target_lng, target_lat), 4326)::geography,
 					ST_SetSRID(ST_MakePoint($2, $1), 4326)::geography
@@ -270,11 +286,11 @@ func (s *service) listRadiusBroadcastsFromDB(db *sql.DB, hasGPS bool, lat, lng f
 			  AND ST_DWithin(
 				  ST_SetSRID(ST_MakePoint(target_lng, target_lat), 4326)::geography,
 				  ST_SetSRID(ST_MakePoint($2, $1), 4326)::geography,
-				  COALESCE(radius_km, 200.0) * 1000.0
+				  $3 * 1000.0
 			  )
 			ORDER BY created_at DESC
 			LIMIT 20;
-		`, lat, lng)
+		`, lat, lng, effectiveRadius)
 	} else {
 		rows, err = db.Query(`
 			SELECT
@@ -284,7 +300,7 @@ func (s *service) listRadiusBroadcastsFromDB(db *sql.DB, hasGPS bool, lat, lng f
 				message,
 				COALESCE(reference_id, ''),
 				COALESCE(target_scope, 'radius_broadcast'),
-				COALESCE(radius_km, 200.0),
+				COALESCE(radius_km, 100.0),
 				0.0 AS distance_km,
 				created_at
 			FROM notifikasi
@@ -342,7 +358,22 @@ func (s *service) ListNotificationsWithLocation(userID string, hasGPS bool, lat,
 	}
 
 	var radiusItems []SystemNotificationItem
-	if s.broadcasts != nil {
+	if mgr, ok := s.broadcasts.(DiscoveryRadiusManager); ok {
+		for _, rec := range mgr.ListRadiusBroadcastsWithRadius(lat, lng, useGPS, radiusKm) {
+			radiusItems = append(radiusItems, SystemNotificationItem{
+				ID:               rec.ID,
+				NotificationType: rec.NotificationType,
+				Title:            rec.Title,
+				Message:          rec.Message,
+				ReferenceID:      rec.ReferenceID,
+				TargetScope:      rec.TargetScope,
+				DistanceKm:       rec.DistanceKm,
+				RadiusKm:         rec.RadiusKm,
+				IsRead:           false,
+				CreatedAt:        rec.CreatedAt,
+			})
+		}
+	} else if s.broadcasts != nil {
 		for _, rec := range s.broadcasts.ListRadiusBroadcasts(lat, lng, useGPS) {
 			radiusItems = append(radiusItems, SystemNotificationItem{
 				ID:               rec.ID,
@@ -358,7 +389,7 @@ func (s *service) ListNotificationsWithLocation(userID string, hasGPS bool, lat,
 			})
 		}
 	} else if dbConnected {
-		radiusItems = s.listRadiusBroadcastsFromDB(db, useGPS, lat, lng)
+		radiusItems = s.listRadiusBroadcastsFromDB(db, useGPS, lat, lng, radiusKm)
 	}
 
 	merged := make([]SystemNotificationItem, 0, len(personal)+len(radiusItems))
@@ -423,5 +454,44 @@ func (s *service) BroadcastNotification(req BroadcastNotificationRequest) System
 		`, item.ID, item.UserID, item.NotificationType, item.Title, item.Message, item.ReferenceID)
 	}
 	return item
+}
+
+func (s *service) GetDiscoveryRadiusKm() float64 {
+	if mgr, ok := s.broadcasts.(DiscoveryRadiusManager); ok {
+		return mgr.GetDiscoveryRadiusKm()
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.fallbackRadiusKm <= 0 {
+		return 100.0
+	}
+	return s.fallbackRadiusKm
+}
+
+func (s *service) UpdateDiscoveryRadiusKm(radiusKm float64) (float64, error) {
+	if math.IsNaN(radiusKm) || math.IsInf(radiusKm, 0) || radiusKm <= 0 {
+		return 0, push.ErrInvalidDiscoveryRadius
+	}
+	clamped := radiusKm
+	if clamped < 10.0 {
+		clamped = 10.0
+	} else if clamped > 500.0 {
+		clamped = 500.0
+	}
+	if mgr, ok := s.broadcasts.(DiscoveryRadiusManager); ok {
+		saved, err := mgr.SetDiscoveryRadiusKm(clamped)
+		if err != nil {
+			return 0, err
+		}
+		clamped = saved
+	} else {
+		s.mu.Lock()
+		s.fallbackRadiusKm = clamped
+		s.mu.Unlock()
+	}
+	if s.cache != nil {
+		s.cache.FlushAll()
+	}
+	return clamped, nil
 }
 

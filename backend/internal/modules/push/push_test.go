@@ -255,15 +255,15 @@ func TestRepository_DisableTokensAndBroadcasts(t *testing.T) {
 		t.Fatalf("SaveRadiusBroadcast gagal: %v", err)
 	}
 
-	nearList, err := repo.ListRadiusBroadcasts(-0.9471, 100.4172, true)
+	nearList, err := repo.ListRadiusBroadcasts(-0.9471, 100.4172, true, 0)
 	if err != nil || len(nearList) != 1 {
 		t.Fatalf("expected 1 broadcast within radius for Padang, got len=%d err=%v", len(nearList), err)
 	}
-	farList, err := repo.ListRadiusBroadcasts(5.5483, 95.3238, true)
+	farList, err := repo.ListRadiusBroadcasts(5.5483, 95.3238, true, 0)
 	if err != nil || len(farList) != 0 {
 		t.Fatalf("expected 0 broadcasts for Banda Aceh, got len=%d err=%v", len(farList), err)
 	}
-	noGPSList, err := repo.ListRadiusBroadcasts(0, 0, false)
+	noGPSList, err := repo.ListRadiusBroadcasts(0, 0, false, 0)
 	if err != nil || len(noGPSList) != 1 {
 		t.Fatalf("expected 1 recent broadcast when hasGPS=false, got len=%d err=%v", len(noGPSList), err)
 	}
@@ -274,8 +274,8 @@ func TestConfig_PushFieldsAndRadiusClamping(t *testing.T) {
 	t.Setenv("FCM_CREDENTIALS_FILE", "")
 	t.Setenv("DEFAULT_NOTIFY_RADIUS_KM", "")
 	cfg := config.LoadConfig()
-	if cfg.DefaultNotifyRadiusKm != 200.0 {
-		t.Fatalf("expected default radius 200.0, got %v", cfg.DefaultNotifyRadiusKm)
+	if cfg.DefaultNotifyRadiusKm != 100.0 {
+		t.Fatalf("expected default radius 100.0, got %v", cfg.DefaultNotifyRadiusKm)
 	}
 
 	t.Setenv("DEFAULT_NOTIFY_RADIUS_KM", "5")
@@ -607,15 +607,15 @@ func TestNotificationDispatcher_DisablesUnregisteredTokensAndSkipsWhenUnconfigur
 		}
 	}
 
-	// Verify clampRadiusKm guards NaN and Inf
-	if got := clampRadiusKm(math.NaN()); got != 200.0 {
-		t.Fatalf("expected clampRadiusKm(NaN) == 200.0, got %v", got)
+	// Verify clampRadiusKm guards NaN and Inf (default 100.0 km)
+	if got := clampRadiusKm(math.NaN()); got != 100.0 {
+		t.Fatalf("expected clampRadiusKm(NaN) == 100.0, got %v", got)
 	}
-	if got := clampRadiusKm(math.Inf(1)); got != 200.0 {
-		t.Fatalf("expected clampRadiusKm(+Inf) == 200.0, got %v", got)
+	if got := clampRadiusKm(math.Inf(1)); got != 100.0 {
+		t.Fatalf("expected clampRadiusKm(+Inf) == 100.0, got %v", got)
 	}
-	if got := clampRadiusKm(math.Inf(-1)); got != 200.0 {
-		t.Fatalf("expected clampRadiusKm(-Inf) == 200.0, got %v", got)
+	if got := clampRadiusKm(math.Inf(-1)); got != 100.0 {
+		t.Fatalf("expected clampRadiusKm(-Inf) == 100.0, got %v", got)
 	}
 }
 
@@ -697,5 +697,48 @@ func TestNotifySubmissionStatus_RecordsPersonalNotification(t *testing.T) {
 	}
 	if !strings.Contains(records[1].Message, "Foto buram dan titik GPS berada di laut") {
 		t.Fatalf("expected rejected notification message to include AdminNotes, got %q", records[1].Message)
+	}
+}
+
+func TestPushService_DiscoveryRadiusSettingAndBroadcastFilter(t *testing.T) {
+	repo := NewRepository()
+	svc := NewService(repo, nil, 0)
+
+	if got := svc.GetDiscoveryRadiusKm(); got != 100.0 {
+		t.Fatalf("expected default global discovery radius 100.0, got %v", got)
+	}
+
+	// Publish legacy-sized 200km broadcast in Harau (~98 km from Padang)
+	_ = repo.SaveRadiusBroadcast(RadiusNotificationRecord{
+		NotificationType: "NEW_DESTINATION",
+		Title:            "Destinasi Baru: Harau",
+		Message:          "Tebing Harau",
+		ReferenceID:      "dest-harau-global",
+		TargetScope:      "radius_broadcast",
+		TargetLat:        -0.1023,
+		TargetLng:        100.6728,
+		RadiusKm:         200.0,
+	})
+
+	// Under 100 km global default -> Padang (-0.9471, 100.4172) ~98 km sees it
+	if got := svc.ListRadiusBroadcasts(-0.9471, 100.4172, true); len(got) != 1 {
+		t.Fatalf("expected 1 broadcast within 100km global default, got %d", len(got))
+	}
+
+	// Shrink global setting to 50 km -> even legacy 200 km row is filtered out
+	updated, err := svc.SetDiscoveryRadiusKm(50)
+	if err != nil || updated != 50.0 || svc.GetDiscoveryRadiusKm() != 50.0 {
+		t.Fatalf("expected discovery radius updated to 50.0, got updated=%v active=%v err=%v", updated, svc.GetDiscoveryRadiusKm(), err)
+	}
+	if got := svc.ListRadiusBroadcasts(-0.9471, 100.4172, true); len(got) != 0 {
+		t.Fatalf("expected 0 broadcasts within 50km global radius, got %d", len(got))
+	}
+
+	// Expand global setting to 120 km -> visible again
+	if _, err := svc.SetDiscoveryRadiusKm(120); err != nil {
+		t.Fatalf("SetDiscoveryRadiusKm(120) failed: %v", err)
+	}
+	if got := svc.ListRadiusBroadcasts(-0.9471, 100.4172, true); len(got) != 1 {
+		t.Fatalf("expected 1 broadcast within 120km global radius, got %d", len(got))
 	}
 }

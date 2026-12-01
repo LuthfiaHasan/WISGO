@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	defaultNotifyRadiusKm  = 200.0
+	defaultNotifyRadiusKm  = 100.0
 	minNotifyRadiusKm      = 10.0
 	maxNotifyRadiusKm      = 500.0
 	asyncNotifyPushTimeout = 15 * time.Second
@@ -49,6 +49,7 @@ type Service interface {
 	UpdateCMS(id string, payload models.Destination) (*models.Destination, error)
 	DeleteCMS(id string) (string, error)
 	SyncTariffsCMS(id string, tariffs []models.OfficialTariff) (*models.Destination, error)
+	GetActiveDiscoveryRadiusKm() float64
 }
 
 type service struct {
@@ -98,6 +99,13 @@ func (s *service) WaitPendingNotifications() {
 	s.dispatchWg.Wait()
 }
 
+func (s *service) GetActiveDiscoveryRadiusKm() float64 {
+	if p, ok := s.notifier.(interface{ GetDiscoveryRadiusKm() float64 }); ok {
+		return clampNotifyRadius(p.GetDiscoveryRadiusKm(), s.defaultRadiusKm)
+	}
+	return s.defaultRadiusKm
+}
+
 func (s *service) dispatchNewDestinationPush(dest models.Destination, notifyRadiusKm float64) {
 	if s.notifier == nil {
 		return
@@ -113,7 +121,7 @@ func (s *service) dispatchNewDestinationPush(dest models.Destination, notifyRadi
 		CoverImage:    dest.CoverImage,
 		Latitude:      dest.Latitude,
 		Longitude:     dest.Longitude,
-		RadiusKm:      clampNotifyRadius(notifyRadiusKm, s.defaultRadiusKm),
+		RadiusKm:      clampNotifyRadius(notifyRadiusKm, s.GetActiveDiscoveryRadiusKm()),
 	}
 
 	s.dispatchWg.Add(1)

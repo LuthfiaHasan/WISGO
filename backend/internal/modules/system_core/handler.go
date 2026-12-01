@@ -28,6 +28,7 @@ func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	rg.GET("/system/contracts", h.GetSystemContractsCatalog)
 	rg.GET("/notifications", h.GetSystemNotifications)
 	rg.POST("/notifications/broadcast", h.PostBroadcastNotification)
+	rg.GET("/settings/discovery-radius", h.GetDiscoveryRadius)
 
 	// Admin: Proteksi RBAC JWT (admin_dispar, admin_utama & pokdarwis)
 	admin := rg.Group("/admin")
@@ -36,6 +37,7 @@ func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 		admin.GET("/system/benchmark", h.GetSystemBenchmarkAdmin)
 		admin.POST("/cache/flush", h.PostFlushCacheAdmin)
 		admin.POST("/notifications/broadcast", h.PostBroadcastNotification)
+		admin.PUT("/settings/discovery-radius", h.UpdateDiscoveryRadius)
 	}
 }
 
@@ -108,5 +110,45 @@ func (h *Handler) PostBroadcastNotification(c *gin.Context) {
 	c.JSON(http.StatusCreated, gin.H{
 		"status":       "broadcasted",
 		"notification": created,
+	})
+}
+
+// GetDiscoveryRadius GET /api/v1/settings/discovery-radius
+func (h *Handler) GetDiscoveryRadius(c *gin.Context) {
+	c.JSON(http.StatusOK, gin.H{
+		"status":  "success",
+		"message": "Setelan radius notifikasi dan penemuan destinasi berhasil dimuat.",
+		"data": gin.H{
+			"discovery_radius_km": h.service.GetDiscoveryRadiusKm(),
+		},
+	})
+}
+
+// UpdateDiscoveryRadius PUT /api/v1/admin/settings/discovery-radius
+func (h *Handler) UpdateDiscoveryRadius(c *gin.Context) {
+	var req struct {
+		DiscoveryRadiusKm float64 `json:"discovery_radius_km"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"status":  "error",
+			"message": "Payload tidak valid; sertakan field numerik 'discovery_radius_km' (10–500 km).",
+		})
+		return
+	}
+	updated, err := h.service.UpdateDiscoveryRadiusKm(req.DiscoveryRadiusKm)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"status":  "error",
+			"message": err.Error(),
+		})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"status":  "success",
+		"message": "Radius notifikasi dan penemuan global berhasil diperbarui.",
+		"data": gin.H{
+			"discovery_radius_km": updated,
+		},
 	})
 }

@@ -12,10 +12,14 @@ import (
 )
 
 const (
-	maxBroadcastConcurrency = 10
-	broadcastTimeout        = 15 * time.Second
-	maxCoverImageURLLen     = 512
+	maxBroadcastConcurrency  = 10
+	broadcastTimeout         = 15 * time.Second
+	maxCoverImageURLLen      = 512
+	defaultDiscoveryRadiusKm = 100.0
 )
+
+// ErrInvalidDiscoveryRadius menandakan nilai radius penemuan global tidak valid
+var ErrInvalidDiscoveryRadius = errors.New("radius penemuan wajib berupa angka lebih dari 0 km (10–500 km)")
 
 // ErrInvalidDevicePayload menandakan payload registrasi perangkat tidak valid (HTTP 400)
 var ErrInvalidDevicePayload = errors.New("payload registrasi perangkat tidak valid")
@@ -32,9 +36,13 @@ type Service interface {
 	NotifyNewDestination(ctx context.Context, ev NewDestinationEvent) BroadcastResult
 	NotifySubmissionStatus(ctx context.Context, ev SubmissionStatusEvent) error
 	ListRadiusBroadcasts(lat, lng float64, hasGPS bool) []RadiusNotificationRecord
+	ListRadiusBroadcastsWithRadius(lat, lng float64, hasGPS bool, overrideRadiusKm float64) []RadiusNotificationRecord
+	GetDiscoveryRadiusKm() float64
+	SetDiscoveryRadiusKm(radiusKm float64) (float64, error)
 }
 
 type service struct {
+	mu              sync.RWMutex
 	repo            Repository
 	sender          PushSender
 	defaultRadiusKm float64
@@ -54,7 +62,7 @@ func clampRadiusWithDefault(radiusKm, fallback float64) float64 {
 }
 
 func clampRadiusKm(radiusKm float64) float64 {
-	return clampRadiusWithDefault(radiusKm, 200.0)
+	return clampRadiusWithDefault(radiusKm, defaultDiscoveryRadiusKm)
 }
 
 func sanitizeCoverImage(raw string) string {
@@ -70,11 +78,39 @@ func sanitizeCoverImage(raw string) string {
 
 // NewService membuat instance Service modul push dengan default radius ter-clamp (10..500 km)
 func NewService(repo Repository, sender PushSender, defaultRadiusKm float64) Service {
+	resolved := clampRadiusKm(defaultRadiusKm)
+	if repo != nil {
+		if saved, ok, err := repo.GetDiscoveryRadiusSetting(); err == nil && ok {
+			resolved = clampRadiusKm(saved)
+		}
+	}
 	return &service{
 		repo:            repo,
 		sender:          sender,
-		defaultRadiusKm: clampRadiusKm(defaultRadiusKm),
+		defaultRadiusKm: resolved,
 	}
+}
+
+func (s *service) GetDiscoveryRadiusKm() float64 {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.defaultRadiusKm
+}
+
+func (s *service) SetDiscoveryRadiusKm(radiusKm float64) (float64, error) {
+	if math.IsNaN(radiusKm) || math.IsInf(radiusKm, 0) || radiusKm <= 0 {
+		return 0, ErrInvalidDiscoveryRadius
+	}
+	clamped := clampRadiusKm(radiusKm)
+	if s.repo != nil {
+		if err := s.repo.SaveDiscoveryRadiusSetting(clamped); err != nil {
+			return 0, err
+		}
+	}
+	s.mu.Lock()
+	s.defaultRadiusKm = clamped
+	s.mu.Unlock()
+	return clamped, nil
 }
 
 func (s *service) RegisterDevice(req RegisterDeviceRequest, userID string) (DeviceToken, error) {
@@ -113,7 +149,7 @@ func (s *service) RegisterDevice(req RegisterDeviceRequest, userID string) (Devi
 }
 
 func (s *service) NotifyNewDestination(ctx context.Context, ev NewDestinationEvent) BroadcastResult {
-	radiusKm := clampRadiusWithDefault(ev.RadiusKm, s.defaultRadiusKm)
+	radiusKm := clampRadiusWithDefault(ev.RadiusKm, s.GetDiscoveryRadiusKm())
 
 	destID := strings.TrimSpace(ev.DestinationID)
 	name := strings.TrimSpace(ev.Name)
@@ -237,7 +273,15 @@ func (s *service) NotifyNewDestination(ctx context.Context, ev NewDestinationEve
 }
 
 func (s *service) ListRadiusBroadcasts(lat, lng float64, hasGPS bool) []RadiusNotificationRecord {
-	records, err := s.repo.ListRadiusBroadcasts(lat, lng, hasGPS)
+	return s.ListRadiusBroadcastsWithRadius(lat, lng, hasGPS, 0)
+}
+
+func (s *service) ListRadiusBroadcastsWithRadius(lat, lng float64, hasGPS bool, overrideRadiusKm float64) []RadiusNotificationRecord {
+	effectiveRadius := s.GetDiscoveryRadiusKm()
+	if overrideRadiusKm > 0 && !math.IsNaN(overrideRadiusKm) && !math.IsInf(overrideRadiusKm, 0) {
+		effectiveRadius = clampRadiusKm(overrideRadiusKm)
+	}
+	records, err := s.repo.ListRadiusBroadcasts(lat, lng, hasGPS, effectiveRadius)
 	if err != nil {
 		log.Printf("[Push WARN] Gagal mengambil daftar radius broadcast: %v", err)
 		return []RadiusNotificationRecord{}
