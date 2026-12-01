@@ -639,6 +639,7 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
 
   Widget _buildFourStatsGrid(DestinationModel dest) {
     return GridView(
+      padding: EdgeInsets.zero,
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
       gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
@@ -819,6 +820,7 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
     return Column(
       children: [
         GridView(
+          padding: EdgeInsets.zero,
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
           gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
