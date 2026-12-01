@@ -64,7 +64,7 @@ class _LocationOnboardingScreenState extends State<LocationOnboardingScreen> {
       body: Stack(
         fit: StackFit.expand,
         children: [
-          // 1. Background Penuh Layar Rumah Gadang (tanpa pembelah / potongan bawah, selaras LoginScreen)
+          // 1. Background Penuh Layar Air Terjun HD (tanpa pembelah / potongan bawah, selaras LoginScreen)
           Positioned.fill(
             child: Image.asset(
               'assets/images/onboarding_location_bg.jpg',
@@ -73,7 +73,7 @@ class _LocationOnboardingScreenState extends State<LocationOnboardingScreen> {
             ),
           ),
 
-          // 2. Gradiasi Ivory Ambient Halus (menjaga seluruh bangunan Rumah Gadang tetap terlihat)
+          // 2. Gradiasi Ivory Ambient Halus (menjaga pemandangan air terjun tetap terlihat)
           Positioned.fill(
             child: DecoratedBox(
               decoration: BoxDecoration(
