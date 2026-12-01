@@ -11,11 +11,11 @@ import '../../fair_price/data/models/fair_price_tariff_model.dart';
 import '../../reports/presentation/widgets/destination_closure_report_sheet.dart';
 import '../../reports/presentation/widgets/lapor_pungli_sheet.dart';
 import '../../reports/services/destination_closure_report_service.dart';
-import '../../saved/presentation/widgets/destination_story_share_sheet.dart';
 import '../../saved/services/destination_review_store.dart';
 import '../models/destination_model.dart';
 import '../offline_pocket/services/offline_map_tile_service.dart';
 import '../offline_pocket/widgets/save_offline_map_sheet.dart';
+import 'widgets/destination_share_poster_sheet.dart';
 
 /// Halaman Panduan & Detail Lengkap Destinasi (FE-1)
 /// Tampilan clean, terstruktur dalam 3 tab (Panduan, Tarif & Fasilitas, Ulasan)
@@ -101,14 +101,14 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
     if (mounted) setState(() {});
   }
 
-  void _openFrontend2ShareSheet() {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (_) => DestinationStoryShareSheet(
-        place: _matchedPlace,
-      ),
+  void _openSharePosterSheet() {
+    showDestinationSharePosterSheet(
+      context,
+      destination: widget.destination,
+      provinceName: _matchedPlace.province,
+      rating: _matchedPlace.rating,
+      proposerName: _matchedPlace.resolvedProposerName,
+      facilities: _matchedPlace.facilities,
     );
   }
 
@@ -169,9 +169,9 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                 padding: const EdgeInsets.only(right: 6),
                 child: Center(
                   child: _buildHeroCircleAction(
-                    icon: Icons.ios_share_rounded,
-                    tooltip: 'Bagikan Destinasi',
-                    onTap: _openFrontend2ShareSheet,
+                    icon: Icons.share_rounded,
+                    tooltip: 'Bagikan Poster Foto',
+                    onTap: _openSharePosterSheet,
                   ),
                 ),
               ),
@@ -600,7 +600,7 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
               ),
               const SizedBox(width: 8),
               OutlinedButton.icon(
-                onPressed: _openFrontend2ShareSheet,
+                onPressed: _openSharePosterSheet,
                   icon: const Icon(Icons.share_rounded, size: 14),
                 label: const Text(
                   'Bagikan',
@@ -650,7 +650,7 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                   ),
                   InkWell(
                     borderRadius: BorderRadius.circular(999),
-                    onTap: _openFrontend2ShareSheet,
+                    onTap: _openSharePosterSheet,
                     child: Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 10,
