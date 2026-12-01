@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_tokens.dart';
-import '../../../saved/presentation/widgets/destination_story_share_sheet.dart';
+import '../../../fe1_visual_map/destination_detail/widgets/destination_share_poster_sheet.dart';
 import '../../../saved/services/destination_review_store.dart';
 import '../../models/open_trip_model.dart';
 import 'destination_panorama_sheet.dart';
@@ -64,13 +64,9 @@ class _OpenTripCardState extends State<OpenTripCard> {
   }
 
   void _openShareSheet() {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (_) => DestinationStoryShareSheet.forOpenTrip(
-        trip: widget.trip,
-      ),
+    showOpenTripSharePosterSheet(
+      context,
+      trip: widget.trip,
     );
   }
 

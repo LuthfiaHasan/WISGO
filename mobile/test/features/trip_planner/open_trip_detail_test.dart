@@ -213,5 +213,33 @@ void main() {
 
       expect(find.text('DETAIL TRIP'), findsOneWidget);
     });
+
+    testWidgets('7. Berbagi Trip Go menampilkan Poster Lokasi & Emas Minang seperti Beranda', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(430, 932));
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: OpenTripDetailSheet(trip: testTrip),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('Bagikan Trip Go'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Bagikan Poster Trip Go'), findsOneWidget);
+      expect(find.text('Poster Lokasi'), findsOneWidget);
+      expect(find.text('Emas Minang'), findsOneWidget);
+      expect(find.text('Simpan'), findsOneWidget);
+      expect(find.text('Bagikan sebagai Foto'), findsOneWidget);
+
+      // Pindah ke tab Emas Minang dan pastikan statistik Trip Go tampil
+      await tester.tap(find.text('Emas Minang'));
+      await tester.pumpAndSettle();
+      expect(find.text('WISGO TRIP GO'), findsOneWidget);
+      expect(find.text('Biaya / Org'), findsOneWidget);
+    });
   });
 }
