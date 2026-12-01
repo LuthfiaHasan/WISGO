@@ -77,6 +77,15 @@ class _DestinationClosureReportSheetState
   }
 
   @override
+  void didUpdateWidget(covariant DestinationClosureReportSheet oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.destination != null &&
+        widget.destination?.id != oldWidget.destination?.id) {
+      _selectedDestination = widget.destination!;
+    }
+  }
+
+  @override
   void dispose() {
     _reasonController.dispose();
     _descController.dispose();
@@ -511,16 +520,55 @@ class _DestinationClosureReportSheetState
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          _selectedDestination.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.ink,
+                        if (widget.destination == null)
+                          DropdownButtonHideUnderline(
+                            child: DropdownButton<String>(
+                              value: _selectedDestination.id,
+                              isExpanded: true,
+                              isDense: true,
+                              icon: const Icon(
+                                Icons.keyboard_arrow_down_rounded,
+                                size: 18,
+                                color: AppColors.forest,
+                              ),
+                              style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.ink,
+                              ),
+                              items: kAllSumbarDestinations
+                                  .map(
+                                    (dest) => DropdownMenuItem<String>(
+                                      value: dest.id,
+                                      child: Text(
+                                        dest.title,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                  )
+                                  .toList(),
+                              onChanged: (newId) {
+                                if (newId == null) return;
+                                final found = kAllSumbarDestinations.firstWhere(
+                                  (d) => d.id == newId,
+                                  orElse: () => _selectedDestination,
+                                );
+                                setState(() => _selectedDestination = found);
+                              },
+                            ),
+                          )
+                        else
+                          Text(
+                            _selectedDestination.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.ink,
+                            ),
                           ),
-                        ),
                         const SizedBox(height: 2),
                         Text(
                           _selectedDestination.subRegion,

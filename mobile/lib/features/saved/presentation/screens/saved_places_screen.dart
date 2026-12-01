@@ -575,6 +575,10 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
     TripETicketStore.instance.removeListener(_handleNewETicket);
     OrganizerNotificationBridge.latestNotif
         .removeListener(_handleAdminVerificationNotif);
+    DestinationClosureReportService.instance.reports
+        .removeListener(_handleClosureUpdates);
+    DestinationClosureReportService.instance.closedDestinations
+        .removeListener(_handleClosureUpdates);
     _exploreScrollController?.dispose();
     _petaScrollController.dispose();
     _searchController.dispose();
@@ -645,6 +649,56 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
     });
   }
 
+  void _handleClosureUpdates() {
+    if (!mounted) return;
+    final reports = DestinationClosureReportService.instance.reports.value;
+    final closedMap = DestinationClosureReportService.instance.closedDestinations.value;
+    bool changed = false;
+
+    for (final r in reports) {
+      if (r.id == 'REP-2026-001') continue; // sample lama
+      final notifId = 'notif_closure_rep_${r.id}';
+      if (!_appNotifications.any((n) => n['id'] == notifId)) {
+        _appNotifications.insert(0, {
+          'id': notifId,
+          'title': r.status == 'approved_closed'
+              ? 'Lokasi Ditutup Resmi: ${r.destinationTitle}'
+              : 'Laporan Lapangan Terkirim: ${r.destinationTitle}',
+          'message': r.status == 'approved_closed'
+              ? 'Penyebab: ${r.category}. Akses lokasi dinonaktifkan demi keselamatan.'
+              : 'Menunggu verifikasi Tim Mitigasi • Penyebab: ${r.category}',
+          'time': 'Baru saja',
+          'isRead': false,
+          'type': r.status == 'approved_closed' ? 'closure_alert' : 'closure_report',
+          'destinationId': r.destinationId,
+        });
+        changed = true;
+      }
+    }
+
+    for (final status in closedMap.values) {
+      if (status.destinationId == 'dest_lembah_anai_lama' ||
+          status.destinationId == 'nyarai-terpencil') {
+        continue; // seed bawaan
+      }
+      final notifId = 'notif_closure_closed_${status.destinationId}';
+      if (!_appNotifications.any((n) => n['id'] == notifId)) {
+        _appNotifications.insert(0, {
+          'id': notifId,
+          'title': 'Peringatan Penutupan: ${status.destinationTitle}',
+          'message': '${status.reason} (${status.verifiedBy})',
+          'time': 'Baru saja',
+          'isRead': false,
+          'type': 'closure_alert',
+          'destinationId': status.destinationId,
+        });
+        changed = true;
+      }
+    }
+
+    if (changed) setState(() {});
+  }
+
   @override
   void initState() {
     super.initState();
@@ -667,6 +721,10 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
     TripETicketStore.instance.addListener(_handleNewETicket);
     OrganizerNotificationBridge.latestNotif
         .addListener(_handleAdminVerificationNotif);
+    DestinationClosureReportService.instance.reports
+        .addListener(_handleClosureUpdates);
+    DestinationClosureReportService.instance.closedDestinations
+        .addListener(_handleClosureUpdates);
     _activeTabIndex = widget.initialTabIndex;
     _isOfflineMode =
         widget.initialOfflineMode || NetworkGpsMonitorService.instance.isOffline;
@@ -4860,6 +4918,16 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                                   iconColor = AppColors.danger;
                                   iconBg = AppColors.dangerBg;
                                   break;
+                                case 'closure_alert':
+                                  notifIcon = Icons.block_rounded;
+                                  iconColor = AppColors.danger;
+                                  iconBg = AppColors.dangerBg;
+                                  break;
+                                case 'closure_report':
+                                  notifIcon = Icons.report_problem_rounded;
+                                  iconColor = AppColors.terracotta;
+                                  iconBg = AppColors.warningBg;
+                                  break;
                                 case 'eticket':
                                   notifIcon = Icons.confirmation_number_rounded;
                                   iconColor = AppColors.forest;
@@ -4928,6 +4996,32 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                                             .findByCode(notif['ticketCode'] as String);
                                         if (ticket != null) {
                                           showTripETicketSheet(context, ticket);
+                                        }
+                                      } else if ((type == 'closure_alert' ||
+                                              type == 'closure_report') &&
+                                          notif['destinationId'] != null) {
+                                        final destId =
+                                            notif['destinationId'] as String;
+                                        final matchedPlace =
+                                            kAllSumbarDestinations.firstWhere(
+                                          (d) => d.id == destId,
+                                          orElse: () =>
+                                              kAllSumbarDestinations.first,
+                                        );
+                                        final closure =
+                                            DestinationClosureReportService
+                                                .instance
+                                                .getClosureStatus(destId);
+                                        if (closure != null) {
+                                          _showDestinationClosedDialog(
+                                            context,
+                                            matchedPlace,
+                                            closure,
+                                          );
+                                        } else {
+                                          _openDestinationDetailModal(
+                                            matchedPlace,
+                                          );
                                         }
                                       } else if (type == 'readiness_reminder' && notif['tripId'] != null) {
                                         final tripId = notif['tripId'] as String;

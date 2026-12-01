@@ -4,6 +4,7 @@ import '../../../../core/network/auth_guard.dart';
 import '../../../../core/services/api_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../fe1_visual_map/destination_detail/widgets/destination_share_poster_sheet.dart';
+import '../../../reports/services/destination_closure_report_service.dart';
 import '../../models/open_trip_model.dart';
 import 'open_trip_offline_rules_sheet.dart';
 import 'open_trip_payment_sheet.dart';
@@ -149,6 +150,23 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
   Future<void> _handleJoinTrip() async {
     final allowed = AuthGuard.check(context);
     if (!allowed) return;
+
+    final closure = DestinationClosureReportService.instance.findClosureForTrip(
+      destinationId: _currentTrip.destinationId,
+      destinationTitle: _currentTrip.singleDestination,
+    );
+    if (closure != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppColors.terracotta,
+          behavior: SnackBarBehavior.floating,
+          content: Text(
+            'Trip Go ditangguhkan: ${closure.destinationTitle} sedang ditutup (${closure.reason}).',
+          ),
+        ),
+      );
+      return;
+    }
 
     if (_isQuotaFull) {
       ScaffoldMessenger.of(context).showSnackBar(

@@ -239,4 +239,28 @@ class DestinationClosureReportService {
   DestinationClosureStatus? getClosureStatus(String destinationId) {
     return closedDestinations.value[destinationId];
   }
+
+  /// Mencocokkan status penutupan lokasi dengan paket Open Trip (berdasarkan ID atau nama destinasi)
+  DestinationClosureStatus? findClosureForTrip({
+    required String destinationId,
+    required String destinationTitle,
+  }) {
+    final map = closedDestinations.value;
+    if (map.containsKey(destinationId)) return map[destinationId];
+
+    final targetLower = destinationTitle.toLowerCase();
+    for (final status in map.values) {
+      final closedLower = status.destinationTitle.toLowerCase();
+      final closedIdWords = status.destinationId.split('-').where((w) => w.length >= 4);
+      if (targetLower.contains(closedLower) || closedLower.contains(targetLower)) {
+        return status;
+      }
+      for (final kw in closedIdWords) {
+        if (kw != 'terpencil' && kw != 'padang' && targetLower.contains(kw)) {
+          return status;
+        }
+      }
+    }
+    return null;
+  }
 }
