@@ -860,7 +860,8 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
                   <span>Paspor Digital Minang (10 Spot Stempel Resmi Gubernur)</span>
                 </h2>
                 <p className="text-xs text-[#4A5248] mt-0.5">
-                  Pantau capaian stempel GPS (&lt;500m) tiap wisatawan dan terbitkan E-Sertifikat Gubernur.
+                  Pantau capaian stempel GPS (&lt;500m) tiap wisatawan &amp; audit klaim E-Sertifikat Gubernur.
+                  Desain sertifikat dirender otomatis di aplikasi Mobile &amp; nomor resmi diterbitkan Backend saat 10/10 stempel.
                 </p>
               </div>
 
@@ -1110,7 +1111,7 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
           <div>
             <h2 className="text-base font-extrabold text-[#1B1F1A] flex items-center gap-2">
               <Share2 className="w-5 h-5 text-[#F26B4B]" />
-              <span>Template Share Jejak WISGO (Stiker Transparan PNG &amp; Kartu Penuh)</span>
+              <span>Branding Kartu Foto Share Mobile (Watermark &amp; Tautan QR Unduh)</span>
             </h2>
             <p className="text-xs text-[#4A5248] mt-0.5">
               Selaras dengan 2 mode berbagi Jejak WISGO pada aplikasi mobile: Stiker Overlay 3-Blok Transparan &amp; Kartu Foto Penuh.

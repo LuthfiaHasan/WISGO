@@ -528,7 +528,7 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
             }`}
         >
           <UserCheck className="w-4 h-4" />
-          <span>Verifikasi Penyelenggara (5 Info + 2 KYC)</span>
+          <span>Verifikasi Penyelenggara (Upload e-KTP)</span>
           {pendingOrganizersCount > 0 && (
             <span className="px-2 py-0.5 rounded-full text-[10px] bg-amber-500 text-white font-black animate-pulse">
               {pendingOrganizersCount} Menunggu
@@ -908,7 +908,7 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
                 Verifikasi &amp; Legalitas Penyelenggara Trip Go
               </h3>
               <p className="text-xs text-[#4A5248] mt-0.5">
-                Pemeriksaan 7 poin legalitas: e-KTP Dukcapil, Liveness wajah, SK Pokdarwis/Nagari, dan Sertifikat Pemandu HPI/BNSP.
+                Pemeriksaan legalitas penyelenggara: Upload e-KTP Dukcapil, SK Pokdarwis/Nagari, dan Sertifikat Pemandu HPI/BNSP.
               </p>
             </div>
             <div className="flex items-center gap-2 text-xs font-bold text-[#4A5248]">
@@ -1923,7 +1923,7 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
             <div className="p-5 border-b border-[#234B24]/10 bg-[#F6F3EC] flex items-center justify-between">
               <div>
                 <span className="text-[10px] font-black uppercase tracking-wider text-[#166534] px-2 py-0.5 rounded bg-emerald-100 border border-emerald-300">
-                  5 Info Publik + 2 Validasi KYC Internal (e-KTP &amp; Wajah)
+                  5 Info Publik + Validasi KYC Internal (Upload e-KTP)
                 </span>
                 <h3 className="text-base font-extrabold text-[#1B1F1A] mt-1">
                   {selectedOrganizerFor7Points.name}
@@ -1956,23 +1956,10 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
               <div className="p-3 rounded-xl bg-[#F6F3EC] border border-[#234B24]/10 flex items-start gap-2.5">
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
                 <div>
-                  <strong className="text-[#1B1F1A] block">2. Dokumen Fisik e-KTP Asli</strong>
+                  <strong className="text-[#1B1F1A] block">2. Dokumen Fisik e-KTP Asli (≤250 KB)</strong>
                   <span className="text-[#4A5248] text-[11px]">
                     {selectedOrganizerFor7Points.ktp_upload_status ||
-                      'Dokumen e-KTP Terunggah & Valid'}
-                  </span>
-                </div>
-              </div>
-
-              <div className="p-3 rounded-xl bg-[#F6F3EC] border border-[#234B24]/10 flex items-start gap-2.5">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                <div>
-                  <strong className="text-[#1B1F1A] block">
-                    3. Verifikasi Biometrik Wajah (Liveness Test)
-                  </strong>
-                  <span className="text-emerald-700 font-semibold text-[11px]">
-                    {selectedOrganizerFor7Points.face_verification_status ||
-                      'Verifikasi Wajah Liveness Lolos (99.2%)'}
+                      'Dokumen e-KTP Terunggah & Valid (Verifikasi wajah dinonaktifkan sesuai alur terbaru)'}
                   </span>
                 </div>
               </div>
@@ -1981,7 +1968,7 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
                 <ShieldCheck className="w-4 h-4 text-[#234B24] shrink-0 mt-0.5" />
                 <div>
                   <strong className="text-[#1B1F1A] block">
-                    4. Lisensi Kepemanduan HPI / Pokdarwis
+                    3. Lisensi Kepemanduan HPI / Pokdarwis
                   </strong>
                   <span className="text-[#234B24] font-mono text-[11px]">
                     {selectedOrganizerFor7Points.license_number || 'SK Lisensi Pramuwisata HPI Aktif'}
@@ -2097,16 +2084,16 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
                 </div>
               </div>
 
-              {/* Langkah 2: Upload e-KTP (<=250KB) + Live Face Camera */}
+              {/* Langkah 2: Upload e-KTP (<=250KB) — Verifikasi wajah dihapus sesuai Frontend-2 */}
               <div className="p-4 rounded-2xl bg-white border border-[#CFD8BE] flex items-center justify-between gap-3">
                 <div className="space-y-0.5">
                   <span className="text-[10px] font-black uppercase text-[#234B24] block">
-                    Langkah 2 · e-KTP (≤250 KB) &amp; Verifikasi Wajah Live
+                    Langkah 2 · Upload e-KTP Penyelenggara (≤250 KB)
                   </span>
                   <span className="font-bold text-[#1B1F1A] block">
                     {reviewingTrip.organizer_ktp_uploaded
-                      ? `e-KTP terunggah (${reviewingTrip.organizer_ktp_size_kb ?? 180} KB) & Foto Wajah Live terverifikasi`
-                      : 'Belum mengunggah e-KTP / Foto Wajah Live'}
+                      ? `Dokumen e-KTP terunggah (${reviewingTrip.organizer_ktp_size_kb ?? 180} KB)`
+                      : 'Belum mengunggah dokumen e-KTP'}
                   </span>
                 </div>
                 <span
@@ -2116,7 +2103,7 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
                       : 'bg-red-100 text-red-700'
                   }`}
                 >
-                  {reviewingTrip.organizer_ktp_uploaded ? '✓ KYC Lengkap' : '✕ Belum'}
+                  {reviewingTrip.organizer_ktp_uploaded ? '✓ e-KTP Valid' : '✕ Belum'}
                 </span>
               </div>
 

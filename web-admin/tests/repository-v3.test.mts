@@ -396,7 +396,8 @@ test('14. DestinationReportsRepo soft-closes locations without deleting history 
 
 test('15. Destination Icon Pack registry & icon_key/icon_asset persistence with safe fallback', async () => {
   const iconMod = await import('../src/data/destinationIcons.ts');
-  assert.equal(iconMod.DESTINATION_ICON_PACK.length, 37);
+  assert.equal(iconMod.DESTINATION_ICON_PACK.length, 38);
+  assert.ok(iconMod.DESTINATION_ICON_PACK.some((i) => i.key === 'cat_tripgo'));
 
   // Fallback for legacy destination without icon_key
   const fallback = iconMod.resolveDestinationIconItem(undefined, 'Budaya & Nagari', 'Istano Basa Pagaruyung');
