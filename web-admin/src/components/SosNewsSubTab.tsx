@@ -92,7 +92,7 @@ export const SosNewsSubTab: React.FC<SosNewsSubTabProps> = ({
           showToast(
             res.online
               ? `Berhasil menyinkronkan berita Sumatera Barat dari sumbarkita.id & sumbar.antaranews.com (${res.news.length} berita aktif).`
-              : 'Menampilkan berita terkurasi sumbarkita.id & sumbar.antaranews.com dari penyimpanan lokal V3.',
+              : 'Menampilkan berita terkurasi sumbarkita.id & sumbar.antaranews.com dari penyimpanan lokal.',
             'success'
           );
         }
@@ -270,16 +270,15 @@ export const SosNewsSubTab: React.FC<SosNewsSubTabProps> = ({
             </span>
             {backendOnline && (
               <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-50 text-sky-800 border border-sky-200">
-                Live Endpoint BE-1 Aktif
+                Sinkronisasi RSS Aktif
               </span>
             )}
           </div>
           <p className="text-xs text-[#4A5248]">
-            Kurasi berita resmi kebencanaan &amp; wisata dari{' '}
+            Sinkronisasi RSS live &amp; kurasi berita kebencanaan/wisata dari{' '}
             <strong className="text-[#234B24]">sumbarkita.id</strong> &amp;{' '}
-            <strong className="text-red-800">sumbar.antaranews.com</strong> (endpoint{' '}
-            <code className="font-mono font-bold">/api/v1/spatial/news</code>). Admin mengatur status tayang,
-            level bahaya, himbauan resmi Dispar, serta input rilis darurat manual untuk layar Siaga SOS Mobile.
+            <strong className="text-red-800">sumbar.antaranews.com</strong>. Admin mengatur status tayang,
+            level bahaya, himbauan resmi Dispar, serta rilis darurat manual untuk layar Siaga SOS Mobile.
           </p>
         </div>
 

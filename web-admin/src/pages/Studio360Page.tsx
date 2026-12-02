@@ -117,42 +117,34 @@ export const Studio360Page: React.FC<Studio360PageProps> = ({
       ctx.clearRect(0, 0, width, height);
 
       if (img.complete && img.naturalWidth > 0) {
-        const fovX = 95 / Math.max(0.6, zoomLevel);
-        const fovY = fovX * (height / width);
+        // Seamless mirrored 360° tiling (selaras Mobile virtual_tour_360_screen.dart — bebas garis sambungan tengah)
+        const zoom = Math.max(1.0, Math.min(2.2, zoomLevel));
+        const tileH = Math.round(height * 1.18 * zoom);
+        const imgAspect = img.naturalWidth / Math.max(1, img.naturalHeight);
+        const tileW = Math.max(width, Math.round(tileH * imgAspect));
+        const cycleW = tileW * 2; // 1 normal + 1 mirrored = 360° seamless loop
+
         const normYaw = ((cameraYaw % 360) + 360) % 360;
-        const normPitch = Math.max(-65, Math.min(65, cameraPitch));
+        const offsetX = (normYaw / 360) * cycleW;
 
-        const srcXDeg = normYaw - fovX / 2;
-        const srcYDeg = Math.max(0, Math.min(180 - fovY, 90 - normPitch - fovY / 2));
+        const clampedPitch = Math.max(-22, Math.min(22, cameraPitch));
+        const maxShiftY = Math.max(0, (tileH - height) / 2);
+        const drawY = -maxShiftY + (clampedPitch / 22) * maxShiftY;
 
-        const srcX = (srcXDeg / 360) * img.naturalWidth;
-        const srcY = (srcYDeg / 180) * img.naturalHeight;
-        const srcW = (fovX / 360) * img.naturalWidth;
-        const srcH = (fovY / 180) * img.naturalHeight;
-
-        if (srcXDeg < 0) {
-          const leftDeg = -srcXDeg;
-          const leftW = (leftDeg / fovX) * width;
-          const src1X = ((360 - leftDeg) / 360) * img.naturalWidth;
-          const src1W = (leftDeg / 360) * img.naturalWidth;
-          ctx.drawImage(img, src1X, srcY, src1W, srcH, 0, 0, leftW, height);
-
-          const rightDeg = fovX - leftDeg;
-          const rightW = width - leftW;
-          const src2W = (rightDeg / 360) * img.naturalWidth;
-          ctx.drawImage(img, 0, srcY, src2W, srcH, leftW, 0, rightW, height);
-        } else if (srcXDeg + fovX > 360) {
-          const rightSpan = 360 - srcXDeg;
-          const w1 = (rightSpan / fovX) * width;
-          const src1W = (rightSpan / 360) * img.naturalWidth;
-          ctx.drawImage(img, srcX, srcY, src1W, srcH, 0, 0, w1, height);
-
-          const wrapSpan = fovX - rightSpan;
-          const w2 = width - w1;
-          const src2W = (wrapSpan / 360) * img.naturalWidth;
-          ctx.drawImage(img, 0, srcY, src2W, srcH, w1, 0, w2, height);
-        } else {
-          ctx.drawImage(img, srcX, srcY, srcW, srcH, 0, 0, width, height);
+        const startIdx = Math.floor(offsetX / tileW) - 1;
+        for (let i = startIdx; i <= startIdx + 3; i++) {
+          const drawX = i * tileW - offsetX;
+          if (drawX + tileW < 0 || drawX > width) continue;
+          const isMirrored = Math.abs(i) % 2 === 1;
+          ctx.save();
+          if (isMirrored) {
+            ctx.translate(drawX + tileW, drawY);
+            ctx.scale(-1, 1);
+            ctx.drawImage(img, 0, 0, tileW, tileH);
+          } else {
+            ctx.drawImage(img, drawX, drawY, tileW, tileH);
+          }
+          ctx.restore();
         }
       }
     };
@@ -180,7 +172,7 @@ export const Studio360Page: React.FC<Studio360PageProps> = ({
       const next = prev - dx * sensitivity;
       return ((((next + 180) % 360) + 360) % 360) - 180;
     });
-    setCameraPitch((prev) => Math.max(-65, Math.min(65, prev + dy * sensitivity)));
+    setCameraPitch((prev) => Math.max(-22, Math.min(22, prev + dy * sensitivity)));
   };
 
   const handleMouseUp = () => {
@@ -342,29 +334,41 @@ export const Studio360Page: React.FC<Studio360PageProps> = ({
               )}
             </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                setEditingScene(null);
-                setSceneTitle('');
-                setSceneType('aerial');
-                setSceneUrl('');
-                setScenePitch(0);
-                setSceneYaw(0);
-                setIsSceneModalOpen(true);
-              }}
-              className="h-9 px-3.5 rounded-xl bg-[#234B24] hover:bg-[#1B3B1C] text-[#F6F3EC] font-bold text-xs inline-flex items-center gap-1.5"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Tambah Scene 360°</span>
-            </button>
+            <div className="flex items-center gap-2">
+              {activeScene && (
+                <button
+                  type="button"
+                  onClick={handleSaveDefaultCamera}
+                  className="h-9 px-3.5 rounded-xl bg-[#F6F3EC] hover:bg-[#E4E9DA] border border-[#234B24]/15 text-[#234B24] font-bold text-xs inline-flex items-center gap-1.5 transition"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  <span>Simpan Sudut Awal</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingScene(null);
+                  setSceneTitle('');
+                  setSceneType('aerial');
+                  setSceneUrl('');
+                  setScenePitch(0);
+                  setSceneYaw(0);
+                  setIsSceneModalOpen(true);
+                }}
+                className="h-9 px-3.5 rounded-xl bg-[#234B24] hover:bg-[#1B3B1C] text-[#F6F3EC] font-bold text-xs inline-flex items-center gap-1.5"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Tambah Scene 360°</span>
+              </button>
+            </div>
           </div>
 
-          {/* Pure Panorama Canvas */}
+          {/* Pure Panorama Canvas — Clean Mobile-Style HUD */}
           <div
             ref={canvasContainerRef}
-            className={`relative bg-[#1B1F1A] rounded-3xl overflow-hidden border-2 border-[#234B24]/20 shadow-xl ${
-              isFullscreen ? 'fixed inset-4 z-50' : 'h-[480px]'
+            className={`relative bg-[#1B1F1A] rounded-3xl overflow-hidden border border-[#234B24]/15 shadow-lg ${
+              isFullscreen ? 'fixed inset-4 z-50' : 'h-[500px]'
             }`}
           >
             <canvas
@@ -378,44 +382,33 @@ export const Studio360Page: React.FC<Studio360PageProps> = ({
               className="w-full h-full object-cover cursor-grab active:cursor-grabbing select-none"
             />
 
-            {/* Top HUD */}
-            <div className="absolute top-4 left-4 right-4 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
-              <div className="bg-black/65 backdrop-blur-md text-white px-4 py-2 rounded-2xl border border-white/15 pointer-events-auto">
-                <div className="text-[10px] font-bold uppercase tracking-wider text-[#A7F3D0]">
-                  Pure Panorama 360° · {activeScene?.scene_type === 'ground' ? 'Sudut Dekat (Ground)' : 'Panorama Luas (Aerial)'}
-                </div>
-                <div className="text-sm font-extrabold">
-                  {activeScene?.title || `${selectedDestination?.name} � Panorama Bawaan`}
-                </div>
+            {/* Soft bottom vignette for clean contrast */}
+            <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/45 via-black/15 to-transparent pointer-events-none" />
+
+            {/* Minimal Top HUD (Clean seperti Mobile) */}
+            <div className="absolute top-4 left-4 right-4 flex items-center justify-between gap-2 pointer-events-none">
+              <div className="bg-black/35 backdrop-blur-md text-white px-3.5 py-1.5 rounded-full border border-white/15 inline-flex items-center gap-2 pointer-events-auto max-w-[70%]">
+                <span className="px-2 py-0.5 rounded-full bg-white/15 text-[10px] font-extrabold uppercase tracking-wider text-[#A7F3D0] shrink-0">
+                  360° {activeScene?.scene_type === 'ground' ? 'Ground' : 'Aerial'}
+                </span>
+                <span className="text-xs font-bold truncate">
+                  {activeScene?.title || ` — Panorama 360°`}
+                </span>
               </div>
 
-              <div className="flex items-center gap-2 pointer-events-auto">
-                <div className="bg-black/65 backdrop-blur-md text-white px-3 py-2 rounded-xl border border-white/15 text-[11px] font-mono">
-                  Yaw: <strong>{Math.round(cameraYaw)}°</strong> · Pitch:{' '}
-                  <strong>{Math.round(cameraPitch)}°</strong> · Zoom:{' '}
-                  <strong>{zoomLevel.toFixed(1)}x</strong>
-                </div>
-                {activeScene && (
-                  <button
-                    type="button"
-                    onClick={handleSaveDefaultCamera}
-                    className="px-3.5 py-2 rounded-xl bg-[#1E9E5A] hover:bg-[#178248] text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-md"
-                  >
-                    <Save className="w-3.5 h-3.5" />
-                    <span>Simpan Sudut Pandang Default</span>
-                  </button>
-                )}
+              <div className="bg-black/30 backdrop-blur-md text-white/90 px-3 py-1.5 rounded-full border border-white/15 text-[11px] font-mono pointer-events-auto">
+                {Math.round(cameraYaw)}° · {Math.round(cameraPitch)}° · {zoomLevel.toFixed(1)}x
               </div>
             </div>
 
-            {/* Bottom Controls */}
-            <div className="absolute bottom-4 left-4 right-4 flex items-center justify-between pointer-events-none">
-              <div className="bg-black/65 backdrop-blur-md text-white/90 px-3.5 py-2 rounded-xl text-[11px] font-medium pointer-events-auto flex items-center gap-2">
-                <Compass className="w-4 h-4 text-[#A7F3D0]" />
-                <span>Geser layar untuk melihat sekeliling 360° tanpa gangguan pin mengambang.</span>
+            {/* Minimal Bottom Controls */}
+            <div className="absolute bottom-4 left-4 right-4 flex items-center justify-between gap-2 pointer-events-none">
+              <div className="bg-black/35 backdrop-blur-md text-white/90 px-3.5 py-1.5 rounded-full border border-white/10 text-[11px] font-medium pointer-events-auto inline-flex items-center gap-1.5">
+                <Compass className="w-3.5 h-3.5 text-[#A7F3D0]" />
+                <span>Geser untuk jelajah 360°</span>
               </div>
 
-              <div className="flex items-center gap-1.5 bg-black/65 backdrop-blur-md p-1.5 rounded-2xl border border-white/15 pointer-events-auto">
+              <div className="flex items-center gap-1 bg-black/35 backdrop-blur-md p-1 rounded-full border border-white/15 pointer-events-auto">
                 <button
                   type="button"
                   onClick={() => setZoomLevel((z) => Math.max(0.8, Number((z - 0.2).toFixed(1))))}

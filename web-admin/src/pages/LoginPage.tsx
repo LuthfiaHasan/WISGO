@@ -221,7 +221,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                 backendOnline ? 'bg-[#1E9E5A] animate-pulse' : 'bg-[#F59E0B]'
               }`}
             />
-            <span>{backendOnline ? 'Sistem Online' : 'Mode Lokal V3'}</span>
+            <span>{backendOnline ? 'Server Terhubung' : 'Mode Offline'}</span>
           </span>
         </div>
 

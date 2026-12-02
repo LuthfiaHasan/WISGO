@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
-  Globe,
   Info,
   Menu,
   X,
@@ -115,8 +114,8 @@ export const App: React.FC = () => {
         if (notify) {
           showToast(
             health.online
-              ? 'Data berhasil disinkronkan dengan Database Utama WISGO.'
-              : 'Data berhasil dimuat ulang dari penyimpanan lokal V3 tersinkronisasi.',
+              ? 'Data berhasil disinkronkan dengan server utama WISGO.'
+              : 'Data dimuat dari penyimpanan lokal (mode offline).',
             'info'
           );
         }
@@ -151,8 +150,8 @@ export const App: React.FC = () => {
     if (res.syncedRemote) setBackendOnline(true);
     showToast(
       res.syncedRemote
-        ? `${message} (Tersinkron ke Backend Go)`
-        : `${message} (Tersimpan lokal — backend offline)`,
+        ? `${message} (Tersimpan ke server)`
+        : `${message} (Tersimpan lokal)`,
       'success'
     );
   };
@@ -165,8 +164,8 @@ export const App: React.FC = () => {
     }
     showToast(
       res.syncedRemote
-        ? `${message} (Dihapus dari Backend Go)`
-        : `${message} (Dihapus lokal — backend offline)`,
+        ? `${message} (Dihapus dari server)`
+        : `${message} (Dihapus lokal)`,
       'info'
     );
   };
@@ -251,30 +250,34 @@ export const App: React.FC = () => {
     switch (activeMenu) {
       case 'destinations':
         return (
-          <DestinationsPage
-            destinations={destinations}
-            backendOnline={backendOnline}
-            loading={loading}
-            onRefresh={() => loadSystemData(true)}
-            onSaveDestination={handleSaveDestination}
-            onDeleteDestination={handleDeleteDestination}
-            onOpenTariffManager={handleOpenTariffManager}
-            onOpenSmartQRModal={(dest) => setSmartQRModalDest(dest)}
-            showToast={showToast}
-          />
+          <div className="p-4 sm:p-6 lg:p-8">
+            <DestinationsPage
+              destinations={destinations}
+              backendOnline={backendOnline}
+              loading={loading}
+              onRefresh={() => loadSystemData(true)}
+              onSaveDestination={handleSaveDestination}
+              onDeleteDestination={handleDeleteDestination}
+              onOpenTariffManager={handleOpenTariffManager}
+              onOpenSmartQRModal={(dest) => setSmartQRModalDest(dest)}
+              showToast={showToast}
+            />
+          </div>
         );
       case 'tariffs_qr':
         return (
-          <TariffsAndQRPage
-            destinations={destinations}
-            selectedDestinationId={selectedTariffDestId}
-            onSelectDestinationId={setSelectedTariffDestId}
-            onSaveDestination={handleSaveDestination}
-          />
+          <div className="p-4 sm:p-6 lg:p-8">
+            <TariffsAndQRPage
+              destinations={destinations}
+              selectedDestinationId={selectedTariffDestId}
+              onSelectDestinationId={setSelectedTariffDestId}
+              onSaveDestination={handleSaveDestination}
+            />
+          </div>
         );
       case 'cms_360':
         return (
-          <div className="p-6 lg:p-8">
+          <div className="p-4 sm:p-6 lg:p-8">
             <Studio360Page
               destinations={destinations}
               onUpdateDestinations={setDestinations}
@@ -286,13 +289,13 @@ export const App: React.FC = () => {
         );
       case 'challenges':
         return (
-          <div className="p-6 lg:p-8">
+          <div className="p-4 sm:p-6 lg:p-8">
             <ChallengePage destinations={destinations} showToast={showToast} />
           </div>
         );
       case 'command_center':
         return (
-          <div className="p-6 lg:p-8">
+          <div className="p-4 sm:p-6 lg:p-8">
             <CommandCenterPage
               showToast={showToast}
               onUpdateBadgeCount={(openPungli, activeHazardCount) => {
@@ -303,7 +306,7 @@ export const App: React.FC = () => {
         );
       case 'trip_go':
         return (
-          <div className="p-6 lg:p-8">
+          <div className="p-4 sm:p-6 lg:p-8">
             <TripGoPage
               destinations={destinations}
               onTripsChanged={() => setTripGoCount(OpenTripsRepo.getAll().length)}
@@ -313,7 +316,7 @@ export const App: React.FC = () => {
         );
       case 'dispar_analytics':
         return (
-          <div className="p-6 lg:p-8">
+          <div className="p-4 sm:p-6 lg:p-8">
             <ExecutiveAnalyticsPage
               destinations={destinations}
               showToast={showToast}
@@ -364,7 +367,7 @@ export const App: React.FC = () => {
       />
 
       <main className="flex-1 min-w-0 overflow-x-clip relative flex flex-col">
-        <header className="no-print sticky top-0 z-30 h-14 bg-[#F6F3EC]/90 backdrop-blur-md border-b border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.04)] px-4 lg:px-8 flex items-center justify-between gap-3 shrink-0 transition-all">
+        <header className="no-print sticky top-0 z-20 h-14 bg-[#F6F3EC]/95 backdrop-blur-md border-b border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.04)] px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-3 shrink-0 transition-all">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -399,22 +402,14 @@ export const App: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-2.5 shrink-0">
-            <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/80 border border-[#234B24]/10 text-[11px] font-bold text-[#234B24]">
+            <span className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/90 border border-[#234B24]/12 text-[11px] font-bold text-[#234B24]">
               <span
                 className={`w-1.5 h-1.5 rounded-full ${
                   backendOnline ? 'bg-[#1E9E5A] animate-pulse' : 'bg-[#F59E0B]'
                 }`}
               />
-              <span>{backendOnline ? 'Backend Live' : 'Sinkron Lokal V3'}</span>
+              <span>{backendOnline ? 'Server Terhubung' : 'Mode Offline'}</span>
             </span>
-            <button
-              type="button"
-              onClick={() => setPublicView('landing')}
-              className="hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/80 hover:bg-white border border-[#234B24]/10 text-[11px] font-bold text-[#234B24] transition"
-            >
-              <Globe className="w-3.5 h-3.5" />
-              <span>Beranda Publik</span>
-            </button>
             <span className="lg:hidden px-2.5 py-1 rounded-full bg-[#234B24] text-[#F6F3EC] font-bold text-[11px]">
               {activeLabelMap[activeMenu]}
             </span>

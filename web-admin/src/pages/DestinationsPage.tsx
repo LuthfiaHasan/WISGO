@@ -53,8 +53,10 @@ import {
 import {
   CategoriesRepo,
   DestinationReportsRepo,
+  NewTourRepo,
   NotifikasiRepo,
 } from '../services/dbRepository';
+import { TabCountBadge } from '../components/ui/StatusBadge';
 import { CategoryManagerModal } from '../components/CategoryManagerModal';
 import { DestinationReportsSubTab } from '../components/DestinationReportsSubTab';
 import { DestinationIconPicker } from '../components/DestinationIconPicker';
@@ -781,7 +783,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
   };
 
   return (
-    <div className="p-6 lg:p-8 space-y-6 no-print">
+    <div className="space-y-6 no-print">
       <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-xl lg:text-2xl font-extrabold text-[#1B1F1A] tracking-tight">
@@ -835,20 +837,32 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
       >
         {(
           [
-            { key: 'directory', label: 'Direktori Destinasi', icon: <img src="/assets/icons/ikon-kategori/cat_wisata.png" alt="" className="w-4 h-4 object-contain shrink-0" />, count: destinations.length },
+            { key: 'directory', label: 'Direktori Destinasi', icon: <img src="/assets/icons/ikon-kategori/cat_wisata.png" alt="" className="w-4 h-4 object-contain shrink-0" />, count: destinations.length, highlight: 'none' as const },
             { key: 'minang_dictionary', label: 'Kamus Audio Minang', icon: <img src="/assets/icons/ikon-kategori/cat_kamus.png" alt="" className="w-4 h-4 object-contain shrink-0" /> },
             { key: 'culture_calendar', label: 'Kalender Budaya', icon: <img src="/assets/icons/ikon-kategori/cat_event.png" alt="" className="w-4 h-4 object-contain shrink-0" /> },
             { key: 'gaode_ranking', label: 'Gaode Ranking', icon: <TrendingUp className="w-3.5 h-3.5" /> },
-            { key: 'ugc_submissions', label: 'Usulan Destinasi', icon: <img src="/assets/icons/ikon-kategori/cat_usul.png" alt="" className="w-4 h-4 object-contain shrink-0" /> },
+            {
+              key: 'ugc_submissions',
+              label: 'Usulan Destinasi',
+              icon: <img src="/assets/icons/ikon-kategori/cat_usul.png" alt="" className="w-4 h-4 object-contain shrink-0" />,
+              count: NewTourRepo.getAll().filter((n) => n.status === 'pending').length,
+              highlight: NewTourRepo.getAll().some((n) => n.status === 'pending') ? ('warning' as const) : ('none' as const),
+            },
             { key: 'reviews_moderation', label: 'Ulasan & Kondisi Lapangan', icon: <MessageSquare className="w-3.5 h-3.5" /> },
-            { key: 'closure_reports', label: 'Laporan Penutupan', icon: <img src="/assets/icons/ikon-kategori/cat_darurat.png" alt="" className="w-4 h-4 object-contain shrink-0" />, count: pendingClosureCount },
+            {
+              key: 'closure_reports',
+              label: 'Laporan Penutupan',
+              icon: <img src="/assets/icons/ikon-kategori/cat_darurat.png" alt="" className="w-4 h-4 object-contain shrink-0" />,
+              count: pendingClosureCount,
+              highlight: pendingClosureCount > 0 ? ('danger' as const) : ('none' as const),
+            },
           ] as const
         ).map((tab) => (
           <button
             key={tab.key}
             type="button"
             onClick={() => setActiveSubTab(tab.key)}
-            className={`h-9 px-3.5 rounded-lg text-xs font-bold transition flex items-center gap-2 ${activeSubTab === tab.key
+            className={`h-9 px-3.5 rounded-lg text-xs font-bold transition flex items-center gap-2 shrink-0 ${activeSubTab === tab.key
                 ? 'bg-[#234B24] text-white shadow-sm'
                 : 'text-[#4A5248] hover:text-[#234B24] hover:bg-[#234B24]/5'
               }`}
@@ -856,14 +870,11 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
             {tab.icon}
             <span>{tab.label}</span>
             {'count' in tab && (
-              <span
-                className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${activeSubTab === tab.key
-                    ? 'bg-white/20 text-white'
-                    : 'bg-[#234B24]/10 text-[#234B24]'
-                  }`}
-              >
-                {tab.count}
-              </span>
+              <TabCountBadge
+                count={tab.count}
+                active={activeSubTab === tab.key}
+                highlight={'highlight' in tab ? tab.highlight : 'none'}
+              />
             )}
           </button>
         ))}
