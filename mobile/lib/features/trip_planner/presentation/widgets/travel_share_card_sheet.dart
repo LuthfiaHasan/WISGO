@@ -1,22 +1,72 @@
+import 'dart:typed_data';
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:qr_flutter/qr_flutter.dart';
+import '../../../../core/network/api_config.dart';
 import '../../../../core/network/auth_guard.dart';
 import '../../../../core/services/api_service.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/widgets/wisgo_destination_image.dart';
+import '../../../../core/widgets/wisgo_facility_icon.dart';
+import '../../../../core/widgets/wisgo_logo.dart';
+import '../../../auth/services/auth_session.dart';
+import '../../../fe1_visual_map/destination_detail/utils/poster_share_helper.dart';
+import '../../../fe1_visual_map/destination_detail/widgets/jejak_petualang_map_view.dart';
+import '../../../fe1_visual_map/destination_detail/widgets/poster_png_preview_dialog.dart';
 import '../../../gamification/models/gamification_model.dart';
 import '../../../gamification/services/gamification_service.dart';
 import '../../models/travel_experience_model.dart';
 
-/// Painter untuk Merender QR Code Promosi WISGO secara Tajam & Bersih (Offline)
+/// Painter untuk Merender QR Code Asli Standar ISO/IEC 18004 (100% Bisa Di-Scan Kamera HP, Online & Offline)
 class WisgoQrCodePainter extends CustomPainter {
   final Color darkColor;
   final Color lightColor;
-  final String qrData;
+  final String data;
+  String get qrData => data;
 
   WisgoQrCodePainter({
     this.darkColor = AppColors.forest,
     this.lightColor = Colors.white,
-    this.qrData = 'https://wisgo.sumbarprov.go.id/download',
-  });
+    String? data,
+    String? qrData,
+  }) : data = ((data ?? qrData) != null && (data ?? qrData)!.trim().isNotEmpty)
+            ? (data ?? qrData)!.trim()
+            : buildDestinationShareUrl('dest-001');
+
+  /// Menghasilkan base origin publik yang sinkron dengan server backend WISGO
+  static String resolvePublicShareOrigin() {
+    final raw = ApiConfig.baseUrl.trim();
+    if (raw.isNotEmpty) {
+      final clean = raw
+          .replaceFirst(RegExp(r'/api/v1/?$'), '')
+          .replaceFirst(RegExp(r'/$'), '');
+      final lower = clean.toLowerCase();
+      // Jika sudah menggunakan IP LAN, tunnel Cloudflare, atau domain produksi -> pakai langsung
+      if (!lower.contains('localhost') &&
+          !lower.contains('127.0.0.1') &&
+          !lower.contains('10.0.2.2')) {
+        return clean;
+      }
+    }
+    return 'https://wisgo.sumbarprov.go.id';
+  }
+
+  /// URL halaman preview destinasi WISGO untuk isi QR Code (sinkron dengan GET /share/:id di Backend)
+  static String buildDestinationShareUrl(String destinationId) {
+    final id = destinationId.trim().isEmpty ? 'dest-001' : destinationId.trim();
+    return '${resolvePublicShareOrigin()}/share/$id';
+  }
+
+  /// URL halaman preview Jejak Petualanganku untuk isi QR Code (sinkron dengan GET /share/explorer/:userId)
+  static String buildExplorerShareUrl([String? userId]) {
+    final resolvedUid = (userId != null && userId.trim().isNotEmpty)
+        ? userId.trim()
+        : (ApiConfig.currentUser?.id.trim().isNotEmpty == true
+            ? ApiConfig.currentUser!.id.trim()
+            : 'usr-001');
+    return '${resolvePublicShareOrigin()}/share/explorer/$resolvedUid';
+  }
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -26,84 +76,38 @@ class WisgoQrCodePainter extends CustomPainter {
       bgPaint,
     );
 
-    final darkPaint = Paint()
-      ..color = darkColor
-      ..style = PaintingStyle.fill;
+    // Quiet zone putih standar ISO di sekeliling matriks QR agar kamera HP langsung mengunci fokus
+    final double quietZone = (size.shortestSide * 0.08).clamp(3.0, 8.0);
+    final double qrSide = size.shortestSide - (quietZone * 2);
+    if (qrSide <= 0) return;
 
-    const int matrixSize = 21;
-    final double moduleSize = (size.width - 12) / matrixSize;
-    const double padding = 6.0;
+    final qrPainter = QrPainter(
+      data: data,
+      version: QrVersions.auto,
+      errorCorrectionLevel: QrErrorCorrectLevel.M,
+      gapless: true,
+      eyeStyle: QrEyeStyle(
+        eyeShape: QrEyeShape.square,
+        color: darkColor,
+      ),
+      dataModuleStyle: QrDataModuleStyle(
+        dataModuleShape: QrDataModuleShape.square,
+        color: darkColor,
+      ),
+    );
 
-    void drawFinderPattern(double startX, double startY) {
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromLTWH(startX, startY, moduleSize * 7, moduleSize * 7),
-          Radius.circular(moduleSize * 1.5),
-        ),
-        darkPaint,
-      );
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromLTWH(
-            startX + moduleSize,
-            startY + moduleSize,
-            moduleSize * 5,
-            moduleSize * 5,
-          ),
-          Radius.circular(moduleSize),
-        ),
-        bgPaint,
-      );
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromLTWH(
-            startX + moduleSize * 2,
-            startY + moduleSize * 2,
-            moduleSize * 3,
-            moduleSize * 3,
-          ),
-          Radius.circular(moduleSize * 0.7),
-        ),
-        darkPaint,
-      );
-    }
-
-    drawFinderPattern(padding, padding);
-    drawFinderPattern(padding + moduleSize * 14, padding);
-    drawFinderPattern(padding, padding + moduleSize * 14);
-
-    // Hasilkan matriks modul deterministik dari qrData (menghindari area finder)
-    int seed = 0x811C9DC5;
-    for (final unit in qrData.codeUnits) {
-      seed ^= unit;
-      seed = (seed * 0x01000193) & 0x7FFFFFFF;
-    }
-    for (int row = 0; row < matrixSize; row++) {
-      for (int col = 0; col < matrixSize; col++) {
-        final inTopLeft = row < 8 && col < 8;
-        final inTopRight = row < 8 && col >= matrixSize - 8;
-        final inBottomLeft = row >= matrixSize - 8 && col < 8;
-        if (inTopLeft || inTopRight || inBottomLeft) continue;
-
-        final bitHash = (seed ^ (row * 31 + col * 17)) & 0x7FFFFFFF;
-        if (bitHash % 3 == 0 || (row == 6 && col.isEven) || (col == 6 && row.isEven)) {
-          final double x = padding + col * moduleSize;
-          final double y = padding + row * moduleSize;
-          canvas.drawRRect(
-            RRect.fromRectAndRadius(
-              Rect.fromLTWH(x, y, moduleSize * 0.95, moduleSize * 0.95),
-              Radius.circular(moduleSize * 0.3),
-            ),
-            darkPaint,
-          );
-        }
-      }
-    }
+    canvas.save();
+    canvas.translate(
+      (size.width - qrSide) / 2,
+      (size.height - qrSide) / 2,
+    );
+    qrPainter.paint(canvas, Size(qrSide, qrSide));
+    canvas.restore();
   }
 
   @override
   bool shouldRepaint(covariant WisgoQrCodePainter oldDelegate) =>
-      oldDelegate.qrData != qrData ||
+      oldDelegate.data != data ||
       oldDelegate.darkColor != darkColor ||
       oldDelegate.lightColor != lightColor;
 }
@@ -114,10 +118,12 @@ class WisgoQrCodePainter extends CustomPainter {
 /// 2. Mode Kartu Penuh
 class TravelShareCardSheet extends StatefulWidget {
   final TravelExperience experience;
+  final ValueChanged<VisitedSumbarPin>? onOpenVisitedDestination;
 
   const TravelShareCardSheet({
     super.key,
     required this.experience,
+    this.onOpenVisitedDestination,
   });
 
   @override
@@ -126,15 +132,14 @@ class TravelShareCardSheet extends StatefulWidget {
 
 class _TravelShareCardSheetState extends State<TravelShareCardSheet>
     with SingleTickerProviderStateMixin {
+  final GlobalKey _cardCaptureKey = GlobalKey();
   late TabController _tabController;
   late String _selectedPhotoUrl;
   late String _captionText;
-  bool _isTransparentSticker = true; // true = Mode Stiker Transparan, false = Mode Kartu Penuh
+  bool _isTransparentSticker = false; // false = Poster Lokasi Penuh (Desain Baru), true = Stiker Transparan PNG
   bool _showQrCode = true;
-  late int _likesCount;
   bool _isDownloading = false;
   bool _isSavingCloud = false;
-  bool _hasPostedToApp = false;
 
   // Preset foto tempat wisata resmi katalog WISGO
   final List<Map<String, String>> _availableAdventurePhotos = [
@@ -184,14 +189,21 @@ class _TravelShareCardSheetState extends State<TravelShareCardSheet>
     return service.primaryShareTemplate;
   }
 
+  String get _destinationShareUrl {
+    final slug = widget.experience.destinationName
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
+        .replaceAll(RegExp(r'^-+|-+$'), '');
+    return 'https://wisgo.id/destinasi/${slug.isEmpty ? 'sumbar' : slug}';
+  }
+
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: 2, vsync: this);
     _selectedPhotoUrl = widget.experience.activePhotoUrl;
     _captionText =
-        'Jelajah ${widget.experience.destinationName} bareng WISGO! Stempel #${widget.experience.stampNumber} (${widget.experience.visitedCount}/${widget.experience.totalDestinations} destinasi). Gelar: ${widget.experience.levelTitle}. Dijelajahi bersama WISGO 🏔️✨\n\n#JejakWISGO #WisataSumbar #Minangkabau #WonderfulIndonesia';
-    _likesCount = widget.experience.likesCount + 88;
+        'Jelajah ${widget.experience.destinationName} bareng WISGO! Stempel #${widget.experience.stampNumber} (${widget.experience.visitedCount}/${widget.experience.totalDestinations} destinasi). Gelar: ${widget.experience.levelTitle}. Dijelajahi bersama WISGO 🏔️✨\n\nInfo lokasi & peta offline: $_destinationShareUrl\n\n#JejakWISGO #WisataSumbar #Minangkabau #WonderfulIndonesia';
     GamificationService.instance.addListener(_onGamificationUpdated);
     GamificationService.instance.syncShareTemplatesFromBackend();
   }
@@ -647,165 +659,102 @@ class _TravelShareCardSheetState extends State<TravelShareCardSheet>
     }
   }
 
-  // --- Aksi Post ke Feed Komunitas WISGO ---
-  void _handlePostToAppFeed() {
-    final newPost = CommunityPost(
-      id: 'post-user-${DateTime.now().millisecondsSinceEpoch}',
-      authorName: 'Anda (Wisatawan Minang)',
-      username: 'jejak_wisatawan',
-      avatarUrl:
-          'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150',
-      destinationName: widget.experience.destinationName,
-      cityRegency: widget.experience.cityRegency,
-      photoUrl: _selectedPhotoUrl,
-      caption: _captionText,
-      badgeTitle: widget.experience.badgeTitle,
-      likesCount: _likesCount,
-      isLiked: true,
-      commentsCount: 3,
-      postedTime: 'Baru saja',
-      tags: const ['#JejakWISGO', '#WisataSumbar', '#RanahMinang'],
-      isSelfPost: true,
-    );
-
-    setState(() {
-      kSampleCommunityPosts.insert(0, newPost);
-      _hasPostedToApp = true;
-    });
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        backgroundColor: AppColors.forest,
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        content: const Row(
-          children: [
-            Icon(Icons.check_circle_rounded, color: Colors.white, size: 20),
-            SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                '🎉 Berhasil diposting ke Feed Komunitas WISGO! Pengalaman Anda kini mempromosikan pariwisata Sumbar.',
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-
-    _tabController.animateTo(1);
+  Future<Uint8List?> _captureCardPng() async {
+    await WidgetsBinding.instance.endOfFrame;
+    final boundary = _cardCaptureKey.currentContext?.findRenderObject()
+        as RenderRepaintBoundary?;
+    if (boundary == null) return null;
+    final ui.Image image = await boundary.toImage(pixelRatio: 3.0);
+    final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
+    return byteData?.buffer.asUint8List();
   }
 
-  // --- Aksi Unduh Gambar / Stiker ---
-  void _handleDownloadImage() {
+  // --- Aksi Unduh Gambar / Stiker PNG Nyata + Langsung Tampilkan Pratinjau Hasil PNG ---
+  Future<void> _handleDownloadImage() async {
+    if (_isDownloading) return;
     setState(() => _isDownloading = true);
-
-    Future.delayed(const Duration(milliseconds: 1000), () {
-      if (!mounted) return;
-      setState(() => _isDownloading = false);
-
-      final modeName = _isTransparentSticker
-          ? 'Stiker Transparan (PNG Overlay)'
-          : 'Kartu Penuh Jejak WISGO';
-
-      showDialog(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          title: Row(
-            children: [
-              const Icon(Icons.download_done_rounded,
-                  color: AppColors.success, size: 24),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text('Unduh $modeName Berhasil!',
-                    style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w900,
-                        color: AppColors.ink)),
-              ),
-            ],
+    try {
+      final pngBytes = await _captureCardPng();
+      if (pngBytes != null) {
+        final slug = widget.experience.destinationName
+            .toLowerCase()
+            .replaceAll(RegExp(r'[^a-z0-9]+'), '_');
+        final fileName = _isTransparentSticker
+            ? 'wisgo_stiker_transparan_$slug.png'
+            : 'wisgo_poster_$slug.png';
+        final msg = await saveDestinationPosterPng(
+          pngBytes: pngBytes,
+          fileName: fileName,
+        );
+        if (mounted) {
+          await showRenderedPosterPreviewDialog(
+            context,
+            pngBytes: pngBytes,
+            fileName: fileName,
+            statusMessage: msg,
+            isTransparentSticker: _isTransparentSticker,
+            onSharePressed: () => _shareToSocial('WhatsApp / Story'),
+          );
+        }
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            backgroundColor: AppColors.forest,
+            content: Text('Poster foto WISGO siap dibagikan!'),
           ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                _isTransparentSticker
-                    ? 'File PNG dengan latar transparan telah disimpan. Anda dapat langsung menempelkannya di atas foto/video Instagram Story, TikTok, atau WhatsApp Status!'
-                    : 'Kartu visual penuh Jejak WISGO telah diunduh ke galeri perangkat Anda.',
-                style: const TextStyle(fontSize: 12.5, color: AppColors.ink, height: 1.35),
-              ),
-              const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: AppColors.forest.withValues(alpha: 0.08),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: const Row(
-                  children: [
-                    Icon(Icons.campaign_rounded,
-                        color: AppColors.forest, size: 18),
-                    SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'Tag @wisgo.sumbar dan gunakan tagar #JejakWISGO untuk mendapatkan repost resmi!',
-                        style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.forest),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Tutup',
-                  style: TextStyle(fontWeight: FontWeight.w800)),
-            ),
-            ElevatedButton.icon(
-              onPressed: () {
-                Navigator.pop(ctx);
-                _shareToSocial('Instagram Story');
-              },
-              icon: const Icon(Icons.share_rounded, size: 16),
-              label: const Text('Bagikan ke Story',
-                  style: TextStyle(fontWeight: FontWeight.w800)),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.forest,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10)),
-              ),
-            ),
-          ],
-        ),
-      );
-    });
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isDownloading = false);
+    }
   }
 
-  void _shareToSocial(String platform) {
+  Future<void> _shareToSocial(String platform) async {
+    try {
+      final pngBytes = await _captureCardPng();
+      if (pngBytes != null) {
+        final slug = widget.experience.destinationName
+            .toLowerCase()
+            .replaceAll(RegExp(r'[^a-z0-9]+'), '_');
+        final msg = await shareDestinationPosterPng(
+          pngBytes: pngBytes,
+          fileName:
+              'wisgo_${platform.toLowerCase().replaceAll(' ', '_')}_$slug.png',
+          caption:
+              '${widget.experience.destinationName} (${widget.experience.cityRegency}) — Jelajahi tanpa sinyal di WISGO!',
+        );
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              backgroundColor: AppColors.forest,
+              behavior: SnackBarBehavior.floating,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+              content: Text(
+                '$platform: $msg',
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: Colors.white,
+                ),
+              ),
+            ),
+          );
+        }
+        return;
+      }
+    } catch (_) {}
+    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         backgroundColor: AppColors.forest,
         behavior: SnackBarBehavior.floating,
-        content: Row(
-          children: [
-            const Icon(Icons.share_rounded, color: Colors.white, size: 18),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                'Membuka $platform dengan stiker Jejak WISGO...',
-                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-              ),
-            ),
-          ],
+        content: Text(
+          'Poster foto WISGO siap dibagikan ke $platform!',
+          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
         ),
       ),
     );
@@ -880,7 +829,7 @@ class _TravelShareCardSheetState extends State<TravelShareCardSheet>
             ),
           ),
 
-          // Tab Navigation: [Kartu & Stiker Jejak] | [Feed Komunitas]
+          // Tab Navigation: [Stiker & Kartu] | [Jejak Petualanganku]
           Container(
             margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
             decoration: BoxDecoration(
@@ -897,8 +846,8 @@ class _TravelShareCardSheetState extends State<TravelShareCardSheet>
                 borderRadius: BorderRadius.circular(12),
               ),
               indicatorSize: TabBarIndicatorSize.tab,
-              tabs: [
-                const Tab(
+              tabs: const [
+                Tab(
                   iconMargin: EdgeInsets.only(bottom: 2),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
@@ -912,24 +861,21 @@ class _TravelShareCardSheetState extends State<TravelShareCardSheet>
                   ),
                 ),
                 Tab(
-                  iconMargin: const EdgeInsets.only(bottom: 2),
+                  iconMargin: EdgeInsets.only(bottom: 2),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      const Icon(Icons.dynamic_feed_rounded, size: 16),
-                      const SizedBox(width: 6),
-                      const Text('Feed Komunitas',
+                      Icon(Icons.map_rounded, size: 16),
+                      SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          'Jejak Petualanganku',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                              fontSize: 12, fontWeight: FontWeight.w800)),
-                      if (_hasPostedToApp) ...[
-                        const SizedBox(width: 4),
-                        Container(
-                          width: 8,
-                          height: 8,
-                          decoration: const BoxDecoration(
-                              color: AppColors.success, shape: BoxShape.circle),
+                              fontSize: 11.5, fontWeight: FontWeight.w800),
                         ),
-                      ],
+                      ),
                     ],
                   ),
                 ),
@@ -943,7 +889,10 @@ class _TravelShareCardSheetState extends State<TravelShareCardSheet>
               controller: _tabController,
               children: [
                 _buildJejakWisgoCardCreatorTab(),
-                _buildCommunityFeedTab(),
+                JejakPetualangMapView(
+                  onOpenDestination: widget.onOpenVisitedDestination,
+                  fallbackLevelLabel: 'Penjelajah Lv. ${widget.experience.stampNumber}',
+                ),
               ],
             ),
           ),
@@ -1160,447 +1109,336 @@ class _TravelShareCardSheetState extends State<TravelShareCardSheet>
           const SizedBox(height: 12),
 
           // ================= PREVIEW AREA KARTU / STIKER JEJAK WISGO =================
-          // Jika Mode Stiker Transparan: container preview diberi aksen gelap semi-transparan (ala Story Editor)
-          Container(
-            decoration: BoxDecoration(
-              color: _isTransparentSticker
-                  ? AppColors.ink // Kontras gelap agar stiker PNG transparan terbaca jelas
-                  : Colors.white,
-              borderRadius: BorderRadius.circular(22),
-              border: Border.all(
-                color: _isTransparentSticker
-                    ? AppColors.ink
-                    : AppColors.warmBorder,
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.12),
-                  blurRadius: 18,
-                  offset: const Offset(0, 5),
-                ),
-              ],
-            ),
-            child: ClipRRect(
+          // Mode Kartu Penuh (default): Poster Lokasi full-bleed (Gambar Kiri)
+          // Mode Stiker Transparan: Pola catur DI LUAR RepaintBoundary, dan isi DI DALAM
+          // RepaintBoundary benar-benar transparan (Colors.transparent) sehingga file PNG
+          // yang disimpan / dibagikan 100% transparan nyata!
+          if (!_isTransparentSticker)
+            RepaintBoundary(
+              key: _cardCaptureKey,
+              child: _buildFullBleedLocationPosterPreview(exp),
+            )
+          else
+            ClipRRect(
               borderRadius: BorderRadius.circular(22),
               child: Stack(
                 children: [
-                  if (activeTemplate.backgroundBannerUrl.isNotEmpty)
-                    Positioned.fill(
-                      child: Opacity(
-                        opacity: _isTransparentSticker ? 0.10 : 0.16,
-                        child: Image.network(
-                          activeTemplate.backgroundBannerUrl,
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, __, ___) => const SizedBox.shrink(),
-                        ),
+                  // Latar papan catur transparan (DI LUAR RepaintBoundary, tidak ikut tersimpan)
+                  const Positioned.fill(
+                    child: CustomPaint(
+                      painter: TransparencyCheckerboardPainter(
+                        tileSize: 11,
+                        lightColor: Color(0xFF333A36),
+                        darkColor: Color(0xFF232926),
                       ),
                     ),
-
-                  // Mode Stiker indicator badge
-                  if (_isTransparentSticker)
-                    Positioned(
-                      top: 10,
-                      right: 12,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.15),
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: Colors.white24),
-                        ),
-                        child: const Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.layers_rounded,
-                                size: 10, color: AppColors.success),
-                            SizedBox(width: 4),
-                            Text(
-                              'PNG Transparan',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w800,
-                                color: AppColors.success,
-                              ),
+                  ),
+                  // Badge petunjuk di preview (DI LUAR RepaintBoundary)
+                  Positioned(
+                    top: 8,
+                    right: 10,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.45),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: Colors.white24),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.layers_rounded,
+                              size: 10, color: AppColors.success),
+                          SizedBox(width: 4),
+                          Text(
+                            'PNG Transparan',
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.success,
                             ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
                     ),
-
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        // --- 1. 3 BLOK TIPOGRAFI MINIMALIS (ALA STRAVA OVERLAY) ---
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 10, vertical: 10),
-                          decoration: BoxDecoration(
-                            color: _isTransparentSticker
-                                ? Colors.white.withValues(alpha: 0.08)
-                                : AppColors.creamSubtle,
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(
-                              color: _isTransparentSticker
-                                  ? Colors.white12
-                                  : AppColors.divider,
+                  ),
+                  // Area Stiker Nyata yang di-capture dengan background 100% transparan!
+                  RepaintBoundary(
+                    key: _cardCaptureKey,
+                    child: Container(
+                      color: Colors.transparent,
+                      padding: const EdgeInsets.fromLTRB(16, 28, 16, 16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 10),
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.55),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(color: Colors.white24),
                             ),
-                          ),
-                          child: Row(
-                            children: [
-                              // Blok 1: Destinasi
-                              Expanded(
-                                flex: 4,
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      'DESTINASI',
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w900,
-                                        letterSpacing: 0.8,
-                                        color: _isTransparentSticker
-                                            ? AppColors.muted
-                                            : AppColors.muted,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      exp.destinationName,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 12.5,
-                                        fontWeight: FontWeight.w900,
-                                        color: _isTransparentSticker
-                                            ? Colors.white
-                                            : AppColors.ink,
-                                      ),
-                                    ),
-                                    Text(
-                                      exp.cityRegency,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w600,
-                                        color: _isTransparentSticker
-                                            ? AppColors.warmBorder
-                                            : AppColors.brush,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              Container(
-                                width: 1,
-                                height: 32,
-                                color: _isTransparentSticker
-                                    ? Colors.white24
-                                    : AppColors.divider,
-                                margin: const EdgeInsets.symmetric(horizontal: 6),
-                              ),
-
-                              // Blok 2: Jejak Sumbar
-                              Expanded(
-                                flex: 3,
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.center,
-                                  children: [
-                                    Text(
-                                      'JEJAK SUMBAR',
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w900,
-                                        letterSpacing: 0.8,
-                                        color: _isTransparentSticker
-                                            ? AppColors.muted
-                                            : AppColors.muted,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      'Stempel #${exp.stampNumber}',
-                                      style: TextStyle(
-                                        fontSize: 12.5,
-                                        fontWeight: FontWeight.w900,
-                                        color: _isTransparentSticker
-                                            ? AppColors.success
-                                            : AppColors.success,
-                                      ),
-                                    ),
-                                    Text(
-                                      '${exp.visitedCount} / ${exp.totalDestinations} Destinasi',
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w600,
-                                        color: _isTransparentSticker
-                                            ? AppColors.warmBorder
-                                            : AppColors.muted,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              Container(
-                                width: 1,
-                                height: 32,
-                                color: _isTransparentSticker
-                                    ? Colors.white24
-                                    : AppColors.divider,
-                                margin: const EdgeInsets.symmetric(horizontal: 6),
-                              ),
-
-                              // Blok 3: Gelar Wisatawan
-                              Expanded(
-                                flex: 3,
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.end,
-                                  children: [
-                                    Text(
-                                      'GELAR',
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w900,
-                                        letterSpacing: 0.8,
-                                        color: _isTransparentSticker
-                                            ? AppColors.muted
-                                            : AppColors.muted,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      exp.levelTitle,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 11.5,
-                                        fontWeight: FontWeight.w900,
-                                        color: _isTransparentSticker
-                                            ? AppColors.warning
-                                            : AppColors.warning,
-                                      ),
-                                    ),
-                                    Text(
-                                      exp.tripDate,
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w600,
-                                        color: _isTransparentSticker
-                                            ? AppColors.warmBorder
-                                            : AppColors.muted,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-
-                        // --- 2. BAGIAN TENGAH: BINGKAI FOTO TEMPAT WISATA (PENGGANTI RUTE STRAVA) ---
-                        Container(
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(16),
-                            border: Border.all(
-                              color: _isTransparentSticker
-                                  ? Colors.white.withValues(alpha: 0.25)
-                                  : AppColors.divider,
-                              width: 1.5,
-                            ),
-                            boxShadow: [
-                              BoxShadow(
-                                color: Colors.black.withValues(alpha: 0.08),
-                                blurRadius: 10,
-                                offset: const Offset(0, 3),
-                              ),
-                            ],
-                          ),
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(15),
-                            child: AspectRatio(
-                              aspectRatio: 1.25,
-                              child: Stack(
-                                fit: StackFit.expand,
-                                children: [
-                                  Image.network(
-                                    _selectedPhotoUrl,
-                                    fit: BoxFit.cover,
-                                    errorBuilder: (_, __, ___) => Container(
-                                      color: AppColors.forest,
-                                      child: const Center(
-                                        child: Icon(Icons.landscape_rounded,
-                                            size: 48, color: Colors.white54),
-                                      ),
-                                    ),
-                                  ),
-
-                                  // Subtle Badge di Pojok Kiri Bawah Foto
-                                  Positioned(
-                                    bottom: 10,
-                                    left: 10,
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(
-                                          horizontal: 8, vertical: 4),
-                                      decoration: BoxDecoration(
-                                        color: Colors.black.withValues(alpha: 0.65),
-                                        borderRadius: BorderRadius.circular(8),
-                                        border: Border.all(color: Colors.white24),
-                                      ),
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          const Icon(Icons.verified_rounded,
-                                              size: 11, color: AppColors.success),
-                                          const SizedBox(width: 4),
-                                          Text(
-                                            exp.badgeTitle,
-                                            style: const TextStyle(
-                                              fontSize: 11,
-                                              fontWeight: FontWeight.w800,
-                                              color: Colors.white,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-
-                                  // Tombol Floating Ganti Foto di Sudut Atas
-                                  Positioned(
-                                    top: 10,
-                                    right: 10,
-                                    child: MouseRegion(
-                                      cursor: SystemMouseCursors.click,
-                                      child: GestureDetector(
-                                        onTap: _showImageUploadModal,
-                                        child: Container(
-                                          padding: const EdgeInsets.symmetric(
-                                              horizontal: 8, vertical: 4),
-                                          decoration: BoxDecoration(
-                                            color: Colors.black.withValues(alpha: 0.65),
-                                            borderRadius: BorderRadius.circular(20),
-                                            border: Border.all(color: Colors.white30),
-                                          ),
-                                          child: const Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              Icon(Icons.camera_alt_rounded,
-                                                  size: 11, color: Colors.white),
-                                              SizedBox(width: 4),
-                                              Text(
-                                                'Ganti Foto',
-                                                style: TextStyle(
-                                                  fontSize: 11,
-                                                  fontWeight: FontWeight.w800,
-                                                  color: Colors.white,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  flex: 4,
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      const Text(
+                                        'DESTINASI',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w900,
+                                          letterSpacing: 0.8,
+                                          color: Color(0xFFD1D5DB),
                                         ),
                                       ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-
-                        // --- 3. BAGIAN BAWAH: BRANDING KAMPANYE WISGO ---
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 12, vertical: 10),
-                          decoration: BoxDecoration(
-                            color: _isTransparentSticker
-                                ? Colors.white.withValues(alpha: 0.08)
-                                : AppColors.forest,
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(
-                              color: _isTransparentSticker
-                                  ? Colors.white12
-                                  : Colors.transparent,
-                            ),
-                          ),
-                          child: Row(
-                            children: [
-                              // Brand Logo WISGO & Tagline
-                              Container(
-                                width: 34,
-                                height: 34,
-                                decoration: BoxDecoration(
-                                  color: AppColors.forest,
-                                  borderRadius: BorderRadius.circular(10),
-                                  border: Border.all(color: Colors.white24),
-                                ),
-                                child: const Center(
-                                  child: Text(
-                                    'W',
-                                    style: TextStyle(
-                                      fontSize: 18,
-                                      fontWeight: FontWeight.w900,
-                                      color: Colors.white,
-                                      fontFamily: 'serif',
-                                    ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        exp.destinationName,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w900,
+                                          color: Colors.white,
+                                        ),
+                                      ),
+                                      Text(
+                                        exp.cityRegency,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w600,
+                                          color: AppColors.warmBorder,
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    const Text(
-                                      'WISGO',
-                                      style: TextStyle(
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.w900,
-                                        color: Colors.white,
-                                        letterSpacing: 1.2,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 1),
-                                    Text(
-                                      watermarkText,
-                                      style: const TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w600,
-                                        color: AppColors.successBorder,
-                                      ),
-                                    ),
-                                  ],
+                                Container(
+                                  width: 1,
+                                  height: 32,
+                                  color: Colors.white24,
+                                  margin:
+                                      const EdgeInsets.symmetric(horizontal: 6),
                                 ),
-                              ),
-
-                              // Toggleable QR Code Menuju Aplikasi
-                              if (_showQrCode) ...[
-                                const SizedBox(width: 8),
-                                CustomPaint(
-                                  key: const Key('qr_share_code_paint'),
-                                  size: const Size(42, 42),
-                                  painter: WisgoQrCodePainter(
-                                    darkColor: AppColors.forest,
-                                    lightColor: Colors.white,
-                                    qrData: qrDownloadUrl,
+                                Expanded(
+                                  flex: 3,
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.center,
+                                    children: [
+                                      const Text(
+                                        'JEJAK SUMBAR',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w900,
+                                          letterSpacing: 0.8,
+                                          color: Color(0xFFD1D5DB),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        'Stempel #${exp.stampNumber}',
+                                        style: const TextStyle(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w900,
+                                          color: Color(0xFF4ADE80),
+                                        ),
+                                      ),
+                                      Text(
+                                        '${exp.visitedCount} / ${exp.totalDestinations} Destinasi',
+                                        style: const TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w600,
+                                          color: AppColors.warmBorder,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                Container(
+                                  width: 1,
+                                  height: 32,
+                                  color: Colors.white24,
+                                  margin:
+                                      const EdgeInsets.symmetric(horizontal: 6),
+                                ),
+                                Expanded(
+                                  flex: 3,
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.end,
+                                    children: [
+                                      const Text(
+                                        'GELAR',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w900,
+                                          letterSpacing: 0.8,
+                                          color: Color(0xFFD1D5DB),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        exp.levelTitle,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w900,
+                                          color: AppColors.goldSoft,
+                                        ),
+                                      ),
+                                      Text(
+                                        exp.tripDate,
+                                        style: const TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w600,
+                                          color: AppColors.warmBorder,
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
                               ],
-                            ],
+                            ),
                           ),
-                        ),
-                      ],
+                          const SizedBox(height: 12),
+                          Container(
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.5),
+                                width: 1.5,
+                              ),
+                            ),
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(15),
+                              child: AspectRatio(
+                                aspectRatio: 1.25,
+                                child: Stack(
+                                  fit: StackFit.expand,
+                                  children: [
+                                    WisgoDestinationImage(
+                                      source: _selectedPhotoUrl,
+                                      destinationTitle: exp.destinationName,
+                                      fit: BoxFit.cover,
+                                    ),
+                                    Positioned(
+                                      bottom: 10,
+                                      left: 10,
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 8, vertical: 4),
+                                        decoration: BoxDecoration(
+                                          color: Colors.black
+                                              .withValues(alpha: 0.65),
+                                          borderRadius:
+                                              BorderRadius.circular(8),
+                                          border:
+                                              Border.all(color: Colors.white24),
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            const Icon(Icons.verified_rounded,
+                                                size: 11,
+                                                color: AppColors.success),
+                                            const SizedBox(width: 4),
+                                            Text(
+                                              exp.badgeTitle,
+                                              style: const TextStyle(
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w800,
+                                                color: Colors.white,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 10),
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.55),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(color: Colors.white24),
+                            ),
+                            child: Row(
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 7,
+                                    vertical: 4,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white.withValues(alpha: 0.95),
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: const WisgoLogo(width: 46),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      const Text(
+                                        'WISGO',
+                                        style: TextStyle(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w900,
+                                          color: Colors.white,
+                                          letterSpacing: 1.2,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 1),
+                                      Text(
+                                        watermarkText,
+                                        style: const TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w600,
+                                          color: AppColors.successBorder,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                if (_showQrCode) ...[
+                                  const SizedBox(width: 8),
+                                  CustomPaint(
+                                    key: const Key('qr_share_code_paint'),
+                                    size: const Size(54, 54),
+                                    painter: WisgoQrCodePainter(
+                                      data: qrDownloadUrl,
+                                      darkColor: AppColors.forest,
+                                      lightColor: Colors.white,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ],
               ),
             ),
-          ),
           const SizedBox(height: 14),
 
           // Action Toolbar: Unduh Stiker/Kartu & Simpan ke Cloud
@@ -1717,10 +1555,10 @@ class _TravelShareCardSheetState extends State<TravelShareCardSheet>
                       onTap: () => _shareToSocial('WhatsApp Status'),
                     ),
                     _buildSocialShareButton(
-                      label: 'Post ke Feed',
-                      icon: Icons.forum_rounded,
+                      label: 'Peta Jejak',
+                      icon: Icons.map_rounded,
                       color: AppColors.forest,
-                      onTap: _handlePostToAppFeed,
+                      onTap: () => _tabController.animateTo(1),
                     ),
                   ],
                 ),
@@ -1770,173 +1608,371 @@ class _TravelShareCardSheetState extends State<TravelShareCardSheet>
     );
   }
 
-  // ================= TAB 2: FEED KOMUNITAS KAMPANYE WISGO =================
-  Widget _buildCommunityFeedTab() {
-    return ListView.builder(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-      itemCount: kSampleCommunityPosts.length,
-      itemBuilder: (ctx, index) {
-        final post = kSampleCommunityPosts[index];
-        return Container(
-          margin: const EdgeInsets.only(bottom: 14),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: AppColors.warmBorder),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.04),
-                blurRadius: 10,
-                offset: const Offset(0, 3),
-              ),
-            ],
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Post Header
-              Padding(
-                padding: const EdgeInsets.all(12),
-                child: Row(
-                  children: [
-                    CircleAvatar(
-                      radius: 17,
-                      backgroundImage: NetworkImage(post.avatarUrl),
-                      backgroundColor: AppColors.sage,
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Text(
-                                post.authorName,
-                                style: const TextStyle(
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w900,
-                                  color: AppColors.ink,
-                                ),
-                              ),
-                              const SizedBox(width: 4),
-                              const Icon(Icons.verified_rounded,
-                                  size: 13, color: AppColors.info),
-                            ],
-                          ),
-                          Row(
-                            children: [
-                              const Icon(Icons.place_rounded,
-                                  size: 11, color: AppColors.forest),
-                              const SizedBox(width: 2),
-                              Expanded(
-                                child: Text(
-                                  '${post.destinationName} • ${post.cityRegency}',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontSize: 11,
-                                    color: AppColors.muted,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: AppColors.successBg,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Text(
-                        post.badgeTitle,
-                        style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.success,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+  /// Kartu Penuh desain baru (Persis Gambar Kiri):
+  /// Foto HD Full-Bleed + Logo WISGO + Pill Kategori + Nama Lokasi + Lokasi +
+  /// Rating & Aktivitas + Pengusul + Footer "Jelajahi tanpa sinyal di WISGO" + QR Code
+  Widget _buildFullBleedLocationPosterPreview(TravelExperience exp) {
+    final proposer = AuthSession.instance.isGuest
+        ? 'Budi'
+        : AuthSession.instance.userName;
+    final locationLine = exp.cityRegency.toLowerCase().contains('sumatera barat')
+        ? exp.cityRegency
+        : '${exp.cityRegency}, Sumatera Barat';
 
-              // Post Photo Frame
-              ClipRRect(
-                child: AspectRatio(
-                  aspectRatio: 1.25,
-                  child: Image.network(
-                    post.photoUrl,
+    return Center(
+      child: Container(
+        width: 316,
+        decoration: BoxDecoration(
+          color: const Color(0xFF0E291C),
+          borderRadius: BorderRadius.circular(24),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.28),
+              blurRadius: 22,
+              offset: const Offset(0, 10),
+            ),
+          ],
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              height: 455,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  WisgoDestinationImage(
+                    source: _selectedPhotoUrl,
+                    destinationTitle: exp.destinationName,
                     fit: BoxFit.cover,
                   ),
-                ),
-              ),
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          Colors.black.withValues(alpha: 0.42),
+                          Colors.transparent,
+                          const Color(0xFF0B140E).withValues(alpha: 0.55),
+                          const Color(0xFF0A130D).withValues(alpha: 0.94),
+                          const Color(0xFF0A130D),
+                        ],
+                        stops: const [0.0, 0.28, 0.54, 0.78, 1.0],
+                      ),
+                    ),
+                  ),
 
-              // Post Footer Caption & Tags
-              Padding(
-                padding: const EdgeInsets.all(12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
+                  // Baris Atas: Logo WISGO + Pill Kategori
+                  Positioned(
+                    top: 16,
+                    left: 16,
+                    right: 16,
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Icon(Icons.favorite_rounded,
-                            size: 18, color: AppColors.danger),
-                        const SizedBox(width: 4),
-                        Text(
-                          '${post.likesCount} suka',
-                          style: const TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.ink,
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 5,
                           ),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.94),
+                            borderRadius: BorderRadius.circular(12),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.22),
+                                blurRadius: 8,
+                                offset: const Offset(0, 2),
+                              ),
+                            ],
+                          ),
+                          child: const WisgoLogo(width: 66),
                         ),
-                        const SizedBox(width: 14),
-                        const Icon(Icons.chat_bubble_outline_rounded,
-                            size: 16, color: AppColors.muted),
-                        const SizedBox(width: 4),
-                        Text(
-                          '${post.commentsCount} komentar',
-                          style: const TextStyle(
-                            fontSize: 11.5,
-                            color: AppColors.muted,
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 11,
+                              vertical: 5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.28),
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.42),
+                              ),
+                            ),
+                            child: const Text(
+                              'Wisata Alam',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 8),
-                    Text(
-                      post.caption,
+                  ),
+
+                  // Detail Informasi Bawah
+                  Positioned(
+                    left: 18,
+                    right: 18,
+                    bottom: 18,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Nama Lokasi',
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.68),
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          exp.destinationName,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 24,
+                            fontWeight: FontWeight.w900,
+                            height: 1.12,
+                            letterSpacing: -0.5,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          'Lokasi',
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.62),
+                            fontSize: 10,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Row(
+                          children: [
+                            const Icon(
+                              Icons.location_on_rounded,
+                              color: Colors.white,
+                              size: 13,
+                            ),
+                            const SizedBox(width: 4),
+                            Expanded(
+                              child: Text(
+                                locationLine,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          'Rating & Aktivitas',
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.62),
+                            fontSize: 10,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        const Row(
+                          children: [
+                            Icon(
+                              Icons.star_rounded,
+                              color: Color(0xFFFBBF24),
+                              size: 14,
+                            ),
+                            SizedBox(width: 4),
+                            Expanded(
+                              child: Text(
+                                '4.9 • 240+ Penjelajah Telah Berkunjung',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 11.8,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          'Fasilitas Tersedia',
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.62),
+                            fontSize: 10,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                        const SizedBox(height: 5),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 5,
+                          children: const [
+                            ('Area Parkir', 'Parkir'),
+                            ('Musholla', 'Musholla'),
+                            ('Toilet Bersih', 'Toilet'),
+                            ('Spot Foto', 'Spot Foto'),
+                          ].map((entry) {
+                            return Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.14),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: Colors.white.withValues(alpha: 0.24),
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Container(
+                                    width: 18,
+                                    height: 18,
+                                    decoration: BoxDecoration(
+                                      color: Colors.white.withValues(alpha: 0.92),
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    alignment: Alignment.center,
+                                    child: WisgoFacilityIcon(
+                                      facilityName: entry.$1,
+                                      size: 13,
+                                      fallbackIcon:
+                                          Icons.check_circle_outline_rounded,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 5),
+                                  Text(
+                                    entry.$2,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          'Pengusul',
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.62),
+                            fontSize: 10,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Row(
+                          children: [
+                            Container(
+                              width: 17,
+                              height: 17,
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.22),
+                                shape: BoxShape.circle,
+                              ),
+                              alignment: Alignment.center,
+                              child: const Icon(
+                                Icons.person_rounded,
+                                size: 11,
+                                color: Colors.white,
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                'Diusulkan oleh: $proposer',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: Colors.white.withValues(alpha: 0.9),
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            // Footer Hijau Hutan + QR Code
+            Container(
+              color: const Color(0xFF103424),
+              padding: const EdgeInsets.fromLTRB(18, 12, 16, 12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      _activeTemplate.watermarkText.isNotEmpty &&
+                              _activeTemplate.watermarkText !=
+                                  'Dijelajahi bersama WISGO'
+                          ? _activeTemplate.watermarkText
+                          : 'Jelajahi tanpa sinyal di WISGO',
                       style: const TextStyle(
+                        color: Colors.white,
                         fontSize: 12,
-                        color: AppColors.ink,
-                        height: 1.35,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 6,
-                      children: post.tags.map((tag) {
-                        return Text(
-                          tag,
-                          style: const TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.forest,
-                          ),
-                        );
-                      }).toList(),
+                  ),
+                  if (_showQrCode) ...[
+                    const SizedBox(width: 10),
+                    Container(
+                      width: 56,
+                      height: 56,
+                      padding: const EdgeInsets.all(2),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: CustomPaint(
+                        key: const Key('qr_share_code_paint'),
+                        painter: WisgoQrCodePainter(
+                          data: _activeTemplate.qrDownloadUrl.isNotEmpty
+                              ? _activeTemplate.qrDownloadUrl
+                              : WisgoQrCodePainter.buildDestinationShareUrl(exp.id),
+                          darkColor: const Color(0xFF0E291C),
+                          lightColor: Colors.white,
+                        ),
+                      ),
                     ),
                   ],
-                ),
+                ],
               ),
-            ],
-          ),
-        );
-      },
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

@@ -2,10 +2,17 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:audioplayers/audioplayers.dart';
+import '../../../core/services/network_gps_monitor_service.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/widgets/wisgo_destination_image.dart';
+import '../../auth/services/auth_session.dart';
 import '../data/destination_repository.dart';
 import '../models/destination_model.dart';
+import '../offline_pocket/offline_pocket_screen.dart';
+import '../offline_pocket/services/offline_map_tile_service.dart';
+import '../offline_pocket/widgets/offline_area_map_viewer_screen.dart';
 import 'widgets/morse_sos_modal.dart';
+import 'widgets/sumbar_news_section.dart';
 
 /// Layar Mitigasi Jalur Rawan & Kontak Darurat Bencana Sumbar
 /// Menyajikan kontak darurat resmi, hotline bebas pulsa, 4 radar koridor ekstrem,
@@ -23,12 +30,19 @@ class _HazardSosScreenState extends State<HazardSosScreen>
   bool _isLoading = true;
   List<HazardAlertModel> _corridors = [];
   List<EmergencyContactModel> _officialContacts = [];
+  List<SumbarNewsModel> _portalNews = [];
+  BMKGNowcastStatusModel? _bmkgStatus;
+  String _selectedNewsPortal = 'Semua';
+  bool _isSyncingPortalNews = false;
 
-  // Status Jaringan & Offline Caching
+  // Status Jaringan & Offline Caching (sinkron global NetworkGpsMonitorService)
   bool _isZeroSignalMode = false;
-  static const double _lastKnownLat = -0.9468;
-  static const double _lastKnownLng = 100.5182;
   final List<Map<String, dynamic>> _offlineSosQueue = [];
+
+  double get _activeLat =>
+      NetworkGpsMonitorService.instance.currentPosition.latitude;
+  double get _activeLng =>
+      NetworkGpsMonitorService.instance.currentPosition.longitude;
 
   // Sirine Darurat
   bool _isSirenActive = false;
@@ -38,6 +52,8 @@ class _HazardSosScreenState extends State<HazardSosScreen>
   @override
   void initState() {
     super.initState();
+    _isZeroSignalMode = NetworkGpsMonitorService.instance.isOffline;
+    NetworkGpsMonitorService.instance.addListener(_onGlobalNetworkChanged);
     _sirenPulseController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 900),
@@ -46,12 +62,56 @@ class _HazardSosScreenState extends State<HazardSosScreen>
     _loadHazards();
   }
 
+  void _onGlobalNetworkChanged() {
+    if (!mounted) return;
+    final globalOffline = NetworkGpsMonitorService.instance.isOffline;
+    if (globalOffline != _isZeroSignalMode) {
+      setState(() => _isZeroSignalMode = globalOffline);
+    }
+  }
+
   @override
   void dispose() {
+    NetworkGpsMonitorService.instance.removeListener(_onGlobalNetworkChanged);
     _sirenPulseController.dispose();
     _audioPlayer?.stop();
     _audioPlayer?.dispose();
     super.dispose();
+  }
+
+  void _openOfflineMapFromSos() {
+    final savedAreas = OfflineMapTileService.instance.downloadedAreas;
+    if (savedAreas.isNotEmpty) {
+      Navigator.push(
+        context,
+        MaterialPageRoute<void>(
+          builder: (_) => OfflineAreaMapViewerScreen(area: savedAreas.first),
+        ),
+      );
+      return;
+    }
+    Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => const OfflinePocketScreen(),
+      ),
+    );
+  }
+
+  void _copyGpsCoordinatesForSms() {
+    final coords =
+        'DARURAT WISGO! Lokasi GPS saya: ${_activeLat.toStringAsFixed(5)}, ${_activeLng.toStringAsFixed(5)} (https://maps.google.com/?q=${_activeLat.toStringAsFixed(5)},${_activeLng.toStringAsFixed(5)})';
+    Clipboard.setData(ClipboardData(text: coords));
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        backgroundColor: AppColors.forest,
+        behavior: SnackBarBehavior.floating,
+        content: Text(
+          'Koordinat GPS darurat disalin — siap ditempel ke SMS / WhatsApp!',
+          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+        ),
+      ),
+    );
   }
 
   Future<void> _loadHazards() async {
@@ -59,13 +119,33 @@ class _HazardSosScreenState extends State<HazardSosScreen>
     final results = await Future.wait([
       _repository.getHazardAlerts(),
       _repository.getEmergencyContacts(),
+      _repository.getSumbarDisasterNews(),
+      _repository.getBMKGNowcastAlerts(),
     ]);
     if (!mounted) return;
     setState(() {
       _corridors = results[0] as List<HazardAlertModel>;
       _officialContacts = results[1] as List<EmergencyContactModel>;
+      _portalNews = results[2] as List<SumbarNewsModel>;
+      _bmkgStatus = results[3] as BMKGNowcastStatusModel;
       _isLoading = false;
     });
+  }
+
+  Future<void> _refreshPortalNews() async {
+    setState(() => _isSyncingPortalNews = true);
+    final latest = await _repository.getSumbarDisasterNews(refresh: true);
+    if (!mounted) return;
+    setState(() {
+      _portalNews = latest;
+      _isSyncingPortalNews = false;
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Berita live ANTARA Sumbar Pariwisata berhasil diperbarui!'),
+        backgroundColor: AppColors.green800,
+      ),
+    );
   }
 
   Color _severityColor(String severity) {
@@ -139,7 +219,20 @@ class _HazardSosScreenState extends State<HazardSosScreen>
               children: [
                 // 1. STATUS BAR JARINGAN & OFFLINE CACHING GPS TERAKHIR
                 _buildOfflineCacheStatusBar(),
+                const SizedBox(height: 12),
+
+                // 1B. BANNER LIVE PERINGATAN DINI CUACA BMKG SUMATERA BARAT (bmkg.go.id)
+                _buildBMKGNowcastBanner(),
                 const SizedBox(height: 16),
+                const SizedBox(height: 14),
+
+                // 1B. PANEL SIAGA OFFLINE & PETA TANPA SINYAL (Prioritas Utama Saat Blank Spot!)
+                if (_isZeroSignalMode) ...[
+                  _buildOfflineRescuePanel(),
+                  const SizedBox(height: 14),
+                  _buildPhysicalRescueToolsCard(),
+                  const SizedBox(height: 18),
+                ],
 
                 // 2. HOTLINE DARURAT SUMATERA BARAT (Grid 2x2 Statis Tanpa Slider - Semua Langsung Terlihat)
                 const Text(
@@ -210,7 +303,7 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 16,
+                          fontSize: 15,
                           fontWeight: FontWeight.bold,
                           color: AppColors.ink900,
                         ),
@@ -234,47 +327,154 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                 ..._buildOfficialEmergencyCards(),
                 const SizedBox(height: 24),
 
-                // 4. BERITA KHUSUS WISATA & BENCANA SUMATERA BARAT
+                // 4. BERITA PARIWISATA & INFO SUMATERA BARAT (Live RSS ANTARA Sumbar)
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     const Expanded(
-                      child: Text(
-                        'Berita Wisata & Bencana Sumbar',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                          color: AppColors.ink900,
-                        ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Berita Pariwisata & Info Sumbar',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold,
+                              color: AppColors.ink900,
+                            ),
+                          ),
+                          SizedBox(height: 2),
+                          Text(
+                            'Live RSS Resmi: ANTARA Sumbar (Pariwisata)',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.muted,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                     const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: AppColors.coralTint,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Text(
-                        '${_wisataDisasterNews.length} Terkini',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.terracotta,
+                    InkWell(
+                      borderRadius: BorderRadius.circular(10),
+                      onTap: _isSyncingPortalNews ? null : _refreshPortalNews,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: AppColors.coralTint,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.sync_rounded,
+                              size: 14,
+                              color: AppColors.terracotta,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              _isSyncingPortalNews
+                                  ? 'Menarik...'
+                                  : '${_wisataDisasterNews.length} Berita',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.terracotta,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ),
                   ],
+                ),
+                const SizedBox(height: 10),
+                if (_isZeroSignalMode)
+                  Container(
+                    width: double.infinity,
+                    margin: const EdgeInsets.only(bottom: 10),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 9,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFFF6EC),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: AppColors.warning.withValues(alpha: 0.40),
+                      ),
+                    ),
+                    child: const Row(
+                      children: [
+                        Icon(
+                          Icons.offline_pin_rounded,
+                          size: 16,
+                          color: AppColors.warning,
+                        ),
+                        SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Mode Offline aktif — menampilkan arsip berita & jalur terakhir yang tersimpan di HP.',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.ink,
+                              height: 1.35,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      'Semua',
+                      'ANTARA Pariwisata',
+                      'Info Jalur BPBD',
+                    ].map((portal) {
+                      final isSelected = _selectedNewsPortal == portal;
+                      return Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: ChoiceChip(
+                          label: Text(
+                            portal,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: isSelected ? Colors.white : AppColors.ink900,
+                            ),
+                          ),
+                          selected: isSelected,
+                          selectedColor: portal == 'sumbarkita.id'
+                              ? const Color(0xFF064E3B)
+                              : portal == 'sumbar.antaranews'
+                                  ? const Color(0xFF991B1B)
+                                  : AppColors.green800,
+                          backgroundColor: Colors.white,
+                          side: BorderSide(
+                            color: isSelected ? Colors.transparent : AppColors.warmBorder,
+                          ),
+                          onSelected: (_) {
+                            setState(() => _selectedNewsPortal = portal);
+                          },
+                        ),
+                      );
+                    }).toList(),
+                  ),
                 ),
                 const SizedBox(height: 12),
 
                 ..._wisataDisasterNews.map((news) => _buildNewsCard(news)),
                 const SizedBox(height: 12),
 
-                // 5. ALAT BANTU SINYAL FISIK (100% OFFLINE TANPA SINYAL)
-                _buildPhysicalRescueToolsCard(),
+                // 5. ALAT BANTU SINYAL FISIK (saat offline sudah naik otomatis ke prioritas atas)
+                if (!_isZeroSignalMode) _buildPhysicalRescueToolsCard(),
               ],
             ),
     );
@@ -567,19 +767,45 @@ class _HazardSosScreenState extends State<HazardSosScreen>
             children: [
               const Icon(Icons.pin_drop_rounded, size: 14, color: AppColors.green800),
               const SizedBox(width: 6),
-              const Expanded(
+              Expanded(
                 child: Text(
-                  'Last Known GPS: $_lastKnownLat, $_lastKnownLng (Akurasi ±4m)',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.ink900),
+                  'GPS Satelit: ${_activeLat.toStringAsFixed(4)}, ${_activeLng.toStringAsFixed(4)}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.ink900,
+                  ),
                 ),
               ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                decoration: BoxDecoration(
-                  color: AppColors.sage100,
-                  borderRadius: BorderRadius.circular(6),
+              const SizedBox(width: 6),
+              InkWell(
+                onTap: _openOfflineMapFromSos,
+                borderRadius: BorderRadius.circular(8),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: AppColors.sage100,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: AppColors.sageBorder),
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.map_rounded, size: 12, color: AppColors.green800),
+                      SizedBox(width: 4),
+                      Text(
+                        'Peta Offline',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.green800,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-                child: const Text('Cached', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.green800)),
               ),
             ],
           ),
@@ -612,6 +838,196 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                     child: const Text('Sinkronkan', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
                   ),
                 ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// Panel khusus Mode Offline (Blank Spot): Peta Offline 1-ketuk, Salin Koordinat GPS
+  /// untuk SMS, dan pintasan Kontak Darurat Keluarga dari profil pengguna.
+  Widget _buildOfflineRescuePanel() {
+    final savedAreas = OfflineMapTileService.instance.downloadedAreas;
+    final emergencyName = AuthSession.instance.emergencyContactName.trim();
+    final emergencyPhone = AuthSession.instance.emergencyContactPhone.trim();
+
+    return Container(
+      padding: const EdgeInsets.all(15),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF143824), Color(0xFF0E291B)],
+        ),
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.forest.withValues(alpha: 0.24),
+            blurRadius: 14,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(11),
+                ),
+                alignment: Alignment.center,
+                child: const Icon(
+                  Icons.satellite_alt_rounded,
+                  color: AppColors.goldSoft,
+                  size: 20,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Mode Siaga Offline (Zero-Signal)',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    Text(
+                      savedAreas.isNotEmpty
+                          ? '${savedAreas.length} peta area offline siap dipakai tanpa internet'
+                          : 'GPS satelit tetap aktif meski sinyal data terputus',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.80),
+                        fontSize: 11.2,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: SizedBox(
+                  height: 40,
+                  child: ElevatedButton.icon(
+                    onPressed: _openOfflineMapFromSos,
+                    icon: const Icon(Icons.map_rounded, size: 16),
+                    label: Text(
+                      savedAreas.isNotEmpty
+                          ? 'Buka Peta Offline'
+                          : 'Kantong Offline',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.cream,
+                      foregroundColor: AppColors.forest,
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: SizedBox(
+                  height: 40,
+                  child: OutlinedButton.icon(
+                    onPressed: _copyGpsCoordinatesForSms,
+                    icon: const Icon(
+                      Icons.my_location_rounded,
+                      size: 15,
+                      color: Colors.white,
+                    ),
+                    label: const Text(
+                      'Salin GPS (SMS)',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: Colors.white,
+                      ),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      backgroundColor: Colors.white.withValues(alpha: 0.10),
+                      side: BorderSide(
+                        color: Colors.white.withValues(alpha: 0.30),
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (emergencyPhone.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            InkWell(
+              onTap: () => _showCallSimulationDialog(
+                emergencyName.isNotEmpty
+                    ? '$emergencyName (Kontak Darurat Anda)'
+                    : 'Kontak Darurat Keluarga',
+                emergencyPhone,
+                Icons.family_restroom_rounded,
+                AppColors.terracotta,
+              ),
+              borderRadius: BorderRadius.circular(12),
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+                decoration: BoxDecoration(
+                  color: AppColors.terracotta.withValues(alpha: 0.24),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: AppColors.goldSoft.withValues(alpha: 0.45),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.phone_forwarded_rounded,
+                      size: 16,
+                      color: AppColors.goldSoft,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Kontak Darurat Profil: ${emergencyName.isNotEmpty ? emergencyName : 'Keluarga'} ($emergencyPhone)',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ],
@@ -759,6 +1175,45 @@ class _HazardSosScreenState extends State<HazardSosScreen>
     );
   }
 
+  Color _newsSeverityColor(String severity) {
+    switch (severity.toUpperCase()) {
+      case 'DARURAT':
+      case 'AWAS TUTUP TOTAL':
+      case 'AWAS':
+        return Colors.red.shade700;
+      case 'SIAGA HUJAN':
+      case 'SIAGA':
+        return AppColors.coral500;
+      case 'WASPADA':
+        return AppColors.warning;
+      case 'INFO WISATA':
+      case 'NORMAL':
+      default:
+        return AppColors.forest;
+    }
+  }
+
+  String _formatNewsTime(String publishedAt, String domain) {
+    final cleaned = publishedAt.split('•').first.trim();
+    if (cleaned.contains('lalu') ||
+        cleaned.toLowerCase().contains('hari ini') ||
+        cleaned.toLowerCase().contains('baru')) {
+      return cleaned;
+    }
+    final parsed = DateTime.tryParse(publishedAt);
+    if (parsed != null) {
+      final diff = DateTime.now().toUtc().difference(parsed.toUtc());
+      if (diff.inHours <= 0) {
+        return 'Baru saja';
+      }
+      if (diff.inHours < 24) {
+        return '${diff.inHours} jam lalu';
+      }
+      return '${parsed.day}/${parsed.month}/${parsed.year}';
+    }
+    return cleaned.isNotEmpty ? cleaned : 'Hari ini';
+  }
+
   List<Map<String, dynamic>> get _wisataDisasterNews {
     final liveAlerts = _corridors.map((c) {
       final cleanDetour = c.detourRoute.replaceFirst(
@@ -776,51 +1231,76 @@ class _HazardSosScreenState extends State<HazardSosScreen>
             ? 'Rute alternatif disarankan: $cleanDetour'
             : 'Pantau terus perkembangan cuaca sebelum berangkat.',
         'source': 'BPBD & Dispar Sumbar',
+        'portal_domain': 'bpbd.sumbarprov.go.id',
+        'source_url': 'https://bpbd.sumbarprov.go.id/',
         'color': _severityColor(c.severity),
       };
     }).toList();
 
-    final editorialNews = <Map<String, dynamic>>[
-      {
-        'category': 'Bencana & Vulkanologi',
-        'severity': 'WASPADA',
-        'title': 'Status Aktivitas Gunung Marapi Level II — Radius Aman Wisatawan 3 km',
-        'region': 'Kab. Agam & Tanah Datar',
-        'time': '2 jam lalu • PVMBG',
-        'summary': 'Wisatawan di sekitar Bukittinggi, Nagari Tuo Pariangan, dan kaki Gunung Marapi diimbau mematuhi radius aman 3 km dari kawah serta membawa masker saat hujan abu ringan.',
-        'advice': 'Destinasi Jam Gadang, Ngarai Sianok, dan Istano Basa Pagaruyung tetap aman dikunjungi.',
-        'source': 'PVMBG & BPBD Sumbar',
-        'color': AppColors.warning,
-      },
-      {
-        'category': 'Cuaca & Bahari',
-        'severity': 'INFO WISATA',
-        'title': 'Prakiraan BMKG: Gelombang Perairan Padang–Mandeh Kondusif Pagi hingga Siang',
-        'region': 'Padang & Pesisir Selatan',
-        'time': '3 jam lalu • BMKG Minangkabau',
-        'summary': 'Kondisi perairan Teluk Mandeh dan Pulau Pasumpahan cerah berawan dengan tinggi gelombang 0,5–1,2 m. Pelayaran perahu wisata diimbau kembali sebelum pukul 16.30 WIB.',
-        'advice': 'Selalu gunakan jaket pelampung resmi dari pengelola dermaga sebelum menyeberang.',
-        'source': 'BMKG Stasiun Maritim Teluk Bayur',
-        'color': AppColors.info,
-      },
-      {
-        'category': 'Akses Wisata',
-        'severity': 'SIAGA HUJAN',
-        'title': 'Antisipasi Debit Air Terjun Lembah Harau & Lubuk Hitam Saat Hujan Sore',
-        'region': 'Lima Puluh Kota & Bungus Padang',
-        'time': '5 jam lalu • Dispar Sumbar',
-        'summary': 'Pengunjung air terjun diminta segera menjauh dari aliran sungai apabila air mulai keruh atau terdengar gemuruh di bagian hulu.',
-        'advice': 'Waktu kunjungan paling aman adalah pukul 08.00–14.30 WIB saat cuaca relatif cerah.',
-        'source': 'Dinas Pariwisata Provinsi Sumbar',
-        'color': AppColors.forest,
-      },
-    ];
+    final portalArticles = _portalNews.map((n) {
+      return <String, dynamic>{
+        'category': n.category,
+        'severity': n.severity,
+        'title': n.title,
+        'region': n.region,
+        'time': _formatNewsTime(n.publishedAt, n.portalDomain),
+        'summary': n.summary,
+        'advice': n.advice,
+        'source': n.source,
+        'portal_domain': n.portalDomain,
+        'source_url': n.sourceUrl,
+        'image_url': n.imageUrl,
+        'color': _newsSeverityColor(n.severity),
+      };
+    }).toList();
 
-    return [...editorialNews, ...liveAlerts];
+    final combined = <Map<String, dynamic>>[...portalArticles, ...liveAlerts];
+    if (_selectedNewsPortal == 'ANTARA Pariwisata') {
+      return portalArticles;
+    }
+    if (_selectedNewsPortal == 'Info Jalur BPBD') {
+      return liveAlerts;
+    }
+    return combined;
+  }
+
+  Widget _buildPortalBadge(String portalDomain) {
+    final isAntara = portalDomain.toLowerCase().contains('antara');
+    final Color bg = isAntara ? const Color(0xFF991B1B) : AppColors.green800;
+    final String label = isAntara ? 'ANTARA Sumbar' : 'BPBD Sumbar';
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.public_rounded, size: 11, color: Colors.white),
+          const SizedBox(width: 4),
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _buildNewsCard(Map<String, dynamic> news) {
     final Color color = news['color'] as Color;
+    final String portalDomain =
+        news['portal_domain'] as String? ?? 'sumbar.antaranews.com';
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
@@ -828,6 +1308,7 @@ class _HazardSosScreenState extends State<HazardSosScreen>
         borderRadius: BorderRadius.circular(18),
         border: Border.all(color: AppColors.warmBorder),
       ),
+      clipBehavior: Clip.antiAlias,
       child: Material(
         color: Colors.transparent,
         borderRadius: BorderRadius.circular(18),
@@ -840,54 +1321,102 @@ class _HazardSosScreenState extends State<HazardSosScreen>
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: color.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Text(
-                        news['category'] as String,
-                        style: TextStyle(
-                          color: color,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                        ),
+                    Expanded(
+                      child: Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          _buildPortalBadge(portalDomain),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: color.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              news['category'] as String,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: color,
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        news['time'] as String,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.right,
-                        style: const TextStyle(fontSize: 12, color: AppColors.muted),
+                    const SizedBox(width: 6),
+                    Text(
+                      news['time'] as String,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.right,
+                      style: const TextStyle(
+                        fontSize: 10.5,
+                        color: AppColors.muted,
                       ),
                     ),
                   ],
                 ),
                 const SizedBox(height: 8),
-                Text(
-                  news['title'] as String,
-                  style: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.ink,
-                    height: 1.3,
-                  ),
-                ),
-                const SizedBox(height: 5),
-                Text(
-                  news['summary'] as String,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 13,
-                    color: AppColors.muted,
-                    height: 1.4,
-                  ),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(12),
+                      child: SizedBox(
+                        width: 82,
+                        height: 82,
+                        child: WisgoDestinationImage(
+                          source: resolveSumbarNewsImage(
+                            imageUrl: news['image_url'] as String? ?? '',
+                            title: news['title'] as String? ?? '',
+                            region: news['region'] as String? ?? '',
+                          ),
+                          destinationTitle: news['title'] as String? ?? '',
+                          fit: BoxFit.cover,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 11),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            news['title'] as String,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.ink,
+                              height: 1.3,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            news['summary'] as String,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              color: AppColors.muted,
+                              height: 1.38,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 10),
                 Row(
@@ -927,6 +1456,10 @@ class _HazardSosScreenState extends State<HazardSosScreen>
 
   void _showNewsDetailSheet(Map<String, dynamic> news) {
     final Color color = news['color'] as Color;
+    final String portalDomain =
+        news['portal_domain'] as String? ?? 'sumbar.antaranews.com';
+    final String sourceUrl =
+        news['source_url'] as String? ?? 'https://sumbar.antaranews.com/pariwisata';
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -939,10 +1472,11 @@ class _HazardSosScreenState extends State<HazardSosScreen>
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
         child: SafeArea(
           top: false,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
               Center(
                 child: Container(
                   width: 40,
@@ -955,23 +1489,42 @@ class _HazardSosScreenState extends State<HazardSosScreen>
               ),
               const SizedBox(height: 12),
               Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: color.withValues(alpha: 0.14),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      '${news['category']} • ${news['severity']}',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: color,
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          _buildPortalBadge(portalDomain),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 9,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: color.withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              '${news['category']} • ${news['severity']}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: color,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
-                  const Spacer(),
+                  const SizedBox(width: 4),
                   IconButton(
                     onPressed: () => Navigator.pop(ctx),
                     icon: const Icon(Icons.close_rounded, color: AppColors.ink),
@@ -979,7 +1532,24 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                   ),
                 ],
               ),
-              const SizedBox(height: 6),
+              const SizedBox(height: 8),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(18),
+                child: SizedBox(
+                  height: 164,
+                  width: double.infinity,
+                  child: WisgoDestinationImage(
+                    source: resolveSumbarNewsImage(
+                      imageUrl: news['image_url'] as String? ?? '',
+                      title: news['title'] as String? ?? '',
+                      region: news['region'] as String? ?? '',
+                    ),
+                    destinationTitle: news['title'] as String? ?? '',
+                    fit: BoxFit.cover,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
               Text(
                 news['title'] as String,
                 style: const TextStyle(
@@ -1027,9 +1597,170 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                   ],
                 ),
               ),
+              const SizedBox(height: 12),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: AppColors.warmBorder),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.link_rounded, size: 18, color: AppColors.green800),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        sourceUrl,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.ink900,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    TextButton.icon(
+                      style: TextButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        backgroundColor: AppColors.cream100,
+                      ),
+                      onPressed: () {
+                        Clipboard.setData(ClipboardData(text: sourceUrl));
+                        Navigator.pop(ctx);
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text('Tautan berita $portalDomain disalin ke clipboard!'),
+                            backgroundColor: AppColors.green800,
+                          ),
+                        );
+                      },
+                      icon: const Icon(Icons.copy_rounded, size: 14, color: AppColors.green800),
+                      label: const Text(
+                        'Salin Link',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.green800,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ],
           ),
+          ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildBMKGNowcastBanner() {
+    final bmkg = _bmkgStatus;
+    final bool hasAlert = bmkg?.hasActiveSumbarAlert == true;
+    final Color borderColor =
+        hasAlert ? Colors.red.shade300 : AppColors.sageBorder;
+    final Color bgColor =
+        hasAlert ? const Color(0xFFFEF2F2) : AppColors.sage;
+    final Color accentColor =
+        hasAlert ? Colors.red.shade800 : AppColors.forest;
+    final String summaryText = bmkg?.sumbarSummary ??
+        'BMKG: Tidak Ada Peringatan Dini Cuaca Ekstrem di Sumatera Barat Saat Ini (Kondisi Kondusif).';
+    final firstAlert =
+        (bmkg != null && bmkg.alerts.isNotEmpty) ? bmkg.alerts.first : null;
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: bgColor,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: borderColor),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                hasAlert
+                    ? Icons.thunderstorm_rounded
+                    : Icons.verified_user_rounded,
+                size: 18,
+                color: accentColor,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  hasAlert
+                      ? 'Peringatan Dini Cuaca BMKG (Sumbar)'
+                      : 'BMKG Nowcast Sumbar • Kondusif',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                    color: accentColor,
+                  ),
+                ),
+              ),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: accentColor,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  hasAlert ? 'SIAGA BMKG' : 'AMAN',
+                  style: const TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            summaryText,
+            style: const TextStyle(
+              fontSize: 12,
+              color: AppColors.ink,
+              height: 1.4,
+            ),
+          ),
+          if (firstAlert != null && firstAlert.affectedAreas.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              'Wilayah terdampak: ${firstAlert.affectedAreas}',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+                color: accentColor,
+                height: 1.35,
+              ),
+            ),
+          ],
+          const SizedBox(height: 6),
+          Text(
+            'Sumber live: bmkg.go.id/alerts/nowcast/id/rss.xml${bmkg != null && bmkg.totalNationalAlerts > 0 ? ' • ${bmkg.totalNationalAlerts} alert nasional aktif' : ''}',
+            style: const TextStyle(
+              fontSize: 10.5,
+              fontWeight: FontWeight.w600,
+              color: AppColors.muted,
+            ),
+          ),
+        ],
       ),
     );
   }

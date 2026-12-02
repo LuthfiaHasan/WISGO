@@ -980,10 +980,10 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
       >
         {(
           [
-            { key: 'checkin', label: 'Check-In & Tantangan', icon: <Trophy className="w-3.5 h-3.5" /> },
-            { key: 'levels', label: '5 Level & Paspor Digital', icon: <Award className="w-3.5 h-3.5 text-[#F59E0B]" /> },
-            { key: 'profiles', label: 'Jejak WISGO & Riwayat', icon: <Users className="w-3.5 h-3.5 text-[#3B82F6]" /> },
-            { key: 'templates', label: 'Template Share Jejak WISGO', icon: <Share2 className="w-3.5 h-3.5 text-[#F26B4B]" /> },
+            { key: 'checkin', label: 'Check-In & Tantangan', icon: <img src="/assets/icons/ikon-kategori/cat_checkin.png" alt="" className="w-4 h-4 object-contain shrink-0" /> },
+            { key: 'levels', label: '5 Level & Paspor Digital', icon: <img src="/assets/icons/ikon-kategori/cat_paspor.png" alt="" className="w-4 h-4 object-contain shrink-0" /> },
+            { key: 'profiles', label: 'Jejak WISGO & Riwayat', icon: <img src="/assets/icons/ikon-kategori/cat_peta.png" alt="" className="w-4 h-4 object-contain shrink-0" /> },
+            { key: 'templates', label: 'Branding Kartu Foto Share', icon: <Share2 className="w-3.5 h-3.5 text-[#F26B4B]" /> },
           ] as const
         ).map((tab) => (
           <button
@@ -1924,7 +1924,7 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
         >
           <div className="bg-white rounded-[28px] w-full max-w-xl p-6 shadow-2xl max-h-[90vh] flex flex-col overflow-hidden">
             <div className="flex items-center justify-between pb-3 border-b border-[#E4E9DA]">
@@ -1995,7 +1995,7 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
                   >
                     <option value="Sertifikat & XP">E-Sertifikat Gubernur &amp; XP</option>
                     <option value="Badge Khusus">Lencana Khusus</option>
-                    <option value="Voucher">Voucher UMKM Nagari</option>
+                    <option value="Voucher">Voucher Wisata Nagari</option>
                     <option value="XP">XP Murni</option>
                   </select>
                 </div>
@@ -2131,7 +2131,7 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
         >
           <div className="bg-white rounded-[28px] w-full max-w-md p-6 shadow-2xl space-y-4">
             <h3 className="text-base font-extrabold">
@@ -2162,7 +2162,7 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
                 (selectedClaimForReward.jenis_reward || '').toLowerCase().includes('sertifikat')
                   ? 'Catatan penyerahan / keterangan E-Sertifikat Gubernur...'
                   : (selectedClaimForReward.jenis_reward || '').toLowerCase().includes('voucher')
-                    ? 'Kode voucher UMKM & catatan penukaran (kosongkan untuk generate otomatis)...'
+                    ? 'Kode voucher wisata & catatan penukaran (kosongkan untuk generate otomatis)...'
                     : 'Catatan konfirmasi hadiah lencana / XP...'
               }
               className="w-full p-3 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] text-xs"
@@ -2195,7 +2195,7 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
         >
           <form
             onSubmit={handleSaveLevel}
@@ -2335,7 +2335,7 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
         >
           <form
             onSubmit={handleSaveSpot}
@@ -2432,7 +2432,7 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
         >
           <div className="bg-white rounded-[28px] w-full max-w-2xl p-6 shadow-2xl space-y-5 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b">

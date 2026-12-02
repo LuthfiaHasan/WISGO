@@ -679,7 +679,7 @@ void main() {
         expect(find.text('Jelajahi Lokasi'), findsNothing);
 
         // Switch to Tab 1 ('Trip Go'), add second destination, return within 5s (debounced)
-        await tester.tap(find.text('Trip Go'));
+        await tester.tap(find.text('Trip Go').last);
         await tester.pumpAndSettle();
         activeNewDests = [destFirst, destSecond];
         fakeNow = fakeNow.add(const Duration(seconds: 5));
@@ -690,7 +690,7 @@ void main() {
         expect(find.text('Jelajahi Lokasi'), findsNothing);
 
         // Switch to Tab 1 again, advance >= 15s, return to Tab 0 -> refresh runs + popup appears for dest-second
-        await tester.tap(find.text('Trip Go'));
+        await tester.tap(find.text('Trip Go').last);
         await tester.pumpAndSettle();
         fakeNow = fakeNow.add(const Duration(seconds: 16));
 

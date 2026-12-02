@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:rancakin_mobile/core/network/api_client.dart';
 import 'package:rancakin_mobile/core/network/api_config.dart';
 import 'package:rancakin_mobile/features/auth/presentation/screens/login_screen.dart';
@@ -13,6 +14,7 @@ import 'package:rancakin_mobile/features/saved/presentation/screens/saved_places
 
 void main() {
   setUp(() {
+    SharedPreferences.setMockInitialValues({});
     ApiConfig.clearAuth();
     AuthSession.instance.setGuestMode();
     ApiConfig.useLocalhost();
@@ -116,7 +118,7 @@ void main() {
         expect(find.text('Masuk untuk Fitur Penuh'), findsNothing);
 
         // 6. Logout dari Profil -> kembali ke LoginScreen -> login ulang tetap menampilkan profil utuh
-        final logoutBtn = find.widgetWithText(TextButton, 'Keluar dari Akun');
+        final logoutBtn = find.text('Keluar dari Akun');
         await tester.scrollUntilVisible(
           logoutBtn,
           250,
@@ -125,7 +127,7 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(logoutBtn);
         await tester.pumpAndSettle();
-        await tester.tap(find.widgetWithText(ElevatedButton, 'Keluar'));
+        await tester.tap(find.text('Ya, Keluar'));
         await tester.pumpAndSettle();
 
         expect(ApiConfig.isAuthenticated, isFalse);

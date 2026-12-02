@@ -908,18 +908,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('Eksplorasi Minang Official 2026'), findsOneWidget);
-        final stickerQrPaint = tester.widget<CustomPaint>(
-          find.byKey(const Key('qr_share_code_paint')),
-        );
-        expect(
-          (stickerQrPaint.painter as WisgoQrCodePainter).qrData,
-          'https://wisgo.sumbarprov.go.id/promo-2026',
-        );
-
-        await tester.tap(find.text('Kartu Penuh'));
-        await tester.pumpAndSettle();
-
+        // Default mode is now Kartu Penuh (Full-Bleed Location Poster)
         expect(find.text('Kartu Resmi Pariwisata Sumbar'), findsOneWidget);
         final cardQrPaint = tester.widget<CustomPaint>(
           find.byKey(const Key('qr_share_code_paint')),
@@ -927,6 +916,18 @@ void main() {
         expect(
           (cardQrPaint.painter as WisgoQrCodePainter).qrData,
           'https://wisgo.sumbarprov.go.id/card-2026',
+        );
+
+        await tester.tap(find.text('Stiker Transparan (PNG)'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Eksplorasi Minang Official 2026'), findsOneWidget);
+        final stickerQrPaint = tester.widget<CustomPaint>(
+          find.byKey(const Key('qr_share_code_paint')),
+        );
+        expect(
+          (stickerQrPaint.painter as WisgoQrCodePainter).qrData,
+          'https://wisgo.sumbarprov.go.id/promo-2026',
         );
       },
     );

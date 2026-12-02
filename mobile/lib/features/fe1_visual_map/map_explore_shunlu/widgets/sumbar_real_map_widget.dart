@@ -3,9 +3,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../../../../core/config/mapbox_config.dart';
 import '../../../../core/localization/app_locale.dart';
+import '../../../../core/services/network_gps_monitor_service.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../reports/services/destination_closure_report_service.dart';
 import '../../models/destination_model.dart';
+import '../../offline_pocket/offline_pocket_screen.dart';
+import '../../offline_pocket/services/offline_map_tile_service.dart';
+import '../../offline_pocket/widgets/offline_area_map_viewer_screen.dart';
 
 /// Gaya peta real (tanpa perlu API Key berbayar)
 enum SumbarMapLayer {
@@ -23,20 +29,20 @@ enum SumbarMapLayer {
   String get tileUrl {
     switch (this) {
       case SumbarMapLayer.jalan:
-        // Esri World Street Map: peta jalan nyata modern, tajam, bebas API Key & watermark
-        return 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}';
+        // Mapbox Streets v12 (otomatis fallback ke Voyager bersih bila token belum diisi)
+        return MapboxConfig.streetsTileUrl;
       case SumbarMapLayer.satelit:
-        // Esri World Imagery: citra satelit bumi resolusi tinggi sungguhan
-        return 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
+        // Mapbox Satellite Streets v12 (fallback ke Esri World Imagery bila token belum diisi)
+        return MapboxConfig.satelliteStreetsTileUrl;
       case SumbarMapLayer.medan:
-        // Esri World Topo Map: kontur pegunungan, lembah, sungai & elevasi Sumbar
-        return 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}';
+        // Mapbox Outdoors v12: kontur gunung, lembah, sungai & hillshade Sumbar
+        return MapboxConfig.outdoorsTileUrl;
     }
   }
 
-  /// Overlay nama kota & tempat transparan khusus untuk mode Satelit (Hybrid)
+  /// Overlay nama kota & tempat transparan khusus mode Satelit saat fallback tanpa token Mapbox
   String? get labelOverlayUrl {
-    if (this == SumbarMapLayer.satelit) {
+    if (this == SumbarMapLayer.satelit && !MapboxConfig.hasValidToken) {
       return 'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}';
     }
     return null;
@@ -77,7 +83,7 @@ SumbarPinStyle resolveSumbarPinStyle({
       icon: Icons.mosque_rounded,
       color: AppColors.goldMinang,
       normalizedGroup: 'Religi',
-      pinAsset: 'assets/images/pin_religi.png',
+      pinAsset: 'assets/images/ikon-peta/pin_religi.png',
     );
   }
 
@@ -90,7 +96,7 @@ SumbarPinStyle resolveSumbarPinStyle({
       icon: Icons.water_drop_rounded,
       color: AppColors.info,
       normalizedGroup: 'Air Terjun',
-      pinAsset: 'assets/images/pin_airterjun.png',
+      pinAsset: 'assets/images/ikon-peta/pin_airterjun.png',
     );
   }
 
@@ -104,7 +110,7 @@ SumbarPinStyle resolveSumbarPinStyle({
       icon: Icons.sailing_rounded,
       color: AppColors.goldMinang,
       normalizedGroup: 'Pantai & Bahari',
-      pinAsset: 'assets/images/pin_pantai.png',
+      pinAsset: 'assets/images/ikon-peta/pin_pantai.png',
     );
   }
 
@@ -117,7 +123,7 @@ SumbarPinStyle resolveSumbarPinStyle({
       icon: Icons.beach_access_rounded,
       color: AppColors.info,
       normalizedGroup: 'Pantai & Bahari',
-      pinAsset: 'assets/images/pin_pantai.png',
+      pinAsset: 'assets/images/ikon-peta/pin_pantai.png',
     );
   }
 
@@ -130,7 +136,7 @@ SumbarPinStyle resolveSumbarPinStyle({
       icon: Icons.water_rounded,
       color: AppColors.info,
       normalizedGroup: 'Danau & Alam',
-      pinAsset: 'assets/images/pin_airterjun.png',
+      pinAsset: 'assets/images/ikon-peta/pin_airterjun.png',
     );
   }
 
@@ -140,7 +146,7 @@ SumbarPinStyle resolveSumbarPinStyle({
       icon: Icons.museum_rounded,
       color: AppColors.warningDark,
       normalizedGroup: 'Sejarah & Budaya',
-      pinAsset: 'assets/images/pin_budaya.png',
+      pinAsset: 'assets/images/ikon-peta/pin_budaya.png',
     );
   }
 
@@ -152,7 +158,7 @@ SumbarPinStyle resolveSumbarPinStyle({
       icon: Icons.location_city_rounded,
       color: AppColors.terracotta,
       normalizedGroup: 'Ikon & Budaya',
-      pinAsset: 'assets/images/pin_budaya.png',
+      pinAsset: 'assets/images/ikon-peta/pin_budaya.png',
     );
   }
 
@@ -168,7 +174,7 @@ SumbarPinStyle resolveSumbarPinStyle({
       icon: Icons.account_balance_rounded,
       color: AppColors.warningDark,
       normalizedGroup: 'Sejarah & Budaya',
-      pinAsset: 'assets/images/pin_budaya.png',
+      pinAsset: 'assets/images/ikon-peta/pin_budaya.png',
     );
   }
 
@@ -182,7 +188,7 @@ SumbarPinStyle resolveSumbarPinStyle({
       icon: Icons.restaurant_rounded,
       color: AppColors.terracotta,
       normalizedGroup: 'Kuliner',
-      pinAsset: 'assets/images/pin_kuliner.png',
+      pinAsset: 'assets/images/ikon-peta/pin_kuliner.png',
     );
   }
 
@@ -195,7 +201,7 @@ SumbarPinStyle resolveSumbarPinStyle({
       icon: Icons.forest_rounded,
       color: AppColors.brush,
       normalizedGroup: 'Gunung & Alam',
-      pinAsset: 'assets/images/pin_gunung.png',
+      pinAsset: 'assets/images/ikon-peta/pin_gunung.png',
     );
   }
 
@@ -214,7 +220,7 @@ SumbarPinStyle resolveSumbarPinStyle({
       icon: Icons.terrain_rounded,
       color: AppColors.forest,
       normalizedGroup: 'Gunung & Alam',
-      pinAsset: 'assets/images/pin_gunung.png',
+      pinAsset: 'assets/images/ikon-peta/pin_gunung.png',
     );
   }
 
@@ -223,7 +229,7 @@ SumbarPinStyle resolveSumbarPinStyle({
     icon: Icons.place_rounded,
     color: AppColors.forest,
     normalizedGroup: 'Wisata Sumbar',
-    pinAsset: 'assets/images/pin_gunung.png',
+    pinAsset: 'assets/images/ikon-peta/pin_gunung.png',
   );
 }
 
@@ -610,12 +616,12 @@ const List<SumbarMapDestination> kSumbarMapDestinations = [
 
 /// Kategori filter cepat + legenda ikon pin 3D untuk Tab Peta Wisata Sumbar
 enum SumbarMapCategory {
-  semua('Semua', 'All', Icons.explore_rounded, 'assets/images/cat_peta.png'),
-  pantai('Pantai', 'Beach', Icons.sailing_rounded, 'assets/images/pin_pantai.png'),
-  gunung('Gunung', 'Mountain', Icons.terrain_rounded, 'assets/images/pin_gunung.png'),
-  airTerjun('Air Terjun', 'Waterfall', Icons.water_drop_rounded, 'assets/images/pin_airterjun.png'),
-  budaya('Budaya', 'Culture', Icons.account_balance_rounded, 'assets/images/pin_budaya.png'),
-  religi('Religi', 'Religious', Icons.mosque_rounded, 'assets/images/pin_religi.png');
+  semua('Semua', 'All', Icons.explore_rounded, 'assets/images/ikon-kategori/cat_peta.png'),
+  pantai('Pantai', 'Beach', Icons.sailing_rounded, 'assets/images/ikon-peta/pin_pantai.png'),
+  gunung('Gunung', 'Mountain', Icons.terrain_rounded, 'assets/images/ikon-peta/pin_gunung.png'),
+  airTerjun('Air Terjun', 'Waterfall', Icons.water_drop_rounded, 'assets/images/ikon-peta/pin_airterjun.png'),
+  budaya('Budaya', 'Culture', Icons.account_balance_rounded, 'assets/images/ikon-peta/pin_budaya.png'),
+  religi('Religi', 'Religious', Icons.mosque_rounded, 'assets/images/ikon-peta/pin_religi.png');
 
   const SumbarMapCategory(this.labelId, this.labelEn, this.icon, this.pinAsset);
   final String labelId;
@@ -871,16 +877,29 @@ class _SumbarRealMapWidgetState extends State<SumbarRealMapWidget> {
     }
   }
 
+  final WisgoOfflineFirstTileProvider _offlineTileProvider =
+      WisgoOfflineFirstTileProvider(cacheFetchedTiles: true);
+
+  void _onNetworkOrTilesChanged() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void initState() {
     super.initState();
     _selectedId = widget.selectedDestinationId;
     SumbarMapRegistry.instance.addListener(_onRegistryUpdated);
+    NetworkGpsMonitorService.instance.addListener(_onNetworkOrTilesChanged);
+    OfflineMapTileService.instance.addListener(_onNetworkOrTilesChanged);
+    NetworkGpsMonitorService.instance.ensureStarted();
+    OfflineMapTileService.instance.refreshStats();
   }
 
   @override
   void dispose() {
     SumbarMapRegistry.instance.removeListener(_onRegistryUpdated);
+    NetworkGpsMonitorService.instance.removeListener(_onNetworkOrTilesChanged);
+    OfflineMapTileService.instance.removeListener(_onNetworkOrTilesChanged);
     super.dispose();
   }
 
@@ -965,7 +984,13 @@ class _SumbarRealMapWidgetState extends State<SumbarRealMapWidget> {
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(22.8),
-        child: Stack(
+        child: ValueListenableBuilder<Map<String, DestinationClosureStatus>>(
+          valueListenable:
+              DestinationClosureReportService.instance.closedDestinations,
+          builder: (context, closedMap, _) {
+            final selectedClosure =
+                selectedDest != null ? closedMap[selectedDest.id] : null;
+            return Stack(
           children: [
             // 1. REAL INTERACTIVE FLUTTER MAP (Support pinch-to-zoom 2 jari, drag, double-tap, scroll wheel)
             Listener(
@@ -993,23 +1018,43 @@ class _SumbarRealMapWidgetState extends State<SumbarRealMapWidget> {
                 ),
               children: [
                 TileLayer(
-                  urlTemplate: _activeLayer.tileUrl,
+                  urlTemplate: NetworkGpsMonitorService.instance.isOffline
+                      ? OfflineMapTileService.activeTileUrlTemplate
+                      : _activeLayer.tileUrl,
+                  tileProvider: _offlineTileProvider,
                   userAgentPackageName: 'com.wisgo.rancakin',
                   maxZoom: 18,
                 ),
-                if (_activeLayer.labelOverlayUrl != null)
+                if (OfflineMapTileService.instance.downloadedAreas.isNotEmpty)
+                  CircleLayer(
+                    circles: OfflineMapTileService.instance.downloadedAreas
+                        .map(
+                          (area) => CircleMarker(
+                            point: area.center,
+                            radius: area.radiusKm * 1000,
+                            useRadiusInMeter: true,
+                            color: AppColors.forest.withValues(alpha: 0.08),
+                            borderColor:
+                                AppColors.forest.withValues(alpha: 0.55),
+                            borderStrokeWidth: 1.6,
+                          ),
+                        )
+                        .toList(),
+                  ),
+                if (_activeLayer.labelOverlayUrl != null &&
+                    !NetworkGpsMonitorService.instance.isOffline)
                   TileLayer(
                     urlTemplate: _activeLayer.labelOverlayUrl!,
                     userAgentPackageName: 'com.wisgo.rancakin',
                     maxZoom: 18,
                   ),
 
-                // Markers: Lokasi Pengguna + 10 Destinasi Sumbar
+                // Markers: Lokasi Pengguna (GPS Satelit Live) + Destinasi Sumbar
                 MarkerLayer(
                   markers: [
-                    // Lokasi Pengguna (Blue GPS Dot)
+                    // Lokasi Pengguna (Blue GPS Dot — tetap aktif via satelit saat offline)
                     Marker(
-                      point: kPadangUserPosition,
+                      point: NetworkGpsMonitorService.instance.currentPosition,
                       width: 36,
                       height: 36,
                       child: Container(
@@ -1040,10 +1085,11 @@ class _SumbarRealMapWidgetState extends State<SumbarRealMapWidget> {
                     // Marker Destinasi Asli Sumbar (Pin 3D Clay Auto-Mapping, ujung pin tepat di titik GPS)
                     ..._visibleDestinations.map((dest) {
                       final isSelected = dest.id == _selectedId;
+                      final isPinClosed = closedMap.containsKey(dest.id);
                       final pinSize = isSelected ? 46.0 : 34.0;
                       return Marker(
                         point: dest.position,
-                        width: isSelected ? 156 : 42,
+                        width: isSelected ? 170 : 42,
                         height: isSelected ? 78 : 42,
                         alignment: Alignment.bottomCenter,
                         child: Material(
@@ -1069,10 +1115,14 @@ class _SumbarRealMapWidgetState extends State<SumbarRealMapWidget> {
                                       vertical: 3,
                                     ),
                                     decoration: BoxDecoration(
-                                      color: Colors.white.withValues(alpha: 0.96),
+                                      color: isPinClosed
+                                          ? const Color(0xFFDC2626)
+                                          : Colors.white.withValues(alpha: 0.96),
                                       borderRadius: BorderRadius.circular(999),
                                       border: Border.all(
-                                        color: AppColors.forest.withValues(alpha: 0.25),
+                                        color: isPinClosed
+                                            ? Colors.white
+                                            : AppColors.forest.withValues(alpha: 0.25),
                                       ),
                                       boxShadow: [
                                         BoxShadow(
@@ -1083,13 +1133,15 @@ class _SumbarRealMapWidgetState extends State<SumbarRealMapWidget> {
                                       ],
                                     ),
                                     child: Text(
-                                      _shortPinLabel(dest.name),
+                                      isPinClosed
+                                          ? 'DITUTUP • ${_shortPinLabel(dest.name)}'
+                                          : _shortPinLabel(dest.name),
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontSize: 11.5,
                                         fontWeight: FontWeight.w700,
-                                        color: AppColors.ink,
+                                        color: isPinClosed ? Colors.white : AppColors.ink,
                                       ),
                                     ),
                                   ),
@@ -1147,6 +1199,162 @@ class _SumbarRealMapWidgetState extends State<SumbarRealMapWidget> {
               ],
             ),
             ),
+
+            // 1B. TOP LEFT: Status Peta Offline / Pintasan Unduh OSM + GPS Satelit
+            Positioned(
+              top: 12,
+              left: 12,
+              child: GestureDetector(
+                onTap: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute<void>(
+                      builder: (_) => const OfflinePocketScreen(),
+                    ),
+                  );
+                },
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: NetworkGpsMonitorService.instance.isOffline
+                        ? AppColors.terracotta.withValues(alpha: 0.94)
+                        : Colors.white.withValues(alpha: 0.92),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(
+                      color: NetworkGpsMonitorService.instance.isOffline
+                          ? Colors.white.withValues(alpha: 0.35)
+                          : AppColors.warmBorder,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: AppColors.ink.withValues(alpha: 0.10),
+                        blurRadius: 10,
+                        offset: const Offset(0, 2),
+                      ),
+                    ],
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        NetworkGpsMonitorService.instance.isOffline
+                            ? Icons.gps_fixed_rounded
+                            : Icons.download_for_offline_outlined,
+                        size: 14,
+                        color: NetworkGpsMonitorService.instance.isOffline
+                            ? Colors.white
+                            : AppColors.forest,
+                      ),
+                      const SizedBox(width: 5),
+                      Text(
+                        NetworkGpsMonitorService.instance.isOffline
+                            ? AppLocale.tr(
+                                'Offline • GPS Aktif',
+                                'Offline • GPS On',
+                              )
+                            : OfflineMapTileService
+                                    .instance.downloadedAreas.isNotEmpty
+                                ? 'Offline (${OfflineMapTileService.instance.downloadedAreas.length} Lokasi)'
+                                : OfflineMapTileService.instance.hasOfflineTiles
+                                    ? 'Mapbox (${OfflineMapTileService.instance.cachedTileCount})'
+                                    : AppLocale.tr('Peta Offline', 'Offline Map'),
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          color: NetworkGpsMonitorService.instance.isOffline
+                              ? Colors.white
+                              : AppColors.forest,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+
+            // 1C. CHIP PINTASAN LOKASI OFFLINE TERSIMPAN (1 Tap Langsung Fokus / Buka Peta Offline)
+            if (OfflineMapTileService.instance.downloadedAreas.isNotEmpty)
+              Positioned(
+                top: 48,
+                left: 12,
+                right: 12,
+                child: SizedBox(
+                  height: 30,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount:
+                        OfflineMapTileService.instance.downloadedAreas.length,
+                    separatorBuilder: (_, __) => const SizedBox(width: 6),
+                    itemBuilder: (ctx, i) {
+                      final area =
+                          OfflineMapTileService.instance.downloadedAreas[i];
+                      return Material(
+                        color: Colors.transparent,
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(999),
+                          onTap: () {
+                            try {
+                              _mapController.move(
+                                area.center,
+                                area.radiusKm <= 15 ? 11.5 : 10.2,
+                              );
+                            } catch (_) {}
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute<void>(
+                                builder: (_) =>
+                                    OfflineAreaMapViewerScreen(area: area),
+                              ),
+                            );
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.forest.withValues(alpha: 0.92),
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.3),
+                              ),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withValues(alpha: 0.16),
+                                  blurRadius: 6,
+                                  offset: const Offset(0, 2),
+                                ),
+                              ],
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.offline_pin_rounded,
+                                  size: 13,
+                                  color: AppColors.goldSoft,
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  '${_shortPinLabel(area.name)} (${area.radiusKm.toStringAsFixed(0)} km)',
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ),
 
             // 2. TOP RIGHT: Minimalist Map Layer Switcher (Jalan / Satelit / Medan)
             Positioned(
@@ -1305,14 +1513,18 @@ class _SumbarRealMapWidgetState extends State<SumbarRealMapWidget> {
                                 ),
                                 const SizedBox(height: 1),
                                 Text(
-                                  '${selectedDest.distanceLabel} • ${selectedDest.durationLabel}',
+                                  selectedClosure != null
+                                      ? 'DITUTUP • ${selectedClosure.reason}'
+                                      : '${selectedDest.distanceLabel} • ${selectedDest.durationLabel}',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w600,
-                                    color: AppColors.muted,
-                                    fontFeatures: [FontFeature.tabularFigures()],
+                                    color: selectedClosure != null
+                                        ? const Color(0xFFDC2626)
+                                        : AppColors.muted,
+                                    fontFeatures: const [FontFeature.tabularFigures()],
                                   ),
                                 ),
                               ],
@@ -1345,11 +1557,27 @@ class _SumbarRealMapWidgetState extends State<SumbarRealMapWidget> {
                             const SizedBox(width: 6),
                           ],
                           Material(
-                            color: AppColors.forest,
+                            color: selectedClosure != null
+                                ? const Color(0xFFDC2626)
+                                : AppColors.forest,
                             borderRadius: BorderRadius.circular(10),
                             child: InkWell(
                               borderRadius: BorderRadius.circular(10),
-                              onTap: () => _launchGmapsRoute(selectedDest),
+                              onTap: () {
+                                if (selectedClosure != null) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      backgroundColor: const Color(0xFFDC2626),
+                                      behavior: SnackBarBehavior.floating,
+                                      content: Text(
+                                        'Rute ke ${selectedDest.name} ditangguhkan: ${selectedClosure.reason}',
+                                      ),
+                                    ),
+                                  );
+                                  return;
+                                }
+                                _launchGmapsRoute(selectedDest);
+                              },
                               child: Padding(
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 10,
@@ -1358,14 +1586,18 @@ class _SumbarRealMapWidgetState extends State<SumbarRealMapWidget> {
                                 child: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    const Icon(
-                                      Icons.near_me_rounded,
+                                    Icon(
+                                      selectedClosure != null
+                                          ? Icons.block_rounded
+                                          : Icons.near_me_rounded,
                                       size: 12,
                                       color: Colors.white,
                                     ),
                                     const SizedBox(width: 4),
                                     Text(
-                                      AppLocale.tr('Rute', 'Route'),
+                                      selectedClosure != null
+                                          ? 'Ditutup'
+                                          : AppLocale.tr('Rute', 'Route'),
                                       style: const TextStyle(
                                         fontSize: 12,
                                         fontWeight: FontWeight.w700,
@@ -1436,6 +1668,8 @@ class _SumbarRealMapWidgetState extends State<SumbarRealMapWidget> {
                     ),
             ),
           ],
+        );
+          },
         ),
       ),
     );

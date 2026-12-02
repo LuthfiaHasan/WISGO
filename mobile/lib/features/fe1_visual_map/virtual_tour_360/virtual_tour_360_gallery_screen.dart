@@ -1,6 +1,7 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/widgets/wisgo_destination_image.dart';
 import '../../../core/localization/app_locale.dart';
 import '../../saved/presentation/widgets/review_photo_helper.dart';
 import '../data/destination_repository.dart';
@@ -517,8 +518,6 @@ class _VirtualTour360GalleryScreenState
 
   Widget _buildPanoramaCard(DestinationModel dest) {
     final trimmedCover = dest.coverImage.trim();
-    final hasSupportedCover = trimmedCover.startsWith('http') ||
-        isReviewPhotoDataUri(trimmedCover);
     final isBeLive = _syncedIds.contains(dest.id);
     final sceneCount = dest.scenes360.isNotEmpty ? dest.scenes360.length : 2;
     final hotspotCount = dest.scenes360.fold<int>(
@@ -548,8 +547,8 @@ class _VirtualTour360GalleryScreenState
           child: Stack(
             fit: StackFit.expand,
             children: [
-              // Cover Panorama Photo
-              if (hasSupportedCover)
+              // Cover Panorama Photo (dukung Base64 data URI dan prioritas foto asli lokal Sumatera Barat)
+              if (isReviewPhotoDataUri(trimmedCover))
                 ReviewPhotoImage(
                   photoUrl: trimmedCover,
                   fit: BoxFit.cover,
@@ -559,9 +558,16 @@ class _VirtualTour360GalleryScreenState
                   ),
                 )
               else
-                Image.asset(
-                  'assets/images/panorama_sumbar_default.jpg',
+                WisgoDestinationImage(
+                  source: trimmedCover.startsWith('http') ? trimmedCover : null,
+                  destinationId: dest.id,
+                  destinationTitle: dest.name,
                   fit: BoxFit.cover,
+                  cacheWidth: 900,
+                  fallback: Image.asset(
+                    'assets/images/panorama_sumbar_default.jpg',
+                    fit: BoxFit.cover,
+                  ),
                 ),
 
               // Editorial Gradient Overlay

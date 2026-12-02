@@ -10,6 +10,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/middleware"
+	"github.com/LuthfiaHasan/WISGO/backend/internal/models"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/modules/destination"
 )
 
@@ -332,6 +333,140 @@ func TestSpatialSuite(t *testing.T) {
 		}
 		if res.EmergencyCall.BPBDSumbar != "(0751) 890721" {
 			t.Fatalf("expected BPBD Sumbar (0751) 890721, got %s", res.EmergencyCall.BPBDSumbar)
+		}
+	})
+
+	t.Run("TC-S4-14: Parser RSS ANTARA Sumbar Pariwisata & Endpoint GET /api/v1/spatial/news (Cache 15 Menit)", func(t *testing.T) {
+		// 1. Uji parser XML dengan format nyata https://sumbar.antaranews.com/rss/pariwisata.xml
+		sampleXML := []byte(`<?xml version="1.0" encoding="UTF-8"?>
+<rss xmlns:content="http://purl.org/rss/1.0/modules/content/" version="2.0">
+  <channel>
+    <title>Antara Sumatera Barat - Pariwisata</title>
+    <item>
+      <title>Irman Gusman: sektor pariwisata jadi pemulihan ekonomi Sumbar pascabencana</title>
+      <link>https://sumbar.antaranews.com/berita/755301/irman-gusman-sektor-pariwisata</link>
+      <pubDate>Wed, 01 Apr 2026 21:13:27 +0700</pubDate>
+      <description><![CDATA[<img src="https://img.antaranews.com/cache/800x533/2026/04/01/test.jpeg" align="left" >Senator RI asal Sumatera Barat menegaskan pariwisata jadi penggerak ekonomi.]]></description>
+      <content:encoded><![CDATA[Senator RI asal Sumatera Barat menegaskan pariwisata jadi penggerak ekonomi pascabencana.]]></content:encoded>
+      <enclosure length="25000" type="image/jpeg" url="https://img.antaranews.com/cache/800x533/2026/04/01/test.jpeg"/>
+    </item>
+  </channel>
+</rss>`)
+
+		parsedItems, err := ParseAntaraPariwisataRSS(sampleXML)
+		if err != nil {
+			t.Fatalf("ParseAntaraPariwisataRSS failed: %v", err)
+		}
+		if len(parsedItems) != 1 {
+			t.Fatalf("expected 1 parsed RSS item, got %d", len(parsedItems))
+		}
+		if parsedItems[0].PortalDomain != "sumbar.antaranews.com" {
+			t.Fatalf("expected portal_domain sumbar.antaranews.com, got %s", parsedItems[0].PortalDomain)
+		}
+		if parsedItems[0].ImageURL != "https://img.antaranews.com/cache/800x533/2026/04/01/test.jpeg" {
+			t.Fatalf("expected enclosure image_url extracted, got %s", parsedItems[0].ImageURL)
+		}
+
+		// 2. GET /api/v1/spatial/news harus mengembalikan rss_feed & cache_ttl_minutes = 15
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/spatial/news", nil)
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusOK {
+			t.Fatalf("expected 200 OK on GET /spatial/news, got %d: %s", rec.Code, rec.Body.String())
+		}
+
+		var res struct {
+			Status          string               `json:"status"`
+			RSSFeed         string               `json:"rss_feed"`
+			CacheTTLMinutes int                  `json:"cache_ttl_minutes"`
+			Sources         []string             `json:"sources"`
+			Total           int                  `json:"total"`
+			News            []models.SosNewsItem `json:"news"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &res); err != nil {
+			t.Fatalf("failed to parse news response: %v", err)
+		}
+		if res.RSSFeed != AntaraSumbarPariwisataRSSURL {
+			t.Fatalf("expected rss_feed %s, got %s", AntaraSumbarPariwisataRSSURL, res.RSSFeed)
+		}
+		if res.CacheTTLMinutes != 15 {
+			t.Fatalf("expected cache_ttl_minutes 15, got %d", res.CacheTTLMinutes)
+		}
+		if res.Total < 1 {
+			t.Fatalf("expected at least 1 news item, got %d", res.Total)
+		}
+		for _, item := range res.News {
+			if item.PortalDomain != "sumbar.antaranews.com" {
+				t.Fatalf("expected only sumbar.antaranews.com items, got %s", item.PortalDomain)
+			}
+		}
+	})
+
+	t.Run("TC-S4-15: Parser BMKG Nowcast RSS (Filter Sumbar) + Auto-Sync ke 4 Koridor Ekstrem & GET /spatial/bmkg-alerts", func(t *testing.T) {
+		sampleBMKGXML := []byte(`<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>Peringatan Dini Cuaca BMKG</title>
+    <item>
+      <title>Hujan Lebat disertai Petir di Jambi</title>
+      <link>https://www.bmkg.go.id/alerts/nowcast/id/CJI20261201004_alert.xml</link>
+      <description>Hujan lebat disertai petir di wilayah Jambi, khususnya di BAJUBANG.</description>
+      <author>cuaca.ekstrem@bmkg.go.id (BMKG)</author>
+      <guid>jambi-001</guid>
+      <pubDate>Tue, 01 Dec 2026 14:26:00 +0700</pubDate>
+    </item>
+    <item>
+      <title>Hujan Lebat disertai Petir di Sumatera Barat</title>
+      <link>https://www.bmkg.go.id/alerts/nowcast/id/CSB20261201001_alert.xml</link>
+      <description>Hujan lebat disertai petir akan terjadi di sebagian wilayah Sumatera Barat, khususnya di LUBUK KILANGAN, X KOTO, HARAU, MATUR. Kondisi diperkirakan dapat berlangsung hingga 01 December 2026, 17:30 WIB.</description>
+      <author>cuaca.ekstrem@bmkg.go.id (BMKG)</author>
+      <guid>sumbar-001</guid>
+      <pubDate>Tue, 01 Dec 2026 14:30:00 +0700</pubDate>
+    </item>
+  </channel>
+</rss>`)
+
+		parsed, err := ParseBMKGNowcastRSS(sampleBMKGXML)
+		if err != nil {
+			t.Fatalf("ParseBMKGNowcastRSS failed: %v", err)
+		}
+		if len(parsed) != 2 {
+			t.Fatalf("expected 2 alerts, got %d", len(parsed))
+		}
+		if parsed[0].IsSumbar {
+			t.Fatal("expected Jambi alert IsSumbar=false")
+		}
+		if !parsed[1].IsSumbar || parsed[1].Severity != "Siaga" {
+			t.Fatalf("expected Sumbar alert IsSumbar=true & Severity=Siaga, got %+v", parsed[1])
+		}
+		if parsed[1].AffectedAreas == "" || parsed[1].ValidUntil == "" {
+			t.Fatalf("expected affected_areas & valid_until extracted, got %+v", parsed[1])
+		}
+
+		// Uji Auto-Sync ke 4 Koridor Ekstrem
+		corridors := SeedHazardAlerts()
+		upgraded, count := ApplyBMKGAlertsToCorridors(corridors, []BMKGNowcastAlert{parsed[1]})
+		if count < 4 {
+			t.Fatalf("expected all 4 corridors matched & upgraded by BMKG Sumbar alert, got %d", count)
+		}
+		if !bytes.Contains([]byte(upgraded[0].TriggeredByAdmin), []byte("BMKG Nowcast")) {
+			t.Fatalf("expected corridor triggered_by_admin updated to BMKG Nowcast, got %s", upgraded[0].TriggeredByAdmin)
+		}
+
+		// Uji Endpoint HTTP GET /api/v1/spatial/bmkg-alerts
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/spatial/bmkg-alerts", nil)
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("expected 200 OK on GET /spatial/bmkg-alerts, got %d: %s", rec.Code, rec.Body.String())
+		}
+		var resp BMKGNowcastResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("failed to decode BMKG response: %v", err)
+		}
+		if resp.RSSFeed != BMKGNowcastRSSURL || resp.CacheTTLMinutes != 5 {
+			t.Fatalf("unexpected BMKG metadata: %+v", resp)
 		}
 	})
 }

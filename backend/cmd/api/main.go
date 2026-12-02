@@ -32,8 +32,11 @@ func setupRouter(cfg *config.Config) *gin.Engine {
 
 	r := gin.Default()
 	r.Use(middleware.CORSMiddleware())
+	r.Use(middleware.SecurityHeadersAndGuardMiddleware())
+	r.Static("/uploads", "./uploads")
 
 	db := database.GetDB()
+	r.Use(middleware.TelemetryAuditMiddleware(db))
 
 	// Health Check
 	r.GET("/health", func(c *gin.Context) {
@@ -82,8 +85,9 @@ func setupRouter(cfg *config.Config) *gin.Engine {
 		destRepo = destination.NewRepository()
 	}
 	destService := destination.NewServiceWithNotifier(destRepo, pushService, cfg.DefaultNotifyRadiusKm)
-	destHandler := destination.NewHandler(destService, cache)
+	destHandler := destination.NewHandler(destService, cache).WithRateLimiter(rateLimiter).WithoutReviewRoutes()
 	destHandler.RegisterRoutes(v1)
+	destHandler.RegisterPublicShareRoutes(r)
 
 	// Modul D2: Tur Imersif 360° Aerial-to-Ground & CMS Studio 4-Pin (Pilar 1)
 	var scenesRepo scenes360.Repository
@@ -134,6 +138,16 @@ func setupRouter(cfg *config.Config) *gin.Engine {
 	systemService := system_core.NewServiceWithBroadcasts(systemRepo, cache, rateLimiter, pushService)
 	systemHandler := system_core.NewHandler(systemService)
 	systemHandler.RegisterRoutes(v1)
+
+	// Background Worker Auto-Delete 90 Hari untuk tabel trip_chat_messages & notifikasi chat
+	go func() {
+		_ = systemService.PurgeExpiredTripChatMessages()
+		ticker := time.NewTicker(1 * time.Hour)
+		defer ticker.Stop()
+		for range ticker.C {
+			_ = systemService.PurgeExpiredTripChatMessages()
+		}
+	}()
 
 	// ==========================================
 	// 3. MODUL BE-2 (WISGO / RANCAK.IN)

@@ -64,6 +64,10 @@ class UserReview {
   final bool isHelpfulByMe;
   final bool isGpsVerified;
   final bool isImportant;
+  final String? title;
+  final List<String> photos;
+  final String? avatarUrl;
+  final int commentCount;
 
   const UserReview({
     this.id = '',
@@ -79,26 +83,65 @@ class UserReview {
     this.isHelpfulByMe = false,
     this.isGpsVerified = true,
     this.isImportant = false,
+    this.title,
+    this.photos = const [],
+    this.avatarUrl,
+    this.commentCount = 0,
   });
 
+  List<String> get displayPhotos {
+    if (photos.isNotEmpty) return photos;
+    if (photoUrl != null && photoUrl!.trim().isNotEmpty) {
+      return [photoUrl!.trim()];
+    }
+    return const [];
+  }
+
+  String get displayTitle {
+    if (title != null && title!.trim().isNotEmpty) return title!.trim();
+    if (rating >= 4.8) return 'Pemandangan & Suasana Sangat Memukau!';
+    if (rating >= 4.0) return 'Sangat Direkomendasikan!';
+    if (rating >= 3.0) return 'Cukup Menyenangkan & Asri';
+    return 'Perlu Peningkatan Fasilitas';
+  }
+
   UserReview copyWith({
+    String? id,
+    String? author,
+    String? authorBadge,
+    double? rating,
+    String? date,
+    String? comment,
+    String? photoUrl,
+    String? realLocation,
+    List<String>? tags,
+    bool? isGpsVerified,
+    bool? isImportant,
+    String? title,
+    List<String>? photos,
+    String? avatarUrl,
     int? helpfulCount,
     bool? isHelpfulByMe,
+    int? commentCount,
   }) {
     return UserReview(
-      id: id,
-      author: author,
-      authorBadge: authorBadge,
-      rating: rating,
-      date: date,
-      comment: comment,
-      photoUrl: photoUrl,
-      realLocation: realLocation,
-      tags: tags,
+      id: id ?? this.id,
+      author: author ?? this.author,
+      authorBadge: authorBadge ?? this.authorBadge,
+      rating: rating ?? this.rating,
+      date: date ?? this.date,
+      comment: comment ?? this.comment,
+      photoUrl: photoUrl ?? this.photoUrl,
+      realLocation: realLocation ?? this.realLocation,
+      tags: tags ?? this.tags,
+      isGpsVerified: isGpsVerified ?? this.isGpsVerified,
+      isImportant: isImportant ?? this.isImportant,
+      title: title ?? this.title,
+      photos: photos ?? this.photos,
+      avatarUrl: avatarUrl ?? this.avatarUrl,
       helpfulCount: helpfulCount ?? this.helpfulCount,
       isHelpfulByMe: isHelpfulByMe ?? this.isHelpfulByMe,
-      isGpsVerified: isGpsVerified,
-      isImportant: isImportant,
+      commentCount: commentCount ?? this.commentCount,
     );
   }
 
@@ -123,6 +166,7 @@ class UserReview {
       date: formatReviewTimeAgo(json['created_at']?.toString()),
       comment: json['review_comment']?.toString() ?? '',
       photoUrl: rawPhoto.isNotEmpty ? rawPhoto : null,
+      photos: rawPhoto.isNotEmpty ? [rawPhoto] : const [],
       realLocation: isGps ? 'Terverifikasi Check-In GPS' : null,
       tags: parsedTags,
       helpfulCount: (json['helpful_count'] is num) ? (json['helpful_count'] as num).toInt() : 0,
@@ -179,6 +223,10 @@ class SavedDestinationModel {
   final String verificationStatus;
   final String adminNotes;
   final String contributorName;
+  final String? proposerName;
+  final String province;
+  final bool isNewDestination;
+  final String? approvedAtLabel;
 
   const SavedDestinationModel({
     required this.id,
@@ -210,7 +258,31 @@ class SavedDestinationModel {
     this.verificationStatus = 'verified',
     this.adminNotes = '',
     this.contributorName = '',
+    this.proposerName,
+    this.province = 'Sumatera Barat',
+    this.isNewDestination = false,
+    this.approvedAtLabel,
   });
+
+  String get resolvedProposerName {
+    if (proposerName != null && proposerName!.trim().isNotEmpty) {
+      return proposerName!.trim();
+    }
+    const defaultCredits = <String, String>{
+      'lubuk-hitam-padang': 'Rahmat Hidayat',
+      'lembah-harau': 'Rian Pratama',
+      'jam-gadang-ngarai': 'Dinda Maharani',
+      'nyarai-terpencil': 'Ritno Kurniawan',
+      'danau-maninjau-lawang': 'Fandi Kurniawan',
+      'istano-pagaruyung': 'Siti Rahma',
+      'kawasan-mandeh': 'Hendra Saputra',
+      'danau-singkarak': 'Nur Aisyah',
+      'nagari-pariangan': 'Aulia Rahman',
+      'jembatan-akar': 'Fajar Pratama',
+    };
+    return defaultCredits[id] ??
+        (reviews.isNotEmpty ? reviews.first.author : 'Komunitas WISGO');
+  }
 
   String get shortLabel =>
       '${region.split(' ').first} • ${title.split('&').first.trim()}';

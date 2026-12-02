@@ -43,13 +43,13 @@ void main() {
       expect(find.text('Terverifikasi'), findsOneWidget);
 
       // 2. Logout -> directly pushes LoginScreen (non-destructive)
-      final logoutBtn = find.widgetWithText(TextButton, 'Keluar dari Akun');
+      final logoutBtn = find.text('Keluar dari Akun');
       await tester.scrollUntilVisible(logoutBtn, 200, scrollable: find.byType(Scrollable).first);
       await tester.pumpAndSettle();
       await tester.tap(logoutBtn);
       await tester.pumpAndSettle();
 
-      final confirmBtn = find.widgetWithText(ElevatedButton, 'Keluar');
+      final confirmBtn = find.text('Ya, Keluar');
       await tester.tap(confirmBtn);
       await tester.pumpAndSettle();
 
@@ -116,14 +116,14 @@ void main() {
         expect(find.text('Terverifikasi'), findsOneWidget);
 
         // Logout -> pushes LoginScreen
-        final logoutBtn = find.widgetWithText(TextButton, 'Keluar dari Akun');
+        final logoutBtn = find.text('Keluar dari Akun');
         await tester.scrollUntilVisible(logoutBtn, 200, scrollable: find.byType(Scrollable).first);
         await tester.drag(find.byType(Scrollable).first, const Offset(0, -150));
         await tester.pumpAndSettle();
         await tester.tap(logoutBtn);
         await tester.pumpAndSettle();
 
-        final confirmBtn = find.widgetWithText(ElevatedButton, 'Keluar');
+        final confirmBtn = find.text('Ya, Keluar');
         await tester.tap(confirmBtn);
         await tester.pumpAndSettle();
 

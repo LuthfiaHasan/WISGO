@@ -53,7 +53,7 @@ void main() {
         expect(find.text('OTP WhatsApp Terverifikasi'), findsOneWidget);
 
         // Scroll ke bawah untuk memastikan tombol "Keluar dari Akun" terlihat
-        final logoutButtonFinder = find.widgetWithText(TextButton, 'Keluar dari Akun');
+        final logoutButtonFinder = find.text('Keluar dari Akun');
         await tester.scrollUntilVisible(
           logoutButtonFinder,
           200,
@@ -63,22 +63,17 @@ void main() {
         expect(logoutButtonFinder, findsOneWidget);
         expect(find.text('Masuk ke Akun WISGO'), findsNothing);
 
-        // 4. Klik tombol "Keluar dari Akun" untuk membuka dialog konfirmasi
+        // 4. Klik tombol "Keluar dari Akun" untuk membuka lembar konfirmasi
         await tester.tap(logoutButtonFinder);
         await tester.pumpAndSettle();
 
-        // Verifikasi dialog konfirmasi muncul dengan opsi Batal dan Keluar
-        expect(find.byType(Dialog), findsOneWidget);
-        expect(find.text('Keluar dari Akun?'), findsOneWidget);
-        expect(
-          find.text('Anda akan kembali ke halaman awal WISGO dan perlu verifikasi WhatsApp OTP untuk masuk kembali.'),
-          findsOneWidget,
-        );
+        // Verifikasi konfirmasi muncul dengan opsi Batal dan Ya, Keluar
+        expect(find.text('Keluar dari Akun WISGO?'), findsOneWidget);
         expect(find.widgetWithText(OutlinedButton, 'Batal'), findsOneWidget);
-        final confirmLogoutButton = find.widgetWithText(ElevatedButton, 'Keluar');
+        final confirmLogoutButton = find.text('Ya, Keluar');
         expect(confirmLogoutButton, findsOneWidget);
 
-        // 5. Klik tombol "Keluar" pada dialog konfirmasi
+        // 5. Klik tombol "Ya, Keluar" pada lembar konfirmasi
         await tester.tap(confirmLogoutButton);
         await tester.pumpAndSettle(); // Selesaikan transisi LoginScreen & tampilkan SnackBar
 
@@ -205,7 +200,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        final logoutButtonFinder = find.widgetWithText(TextButton, 'Keluar dari Akun');
+        final logoutButtonFinder = find.text('Keluar dari Akun');
         await tester.scrollUntilVisible(
           logoutButtonFinder,
           200,
@@ -213,17 +208,17 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Buka dialog
+        // Buka lembar konfirmasi
         await tester.tap(logoutButtonFinder);
         await tester.pumpAndSettle();
-        expect(find.byType(Dialog), findsOneWidget);
+        expect(find.text('Keluar dari Akun WISGO?'), findsOneWidget);
 
         // Klik Batal
         await tester.tap(find.widgetWithText(OutlinedButton, 'Batal'));
         await tester.pumpAndSettle();
 
-        // Verifikasi dialog tertutup dan sesi autentikasi tetap aktif
-        expect(find.byType(Dialog), findsNothing);
+        // Verifikasi lembar konfirmasi tertutup dan sesi autentikasi tetap aktif
+        expect(find.text('Keluar dari Akun WISGO?'), findsNothing);
         expect(ApiConfig.isAuthenticated, isTrue);
         expect(ApiConfig.authToken, 'active-session-token');
         expect(find.text('Terverifikasi'), findsOneWidget);

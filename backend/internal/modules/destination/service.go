@@ -54,6 +54,33 @@ type Service interface {
 	DeleteCMS(id string) (string, error)
 	SyncTariffsCMS(id string, tariffs []models.OfficialTariff) (*models.Destination, error)
 	GetActiveDiscoveryRadiusKm() float64
+
+	// Meja Kurasi Usulan Destinasi Wisatawan (Tabel new_tour)
+	ListNewTours(statusFilter string) []models.NewTour
+	CreateNewTour(input models.NewTour) (models.NewTour, error)
+	ApproveNewTour(id string) (*models.Destination, *models.NewTour, error)
+	RejectNewTour(id string, reason string) (*models.NewTour, error)
+	MergeNewTours(req MergeNewToursInput) (*models.Destination, []models.NewTour, error)
+
+	// Kartu Berbagi Foto Visual Tanpa Link (Stiker Transparan PNG, Kartu Penuh, Jejak Petualanganku, Upload Foto, Preset, & Riwayat Cloud)
+	GenerateDestinationShareCard(idOrSlug string, req DestinationShareCardRequest) (*DestinationShareCardResponse, []byte, []byte, error)
+	GenerateExplorerFootprintShareCard(req ExplorerFootprintShareRequest) (*ExplorerFootprintShareResponse, []byte, []byte)
+	GetShareCardPhotoPresets(destinationID string) []ShareCardPhotoPreset
+	SaveUploadedSharePhoto(rawBytes []byte, originalName, contentType, uploadFormat string) (*UploadedSharePhotoResponse, error)
+	ListSavedShareCards(userID, destinationID, mode string) []SavedShareCardRecord
+	DeleteSavedShareCard(cardID, userID string) error
+
+	// Sistem Pelaporan & Penutupan Lokasi Wisata yang Sudah Hilang / Tertutup Bencana (Galodo, Banjir, Longsor, Tutup Permanen)
+	SubmitClosureReport(destIDParam string, req CreateClosureReportRequest) (*models.DestinationClosureReport, error)
+	ListClosureReports(statusFilter, reasonFilter string) []models.DestinationClosureReport
+	ApproveClosureReport(reportID string, req ReviewClosureReportRequest) (*models.DestinationClosureReport, *models.Destination, error)
+	RejectClosureReport(reportID string, req ReviewClosureReportRequest) (*models.DestinationClosureReport, error)
+	ReopenClosedDestination(reportOrDestID string, req ReviewClosureReportRequest) (*models.Destination, *models.DestinationClosureReport, error)
+
+	// Ulasan Terverifikasi GPS & Proteksi Gembok "Ulasan Terkunci" (Tab 3 Detail Destinasi)
+	GetDestinationReviews(idOrSlug, userID string) (*models.Destination, []models.DestinationReview, models.DestinationReviewAccessStatus, error)
+	SubmitDestinationReview(idOrSlug string, req CreateDestinationReviewRequest) (*models.DestinationReview, models.DestinationReviewAccessStatus, error)
+	UnlockDestinationReviewAccess(destID string, req UnlockReviewAccessRequest) models.DestinationReviewAccessStatus
 }
 
 type service struct {
@@ -436,6 +463,27 @@ func (s *service) CreateHiddenGem(input CreateHiddenGemInput) (models.Destinatio
 	dest.MedanIndicator = medan
 
 	created := s.repo.CreateCMS(dest)
+	// Sinkronkan juga ke tabel new_tour agar langsung tampil di Meja Kurasi UgcSubmissionsSubTab.tsx
+	_ = s.repo.UpsertNewTour(models.NewTour{
+		ID:             fmt.Sprintf("nt-%s", created.ID),
+		UserID:         input.UserID,
+		Name:           created.Name,
+		CategoryID:     "cat-hidden-gem",
+		Category:       "Hidden Gem",
+		CityRegency:    created.CityRegency,
+		Description:    created.Description,
+		Latitude:       created.Latitude,
+		Longitude:      created.Longitude,
+		TipsMenjaga:    input.TipsMenjaga,
+		Facilities:     []string{"Jalur Trekking", "Spot Foto Alami"},
+		EstimatedPrice: "Rp 10.000 / orang",
+		PhotoURL:       created.CoverImage,
+		IsSensitive:    true,
+		Status:         "pending",
+		SubmitterName:  input.Contributor,
+		SubmitterPhone: "6281234567890",
+		CreatedAt:      time.Now().Format(time.RFC3339),
+	})
 	return created, nil
 }
 
@@ -507,3 +555,30 @@ func (s *service) VerifySubmissionWithOptions(id string, status string, notifyRa
 	}
 	return updated, nil
 }
+
+func (s *service) ListNewTours(statusFilter string) []models.NewTour {
+	return s.repo.ListNewTours(statusFilter)
+}
+
+func (s *service) CreateNewTour(input models.NewTour) (models.NewTour, error) {
+	if strings.TrimSpace(input.Name) == "" {
+		return models.NewTour{}, errors.New("Field 'name' (nama destinasi usulan) wajib diisi.")
+	}
+	if strings.TrimSpace(input.TipsMenjaga) == "" {
+		input.TipsMenjaga = "Bawa pulang sampah pribadi, jaga keasrian alam, dan patuhi adat nagari setempat."
+	}
+	return s.repo.UpsertNewTour(input), nil
+}
+
+func (s *service) ApproveNewTour(id string) (*models.Destination, *models.NewTour, error) {
+	return s.repo.ApproveNewTourToDestination(id)
+}
+
+func (s *service) RejectNewTour(id string, reason string) (*models.NewTour, error) {
+	return s.repo.RejectNewTour(id, reason)
+}
+
+func (s *service) MergeNewTours(req MergeNewToursInput) (*models.Destination, []models.NewTour, error) {
+	return s.repo.MergeNewToursToDestination(req)
+}
+

@@ -7,10 +7,13 @@ import 'package:rancakin_mobile/core/models/user_profile.dart';
 import 'package:rancakin_mobile/core/network/api_client.dart';
 import 'package:rancakin_mobile/core/network/api_config.dart';
 import 'package:rancakin_mobile/features/auth/presentation/screens/login_screen.dart';
+import 'package:rancakin_mobile/features/auth/services/auth_session.dart';
 import 'package:rancakin_mobile/features/saved/presentation/screens/saved_places_screen.dart';
+import 'package:rancakin_mobile/features/saved/services/destination_review_store.dart';
 
 void main() {
   testWidgets('SavedPlacesScreen displays facilities on initial card without fee table', (tester) async {
+    AuthSession.instance.setGuestMode();
     await tester.binding.setSurfaceSize(const Size(430, 932));
 
     await tester.pumpWidget(
@@ -31,14 +34,14 @@ void main() {
     expect(find.textContaining('Tiket: Rp'), findsNothing);
 
     // Scroll down to verify the destination cards & compact facility icons
-    await tester.drag(find.byType(CustomScrollView), const Offset(0, -850));
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -1150));
     await tester.pumpAndSettle();
     expect(find.byTooltip('Tempat Parkir Warga'), findsOneWidget);
     expect(find.text('Panorama 360°'), findsWidgets);
     expect(find.text('Detail'), findsWidgets);
 
     // Scroll back up to Search Bar
-    await tester.drag(find.byType(CustomScrollView), const Offset(0, 850));
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, 1150));
     await tester.pumpAndSettle();
 
     // Initial card must NOT have the fee list directly visible
@@ -80,7 +83,22 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Rincian Biaya Resmi'), findsOneWidget);
 
-    // Switch to Ulasan tab and verify Tambah Ulasan button works
+    // Switch to Ulasan tab: verify locked before visit/Open Trip, then unlocked after Open Trip completion
+    await tester.tap(find.textContaining('Ulasan ('));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Ulasan Terkunci'), findsOneWidget);
+    expect(find.text('Tambah Ulasan'), findsNothing);
+
+    AuthSession.instance.setAuthenticatedUser(
+      name: 'Wisatawan Uji',
+      phone: '081234567890',
+    );
+    DestinationReviewStore.instance
+        .unlockFromCompletedOpenTrip('Air Terjun Lubuk Hitam');
+    await tester.pumpAndSettle();
+    // Re-open Ulasan tab or rebuild to see unlocked state
+    await tester.tap(find.text('Panduan'));
+    await tester.pumpAndSettle();
     await tester.tap(find.textContaining('Ulasan ('));
     await tester.pumpAndSettle();
     expect(find.text('Tambah Ulasan'), findsOneWidget);
@@ -144,6 +162,10 @@ void main() {
   });
 
   testWidgets('Usul Wisata modal opens and renders without unbounded layout error', (tester) async {
+    AuthSession.instance.setAuthenticatedUser(
+      name: 'Tester WISGO',
+      phone: '+62 812-0000-0000',
+    );
     await tester.binding.setSurfaceSize(const Size(430, 932));
     ApiConfig.setAuthSession(
       token: 'test-token',
@@ -177,9 +199,10 @@ void main() {
     expect(find.text('Isi Contoh Narasi'), findsNothing);
   });
 
-  testWidgets('Guest tapping Usul Wisata navigates to LoginScreen instead of opening UsulDestinasiSheet', (tester) async {
+  testWidgets('Guest tapping Usul Wisata triggers AuthGuard and can navigate to LoginScreen instead of opening UsulDestinasiSheet', (tester) async {
     await tester.binding.setSurfaceSize(const Size(800, 1000));
     ApiConfig.clearAuth();
+    AuthSession.instance.setGuestMode();
     addTearDown(ApiConfig.clearAuth);
     expect(ApiConfig.isAuthenticated, isFalse);
 
@@ -189,6 +212,7 @@ void main() {
           initialTabIndex: 0,
           initialLoading: false,
           initialOfflineMode: false,
+          isGuest: true,
         ),
       ),
     );
@@ -198,8 +222,12 @@ void main() {
     await tester.tap(find.text('Usul Wisata'));
     await tester.pumpAndSettle();
 
-    expect(find.byType(LoginScreen), findsOneWidget);
+    expect(find.text('Masuk Terlebih Dahulu'), findsOneWidget);
     expect(find.text('USUL DESTINASI WISATA BARU'), findsNothing);
+
+    await tester.tap(find.byKey(const Key('btn_auth_guard_login')));
+    await tester.pumpAndSettle();
+    expect(find.byType(LoginScreen), findsOneWidget);
   });
 
   testWidgets(
@@ -265,7 +293,7 @@ void main() {
       expect(find.text('Ahmad Fauzi'), findsOneWidget);
       expect(find.text('Terverifikasi'), findsOneWidget);
 
-      final logoutButtonFinder = find.widgetWithText(TextButton, 'Keluar dari Akun');
+      final logoutButtonFinder = find.text('Keluar dari Akun');
       await tester.scrollUntilVisible(
         logoutButtonFinder,
         200,
@@ -276,10 +304,9 @@ void main() {
 
       await tester.tap(logoutButtonFinder);
       await tester.pumpAndSettle();
-      expect(find.byType(Dialog), findsOneWidget);
-      expect(find.text('Keluar dari Akun?'), findsOneWidget);
+      expect(find.text('Keluar dari Akun WISGO?'), findsOneWidget);
 
-      final confirmLogoutButton = find.widgetWithText(ElevatedButton, 'Keluar');
+      final confirmLogoutButton = find.text('Ya, Keluar');
       await tester.tap(confirmLogoutButton);
       await tester.pumpAndSettle();
 
@@ -352,5 +379,29 @@ void main() {
       (w) => w is Image && w.image is MemoryImage,
     );
     expect(memoryImages, findsWidgets);
+  });
+
+  testWidgets('Guest mode triggers AuthGuard login popup on Usul Wisata', (tester) async {
+    AuthSession.instance.setGuestMode();
+    await tester.binding.setSurfaceSize(const Size(430, 932));
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: SavedPlacesScreen(
+          initialTabIndex: 0,
+          initialLoading: false,
+          initialOfflineMode: false,
+          isGuest: true,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Usul Wisata'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Masuk Terlebih Dahulu'), findsOneWidget);
+    expect(find.textContaining('Masuk untuk Usul Wisata'), findsOneWidget);
+    expect(find.byKey(const Key('btn_auth_guard_login')), findsOneWidget);
   });
 }

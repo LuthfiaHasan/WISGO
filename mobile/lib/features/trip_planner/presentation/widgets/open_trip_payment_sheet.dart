@@ -1,10 +1,12 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/network/api_config.dart';
 import '../../../../core/services/api_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../models/open_trip_model.dart';
+import '../../services/trip_eticket_store.dart';
 import 'arrival_photo_preview.dart';
+import 'trip_eticket_sheet.dart';
 
 /// Modal Transaksi Langsung & Ledger Escrow Open Trip Melalui Sistem WISGO
 class OpenTripPaymentSheet extends StatefulWidget {
@@ -45,6 +47,7 @@ class _OpenTripPaymentSheetState extends State<OpenTripPaymentSheet> {
   String _qrTicketCode = '';
   String _paymentStatus = 'PENDING_PAYMENT';
   OpenTripArrivalReport? _arrivalReport;
+  TripETicket? _issuedTicket;
 
   @override
   void initState() {
@@ -287,6 +290,31 @@ class _OpenTripPaymentSheetState extends State<OpenTripPaymentSheet> {
       status: _paymentStatus,
       qrTicketCode: _qrTicketCode,
     );
+    final ticket = TripETicket(
+      bookingCode: completedPayment.bookingCode,
+      tripId: widget.trip.id,
+      tripTitle: widget.trip.title,
+      singleDestination: widget.trip.singleDestination,
+      category: widget.trip.category,
+      departureDate: widget.trip.departureDate,
+      departureTime: widget.trip.departureTime,
+      duration: widget.trip.duration,
+      meetingPointName: widget.trip.meetingPointName,
+      meetingPointAddress: widget.trip.meetingPointAddress,
+      organizerName: widget.trip.organizer.name,
+      organizerPhone: widget.trip.organizer.phone,
+      participantCount: completedPayment.seats,
+      totalAmount: completedPayment.amount,
+      paymentMethod: completedPayment.paymentMethod,
+      issuedAt: DateTime.now(),
+    );
+    TripETicketStore.instance.addTicket(ticket);
+    if (mounted) {
+      setState(() {
+        _issuedTicket = ticket;
+        widget.trip.isCurrentUserJoined = true;
+      });
+    }
     widget.onPaymentCompleted?.call(completedPayment);
     widget.onJoinedSuccess?.call();
     if (_paymentStatus == 'ESCROW_LOCKED' && !widget.isOfflineMode) {
@@ -1394,8 +1422,29 @@ class _OpenTripPaymentSheetState extends State<OpenTripPaymentSheet> {
             const SizedBox(height: 10),
           ],
 
+          if (_issuedTicket != null && !isRefunded) ...[
+            OutlinedButton.icon(
+              onPressed: () =>
+                  printOrDownloadTripETicketPdf(context, _issuedTicket!),
+              icon: const Icon(Icons.picture_as_pdf_rounded, size: 18),
+              label: const Text(
+                'Unduh e-Tiket PDF',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
+              ),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppColors.forest,
+                side: const BorderSide(color: AppColors.forest, width: 1.3),
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+          ],
+
           ElevatedButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: () => Navigator.pop(context, true),
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.forest,
               foregroundColor: Colors.white,

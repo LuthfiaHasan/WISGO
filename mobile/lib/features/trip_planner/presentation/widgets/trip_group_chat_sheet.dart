@@ -1,7 +1,191 @@
 import 'package:flutter/material.dart';
+import '../../../../core/network/api_client.dart';
+import '../../../../core/network/api_config.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_tokens.dart';
 import '../../models/open_trip_model.dart';
+
+/// Cek apakah user saat ini berhak mengakses Grup Chat Trip Go (Sudah Daftar & Bayar atau Host)
+bool canUserAccessTripGroupChat(OpenTripItem trip) {
+  final isHost =
+      ApiConfig.isAuthenticated && trip.userId == ApiConfig.currentUserId;
+  return trip.isRegisteredAndPaid || isHost;
+}
+
+/// Gatekeeper: Membuka Grup Chat HANYA jika sudah Daftar & Bayar (atau Host).
+/// Jika belum, menampilkan Pop-up Kunci & tombol langsung menuju "Daftar & Bayar".
+Future<void> openTripGroupChatGuarded(
+  BuildContext context, {
+  required OpenTripItem trip,
+  required VoidCallback onProceedToDaftarAndBayar,
+}) async {
+  if (canUserAccessTripGroupChat(trip)) {
+    await showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => TripGroupChatSheet(trip: trip),
+    );
+    return;
+  }
+
+  final formattedPrice = trip.pricePerPerson.toString().replaceAllMapped(
+        RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
+        (Match m) => '${m[1]}.',
+      );
+
+  final proceed = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      backgroundColor: AppColors.bgCard,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+      titlePadding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
+      contentPadding: const EdgeInsets.fromLTRB(20, 6, 20, 16),
+      actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+      title: Row(
+        children: [
+          Container(
+            width: 42,
+            height: 42,
+            decoration: BoxDecoration(
+              color: AppColors.sage,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: const Icon(
+              Icons.lock_person_rounded,
+              color: AppColors.forest,
+              size: 22,
+            ),
+          ),
+          const SizedBox(width: 12),
+          const Expanded(
+            child: Text(
+              'Grup Chat Khusus Peserta Terdaftar & Lunas',
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w800,
+                color: AppColors.ink,
+                height: 1.25,
+              ),
+            ),
+          ),
+        ],
+      ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Ruang komunikasi Grup Chat "${trip.singleDestination}" terkunci karena Anda belum terdaftar dan melunasi pembayaran pada Trip Go ini.',
+            style: const TextStyle(
+              fontSize: 12.5,
+              color: AppColors.ink,
+              height: 1.45,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: AppColors.creamSubtle,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: AppColors.sageBorder),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.verified_user_rounded,
+                      size: 15,
+                      color: AppColors.forest,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        'Biaya Patungan: Rp $formattedPrice / org',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.forest,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  '• Akses Grup Chat otomatis terbuka begitu pembayaran lunas\n• Dana dilindungi Rekening Penampung (Escrow) Resmi WISGO',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: AppColors.muted,
+                    height: 1.4,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton(
+                onPressed: () => Navigator.of(ctx).pop(false),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.muted,
+                  side: const BorderSide(color: AppColors.warmBorder),
+                  padding: const EdgeInsets.symmetric(vertical: 11),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                child: const Text(
+                  'Nanti Saja',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              flex: 2,
+              child: ElevatedButton.icon(
+                onPressed: () => Navigator.of(ctx).pop(true),
+                icon: const Icon(Icons.payment_rounded, size: 16),
+                label: const Text(
+                  'Daftar & Bayar',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.forest,
+                  foregroundColor: AppColors.cream,
+                  elevation: 0,
+                  padding: const EdgeInsets.symmetric(vertical: 11),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ],
+    ),
+  );
+
+  if (proceed == true && context.mounted) {
+    onProceedToDaftarAndBayar();
+  }
+}
 
 /// Ruang Komunikasi / Grup Chat Resmi In-App Trip Go (100% Tanpa WhatsApp)
 /// Mengikuti aturan desain.md: Warm Cream, Forest, BgCard, radius 28 px,
@@ -28,6 +212,90 @@ class _TripGroupChatSheetState extends State<TripGroupChatSheet> {
     'Bagaimana kondisi cuaca sekarang?',
   ];
 
+  String get _resolvedTripId {
+    final raw = widget.trip.id.trim();
+    switch (raw.toUpperCase()) {
+      case 'TRIP-HARAU-01':
+      case 'TRP-001':
+      case 'ST1':
+        return 'st1';
+      case 'TRIP-MANDEH-02':
+      case 'TRP-002':
+      case 'ST2':
+        return 'st2';
+      case 'TRIP-LAWANG-03':
+      case 'TRP-003':
+      case 'ST3':
+        return 'st3';
+      case 'TRIP-PAGARUYUNG-04':
+      case 'TRP-004':
+      case 'ST4':
+        return 'st4';
+      default:
+        return raw.isEmpty ? 'st1' : raw;
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _fetchMessagesFromDatabase();
+  }
+
+  String _formatChatTimestamp(String? isoString, {bool isPinned = false}) {
+    if (isoString == null || isoString.isEmpty) {
+      return isPinned ? 'Kemarin, 20.30 WIB' : 'Baru saja';
+    }
+    final parsed = DateTime.tryParse(isoString)?.toLocal();
+    if (parsed == null) return isoString;
+    final hh = parsed.hour.toString().padLeft(2, '0');
+    final mm = parsed.minute.toString().padLeft(2, '0');
+    if (isPinned) {
+      return 'Kemarin, $hh.$mm WIB';
+    }
+    return '$hh.$mm WIB';
+  }
+
+  Future<void> _fetchMessagesFromDatabase() async {
+    try {
+      final res = await ApiClient.get('/trips/$_resolvedTripId/chat');
+      if (!mounted || !res.isSuccess || res.data is! List) return;
+      final rawList = res.data as List;
+      if (rawList.isEmpty) return;
+
+      final loaded = <TripChatMessage>[];
+      for (final item in rawList) {
+        if (item is Map<String, dynamic>) {
+          final isPinned = item['is_pinned_notice'] == true;
+          loaded.add(
+            TripChatMessage(
+              id: item['id']?.toString() ??
+                  'msg_${DateTime.now().millisecondsSinceEpoch}',
+              senderName: item['sender_name']?.toString() ?? 'Peserta',
+              senderRole: item['sender_role']?.toString() ?? 'Peserta',
+              message: item['message']?.toString() ?? '',
+              timestamp: _formatChatTimestamp(
+                item['created_at']?.toString(),
+                isPinned: isPinned,
+              ),
+              isPinnedNotice: isPinned,
+            ),
+          );
+        }
+      }
+
+      if (loaded.isNotEmpty && mounted) {
+        setState(() {
+          widget.trip.messages
+            ..clear()
+            ..addAll(loaded);
+        });
+      }
+    } catch (_) {
+      // Tetap gunakan daftar pesan di memori jika sedang offline
+    }
+  }
+
   @override
   void dispose() {
     _chatController.dispose();
@@ -35,15 +303,21 @@ class _TripGroupChatSheetState extends State<TripGroupChatSheet> {
     super.dispose();
   }
 
-  void _sendMessage([String? presetText]) {
+  Future<void> _sendMessage([String? presetText]) async {
     final text = (presetText ?? _chatController.text).trim();
     if (text.isEmpty) return;
 
+    final currentName = ApiConfig.currentUser?.fullName.trim() ?? '';
+    final senderLabel = currentName.isNotEmpty && !currentName.contains('Tamu')
+        ? '$currentName (Saya)'
+        : 'Saya (Peserta)';
+
+    final tempId = 'msg_${DateTime.now().millisecondsSinceEpoch}';
     setState(() {
       widget.trip.messages.add(
         TripChatMessage(
-          id: 'msg_${DateTime.now().millisecondsSinceEpoch}',
-          senderName: 'Saya (Peserta)',
+          id: tempId,
+          senderName: senderLabel,
           senderRole: 'Peserta',
           message: text,
           timestamp: 'Baru saja',
@@ -63,6 +337,23 @@ class _TripGroupChatSheetState extends State<TripGroupChatSheet> {
         );
       }
     });
+
+    // Simpan ke tabel trip_chat_messages (TTL 90 hari) & tabel notifikasi di Backend
+    try {
+      await ApiClient.post(
+        '/trips/$_resolvedTripId/chat',
+        body: {
+          'trip_id': _resolvedTripId,
+          'user_id': ApiConfig.currentUserId,
+          'sender_name': senderLabel,
+          'sender_role': 'Peserta',
+          'message': text,
+          'is_pinned_notice': false,
+        },
+      );
+    } catch (_) {
+      // Fallback tetap tersimpan di state lokal bila offline
+    }
   }
 
   @override

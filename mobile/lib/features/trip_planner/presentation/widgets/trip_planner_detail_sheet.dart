@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/network/api_config.dart';
@@ -23,16 +23,22 @@ import 'verified_organizer_sheet.dart';
 class TripPlannerDetailSheet extends StatefulWidget {
   final OpenTripItem trip;
   final bool isJoined;
+  final bool isOrganizerMode;
+  final bool? isJoinedParticipant;
   final OpenTripPaymentItem? userPayment;
   final VoidCallback? onEscrowReleased;
+  final VoidCallback? onReadinessFinalized;
   final Future<XFile?> Function(ImageSource source)? onPickArrivalPhoto;
 
   const TripPlannerDetailSheet({
     super.key,
     required this.trip,
     this.isJoined = false,
+    this.isOrganizerMode = false,
+    this.isJoinedParticipant,
     this.userPayment,
     this.onEscrowReleased,
+    this.onReadinessFinalized,
     this.onPickArrivalPhoto,
   });
 
@@ -63,14 +69,15 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
   List<ParticipantPackingSummary> _participantPackingSummaries = <ParticipantPackingSummary>[];
 
   bool get _isHost =>
-      ApiConfig.isAuthenticated &&
-      widget.trip.userId.isNotEmpty &&
-      widget.trip.userId == ApiConfig.currentUserId;
+      widget.isOrganizerMode ||
+      (ApiConfig.isAuthenticated &&
+          widget.trip.userId.isNotEmpty &&
+          widget.trip.userId == ApiConfig.currentUserId);
 
   bool get _isJoinedParticipant =>
-      ApiConfig.isAuthenticated &&
       !_isHost &&
-      (_isJoinedLive || widget.isJoined);
+      ((widget.isJoinedParticipant ?? false) ||
+          (ApiConfig.isAuthenticated && (_isJoinedLive || widget.isJoined)));
 
   OpenTripPaymentItem? get _activeUserPayment {
     if (_userPayment != null) return _userPayment;
@@ -2139,9 +2146,9 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
                   labelStyle: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800),
                   tabs: [
                     const Tab(text: 'Itinerary'),
-                    Tab(text: 'Kesiapan Trip ($readinessDone/$readinessTotal)'),
-                    Tab(text: 'Jobdesk Tim (${widget.trip.jobdeskList.length})'),
-                    Tab(text: 'Barang Bawaan ($packingDone/$packingTotal)'),
+                    Tab(text: 'Kesiapan Trip $readinessDone/$readinessTotal'),
+                    Tab(text: 'Jobdesk Tim ${widget.trip.jobdeskList.length}'),
+                    Tab(text: 'Barang Bawaan $packingDone/$packingTotal'),
                   ],
                 ),
               ],
@@ -2272,11 +2279,11 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Text(
-                    'RUNDOWN PERJALANAN (MANUAL)',
+                    'RUNDOWN PERJALANAN',
                     style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 0.6, color: AppColors.forest),
                   ),
                   Text(
-                    '${widget.trip.departureDate} (${widget.trip.duration})',
+                    '${widget.trip.departureDate} • ${widget.trip.duration}',
                     style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: AppColors.ink),
                   ),
                 ],

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import '../../../core/network/api_config.dart';
 import '../map_explore_shunlu/widgets/sumbar_real_map_widget.dart';
@@ -8,6 +9,10 @@ import '../models/destination_model.dart';
 /// Mendukung Mock Data (untuk pengembangan mandiri) & integrasi REST API BE-1 (`/api/v1/destinations`)
 class DestinationRepository {
   static String get baseUrl => ApiConfig.baseUrl;
+  static const String antaraPariwisataRssUrl =
+      'https://sumbar.antaranews.com/rss/pariwisata.xml';
+  static const String bmkgNowcastRssUrl =
+      'https://www.bmkg.go.id/alerts/nowcast/id/rss.xml';
 
   /// Mengambil semua destinasi (terhubung ke BE-1 dengan fallback otomatis ke Mock)
   Future<List<DestinationModel>> getDestinations({
@@ -340,6 +345,304 @@ class DestinationRepository {
     } catch (_) {}
 
     return _mockEmergencyContacts;
+  }
+
+  /// Mengambil Berita Pariwisata Sumatera Barat Live RSS dari ANTARA Sumbar (`GET /api/v1/spatial/news`)
+  /// Jika dijalankan langsung di HP tanpa server lokal laptop, otomatis menarik langsung dari RSS XML ANTARA Sumbar.
+  Future<List<SumbarNewsModel>> getSumbarDisasterNews({
+    String portal = '',
+    bool refresh = false,
+  }) async {
+    // 1. Jalur Utama: Backend Go WISGO (100% Live RSS ANTARA Pariwisata + Cache 15 Menit)
+    try {
+      final queryParams = <String, String>{};
+      if (portal.isNotEmpty && portal != 'Semua') {
+        queryParams['portal'] = portal;
+      }
+      if (refresh) {
+        queryParams['refresh'] = 'true';
+      }
+      final uri = Uri.parse('$baseUrl/spatial/news').replace(
+        queryParameters: queryParams.isNotEmpty ? queryParams : null,
+      );
+      final response = await http
+          .get(uri)
+          .timeout(const Duration(milliseconds: 6000));
+      if (response.statusCode == 200) {
+        final dynamic decoded = jsonDecode(utf8.decode(response.bodyBytes));
+        final List<dynamic> list = (decoded is List)
+            ? decoded
+            : (decoded is Map<String, dynamic> && decoded['news'] is List
+                ? decoded['news'] as List<dynamic>
+                : <dynamic>[]);
+        if (list.isNotEmpty) {
+          return list
+              .map((item) => SumbarNewsModel.fromJson(item as Map<String, dynamic>))
+              .where((item) => item.isPublished)
+              .toList();
+        }
+      }
+    } catch (_) {}
+
+    // 2. Jalur Cadangan Live di HP Android/iOS: Tarik langsung RSS XML ANTARA Sumbar Pariwisata
+    if (!kIsWeb) {
+      try {
+        final rssResp = await http.get(
+          Uri.parse(antaraPariwisataRssUrl),
+          headers: const {
+            'User-Agent': 'WISGO-Mobile-RSSReader/3.0',
+            'Accept': 'application/rss+xml, application/xml, text/xml',
+          },
+        ).timeout(const Duration(seconds: 7));
+        if (rssResp.statusCode == 200) {
+          final parsed = _parseAntaraRssXml(utf8.decode(rssResp.bodyBytes));
+          if (parsed.isNotEmpty) {
+            return parsed;
+          }
+        }
+      } catch (_) {}
+    }
+
+    // 3. Jalur Offline Total (Tanpa Sinyal)
+    return _mockSumbarPortalNews;
+  }
+
+  /// Mengambil Peringatan Dini Cuaca Resmi BMKG Nowcast khusus Sumatera Barat (`GET /api/v1/spatial/bmkg-alerts`)
+  /// Jika dibuka langsung di HP Android tanpa server laptop, otomatis mem-parsing langsung RSS BMKG resmi.
+  Future<BMKGNowcastStatusModel> getBMKGNowcastAlerts({bool refresh = false}) async {
+    try {
+      final uri = Uri.parse('$baseUrl/spatial/bmkg-alerts').replace(
+        queryParameters: refresh ? {'refresh': 'true'} : null,
+      );
+      final response = await http
+          .get(uri)
+          .timeout(const Duration(milliseconds: 5000));
+      if (response.statusCode == 200) {
+        final dynamic decoded = jsonDecode(utf8.decode(response.bodyBytes));
+        if (decoded is Map<String, dynamic>) {
+          return BMKGNowcastStatusModel.fromJson(decoded);
+        }
+      }
+    } catch (_) {}
+
+    if (!kIsWeb) {
+      try {
+        final rssResp = await http.get(
+          Uri.parse(bmkgNowcastRssUrl),
+          headers: const {
+            'User-Agent': 'WISGO-Mobile-BMKGNowcast/3.0',
+            'Accept': 'application/rss+xml, application/xml, text/xml',
+          },
+        ).timeout(const Duration(seconds: 6));
+        if (rssResp.statusCode == 200) {
+          return _parseBMKGNowcastXml(utf8.decode(rssResp.bodyBytes));
+        }
+      } catch (_) {}
+    }
+
+    return const BMKGNowcastStatusModel(
+      hasActiveSumbarAlert: false,
+      sumbarStatus: 'KONDUSIF',
+      sumbarSummary:
+          'BMKG: Tidak Ada Peringatan Dini Cuaca Ekstrem di Sumatera Barat Saat Ini (Kondisi Kondusif).',
+    );
+  }
+
+  BMKGNowcastStatusModel _parseBMKGNowcastXml(String xmlText) {
+    final itemRegex = RegExp(r'<item>([\s\S]*?)</item>', multiLine: true);
+    final matches = itemRegex.allMatches(xmlText);
+    int totalNational = 0;
+    final sumbarAlerts = <BMKGNowcastAlertItem>[];
+
+    String extractTag(String block, String tag) {
+      final m = RegExp('<$tag[^>]*>([\\s\\S]*?)</$tag>', caseSensitive: false)
+          .firstMatch(block);
+      if (m == null) return '';
+      return (m.group(1) ?? '')
+          .replaceAll('<![CDATA[', '')
+          .replaceAll(']]>', '')
+          .replaceAll(RegExp(r'\s+'), ' ')
+          .trim();
+    }
+
+    for (final match in matches) {
+      totalNational++;
+      final block = match.group(1) ?? '';
+      final title = extractTag(block, 'title');
+      final link = extractTag(block, 'link');
+      final desc = extractTag(block, 'description');
+      final pubDate = extractTag(block, 'pubDate');
+      final guid = extractTag(block, 'guid');
+
+      final isSumbar = link.toLowerCase().contains('/csb') ||
+          title.toLowerCase().contains('sumatera barat') ||
+          desc.toLowerCase().contains('sumatera barat');
+      if (!isSumbar) continue;
+
+      String affected = '';
+      final lowDesc = desc.toLowerCase();
+      final idxArea = lowDesc.indexOf('khususnya di ');
+      if (idxArea != -1) {
+        var sub = desc.substring(idxArea + 13);
+        final dot = sub.indexOf('.');
+        if (dot != -1) sub = sub.substring(0, dot);
+        affected = sub.trim();
+      }
+
+      String validUntil = '';
+      final idxValid = lowDesc.indexOf('berlangsung hingga ');
+      if (idxValid != -1) {
+        var sub = desc.substring(idxValid + 19);
+        final dot = sub.indexOf('.');
+        if (dot != -1) sub = sub.substring(0, dot);
+        validUntil = sub.trim();
+      }
+
+      sumbarAlerts.add(
+        BMKGNowcastAlertItem(
+          id: guid.isNotEmpty ? guid : 'bmkg-sumbar-$totalNational',
+          title: title,
+          province: 'Sumatera Barat',
+          isSumbar: true,
+          severity: lowDesc.contains('lebat') || lowDesc.contains('petir')
+              ? 'Siaga'
+              : 'Waspada',
+          description: desc,
+          affectedAreas: affected,
+          validUntil: validUntil,
+          capXmlUrl: link,
+          publishedAt: pubDate,
+        ),
+      );
+    }
+
+    final hasActive = sumbarAlerts.isNotEmpty;
+    return BMKGNowcastStatusModel(
+      hasActiveSumbarAlert: hasActive,
+      sumbarStatus: hasActive ? 'SIAGA_BMKG' : 'KONDUSIF',
+      sumbarSummary: hasActive
+          ? 'BMKG AKTIF: ${sumbarAlerts.first.title}${sumbarAlerts.first.validUntil.isNotEmpty ? ' (hingga ${sumbarAlerts.first.validUntil})' : ''}.'
+          : 'BMKG: Tidak Ada Peringatan Dini Cuaca Ekstrem di Sumatera Barat Saat Ini (Kondisi Kondusif).',
+      totalNationalAlerts: totalNational,
+      syncedAt: DateTime.now().toIso8601String(),
+      alerts: sumbarAlerts,
+    );
+  }
+
+  List<SumbarNewsModel> _parseAntaraRssXml(String xmlText) {
+    final itemRegex = RegExp(r'<item>([\s\S]*?)</item>', multiLine: true);
+    final matches = itemRegex.allMatches(xmlText);
+    final results = <SumbarNewsModel>[];
+    int idx = 0;
+
+    String extractTag(String block, String tag) {
+      final m = RegExp('<$tag[^>]*>([\\s\\S]*?)</$tag>', caseSensitive: false)
+          .firstMatch(block);
+      if (m == null) return '';
+      var val = m.group(1) ?? '';
+      val = val.replaceAll('<![CDATA[', '').replaceAll(']]>', '');
+      return val.trim();
+    }
+
+    String cleanHtml(String raw) {
+      return raw
+          .replaceAll(RegExp(r'<[^>]*>'), ' ')
+          .replaceAll('&quot;', '"')
+          .replaceAll('&amp;', '&')
+          .replaceAll('&lt;', '<')
+          .replaceAll('&gt;', '>')
+          .replaceAll('&#39;', "'")
+          .replaceAll('&nbsp;', ' ')
+          .replaceAll(RegExp(r'\s+'), ' ')
+          .trim();
+    }
+
+    for (final match in matches) {
+      idx++;
+      final block = match.group(1) ?? '';
+      final title = cleanHtml(extractTag(block, 'title'));
+      if (title.isEmpty) continue;
+
+      final link = cleanHtml(extractTag(block, 'link'));
+      final pubDate = cleanHtml(extractTag(block, 'pubDate'));
+      final rawDesc = extractTag(block, 'description');
+      final rawContent = extractTag(block, 'content:encoded');
+
+      var summary = cleanHtml(rawContent.isNotEmpty ? rawContent : rawDesc);
+      if (summary.length > 300) {
+        summary = '${summary.substring(0, 297)}...';
+      }
+      if (summary.isEmpty) summary = title;
+
+      String imageUrl = '';
+      final encMatch = RegExp(r'<enclosure[^>]+url="([^"]+)"', caseSensitive: false)
+          .firstMatch(block);
+      if (encMatch != null) {
+        imageUrl = encMatch.group(1)?.trim() ?? '';
+      }
+      if (imageUrl.isEmpty) {
+        final imgMatch = RegExp(r'<img[^>]+src="([^"]+)"', caseSensitive: false)
+            .firstMatch(rawDesc);
+        if (imgMatch != null) {
+          imageUrl = imgMatch.group(1)?.trim() ?? '';
+        }
+      }
+
+      final combined = '$title $summary'.toLowerCase();
+      String region = 'Sumatera Barat';
+      if (combined.contains('bukittinggi')) {
+        region = 'Kota Bukittinggi';
+      } else if (combined.contains('padang panjang')) {
+        region = 'Kota Padang Panjang';
+      } else if (combined.contains('padang')) {
+        region = 'Kota Padang';
+      } else if (combined.contains('harau') || combined.contains('lima puluh kota')) {
+        region = 'Kab. Lima Puluh Kota';
+      } else if (combined.contains('mandeh') || combined.contains('pesisir selatan')) {
+        region = 'Kab. Pesisir Selatan';
+      } else if (combined.contains('mentawai')) {
+        region = 'Kab. Kepulauan Mentawai';
+      } else if (combined.contains('agam')) {
+        region = 'Kab. Agam';
+      } else if (combined.contains('tanah datar') || combined.contains('pagaruyung')) {
+        region = 'Kab. Tanah Datar';
+      } else if (combined.contains('solok')) {
+        region = 'Kab. Solok';
+      } else if (combined.contains('pariaman')) {
+        region = 'Kota Pariaman';
+      } else if (combined.contains('sawahlunto')) {
+        region = 'Kota Sawahlunto';
+      }
+
+      String category = 'Pariwisata Sumbar';
+      String severity = 'INFO WISATA';
+      if (combined.contains('bencana') || combined.contains('longsor') || combined.contains('banjir')) {
+        category = 'Info Jalur & Bencana';
+        severity = 'WASPADA';
+      } else if (combined.contains('pantai') || combined.contains('bahari') || combined.contains('pulau')) {
+        category = 'Cuaca & Bahari';
+      }
+
+      results.add(
+        SumbarNewsModel(
+          id: 'antara-par-$idx',
+          category: category,
+          severity: severity,
+          title: title,
+          region: region,
+          summary: summary,
+          advice:
+              'Pantau informasi pariwisata, cuaca, dan tarif resmi Perda di WISGO sebelum berangkat.',
+          source: 'ANTARA Sumbar • Pariwisata',
+          portalDomain: 'sumbar.antaranews.com',
+          sourceUrl:
+              link.isNotEmpty ? link : 'https://sumbar.antaranews.com/pariwisata',
+          imageUrl: imageUrl,
+          publishedAt: pubDate.isNotEmpty ? pubDate : 'Hari ini',
+        ),
+      );
+    }
+    return results;
   }
 
   /// Mengirim sinyal darurat SOS GPS ke Posko SAR & Satgas Nagari (`POST /api/v1/hazards/sos`)
@@ -1300,6 +1603,45 @@ class DestinationRepository {
       ],
       tariffs: [],
       scenes360: [],
+    ),
+  ];
+
+  static const List<SumbarNewsModel> _mockSumbarPortalNews = [
+    SumbarNewsModel(
+      id: 'fallback-antara-par-01',
+      category: 'Pariwisata Sumbar',
+      severity: 'INFO WISATA',
+      title: 'Irman Gusman: sektor pariwisata jadi pemulihan ekonomi Sumbar pascabencana',
+      region: 'Sumatera Barat',
+      summary:
+          'Senator RI asal Sumatera Barat Irman Gusman menegaskan bahwa sektor pariwisata perlu ditempatkan sebagai leading sector atau sektor utama untuk mempercepat pemulihan ekonomi Sumatera Barat pascabencana.',
+      advice:
+          'Pantau informasi pariwisata, cuaca, dan tarif resmi Perda di WISGO sebelum berangkat.',
+      source: 'ANTARA Sumbar • Pariwisata',
+      portalDomain: 'sumbar.antaranews.com',
+      sourceUrl:
+          'https://sumbar.antaranews.com/berita/755301/irman-gusman-sektor-pariwisata-jadi-pemulihan-ekonomi-sumbar-pascabencana',
+      imageUrl:
+          'https://img.antaranews.com/cache/800x533/2026/04/01/WhatsApp-Image-2026-04-01-at-20.46.51.jpeg',
+      publishedAt: 'ANTARA Sumbar',
+    ),
+    SumbarNewsModel(
+      id: 'fallback-antara-par-02',
+      category: 'Cuaca & Bahari',
+      severity: 'INFO WISATA',
+      title: 'Pemkot siapkan Pantai Padang destinasi wisata unggulan Lebaran',
+      region: 'Kota Padang',
+      summary:
+          'Pemerintah Kota (Pemkot) Padang, Sumatera Barat (Sumbar) menyiapkan kawasan Pantai Padang sebagai salah satu destinasi pariwisata unggulan dengan pembenahan fasilitas kawasan wisata.',
+      advice:
+          'Gunakan area parkir resmi sesuai tarif Perda dan jaga kebersihan area pesisir pantai.',
+      source: 'ANTARA Sumbar • Pariwisata',
+      portalDomain: 'sumbar.antaranews.com',
+      sourceUrl:
+          'https://sumbar.antaranews.com/berita/752846/pemkot-siapkan-pantai-padang-destinasi-wisata-unggulan-lebaran',
+      imageUrl:
+          'https://img.antaranews.com/cache/800x533/2026/03/19/IMG_4394.jpg',
+      publishedAt: 'ANTARA Sumbar',
     ),
   ];
 }

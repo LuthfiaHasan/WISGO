@@ -12,6 +12,10 @@ import {
   CulturalEvent,
   DenahPoint,
   Destination,
+  DestinationClosureReport,
+  DestinationContributor,
+  DestinationDifficulty,
+  DestinationOperationalStatus,
   DestinationReview,
   DestinationWeatherSnapshot,
   DigitalPassportSpot,
@@ -20,6 +24,7 @@ import {
   GaodeWeightConfig,
   HazardAlert,
   IndikatorMedan,
+  LevelSettings,
   MinangPhrase,
   Notifikasi,
   OfficialTariff,
@@ -28,7 +33,6 @@ import {
   OpenTripTransaction,
   PackingTemplate,
   PanoramaScene,
-  Partner,
   PostingShareTemplate,
   PungliReport,
   RegencyHeatmapData,
@@ -51,6 +55,7 @@ import {
   SEED_CULTURAL_EVENTS,
   SEED_DENAH_POINTS,
   SEED_DESTINATION_REVIEWS,
+  SEED_DESTINATION_REPORTS,
   SEED_DESTINATIONS,
   SEED_EMERGENCY_CONTACTS,
   SEED_GAODE_RANKINGS,
@@ -64,7 +69,6 @@ import {
   SEED_ORGANIZERS,
   SEED_PACKING_TEMPLATES,
   SEED_PANORAMA_SCENES,
-  SEED_PARTNERS,
   SEED_PASSPORT_SPOTS,
   SEED_POSTING_TEMPLATES,
   SEED_PUNGLI_REPORTS,
@@ -82,11 +86,14 @@ import {
 } from '../data/mockDatabaseV2';
 
 import {
+  DEFAULT_LEVEL_STEP_POINT,
   INITIAL_SYSTEM_BENCHMARK,
   calculateAdventurerLevel,
+  getCategorySvgPath,
+  getRecommendedPointsForDifficulty,
+  inferDifficultyFromTrekking,
   normalizeDestinationCategory,
   normalizeHazardSeverity,
-  normalizePartnerCategory,
   normalizePungliStatus,
   normalizeTariffCategory,
   tariffCategoryToId,
@@ -94,19 +101,20 @@ import {
 } from '../data/mockDestinations';
 
 import { safeSetLocalStorage } from '../utils/imageOptimizer';
+import { resolveDestinationIconItem } from '../data/destinationIcons';
 
 const DB_VERSION_KEY = 'wisgo_v2_db_version';
-export const CURRENT_DB_VERSION = '3.2.0';
+export const CURRENT_DB_VERSION = '3.3.0';
 
 export const DB_KEYS = {
   CATEGORIES: 'wisgo_v3_db_categories',
   DESTINATIONS: 'wisgo_v3_db_destinations',
+  DESTINATION_REPORTS: 'wisgo_v3_db_destination_reports',
   INDIKATOR_MEDAN: 'wisgo_v3_db_indikator_medan',
   ATURAN_DESTINASI: 'wisgo_v3_db_aturan_destinasi',
   OFFICIAL_TARIFFS: 'wisgo_v3_db_official_tariffs',
   PANORAMA_SCENES: 'wisgo_v3_db_panorama_scenes',
   DENAH_POINTS: 'wisgo_v3_db_denah_points',
-  PARTNERS: 'wisgo_v3_db_partners',
   GAODE_RANKINGS: 'wisgo_v3_db_gaode_rankings',
   GAODE_CONFIG: 'wisgo_v3_db_gaode_config',
   PUNGLI_REPORTS: 'wisgo_v3_db_pungli_reports',
@@ -129,6 +137,7 @@ export const DB_KEYS = {
   PACKING_TEMPLATES: 'wisgo_v3_db_packing_templates',
   WEATHER_MONITORING: 'wisgo_v3_db_weather_monitoring',
   ADVENTURER_LEVELS: 'wisgo_v3_db_adventurer_levels',
+  LEVEL_SETTINGS: 'wisgo_v3_db_level_settings',
   USER_PROFILES: 'wisgo_v3_db_user_profiles',
   POSTING_TEMPLATES: 'wisgo_v3_db_posting_templates',
   REVIEW_SETTINGS: 'wisgo_v3_db_review_settings',
@@ -196,17 +205,18 @@ const LEGACY_KEYS_TO_PURGE = [
   'wisgo_v2_db_user_profiles',
   'wisgo_v2_db_posting_templates',
   'wisgo_v2_db_review_settings',
+  'wisgo_v3_db_partners',
 ];
 
 function seedFreshV3Tables(): void {
   safeSetLocalStorage(DB_KEYS.CATEGORIES, JSON.stringify(SEED_CATEGORIES));
   safeSetLocalStorage(DB_KEYS.DESTINATIONS, JSON.stringify(SEED_DESTINATIONS));
+  safeSetLocalStorage(DB_KEYS.DESTINATION_REPORTS, JSON.stringify(SEED_DESTINATION_REPORTS));
   safeSetLocalStorage(DB_KEYS.INDIKATOR_MEDAN, JSON.stringify(SEED_INDIKATOR_MEDAN));
   safeSetLocalStorage(DB_KEYS.ATURAN_DESTINASI, JSON.stringify(SEED_ATURAN_DESTINASI));
   safeSetLocalStorage(DB_KEYS.OFFICIAL_TARIFFS, JSON.stringify(SEED_OFFICIAL_TARIFFS));
   safeSetLocalStorage(DB_KEYS.PANORAMA_SCENES, JSON.stringify(SEED_PANORAMA_SCENES));
   safeSetLocalStorage(DB_KEYS.DENAH_POINTS, JSON.stringify(SEED_DENAH_POINTS));
-  safeSetLocalStorage(DB_KEYS.PARTNERS, JSON.stringify(SEED_PARTNERS));
   safeSetLocalStorage(DB_KEYS.GAODE_RANKINGS, JSON.stringify(SEED_GAODE_RANKINGS));
   safeSetLocalStorage(DB_KEYS.PUNGLI_REPORTS, JSON.stringify(SEED_PUNGLI_REPORTS));
   safeSetLocalStorage(DB_KEYS.DESTINATION_REVIEWS, JSON.stringify(SEED_DESTINATION_REVIEWS));
@@ -228,11 +238,17 @@ function seedFreshV3Tables(): void {
   safeSetLocalStorage(DB_KEYS.PACKING_TEMPLATES, JSON.stringify(SEED_PACKING_TEMPLATES));
   safeSetLocalStorage(DB_KEYS.WEATHER_MONITORING, JSON.stringify(SEED_WEATHER_MONITORING));
   safeSetLocalStorage(DB_KEYS.ADVENTURER_LEVELS, JSON.stringify(SEED_ADVENTURER_LEVELS));
+  safeSetLocalStorage(
+    DB_KEYS.LEVEL_SETTINGS,
+    JSON.stringify({ level_step_point: DEFAULT_LEVEL_STEP_POINT, updated_at: new Date().toISOString() })
+  );
   safeSetLocalStorage(DB_KEYS.USER_PROFILES, JSON.stringify(SEED_USER_PROFILES));
   safeSetLocalStorage(DB_KEYS.POSTING_TEMPLATES, JSON.stringify(SEED_POSTING_TEMPLATES));
   safeSetLocalStorage(DB_KEYS.REVIEW_SETTINGS, JSON.stringify({ min_character_limit: 30 }));
   safeSetLocalStorage(DB_KEYS.REGENCY_HEATMAP, JSON.stringify(SEED_REGENCY_HEATMAP));
   safeSetLocalStorage(DB_KEYS.SYSTEM_BENCHMARK, JSON.stringify(INITIAL_SYSTEM_BENCHMARK));
+  safeSetLocalStorage(DB_KEYS.SOS_NEWS, JSON.stringify(SEED_SOS_NEWS));
+  safeSetLocalStorage(DB_KEYS.SHUNLU_POIS, JSON.stringify(SEED_SHUNLU_POIS));
 }
 
 export function initializeAndMigrateDatabase(forceReset = false): void {
@@ -283,16 +299,54 @@ function stripLegacyMedanFields(raw: IndikatorMedan & Record<string, unknown>, d
   };
 }
 
+function resolveDestinationDifficulty(raw: Destination): DestinationDifficulty {
+  if (raw.difficulty === 'Easy' || raw.difficulty === 'Medium' || raw.difficulty === 'Hard') {
+    return raw.difficulty;
+  }
+  return inferDifficultyFromTrekking(raw.medan_indicator?.trekking_level, raw.is_hidden_gem);
+}
+
 function stripLegacyDestinationFields(raw: Destination & Record<string, unknown>): Destination {
-  const normalizedCategory = normalizeDestinationCategory(raw.category);
+  const destCategories = readTable<Category>(DB_KEYS.CATEGORIES, SEED_CATEGORIES).filter(
+    (c) => c.module_type === 'destination'
+  );
+  const matchedCat = destCategories.find(
+    (c) =>
+      (raw.category_id && c.id === raw.category_id) ||
+      (raw.category && c.name.toLowerCase() === String(raw.category).trim().toLowerCase())
+  );
+  const resolvedCategoryName = matchedCat
+    ? matchedCat.name
+    : normalizeDestinationCategory(raw.category);
+  const resolvedCategoryId = matchedCat
+    ? matchedCat.id
+    : raw.category_id && raw.category_id.startsWith('cat-') && !raw.category_id.startsWith('cat-dest-')
+      ? raw.category_id
+      : categoryNameToId(normalizeDestinationCategory(raw.category));
+
+  const difficulty = resolveDestinationDifficulty(raw);
+  const rawPoints = Number(raw.checkin_points);
+  const checkin_points =
+    Number.isFinite(rawPoints) && rawPoints > 0
+      ? Math.round(rawPoints)
+      : getRecommendedPointsForDifficulty(difficulty);
+
+  const resolvedIcon = resolveDestinationIconItem(
+    raw.icon_key,
+    resolvedCategoryName,
+    raw.name
+  );
+
   const clean: Destination = {
     id: raw.id,
     slug: raw.slug || toDestinationSlug(raw.name || raw.id),
     name: raw.name,
-    category_id: raw.category_id && raw.category_id.startsWith('cat-') && !raw.category_id.startsWith('cat-dest-')
-      ? raw.category_id
-      : categoryNameToId(normalizedCategory),
-    category: normalizedCategory,
+    category_id: resolvedCategoryId,
+    category: resolvedCategoryName,
+    icon_key: resolvedIcon.key,
+    icon_asset: resolvedIcon.mobileAssetPath,
+    province: raw.province || 'Sumatera Barat',
+    province_code: raw.province_code || '13',
     city_regency: raw.city_regency || 'Kota Padang',
     description: raw.description || '',
     latitude: Number(raw.latitude ?? -0.9471),
@@ -301,22 +355,41 @@ function stripLegacyDestinationFields(raw: Destination & Record<string, unknown>
     elevation_m: raw.elevation_m,
     cover_image: raw.cover_image || '/assets/synced/panorama_sumbar_default.jpg',
     gallery_images: Array.isArray(raw.gallery_images) ? raw.gallery_images : undefined,
+    submitted_by_user_id: raw.submitted_by_user_id,
+    submitted_by_name:
+      raw.submitted_by_name ||
+      (Array.isArray(raw.contributors) && raw.contributors[0]?.name
+        ? raw.contributors[0].name
+        : undefined),
     contributors: Array.isArray(raw.contributors) ? raw.contributors : undefined,
     crowd_level: raw.crowd_level || 'Sedang',
     distance_km: Number(raw.distance_km ?? 20),
     travel_time_min: Number(raw.travel_time_min ?? 40),
     estimated_cost: Number(raw.estimated_cost ?? 15000),
     ticket_price_summary: raw.ticket_price_summary,
-    is_hidden_gem: Boolean(raw.is_hidden_gem || normalizedCategory === 'Hidden Gem'),
+    is_hidden_gem: Boolean(raw.is_hidden_gem || resolvedCategoryName === 'Hidden Gem'),
     verification_status: raw.verification_status,
     verified_at: raw.verified_at,
     notification_sent_at: raw.notification_sent_at,
     admin_notes: raw.admin_notes,
-    submitted_by_user_id: raw.submitted_by_user_id,
     contributor_name: raw.contributor_name,
     is_new: raw.is_new,
     qr_placard_code: raw.qr_placard_code,
     opening_hours: raw.opening_hours || '08.00 - 17.00 WIB',
+    difficulty,
+    checkin_points,
+    operational_status:
+      raw.operational_status === 'temporarily_closed' ||
+      raw.operational_status === 'permanently_closed'
+        ? raw.operational_status
+        : 'active',
+    closure_reason: raw.closure_reason,
+    closed_at: raw.closed_at,
+    is_new_highlight: Boolean(raw.is_new_highlight),
+    new_until: raw.new_until,
+    offline_radius_m: Number.isFinite(Number(raw.offline_radius_m)) && Number(raw.offline_radius_m) > 0
+      ? Math.round(Number(raw.offline_radius_m))
+      : 1000,
     weather_status: raw.weather_status,
     created_at: raw.created_at,
     updated_at: raw.updated_at,
@@ -326,14 +399,115 @@ function stripLegacyDestinationFields(raw: Destination & Record<string, unknown>
 }
 
 // ============================================================================
-// 1. CATEGORIES REPO
+// 1. CATEGORIES REPO (CRUD Penuh + Ikon Dinamis + Safe Delete)
 // ============================================================================
 export const CategoriesRepo = {
-  getAll: (): Category[] => readTable<Category>(DB_KEYS.CATEGORIES, SEED_CATEGORIES),
+  getAll: (): Category[] =>
+    readTable<Category>(DB_KEYS.CATEGORIES, SEED_CATEGORIES).map((c) =>
+      c.module_type === 'destination' && !c.icon_url
+        ? { ...c, icon_url: getCategorySvgPath(c.name) }
+        : c
+    ),
   getByModule: (moduleType: string): Category[] =>
     CategoriesRepo.getAll().filter((c) => c.module_type === moduleType),
   getById: (id: string): Category | undefined =>
     CategoriesRepo.getAll().find((c) => c.id === id),
+  resolveIconForDestination: (categoryId?: string, categoryName?: string): string => {
+    const destCats = CategoriesRepo.getByModule('destination');
+    const matched = destCats.find(
+      (c) =>
+        (categoryId && c.id === categoryId) ||
+        (categoryName && c.name.toLowerCase() === categoryName.trim().toLowerCase())
+    );
+    return matched?.icon_url || getCategorySvgPath(categoryName);
+  },
+  save: (cat: Category): Category[] => {
+    const list = CategoriesRepo.getAll();
+    const trimmedName = cat.name.trim();
+    const slug = (cat.slug || toDestinationSlug(trimmedName) || `cat-${Date.now()}`).trim();
+    const id = cat.id?.trim() || `cat-${slug}`;
+    const normalized: Category = {
+      ...cat,
+      id,
+      slug,
+      name: trimmedName,
+      icon_url: cat.icon_url || '/assets/synced/cat_alam_geopark.svg',
+      module_type: cat.module_type || 'destination',
+      created_at: cat.created_at || new Date().toISOString(),
+    };
+    const idx = list.findIndex((c) => c.id === id);
+    const updated = [...list];
+    const previousName = idx >= 0 ? list[idx].name : null;
+    if (idx >= 0) updated[idx] = normalized;
+    else updated.push(normalized);
+    writeTable(DB_KEYS.CATEGORIES, updated);
+
+    // Sinkronkan nama kategori di destinasi jika nama kategori diubah
+    if (normalized.module_type === 'destination' && previousName && previousName !== trimmedName) {
+      const dests = readTable<Destination>(DB_KEYS.DESTINATIONS, SEED_DESTINATIONS);
+      let changed = false;
+      const updatedDests = dests.map((d) => {
+        if (d.category_id === id || d.category === previousName) {
+          changed = true;
+          return { ...d, category_id: id, category: trimmedName };
+        }
+        return d;
+      });
+      if (changed) {
+        writeTable(DB_KEYS.DESTINATIONS, updatedDests);
+      }
+    }
+    return updated;
+  },
+  countDestinationsUsing: (categoryId: string): number => {
+    const cat = CategoriesRepo.getById(categoryId);
+    const dests = readTable<Destination>(DB_KEYS.DESTINATIONS, SEED_DESTINATIONS);
+    return dests.filter(
+      (d) =>
+        d.category_id === categoryId ||
+        (cat && d.category.toLowerCase() === cat.name.toLowerCase())
+    ).length;
+  },
+  delete: (
+    categoryId: string,
+    reassignToCategoryId?: string
+  ): { ok: boolean; error?: string; usedCount?: number; categories: Category[] } => {
+    const list = CategoriesRepo.getAll();
+    const target = list.find((c) => c.id === categoryId);
+    if (!target) {
+      return { ok: false, error: 'Kategori tidak ditemukan.', categories: list };
+    }
+    const usedCount = CategoriesRepo.countDestinationsUsing(categoryId);
+    if (usedCount > 0) {
+      if (!reassignToCategoryId || reassignToCategoryId === categoryId) {
+        return {
+          ok: false,
+          usedCount,
+          error: `Kategori "${target.name}" masih dipakai oleh ${usedCount} destinasi aktif. Pindahkan destinasi ke kategori lain terlebih dahulu.`,
+          categories: list,
+        };
+      }
+      const replacement = list.find((c) => c.id === reassignToCategoryId);
+      if (!replacement) {
+        return {
+          ok: false,
+          usedCount,
+          error: 'Kategori tujuan pemindahan tidak ditemukan.',
+          categories: list,
+        };
+      }
+      const dests = readTable<Destination>(DB_KEYS.DESTINATIONS, SEED_DESTINATIONS);
+      const reassigned = dests.map((d) =>
+        d.category_id === categoryId || d.category.toLowerCase() === target.name.toLowerCase()
+          ? { ...d, category_id: replacement.id, category: replacement.name }
+          : d
+      );
+      writeTable(DB_KEYS.DESTINATIONS, reassigned);
+    }
+    const remaining = list.filter((c) => c.id !== categoryId);
+    writeTable(DB_KEYS.CATEGORIES, remaining);
+    return { ok: true, categories: remaining };
+  },
 };
 
 // ============================================================================
@@ -470,7 +644,7 @@ export const Studio360Repo = {
 };
 
 // ============================================================================
-// 6. DENAH KAWASAN 2D REPO (PARKIR, UMKM, TOILET, MUSHOLLA, LOKET)
+// 6. DENAH KAWASAN 2D REPO (PARKIR, TOILET, MUSHOLLA, LOKET)
 // ============================================================================
 export const DenahPointsRepo = {
   getAll: (): DenahPoint[] => readTable<DenahPoint>(DB_KEYS.DENAH_POINTS, SEED_DENAH_POINTS),
@@ -498,58 +672,7 @@ export const DenahPointsRepo = {
 };
 
 // ============================================================================
-// 7. MITRA UMKM REPO (5 Kategori Kanonik Mobile — Direct P2P 0% Komisi)
-// ============================================================================
-export const PartnersRepo = {
-  getAll: (): Partner[] =>
-    readTable<Partner>(DB_KEYS.PARTNERS, SEED_PARTNERS).map((p) => ({
-      ...p,
-      category: normalizePartnerCategory(p.category),
-      wa_click_count: Number(p.wa_click_count ?? 0),
-      direct_payment_methods: Array.isArray(p.direct_payment_methods)
-        ? p.direct_payment_methods
-        : ['QRIS Bank Nagari', 'Tunai di Tempat'],
-    })),
-  save: (partner: Partner): Partner[] => {
-    const list = PartnersRepo.getAll();
-    const idx = list.findIndex((p) => p.id === partner.id);
-    const updated = [...list];
-    const normalized: Partner = {
-      ...partner,
-      category: normalizePartnerCategory(partner.category),
-      whatsapp: partner.whatsapp.replace(/\D/g, ''),
-      wa_click_count: Number(partner.wa_click_count ?? 0),
-      fee_myr_estimate:
-        partner.fee_myr_estimate ?? Number((partner.standard_fee / 3300).toFixed(1)),
-      created_at: partner.created_at || new Date().toISOString(),
-    };
-    if (idx >= 0) updated[idx] = normalized;
-    else updated.unshift(normalized);
-    writeTable(DB_KEYS.PARTNERS, updated);
-    return updated;
-  },
-  delete: (id: string): Partner[] => {
-    const filtered = PartnersRepo.getAll().filter((p) => p.id !== id);
-    writeTable(DB_KEYS.PARTNERS, filtered);
-    return filtered;
-  },
-  incrementWaClicks: (id: string): Partner | null => {
-    const list = PartnersRepo.getAll();
-    let matched: Partner | null = null;
-    const updated = list.map((p) => {
-      if (p.id !== id) return p;
-      matched = { ...p, wa_click_count: (p.wa_click_count || 0) + 1 };
-      return matched;
-    });
-    if (matched) {
-      writeTable(DB_KEYS.PARTNERS, updated);
-    }
-    return matched;
-  },
-};
-
-// ============================================================================
-// 8. WEATHER MONITORING REPO (Open-Meteo Live + Sync Hazard Alerts)
+// 7. WEATHER MONITORING REPO (Open-Meteo Live + Sync Hazard Alerts)
 // ============================================================================
 function mapWmoCodeToIndonesian(code: number): {
   condition: string;
@@ -878,6 +1001,7 @@ export const DestinationsRepo = {
   },
   resetToDefault: (): Destination[] => {
     safeSetLocalStorage(DB_KEYS.DESTINATIONS, JSON.stringify(SEED_DESTINATIONS));
+  safeSetLocalStorage(DB_KEYS.DESTINATION_REPORTS, JSON.stringify(SEED_DESTINATION_REPORTS));
     safeSetLocalStorage(DB_KEYS.INDIKATOR_MEDAN, JSON.stringify(SEED_INDIKATOR_MEDAN));
     safeSetLocalStorage(DB_KEYS.ATURAN_DESTINASI, JSON.stringify(SEED_ATURAN_DESTINASI));
     safeSetLocalStorage(DB_KEYS.OFFICIAL_TARIFFS, JSON.stringify(SEED_OFFICIAL_TARIFFS));
@@ -1146,7 +1270,7 @@ export const UserChallengeRewardsRepo = {
       const defaultNote = isCert
         ? 'E-Sertifikat Gubernur & hadiah diterbitkan resmi oleh Dinas Pariwisata Sumbar.'
         : isVoucher
-          ? `Kode Voucher: VCR-WISGO-${suffix} · Berlaku di mitra UMKM Nagari terdaftar.`
+          ? `Kode Voucher: VCR-WISGO-${suffix} · Berlaku di destinasi & Pokdarwis resmi terdaftar.`
           : 'Lencana & poin XP otomatis terbuka pada profil Jejak WISGO wisatawan.';
       return {
         ...claim,
@@ -1192,9 +1316,99 @@ export const NotifikasiRepo = {
     writeTable(DB_KEYS.NOTIFIKASI, updated);
     return updated;
   },
+  broadcastNewDestination: (
+    dest: Destination,
+    options: { scope: 'province' | 'radius'; province?: string; radiusKm?: number }
+  ): Notifikasi => {
+    const now = new Date().toISOString();
+    const targetProvince = options.province || dest.province || 'Sumatera Barat';
+    const radiusKm = options.radiusKm || 50;
+    const scopeLabel =
+      options.scope === 'radius'
+        ? `Radius ${radiusKm} km dari ${dest.city_regency}`
+        : `Provinsi ${targetProvince}`;
+    const proposerNote = dest.submitted_by_name ? ` (diusulkan oleh ${dest.submitted_by_name})` : '';
+    const notif: Notifikasi = {
+      id: `notif-newdest-${Date.now().toString(36)}`,
+      notification_type: 'new_destination_popup',
+      title: `Lokasi Wisata Baru: ${dest.name}`,
+      message: `${dest.name} di ${dest.city_regency}${proposerNote} kini tersedia di WISGO! Target Pop-Up: ${scopeLabel}.`,
+      reference_id: dest.id,
+      is_read: false,
+      is_delivered: true,
+      target_scope: options.scope,
+      target_province: targetProvince,
+      target_radius_km: options.scope === 'radius' ? radiusKm : undefined,
+      target_lat: dest.latitude,
+      target_lng: dest.longitude,
+      broadcasted_at: now,
+      created_at: now,
+    };
+    NotifikasiRepo.create(notif);
+    return notif;
+  },
   markAsRead: (id: string): void => {
     const updated = NotifikasiRepo.getAll().map((n) => (n.id === id ? { ...n, is_read: true } : n));
     writeTable(DB_KEYS.NOTIFIKASI, updated);
+  },
+};
+
+// ============================================================================
+// 14B. LAPORAN KONDISI & PENUTUPAN LOKASI WISATA (BENCANA / GALODO / TUTUP)
+// ============================================================================
+export const DestinationReportsRepo = {
+  getAll: (): DestinationClosureReport[] =>
+    readTable<DestinationClosureReport>(DB_KEYS.DESTINATION_REPORTS, SEED_DESTINATION_REPORTS),
+  save: (report: DestinationClosureReport): DestinationClosureReport[] => {
+    const list = DestinationReportsRepo.getAll();
+    const idx = list.findIndex((r) => r.id === report.id);
+    const updated = [...list];
+    if (idx >= 0) updated[idx] = report;
+    else updated.unshift(report);
+    writeTable(DB_KEYS.DESTINATION_REPORTS, updated);
+    return updated;
+  },
+  resolveReport: (
+    reportId: string,
+    decision: 'temporarily_closed' | 'permanently_closed' | 'rejected',
+    adminNotes?: string
+  ): { reports: DestinationClosureReport[]; updatedDestination?: Destination } => {
+    const now = new Date().toISOString();
+    const list = DestinationReportsRepo.getAll();
+    const targetReport = list.find((r) => r.id === reportId);
+    if (!targetReport) return { reports: list };
+
+    const nextReportStatus: DestinationClosureReport['status'] =
+      decision === 'temporarily_closed'
+        ? 'resolved_temp_closed'
+        : decision === 'permanently_closed'
+          ? 'resolved_closed'
+          : 'rejected';
+
+    const updatedReports = list.map((r) =>
+      r.id === reportId
+        ? { ...r, status: nextReportStatus, admin_notes: adminNotes || r.admin_notes, updated_at: now }
+        : r
+    );
+    writeTable(DB_KEYS.DESTINATION_REPORTS, updatedReports);
+
+    let updatedDestination: Destination | undefined;
+    if (decision === 'temporarily_closed' || decision === 'permanently_closed') {
+      const dest = DestinationsRepo.getById(targetReport.destination_id);
+      if (dest) {
+        const nextOpStatus: DestinationOperationalStatus = decision;
+        const savedList = DestinationsRepo.save({
+          ...dest,
+          operational_status: nextOpStatus,
+          closure_reason: adminNotes || targetReport.description,
+          closed_at: now,
+          updated_at: now,
+        });
+        updatedDestination = savedList.find((d) => d.id === dest.id);
+      }
+    }
+
+    return { reports: updatedReports, updatedDestination };
   },
 };
 
@@ -1263,7 +1477,21 @@ export const EmergencyContactsRepo = {
 // 16. TRIP GO, PENYELENGGARA, ESCROW & PACKING TEMPLATES
 // ============================================================================
 export const OpenTripsRepo = {
-  getAll: (): OpenTrip[] => readTable<OpenTrip>(DB_KEYS.OPEN_TRIPS, SEED_OPEN_TRIPS),
+  getAll: (): OpenTrip[] => {
+    const raw = readTable<OpenTrip>(DB_KEYS.OPEN_TRIPS, SEED_OPEN_TRIPS);
+    // Pastikan seed trp-004 (pending_admin) tersedia untuk pengujian alur verifikasi 5-langkah jika belum ada di cache lama
+    const hasPendingSeed = raw.some((t) => t.id === 'trp-004');
+    const merged = hasPendingSeed
+      ? raw
+      : [...raw, ...SEED_OPEN_TRIPS.filter((s) => s.id === 'trp-004')];
+    return merged.map((t) => ({
+      ...t,
+      verification_status:
+        t.verification_status ||
+        (t.status === 'Menunggu' ? 'pending_admin' : t.status === 'Ditolak' ? 'rejected' : 'approved'),
+      readiness_stage: t.readiness_stage || (t.is_finalized ? 'terfinalisasi' : 'persiapan'),
+    }));
+  },
   save: (trip: OpenTrip): OpenTrip[] => {
     const list = OpenTripsRepo.getAll();
     const idx = list.findIndex((t) => t.id === trip.id);
@@ -1271,6 +1499,8 @@ export const OpenTripsRepo = {
     const normalized: OpenTrip = {
       ...trip,
       travel_category: normalizeDestinationCategory(trip.travel_category),
+      verification_status: trip.verification_status || 'approved',
+      readiness_stage: trip.readiness_stage || 'jadwal',
       created_at: trip.created_at || new Date().toISOString(),
     };
     if (idx >= 0) updated[idx] = normalized;
@@ -1282,6 +1512,90 @@ export const OpenTripsRepo = {
     const filtered = OpenTripsRepo.getAll().filter((t) => t.id !== id);
     writeTable(DB_KEYS.OPEN_TRIPS, filtered);
     return filtered;
+  },
+  verifyTripSubmission: (
+    id: string,
+    decision: 'approved' | 'rejected',
+    reason?: string
+  ): OpenTrip[] => {
+    let targetTrip: OpenTrip | undefined;
+    const updated = OpenTripsRepo.getAll().map((t) => {
+      if (t.id !== id) return t;
+      targetTrip = {
+        ...t,
+        verification_status: decision,
+        status: decision === 'approved' ? 'Terverifikasi' : 'Ditolak',
+        verification_rejection_reason: decision === 'rejected' ? reason || 'Dokumen verifikasi belum lengkap.' : undefined,
+        readiness_stage: decision === 'approved' ? 'jadwal' : t.readiness_stage,
+      };
+      return targetTrip;
+    });
+    writeTable(DB_KEYS.OPEN_TRIPS, updated);
+
+    if (targetTrip) {
+      // Saling berhubungan: sinkronkan status penyelenggara + kirim notifikasi otomatis ke aplikasi
+      const matchingOrg = OpenTripOrganizersRepo.getAll().find(
+        (o) =>
+          o.name.toLowerCase() === targetTrip!.trip_leader_name.toLowerCase() ||
+          o.phone_number === targetTrip!.contact_wa
+      );
+      if (matchingOrg && decision === 'approved' && matchingOrg.status !== 'Terverifikasi') {
+        OpenTripOrganizersRepo.updateStatus(
+          matchingOrg.id,
+          'Terverifikasi',
+          `Diverifikasi bersamaan dengan persetujuan Open Trip "${targetTrip.title}".`
+        );
+      }
+
+      NotifikasiRepo.create({
+        id: `notif-tg-${Date.now()}`,
+        user_id: targetTrip.user_id,
+        notification_type: 'system',
+        title:
+          decision === 'approved'
+            ? `Open Trip Disetujui: ${targetTrip.title}`
+            : `Open Trip Ditolak: ${targetTrip.title}`,
+        message:
+          decision === 'approved'
+            ? 'Pengajuan Open Trip Anda lolos verifikasi Admin WISGO! Silakan lanjut ke Langkah 5: Atur Rencana & Persiapan.'
+            : `Pengajuan ditolak oleh Admin WISGO. Alasan: ${reason || 'Dokumen KTP/Lisensi belum lengkap.'}`,
+        reference_id: targetTrip.id,
+        is_read: false,
+        created_at: new Date().toISOString(),
+      });
+    }
+    return updated;
+  },
+  advanceReadinessStage: (
+    id: string,
+    stage: import('../types/contract').TripReadinessStage
+  ): OpenTrip[] => {
+    let finalizedTrip: OpenTrip | undefined;
+    const updated = OpenTripsRepo.getAll().map((t) => {
+      if (t.id !== id) return t;
+      const next: OpenTrip = {
+        ...t,
+        readiness_stage: stage,
+        is_finalized: stage === 'terfinalisasi',
+      };
+      if (stage === 'terfinalisasi') finalizedTrip = next;
+      return next;
+    });
+    writeTable(DB_KEYS.OPEN_TRIPS, updated);
+
+    if (finalizedTrip) {
+      NotifikasiRepo.create({
+        id: `notif-ready-${Date.now()}`,
+        user_id: finalizedTrip.user_id,
+        notification_type: 'system',
+        title: `Keberangkatan Terfinalisasi: ${finalizedTrip.title}`,
+        message: `Jadwal, Persiapan, dan Barang Bawaan sudah terfinalisasi. Pengingat keberangkatan & e-Tiket aktif dikirim ke seluruh peserta.`,
+        reference_id: finalizedTrip.id,
+        is_read: false,
+        created_at: new Date().toISOString(),
+      });
+    }
+    return updated;
   },
   updateEscrowStatus: (
     id: string,
@@ -1336,13 +1650,30 @@ export const OpenTripOrganizersRepo = {
 
 export const OpenTripTransactionsRepo = {
   getAll: (): OpenTripTransaction[] =>
-    readTable<OpenTripTransaction>(DB_KEYS.OPEN_TRIP_TRANSACTIONS, SEED_OPEN_TRIP_TRANSACTIONS),
+    readTable<OpenTripTransaction>(DB_KEYS.OPEN_TRIP_TRANSACTIONS, SEED_OPEN_TRIP_TRANSACTIONS).map(
+      (tx, idx) =>
+        tx.status === 'BERHASIL' && !tx.eticket_code
+          ? {
+              ...tx,
+              eticket_code: `ETK-WISGO-${String(idx + 1).padStart(3, '0')}`,
+              eticket_issued_at: tx.paid_at,
+            }
+          : tx
+    ),
   save: (tx: OpenTripTransaction): OpenTripTransaction[] => {
     const list = OpenTripTransactionsRepo.getAll();
     const idx = list.findIndex((t) => t.id === tx.id);
     const updated = [...list];
-    if (idx >= 0) updated[idx] = tx;
-    else updated.unshift(tx);
+    const enriched: OpenTripTransaction =
+      tx.status === 'BERHASIL' && !tx.eticket_code
+        ? {
+            ...tx,
+            eticket_code: `ETK-WISGO-${Date.now().toString().slice(-4)}`,
+            eticket_issued_at: new Date().toISOString(),
+          }
+        : tx;
+    if (idx >= 0) updated[idx] = enriched;
+    else updated.unshift(enriched);
     writeTable(DB_KEYS.OPEN_TRIP_TRANSACTIONS, updated);
     return updated;
   },
@@ -1531,20 +1862,62 @@ const LEVEL_NAME_ID_MAP: Record<number, { name: AdventurerLevelConfig['name']; t
   5: { name: 'Pengelana', title: 'Level 5 – Pengelana' },
 };
 
-export const AdventurerLevelsRepo = {
-  getAll: (): AdventurerLevelConfig[] =>
-    readTable<AdventurerLevelConfig>(DB_KEYS.ADVENTURER_LEVELS, SEED_ADVENTURER_LEVELS).map((lvl) => {
-      const canonical = LEVEL_NAME_ID_MAP[lvl.level];
-      if (!canonical) return lvl;
-      const isEnglish = /^(Beginner|Explorer|Adventurer|Trailblazer|Wanderer)$/i.test(lvl.name);
-      return {
-        ...lvl,
-        name: canonical.name,
-        title: isEnglish || /(Beginner|Explorer|Adventurer|Trailblazer|Wanderer)/i.test(lvl.title)
+function buildLevelsFromStepPoint(
+  baseLevels: AdventurerLevelConfig[],
+  stepPoint: number
+): AdventurerLevelConfig[] {
+  const safeStep = Math.max(10, Math.round(stepPoint || DEFAULT_LEVEL_STEP_POINT));
+  return baseLevels.map((lvl) => {
+    const canonical = LEVEL_NAME_ID_MAP[lvl.level];
+    const isEnglish = /^(Beginner|Explorer|Adventurer|Trailblazer|Wanderer)$/i.test(lvl.name);
+    const minXp = lvl.level === 1 ? 0 : (lvl.level - 1) * safeStep + 1;
+    const maxXp = lvl.level === 5 ? safeStep * 5 : lvl.level * safeStep;
+    return {
+      ...lvl,
+      name: canonical ? canonical.name : lvl.name,
+      title:
+        canonical && (isEnglish || /(Beginner|Explorer|Adventurer|Trailblazer|Wanderer)/i.test(lvl.title))
           ? canonical.title
           : lvl.title,
-      };
-    }),
+      min_xp: minXp,
+      max_xp: maxXp,
+    };
+  });
+}
+
+export const AdventurerLevelsRepo = {
+  getSettings: (): LevelSettings => {
+    try {
+      const raw = localStorage.getItem(DB_KEYS.LEVEL_SETTINGS);
+      if (raw) {
+        const parsed = JSON.parse(raw) as LevelSettings;
+        if (parsed && Number.isFinite(parsed.level_step_point) && parsed.level_step_point >= 10) {
+          return parsed;
+        }
+      }
+    } catch {
+      // fallback
+    }
+    return { level_step_point: DEFAULT_LEVEL_STEP_POINT };
+  },
+  getStepPoint: (): number => AdventurerLevelsRepo.getSettings().level_step_point,
+  setStepPoint: (stepPoint: number): { settings: LevelSettings; levels: AdventurerLevelConfig[] } => {
+    const safeStep = Math.max(10, Math.round(Number(stepPoint) || DEFAULT_LEVEL_STEP_POINT));
+    const settings: LevelSettings = {
+      level_step_point: safeStep,
+      updated_at: new Date().toISOString(),
+    };
+    safeSetLocalStorage(DB_KEYS.LEVEL_SETTINGS, JSON.stringify(settings));
+    const base = readTable<AdventurerLevelConfig>(DB_KEYS.ADVENTURER_LEVELS, SEED_ADVENTURER_LEVELS);
+    const computed = buildLevelsFromStepPoint(base, safeStep);
+    writeTable(DB_KEYS.ADVENTURER_LEVELS, computed);
+    return { settings, levels: computed };
+  },
+  getAll: (): AdventurerLevelConfig[] => {
+    const base = readTable<AdventurerLevelConfig>(DB_KEYS.ADVENTURER_LEVELS, SEED_ADVENTURER_LEVELS);
+    const step = AdventurerLevelsRepo.getStepPoint();
+    return buildLevelsFromStepPoint(base, step);
+  },
   updateLevel: (updatedConfig: AdventurerLevelConfig): AdventurerLevelConfig[] => {
     const list = AdventurerLevelsRepo.getAll();
     const idx = list.findIndex((l) => l.level === updatedConfig.level);
@@ -1557,9 +1930,10 @@ export const AdventurerLevelsRepo = {
 };
 
 export const UserProfilesRepo = {
-  getAll: (): UserProfileExperience[] =>
-    readTable<UserProfileExperience>(DB_KEYS.USER_PROFILES, SEED_USER_PROFILES).map((u) => {
-      const calc = calculateAdventurerLevel(u.total_xp);
+  getAll: (): UserProfileExperience[] => {
+    const step = AdventurerLevelsRepo.getStepPoint();
+    return readTable<UserProfileExperience>(DB_KEYS.USER_PROFILES, SEED_USER_PROFILES).map((u) => {
+      const calc = calculateAdventurerLevel(u.total_xp, step);
       const { total_distance_km: _drop, ...clean } = u as UserProfileExperience & {
         total_distance_km?: unknown;
       };
@@ -1569,11 +1943,12 @@ export const UserProfilesRepo = {
         current_level: calc.level,
         level_name: calc.name,
       };
-    }),
+    });
+  },
   getById: (id: string): UserProfileExperience | undefined =>
     UserProfilesRepo.getAll().find((u) => u.id === id || u.user_id === id),
   save: (profile: UserProfileExperience): UserProfileExperience[] => {
-    const calc = calculateAdventurerLevel(profile.total_xp);
+    const calc = calculateAdventurerLevel(profile.total_xp, AdventurerLevelsRepo.getStepPoint());
     const { total_distance_km: _drop, ...clean } = profile as UserProfileExperience & {
       total_distance_km?: unknown;
     };

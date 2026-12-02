@@ -548,7 +548,6 @@ func (r *postgresRepository) UpdateCMS(id string, payload models.Destination) (*
 	if len(payload.Tips) > 0 {
 		d.Tips = normalizeUpdatedTips(payload.Tips, d.ID)
 	}
-
 	if r.db != nil {
 		dbCategoryID := r.resolveDBCategoryID(d.CategoryID)
 		if _, err := r.db.Exec(`
@@ -621,15 +620,33 @@ func (r *postgresRepository) SyncTariffsCMS(id string, tariffs []models.Official
 }
 
 func (r *postgresRepository) populateRelations(d *models.Destination) {
-	// 1. Indikator Medan (tabel indikator_medan sesuai DBML v2)
+	// 1. Indikator Medan (tabel indikator_medan + terrain_note & facilities_list)
 	var m models.MedanIndicator
+	var terrainNote sql.NullString
+	var facListJSON []byte
 	err := r.db.QueryRow(`
-		SELECT id, destination_id, vehicle_access, trekking_level, cellular_signal, facilities, guide_need
+		SELECT id, destination_id, vehicle_access, trekking_level, cellular_signal, facilities, guide_need,
+		       COALESCE(terrain_note, ''), COALESCE(facilities_list, '[]'::jsonb)
 		FROM indikator_medan WHERE destination_id = $1;
 	`, d.ID).Scan(
 		&m.ID, &m.DestinationID, &m.VehicleAccess, &m.TrekkingLevel, &m.CellularSignal, &m.Facilities, &m.GuideNeed,
+		&terrainNote, &facListJSON,
 	)
+	if err != nil {
+		err = r.db.QueryRow(`
+			SELECT id, destination_id, vehicle_access, trekking_level, cellular_signal, facilities, guide_need
+			FROM indikator_medan WHERE destination_id = $1;
+		`, d.ID).Scan(
+			&m.ID, &m.DestinationID, &m.VehicleAccess, &m.TrekkingLevel, &m.CellularSignal, &m.Facilities, &m.GuideNeed,
+		)
+	}
 	if err == nil && m.ID != "" {
+		if terrainNote.Valid {
+			m.TerrainNote = terrainNote.String
+		}
+		if parsed := ParseFacilitiesListJSON(facListJSON); len(parsed) > 0 {
+			m.FacilitiesList = parsed
+		}
 		d.MedanIndicator = &m
 	}
 
@@ -661,9 +678,10 @@ func (r *postgresRepository) populateRelations(d *models.Destination) {
 		}
 	}
 
-	// 3. Official Tariffs
+	// 3. Official Tariffs (beserta sub_note & fair_max_price_idr)
 	trfRows, err := r.db.Query(`
-		SELECT id, destination_id, category_id, item_name, price, unit, regulation_ref
+		SELECT id, destination_id, category_id, item_name, COALESCE(sub_note, ''), price,
+		       COALESCE(fair_max_price_idr, price), unit, COALESCE(tariff_type, 'Resmi Perda'), regulation_ref
 		FROM official_tariffs WHERE destination_id = $1;
 	`, d.ID)
 	if err == nil {
@@ -671,7 +689,10 @@ func (r *postgresRepository) populateRelations(d *models.Destination) {
 		for trfRows.Next() {
 			var trf models.OfficialTariff
 			var catID sql.NullString
-			if err := trfRows.Scan(&trf.ID, &trf.DestinationID, &catID, &trf.ItemName, &trf.Price, &trf.Unit, &trf.RegulationRef); err == nil {
+			if err := trfRows.Scan(
+				&trf.ID, &trf.DestinationID, &catID, &trf.ItemName, &trf.SubNote, &trf.Price,
+				&trf.FairMaxPrice, &trf.Unit, &trf.TariffType, &trf.RegulationRef,
+			); err == nil {
 				if catID.Valid {
 					trf.CategoryID = catID.String
 					trf.Category = catID.String
@@ -679,7 +700,29 @@ func (r *postgresRepository) populateRelations(d *models.Destination) {
 				d.Tariffs = append(d.Tariffs, trf)
 			}
 		}
+	} else {
+		trfRowsFallback, errFb := r.db.Query(`
+			SELECT id, destination_id, category_id, item_name, price, unit, regulation_ref
+			FROM official_tariffs WHERE destination_id = $1;
+		`, d.ID)
+		if errFb == nil {
+			defer trfRowsFallback.Close()
+			for trfRowsFallback.Next() {
+				var trf models.OfficialTariff
+				var catID sql.NullString
+				if err := trfRowsFallback.Scan(&trf.ID, &trf.DestinationID, &catID, &trf.ItemName, &trf.Price, &trf.Unit, &trf.RegulationRef); err == nil {
+					if catID.Valid {
+						trf.CategoryID = catID.String
+						trf.Category = catID.String
+					}
+					d.Tariffs = append(d.Tariffs, trf)
+				}
+			}
+		}
 	}
+
+	// Lengkapi field Tab 1, Tab 2, & Tab 3 (FacilitiesList, TerrainNote, SubNote, & Reviews)
+	EnrichDestinationFullDetail(d, "")
 
 	// 4. Panorama Scenes 360° (Poin 9)
 	scRows, err := r.db.Query(`
@@ -922,4 +965,123 @@ func (r *postgresRepository) SaveOfflineBundle(destID, version string, payloadJS
 		`, bundleID, destID, version, fmt.Sprintf("https://cdn.wisgo.sumbarprov.go.id/tiles/%s.mbtiles", destID), string(payloadJSON))
 	}
 }
+
+func (r *postgresRepository) ListNewTours(statusFilter string) []models.NewTour {
+	rows, err := r.db.Query(`
+		SELECT id, COALESCE(user_id, 'usr-tourist-01'), name, COALESCE(category_id, 'cat-hidden-gem'),
+		       city_regency, COALESCE(description, ''), latitude, longitude,
+		       COALESCE(tips_menjaga, ''), COALESCE(is_sensitive, FALSE), COALESCE(status, 'pending'),
+		       COALESCE(created_at::text, NOW()::text)
+		FROM new_tour
+		ORDER BY created_at DESC;
+	`)
+	if err != nil {
+		return r.fallback.ListNewTours(statusFilter)
+	}
+	defer rows.Close()
+
+	fallbackMap := make(map[string]models.NewTour)
+	for _, fb := range r.fallback.ListNewTours("") {
+		fallbackMap[strings.ToLower(fb.ID)] = fb
+	}
+
+	st := strings.ToLower(strings.TrimSpace(statusFilter))
+	var list []models.NewTour
+	for rows.Next() {
+		var n models.NewTour
+		if err := rows.Scan(
+			&n.ID, &n.UserID, &n.Name, &n.CategoryID,
+			&n.CityRegency, &n.Description, &n.Latitude, &n.Longitude,
+			&n.TipsMenjaga, &n.IsSensitive, &n.Status, &n.CreatedAt,
+		); err == nil {
+			n.Category = mapCategoryIDToName(n.CategoryID)
+			if fb, ok := fallbackMap[strings.ToLower(n.ID)]; ok {
+				n.Facilities = fb.Facilities
+				n.EstimatedPrice = fb.EstimatedPrice
+				n.PhotoURL = fb.PhotoURL
+				n.SubmitterName = fb.SubmitterName
+				n.SubmitterPhone = fb.SubmitterPhone
+				n.AdminNotes = fb.AdminNotes
+				n.MergedIntoDestinationID = fb.MergedIntoDestinationID
+				n.MergedRole = fb.MergedRole
+			} else {
+				n.Facilities = []string{"Jalur Trekking", "Spot Foto Alami"}
+				n.EstimatedPrice = "Rp 10.000 / orang"
+				n.PhotoURL = "https://images.unsplash.com/photo-1596401057633-54a8fe8ef647?auto=format&fit=crop&w=900&q=80"
+				n.SubmitterName = "Wisatawan Komunitas WISGO"
+				n.SubmitterPhone = "6281234567890"
+			}
+			if st != "" && st != "all" && strings.ToLower(n.Status) != st {
+				continue
+			}
+			list = append(list, n)
+		}
+	}
+
+	if len(list) == 0 {
+		return r.fallback.ListNewTours(statusFilter)
+	}
+	return list
+}
+
+func (r *postgresRepository) UpsertNewTour(tour models.NewTour) models.NewTour {
+	saved := r.fallback.UpsertNewTour(tour)
+	_, _ = r.db.Exec(`
+		INSERT INTO new_tour (
+			id, user_id, name, category_id, city_regency, description,
+			latitude, longitude, tips_menjaga, is_sensitive, status, created_at
+		) VALUES (
+			$1, $2, $3, $4, $5, $6,
+			$7, $8, $9, $10, $11, NOW()
+		) ON CONFLICT (id) DO UPDATE SET
+			name = EXCLUDED.name,
+			category_id = EXCLUDED.category_id,
+			city_regency = EXCLUDED.city_regency,
+			description = EXCLUDED.description,
+			latitude = EXCLUDED.latitude,
+			longitude = EXCLUDED.longitude,
+			tips_menjaga = EXCLUDED.tips_menjaga,
+			is_sensitive = EXCLUDED.is_sensitive,
+			status = EXCLUDED.status;
+	`, saved.ID, saved.UserID, saved.Name, saved.CategoryID, saved.CityRegency,
+		saved.Description, saved.Latitude, saved.Longitude, saved.TipsMenjaga,
+		saved.IsSensitive, saved.Status)
+	return saved
+}
+
+func (r *postgresRepository) ApproveNewTourToDestination(id string) (*models.Destination, *models.NewTour, error) {
+	dest, tour, err := r.fallback.ApproveNewTourToDestination(id)
+	if err != nil {
+		return nil, nil, err
+	}
+	_, _ = r.db.Exec(`UPDATE new_tour SET status = 'approved' WHERE LOWER(id) = LOWER($1);`, id)
+	if dest != nil {
+		_ = r.CreateCMS(*dest)
+	}
+	return dest, tour, nil
+}
+
+func (r *postgresRepository) RejectNewTour(id string, reason string) (*models.NewTour, error) {
+	tour, err := r.fallback.RejectNewTour(id, reason)
+	if err != nil {
+		return nil, err
+	}
+	_, _ = r.db.Exec(`UPDATE new_tour SET status = 'rejected' WHERE LOWER(id) = LOWER($1);`, id)
+	return tour, nil
+}
+
+func (r *postgresRepository) MergeNewToursToDestination(req MergeNewToursInput) (*models.Destination, []models.NewTour, error) {
+	dest, tours, err := r.fallback.MergeNewToursToDestination(req)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, t := range tours {
+		_, _ = r.db.Exec(`UPDATE new_tour SET status = 'approved' WHERE LOWER(id) = LOWER($1);`, t.ID)
+	}
+	if dest != nil {
+		_ = r.CreateCMS(*dest)
+	}
+	return dest, tours, nil
+}
+
 

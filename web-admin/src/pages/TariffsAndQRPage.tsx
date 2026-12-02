@@ -287,8 +287,22 @@ export const TariffsAndQRPage: React.FC<TariffsAndQRPageProps> = ({
                       {trf.item_name}
                     </th>
                     <td className="py-4 px-5">
-                      <span className="inline-block px-3 py-1 rounded-full text-xs font-bold bg-[#F6F3EC] border border-[#CFD8BE] text-[#234B24]">
-                        {trf.category || 'Tiket Masuk'}
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-[#F6F3EC] border border-[#CFD8BE] text-[#234B24]">
+                        <img
+                          src={
+                            (trf.category || '').toLowerCase().includes('parkir')
+                              ? '/assets/icons/ikon-fasilitas/fac_parkir.png'
+                              : (trf.category || '').toLowerCase().includes('perahu') ||
+                                (trf.category || '').toLowerCase().includes('sewa')
+                                ? '/assets/icons/ikon-fasilitas/fac_kapal.png'
+                                : (trf.category || '').toLowerCase().includes('pemandu')
+                                  ? '/assets/icons/ikon-fasilitas/fac_pemandu.png'
+                                  : '/assets/icons/ikon-fasilitas/fac_loket.png'
+                          }
+                          alt=""
+                          className="w-4 h-4 object-contain shrink-0"
+                        />
+                        <span>{trf.category || 'Tiket Masuk'}</span>
                       </span>
                     </td>
                     <td className="py-4 px-5 font-extrabold text-[#234B24]">
@@ -457,11 +471,45 @@ export const TariffsAndQRPage: React.FC<TariffsAndQRPageProps> = ({
                     type="number"
                     min={0}
                     step={500}
-                    value={editingTariff.fair_price_max ?? editingTariff.price}
+                    value={editingTariff.fair_max_price_idr ?? editingTariff.fair_price_max ?? editingTariff.price}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      setEditingTariff({
+                        ...editingTariff,
+                        fair_price_max: val,
+                        fair_max_price_idr: val,
+                      });
+                    }}
+                    className="min-h-[46px] px-3.5 py-2 rounded-2xl bg-white border border-[#767676] text-sm font-semibold"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="flex flex-col gap-1">
+                  <label className="text-xs font-bold">Jenis Label Tarif</label>
+                  <select
+                    value={editingTariff.tariff_type || 'Resmi Perda'}
                     onChange={(e) =>
-                      setEditingTariff({ ...editingTariff, fair_price_max: Number(e.target.value) })
+                      setEditingTariff({ ...editingTariff, tariff_type: e.target.value })
                     }
                     className="min-h-[46px] px-3.5 py-2 rounded-2xl bg-white border border-[#767676] text-sm font-semibold"
+                  >
+                    <option value="Resmi Perda">Resmi Perda</option>
+                    <option value="Karcis Resmi">Karcis Resmi</option>
+                    <option value="Batas Wajar">Batas Wajar</option>
+                  </select>
+                </div>
+                <div className="flex flex-col gap-1">
+                  <label className="text-xs font-bold">Catatan Tambahan (Opsional)</label>
+                  <input
+                    type="text"
+                    placeholder="cth: Wajib menerima karcis parkir resmi"
+                    value={editingTariff.sub_note || ''}
+                    onChange={(e) =>
+                      setEditingTariff({ ...editingTariff, sub_note: e.target.value })
+                    }
+                    className="min-h-[46px] px-3.5 py-2 rounded-2xl bg-white border border-[#767676] text-sm"
                   />
                 </div>
               </div>

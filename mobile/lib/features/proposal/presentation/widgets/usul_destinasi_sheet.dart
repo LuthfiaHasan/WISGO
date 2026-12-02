@@ -1,4 +1,4 @@
-import 'dart:convert';
+﻿import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -23,12 +23,22 @@ class UsulDestinasiSheet extends StatefulWidget {
   final Function(String name)? onSubmitSuccess;
   final Future<({double lat, double lng})?> Function()? onDetectGps;
   final Future<Uint8List?> Function(ImageSource source)? onPickCoverImageBytes;
+  final void Function({
+    required String name,
+    required String proposer,
+    required String region,
+    required String province,
+    required String category,
+    required String description,
+    required List<String> facilities,
+  })? onProposalSubmitted;
 
   const UsulDestinasiSheet({
     super.key,
     this.onSubmitSuccess,
     this.onDetectGps,
     this.onPickCoverImageBytes,
+    this.onProposalSubmitted,
   });
 
   /// Kept as no-op for test compatibility; duplicate check is authoritative on backend.
@@ -648,6 +658,17 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
 
     setState(() => _isSubmitting = false);
     Navigator.pop(context);
+    if (widget.onProposalSubmitted != null) {
+      widget.onProposalSubmitted!(
+        name: name,
+        proposer: proposer,
+        region: _selectedRegion,
+        province: 'Sumatera Barat',
+        category: _selectedCategory,
+        description: _descController.text.trim(),
+        facilities: _selectedFacilities.toList(),
+      );
+    }
     widget.onSubmitSuccess?.call('$name (Provided by WISGO)');
   }
 

@@ -386,12 +386,13 @@ func Seed20DestinationsSumbar() []models.Destination {
 		},
 	}
 
-	// Integrasi data cuaca real-time otomatis via Open-Meteo per koordinat destinasi (Poin 7)
+	// Integrasi data cuaca real-time otomatis via Open-Meteo per koordinat destinasi (Poin 7) & Enrichment 3 Tab Detail
 	for i := range destinations {
 		destinations[i].Weather = GetRealtimeWeather(destinations[i].Latitude, destinations[i].Longitude, destinations[i].CityRegency)
 		if destinations[i].Weather != nil {
 			destinations[i].WeatherStatus = destinations[i].Weather.WeatherStatus
 		}
+		EnrichDestinationFullDetail(&destinations[i], "")
 	}
 
 	return destinations

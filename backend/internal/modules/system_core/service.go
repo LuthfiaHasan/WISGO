@@ -11,8 +11,46 @@ import (
 
 	"github.com/LuthfiaHasan/WISGO/backend/internal/database"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/middleware"
+	"github.com/LuthfiaHasan/WISGO/backend/internal/models"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/modules/push"
 )
+
+const TripChatRetentionDuration = 90 * 24 * time.Hour // 90 Hari Auto-Delete
+
+type CreateTripChatRequest struct {
+	TripID         string     `json:"trip_id,omitempty"`
+	UserID         string     `json:"user_id,omitempty"`
+	SenderName     string     `json:"sender_name"`
+	SenderRole     string     `json:"sender_role"` // Host | Peserta
+	Message        string     `json:"message"`
+	IsPinnedNotice bool       `json:"is_pinned_notice"`
+	CreatedAt      *time.Time `json:"created_at,omitempty"` // Opsional untuk pengujian simulasi umur pesan > 90 hari
+}
+
+type TripPaymentRegistrationRequest struct {
+	TripID           string `json:"trip_id,omitempty"`
+	UserID           string `json:"user_id"`
+	FullName         string `json:"full_name"`
+	PhoneNumber      string `json:"phone_number,omitempty"`
+	ParticipantCount int    `json:"participant_count"`
+	PaymentMethod    string `json:"payment_method"`
+	TotalAmount      int64  `json:"total_amount"`
+	BookingCode      string `json:"booking_code,omitempty"`
+}
+
+type TripPaymentRegistrationResult struct {
+	PaymentID        string    `json:"payment_id"`
+	BookingCode      string    `json:"booking_code"`
+	TripID           string    `json:"trip_id"`
+	UserID           string    `json:"user_id"`
+	FullName         string    `json:"full_name"`
+	ParticipantCount int       `json:"participant_count"`
+	PaymentMethod    string    `json:"payment_method"`
+	TotalAmount      int64     `json:"total_amount"`
+	PaymentStatus    string    `json:"payment_status"`
+	ChatUnlocked     bool      `json:"chat_unlocked"`
+	PaidAt           time.Time `json:"paid_at"`
+}
 
 type BroadcastNotificationRequest struct {
 	UserID           string `json:"user_id,omitempty"`
@@ -49,7 +87,7 @@ type DiscoveryRadiusManager interface {
 	SetDiscoveryRadiusKm(radiusKm float64) (float64, error)
 }
 
-// Service antarmuka logika bisnis untuk benchmark, cache flush, katalog kontrak, dan notifikasi
+// Service antarmuka logika bisnis untuk benchmark, cache flush, katalog kontrak, notifikasi, radius discovery, dan Grup Chat 90 Hari
 type Service interface {
 	GetBenchmark() *SystemBenchmarkResponse
 	FlushCache(role string) *CacheFlushResponse
@@ -59,6 +97,13 @@ type Service interface {
 	BroadcastNotification(req BroadcastNotificationRequest) SystemNotificationItem
 	GetDiscoveryRadiusKm() float64
 	UpdateDiscoveryRadiusKm(radiusKm float64) (float64, error)
+
+	// Tabel trip_chat_messages (Auto-Delete > 90 Hari + Integrasi Tabel notifikasi + Proteksi Peserta Terdaftar & Lunas)
+	ListTripChatMessages(tripID string) ([]models.TripChatMessage, int)
+	CreateTripChatMessage(tripID string, req CreateTripChatRequest) (models.TripChatMessage, SystemNotificationItem, int)
+	PurgeExpiredTripChatMessages() int
+	IsUserAuthorizedForTripChat(tripID, userID, senderRole string) bool
+	RegisterAndPayTrip(tripID string, req TripPaymentRegistrationRequest) TripPaymentRegistrationResult
 }
 
 type service struct {
@@ -69,6 +114,8 @@ type service struct {
 	mu               sync.RWMutex
 	fallbackRadiusKm float64
 	notifications    []SystemNotificationItem
+	tripChats        []models.TripChatMessage
+	paidTripUsers    map[string]map[string]bool
 }
 
 // NewService membuat instance Service baru untuk modul system_core (backward-compatible)
@@ -83,12 +130,33 @@ func NewServiceWithBroadcasts(
 	rateLimiter *middleware.TokenBucketRateLimiter,
 	broadcasts RadiusBroadcastReader,
 ) Service {
+	now := time.Now()
 	return &service{
 		repo:             repo,
 		cache:            cache,
 		rateLimiter:      rateLimiter,
 		broadcasts:       broadcasts,
 		fallbackRadiusKm: 100.0,
+		paidTripUsers: map[string]map[string]bool{
+			"st1": {
+				"usr-partner-02": true, // Rahmat Hidayat (Host)
+				"usr-host-01":    true, // Host Default
+				"usr-tourist-01": true, // Doni Pratama (Peserta Lunas)
+				"usr-tourist-02": true, // Siti Rahma (Peserta Lunas)
+			},
+			"st2": {
+				"usr-partner-02": true,
+				"usr-host-01":    true,
+			},
+			"st3": {
+				"usr-partner-02": true,
+				"usr-host-01":    true,
+			},
+			"st4": {
+				"usr-partner-02": true,
+				"usr-host-01":    true,
+			},
+		},
 		notifications: []SystemNotificationItem{
 			{
 				ID:               "notif-001",
@@ -98,7 +166,97 @@ func NewServiceWithBroadcasts(
 				Message:          "Terpantau kabut dan hujan sedang di Panorama 1 Sitinjau Lauik. Kurangi kecepatan kendaraan.",
 				ReferenceID:      "SITINJAU-LAUIK",
 				IsRead:           false,
-				CreatedAt:        time.Now(),
+				CreatedAt:        now,
+			},
+		},
+		tripChats: []models.TripChatMessage{
+			{
+				ID:             "chat-trp001-01",
+				TripID:         "trp-001",
+				UserID:         "usr-partner-02",
+				SenderName:     "Rahmat Hidayat (Host)",
+				SenderRole:     "Host",
+				Message:        "PENGUMUMAN PENTING: Mohon seluruh peserta tiba di Rest Area Simpang Harau maksimal pukul 06.15 WIB. Pastikan baterai ponsel terisi penuh untuk scan tiket masuk!",
+				IsPinnedNotice: true,
+				CreatedAt:      now.Add(-12 * time.Hour),
+				ExpiresAt:      now.Add(-12 * time.Hour).Add(TripChatRetentionDuration),
+			},
+			{
+				ID:             "chat-trp001-02",
+				TripID:         "trp-001",
+				UserID:         "usr-partner-02",
+				SenderName:     "Rahmat Hidayat (Host)",
+				SenderRole:     "Host",
+				Message:        "Selamat datang teman-teman di grup trip Harau! Cuaca diprakirakan cerah berawan.",
+				IsPinnedNotice: false,
+				CreatedAt:      now.Add(-3 * time.Hour),
+				ExpiresAt:      now.Add(-3 * time.Hour).Add(TripChatRetentionDuration),
+			},
+			{
+				ID:             "chat-trp001-03",
+				TripID:         "trp-001",
+				UserID:         "usr-tourist-02",
+				SenderName:     "Siti Rahma",
+				SenderRole:     "Peserta",
+				Message:        "Halo Pak Rahmat dan semuanya! Katering nasi kapau untuk siang besok sudah aman dikonfirmasi.",
+				IsPinnedNotice: false,
+				CreatedAt:      now.Add(-2 * time.Hour),
+				ExpiresAt:      now.Add(-2 * time.Hour).Add(TripChatRetentionDuration),
+			},
+			{
+				ID:             "chat-trp001-04",
+				TripID:         "trp-001",
+				UserID:         "usr-tourist-01",
+				SenderName:     "Doni Pratama",
+				SenderRole:     "Peserta",
+				Message:        "Kamera dan drone sudah selesai dites, memori 128GB siap mengabadikan tebing Harau!",
+				IsPinnedNotice: false,
+				CreatedAt:      now.Add(-1 * time.Hour),
+				ExpiresAt:      now.Add(-1 * time.Hour).Add(TripChatRetentionDuration),
+			},
+			{
+				ID:             "chat-st1-01",
+				TripID:         "st1",
+				UserID:         "usr-partner-02",
+				SenderName:     "Rahmat Hidayat (Host)",
+				SenderRole:     "Host",
+				Message:        "PENGUMUMAN PENTING: Mohon seluruh peserta tiba di Rest Area Simpang Harau maksimal pukul 06.15 WIB. Pastikan baterai ponsel terisi penuh untuk scan tiket masuk!",
+				IsPinnedNotice: true,
+				CreatedAt:      now.Add(-12 * time.Hour),
+				ExpiresAt:      now.Add(-12 * time.Hour).Add(TripChatRetentionDuration),
+			},
+			{
+				ID:             "chat-st1-02",
+				TripID:         "st1",
+				UserID:         "usr-partner-02",
+				SenderName:     "Rahmat Hidayat (Host)",
+				SenderRole:     "Host",
+				Message:        "Selamat datang teman-teman di grup trip Harau! Cuaca diprakirakan cerah berawan.",
+				IsPinnedNotice: false,
+				CreatedAt:      now.Add(-3 * time.Hour),
+				ExpiresAt:      now.Add(-3 * time.Hour).Add(TripChatRetentionDuration),
+			},
+			{
+				ID:             "chat-st1-03",
+				TripID:         "st1",
+				UserID:         "usr-tourist-02",
+				SenderName:     "Siti Rahma",
+				SenderRole:     "Peserta",
+				Message:        "Halo Pak Rahmat dan semuanya! Katering nasi kapau untuk siang besok sudah aman dikonfirmasi.",
+				IsPinnedNotice: false,
+				CreatedAt:      now.Add(-2 * time.Hour),
+				ExpiresAt:      now.Add(-2 * time.Hour).Add(TripChatRetentionDuration),
+			},
+			{
+				ID:             "chat-st1-04",
+				TripID:         "st1",
+				UserID:         "usr-tourist-01",
+				SenderName:     "Doni Pratama",
+				SenderRole:     "Peserta",
+				Message:        "Kamera dan drone sudah selesai dites, memori 128GB siap mengabadikan tebing Harau!",
+				IsPinnedNotice: false,
+				CreatedAt:      now.Add(-1 * time.Hour),
+				ExpiresAt:      now.Add(-1 * time.Hour).Add(TripChatRetentionDuration),
 			},
 		},
 	}
@@ -495,3 +653,370 @@ func (s *service) UpdateDiscoveryRadiusKm(radiusKm float64) (float64, error) {
 	return clamped, nil
 }
 
+// PurgeExpiredTripChatMessages menghapus otomatis semua pesan di trip_chat_messages & notifikasi terkait
+// yang usianya sudah melewati 90 hari (created_at < NOW() - 90 days atau expires_at <= NOW())
+func (s *service) PurgeExpiredTripChatMessages() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	now := time.Now()
+	cutoff := now.Add(-TripChatRetentionDuration)
+	purgedCount := 0
+	expiredIDs := make(map[string]bool)
+
+	var activeChats []models.TripChatMessage
+	for _, msg := range s.tripChats {
+		if msg.CreatedAt.Before(cutoff) || (!msg.ExpiresAt.IsZero() && !msg.ExpiresAt.After(now)) {
+			purgedCount++
+			expiredIDs[msg.ID] = true
+			continue
+		}
+		activeChats = append(activeChats, msg)
+	}
+	s.tripChats = activeChats
+
+	if len(expiredIDs) > 0 {
+		var activeNotifs []SystemNotificationItem
+		for _, n := range s.notifications {
+			isChatNotif := n.NotificationType == "trip_chat" || n.NotificationType == "trip_chat_pinned"
+			if isChatNotif && (expiredIDs[n.ReferenceID] || n.CreatedAt.Before(cutoff)) {
+				continue
+			}
+			activeNotifs = append(activeNotifs, n)
+		}
+		s.notifications = activeNotifs
+	}
+
+	if db := database.GetDB(); db != nil && database.IsConnected() {
+		if res, err := db.Exec(`
+			DELETE FROM trip_chat_messages
+			WHERE created_at < (NOW() - INTERVAL '90 days')
+			   OR expires_at <= NOW();
+		`); err == nil {
+			if rows, rErr := res.RowsAffected(); rErr == nil && int(rows) > purgedCount {
+				purgedCount = int(rows)
+			}
+		}
+		_, _ = db.Exec(`
+			DELETE FROM notifikasi
+			WHERE notification_type IN ('trip_chat', 'trip_chat_pinned')
+			  AND created_at < (NOW() - INTERVAL '90 days');
+		`)
+	}
+
+	return purgedCount
+}
+
+// resolveTripChatAliases menyatukan ID trip lintas Mobile (TRIP-HARAU-01), Web Admin (st1), dan BE-2 (trp-001)
+func resolveTripChatAliases(rawTripID string) (string, []string) {
+	trimmed := strings.TrimSpace(rawTripID)
+	switch strings.ToUpper(trimmed) {
+	case "", "ST1", "TRP-001", "TRIP-HARAU-01":
+		return "st1", []string{"st1", "trp-001", "trip-harau-01"}
+	case "ST2", "TRP-002", "TRIP-MANDEH-02":
+		return "st2", []string{"st2", "trp-002", "trip-mandeh-02"}
+	case "ST3", "TRP-003", "TRIP-LAWANG-03":
+		return "st3", []string{"st3", "trp-003", "trip-lawang-03"}
+	case "ST4", "TRP-004", "TRIP-PAGARUYUNG-04":
+		return "st4", []string{"st4", "trp-004", "trip-pagaruyung-04"}
+	default:
+		lower := strings.ToLower(trimmed)
+		return trimmed, []string{lower}
+	}
+}
+
+// ListTripChatMessages menjalankan auto-delete 90 hari lalu mengembalikan seluruh pesan aktif untuk tripID
+func (s *service) ListTripChatMessages(tripID string) ([]models.TripChatMessage, int) {
+	purged := s.PurgeExpiredTripChatMessages()
+	_, aliases := resolveTripChatAliases(tripID)
+
+	if db := database.GetDB(); db != nil && database.IsConnected() {
+		rows, err := db.Query(`
+			SELECT id, trip_id, user_id, sender_name, sender_role, message, is_pinned_notice, created_at, expires_at
+			FROM trip_chat_messages
+			WHERE LOWER(trip_id) IN ($1, $2, $3)
+			  AND created_at >= (NOW() - INTERVAL '90 days')
+			  AND expires_at > NOW()
+			ORDER BY is_pinned_notice DESC, created_at ASC;
+		`,
+			aliases[0],
+			aliases[len(aliases)/2],
+			aliases[len(aliases)-1],
+		)
+		if err == nil {
+			defer rows.Close()
+			var dbList []models.TripChatMessage
+			seenContent := make(map[string]bool)
+			for rows.Next() {
+				var m models.TripChatMessage
+				if err := rows.Scan(
+					&m.ID, &m.TripID, &m.UserID, &m.SenderName, &m.SenderRole,
+					&m.Message, &m.IsPinnedNotice, &m.CreatedAt, &m.ExpiresAt,
+				); err == nil {
+					dedupKey := fmt.Sprintf("%s|%s|%v", m.SenderName, m.Message, m.IsPinnedNotice)
+					if seenContent[dedupKey] {
+						continue
+					}
+					seenContent[dedupKey] = true
+					dbList = append(dbList, m)
+				}
+			}
+			if len(dbList) > 0 {
+				return dbList, purged
+			}
+		}
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var results []models.TripChatMessage
+	seenContent := make(map[string]bool)
+	for _, m := range s.tripChats {
+		matched := false
+		for _, a := range aliases {
+			if strings.EqualFold(m.TripID, a) {
+				matched = true
+				break
+			}
+		}
+		if matched {
+			dedupKey := fmt.Sprintf("%s|%s|%v", m.SenderName, m.Message, m.IsPinnedNotice)
+			if seenContent[dedupKey] {
+				continue
+			}
+			seenContent[dedupKey] = true
+			results = append(results, m)
+		}
+	}
+	return results, purged
+}
+
+// CreateTripChatMessage menyimpan pesan baru ke trip_chat_messages (TTL 90 hari),
+// mencatat notif pesan masuk ke tabel notifikasi, serta membersihkan pesan yang sudah > 90 hari
+func (s *service) CreateTripChatMessage(tripID string, req CreateTripChatRequest) (models.TripChatMessage, SystemNotificationItem, int) {
+	rawTrip := strings.TrimSpace(tripID)
+	if rawTrip == "" {
+		rawTrip = strings.TrimSpace(req.TripID)
+	}
+	targetTrip, _ := resolveTripChatAliases(rawTrip)
+
+	uid := strings.TrimSpace(req.UserID)
+	if uid == "" {
+		uid = "usr-tourist-01"
+	}
+	role := strings.TrimSpace(req.SenderRole)
+	if role == "" {
+		role = "Peserta"
+	}
+	name := strings.TrimSpace(req.SenderName)
+	if name == "" {
+		name = "Wisatawan Peserta Trip"
+	}
+
+	createdAt := time.Now()
+	if req.CreatedAt != nil && !req.CreatedAt.IsZero() {
+		createdAt = *req.CreatedAt
+	}
+	expiresAt := createdAt.Add(TripChatRetentionDuration)
+
+	chatMsg := models.TripChatMessage{
+		ID:             fmt.Sprintf("chat-%d", time.Now().UnixNano()%100000000),
+		TripID:         targetTrip,
+		UserID:         uid,
+		SenderName:     name,
+		SenderRole:     role,
+		Message:        strings.TrimSpace(req.Message),
+		IsPinnedNotice: req.IsPinnedNotice,
+		CreatedAt:      createdAt,
+		ExpiresAt:      expiresAt,
+	}
+
+	notifType := "trip_chat"
+	if req.IsPinnedNotice {
+		notifType = "trip_chat_pinned"
+	}
+	notifItem := SystemNotificationItem{
+		ID:               fmt.Sprintf("notif-chat-%d", time.Now().UnixNano()%100000000),
+		UserID:           uid,
+		NotificationType: notifType,
+		Title:            fmt.Sprintf("%s (%s) • Grup Trip %s", name, role, targetTrip),
+		Message:          chatMsg.Message,
+		ReferenceID:      chatMsg.ID,
+		IsRead:           false,
+		CreatedAt:        createdAt,
+	}
+
+	s.mu.Lock()
+	s.tripChats = append(s.tripChats, chatMsg)
+	s.notifications = append([]SystemNotificationItem{notifItem}, s.notifications...)
+	s.mu.Unlock()
+
+	if db := database.GetDB(); db != nil && database.IsConnected() {
+		_, _ = db.Exec(`
+			INSERT INTO trip_chat_messages (
+				id, trip_id, user_id, sender_name, sender_role, message, is_pinned_notice, created_at, expires_at
+			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+			ON CONFLICT (id) DO NOTHING;
+		`, chatMsg.ID, chatMsg.TripID, chatMsg.UserID, chatMsg.SenderName, chatMsg.SenderRole,
+			chatMsg.Message, chatMsg.IsPinnedNotice, chatMsg.CreatedAt, chatMsg.ExpiresAt)
+
+		_, _ = db.Exec(`
+			INSERT INTO notifikasi (
+				id, user_id, notification_type, title, message, reference_id, is_read, created_at
+			) VALUES ($1, $2, $3, $4, $5, $6, FALSE, $7)
+			ON CONFLICT (id) DO NOTHING;
+		`, notifItem.ID, notifItem.UserID, notifItem.NotificationType, notifItem.Title,
+			notifItem.Message, notifItem.ReferenceID, notifItem.CreatedAt)
+	}
+
+	// Jalankan auto-purge > 90 hari setiap kali ada transaksi chat baru
+	purged := s.PurgeExpiredTripChatMessages()
+	return chatMsg, notifItem, purged
+}
+
+// IsUserAuthorizedForTripChat memvalidasi apakah user adalah Host atau Peserta yang SUDAH Daftar & Bayar (LUNAS)
+func (s *service) IsUserAuthorizedForTripChat(tripID, userID, senderRole string) bool {
+	if strings.EqualFold(strings.TrimSpace(senderRole), "Host") {
+		return true
+	}
+	uid := strings.ToLower(strings.TrimSpace(userID))
+	if uid == "" {
+		return false
+	}
+
+	canonicalTrip, aliases := resolveTripChatAliases(tripID)
+
+	s.mu.Lock()
+	if tripMap, ok := s.paidTripUsers[canonicalTrip]; ok && tripMap[uid] {
+		s.mu.Unlock()
+		return true
+	}
+	s.mu.Unlock()
+
+	if db := database.GetDB(); db != nil && database.IsConnected() {
+		var count int
+		err := db.QueryRow(`
+			SELECT COUNT(1)
+			FROM open_trip_payments
+			WHERE LOWER(trip_id) IN ($1, $2, $3)
+			  AND LOWER(user_id) = $4
+			  AND UPPER(payment_status) IN ('PAID', 'LUNAS', 'SETTLED', 'ESCROW_LOCKED');
+		`, aliases[0], aliases[len(aliases)/2], aliases[len(aliases)-1], uid).Scan(&count)
+		if err == nil && count > 0 {
+			s.mu.Lock()
+			if s.paidTripUsers[canonicalTrip] == nil {
+				s.paidTripUsers[canonicalTrip] = make(map[string]bool)
+			}
+			s.paidTripUsers[canonicalTrip][uid] = true
+			s.mu.Unlock()
+			return true
+		}
+
+		// Cek juga apakah user adalah Host pemilik trip di open_trips
+		var hostCount int
+		err = db.QueryRow(`
+			SELECT COUNT(1)
+			FROM open_trips
+			WHERE LOWER(id) IN ($1, $2, $3)
+			  AND LOWER(user_id) = $4;
+		`, aliases[0], aliases[len(aliases)/2], aliases[len(aliases)-1], uid).Scan(&hostCount)
+		if err == nil && hostCount > 0 {
+			return true
+		}
+	}
+
+	return false
+}
+
+// RegisterAndPayTrip mencatat pendaftaran & pelunasan pembayaran Trip Go ke open_trip_participants & open_trip_payments,
+// sekaligus membuka kunci (unlock) akses Grup Chat Trip Go untuk user tersebut
+func (s *service) RegisterAndPayTrip(tripID string, req TripPaymentRegistrationRequest) TripPaymentRegistrationResult {
+	rawTrip := strings.TrimSpace(tripID)
+	if rawTrip == "" {
+		rawTrip = strings.TrimSpace(req.TripID)
+	}
+	canonicalTrip, _ := resolveTripChatAliases(rawTrip)
+
+	uid := strings.TrimSpace(req.UserID)
+	if uid == "" {
+		uid = "usr-001"
+	}
+	fullName := strings.TrimSpace(req.FullName)
+	if fullName == "" {
+		fullName = "Peserta Trip Go"
+	}
+	count := req.ParticipantCount
+	if count <= 0 {
+		count = 1
+	}
+	method := strings.TrimSpace(req.PaymentMethod)
+	if method == "" {
+		method = "QRIS"
+	}
+	amount := req.TotalAmount
+	if amount <= 0 {
+		amount = int64(135000 * count)
+	}
+	bookingCode := strings.TrimSpace(req.BookingCode)
+	if bookingCode == "" {
+		bookingCode = fmt.Sprintf("TRIP-%d", time.Now().UnixNano()%1000000)
+	}
+	now := time.Now()
+	paymentID := fmt.Sprintf("pay-%d", now.UnixNano()%100000000)
+	participantID := fmt.Sprintf("part-%d", now.UnixNano()%100000000)
+
+	s.mu.Lock()
+	if s.paidTripUsers[canonicalTrip] == nil {
+		s.paidTripUsers[canonicalTrip] = make(map[string]bool)
+	}
+	s.paidTripUsers[canonicalTrip][strings.ToLower(uid)] = true
+
+	notifItem := SystemNotificationItem{
+		ID:               fmt.Sprintf("notif-pay-%d", now.UnixNano()%100000000),
+		UserID:           uid,
+		NotificationType: "BOOKING_UPDATE",
+		Title:            fmt.Sprintf("Pembayaran Trip Go Lunas (%s)", bookingCode),
+		Message:          fmt.Sprintf("Selamat %s! Pendaftaran & pembayaran Rp %d via %s berhasil. Akses Grup Chat Trip Go kini telah aktif.", fullName, amount, method),
+		ReferenceID:      bookingCode,
+		IsRead:           false,
+		CreatedAt:        now,
+	}
+	s.notifications = append([]SystemNotificationItem{notifItem}, s.notifications...)
+	s.mu.Unlock()
+
+	if db := database.GetDB(); db != nil && database.IsConnected() {
+		_, _ = db.Exec(`
+			INSERT INTO open_trip_participants (id, trip_id, user_id, full_name, phone_number, payment_status, joined_at)
+			VALUES ($1, $2, $3, $4, $5, 'PAID', $6)
+			ON CONFLICT (id) DO NOTHING;
+		`, participantID, canonicalTrip, uid, fullName, strings.TrimSpace(req.PhoneNumber), now)
+
+		_, _ = db.Exec(`
+			INSERT INTO open_trip_payments (
+				id, booking_code, trip_id, user_id, full_name, participant_count, payment_method, total_amount, payment_status, paid_at
+			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'PAID', $9)
+			ON CONFLICT (id) DO NOTHING;
+		`, paymentID, bookingCode, canonicalTrip, uid, fullName, count, method, amount, now)
+
+		_, _ = db.Exec(`
+			INSERT INTO notifikasi (
+				id, user_id, notification_type, title, message, reference_id, is_read, created_at
+			) VALUES ($1, $2, $3, $4, $5, $6, FALSE, $7)
+			ON CONFLICT (id) DO NOTHING;
+		`, notifItem.ID, notifItem.UserID, notifItem.NotificationType, notifItem.Title, notifItem.Message, notifItem.ReferenceID, notifItem.CreatedAt)
+	}
+
+	return TripPaymentRegistrationResult{
+		PaymentID:        paymentID,
+		BookingCode:      bookingCode,
+		TripID:           canonicalTrip,
+		UserID:           uid,
+		FullName:         fullName,
+		ParticipantCount: count,
+		PaymentMethod:    method,
+		TotalAmount:      amount,
+		PaymentStatus:    "PAID",
+		ChatUnlocked:     true,
+		PaidAt:           now,
+	}
+}

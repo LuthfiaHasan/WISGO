@@ -5,6 +5,7 @@ import 'package:rancakin_mobile/core/network/api_config.dart';
 import 'package:rancakin_mobile/features/fair_price/data/models/fair_price_tariff_model.dart';
 import 'package:rancakin_mobile/features/saved/presentation/screens/saved_places_screen.dart';
 import 'package:rancakin_mobile/features/trip_planner/models/open_trip_model.dart';
+import 'package:rancakin_mobile/features/trip_planner/presentation/widgets/open_trip_create_sheet.dart';
 
 void main() {
   late int initialHarauQuotaFilled;
@@ -110,7 +111,31 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Masuk Terlebih Dahulu'), findsNothing);
-        expect(find.text('BUAT JADWAL OPEN TRIP BARU'), findsOneWidget);
+        expect(find.text('PENGAJUAN PENYELENGGARA OPEN TRIP'), findsOneWidget);
+
+        // Langkah 1: Data Diri -> isi Instagram lalu lanjut ke Upload KTP
+        final sheetTextFields = find.descendant(
+          of: find.byType(OpenTripCreateSheet),
+          matching: find.byType(TextField),
+        );
+        await tester.enterText(sheetTextFields.at(2), '@rani_minang');
+        await tester.tap(find.text('Lanjut ke Upload KTP →'));
+        await tester.pumpAndSettle();
+
+        // Langkah 2: Upload KTP (stub helper langsung valid) -> lanjut ke Detail Trip
+        await tester.tap(find.widgetWithText(OutlinedButton, 'Upload KTP'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Lanjut ke Detail Trip →'));
+        await tester.pumpAndSettle();
+
+        // Pastikan level Medium/Easy dipilih lalu isi keterangan pengalaman pada Langkah 3
+        await tester.tap(find.widgetWithText(ChoiceChip, 'Easy'));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.widgetWithText(TextField, 'Masukkan pengalaman memandu atau keterangan lisensi'),
+          'Pemandu wisata lokal Sumbar 5 tahun',
+        );
+        await tester.pumpAndSettle();
 
         // 2. Verifikasi kategori awal terkunci otomatis mengikuti destinasi pertama BE-1
         final firstDest = kAllSumbarDestinations.first;
@@ -152,7 +177,15 @@ void main() {
           findsOneWidget,
         );
 
-        // 4. Isi judul baru lalu publikasikan
+        // 4. Pastikan level Easy setelah ganti destinasi (agar tidak wajib upload lisensi Hard), isi pengalaman & judul
+        await tester.tap(find.widgetWithText(ChoiceChip, 'Easy'));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.widgetWithText(TextField, 'Masukkan pengalaman memandu atau keterangan lisensi'),
+          'Pemandu wisata lokal Sumbar 5 tahun',
+        );
+        await tester.pumpAndSettle();
+
         await tester.enterText(
           find.byKey(const Key('input_open_trip_title')),
           'Barengan Sunset Gunung Padang',
@@ -175,10 +208,12 @@ void main() {
         await tester.pumpAndSettle();
         expect(tester.widget<ElevatedButton>(submitBtn).onPressed, isNotNull);
 
+        await tester.ensureVisible(submitBtn);
+        await tester.pumpAndSettle();
         await tester.tap(submitBtn);
         await tester.pumpAndSettle();
 
-        expect(find.text('BUAT JADWAL OPEN TRIP BARU'), findsNothing);
+        expect(find.text('PENGAJUAN PENYELENGGARA OPEN TRIP'), findsNothing);
 
         // Scroll ke atas papan Open Trip untuk memastikan trip baru muncul di posisi teratas
         await tester.scrollUntilVisible(
@@ -351,11 +386,34 @@ void main() {
         await tester.tap(createBtn);
         await tester.pumpAndSettle();
 
-        const createdTitle = 'Trip Pribadi Host ke Puncak Lawang';
-        await tester.enterText(
-          find.byKey(const Key('input_open_trip_title')),
-          createdTitle,
+        // Langkah 1 & 2 wizard penyelenggara -> menuju Langkah 3 Detail Trip
+        final sheetTextFields = find.descendant(
+          of: find.byType(OpenTripCreateSheet),
+          matching: find.byType(TextField),
         );
+        await tester.enterText(sheetTextFields.at(2), '@host_lawang');
+        await tester.tap(find.text('Lanjut ke Upload KTP →'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(OutlinedButton, 'Upload KTP'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Lanjut ke Detail Trip →'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(ChoiceChip, 'Easy'));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.widgetWithText(TextField, 'Masukkan pengalaman memandu atau keterangan lisensi'),
+          'Pemandu Puncak Lawang berpengalaman',
+        );
+        await tester.pumpAndSettle();
+
+        const createdTitle = 'Trip Pribadi Host ke Puncak Lawang';
+        final titleField = find.byKey(const Key('input_open_trip_title'));
+        await tester.scrollUntilVisible(
+          titleField,
+          250,
+          scrollable: find.byType(Scrollable).last,
+        );
+        await tester.enterText(titleField, createdTitle);
         await tester.pumpAndSettle();
 
         final submitBtn = find.byKey(const Key('btn_submit_open_trip'));
@@ -374,8 +432,12 @@ void main() {
         await tester.pumpAndSettle();
         expect(tester.widget<ElevatedButton>(submitBtn).onPressed, isNotNull);
 
+        await tester.ensureVisible(submitBtn);
+        await tester.pumpAndSettle();
         await tester.tap(submitBtn);
         await tester.pumpAndSettle();
+
+        expect(find.text('PENGAJUAN PENYELENGGARA OPEN TRIP'), findsNothing);
 
         // Scroll ke atas papan Open Trip untuk melihat trip baru milik Host
         await tester.scrollUntilVisible(
@@ -479,7 +541,7 @@ void main() {
 
         await tester.tap(find.widgetWithText(FilterChip, 'Ekowisata Bahari'));
         await tester.pumpAndSettle();
-        expect(find.text('Belum ada Trip Go untuk kategori ini.'), findsOneWidget);
+        expect(find.textContaining('Belum ada Trip Go untuk'), findsOneWidget);
 
         await tester.tap(find.widgetWithText(FilterChip, 'Semua'));
         await tester.pumpAndSettle();

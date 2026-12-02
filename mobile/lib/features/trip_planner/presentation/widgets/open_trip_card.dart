@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_tokens.dart';
 import '../../../../core/widgets/auth_guard_dialog.dart';
+import '../../../fe1_visual_map/destination_detail/widgets/destination_share_poster_sheet.dart';
+import '../../../reports/services/destination_closure_report_service.dart';
+import '../../../saved/services/destination_review_store.dart';
 import '../../models/open_trip_model.dart';
 import 'destination_panorama_sheet.dart';
 import 'destination_weather_sheet.dart';
@@ -9,6 +12,7 @@ import 'google_maps_meeting_point_sheet.dart';
 import 'host_escrow_sheet.dart';
 import 'open_trip_detail_sheet.dart';
 import 'open_trip_payment_sheet.dart';
+import 'organizer_rating_dialog.dart';
 import 'trip_go_agreement_dialog.dart';
 import 'trip_group_chat_sheet.dart';
 import 'trip_planner_detail_sheet.dart';
@@ -32,6 +36,8 @@ class OpenTripCard extends StatefulWidget {
   final VoidCallback? onDeletePressed;
   final VoidCallback? onOpenDestination360;
   final VoidCallback? onOpenDestinationReviews;
+  final bool isOrganizerView;
+  final VoidCallback? onSimulateAdminApprove;
 
   const OpenTripCard({
     super.key,
@@ -51,6 +57,8 @@ class OpenTripCard extends StatefulWidget {
     this.onDeletePressed,
     this.onOpenDestination360,
     this.onOpenDestinationReviews,
+    this.isOrganizerView = false,
+    this.onSimulateAdminApprove,
   });
 
   @override
@@ -80,7 +88,52 @@ class _OpenTripCardState extends State<OpenTripCard> {
     );
   }
 
+  void _openShareSheet() {
+    showOpenTripSharePosterSheet(
+      context,
+      trip: widget.trip,
+    );
+  }
+
   Future<void> _handleDaftarAndBayar() async {
+    final closure = DestinationClosureReportService.instance.findClosureForTrip(
+      destinationId: widget.trip.destinationId,
+      destinationTitle: widget.trip.singleDestination,
+    );
+    if (closure != null) {
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: AppColors.cream,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          title: const Text(
+            'Pendaftaran Trip Go Ditangguhkan',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
+              color: AppColors.ink,
+            ),
+          ),
+          content: Text(
+            'Destinasi "${closure.destinationTitle}" sedang ditutup resmi (${closure.reason}). Pendaftaran dan pembayaran dinonaktifkan demi keselamatan peserta.',
+            style: const TextStyle(fontSize: 12.5, height: 1.45, color: AppColors.ink),
+          ),
+          actions: [
+            ElevatedButton(
+              onPressed: () => Navigator.pop(ctx),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.terracotta,
+                foregroundColor: Colors.white,
+              ),
+              child: const Text('Mengerti'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+
     AuthGuard.check(
       context,
       featureName: 'Gabung Open Trip',
@@ -105,7 +158,10 @@ class _OpenTripCardState extends State<OpenTripCard> {
             onEscrowReleased: widget.onEscrowReleased,
           ),
         );
-        if (mounted) widget.onTripUpdated?.call();
+        if (mounted) {
+          setState(() {});
+          widget.onTripUpdated?.call();
+        }
       },
     );
   }
@@ -238,35 +294,80 @@ class _OpenTripCardState extends State<OpenTripCard> {
                             ),
                           ),
                           const SizedBox(width: AppSpacing.sm),
-                          Container(
-                            key: widget.isHost
-                                ? Key('badge_host_open_trip_${trip.id}')
-                                : null,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 4,
-                            ),
-                            decoration: BoxDecoration(
-                              color: isQuotaFull
-                                  ? AppColors.terracotta
-                                  : AppColors.forest.withValues(alpha: 0.92),
-                              borderRadius:
-                                  BorderRadius.circular(AppRadius.pill),
-                            ),
-                            child: Text(
-                              widget.isHost
-                                  ? 'Trip Anda (Host)'
-                                  : widget.isJoined
-                                      ? 'Terdaftar'
-                                      : isQuotaFull
-                                          ? 'Penuh'
-                                          : 'Sisa $availableQuota Kursi',
-                              style: const TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.cream,
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                key: widget.isHost
+                                    ? Key('badge_host_open_trip_${trip.id}')
+                                    : null,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: widget.isOrganizerView
+                                      ? (trip.verificationStatus ==
+                                              TripVerificationStatus.pendingAdmin
+                                          ? AppColors.warning
+                                          : AppColors.success)
+                                      : widget.isHost
+                                          ? AppColors.forest
+                                              .withValues(alpha: 0.92)
+                                          : (widget.isJoined ||
+                                                  trip.isCurrentUserJoined)
+                                              ? AppColors.success
+                                              : (isQuotaFull
+                                                  ? AppColors.terracotta
+                                                  : AppColors.forest
+                                                      .withValues(alpha: 0.92)),
+                                  borderRadius:
+                                      BorderRadius.circular(AppRadius.pill),
+                                ),
+                                child: Text(
+                                  widget.isOrganizerView
+                                      ? (trip.verificationStatus ==
+                                              TripVerificationStatus.pendingAdmin
+                                          ? 'Menunggu Admin'
+                                          : 'Terverifikasi ✓')
+                                      : widget.isHost
+                                          ? 'Trip Anda (Host)'
+                                          : (widget.isJoined ||
+                                                  trip.isCurrentUserJoined)
+                                              ? 'Terdaftar'
+                                              : (isQuotaFull
+                                                  ? 'Penuh'
+                                                  : 'Sisa $availableQuota Kursi'),
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.cream,
+                                  ),
+                                ),
                               ),
-                            ),
+                              const SizedBox(width: 6),
+                              GestureDetector(
+                                onTap: _openShareSheet,
+                                child: Container(
+                                  width: 30,
+                                  height: 30,
+                                  decoration: BoxDecoration(
+                                    color: AppColors.ink.withValues(alpha: 0.48),
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color:
+                                          Colors.white.withValues(alpha: 0.32),
+                                    ),
+                                  ),
+                                  alignment: Alignment.center,
+                                  child: const Icon(
+                                    Icons.ios_share_rounded,
+                                    size: 14.5,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ],
                       ),
@@ -529,14 +630,14 @@ class _OpenTripCardState extends State<OpenTripCard> {
                       child: Row(
                         children: [
                           _buildQuietShortcut(
-                            icon: Icons.forum_outlined,
+                            icon: Icons.chat_bubble_outline_rounded,
                             label: 'Chat',
                             onTap: () {
-                              showModalBottomSheet(
-                                context: context,
-                                isScrollControlled: true,
-                                backgroundColor: Colors.transparent,
-                                builder: (_) => TripGroupChatSheet(trip: trip),
+                              openTripGroupChatGuarded(
+                                context,
+                                trip: trip,
+                                onProceedToDaftarAndBayar:
+                                    _handleDaftarAndBayar,
                               );
                             },
                           ),
@@ -654,157 +755,561 @@ class _OpenTripCardState extends State<OpenTripCard> {
                     ),
                     const SizedBox(height: AppSpacing.md),
 
-                    // 5. Tombol Aksi Utama: Rencana & Persiapan (Poin 9) + Daftar & Bayar (Poin 4)
-                    Row(
-                      children: [
-                        Expanded(
-                          child: SizedBox(
-                            height: 42,
-                            child: OutlinedButton.icon(
-                              onPressed: () {
-                                showModalBottomSheet(
-                                  context: context,
-                                  isScrollControlled: true,
-                                  backgroundColor: Colors.transparent,
-                                  builder: (_) => TripPlannerDetailSheet(
-                                    trip: trip,
-                                    isJoined: widget.isJoined,
-                                    userPayment: widget.userPayment,
-                                    onEscrowReleased: widget.onEscrowReleased,
+                    // 5. Tombol Aksi Utama sesuai Role (Penyelenggara vs Host Live vs Peserta Terdaftar vs Wisatawan)
+                    if (widget.isOrganizerView) ...[
+                      if (trip.verificationStatus ==
+                          TripVerificationStatus.pendingAdmin) ...[
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(10),
+                          margin: const EdgeInsets.only(bottom: 10),
+                          decoration: BoxDecoration(
+                            color: AppColors.warningBg,
+                            borderRadius: BorderRadius.circular(AppRadius.sm),
+                            border: Border.all(
+                              color: AppColors.warning.withValues(alpha: 0.5),
+                            ),
+                          ),
+                          child: const Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Icon(
+                                Icons.hourglass_top_rounded,
+                                size: 16,
+                                color: AppColors.warningDark,
+                              ),
+                              SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  'Langkah 4: Pengajuan sedang ditinjau Admin WISGO (Data Diri, KTP, Lisensi/Pengalaman). Setelah disetujui, trip tayang ke publik & Anda bisa masuk Langkah 5 (Atur Rencana).',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: AppColors.warningDark,
+                                    fontWeight: FontWeight.w600,
+                                    height: 1.35,
                                   ),
-                                );
-                              },
-                              icon: const Icon(
-                                Icons.fact_check_outlined,
-                                size: 15,
-                              ),
-                              label: const Text(
-                                'Persiapan',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
                                 ),
                               ),
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: AppColors.forest,
-                                side: const BorderSide(
-                                  color: AppColors.sageBorder,
-                                  width: 1.3,
-                                ),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius:
-                                      BorderRadius.circular(AppRadius.sm),
-                                ),
+                            ],
+                          ),
+                        ),
+                        SizedBox(
+                          width: double.infinity,
+                          height: 42,
+                          child: ElevatedButton.icon(
+                            onPressed: widget.onSimulateAdminApprove,
+                            icon: const Icon(Icons.verified_rounded, size: 16),
+                            label: const Text(
+                              'Simulasi ACC Admin (Uji Coba)',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppColors.forest,
+                              foregroundColor: AppColors.cream,
+                              elevation: 0,
+                              shape: RoundedRectangleBorder(
+                                borderRadius:
+                                    BorderRadius.circular(AppRadius.sm),
                               ),
                             ),
                           ),
                         ),
-                        const SizedBox(width: AppSpacing.sm),
-                        if (widget.isHost && widget.onDeletePressed != null) ...[
-                          IconButton(
-                            key: Key('btn_delete_open_trip_${trip.id}'),
-                            tooltip: 'Hapus Open Trip',
-                            icon: const Icon(
-                              Icons.delete_outline_rounded,
-                              size: 20,
-                              color: Color(0xFFDC2626),
+                      ] else ...[
+                        Row(
+                          children: [
+                            Expanded(
+                              flex: 3,
+                              child: SizedBox(
+                                height: 42,
+                                child: ElevatedButton.icon(
+                                  onPressed: () {
+                                    showModalBottomSheet(
+                                      context: context,
+                                      isScrollControlled: true,
+                                      backgroundColor: Colors.transparent,
+                                      builder: (_) => TripPlannerDetailSheet(
+                                        trip: trip,
+                                        isOrganizerMode: true,
+                                        isJoinedParticipant: true,
+                                      ),
+                                    );
+                                  },
+                                  icon: const Icon(
+                                    Icons.edit_calendar_rounded,
+                                    size: 15,
+                                  ),
+                                  label: const Text(
+                                    'Atur Rencana & Persiapan',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: AppColors.forest,
+                                    foregroundColor: AppColors.cream,
+                                    elevation: 0,
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius:
+                                          BorderRadius.circular(AppRadius.sm),
+                                    ),
+                                  ),
+                                ),
+                              ),
                             ),
-                            onPressed: widget.onDeletePressed,
+                            const SizedBox(width: AppSpacing.sm),
+                            Expanded(
+                              flex: 2,
+                              child: SizedBox(
+                                height: 42,
+                                child: OutlinedButton.icon(
+                                  onPressed: () {
+                                    showModalBottomSheet(
+                                      context: context,
+                                      isScrollControlled: true,
+                                      backgroundColor: Colors.transparent,
+                                      builder: (_) =>
+                                          TripGroupChatSheet(trip: trip),
+                                    );
+                                  },
+                                  icon: const Icon(
+                                    Icons.forum_outlined,
+                                    size: 15,
+                                  ),
+                                  label: const Text(
+                                    'Chat Peserta',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: AppColors.forest,
+                                    side: const BorderSide(
+                                      color: AppColors.sageBorder,
+                                      width: 1.3,
+                                    ),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius:
+                                          BorderRadius.circular(AppRadius.sm),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ] else if (widget.isHost) ...[
+                      Row(
+                        children: [
+                          Expanded(
+                            child: SizedBox(
+                              height: 42,
+                              child: OutlinedButton.icon(
+                                onPressed: () {
+                                  showModalBottomSheet(
+                                    context: context,
+                                    isScrollControlled: true,
+                                    backgroundColor: Colors.transparent,
+                                    builder: (_) => TripPlannerDetailSheet(
+                                      trip: trip,
+                                      isJoined: true,
+                                      isOrganizerMode: true,
+                                      isJoinedParticipant: true,
+                                      userPayment: widget.userPayment,
+                                      onEscrowReleased: widget.onEscrowReleased,
+                                    ),
+                                  );
+                                },
+                                icon: const Icon(
+                                  Icons.fact_check_outlined,
+                                  size: 15,
+                                ),
+                                label: const Text(
+                                  'Persiapan',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: AppColors.forest,
+                                  side: const BorderSide(
+                                    color: AppColors.sageBorder,
+                                    width: 1.3,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius:
+                                        BorderRadius.circular(AppRadius.sm),
+                                  ),
+                                ),
+                              ),
+                            ),
                           ),
-                          const SizedBox(width: 4),
+                          const SizedBox(width: AppSpacing.sm),
+                          if (widget.onDeletePressed != null) ...[
+                            IconButton(
+                              key: Key('btn_delete_open_trip_${trip.id}'),
+                              tooltip: 'Hapus Open Trip',
+                              icon: const Icon(
+                                Icons.delete_outline_rounded,
+                                size: 20,
+                                color: Color(0xFFDC2626),
+                              ),
+                              onPressed: widget.onDeletePressed,
+                            ),
+                            const SizedBox(width: 4),
+                          ],
+                          Expanded(
+                            child: SizedBox(
+                              height: 42,
+                              child: ElevatedButton.icon(
+                                key: Key('btn_host_escrow_open_trip_${trip.id}'),
+                                onPressed: widget.onManageHostEscrow ??
+                                    () {
+                                      showModalBottomSheet(
+                                        context: context,
+                                        isScrollControlled: true,
+                                        backgroundColor: Colors.transparent,
+                                        builder: (_) => HostEscrowSheet(
+                                          trip: trip,
+                                          onTripUpdated: widget.onTripUpdated,
+                                        ),
+                                      );
+                                    },
+                                icon: const Icon(Icons.groups_rounded, size: 15),
+                                label: const Text(
+                                  'Peserta & Dana',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: AppColors.forest,
+                                  foregroundColor: AppColors.cream,
+                                  elevation: 0,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius:
+                                        BorderRadius.circular(AppRadius.sm),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
                         ],
-                        Expanded(
-                          child: SizedBox(
-                            height: 42,
-                            child: widget.isHost
-                                ? ElevatedButton.icon(
-                                    key: Key('btn_host_escrow_open_trip_${trip.id}'),
-                                    onPressed: widget.onManageHostEscrow ??
-                                        () {
-                                          showModalBottomSheet(
-                                            context: context,
-                                            isScrollControlled: true,
-                                            backgroundColor: Colors.transparent,
-                                            builder: (_) => HostEscrowSheet(
-                                              trip: trip,
-                                              onTripUpdated: widget.onTripUpdated,
-                                            ),
-                                          );
-                                        },
-                                    icon: const Icon(Icons.groups_rounded, size: 15),
-                                    label: const Text(
-                                      'Peserta & Dana',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w700,
+                      ),
+                    ] else if (widget.isJoined ||
+                        widget.userPayment != null ||
+                        trip.isCurrentUserJoined) ...[
+                      Row(
+                        children: [
+                          Expanded(
+                            flex: 3,
+                            child: SizedBox(
+                              height: 42,
+                              child: ElevatedButton.icon(
+                                onPressed: () {
+                                  showModalBottomSheet(
+                                    context: context,
+                                    isScrollControlled: true,
+                                    backgroundColor: Colors.transparent,
+                                    builder: (_) => TripPlannerDetailSheet(
+                                      trip: trip,
+                                      isJoined: true,
+                                      isOrganizerMode: false,
+                                      isJoinedParticipant: true,
+                                      userPayment: widget.userPayment,
+                                      onEscrowReleased: widget.onEscrowReleased,
+                                      onReadinessFinalized: widget.onTripUpdated,
+                                    ),
+                                  );
+                                },
+                                icon: Icon(
+                                  trip.isReadinessFinalized
+                                      ? Icons.verified_rounded
+                                      : Icons.fact_check_rounded,
+                                  size: 15,
+                                ),
+                                label: Text(
+                                  trip.isReadinessFinalized
+                                      ? 'Siap Berangkat ✓'
+                                      : 'Lengkapi Persiapan',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: AppColors.success,
+                                  foregroundColor: Colors.white,
+                                  elevation: 0,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius:
+                                        BorderRadius.circular(AppRadius.sm),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: AppSpacing.sm),
+                          Expanded(
+                            flex: 2,
+                            child: SizedBox(
+                              height: 42,
+                              child: widget.onViewETicket != null
+                                  ? ElevatedButton.icon(
+                                      key: Key(
+                                          'badge_joined_open_trip_${trip.id}'),
+                                      onPressed: widget.onViewETicket,
+                                      icon: const Icon(
+                                        Icons.confirmation_number_rounded,
+                                        size: 15,
+                                      ),
+                                      label: const Text(
+                                        'Lihat E-Ticket ✓',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor: AppColors.forest,
+                                        foregroundColor: AppColors.cream,
+                                        elevation: 0,
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(
+                                              AppRadius.sm),
+                                        ),
+                                      ),
+                                    )
+                                  : OutlinedButton.icon(
+                                      onPressed: () {
+                                        showModalBottomSheet(
+                                          context: context,
+                                          isScrollControlled: true,
+                                          backgroundColor: Colors.transparent,
+                                          builder: (_) =>
+                                              TripGroupChatSheet(trip: trip),
+                                        );
+                                      },
+                                      icon: const Icon(
+                                        Icons.forum_outlined,
+                                        size: 15,
+                                      ),
+                                      label: const Text(
+                                        'Buka Chat',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                      style: OutlinedButton.styleFrom(
+                                        foregroundColor: AppColors.forest,
+                                        side: const BorderSide(
+                                          color: AppColors.sageBorder,
+                                          width: 1.3,
+                                        ),
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(
+                                              AppRadius.sm),
+                                        ),
                                       ),
                                     ),
-                                    style: ElevatedButton.styleFrom(
-                                      backgroundColor: AppColors.forest,
-                                      foregroundColor: AppColors.cream,
-                                      elevation: 0,
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius:
-                                            BorderRadius.circular(AppRadius.sm),
-                                      ),
-                                    ),
-                                  )
-                                : (widget.isJoined || widget.userPayment != null)
-                                    ? ElevatedButton.icon(
-                                        key: Key('badge_joined_open_trip_${trip.id}'),
-                                        onPressed: widget.onViewETicket,
-                                        icon: const Icon(Icons.confirmation_number_rounded, size: 15),
-                                        label: const Text(
-                                          'Lihat E-Ticket ✓',
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (trip.isTripCompleted) ...[
+                        const SizedBox(height: 8),
+                        SizedBox(
+                          width: double.infinity,
+                          height: 40,
+                          child: ElevatedButton.icon(
+                            onPressed: trip.hasReviewedOrganizer
+                                ? null
+                                : () async {
+                                    final messenger =
+                                        ScaffoldMessenger.of(context);
+                                    final ok = await showOrganizerRatingDialog(
+                                      context,
+                                      trip: trip,
+                                    );
+                                    if (ok && mounted) {
+                                      setState(() {});
+                                      widget.onTripUpdated?.call();
+                                      messenger.showSnackBar(
+                                        const SnackBar(
+                                          backgroundColor: AppColors.success,
+                                          content: Text(
+                                            'Terima kasih! Rating & ulasan masuk ke Pencapaian Penyelenggara.',
                                           ),
                                         ),
-                                        style: ElevatedButton.styleFrom(
-                                          backgroundColor: AppColors.forest,
-                                          foregroundColor: AppColors.cream,
-                                          elevation: 0,
-                                          shape: RoundedRectangleBorder(
-                                            borderRadius:
-                                                BorderRadius.circular(AppRadius.sm),
-                                          ),
-                                        ),
-                                      )
-                                    : ElevatedButton.icon(
-                                        key: Key('btn_join_open_trip_${trip.id}'),
-                                        onPressed:
-                                            isQuotaFull ? null : _handleDaftarAndBayar,
-                                        icon: const Icon(Icons.payment_rounded, size: 15),
-                                        label: Text(
-                                          isQuotaFull ? 'Penuh' : 'Daftar & Bayar',
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.w700,
-                                          ),
-                                        ),
-                                        style: ElevatedButton.styleFrom(
-                                          backgroundColor: AppColors.forest,
-                                          foregroundColor: AppColors.cream,
-                                          elevation: 0,
-                                          shape: RoundedRectangleBorder(
-                                            borderRadius:
-                                                BorderRadius.circular(AppRadius.sm),
-                                          ),
-                                        ),
-                                      ),
+                                      );
+                                    }
+                                  },
+                            icon: Icon(
+                              trip.hasReviewedOrganizer
+                                  ? Icons.check_circle_rounded
+                                  : Icons.star_rounded,
+                              size: 16,
+                            ),
+                            label: Text(
+                              trip.hasReviewedOrganizer
+                                  ? 'Penyelenggara Sudah Diulas ✓'
+                                  : 'Beri Rating & Ulasan Penyelenggara',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppColors.warning,
+                              foregroundColor: Colors.white,
+                              disabledBackgroundColor: AppColors.sage,
+                              disabledForegroundColor: AppColors.success,
+                              elevation: 0,
+                              shape: RoundedRectangleBorder(
+                                borderRadius:
+                                    BorderRadius.circular(AppRadius.sm),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ] else if (trip.isReadinessFinalized) ...[
+                        const SizedBox(height: 4),
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: TextButton.icon(
+                            onPressed: () {
+                              setState(() => trip.isTripCompleted = true);
+                              OrganizerRatingStore.instance
+                                  .markOrganizerTripCompleted();
+                              DestinationReviewStore.instance
+                                  .unlockFromCompletedOpenTrip(
+                                      trip.singleDestination);
+                              widget.onTripUpdated?.call();
+                            },
+                            icon: const Icon(Icons.flag_rounded, size: 14),
+                            label: const Text(
+                              'Simulasi Trip Selesai (Uji Rating)',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            style: TextButton.styleFrom(
+                              foregroundColor: AppColors.info,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 2,
+                              ),
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
                           ),
                         ),
                       ],
-                    ),
+                    ] else ...[
+                      Row(
+                        children: [
+                          Expanded(
+                            child: SizedBox(
+                              height: 42,
+                              child: OutlinedButton.icon(
+                                onPressed: () {
+                                  showModalBottomSheet(
+                                    context: context,
+                                    isScrollControlled: true,
+                                    backgroundColor: Colors.transparent,
+                                    builder: (_) => TripPlannerDetailSheet(
+                                      trip: trip,
+                                      isJoined: widget.isJoined,
+                                      isOrganizerMode: false,
+                                      isJoinedParticipant: false,
+                                      userPayment: widget.userPayment,
+                                      onEscrowReleased: widget.onEscrowReleased,
+                                    ),
+                                  );
+                                },
+                                icon: const Icon(
+                                  Icons.fact_check_outlined,
+                                  size: 15,
+                                ),
+                                label: const Text(
+                                  'Persiapan',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: AppColors.forest,
+                                  side: const BorderSide(
+                                    color: AppColors.sageBorder,
+                                    width: 1.3,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius:
+                                        BorderRadius.circular(AppRadius.sm),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: AppSpacing.sm),
+                          Expanded(
+                            child: SizedBox(
+                              height: 42,
+                              child: ElevatedButton.icon(
+                                key: Key('btn_join_open_trip_${trip.id}'),
+                                onPressed:
+                                    isQuotaFull ? null : _handleDaftarAndBayar,
+                                icon: const Icon(Icons.payment_rounded, size: 15),
+                                label: Text(
+                                  isQuotaFull ? 'Penuh' : 'Daftar & Bayar',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: AppColors.forest,
+                                  foregroundColor: AppColors.cream,
+                                  elevation: 0,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius:
+                                        BorderRadius.circular(AppRadius.sm),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                   ],
                 ),
               ),

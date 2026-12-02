@@ -10,6 +10,7 @@ import 'package:rancakin_mobile/core/network/api_config.dart';
 import 'package:rancakin_mobile/features/fair_price/data/models/fair_price_tariff_model.dart';
 import 'package:rancakin_mobile/features/saved/presentation/screens/saved_places_screen.dart';
 import 'package:rancakin_mobile/features/saved/presentation/widgets/review_photo_helper.dart';
+import 'package:rancakin_mobile/features/saved/services/destination_review_store.dart';
 import 'package:rancakin_mobile/features/trip_planner/models/ground_condition_model.dart';
 import 'package:rancakin_mobile/features/trip_planner/presentation/widgets/ground_condition_sheet.dart';
 
@@ -305,6 +306,10 @@ void main() {
           ),
         );
 
+        DestinationReviewStore.instance.unlockFromCompletedOpenTrip(
+          kAllSumbarDestinations.first.title,
+        );
+
         await tester.pumpWidget(
           const MaterialApp(
             home: SavedPlacesScreen(
@@ -316,14 +321,14 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        final destTitle = find.text(kAllSumbarDestinations.first.title).first;
+        final destTitle = find.text(kAllSumbarDestinations.first.title);
         await tester.scrollUntilVisible(
           destTitle,
           250,
           scrollable: find.byType(Scrollable).first,
         );
         await tester.pumpAndSettle();
-        await tester.tap(destTitle);
+        await tester.tap(destTitle.first);
         await tester.pumpAndSettle();
 
         await tester.tap(find.textContaining('Ulasan ('));

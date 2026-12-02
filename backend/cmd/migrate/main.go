@@ -96,13 +96,19 @@ func main() {
 		"migrations/000005_be1_production_alignment.sql",
 		"migrations/000005_open_trip_rundown_tables.sql",
 		"migrations/000006_open_trip_payments.sql",
+		"migrations/000006_trip_chat_messages_90d_retention.sql",
+		"migrations/000007_destination_closure_reports.sql",
 		"migrations/000007_host_arrival_escrow_release.sql",
+		"migrations/000008_destination_detail_full_alignment.sql",
 		"migrations/000008_passport_iconic_and_certificates.sql",
+		"migrations/000009_jejak_wisgo_sticker_cards.sql",
 		"migrations/000009_open_trip_readiness.sql",
 		"migrations/000010_open_trip_packing.sql",
 		"migrations/000011_destination_reviews_alignment.sql",
 		"migrations/000012_challenges_system.sql",
 		"migrations/000013_device_tokens_and_discovery_push.sql",
+		"migrations/000014_destination_submission_metadata.sql",
+		"migrations/000015_discovery_radius_setting.sql",
 	}
 
 	for _, fileRel := range migrationFiles {
@@ -123,6 +129,7 @@ func main() {
 		sqlContent := string(content)
 		_, err = db.Exec(sqlContent)
 		if err != nil {
+			_, _ = db.Exec("ROLLBACK;")
 			log.Printf("Catatan saat mengeksekusi %s: %v", filePath, err)
 		} else {
 			log.Printf("SUKSES: %s", filePath)
@@ -366,5 +373,18 @@ func seedBE1ModulesToDB(db *sql.DB) {
 		`, pr.ID, pr.TicketCode, pr.DestinationID, pr.ReporterName, pr.IncidentCategory,
 			pr.ChargedAmountIDR, pr.OfficialPerdaPriceIDR, pr.OverchargeAmountIDR,
 			pr.PhotoEvidence, pr.UploadFormat, pr.Latitude, pr.Longitude, pr.Description, pr.Status, pr.SatgasNotes)
+	}
+
+	// 7. Meja Kurasi Usulan Destinasi Wisatawan (Tabel new_tour)
+	log.Println("Menyinkronkan seeder new_tour (Meja Kurasi Usulan Destinasi Wisatawan)...")
+	for _, nt := range models.GetDefaultNewTours() {
+		_, _ = db.Exec(`
+			INSERT INTO new_tour (
+				id, user_id, name, category_id, city_regency, description,
+				latitude, longitude, tips_menjaga, is_sensitive, status, created_at
+			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NOW())
+			ON CONFLICT (id) DO NOTHING;
+		`, nt.ID, nt.UserID, nt.Name, nt.CategoryID, nt.CityRegency, nt.Description,
+			nt.Latitude, nt.Longitude, nt.TipsMenjaga, nt.IsSensitive, nt.Status)
 	}
 }

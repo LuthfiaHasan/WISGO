@@ -25,6 +25,12 @@ type Service interface {
 	UpdateSOSTicketStatus(idOrCode, status, sarUnit string) (*models.SOSSignal, error)
 	UpsertEmergencyContact(contact models.EmergencyContact) models.EmergencyContact
 	DeleteEmergencyContact(id string) error
+
+	// Berita Wisata & Bencana Sumatera Barat (sumbarkita.id & sumbar.antaranews.com)
+	GetSosNews(portalFilter, categoryFilter string, onlyPublished bool) []models.SosNewsItem
+	UpsertSosNews(item models.SosNewsItem) models.SosNewsItem
+	DeleteSosNews(id string) error
+	SyncLivePortalNews() ([]models.SosNewsItem, int)
 }
 
 type service struct {
@@ -162,6 +168,12 @@ func (s *service) GetLiveHazards(severityFilter, corridorFilter string, hasGPS b
 		}
 	}
 
+	// Sinkronisasi Otomatis Peringatan Dini Cuaca BMKG (https://www.bmkg.go.id/alerts/nowcast/id/rss.xml)
+	bmkgResp := GetCachedBMKGNowcast("sumbar", false)
+	if bmkgResp != nil && bmkgResp.HasActiveSumbarAlert {
+		hazards, _ = ApplyBMKGAlertsToCorridors(hazards, bmkgResp.Alerts)
+	}
+
 	var intersectingBanner *models.HazardAlert
 	if hasGPS {
 		for i := range hazards {
@@ -179,6 +191,7 @@ func (s *service) GetLiveHazards(severityFilter, corridorFilter string, hasGPS b
 		MonitoredCorridorsCount: len(hazards),
 		UserInHazardZone:        intersectingBanner != nil,
 		FE1ActiveWarningBanner:  intersectingBanner,
+		BMKGNowcast:             bmkgResp,
 		Hazards:                 hazards,
 	}, nil
 }
@@ -245,6 +258,23 @@ func (s *service) UpsertEmergencyContact(contact models.EmergencyContact) models
 func (s *service) DeleteEmergencyContact(id string) error {
 	return s.repo.DeleteEmergencyContact(id)
 }
+
+func (s *service) GetSosNews(portalFilter, categoryFilter string, onlyPublished bool) []models.SosNewsItem {
+	return s.repo.ListSosNews(portalFilter, categoryFilter, onlyPublished)
+}
+
+func (s *service) UpsertSosNews(item models.SosNewsItem) models.SosNewsItem {
+	return s.repo.UpsertSosNews(item)
+}
+
+func (s *service) DeleteSosNews(id string) error {
+	return s.repo.DeleteSosNews(id)
+}
+
+func (s *service) SyncLivePortalNews() ([]models.SosNewsItem, int) {
+	return s.repo.SyncLivePortalNews()
+}
+
 
 func (s *service) RecordTelemetry(input NavigationTelemetryInput) (*models.GaodeBehaviorRanking, error) {
 	if strings.TrimSpace(input.DestinationID) == "" {

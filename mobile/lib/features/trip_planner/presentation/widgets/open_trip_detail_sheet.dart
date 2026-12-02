@@ -3,8 +3,11 @@ import '../../../../core/network/api_config.dart';
 import '../../../../core/network/auth_guard.dart';
 import '../../../../core/services/api_service.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../fe1_visual_map/destination_detail/widgets/destination_share_poster_sheet.dart';
+import '../../../reports/services/destination_closure_report_service.dart';
 import '../../models/open_trip_model.dart';
 import 'open_trip_offline_rules_sheet.dart';
+import 'open_trip_payment_sheet.dart';
 import 'trip_go_agreement_dialog.dart';
 import 'trip_group_chat_sheet.dart';
 import 'verified_organizer_sheet.dart';
@@ -34,7 +37,7 @@ class OpenTripDetailSheet extends StatefulWidget {
 class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
   late OpenTripItem _currentTrip;
   bool _isLoading = true;
-  bool _isJoining = false;
+  final bool _isJoining = false;
   List<OpenTripParticipant> _participants = [];
   int _totalParticipants = 0;
 
@@ -51,8 +54,9 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
   }
 
   bool get _hasJoined {
-    return ApiConfig.isAuthenticated &&
-        _participants.any((p) => p.userId == ApiConfig.currentUserId);
+    return _currentTrip.isRegisteredAndPaid ||
+        (ApiConfig.isAuthenticated &&
+            _participants.any((p) => p.userId == ApiConfig.currentUserId));
   }
 
   int get _availableSeats => _currentTrip.quotaMax - _currentTrip.quotaFilled;
@@ -118,13 +122,13 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
         // Fallback offline / mock default participants
         if (_participants.isEmpty && _currentTrip.quotaFilled > 0) {
           _participants = [
-            const OpenTripParticipant(
+            OpenTripParticipant(
               userId: 'usr-peserta-01',
               fullName: 'Budi Santoso',
               phoneNumber: '0812-2222-3333',
               joinedAt: 'Kemarin, 14.30 WIB',
             ),
-            const OpenTripParticipant(
+            OpenTripParticipant(
               userId: 'usr-peserta-02',
               fullName: 'Siti Rahmawati',
               phoneNumber: '0813-8888-9999',
@@ -147,6 +151,23 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
     final allowed = AuthGuard.check(context);
     if (!allowed) return;
 
+    final closure = DestinationClosureReportService.instance.findClosureForTrip(
+      destinationId: _currentTrip.destinationId,
+      destinationTitle: _currentTrip.singleDestination,
+    );
+    if (closure != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppColors.terracotta,
+          behavior: SnackBarBehavior.floating,
+          content: Text(
+            'Trip Go ditangguhkan: ${closure.destinationTitle} sedang ditutup (${closure.reason}).',
+          ),
+        ),
+      );
+      return;
+    }
+
     if (_isQuotaFull) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Maaf, kuota Trip Go ini sudah penuh.')),
@@ -161,61 +182,32 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
     );
     if (!agreed || !mounted) return;
 
-    setState(() => _isJoining = true);
-    try {
-      final res = await ApiService.joinSharedTrip(
-        tripId: _currentTrip.id,
-        userId: ApiConfig.currentUserId,
-      );
+    await showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => OpenTripPaymentSheet(trip: _currentTrip),
+    );
 
-      if (!mounted) return;
+    if (!mounted) return;
 
-      if (res.isSuccess) {
-        final updatedFilled = _currentTrip.quotaFilled + 1;
-        _currentTrip = _currentTrip.copyWith(
-          quotaFilled: updatedFilled > _currentTrip.quotaMax
-              ? _currentTrip.quotaMax
-              : updatedFilled,
-        );
-        _participants.add(
-          OpenTripParticipant(
-            userId: ApiConfig.currentUserId,
-            fullName: ApiConfig.currentUserName,
-            phoneNumber: ApiConfig.currentUserPhone.isNotEmpty
-                ? ApiConfig.currentUserPhone
-                : '0812-3456-7890',
-            joinedAt: 'Baru saja',
-          ),
-        );
-        _totalParticipants++;
-
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Selamat! Anda berhasil bergabung ke Trip Go.'),
-            backgroundColor: AppColors.forest,
-          ),
-        );
-        widget.onTripUpdated?.call(_currentTrip);
-      } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(res.message.isNotEmpty
-                ? res.message
-                : 'Gagal bergabung ke Trip Go'),
-            backgroundColor: AppColors.terracotta,
-          ),
-        );
-      }
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Terjadi kendala: $e'),
-          backgroundColor: AppColors.terracotta,
-        ),
-      );
-    } finally {
-      if (mounted) setState(() => _isJoining = false);
+    if (_currentTrip.isRegisteredAndPaid) {
+      setState(() {
+        if (!_participants.any((p) => p.userId == ApiConfig.currentUserId)) {
+          _participants.add(
+            OpenTripParticipant(
+              userId: ApiConfig.currentUserId,
+              fullName: ApiConfig.currentUserName,
+              phoneNumber: ApiConfig.currentUserPhone.isNotEmpty
+                  ? ApiConfig.currentUserPhone
+                  : '0812-3456-7890',
+              joinedAt: 'Baru saja (LUNAS)',
+            ),
+          );
+          _totalParticipants++;
+        }
+      });
+      widget.onTripUpdated?.call(_currentTrip);
     }
   }
 
@@ -431,6 +423,20 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
                   ),
                 ),
                 IconButton(
+                  tooltip: 'Bagikan Trip Go',
+                  onPressed: () {
+                    showOpenTripSharePosterSheet(
+                      context,
+                      trip: _currentTrip,
+                    );
+                  },
+                  icon: const Icon(
+                    Icons.ios_share_rounded,
+                    color: AppColors.forest,
+                    size: 20,
+                  ),
+                ),
+                IconButton(
                   onPressed: () => Navigator.of(context).pop(),
                   icon: const Icon(Icons.close_rounded,
                       color: AppColors.forest, size: 24),
@@ -607,12 +613,14 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
                                 children: [
                                   Icon(Icons.info_outline_rounded, size: 16, color: AppColors.forest),
                                   SizedBox(width: 6),
-                                  Text(
-                                    'Deskripsi & Kondisi Nyata Destinasi',
-                                    style: TextStyle(
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.w800,
-                                      color: AppColors.forest,
+                                  Expanded(
+                                    child: Text(
+                                      'Deskripsi & Kondisi Nyata Destinasi',
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w800,
+                                        color: AppColors.forest,
+                                      ),
                                     ),
                                   ),
                                 ],
@@ -668,7 +676,7 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
                               ),
                               const SizedBox(height: 10),
                               const Text(
-                                'Termasuk dalam Harga (Include):',
+                                'Sudah Termasuk',
                                 style: TextStyle(
                                   fontSize: 11.5,
                                   fontWeight: FontWeight.w700,
@@ -694,7 +702,7 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
                               )),
                               const SizedBox(height: 8),
                               const Text(
-                                'Tidak Termasuk dalam Harga (Exclude):',
+                                'Tidak Termasuk',
                                 style: TextStyle(
                                   fontSize: 11.5,
                                   fontWeight: FontWeight.w700,
@@ -930,16 +938,16 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
                             Expanded(
                               child: OutlinedButton.icon(
                                 onPressed: () {
-                                  showModalBottomSheet(
-                                    context: context,
-                                    isScrollControlled: true,
-                                    backgroundColor: Colors.transparent,
-                                    builder: (_) => TripGroupChatSheet(
-                                      trip: _currentTrip,
-                                    ),
+                                  openTripGroupChatGuarded(
+                                    context,
+                                    trip: _currentTrip,
+                                    onProceedToDaftarAndBayar: _handleJoinTrip,
                                   );
                                 },
-                                icon: const Icon(Icons.forum_rounded, size: 16),
+                                icon: const Icon(
+                                  Icons.chat_bubble_outline_rounded,
+                                  size: 16,
+                                ),
                                 label: const Text(
                                   'Chat',
                                   maxLines: 1,
@@ -1074,33 +1082,36 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
                         ),
                       ],
                     )
-                  // Tamu & Peserta: Gabung / Penuh / Terdaftar
+                  // Tamu & Peserta: Daftar & Bayar / Penuh / Terdaftar & Lunas
                   : SizedBox(
                       width: double.infinity,
                       child: _hasJoined
-                          ? Container(
-                              padding: const EdgeInsets.symmetric(vertical: 13),
-                              decoration: BoxDecoration(
-                                color: AppColors.sage,
-                                borderRadius: BorderRadius.circular(12),
-                                border:
-                                    Border.all(color: AppColors.sageBorder),
+                          ? ElevatedButton.icon(
+                              onPressed: () {
+                                openTripGroupChatGuarded(
+                                  context,
+                                  trip: _currentTrip,
+                                  onProceedToDaftarAndBayar: _handleJoinTrip,
+                                );
+                              },
+                              icon: const Icon(Icons.verified_rounded,
+                                  color: Colors.white, size: 18),
+                              label: const Text(
+                                'Terdaftar & Lunas ✓ • Buka Grup Chat',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w800,
+                                  color: Colors.white,
+                                ),
                               ),
-                              child: const Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Icon(Icons.check_circle_rounded,
-                                      color: AppColors.forest, size: 18),
-                                  SizedBox(width: 8),
-                                  Text(
-                                    'Anda Sudah Terdaftar di Trip Ini',
-                                    style: TextStyle(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w800,
-                                      color: AppColors.forest,
-                                    ),
-                                  ),
-                                ],
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: AppColors.success,
+                                foregroundColor: Colors.white,
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 14),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
                               ),
                             )
                           : _isQuotaFull
@@ -1138,12 +1149,12 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
                                                       Colors.white),
                                             ),
                                           )
-                                        : const Icon(Icons.group_add_rounded,
+                                        : const Icon(Icons.payment_rounded,
                                             size: 18),
                                     label: Text(
                                       _isJoining
                                           ? 'Memproses...'
-                                          : 'Gabung Trip Go',
+                                          : 'Daftar & Bayar Trip Go',
                                       style: const TextStyle(
                                         fontSize: 13.5,
                                         fontWeight: FontWeight.w900,
