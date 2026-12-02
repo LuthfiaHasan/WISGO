@@ -570,9 +570,9 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
                               ),
                               const Divider(height: 16, color: AppColors.creamSubtle),
                               _buildInfoRow(
-                                icon: Icons.airline_seat_recline_normal_rounded,
-                                label: 'Sisa Kursi',
-                                value: '$_availableSeats Kursi Tersisa',
+                                icon: Icons.groups_rounded,
+                                label: 'Sisa Kuota',
+                                value: '$_availableSeats Kuota Tersisa',
                                 valueColor: _isQuotaFull
                                     ? AppColors.terracotta
                                     : AppColors.forest,
@@ -1124,7 +1124,7 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
                                   ),
                                   child: const Center(
                                     child: Text(
-                                      'Penuh (Kuota Kursi Habis)',
+                                      'Penuh (Kuota Habis)',
                                       style: TextStyle(
                                         fontSize: 13,
                                         fontWeight: FontWeight.w800,
@@ -1341,7 +1341,7 @@ class _EditOpenTripSheetState extends State<_EditOpenTripSheet> {
     final seats = int.tryParse(_seatsController.text.trim()) ?? 0;
     if (seats < 0) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Sisa kursi tidak valid')),
+        const SnackBar(content: Text('Sisa kuota tidak valid')),
       );
       return;
     }
@@ -1620,7 +1620,7 @@ class _EditOpenTripSheetState extends State<_EditOpenTripSheet> {
 
                   const SizedBox(height: 16),
 
-                  // Sisa Kursi & Biaya Patungan
+                  // Sisa Kuota & Biaya Patungan
                   Row(
                     children: [
                       Expanded(
@@ -1628,7 +1628,7 @@ class _EditOpenTripSheetState extends State<_EditOpenTripSheet> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             const Text(
-                              'Sisa Kursi',
+                              'Sisa Kuota',
                               style: TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w800,

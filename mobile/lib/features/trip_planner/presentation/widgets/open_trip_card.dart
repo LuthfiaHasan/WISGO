@@ -289,7 +289,7 @@ class _OpenTripCardState extends State<OpenTripCard> {
                                           ? 'Terdaftar ✓'
                                           : (isQuotaFull
                                               ? 'Penuh'
-                                              : 'Sisa $availableQuota Kursi')),
+                                              : 'Sisa $availableQuota Kuota')),
                                   style: const TextStyle(
                                     fontSize: 11,
                                     fontWeight: FontWeight.w700,

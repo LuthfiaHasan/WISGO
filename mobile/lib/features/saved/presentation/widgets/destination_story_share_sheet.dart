@@ -1249,7 +1249,7 @@ class _DestinationStoryShareSheetState
                         ),
                         child: Text(
                           availableSeats > 0
-                              ? 'Sisa $availableSeats Kursi'
+                              ? 'Sisa $availableSeats Kuota'
                               : 'Penuh',
                           style: const TextStyle(
                             fontSize: 11,

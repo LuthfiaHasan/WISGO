@@ -230,7 +230,7 @@ class _DestinationSharePosterSheetState
       final caption = _isOpenTrip
           ? 'Trip Go WISGO: ${widget.openTrip!.title}\n'
             'Destinasi: ${widget.openTrip!.singleDestination} • ${widget.openTrip!.departureDate}\n'
-            'Biaya: ${_formatRupiahSimple(widget.openTrip!.pricePerPerson)}/org • Sisa ${widget.openTrip!.availableSeats} kursi\n'
+            'Biaya: ${_formatRupiahSimple(widget.openTrip!.pricePerPerson)}/org • Sisa ${widget.openTrip!.availableSeats} kuota\n'
             'Termasuk: $facilitiesText\n'
             'Gabung trip resmi di WISGO: $_destinationShareUrl'
           : '${d.name} (${d.cityRegency}, ${widget.provinceName}) • ★ ${widget.rating.toStringAsFixed(1)}\n'
@@ -730,7 +730,7 @@ class _DestinationSharePosterSheetState
                           Expanded(
                             child: Text(
                               _isOpenTrip
-                                  ? '${widget.openTrip!.departureDate} • ${_formatRupiahSimple(widget.openTrip!.pricePerPerson)} • Sisa ${widget.openTrip!.availableSeats} kursi'
+                                  ? '${widget.openTrip!.departureDate} • ${_formatRupiahSimple(widget.openTrip!.pricePerPerson)} • Sisa ${widget.openTrip!.availableSeats} kuota'
                                   : '${widget.rating.toStringAsFixed(1)} • ${widget.visitorCount}+ Penjelajah Telah Berkunjung',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
@@ -1054,7 +1054,7 @@ class _DestinationSharePosterSheetState
                     const SizedBox(width: 7),
                     _buildDarkStatBox(
                       'Kuota',
-                      '${widget.openTrip!.quotaFilled}/${widget.openTrip!.quotaMax} kursi',
+                      '${widget.openTrip!.quotaFilled}/${widget.openTrip!.quotaMax} kuota',
                     ),
                     const SizedBox(width: 7),
                     _buildDarkStatBox('Jadwal', widget.openTrip!.departureDate),

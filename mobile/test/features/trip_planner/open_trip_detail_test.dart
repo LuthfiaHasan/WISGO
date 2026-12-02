@@ -57,7 +57,7 @@ void main() {
       expect(find.text('Sabtu, 28 Nov 2026 • 06.00 WIB'), findsWidgets);
       // expect(find.text('081211111111'), findsWidgets);
       expect(find.textContaining('135.000'), findsWidgets);
-      expect(find.textContaining('Kursi Tersisa'), findsWidgets);
+      expect(find.textContaining('Kuota Tersisa'), findsWidgets);
     });
 
     testWidgets('2. Host melihat daftar peserta, tombol Edit Open Trip, dan tombol Hapus Trip', (tester) async {
@@ -122,7 +122,7 @@ void main() {
       expect(find.textContaining('Daftar Peserta Bergabung'), findsNothing);
     });
 
-    testWidgets('4. Non-host saat kuota kursi habis menampilkan badge Penuh', (tester) async {
+    testWidgets('4. Non-host saat kuota habis menampilkan badge Penuh', (tester) async {
       ApiConfig.clearAuth();
 
       final fullTrip = testTrip.copyWith(quotaFilled: 8, quotaMax: 8);
@@ -169,7 +169,7 @@ void main() {
       expect(find.text('Simpan Perubahan'), findsOneWidget);
       expect(find.text('Judul Trip Go'), findsOneWidget);
       expect(find.text('Destinasi Utama (Katalog BE-1)'), findsOneWidget);
-      expect(find.text('Sisa Kursi'), findsWidgets);
+      expect(find.text('Sisa Kuota'), findsWidgets);
       expect(find.text('Biaya / Orang (Rp)'), findsOneWidget);
       expect(find.text('Nomor WhatsApp Host'), findsOneWidget);
     });
