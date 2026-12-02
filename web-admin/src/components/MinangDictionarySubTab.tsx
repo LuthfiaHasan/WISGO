@@ -266,7 +266,7 @@ export const MinangDictionarySubTab: React.FC<MinangDictionarySubTabProps> = ({
             onChange={(e) => setSelectedCategory(e.target.value)}
             className="min-h-[46px] px-3.5 py-2 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] text-xs font-bold"
           >
-            <option value="all">Semua 4 Kategori FE-1</option>
+            <option value="all">Semua Kategori</option>
             {PHRASE_CATEGORIES.map((cat) => (
               <option key={cat} value={cat}>
                 {cat}

@@ -113,7 +113,7 @@ export const DestinationReportsSubTab: React.FC<DestinationReportsSubTabProps> =
     setReports(nextReports);
     onRefreshDestinations();
 
-    const syncSuffix = syncedRemote ? ' (Tersinkron ke Backend Go)' : '';
+    const syncSuffix = syncedRemote ? ' (Tersimpan ke server)' : '';
     if (decision === 'temporarily_closed') {
       showToast(
         `"${report.destination_name}" ditandai Tutup Sementara (disembunyikan dari rekomendasi aktif)${syncSuffix}.`,
@@ -137,7 +137,7 @@ export const DestinationReportsSubTab: React.FC<DestinationReportsSubTabProps> =
     const { syncedRemote } = await reopenClosedDestinationWithBridge(dest, relatedReport?.id);
     onRefreshDestinations();
     showToast(
-      `"${dest.name}" diaktifkan kembali di Direktori & aplikasi mobile${syncedRemote ? ' (Tersinkron ke Backend Go)' : ''}.`,
+      `"${dest.name}" diaktifkan kembali di Direktori & aplikasi mobile${syncedRemote ? ' (Tersimpan ke server)' : ''}.`,
       'success'
     );
   };
