@@ -621,10 +621,8 @@ class SumbarNewsModel {
       portalDomain: domain,
       sourceUrl: rawUrl.isNotEmpty
           ? rawUrl
-          : 'https://sumbar.antaranews.com/pariwisata',
-      imageUrl: json['image_url'] as String? ?? '',
           : (domain == 'sumbar.antaranews.com'
-              ? 'https://sumbar.antaranews.com/'
+              ? 'https://sumbar.antaranews.com/pariwisata'
               : 'https://sumbarkita.id/'),
       imageUrl: (json['image_url'] ?? json['thumbnail'] ?? json['image'] ?? '')
           .toString(),
