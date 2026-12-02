@@ -41,6 +41,11 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
 
   late String _selectedSingleDestination;
   late String _autoDeterminedCategory;
+  final TextEditingController _destinationSearchController = TextEditingController();
+  final FocusNode _destinationFocusNode = FocusNode();
+  final ScrollController _destinationDropdownScrollController = ScrollController();
+  bool _isDestinationDropdownOpen = false;
+  String _destinationFilterQuery = '';
 
   final TextEditingController _titleController = TextEditingController();
   final TextEditingController _priceController = TextEditingController();
@@ -160,6 +165,24 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
     ),
   ];
 
+  // Persiapan Penyelenggara (di-create oleh penyelenggara, info-only di peserta Trip Go)
+  final List<TripReadinessItem> _organizerReadinessItems = [
+    TripReadinessItem(
+      id: 'ready_1',
+      title: 'Konfirmasi Transportasi Rombongan',
+      description: 'Armada wisata siap',
+      isDone: true,
+      category: 'Transportasi',
+    ),
+    TripReadinessItem(
+      id: 'ready_2',
+      title: 'Tiket Masuk Resmi Perda Telah Dibayar',
+      description: 'Melalui sistem pembayaran terintegrasi WISGO',
+      isDone: true,
+      category: 'Perizinan',
+    ),
+  ];
+
   void _applyGoogleMapsPointFor(String dest) {
     final preset = _meetingPointsByDestination[dest] ??
         _meetingPointsByDestination.values.first;
@@ -173,6 +196,7 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
   void initState() {
     super.initState();
     _selectedSingleDestination = _availableSingleDestinations.first;
+    _destinationSearchController.text = _selectedSingleDestination;
     _autoDeterminedCategory = determineCategoryForDestination(_selectedSingleDestination);
     _titleController.text = 'Eksplorasi $_selectedSingleDestination';
     _applyGoogleMapsPointFor(_selectedSingleDestination);
@@ -594,6 +618,9 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
 
   @override
   void dispose() {
+    _destinationSearchController.dispose();
+    _destinationFocusNode.dispose();
+    _destinationDropdownScrollController.dispose();
     _titleController.dispose();
     _priceController.dispose();
     _quotaMaxController.dispose();
@@ -603,6 +630,252 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
     _hostSocialController.dispose();
     _hostExperienceController.dispose();
     super.dispose();
+  }
+
+  void _showAddOrganizerReadinessDialog() {
+    final titleCtrl = TextEditingController();
+    final descCtrl = TextEditingController();
+
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text(
+          'Tambah Persiapan Penyelenggara',
+          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.forest),
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: titleCtrl,
+              autofocus: true,
+              decoration: _inputDecoration('Judul (misal: Armada & Pemandu Lokal Siap)'),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: descCtrl,
+              maxLines: 2,
+              decoration: _inputDecoration('Keterangan untuk informasi peserta'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Batal', style: TextStyle(color: AppColors.muted)),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              final title = titleCtrl.text.trim();
+              if (title.isEmpty) return;
+              final desc = descCtrl.text.trim();
+              setState(() {
+                _organizerReadinessItems.add(
+                  TripReadinessItem(
+                    id: 'ready_${DateTime.now().millisecondsSinceEpoch}',
+                    title: title,
+                    description: desc.isEmpty ? 'Disiapkan oleh penyelenggara' : desc,
+                    isDone: true,
+                    category: 'Penyelenggara',
+                  ),
+                );
+              });
+              Navigator.pop(ctx);
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.forest,
+              foregroundColor: AppColors.cream,
+            ),
+            child: const Text('Tambah'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDestinationSearchDropdown() {
+    final q = _destinationFilterQuery.trim().toLowerCase();
+    final filtered = _availableSingleDestinations
+        .where((dest) => q.isEmpty || dest.toLowerCase().contains(q))
+        .toList();
+
+    return TapRegion(
+      onTapOutside: (_) {
+        if (_isDestinationDropdownOpen || _destinationFocusNode.hasFocus) {
+          setState(() {
+            _isDestinationDropdownOpen = false;
+            _destinationFilterQuery = '';
+            _destinationSearchController.text = _selectedSingleDestination;
+          });
+          _destinationFocusNode.unfocus();
+        }
+      },
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            decoration: BoxDecoration(
+              color: AppColors.cream,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: _isDestinationDropdownOpen ? AppColors.forest : AppColors.sageBorder,
+                width: _isDestinationDropdownOpen ? 1.5 : 1.0,
+              ),
+            ),
+            child: TextField(
+              key: const Key('trip_go_destination_search_field'),
+              controller: _destinationSearchController,
+              focusNode: _destinationFocusNode,
+              style: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w800,
+                color: AppColors.forest,
+              ),
+              decoration: InputDecoration(
+                hintText: 'Ketik cari lokasi ($_selectedSingleDestination)',
+                hintStyle: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.muted,
+                ),
+                prefixIcon: const Icon(Icons.search_rounded, size: 19, color: AppColors.forest),
+                suffixIcon: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (_isDestinationDropdownOpen && _destinationSearchController.text.isNotEmpty)
+                      IconButton(
+                        icon: const Icon(Icons.close_rounded, size: 17, color: AppColors.muted),
+                        tooltip: 'Hapus pencarian',
+                        onPressed: () {
+                          setState(() {
+                            _destinationSearchController.clear();
+                            _destinationFilterQuery = '';
+                          });
+                        },
+                      ),
+                    IconButton(
+                      icon: Icon(
+                        _isDestinationDropdownOpen
+                            ? Icons.keyboard_arrow_up_rounded
+                            : Icons.keyboard_arrow_down_rounded,
+                        color: AppColors.forest,
+                      ),
+                      onPressed: () {
+                        setState(() {
+                          if (_isDestinationDropdownOpen) {
+                            _isDestinationDropdownOpen = false;
+                            _destinationFilterQuery = '';
+                            _destinationSearchController.text = _selectedSingleDestination;
+                            _destinationFocusNode.unfocus();
+                          } else {
+                            _isDestinationDropdownOpen = true;
+                            _destinationFilterQuery = '';
+                            _destinationSearchController.clear();
+                            _destinationFocusNode.requestFocus();
+                          }
+                        });
+                      },
+                    ),
+                  ],
+                ),
+                border: InputBorder.none,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
+              ),
+              onTap: () {
+                setState(() {
+                  _isDestinationDropdownOpen = true;
+                  _destinationFilterQuery = '';
+                  _destinationSearchController.clear();
+                });
+              },
+              onChanged: (val) {
+                setState(() {
+                  _isDestinationDropdownOpen = true;
+                  _destinationFilterQuery = val;
+                });
+              },
+            ),
+          ),
+          if (_isDestinationDropdownOpen)
+            Container(
+              margin: const EdgeInsets.only(top: 6),
+              constraints: const BoxConstraints(maxHeight: 192), // ~4 item terlihat, selebihnya scroll
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppColors.sageBorder),
+                boxShadow: [
+                  BoxShadow(
+                    color: AppColors.ink.withValues(alpha: 0.08),
+                    blurRadius: 12,
+                    offset: const Offset(0, 4),
+                  ),
+                ],
+              ),
+              child: filtered.isEmpty
+                  ? const Padding(
+                      padding: EdgeInsets.all(14),
+                      child: Text(
+                        'Destinasi tidak ditemukan.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontSize: 12, color: AppColors.muted),
+                      ),
+                    )
+                  : Scrollbar(
+                      controller: _destinationDropdownScrollController,
+                      thumbVisibility: true,
+                      child: ListView.separated(
+                        controller: _destinationDropdownScrollController,
+                        primary: false,
+                        shrinkWrap: true,
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        itemCount: filtered.length,
+                        separatorBuilder: (_, __) => const Divider(height: 1, color: AppColors.creamSubtle),
+                        itemBuilder: (ctx, idx) {
+                          final dest = filtered[idx];
+                          final isSelected = dest == _selectedSingleDestination;
+                          return InkWell(
+                            onTap: () {
+                              _onDestinationChanged(dest);
+                              _destinationFocusNode.unfocus();
+                            },
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                              color: isSelected ? AppColors.sage.withValues(alpha: 0.55) : Colors.transparent,
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    Icons.place_rounded,
+                                    size: 16,
+                                    color: isSelected ? AppColors.forest : AppColors.muted,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      dest,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
+                                        color: isSelected ? AppColors.forest : AppColors.ink,
+                                      ),
+                                    ),
+                                  ),
+                                  if (isSelected)
+                                    const Icon(Icons.check_rounded, size: 17, color: AppColors.forest),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+            ),
+        ],
+      ),
+    );
   }
 
   bool _detectHardRoute(String dest) {
@@ -618,6 +891,9 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
   void _onDestinationChanged(String newDest) {
     setState(() {
       _selectedSingleDestination = newDest;
+      _destinationSearchController.text = newDest;
+      _destinationFilterQuery = '';
+      _isDestinationDropdownOpen = false;
       // Item 2: Kategori otomatis ditentukan berdasarkan destinasi yang dipilih
       _autoDeterminedCategory = determineCategoryForDestination(newDest);
       _difficultyLevel = _detectHardRoute(newDest) ? 'Hard' : 'Medium';
@@ -878,22 +1154,7 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
         organizationName: 'Penyelenggara Trip Go WISGO',
       ),
       offlineRules: List<OfflineTripRule>.from(_offlineRules),
-      readinessChecklist: [
-        TripReadinessItem(
-          id: 'ready_1',
-          title: 'Konfirmasi Transportasi Rombongan',
-          description: 'Armada wisata siap',
-          isDone: true,
-          category: 'Transportasi',
-        ),
-        TripReadinessItem(
-          id: 'ready_2',
-          title: 'Tiket Masuk Resmi Perda Telah Dibayar',
-          description: 'Melalui sistem pembayaran terintegrasi WISGO',
-          isDone: true,
-          category: 'Perizinan',
-        ),
-      ],
+      readinessChecklist: List<TripReadinessItem>.from(_organizerReadinessItems),
       jobdeskList: [
         TripJobdeskItem(
           id: 'j_1',
@@ -1324,33 +1585,9 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
                 ),
               ),
 
-              // Tujuan Destinasi
+              // Tujuan Destinasi (Drop Down Scroll + Search langsung di lokasi)
               _buildFieldLabel('TUJUAN DESTINASI'),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                decoration: BoxDecoration(
-                  color: AppColors.cream,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AppColors.sageBorder),
-                ),
-                child: DropdownButtonHideUnderline(
-                  child: DropdownButton<String>(
-                    value: _selectedSingleDestination,
-                    isExpanded: true,
-                    icon: const Icon(Icons.arrow_drop_down_rounded, color: AppColors.forest),
-                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: AppColors.forest),
-                    items: _availableSingleDestinations.map((dest) {
-                      return DropdownMenuItem<String>(
-                        value: dest,
-                        child: Text(dest),
-                      );
-                    }).toList(),
-                    onChanged: (val) {
-                      if (val != null) _onDestinationChanged(val);
-                    },
-                  ),
-                ),
-              ),
+              _buildDestinationSearchDropdown(),
               const SizedBox(height: 10),
 
               // 2. ATURAN 2: KATEGORI OTOMATIS (Auto Category Detection)
@@ -1932,6 +2169,85 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
                         onPressed: () => _showAddOrEditRuleDialog(),
                         icon: const Icon(Icons.add_rounded, size: 16),
                         label: const Text('Tambah Peraturan / SOP Lokasi', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800)),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: AppColors.forest,
+                          side: const BorderSide(color: AppColors.forest),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                          padding: const EdgeInsets.symmetric(vertical: 9),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+
+              // Persiapan Penyelenggara (di-create penyelenggara, hanya informasi di peserta)
+              _buildFieldLabel('PERSIAPAN PENYELENGGARA'),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppColors.bgCard,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: AppColors.warmBorder),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Dibuat oleh penyelenggara dan tampil sebagai informasi di bagian Persiapan peserta Trip Go.',
+                      style: TextStyle(fontSize: 11, color: AppColors.muted),
+                    ),
+                    const SizedBox(height: 8),
+                    ..._organizerReadinessItems.asMap().entries.map((entry) {
+                      final idx = entry.key;
+                      final item = entry.value;
+                      return Container(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: AppColors.creamSubtle,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: AppColors.warmBorder),
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Icon(Icons.fact_check_rounded, size: 16, color: AppColors.forest),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    item.title,
+                                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: AppColors.ink),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    item.description,
+                                    style: const TextStyle(fontSize: 11, color: AppColors.muted),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            IconButton(
+                              icon: const Icon(Icons.delete_outline_rounded, size: 15, color: AppColors.danger),
+                              visualDensity: VisualDensity.compact,
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(),
+                              onPressed: () => setState(() => _organizerReadinessItems.removeAt(idx)),
+                            ),
+                          ],
+                        ),
+                      );
+                    }),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        onPressed: _showAddOrganizerReadinessDialog,
+                        icon: const Icon(Icons.add_rounded, size: 16),
+                        label: const Text('Tambah Info Persiapan Penyelenggara', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800)),
                         style: OutlinedButton.styleFrom(
                           foregroundColor: AppColors.forest,
                           side: const BorderSide(color: AppColors.forest),

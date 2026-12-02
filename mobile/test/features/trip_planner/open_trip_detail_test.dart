@@ -212,6 +212,27 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('DETAIL TRIP'), findsOneWidget);
+
+      // Uji Drop Down Scroll + Search Tujuan Destinasi (ketik langsung di lokasi)
+      final destField = find.byKey(const Key('trip_go_destination_search_field'));
+      expect(destField, findsOneWidget);
+      expect(find.widgetWithText(TextField, 'Lembah Harau & Sarasah Bunta'), findsOneWidget);
+      await tester.ensureVisible(destField);
+      await tester.pumpAndSettle();
+      await tester.tap(destField);
+      await tester.pumpAndSettle();
+
+      await tester.enterText(destField, 'Mandeh');
+      await tester.pumpAndSettle();
+      final mandehOption = find.text('Kawasan Bahari Mandeh');
+      expect(mandehOption, findsOneWidget);
+      await tester.ensureVisible(mandehOption);
+      await tester.pumpAndSettle();
+
+      await tester.tap(mandehOption);
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(TextField, 'Kawasan Bahari Mandeh'), findsOneWidget);
+      expect(find.text('PERSIAPAN PENYELENGGARA'), findsOneWidget);
     });
 
     testWidgets('7. Berbagi Trip Go menampilkan Poster Lokasi & Emas Minang seperti Beranda', (tester) async {

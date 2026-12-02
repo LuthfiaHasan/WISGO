@@ -3202,292 +3202,291 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
 
     return Stack(
       children: [
-        Column(
+        // Scrollable Body: Header Trip Go ikut ter-scroll agar tagline tidak tetap & memotong card
+        ListView(
+          padding: const EdgeInsets.only(bottom: 116),
           children: [
-        // Top Sticky Header: Bersih, Judul "Trip Go" + Tagline + Panduan
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
-          decoration: const BoxDecoration(
-            color: AppColors.cream,
-            border: Border(
-              bottom: BorderSide(color: AppColors.warmBorder),
-            ),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+              decoration: const BoxDecoration(
+                color: AppColors.cream,
+                border: Border(
+                  bottom: BorderSide(color: AppColors.warmBorder),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Expanded(
-                    child: Text(
-                      'Trip Go',
-                      style: TextStyle(
-                        fontSize: 21,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.ink,
-                        letterSpacing: -0.4,
-                      ),
-                    ),
-                  ),
                   Row(
-                    mainAxisSize: MainAxisSize.min,
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Tooltip(
-                        message: 'Baca Panduan Trip Go (1–8)',
-                        child: InkWell(
-                          mouseCursor: SystemMouseCursors.click,
-                          onTap: _openTripGoGuideModal,
-                          borderRadius: BorderRadius.circular(20),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 6,
+                      const Expanded(
+                        child: Text(
+                          'Trip Go',
+                          style: TextStyle(
+                            fontSize: 21,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.ink,
+                            letterSpacing: -0.4,
+                          ),
+                        ),
+                      ),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Tooltip(
+                            message: 'Baca Panduan Trip Go (1–8)',
+                            child: InkWell(
+                              mouseCursor: SystemMouseCursors.click,
+                              onTap: _openTripGoGuideModal,
+                              borderRadius: BorderRadius.circular(20),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 6,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: AppColors.bgCard,
+                                  borderRadius: BorderRadius.circular(20),
+                                  border: Border.all(color: AppColors.sageBorder),
+                                ),
+                                child: const Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.menu_book_rounded,
+                                      size: 14,
+                                      color: AppColors.forest,
+                                    ),
+                                    SizedBox(width: 4),
+                                    Text(
+                                      'Panduan',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                        color: AppColors.forest,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
                             ),
+                          ),
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                             decoration: BoxDecoration(
-                              color: AppColors.bgCard,
+                              color: AppColors.sage,
                               borderRadius: BorderRadius.circular(20),
                               border: Border.all(color: AppColors.sageBorder),
                             ),
-                            child: const Row(
+                            child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Icon(
-                                  Icons.menu_book_rounded,
-                                  size: 14,
-                                  color: AppColors.forest,
-                                ),
-                                SizedBox(width: 4),
+                                const Icon(Icons.groups_rounded, size: 14, color: AppColors.forest),
+                                const SizedBox(width: 4),
                                 Text(
-                                  'Panduan',
-                                  style: TextStyle(
+                                  '${publicApprovedTrips.length} Aktif',
+                                  style: const TextStyle(
                                     fontSize: 11,
-                                    fontWeight: FontWeight.w700,
+                                    fontWeight: FontWeight.w800,
                                     color: AppColors.forest,
                                   ),
                                 ),
                               ],
                             ),
                           ),
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                        decoration: BoxDecoration(
-                          color: AppColors.sage,
-                          borderRadius: BorderRadius.circular(20),
-                          border: Border.all(color: AppColors.sageBorder),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(Icons.groups_rounded, size: 14, color: AppColors.forest),
-                            const SizedBox(width: 4),
-                            Text(
-                              '${publicApprovedTrips.length} Aktif',
-                              style: const TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w800,
-                                color: AppColors.forest,
+                          const SizedBox(width: 6),
+                          Tooltip(
+                            message: 'Atur & Kelola Open Trip',
+                            child: InkWell(
+                              mouseCursor: SystemMouseCursors.click,
+                              onTap: _openOrganizerHubModal,
+                              borderRadius: BorderRadius.circular(20),
+                              child: Container(
+                                width: 32,
+                                height: 32,
+                                decoration: BoxDecoration(
+                                  color: AppColors.forest,
+                                  shape: BoxShape.circle,
+                                  border: Border.all(color: AppColors.sageBorder),
+                                ),
+                                alignment: Alignment.center,
+                                child: const Icon(
+                                  Icons.manage_accounts_rounded,
+                                  size: 16,
+                                  color: AppColors.cream,
+                                ),
                               ),
                             ),
-                          ],
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    'Jelajahi destinasi impian bareng teman baru & pemandu lokal berlisensi — aman, terarah, dan seru!',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                      color: AppColors.muted,
+                      height: 1.35,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // Pencarian Trip Go
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 12),
+                    decoration: BoxDecoration(
+                      color: AppColors.bgCard,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: AppColors.warmBorder),
+                    ),
+                    child: TextField(
+                      onChanged: (val) => setState(() => _tripGoSearchQuery = val),
+                      style: const TextStyle(fontSize: 13, color: AppColors.ink),
+                      decoration: InputDecoration(
+                        hintText: 'Cari Trip Go, destinasi, atau pemandu...',
+                        hintStyle: const TextStyle(fontSize: 12.5, color: AppColors.muted),
+                        prefixIcon: const Icon(Icons.search_rounded, size: 20, color: AppColors.forest),
+                        suffixIcon: _tripGoSearchQuery.isNotEmpty
+                            ? IconButton(
+                                icon: const Icon(Icons.close_rounded, size: 18, color: AppColors.muted),
+                                onPressed: () => setState(() => _tripGoSearchQuery = ''),
+                              )
+                            : null,
+                        border: InputBorder.none,
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                      ),
+                    ),
+                  ),
+
+                  // Filter Kategori Perjalanan Terstruktur (5 Kluster Utama)
+                  SizedBox(
+                    height: 36,
+                    child: ListView(
+                      scrollDirection: Axis.horizontal,
+                      children: [
+                        'Semua',
+                        'Alam & Geopark',
+                        'Budaya & Nagari',
+                        'Hidden Gem',
+                        'Religi',
+                        'Kuliner',
+                      ].map((category) {
+                        final isSelected = _openTripFilterCategory == category;
+                        return Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: FilterChip(
+                            selected: isSelected,
+                            label: Text(
+                              category,
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: isSelected ? Colors.white : AppColors.forest,
+                              ),
+                            ),
+                            backgroundColor: Colors.white,
+                            selectedColor: AppColors.forest,
+                            checkmarkColor: Colors.white,
+                            side: BorderSide(
+                              color: isSelected ? AppColors.forest : AppColors.sageBorder,
+                            ),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 0),
+                            onSelected: (val) {
+                              setState(() {
+                                _openTripFilterCategory = category;
+                              });
+                            },
+                          ),
+                        );
+                      }).toList(),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+
+                  // Daftar Kartu Open Trip
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Jadwal Trip Go Terbuka (${filteredTrips.length})',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.ink,
+                          ),
                         ),
                       ),
-                      const SizedBox(width: 6),
-                      Tooltip(
-                        message: 'Atur & Kelola Open Trip',
-                        child: InkWell(
-                          mouseCursor: SystemMouseCursors.click,
-                          onTap: _openOrganizerHubModal,
-                          borderRadius: BorderRadius.circular(20),
-                          child: Container(
-                            width: 32,
-                            height: 32,
-                            decoration: BoxDecoration(
-                              color: AppColors.forest,
-                              shape: BoxShape.circle,
-                              border: Border.all(color: AppColors.sageBorder),
-                            ),
-                            alignment: Alignment.center,
-                            child: const Icon(
-                              Icons.manage_accounts_rounded,
-                              size: 16,
-                              color: AppColors.cream,
-                            ),
-                          ),
+                      const SizedBox(width: 8),
+                      const Text(
+                        '1 Destinasi Tunggal',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.muted,
                         ),
                       ),
                     ],
                   ),
-                ],
-              ),
-              const SizedBox(height: 4),
-              const Text(
-                'Jelajahi destinasi impian bareng teman baru & pemandu lokal berlisensi — aman, terarah, dan seru!',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w500,
-                  color: AppColors.muted,
-                  height: 1.35,
-                ),
-              ),
-            ],
-          ),
-        ),
+                  const SizedBox(height: 10),
 
-        // Scrollable Body: Langsung Jadwal Trip Go Terbuka + Tombol Open Trip di bawah (seperti Usul Wisata di Beranda)
-        Expanded(
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 116),
-            children: [
-              // Pencarian Trip Go
-              Container(
-                margin: const EdgeInsets.only(bottom: 12),
-                decoration: BoxDecoration(
-                  color: AppColors.bgCard,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: AppColors.warmBorder),
-                ),
-                child: TextField(
-                  onChanged: (val) => setState(() => _tripGoSearchQuery = val),
-                  style: const TextStyle(fontSize: 13, color: AppColors.ink),
-                  decoration: InputDecoration(
-                    hintText: 'Cari Trip Go, destinasi, atau pemandu...',
-                    hintStyle: const TextStyle(fontSize: 12.5, color: AppColors.muted),
-                    prefixIcon: const Icon(Icons.search_rounded, size: 20, color: AppColors.forest),
-                    suffixIcon: _tripGoSearchQuery.isNotEmpty
-                        ? IconButton(
-                            icon: const Icon(Icons.close_rounded, size: 18, color: AppColors.muted),
-                            onPressed: () => setState(() => _tripGoSearchQuery = ''),
-                          )
-                        : null,
-                    border: InputBorder.none,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-                  ),
-                ),
-              ),
-
-              // Filter Kategori Perjalanan Terstruktur (5 Kluster Utama)
-              SizedBox(
-                height: 36,
-                child: ListView(
-                  scrollDirection: Axis.horizontal,
-                  children: [
-                    'Semua',
-                    'Alam & Geopark',
-                    'Budaya & Nagari',
-                    'Hidden Gem',
-                    'Religi',
-                    'Kuliner',
-                  ].map((category) {
-                    final isSelected = _openTripFilterCategory == category;
-                    return Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: FilterChip(
-                        selected: isSelected,
-                        label: Text(
-                          category,
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: isSelected ? Colors.white : AppColors.forest,
-                          ),
+                  if (filteredTrips.isEmpty)
+                    Container(
+                      padding: const EdgeInsets.all(24),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: AppColors.sageBorder),
+                      ),
+                      child: const Center(
+                        child: Text(
+                          'Belum ada Trip Go untuk pencarian atau kategori ini.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(fontSize: 12, color: AppColors.muted, height: 1.4),
                         ),
-                        backgroundColor: Colors.white,
-                        selectedColor: AppColors.forest,
-                        checkmarkColor: Colors.white,
-                        side: BorderSide(
-                          color: isSelected ? AppColors.forest : AppColors.sageBorder,
-                        ),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 0),
-                        onSelected: (val) {
+                      ),
+                    )
+                  else
+                    ...filteredTrips.map((trip) {
+                      return OpenTripCard(
+                        trip: trip,
+                        isOrganizerView: false,
+                        onTripUpdated: _syncReadinessReminderNotifications,
+                        onTripDeleted: (deletedId) {
                           setState(() {
-                            _openTripFilterCategory = category;
+                            _activeOpenTrips.removeWhere((t) => t.id == deletedId);
                           });
                         },
-                      ),
-                    );
-                  }).toList(),
-                ),
-              ),
-              const SizedBox(height: 14),
-
-              // Daftar Kartu Open Trip
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Jadwal Trip Go Terbuka (${filteredTrips.length})',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 14.5,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.ink,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  const Text(
-                    '1 Destinasi Tunggal',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.muted,
-                    ),
-                  ),
+                        onOpenDestination360: () {
+                          final matched = _findDestinationForTrip(trip.singleDestination);
+                          _open360AndDenahModal(matched);
+                        },
+                        onOpenDestinationReviews: () {
+                          final matched = _findDestinationForTrip(trip.singleDestination);
+                          _openDestinationDetailModal(matched, initialSection: 2);
+                        },
+                      );
+                    }),
                 ],
               ),
-              const SizedBox(height: 10),
-
-              if (filteredTrips.isEmpty)
-                Container(
-                  padding: const EdgeInsets.all(24),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: AppColors.sageBorder),
-                  ),
-                  child: const Center(
-                    child: Text(
-                      'Belum ada Trip Go untuk pencarian atau kategori ini.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 12, color: AppColors.muted, height: 1.4),
-                    ),
-                  ),
-                )
-              else
-                ...filteredTrips.map((trip) {
-                  return OpenTripCard(
-                    trip: trip,
-                    isOrganizerView: false,
-                    onTripUpdated: _syncReadinessReminderNotifications,
-                    onTripDeleted: (deletedId) {
-                      setState(() {
-                        _activeOpenTrips.removeWhere((t) => t.id == deletedId);
-                      });
-                    },
-                    onOpenDestination360: () {
-                      final matched = _findDestinationForTrip(trip.singleDestination);
-                      _open360AndDenahModal(matched);
-                    },
-                    onOpenDestinationReviews: () {
-                      final matched = _findDestinationForTrip(trip.singleDestination);
-                      _openDestinationDetailModal(matched, initialSection: 2);
-                    },
-                  );
-                }),
-
-            ],
-          ),
+            ),
+          ],
         ),
-      ],
-    ),
 
         // Floating Action Button "+ Open Trip" (seragam 1:1 dengan "+ Usul Wisata" di Beranda)
         Positioned(
