@@ -34,6 +34,7 @@ dependencies:
   share_plus: ^10.1.4
   shared_preferences: ^2.3.3
   web: ^1.1.0
+  webview_flutter: ^4.10.0
   pdf: ^3.13.1
   printing: ^5.15.1
   qr_flutter: ^4.1.0
@@ -55,3 +56,4 @@ flutter:
     - assets/images/ikon-peta/
     - assets/images/ikon-detail/
     - assets/audio/
+    - assets/html/
