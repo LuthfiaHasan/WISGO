@@ -3187,11 +3187,13 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
         .any((t) => t.verificationStatus == TripVerificationStatus.pendingAdmin);
 
     final publicApprovedTrips = _activeOpenTrips
-        .where((t) => t.verificationStatus == TripVerificationStatus.approved)
+        .where((t) =>
+            !t.isCreatedByCurrentUser &&
+            t.verificationStatus == TripVerificationStatus.approved)
         .toList();
 
     final q = _tripGoSearchQuery.trim().toLowerCase();
-    final filteredTrips = publicApprovedTrips.where((t) {
+    bool matchesTripFilter(OpenTripItem t) {
       final catMatch = _openTripFilterCategory == 'Semua' ||
           t.category == _openTripFilterCategory;
       if (!catMatch) return false;
@@ -3200,7 +3202,10 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
           t.singleDestination.toLowerCase().contains(q) ||
           t.organizer.name.toLowerCase().contains(q) ||
           t.category.toLowerCase().contains(q);
-    }).toList();
+    }
+
+    final filteredMyTrips = myOrganizerTrips.where(matchesTripFilter).toList();
+    final filteredTrips = publicApprovedTrips.where(matchesTripFilter).toList();
 
     return Stack(
       children: [
@@ -3418,7 +3423,99 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                   ),
                   const SizedBox(height: 14),
 
-                  // Daftar Kartu Open Trip
+                  // 1. Prioritas Penyelenggara: OPEN TRIP SAYA (Card sama + tombol Edit Open Trip)
+                  if (filteredMyTrips.isNotEmpty) ...[
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'OPEN TRIP SAYA (${filteredMyTrips.length})',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w900,
+                              color: AppColors.forest,
+                              letterSpacing: 0.2,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        InkWell(
+                          onTap: _openOrganizerHubModal,
+                          borderRadius: BorderRadius.circular(12),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 9,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.sage,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: AppColors.sageBorder),
+                            ),
+                            child: const Text(
+                              'Prioritas Penyelenggara',
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.forest,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    ...filteredMyTrips.map((trip) {
+                      return OpenTripCard(
+                        trip: trip,
+                        isOrganizerView: true,
+                        onTripEdited: (updated) {
+                          setState(() {
+                            final idx = _activeOpenTrips
+                                .indexWhere((t) => t.id == updated.id);
+                            if (idx != -1) {
+                              _activeOpenTrips[idx] = updated;
+                            }
+                          });
+                          _syncReadinessReminderNotifications();
+                        },
+                        onTripUpdated: _syncReadinessReminderNotifications,
+                        onTripDeleted: (deletedId) {
+                          setState(() {
+                            _activeOpenTrips.removeWhere((t) => t.id == deletedId);
+                          });
+                        },
+                        onSimulateAdminApprove: () {
+                          setState(() {
+                            trip.verificationStatus =
+                                TripVerificationStatus.approved;
+                          });
+                          OrganizerNotificationBridge.emit(
+                            tripId: trip.id,
+                            tripTitle: trip.title,
+                            approved: true,
+                          );
+                          _syncReadinessReminderNotifications();
+                        },
+                        onOpenDestination360: () {
+                          final matched =
+                              _findDestinationForTrip(trip.singleDestination);
+                          _open360AndDenahModal(matched);
+                        },
+                        onOpenDestinationReviews: () {
+                          final matched =
+                              _findDestinationForTrip(trip.singleDestination);
+                          _openDestinationDetailModal(matched, initialSection: 2);
+                        },
+                      );
+                    }),
+                    const SizedBox(height: 8),
+                  ],
+
+                  // 2. Daftar Kartu Open Trip Terbuka (Peserta / Wisatawan)
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [

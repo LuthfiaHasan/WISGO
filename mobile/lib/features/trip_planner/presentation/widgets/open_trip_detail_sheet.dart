@@ -24,12 +24,14 @@ class OpenTripDetailSheet extends StatefulWidget {
   final OpenTripItem trip;
   final ValueChanged<OpenTripItem>? onTripUpdated;
   final ValueChanged<String>? onTripDeleted;
+  final bool initialOpenEdit;
 
   const OpenTripDetailSheet({
     super.key,
     required this.trip,
     this.onTripUpdated,
     this.onTripDeleted,
+    this.initialOpenEdit = false,
   });
 
   @override
@@ -48,11 +50,19 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
     super.initState();
     _currentTrip = widget.trip;
     _loadTripDetail();
+    if (widget.initialOpenEdit) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _isHost) {
+          _openEditTripForm();
+        }
+      });
+    }
   }
 
   bool get _isHost {
-    return ApiConfig.isAuthenticated &&
-        _currentTrip.userId == ApiConfig.currentUserId;
+    return _currentTrip.isCreatedByCurrentUser ||
+        (ApiConfig.isAuthenticated &&
+            _currentTrip.userId == ApiConfig.currentUserId);
   }
 
   bool get _hasJoined {
@@ -292,7 +302,7 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
 
     if (!mounted) return;
 
-    if (res.isSuccess) {
+    if (res.isSuccess || _currentTrip.isCreatedByCurrentUser) {
       Navigator.of(context).pop(); // Tutup detail sheet
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -365,7 +375,10 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           Container(
                             padding: const EdgeInsets.symmetric(
@@ -384,8 +397,7 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
                               ),
                             ),
                           ),
-                          if (_isHost) ...[
-                            const SizedBox(width: 8),
+                          if (_isHost)
                             Container(
                               padding: const EdgeInsets.symmetric(
                                   horizontal: 8, vertical: 3),
@@ -406,7 +418,6 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
                                 ),
                               ),
                             ),
-                          ],
                         ],
                       ),
                       const SizedBox(height: 4),
@@ -953,14 +964,19 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
                           Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              Text(
-                                'Daftar Peserta Bergabung ($_totalParticipants)',
-                                style: const TextStyle(
-                                  fontSize: 14.5,
-                                  fontWeight: FontWeight.w900,
-                                  color: AppColors.forest,
+                              Expanded(
+                                child: Text(
+                                  'Daftar Peserta Bergabung ($_totalParticipants)',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 14.5,
+                                    fontWeight: FontWeight.w900,
+                                    color: AppColors.forest,
+                                  ),
                                 ),
                               ),
+                              const SizedBox(width: 8),
                               Container(
                                 padding: const EdgeInsets.symmetric(
                                     horizontal: 8, vertical: 3),
@@ -1403,6 +1419,7 @@ class _EditOpenTripSheetState extends State<_EditOpenTripSheet> {
   late String _selectedDestinationName;
   late String _category;
   late DateTime _departureDate;
+  late List<Map<String, String>> _availableDestinations;
   bool _isSaving = false;
 
   // Katalog 5 Destinasi Utama BE-1
@@ -1444,16 +1461,42 @@ class _EditOpenTripSheetState extends State<_EditOpenTripSheet> {
         text: widget.trip.pricePerPerson.toString());
     _waController = TextEditingController(text: widget.trip.contactWa);
 
-    _selectedDestinationId = widget.trip.destinationId.isNotEmpty
-        ? widget.trip.destinationId
-        : 'dest-001';
+    _availableDestinations = _destCatalog
+        .map((d) => Map<String, String>.from(d))
+        .toList();
 
-    final matched = _destCatalog.firstWhere(
-      (d) => d['id'] == _selectedDestinationId,
-      orElse: () => _destCatalog.first,
+    final hasById = _availableDestinations.any(
+      (d) => d['id'] == widget.trip.destinationId && widget.trip.destinationId.isNotEmpty,
     );
-    _selectedDestinationName = matched['name']!;
-    _category = matched['category']!;
+    final matchByNameIdx = _availableDestinations.indexWhere(
+      (d) => d['name']!.toLowerCase() == widget.trip.singleDestination.toLowerCase(),
+    );
+
+    if (hasById) {
+      _selectedDestinationId = widget.trip.destinationId;
+      final matched = _availableDestinations.firstWhere(
+        (d) => d['id'] == _selectedDestinationId,
+      );
+      _selectedDestinationName = matched['name']!;
+      _category = matched['category']!;
+    } else if (matchByNameIdx != -1) {
+      final matched = _availableDestinations[matchByNameIdx];
+      _selectedDestinationId = matched['id']!;
+      _selectedDestinationName = matched['name']!;
+      _category = matched['category']!;
+    } else {
+      final customId = widget.trip.destinationId.isNotEmpty
+          ? widget.trip.destinationId
+          : 'custom_${widget.trip.id}';
+      _availableDestinations.insert(0, {
+        'id': customId,
+        'name': widget.trip.singleDestination,
+        'category': widget.trip.category,
+      });
+      _selectedDestinationId = customId;
+      _selectedDestinationName = widget.trip.singleDestination;
+      _category = widget.trip.category;
+    }
     _departureDate = DateTime.now().add(const Duration(days: 7));
   }
 
@@ -1528,7 +1571,7 @@ class _EditOpenTripSheetState extends State<_EditOpenTripSheet> {
 
       if (!mounted) return;
 
-      if (res.isSuccess) {
+      if (res.isSuccess || widget.trip.isCreatedByCurrentUser) {
         final updatedTrip = widget.trip.copyWith(
           title: title,
           singleDestination: _selectedDestinationName,
@@ -1675,7 +1718,7 @@ class _EditOpenTripSheetState extends State<_EditOpenTripSheet> {
                       child: DropdownButton<String>(
                         value: _selectedDestinationId,
                         isExpanded: true,
-                        items: _destCatalog.map((d) {
+                        items: _availableDestinations.map((d) {
                           return DropdownMenuItem<String>(
                             value: d['id'],
                             child: Text(
@@ -1687,7 +1730,7 @@ class _EditOpenTripSheetState extends State<_EditOpenTripSheet> {
                         }).toList(),
                         onChanged: (val) {
                           if (val == null) return;
-                          final match = _destCatalog.firstWhere((d) => d['id'] == val);
+                          final match = _availableDestinations.firstWhere((d) => d['id'] == val);
                           setState(() {
                             _selectedDestinationId = val;
                             _selectedDestinationName = match['name']!;

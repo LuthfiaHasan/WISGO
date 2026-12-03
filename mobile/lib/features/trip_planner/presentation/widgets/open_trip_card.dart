@@ -9,6 +9,7 @@ import 'destination_panorama_sheet.dart';
 import 'destination_weather_sheet.dart';
 import 'google_maps_meeting_point_sheet.dart';
 import 'open_trip_detail_sheet.dart';
+import 'open_trip_participants_sheet.dart';
 import 'open_trip_payment_sheet.dart';
 import 'organizer_rating_dialog.dart';
 import 'trip_go_agreement_dialog.dart';
@@ -20,6 +21,7 @@ import 'verified_organizer_sheet.dart';
 class OpenTripCard extends StatefulWidget {
   final OpenTripItem trip;
   final VoidCallback? onTripUpdated;
+  final ValueChanged<OpenTripItem>? onTripEdited;
   final ValueChanged<String>? onTripDeleted;
   final VoidCallback? onOpenDestination360;
   final VoidCallback? onOpenDestinationReviews;
@@ -30,6 +32,7 @@ class OpenTripCard extends StatefulWidget {
     super.key,
     required this.trip,
     this.onTripUpdated,
+    this.onTripEdited,
     this.onTripDeleted,
     this.onOpenDestination360,
     this.onOpenDestinationReviews,
@@ -51,14 +54,18 @@ class _OpenTripCardState extends State<OpenTripCard> {
         );
   }
 
-  void _openDetailSheet() {
+  void _openDetailSheet({bool initialOpenEdit = false}) {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (_) => OpenTripDetailSheet(
         trip: widget.trip,
-        onTripUpdated: (updated) => widget.onTripUpdated?.call(),
+        initialOpenEdit: initialOpenEdit,
+        onTripUpdated: (updated) {
+          widget.onTripEdited?.call(updated);
+          widget.onTripUpdated?.call();
+        },
         onTripDeleted: widget.onTripDeleted,
       ),
     );
@@ -745,29 +752,69 @@ class _OpenTripCardState extends State<OpenTripCard> {
                             ],
                           ),
                         ),
-                        SizedBox(
-                          width: double.infinity,
-                          height: 42,
-                          child: ElevatedButton.icon(
-                            onPressed: widget.onSimulateAdminApprove,
-                            icon: const Icon(Icons.verified_rounded, size: 16),
-                            label: const Text(
-                              'Simulasi ACC Admin (Uji Coba)',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w800,
+                        Row(
+                          children: [
+                            Expanded(
+                              flex: 3,
+                              child: SizedBox(
+                                height: 42,
+                                child: ElevatedButton.icon(
+                                  onPressed: widget.onSimulateAdminApprove,
+                                  icon: const Icon(Icons.verified_rounded, size: 16),
+                                  label: const Text(
+                                    'ACC Admin (Uji)',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: AppColors.forest,
+                                    foregroundColor: AppColors.cream,
+                                    elevation: 0,
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius:
+                                          BorderRadius.circular(AppRadius.sm),
+                                    ),
+                                  ),
+                                ),
                               ),
                             ),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: AppColors.forest,
-                              foregroundColor: AppColors.cream,
-                              elevation: 0,
-                              shape: RoundedRectangleBorder(
-                                borderRadius:
-                                    BorderRadius.circular(AppRadius.sm),
+                            const SizedBox(width: AppSpacing.sm),
+                            Expanded(
+                              flex: 2,
+                              child: SizedBox(
+                                height: 42,
+                                child: OutlinedButton.icon(
+                                  onPressed: () =>
+                                      _openDetailSheet(initialOpenEdit: true),
+                                  icon: const Icon(Icons.edit_rounded, size: 15),
+                                  label: const Text(
+                                    'Edit Trip',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: AppColors.forest,
+                                    side: const BorderSide(
+                                      color: AppColors.sageBorder,
+                                      width: 1.3,
+                                    ),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius:
+                                          BorderRadius.circular(AppRadius.sm),
+                                    ),
+                                  ),
+                                ),
                               ),
                             ),
-                          ),
+                          ],
                         ),
                       ] else ...[
                         Row(
@@ -820,6 +867,90 @@ class _OpenTripCardState extends State<OpenTripCard> {
                               child: SizedBox(
                                 height: 42,
                                 child: OutlinedButton.icon(
+                                  onPressed: () =>
+                                      _openDetailSheet(initialOpenEdit: true),
+                                  icon: const Icon(
+                                    Icons.edit_rounded,
+                                    size: 15,
+                                  ),
+                                  label: const Text(
+                                    'Edit Open Trip',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: AppColors.forest,
+                                    side: const BorderSide(
+                                      color: AppColors.forest,
+                                      width: 1.3,
+                                    ),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius:
+                                          BorderRadius.circular(AppRadius.sm),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: AppSpacing.sm),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: SizedBox(
+                                height: 38,
+                                child: OutlinedButton.icon(
+                                  onPressed: () {
+                                    showModalBottomSheet(
+                                      context: context,
+                                      isScrollControlled: true,
+                                      backgroundColor: Colors.transparent,
+                                      builder: (_) => OpenTripParticipantsSheet(
+                                        trip: trip,
+                                        onUpdated: () {
+                                          if (mounted) setState(() {});
+                                          widget.onTripUpdated?.call();
+                                        },
+                                      ),
+                                    );
+                                  },
+                                  icon: const Icon(
+                                    Icons.people_alt_rounded,
+                                    size: 15,
+                                  ),
+                                  label: Text(
+                                    'Peserta (${trip.participants.length})',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: AppColors.forest,
+                                    side: const BorderSide(
+                                      color: AppColors.sageBorder,
+                                      width: 1.2,
+                                    ),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius:
+                                          BorderRadius.circular(AppRadius.sm),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: AppSpacing.sm),
+                            Expanded(
+                              child: SizedBox(
+                                height: 38,
+                                child: OutlinedButton.icon(
                                   onPressed: () {
                                     showModalBottomSheet(
                                       context: context,
@@ -846,7 +977,7 @@ class _OpenTripCardState extends State<OpenTripCard> {
                                     foregroundColor: AppColors.forest,
                                     side: const BorderSide(
                                       color: AppColors.sageBorder,
-                                      width: 1.3,
+                                      width: 1.2,
                                     ),
                                     shape: RoundedRectangleBorder(
                                       borderRadius:

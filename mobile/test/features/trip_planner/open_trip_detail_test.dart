@@ -313,5 +313,42 @@ void main() {
       expect(find.text('WISGO TRIP GO'), findsOneWidget);
       expect(find.text('Biaya / Org'), findsOneWidget);
     });
+
+    testWidgets('8. OpenTripCard mode penyelenggara menampilkan tombol Edit Open Trip dan Detail Sheet memberi akses host', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(430, 932));
+      ApiConfig.clearAuth();
+
+      final creatorTrip = testTrip.copyWith(isCreatedByCurrentUser: true);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: OpenTripCard(
+                trip: creatorTrip,
+                isOrganizerView: true,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Atur Rencana & Persiapan'), findsOneWidget);
+      expect(find.text('Edit Open Trip'), findsOneWidget);
+      expect(find.text('Chat Peserta'), findsOneWidget);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: OpenTripDetailSheet(trip: creatorTrip),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Edit Trip Go'), findsOneWidget);
+      expect(find.text('Hapus Trip'), findsOneWidget);
+    });
   });
 }

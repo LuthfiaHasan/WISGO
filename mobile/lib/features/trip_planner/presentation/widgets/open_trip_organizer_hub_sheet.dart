@@ -3,6 +3,7 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../saved/services/destination_review_store.dart';
 import '../../models/open_trip_model.dart';
 import 'open_trip_create_sheet.dart';
+import 'open_trip_detail_sheet.dart';
 import 'open_trip_participants_sheet.dart';
 import 'trip_group_chat_sheet.dart';
 import 'trip_planner_detail_sheet.dart';
@@ -685,6 +686,52 @@ class _OpenTripOrganizerHubSheetState extends State<OpenTripOrganizerHubSheet> {
                                       ),
                                     ),
                                 ],
+                              ),
+                              const SizedBox(height: 8),
+                              SizedBox(
+                                width: double.infinity,
+                                child: OutlinedButton.icon(
+                                  onPressed: () {
+                                    showModalBottomSheet<void>(
+                                      context: context,
+                                      isScrollControlled: true,
+                                      backgroundColor: Colors.transparent,
+                                      builder: (_) => OpenTripDetailSheet(
+                                        trip: trip,
+                                        initialOpenEdit: true,
+                                        onTripUpdated: (updated) {
+                                          setState(() {
+                                            final idx = widget.allTrips
+                                                .indexWhere((t) => t.id == updated.id);
+                                            if (idx != -1) {
+                                              widget.allTrips[idx] = updated;
+                                            }
+                                          });
+                                          widget.onTripsChanged();
+                                        },
+                                        onTripDeleted: (deletedId) {
+                                          setState(() {
+                                            widget.allTrips
+                                                .removeWhere((t) => t.id == deletedId);
+                                          });
+                                          widget.onTripsChanged();
+                                        },
+                                      ),
+                                    );
+                                  },
+                                  icon: const Icon(Icons.edit_rounded, size: 15),
+                                  label: const Text(
+                                    'Edit Open Trip',
+                                    style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
+                                  ),
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: AppColors.forest,
+                                    side: const BorderSide(color: AppColors.forest),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                  ),
+                                ),
                               ),
                             ],
                           ],
