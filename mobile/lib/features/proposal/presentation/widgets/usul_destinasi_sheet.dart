@@ -1,6 +1,6 @@
 import 'dart:async';
-import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../../core/network/api_config.dart';
@@ -8,7 +8,6 @@ import '../../../../core/services/network_gps_monitor_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/wisgo_facility_icon.dart';
 import '../../../fair_price/data/models/fair_price_tariff_model.dart';
-import '../../../fe1_visual_map/map_explore_shunlu/widgets/sumbar_real_map_widget.dart';
 
 class _SubmittedLocationRecord {
   final String normalizedName;
@@ -92,19 +91,12 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
   final TextEditingController _descController = TextEditingController();
   late final TextEditingController _proposerController;
   final TextEditingController _gpsController = TextEditingController();
-  final TextEditingController _locationSearchController = TextEditingController();
-  final FocusNode _locationSearchFocusNode = FocusNode();
-  final ScrollController _locationDropdownScrollController = ScrollController();
   final TextEditingController _tipsController = TextEditingController();
   final TextEditingController _vehicleAccessController = TextEditingController();
 
   String? _gpsStatusMessage;
+  bool _gpsStatusIsError = false;
   bool _isDetectingGps = false;
-  bool _isLocationDropdownOpen = false;
-  bool _showManualGpsField = false;
-  String _locationSearchQuery = '';
-  String _selectedLocationLabel = 'Lokasi Anda Saat Ini (GPS Perangkat)';
-  String? _customGoogleMapsQuery;
   Timer? _gpsTimeoutTimer;
 
   // Pilihan Form
@@ -257,8 +249,8 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
     _gpsController.text =
         '${initialPos.latitude.toStringAsFixed(6)}, ${initialPos.longitude.toStringAsFixed(6)}';
     if (NetworkGpsMonitorService.instance.isGpsLocked) {
-      _selectedLocationLabel = 'Lokasi Anda Saat Ini (GPS Aktif)';
       _gpsStatusMessage = NetworkGpsMonitorService.instance.gpsNote;
+      _gpsStatusIsError = false;
     } else {
       unawaited(_detectCurrentGpsLocation(silent: true));
     }
@@ -271,12 +263,116 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
     _descController.dispose();
     _proposerController.dispose();
     _gpsController.dispose();
-    _locationSearchController.dispose();
-    _locationSearchFocusNode.dispose();
-    _locationDropdownScrollController.dispose();
     _tipsController.dispose();
     _vehicleAccessController.dispose();
     super.dispose();
+  }
+
+  ({double lat, double lng})? _extractGoogleMapsCoordinates(String raw) {
+    final decoded = Uri.decodeFull(raw.trim());
+    if (decoded.isEmpty) return null;
+
+    final patterns = <RegExp>[
+      // !3d-0.3051!4d100.3692 (Google Maps place URL)
+      RegExp(r'!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)'),
+      // @-0.3051,100.3692,17z or q=-0.3051,100.3692 or geo:-0.3051,100.3692
+      RegExp(
+        r'(?:@|[?&](?:q|query|ll|center)=|geo:)(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)',
+      ),
+      // Plain coordinates: -0.3051, 100.3692 or -0.3051 100.3692
+      RegExp(r'(-?\d+\.\d+)\s*[,\s]\s*(-?\d+\.\d+)'),
+    ];
+
+    for (final regex in patterns) {
+      final match = regex.firstMatch(decoded);
+      if (match == null) continue;
+      final lat = double.tryParse(match.group(1)!);
+      final lng = double.tryParse(match.group(2)!);
+      if (lat != null &&
+          lng != null &&
+          lat >= -90 &&
+          lat <= 90 &&
+          lng >= -180 &&
+          lng <= 180) {
+        return (lat: lat, lng: lng);
+      }
+    }
+    return null;
+  }
+
+  void _applyGoogleMapsInput(String raw, {bool fromPasteAction = false}) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) {
+      setState(() {
+        _gpsStatusMessage = fromPasteAction
+            ? 'Clipboard kosong — salin koordinat atau tautan pin dari Google Maps dulu.'
+            : null;
+        _gpsStatusIsError = fromPasteAction;
+      });
+      return;
+    }
+
+    final coords = _extractGoogleMapsCoordinates(trimmed);
+    if (coords != null) {
+      final formatted =
+          '${coords.lat.toStringAsFixed(6)}, ${coords.lng.toStringAsFixed(6)}';
+      final isUrlOrPaste = fromPasteAction ||
+          trimmed.contains('http') ||
+          trimmed.contains('@') ||
+          trimmed.contains('geo:') ||
+          trimmed.contains('!3d');
+      setState(() {
+        if (isUrlOrPaste && _gpsController.text != formatted) {
+          _gpsController.value = TextEditingValue(
+            text: formatted,
+            selection: TextSelection.collapsed(offset: formatted.length),
+          );
+        }
+        _gpsStatusMessage = isUrlOrPaste
+            ? 'Koordinat berhasil disalin dari Google Maps ✓'
+            : 'Koordinat GPS valid & siap dipakai Detail Destinasi ✓';
+        _gpsStatusIsError = false;
+        _validationError = null;
+      });
+      return;
+    }
+
+    if (trimmed.contains('goo.gl') || trimmed.contains('maps.app')) {
+      setState(() {
+        _gpsStatusMessage =
+            'Link pendek Google Maps belum memuat angka koordinat — buka pinnya di Google Maps lalu salin angkanya (contoh: -0.305500, 100.369200).';
+        _gpsStatusIsError = true;
+      });
+      return;
+    }
+
+    if (fromPasteAction) {
+      setState(() {
+        _gpsStatusMessage =
+            'Teks clipboard belum berisi koordinat Google Maps yang valid.';
+        _gpsStatusIsError = true;
+      });
+    } else {
+      setState(() {
+        _gpsStatusMessage =
+            'Masukkan koordinat (-0.305500, 100.369200) atau tempel tautan dari Google Maps.';
+        _gpsStatusIsError = false;
+      });
+    }
+  }
+
+  Future<void> _pasteFromGoogleMapsClipboard() async {
+    try {
+      final data = await Clipboard.getData(Clipboard.kTextPlain);
+      if (!mounted) return;
+      _applyGoogleMapsInput(data?.text ?? '', fromPasteAction: true);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _gpsStatusMessage = 'Gagal membaca clipboard perangkat.';
+        _gpsStatusIsError = true;
+      });
+    }
   }
 
   Future<void> _detectCurrentGpsLocation({bool silent = false}) async {
@@ -285,6 +381,7 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
       setState(() {
         _isDetectingGps = true;
         _gpsStatusMessage = 'Mendeteksi posisi GPS perangkat Anda saat ini…';
+        _gpsStatusIsError = false;
       });
     }
 
@@ -303,12 +400,8 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
         _isDetectingGps = false;
         _gpsController.text =
             '${pos.latitude.toStringAsFixed(6)}, ${pos.longitude.toStringAsFixed(6)}';
-        _customGoogleMapsQuery = null;
-        _selectedLocationLabel = NetworkGpsMonitorService.instance.isGpsLocked
-            ? 'Lokasi Anda Saat Ini (GPS Terkunci ✓)'
-            : 'Lokasi Saat Ini (Area Sumatera Barat)';
         _gpsStatusMessage = NetworkGpsMonitorService.instance.gpsNote;
-        _isLocationDropdownOpen = false;
+        _gpsStatusIsError = false;
         _validationError = null;
       });
     } catch (_) {
@@ -316,18 +409,21 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
       setState(() {
         _isDetectingGps = false;
         _gpsStatusMessage = NetworkGpsMonitorService.instance.gpsNote;
+        _gpsStatusIsError = false;
       });
     }
   }
 
-  Future<void> _openGoogleMapsForSelectedLocation([String? queryOverride]) async {
-    final customQuery = queryOverride ?? _customGoogleMapsQuery;
-    final gpsText = _gpsController.text.replaceAll(' ', '');
-    final url = (customQuery != null && customQuery.trim().isNotEmpty)
-        ? 'https://www.google.com/maps/search/?api=1&query=${Uri.encodeComponent(customQuery.trim())}'
-        : 'https://www.google.com/maps/search/?api=1&query=$gpsText';
+  Future<void> _openGoogleMapsPicker() async {
+    final coords = _extractGoogleMapsCoordinates(_gpsController.text);
+    final typedName = _nameController.text.trim();
+    final query = typedName.isNotEmpty
+        ? Uri.encodeComponent('$typedName, $_selectedRegion, Sumatera Barat')
+        : (coords != null
+            ? '${coords.lat.toStringAsFixed(6)},${coords.lng.toStringAsFixed(6)}'
+            : Uri.encodeComponent('$_selectedRegion, Sumatera Barat'));
 
-    final uri = Uri.parse(url);
+    final uri = Uri.parse('https://www.google.com/maps/search/?api=1&query=$query');
     bool launched = false;
     try {
       launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
@@ -338,37 +434,9 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
     if (!launched) {
       setState(() {
         _gpsStatusMessage =
-            'Tautan Google Maps siap untuk $_selectedLocationLabel ($gpsText)';
+            'Buka Google Maps di perangkat, tahan titik lokasi baru, lalu salin koordinat/link ke kolom ini.';
+        _gpsStatusIsError = false;
       });
-    }
-  }
-
-  void _selectPresetMapDestination(
-    SumbarMapDestination dest, {
-    bool openMaps = false,
-  }) {
-    setState(() {
-      _gpsController.text =
-          '${dest.position.latitude.toStringAsFixed(6)}, ${dest.position.longitude.toStringAsFixed(6)}';
-      _selectedLocationLabel = '${dest.name} (${dest.region})';
-      _locationSearchController.text = dest.name;
-      _locationSearchQuery = '';
-      _customGoogleMapsQuery = '${dest.name}, ${dest.region}, Sumatera Barat';
-      _isLocationDropdownOpen = false;
-      _validationError = null;
-      _gpsStatusMessage =
-          'Titik GPS otomatis terisi dari ${dest.name} (${_gpsController.text})';
-      for (final reg in _regions) {
-        final shortReg = reg.replaceFirst(RegExp(r'^(Kab\.|Kota)\s+'), '');
-        if (dest.region.toLowerCase().contains(shortReg.toLowerCase())) {
-          _selectedRegion = reg;
-          break;
-        }
-      }
-    });
-    _locationSearchFocusNode.unfocus();
-    if (openMaps) {
-      _openGoogleMapsForSelectedLocation();
     }
   }
 
@@ -429,12 +497,9 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
   }
 
   String _normalizeGpsKey(String input) {
-    final parts = input.split(',');
-    if (parts.length != 2) return input.trim();
-    final lat = double.tryParse(parts[0].trim());
-    final lng = double.tryParse(parts[1].trim());
-    if (lat == null || lng == null) return input.trim();
-    return '${lat.toStringAsFixed(3)},${lng.toStringAsFixed(3)}';
+    final coords = _extractGoogleMapsCoordinates(input);
+    if (coords == null) return input.trim();
+    return '${coords.lat.toStringAsFixed(3)},${coords.lng.toStringAsFixed(3)}';
   }
 
   _DuplicateMatchInfo? _findDuplicateLocation(String rawName, String rawGps) {
@@ -1055,7 +1120,7 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
               ),
               const SizedBox(height: 16),
 
-              // 6. Lokasi & Titik Koordinat GPS * (Auto Lokasi Sekarang + Search Google Maps)
+              // 6. Lokasi & Titik Koordinat GPS * (Salin dari Google Maps / Lokasi Sekarang)
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
@@ -1111,133 +1176,139 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
               ),
               const SizedBox(height: 3),
               const Text(
-                'Otomatis mendeteksi lokasi Anda saat ini, atau cari lokasi wisata untuk diarahkan ke Google Maps.',
+                'Buka Google Maps, salin koordinat atau tautan lokasi wisata baru, lalu tempel di sini.',
                 style: TextStyle(fontSize: 11, color: AppColors.muted),
               ),
               const SizedBox(height: 8),
-              _buildLocationGpsSearchPicker(),
-              const SizedBox(height: 8),
-              Container(
-                padding: const EdgeInsets.all(11),
-                decoration: BoxDecoration(
-                  color: AppColors.creamSubtle,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AppColors.sageBorder),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Icon(
-                          Icons.location_on_rounded,
-                          size: 16,
-                          color: AppColors.danger,
-                        ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                _selectedLocationLabel,
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w800,
-                                  color: AppColors.ink,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                'Koordinat GPS: ${_gpsController.text}',
-                                style: const TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                  fontFamily: 'monospace',
-                                  color: AppColors.forest,
-                                ),
-                              ),
-                            ],
+              TextField(
+                key: const Key('usul_gps_input_field'),
+                controller: _gpsController,
+                onChanged: (val) => _applyGoogleMapsInput(val),
+                decoration: _inputDecoration(
+                  'Tempel koordinat (-0.305500, 100.369200) atau link Google Maps',
+                ).copyWith(
+                  prefixIcon: const Icon(
+                    Icons.location_on_rounded,
+                    size: 18,
+                    color: AppColors.danger,
+                  ),
+                  suffixIcon: _gpsController.text.isNotEmpty
+                      ? IconButton(
+                          tooltip: 'Hapus koordinat',
+                          icon: const Icon(
+                            Icons.close_rounded,
+                            size: 17,
+                            color: AppColors.muted,
                           ),
-                        ),
-                        TextButton(
                           onPressed: () {
-                            setState(() =>
-                                _showManualGpsField = !_showManualGpsField);
+                            setState(() {
+                              _gpsController.clear();
+                              _gpsStatusMessage = null;
+                              _gpsStatusIsError = false;
+                            });
                           },
-                          style: TextButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 2,
-                            ),
-                            minimumSize: Size.zero,
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          ),
-                          child: Text(
-                            _showManualGpsField ? 'Tutup' : 'Edit GPS',
-                            style: const TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.muted,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    if (_gpsStatusMessage != null) ...[
-                      const SizedBox(height: 5),
-                      Text(
-                        _gpsStatusMessage!,
-                        style: const TextStyle(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.success,
-                        ),
-                      ),
-                    ],
-                    if (_showManualGpsField) ...[
-                      const SizedBox(height: 8),
-                      TextField(
-                        controller: _gpsController,
-                        decoration: _inputDecoration(
-                          'Contoh: -0.098412, 100.672195',
-                        ),
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          fontFamily: 'monospace',
-                        ),
-                        onChanged: (_) => setState(() {}),
-                      ),
-                    ],
-                    const SizedBox(height: 8),
-                    SizedBox(
-                      width: double.infinity,
-                      child: OutlinedButton.icon(
-                        onPressed: () => _openGoogleMapsForSelectedLocation(),
-                        icon: const Icon(Icons.map_rounded, size: 15),
-                        label: const Text(
-                          'Buka & Arahkan di Google Maps ↗',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: AppColors.forest,
-                          backgroundColor: Colors.white,
-                          side: const BorderSide(color: AppColors.sageBorder),
-                          padding: const EdgeInsets.symmetric(vertical: 8),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
+                        )
+                      : null,
+                ),
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  fontFamily: 'monospace',
                 ),
               ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      key: const Key('usul_open_gmaps_btn'),
+                      onPressed: _openGoogleMapsPicker,
+                      icon: const Icon(Icons.map_rounded, size: 15),
+                      label: const Text(
+                        'Buka Google Maps ↗',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppColors.forest,
+                        backgroundColor: Colors.white,
+                        side: const BorderSide(color: AppColors.sageBorder),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 9,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      key: const Key('usul_paste_gmaps_btn'),
+                      onPressed: _pasteFromGoogleMapsClipboard,
+                      icon: const Icon(Icons.content_paste_rounded, size: 15),
+                      label: const Text(
+                        'Tempel dari Google',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppColors.forest,
+                        backgroundColor: AppColors.creamSubtle,
+                        side: const BorderSide(color: AppColors.sageBorder),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 9,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              if (_gpsStatusMessage != null) ...[
+                const SizedBox(height: 7),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 7,
+                  ),
+                  decoration: BoxDecoration(
+                    color: _gpsStatusIsError
+                        ? AppColors.dangerBg
+                        : AppColors.creamSubtle,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: _gpsStatusIsError
+                          ? AppColors.danger.withValues(alpha: 0.35)
+                          : AppColors.sageBorder,
+                    ),
+                  ),
+                  child: Text(
+                    _gpsStatusMessage!,
+                    style: TextStyle(
+                      fontSize: 10.8,
+                      fontWeight: FontWeight.w600,
+                      color: _gpsStatusIsError
+                          ? AppColors.danger
+                          : AppColors.success,
+                    ),
+                  ),
+                ),
+              ],
               const SizedBox(height: 16),
 
               // 7. Foto Cover Destinasi *
@@ -1999,271 +2070,6 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
             ],
           ),
         ),
-      ),
-    );
-  }
-
-  Widget _buildLocationGpsSearchPicker() {
-    final q = _locationSearchQuery.trim().toLowerCase();
-    final filtered = kSumbarMapDestinations.where((d) {
-      if (q.isEmpty) return true;
-      return d.name.toLowerCase().contains(q) ||
-          d.region.toLowerCase().contains(q) ||
-          d.category.toLowerCase().contains(q);
-    }).toList();
-    final rawQuery = _locationSearchQuery.trim();
-
-    return TapRegion(
-      onTapOutside: (_) {
-        if (_isLocationDropdownOpen || _locationSearchFocusNode.hasFocus) {
-          setState(() => _isLocationDropdownOpen = false);
-          _locationSearchFocusNode.unfocus();
-        }
-      },
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Container(
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: _isLocationDropdownOpen
-                    ? AppColors.forest
-                    : AppColors.warmBorder,
-                width: _isLocationDropdownOpen ? 1.5 : 1.2,
-              ),
-            ),
-            child: TextField(
-              key: const Key('usul_gps_search_field'),
-              controller: _locationSearchController,
-              focusNode: _locationSearchFocusNode,
-              style: const TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w700,
-                color: AppColors.ink,
-              ),
-              decoration: InputDecoration(
-                hintText:
-                    'Cari lokasi / tempat wisata untuk otomatis ke Google Maps...',
-                hintStyle: const TextStyle(fontSize: 12, color: AppColors.muted),
-                prefixIcon: const Icon(
-                  Icons.search_rounded,
-                  size: 19,
-                  color: AppColors.forest,
-                ),
-                suffixIcon: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (_locationSearchController.text.isNotEmpty)
-                      IconButton(
-                        icon: const Icon(
-                          Icons.close_rounded,
-                          size: 17,
-                          color: AppColors.muted,
-                        ),
-                        onPressed: () {
-                          setState(() {
-                            _locationSearchController.clear();
-                            _locationSearchQuery = '';
-                            _isLocationDropdownOpen = true;
-                          });
-                        },
-                      ),
-                    IconButton(
-                      icon: Icon(
-                        _isLocationDropdownOpen
-                            ? Icons.keyboard_arrow_up_rounded
-                            : Icons.keyboard_arrow_down_rounded,
-                        color: AppColors.forest,
-                      ),
-                      onPressed: () {
-                        setState(() {
-                          _isLocationDropdownOpen = !_isLocationDropdownOpen;
-                          if (_isLocationDropdownOpen) {
-                            _locationSearchQuery =
-                                _locationSearchController.text;
-                            _locationSearchFocusNode.requestFocus();
-                          } else {
-                            _locationSearchFocusNode.unfocus();
-                          }
-                        });
-                      },
-                    ),
-                  ],
-                ),
-                border: InputBorder.none,
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 12,
-                ),
-              ),
-              onTap: () {
-                setState(() {
-                  _isLocationDropdownOpen = true;
-                  _locationSearchQuery = '';
-                  _locationSearchController.clear();
-                });
-              },
-              onChanged: (val) {
-                setState(() {
-                  _isLocationDropdownOpen = true;
-                  _locationSearchQuery = val;
-                });
-              },
-            ),
-          ),
-          if (_isLocationDropdownOpen)
-            Container(
-              margin: const EdgeInsets.only(top: 6),
-              constraints: const BoxConstraints(maxHeight: 204),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: AppColors.sageBorder),
-                boxShadow: [
-                  BoxShadow(
-                    color: AppColors.ink.withValues(alpha: 0.08),
-                    blurRadius: 12,
-                    offset: const Offset(0, 4),
-                  ),
-                ],
-              ),
-              child: Material(
-                color: Colors.transparent,
-                child: Scrollbar(
-                  controller: _locationDropdownScrollController,
-                  thumbVisibility: true,
-                  child: ListView(
-                    controller: _locationDropdownScrollController,
-                    primary: false,
-                    shrinkWrap: true,
-                    padding: const EdgeInsets.symmetric(vertical: 4),
-                    children: [
-                      if (rawQuery.isEmpty) ...[
-                        ListTile(
-                          dense: true,
-                          leading: const Icon(
-                            Icons.my_location_rounded,
-                            size: 18,
-                            color: AppColors.success,
-                          ),
-                          title: const Text(
-                            'Gunakan Lokasi Sekarang (GPS Perangkat)',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w800,
-                              color: AppColors.success,
-                            ),
-                          ),
-                          subtitle: Text(
-                            NetworkGpsMonitorService.instance.gpsNote,
-                            style: const TextStyle(
-                              fontSize: 10.5,
-                              color: AppColors.muted,
-                            ),
-                          ),
-                          onTap: () => _detectCurrentGpsLocation(),
-                        ),
-                        const Divider(height: 1, color: AppColors.creamSubtle),
-                      ],
-                      if (filtered.isEmpty && rawQuery.isEmpty)
-                        const Padding(
-                          padding: EdgeInsets.all(14),
-                          child: Text(
-                            'Daftar lokasi Sumbar tidak tersedia.',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(fontSize: 11.5, color: AppColors.muted),
-                          ),
-                        )
-                      else
-                        ...filtered.map((dest) {
-                          return ListTile(
-                            dense: true,
-                            leading: const Icon(
-                              Icons.location_on_rounded,
-                              size: 18,
-                              color: AppColors.danger,
-                            ),
-                            title: Text(
-                              dest.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w800,
-                                color: AppColors.ink,
-                              ),
-                            ),
-                            subtitle: Text(
-                              '${dest.region} • ${dest.position.latitude.toStringAsFixed(4)}, ${dest.position.longitude.toStringAsFixed(4)}',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 10.5,
-                                color: AppColors.muted,
-                              ),
-                            ),
-                            trailing: IconButton(
-                              tooltip: 'Buka di Google Maps',
-                              icon: const Icon(
-                                Icons.open_in_new_rounded,
-                                size: 16,
-                                color: AppColors.forest,
-                              ),
-                              onPressed: () => _selectPresetMapDestination(
-                                dest,
-                                openMaps: true,
-                              ),
-                            ),
-                            onTap: () => _selectPresetMapDestination(dest),
-                          );
-                        }),
-                      if (rawQuery.isNotEmpty) ...[
-                        if (filtered.isNotEmpty)
-                          const Divider(height: 1, color: AppColors.creamSubtle),
-                        ListTile(
-                          dense: true,
-                          leading: const Icon(
-                            Icons.map_rounded,
-                            size: 18,
-                            color: AppColors.forest,
-                          ),
-                          title: Text(
-                            'Cari "$rawQuery" di Google Maps ↗',
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w800,
-                              color: AppColors.forest,
-                            ),
-                          ),
-                          subtitle: const Text(
-                            'Otomatis buka Google Maps & pakai lokasi pencarian',
-                            style: TextStyle(
-                              fontSize: 10.5,
-                              color: AppColors.muted,
-                            ),
-                          ),
-                          onTap: () {
-                            setState(() {
-                              _selectedLocationLabel = rawQuery;
-                              _customGoogleMapsQuery =
-                                  '$rawQuery Sumatera Barat';
-                              _isLocationDropdownOpen = false;
-                              _gpsStatusMessage =
-                                  'Mengarahkan "$rawQuery" ke Google Maps';
-                            });
-                            _locationSearchFocusNode.unfocus();
-                            _openGoogleMapsForSelectedLocation();
-                          },
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-              ),
-            ),
-        ],
       ),
     );
   }
