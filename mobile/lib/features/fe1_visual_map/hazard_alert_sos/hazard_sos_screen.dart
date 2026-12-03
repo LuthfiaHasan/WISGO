@@ -1301,7 +1301,6 @@ class _HazardSosScreenState extends State<HazardSosScreen>
     final Color color = news['color'] as Color;
     final String portalDomain =
         news['portal_domain'] as String? ?? 'sumbar.antaranews.com';
-    final String imageUrl = news['image_url'] as String? ?? '';
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
@@ -1316,40 +1315,6 @@ class _HazardSosScreenState extends State<HazardSosScreen>
         child: InkWell(
           borderRadius: BorderRadius.circular(18),
           onTap: () => _showNewsDetailSheet(news),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (imageUrl.isNotEmpty)
-                Image.network(
-                  imageUrl,
-                  height: 152,
-                  width: double.infinity,
-                  fit: BoxFit.cover,
-                  errorBuilder: (_, __, ___) => const SizedBox.shrink(),
-                ),
-              Padding(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        _buildPortalBadge(portalDomain),
-                        const SizedBox(width: 6),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                          decoration: BoxDecoration(
-                            color: color.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Text(
-                            news['category'] as String,
-                            style: TextStyle(
-                              color: color,
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
           child: Padding(
             padding: const EdgeInsets.all(14),
             child: Column(
@@ -1419,37 +1384,8 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                           destinationTitle: news['title'] as String? ?? '',
                           fit: BoxFit.cover,
                         ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Text(
-                            news['time'] as String,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            textAlign: TextAlign.right,
-                            style: const TextStyle(fontSize: 11.5, color: AppColors.muted),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      news['title'] as String,
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.ink,
-                        height: 1.3,
                       ),
                     ),
-                    const SizedBox(height: 5),
-                    Text(
-                      news['summary'] as String,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 13,
-                        color: AppColors.muted,
-                        height: 1.4,
                     const SizedBox(width: 11),
                     Expanded(
                       child: Column(
@@ -1499,38 +1435,19 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                         ),
                       ),
                     ),
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        const Icon(Icons.location_on_outlined, size: 14, color: AppColors.forest),
-                        const SizedBox(width: 4),
-                        Expanded(
-                          child: Text(
-                            news['region'] as String,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.forest,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        const Text(
-                          'Baca detail →',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.terracotta,
-                          ),
-                        ),
-                      ],
+                    const SizedBox(width: 8),
+                    const Text(
+                      'Baca detail →',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.terracotta,
+                      ),
                     ),
                   ],
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -1543,7 +1460,6 @@ class _HazardSosScreenState extends State<HazardSosScreen>
         news['portal_domain'] as String? ?? 'sumbar.antaranews.com';
     final String sourceUrl =
         news['source_url'] as String? ?? 'https://sumbar.antaranews.com/pariwisata';
-    final String imageUrl = news['image_url'] as String? ?? '';
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -1573,76 +1489,16 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                 ),
                 const SizedBox(height: 12),
                 Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _buildPortalBadge(portalDomain),
-                    const SizedBox(width: 8),
-                    Flexible(
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: color.withValues(alpha: 0.14),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Text(
-                          '${news['category']} • ${news['severity']}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: color,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    IconButton(
-                      onPressed: () => Navigator.pop(ctx),
-                      icon: const Icon(Icons.close_rounded, color: AppColors.ink),
-                      constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
-                    ),
-                  ],
-                ),
-                if (imageUrl.isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(14),
-                    child: Image.network(
-                      imageUrl,
-                      height: 180,
-                      width: double.infinity,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => const SizedBox.shrink(),
-                    ),
-                  ),
-                ],
-              const SizedBox(height: 6),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: AppColors.warmBorder,
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.only(top: 6),
-                      child: Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
                           _buildPortalBadge(portalDomain),
                           Container(
                             padding: const EdgeInsets.symmetric(
