@@ -7,9 +7,11 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../fe1_visual_map/destination_detail/widgets/destination_share_poster_sheet.dart';
 import '../../../reports/services/destination_closure_report_service.dart';
 import '../../models/open_trip_model.dart';
+import '../../services/trip_eticket_store.dart';
 import 'google_maps_meeting_point_sheet.dart';
 import 'open_trip_offline_rules_sheet.dart';
 import 'open_trip_payment_sheet.dart';
+import 'trip_eticket_sheet.dart';
 import 'trip_go_agreement_dialog.dart';
 import 'trip_group_chat_sheet.dart';
 import 'verified_organizer_sheet.dart';
@@ -66,7 +68,8 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
   }
 
   bool get _hasJoined {
-    return _currentTrip.isRegisteredAndPaid ||
+    return _currentTrip.isCurrentUserJoined ||
+        _currentTrip.isRegisteredAndPaid ||
         (ApiConfig.isAuthenticated &&
             _participants.any((p) => p.userId == ApiConfig.currentUserId));
   }
@@ -591,11 +594,78 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
                                     : AppColors.forest,
                               ),
                               const Divider(height: 16, color: AppColors.creamSubtle),
-                              _buildInfoRow(
-                                icon: Icons.forum_rounded,
-                                label: 'Kanal Komunikasi',
-                                value: _currentTrip.communicationChannel,
-                                valueColor: AppColors.forest,
+                              Material(
+                                color: Colors.transparent,
+                                child: InkWell(
+                                  borderRadius: BorderRadius.circular(8),
+                                  onTap: () {
+                                    if (_hasJoined || _isHost) {
+                                      showModalBottomSheet<void>(
+                                        context: context,
+                                        isScrollControlled: true,
+                                        backgroundColor: Colors.transparent,
+                                        builder: (_) =>
+                                            TripGroupChatSheet(trip: _currentTrip),
+                                      );
+                                    } else {
+                                      openTripGroupChatGuarded(
+                                        context,
+                                        trip: _currentTrip,
+                                        onProceedToDaftarAndBayar: _handleJoinTrip,
+                                      );
+                                    }
+                                  },
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(vertical: 2),
+                                    child: Row(
+                                      children: [
+                                        const Icon(
+                                          Icons.forum_rounded,
+                                          size: 18,
+                                          color: AppColors.forest,
+                                        ),
+                                        const SizedBox(width: 10),
+                                        const Text(
+                                          'Kanal Komunikasi',
+                                          style: TextStyle(
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w600,
+                                            color: AppColors.muted,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.end,
+                                            children: [
+                                              Text(
+                                                _currentTrip.communicationChannel,
+                                                textAlign: TextAlign.end,
+                                                maxLines: 2,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: const TextStyle(
+                                                  fontSize: 12.5,
+                                                  fontWeight: FontWeight.w800,
+                                                  color: AppColors.forest,
+                                                ),
+                                              ),
+                                              if (_hasJoined || _isHost)
+                                                const Text(
+                                                  'Ketuk untuk langsung buka Chat →',
+                                                  style: TextStyle(
+                                                    fontSize: 10.5,
+                                                    fontWeight: FontWeight.w800,
+                                                    color: AppColors.success,
+                                                  ),
+                                                ),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
                               ),
                               const Divider(height: 16, color: AppColors.creamSubtle),
                               _buildInfoRow(
@@ -616,6 +686,127 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
                         ),
 
                         const SizedBox(height: 14),
+
+                        // Bagian E-Tiket Resmi Trip Go (tampil saat sudah bayar & terdaftar)
+                        if (_hasJoined) ...[
+                          Builder(
+                            builder: (ctx) {
+                              final ticket = TripETicketStore.instance
+                                  .resolveTicketForJoinedTrip(_currentTrip);
+                              return Container(
+                                width: double.infinity,
+                                margin: const EdgeInsets.only(bottom: 14),
+                                padding: const EdgeInsets.all(14),
+                                decoration: BoxDecoration(
+                                  color: AppColors.successBg,
+                                  borderRadius: BorderRadius.circular(16),
+                                  border: Border.all(
+                                    color: AppColors.successBorder,
+                                  ),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.spaceBetween,
+                                      children: [
+                                        const Row(
+                                          children: [
+                                            Icon(
+                                              Icons.confirmation_number_rounded,
+                                              size: 17,
+                                              color: AppColors.forest,
+                                            ),
+                                            SizedBox(width: 6),
+                                            Text(
+                                              'E-TIKET RESMI TRIP GO',
+                                              style: TextStyle(
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w900,
+                                                letterSpacing: 0.5,
+                                                color: AppColors.forest,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 8,
+                                            vertical: 3,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: AppColors.success,
+                                            borderRadius:
+                                                BorderRadius.circular(8),
+                                          ),
+                                          child: const Text(
+                                            'LUNAS ✓',
+                                            style: TextStyle(
+                                              fontSize: 10.5,
+                                              fontWeight: FontWeight.w800,
+                                              color: Colors.white,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Text(
+                                      'Kode Booking: ${ticket.bookingCode}',
+                                      style: const TextStyle(
+                                        fontSize: 13.5,
+                                        fontWeight: FontWeight.w900,
+                                        color: AppColors.ink,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      '${ticket.departureDate} • ${ticket.departureTime} • ${ticket.meetingPointName}',
+                                      style: const TextStyle(
+                                        fontSize: 11.5,
+                                        color: AppColors.muted,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 10),
+                                    SizedBox(
+                                      width: double.infinity,
+                                      child: ElevatedButton.icon(
+                                        onPressed: () => showTripETicketSheet(
+                                          context,
+                                          ticket,
+                                        ),
+                                        icon: const Icon(
+                                          Icons.qr_code_2_rounded,
+                                          size: 16,
+                                        ),
+                                        label: const Text(
+                                          'Lihat E-Tiket & QR Code',
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                        ),
+                                        style: ElevatedButton.styleFrom(
+                                          backgroundColor: AppColors.forest,
+                                          foregroundColor: AppColors.cream,
+                                          elevation: 0,
+                                          padding: const EdgeInsets.symmetric(
+                                            vertical: 10,
+                                          ),
+                                          shape: RoundedRectangleBorder(
+                                            borderRadius:
+                                                BorderRadius.circular(10),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            },
+                          ),
+                        ],
 
                         // Titik Kumpul Terarah dengan Google Maps
                         Container(
@@ -1265,33 +1456,88 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
                   : SizedBox(
                       width: double.infinity,
                       child: _hasJoined
-                          ? ElevatedButton.icon(
-                              onPressed: () {
-                                openTripGroupChatGuarded(
-                                  context,
-                                  trip: _currentTrip,
-                                  onProceedToDaftarAndBayar: _handleJoinTrip,
-                                );
-                              },
-                              icon: const Icon(Icons.verified_rounded,
-                                  color: Colors.white, size: 18),
-                              label: const Text(
-                                'Terdaftar & Lunas ✓ • Buka Grup Chat',
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w800,
-                                  color: Colors.white,
+                          ? Row(
+                              children: [
+                                Expanded(
+                                  flex: 2,
+                                  child: OutlinedButton.icon(
+                                    onPressed: () {
+                                      final ticket = TripETicketStore.instance
+                                          .resolveTicketForJoinedTrip(
+                                              _currentTrip);
+                                      showTripETicketSheet(context, ticket);
+                                    },
+                                    icon: const Icon(
+                                      Icons.confirmation_number_rounded,
+                                      size: 17,
+                                    ),
+                                    label: const Text(
+                                      'E-Tiket',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                    style: OutlinedButton.styleFrom(
+                                      foregroundColor: AppColors.forest,
+                                      backgroundColor: AppColors.sage,
+                                      side: const BorderSide(
+                                        color: AppColors.forest,
+                                        width: 1.3,
+                                      ),
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 14,
+                                      ),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                    ),
+                                  ),
                                 ),
-                              ),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: AppColors.success,
-                                foregroundColor: Colors.white,
-                                padding:
-                                    const EdgeInsets.symmetric(vertical: 14),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(12),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  flex: 3,
+                                  child: ElevatedButton.icon(
+                                    onPressed: () {
+                                      showModalBottomSheet<void>(
+                                        context: context,
+                                        isScrollControlled: true,
+                                        backgroundColor: Colors.transparent,
+                                        builder: (_) => TripGroupChatSheet(
+                                          trip: _currentTrip,
+                                        ),
+                                      );
+                                    },
+                                    icon: const Icon(
+                                      Icons.verified_rounded,
+                                      color: Colors.white,
+                                      size: 18,
+                                    ),
+                                    label: const Text(
+                                      'Terdaftar & Lunas ✓ • Chat',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w800,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: AppColors.success,
+                                      foregroundColor: Colors.white,
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 14,
+                                      ),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                    ),
+                                  ),
                                 ),
-                              ),
+                              ],
                             )
                           : _isQuotaFull
                               ? Container(

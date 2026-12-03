@@ -108,6 +108,8 @@ class _OpenTripPaymentSheetState extends State<OpenTripPaymentSheet> {
         _isPaid = true;
         _issuedTicket = ticket;
         widget.trip.isCurrentUserJoined = true;
+        widget.trip.isRegisteredAndPaid = true;
+        widget.trip.paidBookingCode = _bookingCode;
         widget.trip.quotaFilled =
             (widget.trip.quotaFilled + _participantCount)
                 .clamp(0, widget.trip.quotaMax);

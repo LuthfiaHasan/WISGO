@@ -6,6 +6,7 @@ import 'package:rancakin_mobile/features/trip_planner/models/open_trip_model.dar
 import 'package:rancakin_mobile/features/trip_planner/presentation/widgets/open_trip_card.dart';
 import 'package:rancakin_mobile/features/trip_planner/presentation/widgets/open_trip_create_sheet.dart';
 import 'package:rancakin_mobile/features/trip_planner/presentation/widgets/open_trip_detail_sheet.dart';
+import 'package:rancakin_mobile/features/trip_planner/presentation/widgets/trip_group_chat_sheet.dart';
 
 void main() {
   setUp(() {
@@ -349,6 +350,50 @@ void main() {
 
       expect(find.text('Edit Trip Go'), findsOneWidget);
       expect(find.text('Hapus Trip'), findsOneWidget);
+    });
+
+    testWidgets('9. Peserta terdaftar & lunas melihat E-Tiket di Card & Detail serta Kanal Komunikasi langsung buka Chat', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(430, 932));
+      ApiConfig.clearAuth();
+
+      final joinedTrip = testTrip.copyWith(isCurrentUserJoined: true);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: OpenTripCard(trip: joinedTrip),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('E-Tiket'), findsOneWidget);
+      expect(find.text('Detail'), findsOneWidget);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: OpenTripDetailSheet(trip: joinedTrip),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('E-TIKET RESMI TRIP GO'), findsOneWidget);
+      expect(find.text('Lihat E-Tiket & QR Code'), findsOneWidget);
+      expect(find.text('Terdaftar & Lunas ✓ • Chat'), findsOneWidget);
+      expect(find.text('Daftar & Bayar Trip Go'), findsNothing);
+      expect(find.text('Ketuk untuk langsung buka Chat →'), findsOneWidget);
+
+      // Klik Kanal Komunikasi -> langsung membuka ruang chat
+      final kanalFinder = find.text('Kanal Komunikasi');
+      await tester.ensureVisible(kanalFinder);
+      await tester.pumpAndSettle();
+      await tester.tap(kanalFinder);
+      await tester.pumpAndSettle();
+      expect(find.byType(TripGroupChatSheet), findsOneWidget);
     });
   });
 }

@@ -5,6 +5,7 @@ import '../../../fe1_visual_map/destination_detail/widgets/destination_share_pos
 import '../../../reports/services/destination_closure_report_service.dart';
 import '../../../saved/services/destination_review_store.dart';
 import '../../models/open_trip_model.dart';
+import '../../services/trip_eticket_store.dart';
 import 'destination_panorama_sheet.dart';
 import 'destination_weather_sheet.dart';
 import 'google_maps_meeting_point_sheet.dart';
@@ -12,6 +13,7 @@ import 'open_trip_detail_sheet.dart';
 import 'open_trip_participants_sheet.dart';
 import 'open_trip_payment_sheet.dart';
 import 'organizer_rating_dialog.dart';
+import 'trip_eticket_sheet.dart';
 import 'trip_go_agreement_dialog.dart';
 import 'trip_group_chat_sheet.dart';
 import 'trip_planner_detail_sheet.dart';
@@ -655,60 +657,109 @@ class _OpenTripCardState extends State<OpenTripCard> {
                     const Divider(height: 1, color: AppColors.divider),
                     const SizedBox(height: AppSpacing.md),
 
-                    // 4. Baris Harga + Tombol Detail (Poin 8)
+                    // 4. Baris Harga + Tombol E-Tiket (jika sudah terdaftar) & Detail
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
+                        Expanded(
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.baseline,
+                            textBaseline: TextBaseline.alphabetic,
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  'Rp ${_formatRupiah(trip.pricePerPerson)}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTypography.withTabularFigures(
+                                    const TextStyle(
+                                      fontSize: 16.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: AppColors.forest,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const Text(
+                                ' / org',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w500,
+                                  color: AppColors.muted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                         Row(
-                          crossAxisAlignment: CrossAxisAlignment.baseline,
-                          textBaseline: TextBaseline.alphabetic,
+                          mainAxisSize: MainAxisSize.min,
                           children: [
-                            Text(
-                              'Rp ${_formatRupiah(trip.pricePerPerson)}',
-                              style: AppTypography.withTabularFigures(
-                                const TextStyle(
-                                  fontSize: 16.5,
+                            if (trip.isCurrentUserJoined ||
+                                trip.isRegisteredAndPaid) ...[
+                              TextButton.icon(
+                                onPressed: () {
+                                  final ticket = TripETicketStore.instance
+                                      .resolveTicketForJoinedTrip(trip);
+                                  showTripETicketSheet(context, ticket);
+                                },
+                                icon: const Icon(
+                                  Icons.confirmation_number_rounded,
+                                  size: 14,
+                                  color: AppColors.forest,
+                                ),
+                                label: const Text(
+                                  'E-Tiket',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.forest,
+                                  ),
+                                ),
+                                style: TextButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 9,
+                                    vertical: 4,
+                                  ),
+                                  backgroundColor: AppColors.creamSubtle,
+                                  side: const BorderSide(
+                                    color: AppColors.sageBorder,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius:
+                                        BorderRadius.circular(AppRadius.xs),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                            ],
+                            TextButton.icon(
+                              onPressed: _openDetailSheet,
+                              icon: const Icon(
+                                Icons.info_outline_rounded,
+                                size: 15,
+                                color: AppColors.forest,
+                              ),
+                              label: const Text(
+                                'Detail',
+                                style: TextStyle(
+                                  fontSize: 12,
                                   fontWeight: FontWeight.w800,
                                   color: AppColors.forest,
                                 ),
                               ),
-                            ),
-                            const Text(
-                              ' / org',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w500,
-                                color: AppColors.muted,
+                              style: TextButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 4,
+                                ),
+                                backgroundColor: AppColors.sage,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius:
+                                      BorderRadius.circular(AppRadius.xs),
+                                ),
                               ),
                             ),
                           ],
-                        ),
-                        TextButton.icon(
-                          onPressed: _openDetailSheet,
-                          icon: const Icon(
-                            Icons.info_outline_rounded,
-                            size: 15,
-                            color: AppColors.forest,
-                          ),
-                          label: const Text(
-                            'Detail',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w800,
-                              color: AppColors.forest,
-                            ),
-                          ),
-                          style: TextButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 4,
-                            ),
-                            backgroundColor: AppColors.sage,
-                            shape: RoundedRectangleBorder(
-                              borderRadius:
-                                  BorderRadius.circular(AppRadius.xs),
-                            ),
-                          ),
                         ),
                       ],
                     ),
@@ -990,7 +1041,8 @@ class _OpenTripCardState extends State<OpenTripCard> {
                           ],
                         ),
                       ],
-                    ] else if (trip.isCurrentUserJoined) ...[
+                    ] else if (trip.isCurrentUserJoined ||
+                        trip.isRegisteredAndPaid) ...[
                       Row(
                         children: [
                           Expanded(

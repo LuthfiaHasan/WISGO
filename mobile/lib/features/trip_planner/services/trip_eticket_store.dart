@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import '../models/open_trip_model.dart';
 
 /// Model e-Tiket Resmi Trip Go WISGO yang tersimpan di Riwayat & Notifikasi
 class TripETicket {
@@ -64,5 +65,44 @@ class TripETicketStore extends ChangeNotifier {
       if (t.bookingCode == bookingCode) return t;
     }
     return null;
+  }
+
+  TripETicket? findByTripId(String tripId) {
+    for (final t in _tickets) {
+      if (t.tripId == tripId) return t;
+    }
+    return null;
+  }
+
+  /// Mengambil e-Tiket resmi dari store, atau menyusun ringkasan tiket aktif
+  /// untuk trip yang sudah ditandai terdaftar/lunas.
+  TripETicket resolveTicketForJoinedTrip(OpenTripItem trip) {
+    if (trip.paidBookingCode.isNotEmpty) {
+      final byCode = findByCode(trip.paidBookingCode);
+      if (byCode != null) return byCode;
+    }
+    final byTrip = findByTripId(trip.id);
+    if (byTrip != null) return byTrip;
+
+    return TripETicket(
+      bookingCode: trip.paidBookingCode.isNotEmpty
+          ? trip.paidBookingCode
+          : 'TRIP-${trip.id.hashCode.abs().toString().padLeft(5, '0')}',
+      tripId: trip.id,
+      tripTitle: trip.title,
+      singleDestination: trip.singleDestination,
+      category: trip.category,
+      departureDate: trip.departureDate,
+      departureTime: trip.departureTime,
+      duration: trip.duration,
+      meetingPointName: trip.meetingPointName,
+      meetingPointAddress: trip.meetingPointAddress,
+      organizerName: trip.organizer.name,
+      organizerPhone: trip.organizer.phone,
+      participantCount: 1,
+      totalAmount: trip.pricePerPerson,
+      paymentMethod: 'QRIS',
+      issuedAt: DateTime.now(),
+    );
   }
 }
