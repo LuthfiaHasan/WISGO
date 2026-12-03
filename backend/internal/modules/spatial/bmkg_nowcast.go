@@ -23,7 +23,8 @@ type BMKGNowcastAlert struct {
 	Title         string `json:"title"`
 	Province      string `json:"province"`
 	IsSumbar      bool   `json:"is_sumbar"`
-	Severity      string `json:"severity"` // Siaga | Waspada | Normal
+	Severity      string `json:"severity"`     // Darurat | Siaga | Waspada | Normal
+	IsEmergency   bool   `json:"is_emergency"` // true jika masuk kategori Darurat (dipindah ke Beranda)
 	Description   string `json:"description"`
 	AffectedAreas string `json:"affected_areas,omitempty"`
 	ValidUntil    string `json:"valid_until,omitempty"`
@@ -32,19 +33,53 @@ type BMKGNowcastAlert struct {
 	PublishedAt   string `json:"published_at"`
 }
 
+// BMKGHomeEmergencyBanner objek banner siap-pakai untuk Beranda saat status DARURAT BMKG aktif
+type BMKGHomeEmergencyBanner struct {
+	Visible         bool   `json:"visible"`
+	Level           string `json:"level"` // DARURAT | SIAGA | WASPADA | KONDUSIF
+	Title           string `json:"title"`
+	Summary         string `json:"summary"`
+	AffectedAreas   string `json:"affected_areas,omitempty"`
+	ValidUntil      string `json:"valid_until,omitempty"`
+	CTALabel        string `json:"cta_label"`   // "Buka Darurat SOS"
+	CTARoute        string `json:"cta_route"`   // "/hazard-sos"
+	ThemeColor      string `json:"theme_color"` // "#DC2626" saat Darurat
+	Source          string `json:"source"`
+	IsAdminOverride bool   `json:"is_admin_override"`
+	IsSimulated     bool   `json:"is_simulated,omitempty"`
+	CapXMLURL       string `json:"cap_xml_url,omitempty"`
+	UpdatedAt       string `json:"updated_at"`
+}
+
+// BMKGEmergencyOverrideRequest payload Admin untuk mengaktifkan/menonaktifkan mode Darurat BMKG di Beranda
+type BMKGEmergencyOverrideRequest struct {
+	Active        bool   `json:"active"`
+	Title         string `json:"title,omitempty"`
+	Description   string `json:"description,omitempty"`
+	AffectedAreas string `json:"affected_areas,omitempty"`
+	ValidUntil    string `json:"valid_until,omitempty"`
+	TriggeredBy   string `json:"triggered_by,omitempty"`
+}
+
 // BMKGNowcastResponse respon resmi GET /api/v1/spatial/bmkg-alerts
 type BMKGNowcastResponse struct {
-	Status               string             `json:"status"`
-	RSSFeed              string             `json:"rss_feed"`
-	CacheTTLMinutes      int                `json:"cache_ttl_minutes"`
-	Scope                string             `json:"scope"` // sumbar | all
-	HasActiveSumbarAlert bool               `json:"has_active_sumbar_alert"`
-	SumbarStatus         string             `json:"sumbar_status"` // SIAGA_BMKG | WASPADA_BMKG | KONDUSIF
-	SumbarSummary        string             `json:"sumbar_summary"`
-	TotalNationalAlerts  int                `json:"total_national_alerts"`
-	TotalReturned        int                `json:"total_returned"`
-	SyncedAt             string             `json:"synced_at"`
-	Alerts               []BMKGNowcastAlert `json:"alerts"`
+	Status               string                   `json:"status"`
+	RSSFeed              string                   `json:"rss_feed"`
+	CacheTTLMinutes      int                      `json:"cache_ttl_minutes"`
+	Scope                string                   `json:"scope"` // sumbar | all
+	HasActiveSumbarAlert bool                     `json:"has_active_sumbar_alert"`
+	SumbarStatus         string                   `json:"sumbar_status"`     // DARURAT_BMKG | SIAGA_BMKG | WASPADA_BMKG | KONDUSIF
+	IsEmergency          bool                     `json:"is_emergency"`      // true -> dipindahkan ke Beranda
+	DisplayPlacement     string                   `json:"display_placement"` // home_beranda (saat Darurat) | hazard_sos (saat non-Darurat)
+	ShowOnHome           bool                     `json:"show_on_home"`
+	ShowOnHazardPage     bool                     `json:"show_on_hazard_page"`
+	AdminOverrideActive  bool                     `json:"admin_override_active"`
+	HomeEmergencyBanner  *BMKGHomeEmergencyBanner `json:"home_emergency_banner"`
+	SumbarSummary        string                   `json:"sumbar_summary"`
+	TotalNationalAlerts  int                      `json:"total_national_alerts"`
+	TotalReturned        int                      `json:"total_returned"`
+	SyncedAt             string                   `json:"synced_at"`
+	Alerts               []BMKGNowcastAlert       `json:"alerts"`
 }
 
 type bmkgRSSItemXML struct {
@@ -64,11 +99,82 @@ type bmkgRSSFeedXML struct {
 	} `xml:"channel"`
 }
 
+type bmkgEmergencyOverrideState struct {
+	Active      bool
+	Alert       BMKGNowcastAlert
+	TriggeredBy string
+	UpdatedAt   time.Time
+}
+
 var (
 	bmkgCacheMu      sync.RWMutex
 	bmkgCachedAlerts []BMKGNowcastAlert
 	bmkgLastSyncedAt time.Time
+
+	bmkgOverrideMu    sync.RWMutex
+	bmkgAdminOverride bmkgEmergencyOverrideState
 )
+
+// SetBMKGEmergencyOverride mengaktifkan/menonaktifkan mode DARURAT BMKG secara manual oleh Admin Dispar
+func SetBMKGEmergencyOverride(req BMKGEmergencyOverrideRequest) *BMKGNowcastResponse {
+	now := time.Now()
+	bmkgOverrideMu.Lock()
+	if !req.Active {
+		bmkgAdminOverride = bmkgEmergencyOverrideState{}
+		bmkgOverrideMu.Unlock()
+		return GetCachedBMKGNowcastWithOptions("sumbar", false, false)
+	}
+
+	title := strings.TrimSpace(req.Title)
+	if title == "" {
+		title = "Peringatan Dini Cuaca Ekstrem & Galodo di Sumatera Barat"
+	}
+	desc := strings.TrimSpace(req.Description)
+	if desc == "" {
+		desc = "Hujan sangat lebat disertai angin kencang dan potensi banjir bandang/longsor di beberapa koridor wisata Sumatera Barat. Harap tunda perjalanan ke jalur rawan."
+	}
+	areas := strings.TrimSpace(req.AffectedAreas)
+	if areas == "" {
+		areas = "Lembah Anai, Sitinjau Lauik, Agam, Tanah Datar, Lima Puluh Kota"
+	}
+	validUntil := strings.TrimSpace(req.ValidUntil)
+	if validUntil == "" {
+		validUntil = now.Add(3 * time.Hour).Format("02 January 2006, 15:04 WIB")
+	}
+	triggeredBy := strings.TrimSpace(req.TriggeredBy)
+	if triggeredBy == "" {
+		triggeredBy = "Admin Dispar Sumbar (Override Darurat BMKG)"
+	}
+
+	bmkgAdminOverride = bmkgEmergencyOverrideState{
+		Active:      true,
+		TriggeredBy: triggeredBy,
+		UpdatedAt:   now,
+		Alert: BMKGNowcastAlert{
+			ID:            fmt.Sprintf("bmkg-admin-emergency-%d", now.Unix()%100000),
+			Title:         title,
+			Province:      "Sumatera Barat",
+			IsSumbar:      true,
+			Severity:      "Darurat",
+			IsEmergency:   true,
+			Description:   desc,
+			AffectedAreas: areas,
+			ValidUntil:    validUntil,
+			CapXMLURL:     BMKGNowcastRSSURL,
+			Author:        triggeredBy,
+			PublishedAt:   now.Format(time.RFC3339),
+		},
+	}
+	bmkgOverrideMu.Unlock()
+
+	return GetCachedBMKGNowcastWithOptions("sumbar", false, false)
+}
+
+func getActiveBMKGOverride() bmkgEmergencyOverrideState {
+	bmkgOverrideMu.RLock()
+	defer bmkgOverrideMu.RUnlock()
+	return bmkgAdminOverride
+}
 
 func extractProvinceFromBMKGTitle(title string) string {
 	lower := strings.ToLower(title)
@@ -119,6 +225,36 @@ func extractValidUntilBMKG(desc string) string {
 	return ""
 }
 
+// ClassifyBMKGSeverity menentukan apakah peringatan BMKG masuk level Darurat (pindah ke Beranda), Siaga, atau Waspada.
+func ClassifyBMKGSeverity(title, desc string) (severity string, isEmergency bool) {
+	lowCombined := strings.ToLower(title + " " + desc)
+
+	emergencyKeywords := []string{
+		"ekstrem",
+		"hujan sangat lebat",
+		"angin kencang",
+		"puting beliung",
+		"badai",
+		"banjir bandang",
+		"galodo",
+		"tanah longsor",
+		"longsor",
+		"awas",
+		"darurat",
+		"tsunami",
+	}
+	for _, kw := range emergencyKeywords {
+		if strings.Contains(lowCombined, kw) {
+			return "Darurat", true
+		}
+	}
+
+	if strings.Contains(lowCombined, "lebat") || strings.Contains(lowCombined, "petir") {
+		return "Siaga", false
+	}
+	return "Waspada", false
+}
+
 // ParseBMKGNowcastRSS mengubah XML resmi dari https://www.bmkg.go.id/alerts/nowcast/id/rss.xml
 func ParseBMKGNowcastRSS(xmlBytes []byte) ([]BMKGNowcastAlert, error) {
 	var parsed bmkgRSSFeedXML
@@ -136,13 +272,7 @@ func ParseBMKGNowcastRSS(xmlBytes []byte) ([]BMKGNowcastAlert, error) {
 		link := strings.TrimSpace(item.Link)
 		province := extractProvinceFromBMKGTitle(title)
 		isSumbar := isSumbarBMKGAlert(title, link, desc)
-
-		severity := "Waspada"
-		lowCombined := strings.ToLower(title + " " + desc)
-		if strings.Contains(lowCombined, "lebat") || strings.Contains(lowCombined, "petir") ||
-			strings.Contains(lowCombined, "angin kencang") || strings.Contains(lowCombined, "ekstrem") {
-			severity = "Siaga"
-		}
+		severity, isEmergency := ClassifyBMKGSeverity(title, desc)
 
 		pubTime := time.Now().Format(time.RFC3339)
 		rawDate := strings.TrimSpace(item.PubDate)
@@ -167,6 +297,7 @@ func ParseBMKGNowcastRSS(xmlBytes []byte) ([]BMKGNowcastAlert, error) {
 			Province:      province,
 			IsSumbar:      isSumbar,
 			Severity:      severity,
+			IsEmergency:   isEmergency,
 			Description:   desc,
 			AffectedAreas: extractAffectedAreasBMKG(desc),
 			ValidUntil:    extractValidUntilBMKG(desc),
@@ -207,9 +338,16 @@ func FetchLiveBMKGNowcast() ([]BMKGNowcastAlert, error) {
 	return ParseBMKGNowcastRSS(body)
 }
 
-// GetCachedBMKGNowcast mengambil data BMKG Nowcast dengan cache 5 menit.
-// scope="sumbar" (default) menyaring khusus Sumatera Barat; scope="all" menampilkan seluruh Indonesia.
+// GetCachedBMKGNowcast mengambil data BMKG Nowcast dengan cache 5 menit (tanpa simulasi).
 func GetCachedBMKGNowcast(scope string, forceRefresh bool) *BMKGNowcastResponse {
+	return GetCachedBMKGNowcastWithOptions(scope, forceRefresh, false)
+}
+
+// GetCachedBMKGNowcastWithOptions mendukung simulasi darurat (?simulate_emergency=true) & override Admin,
+// serta otomatis menentukan penempatan eksklusif:
+// - Status DARURAT -> display_placement="home_beranda", show_on_home=true, show_on_hazard_page=false
+// - Status non-Darurat -> display_placement="hazard_sos", show_on_home=false, show_on_hazard_page=true
+func GetCachedBMKGNowcastWithOptions(scope string, forceRefresh, simulateEmergency bool) *BMKGNowcastResponse {
 	normScope := strings.ToLower(strings.TrimSpace(scope))
 	if normScope != "all" && normScope != "national" {
 		normScope = "sumbar"
@@ -243,17 +381,116 @@ func GetCachedBMKGNowcast(scope string, forceRefresh bool) *BMKGNowcastResponse 
 		}
 	}
 
+	override := getActiveBMKGOverride()
+	if override.Active {
+		sumbarAlerts = append([]BMKGNowcastAlert{override.Alert}, sumbarAlerts...)
+		cachedCopy = append([]BMKGNowcastAlert{override.Alert}, cachedCopy...)
+	}
+
+	if simulateEmergency {
+		now := time.Now()
+		simAlert := BMKGNowcastAlert{
+			ID:            "bmkg-sim-emergency-sumbar",
+			Title:         "DARURAT BMKG: Hujan Sangat Lebat & Angin Kencang di Sumatera Barat",
+			Province:      "Sumatera Barat",
+			IsSumbar:      true,
+			Severity:      "Darurat",
+			IsEmergency:   true,
+			Description:   "Simulasi peringatan dini darurat BMKG: potensi hujan sangat lebat, angin kencang, banjir bandang (galodo), dan longsor di jalur wisata Lembah Anai, Sitinjau Lauik, dan Kelok 44.",
+			AffectedAreas: "Lembah Anai, Sitinjau Lauik, Kelok 44, Agam, Tanah Datar",
+			ValidUntil:    now.Add(2 * time.Hour).Format("02 January 2006, 15:04 WIB"),
+			CapXMLURL:     BMKGNowcastRSSURL,
+			Author:        "BMKG Nowcast RSS (Mode Simulasi Darurat)",
+			PublishedAt:   now.Format(time.RFC3339),
+		}
+		sumbarAlerts = append([]BMKGNowcastAlert{simAlert}, sumbarAlerts...)
+		cachedCopy = append([]BMKGNowcastAlert{simAlert}, cachedCopy...)
+	}
+
 	hasSumbar := len(sumbarAlerts) > 0
+	isEmergency := false
+	var primaryEmergency *BMKGNowcastAlert
+	for i := range sumbarAlerts {
+		if sumbarAlerts[i].IsEmergency || strings.EqualFold(sumbarAlerts[i].Severity, "Darurat") {
+			isEmergency = true
+			if primaryEmergency == nil {
+				cp := sumbarAlerts[i]
+				primaryEmergency = &cp
+			}
+		}
+	}
+
 	sumbarStatus := "KONDUSIF"
 	sumbarSummary := "BMKG: Tidak Ada Peringatan Dini Cuaca Ekstrem di Sumatera Barat Saat Ini (Kondisi Kondusif)."
-	if hasSumbar {
-		sumbarStatus = "SIAGA_BMKG"
+	if isEmergency && primaryEmergency != nil {
+		sumbarStatus = "DARURAT_BMKG"
+		if primaryEmergency.ValidUntil != "" {
+			sumbarSummary = fmt.Sprintf("DARURAT BMKG: %s (berlaku hingga %s).", primaryEmergency.Title, primaryEmergency.ValidUntil)
+		} else {
+			sumbarSummary = fmt.Sprintf("DARURAT BMKG: %s.", primaryEmergency.Title)
+		}
+	} else if hasSumbar {
 		first := sumbarAlerts[0]
+		if strings.EqualFold(first.Severity, "Siaga") {
+			sumbarStatus = "SIAGA_BMKG"
+		} else {
+			sumbarStatus = "WASPADA_BMKG"
+		}
 		if first.ValidUntil != "" {
 			sumbarSummary = fmt.Sprintf("BMKG AKTIF: %s (berlaku hingga %s).", first.Title, first.ValidUntil)
 		} else {
 			sumbarSummary = fmt.Sprintf("BMKG AKTIF: %s.", first.Title)
 		}
+	}
+
+	// Aturan Penempatan Eksklusif:
+	// - Saat DARURAT -> pindah ke Beranda (show_on_home=true, show_on_hazard_page=false)
+	// - Saat non-Darurat -> tampil di Halaman Darurat SOS (show_on_home=false, show_on_hazard_page=true)
+	displayPlacement := "hazard_sos"
+	showOnHome := false
+	showOnHazardPage := true
+	homeBanner := &BMKGHomeEmergencyBanner{
+		Visible:         false,
+		Level:           "KONDUSIF",
+		Title:           "Cuaca Sumatera Barat Kondusif",
+		Summary:         sumbarSummary,
+		CTALabel:        "Lihat Info Bencana",
+		CTARoute:        "/hazard-sos",
+		ThemeColor:      "#15803D",
+		Source:          "BMKG Nowcast RSS",
+		IsAdminOverride: false,
+		IsSimulated:     false,
+		UpdatedAt:       syncedAt.Format(time.RFC3339),
+	}
+
+	if isEmergency && primaryEmergency != nil {
+		displayPlacement = "home_beranda"
+		showOnHome = true
+		showOnHazardPage = false
+		sourceLabel := "BMKG Nowcast RSS"
+		if simulateEmergency {
+			sourceLabel = "Simulasi Darurat BMKG"
+		} else if override.Active {
+			sourceLabel = override.TriggeredBy
+		}
+		homeBanner = &BMKGHomeEmergencyBanner{
+			Visible:         true,
+			Level:           "DARURAT",
+			Title:           primaryEmergency.Title,
+			Summary:         primaryEmergency.Description,
+			AffectedAreas:   primaryEmergency.AffectedAreas,
+			ValidUntil:      primaryEmergency.ValidUntil,
+			CTALabel:        "Buka Darurat SOS",
+			CTARoute:        "/hazard-sos",
+			ThemeColor:      "#DC2626",
+			Source:          sourceLabel,
+			IsAdminOverride: override.Active,
+			IsSimulated:     simulateEmergency,
+			CapXMLURL:       primaryEmergency.CapXMLURL,
+			UpdatedAt:       time.Now().Format(time.RFC3339),
+		}
+	} else if hasSumbar {
+		homeBanner.Level = strings.ToUpper(sumbarAlerts[0].Severity)
 	}
 
 	returned := sumbarAlerts
@@ -271,6 +508,12 @@ func GetCachedBMKGNowcast(scope string, forceRefresh bool) *BMKGNowcastResponse 
 		Scope:                normScope,
 		HasActiveSumbarAlert: hasSumbar,
 		SumbarStatus:         sumbarStatus,
+		IsEmergency:          isEmergency,
+		DisplayPlacement:     displayPlacement,
+		ShowOnHome:           showOnHome,
+		ShowOnHazardPage:     showOnHazardPage,
+		AdminOverrideActive:  override.Active,
+		HomeEmergencyBanner:  homeBanner,
 		SumbarSummary:        sumbarSummary,
 		TotalNationalAlerts:  len(cachedCopy),
 		TotalReturned:        len(returned),
@@ -287,10 +530,10 @@ func ApplyBMKGAlertsToCorridors(corridors []models.HazardAlert, sumbarAlerts []B
 	}
 
 	corridorKeywords := map[string][]string{
-		"SITINJAU-LAUIK": {"padang", "lubuk kilangan", "pauh", "solok", "gunung talang", "kubung", "lubuk begalung"},
-		"LEMBAH-ANAI":    {"tanah datar", "x koto", "sepuluh koto", "padang panjang", "padang pariaman", "kayu tanam", "2x11", "batipuh"},
-		"KELOK-9":        {"lima puluh kota", "harau", "payakumbuh", "pangkalan koto baru", "kapur ix", "luak"},
-		"KELOK-44":       {"agam", "bukittinggi", "matur", "tanjung raya", "maninjau", "palembayan", "lubuk basung"},
+		"SITINJAU-LAUIK": {"padang", "lubuk kilangan", "pauh", "solok", "gunung talang", "kubung", "lubuk begalung", "sitinjau"},
+		"LEMBAH-ANAI":    {"tanah datar", "x koto", "sepuluh koto", "padang panjang", "padang pariaman", "kayu tanam", "2x11", "batipuh", "lembah anai"},
+		"KELOK-9":        {"lima puluh kota", "harau", "payakumbuh", "pangkalan koto baru", "kapur ix", "luak", "kelok 9"},
+		"KELOK-44":       {"agam", "bukittinggi", "matur", "tanjung raya", "maninjau", "palembayan", "lubuk basung", "kelok 44"},
 	}
 
 	upgradedCount := 0
@@ -312,7 +555,9 @@ func ApplyBMKGAlertsToCorridors(corridors []models.HazardAlert, sumbarAlerts []B
 				}
 			}
 			if matched {
-				if corridors[i].Severity == "Normal" || corridors[i].Severity == "Waspada" {
+				if alert.IsEmergency || strings.EqualFold(alert.Severity, "Darurat") {
+					corridors[i].Severity = "Awas Tutup Total"
+				} else if corridors[i].Severity == "Normal" || corridors[i].Severity == "Waspada" {
 					corridors[i].Severity = alert.Severity
 				}
 				corridors[i].WeatherStatus = fmt.Sprintf("BMKG Nowcast Live: %s", alert.Title)

@@ -27,6 +27,7 @@ import {
   UserChallengeReward,
   UserProfileExperience,
 } from '../types/contract';
+import { TabCountBadge } from '../components/ui/StatusBadge';
 import {
   AdventurerLevelsRepo,
   ChallengesRepo,
@@ -482,7 +483,13 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
       >
         {(
           [
-            { key: 'checkin', label: 'Check-In & Tantangan', icon: <img src="/assets/icons/ikon-kategori/cat_checkin.png" alt="" className="w-4 h-4 object-contain shrink-0" /> },
+            {
+              key: 'checkin',
+              label: 'Check-In & Tantangan',
+              icon: <img src="/assets/icons/ikon-kategori/cat_checkin.png" alt="" className="w-4 h-4 object-contain shrink-0" />,
+              count: totalReadyToClaim > 0 ? `${totalReadyToClaim} Klaim` : challenges.length,
+              highlight: totalReadyToClaim > 0 ? ('warning' as const) : ('none' as const),
+            },
             { key: 'levels', label: '5 Level & Paspor Digital', icon: <img src="/assets/icons/ikon-kategori/cat_paspor.png" alt="" className="w-4 h-4 object-contain shrink-0" /> },
             { key: 'profiles', label: 'Jejak WISGO & Riwayat', icon: <img src="/assets/icons/ikon-kategori/cat_peta.png" alt="" className="w-4 h-4 object-contain shrink-0" /> },
             { key: 'templates', label: 'Branding Kartu Foto Share', icon: <Share2 className="w-3.5 h-3.5 text-[#F26B4B]" /> },
@@ -492,13 +499,20 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
             key={tab.key}
             type="button"
             onClick={() => setActiveTab(tab.key)}
-            className={`h-9 px-3.5 rounded-lg text-xs font-bold transition flex items-center gap-2 ${activeTab === tab.key
+            className={`h-9 px-3.5 rounded-lg text-xs font-bold transition flex items-center gap-2 shrink-0 ${activeTab === tab.key
                 ? 'bg-[#234B24] text-white shadow-sm'
                 : 'text-[#4A5248] hover:text-[#234B24] hover:bg-[#234B24]/5'
               }`}
           >
             {tab.icon}
             <span>{tab.label}</span>
+            {'count' in tab && (
+              <TabCountBadge
+                count={tab.count}
+                active={activeTab === tab.key}
+                highlight={'highlight' in tab ? tab.highlight : 'none'}
+              />
+            )}
           </button>
         ))}
       </nav>
@@ -704,7 +718,7 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
                                 : 'Dalam Progres'}
                           </span>
                         </td>
-                        <td className="py-3 px-4 text-right">
+                        <td className="py-3 px-4 text-right whitespace-nowrap">
                           {clm.status === 'SIAP_KLAIM' && (
                             <button
                               type="button"
@@ -712,7 +726,7 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
                                 setSelectedClaimForReward(clm);
                                 setRewardNotesInput('');
                               }}
-                              className="px-3 py-1.5 rounded-xl bg-[#F26B4B] hover:bg-[#D95637] text-white font-bold text-[11px]"
+                              className="px-3 py-1.5 rounded-xl bg-[#F26B4B] hover:bg-[#D95637] text-white font-bold text-[11px] whitespace-nowrap"
                             >
                               {isCert ? 'Terbitkan Sertifikat' : isVoucher ? 'Kirim Voucher' : 'Kirim Hadiah'}
                             </button>

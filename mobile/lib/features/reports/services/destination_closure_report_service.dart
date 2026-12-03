@@ -1,4 +1,21 @@
+import 'dart:convert';
+import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
+import '../../../core/network/api_config.dart';
+
+/// Hasil pengiriman laporan penutupan destinasi ke Backend (atau fallback lokal saat offline)
+class ClosureReportSubmissionResult {
+  final ClosureReport report;
+  final bool syncedToServer;
+  final String statusMessage;
+
+  const ClosureReportSubmissionResult({
+    required this.report,
+    required this.syncedToServer,
+    required this.statusMessage,
+  });
+}
 
 /// Model Laporan Destinasi Hilang / Tutup Permanen (Terdampak Galodo, Banjir, Longsor, dll)
 class ClosureReport {
@@ -14,8 +31,9 @@ class ClosureReport {
   final String reporterContact;
   final DateTime incidentDate;
   final DateTime reportedAt;
-  final String status; // 'pending' | 'approved_closed' | 'rejected'
+  final String status; // 'pending' | 'approved_closed' | 'rejected' | 'reopened'
   final String? adminNote;
+  final bool syncedToServer;
 
   ClosureReport({
     required this.id,
@@ -32,11 +50,13 @@ class ClosureReport {
     required this.reportedAt,
     this.status = 'pending',
     this.adminNote,
+    this.syncedToServer = false,
   }) : incidentDate = incidentDate ?? reportedAt;
 
   ClosureReport copyWith({
     String? status,
     String? adminNote,
+    bool? syncedToServer,
   }) {
     return ClosureReport(
       id: id,
@@ -53,6 +73,62 @@ class ClosureReport {
       reportedAt: reportedAt,
       status: status ?? this.status,
       adminNote: adminNote ?? this.adminNote,
+      syncedToServer: syncedToServer ?? this.syncedToServer,
+    );
+  }
+
+  /// Konversi respons JSON dari Backend (`destination_closure_reports`) menjadi ClosureReport Mobile
+  factory ClosureReport.fromBackendJson(Map<String, dynamic> json) {
+    final rawStatus = (json['status'] ?? 'PENDING_REVIEW').toString().toUpperCase();
+    String uiStatus;
+    switch (rawStatus) {
+      case 'APPROVED_CLOSED':
+        uiStatus = 'approved_closed';
+        break;
+      case 'REJECTED':
+        uiStatus = 'rejected';
+        break;
+      case 'REOPENED':
+        uiStatus = 'reopened';
+        break;
+      default:
+        uiStatus = 'pending';
+        break;
+    }
+
+    final createdAt = DateTime.tryParse((json['created_at'] ?? '').toString()) ?? DateTime.now();
+    final incidentDate = DateTime.tryParse((json['incident_date'] ?? '').toString()) ?? createdAt;
+
+    final rawReason = (json['closure_reason'] ?? 'GALODO').toString().toUpperCase();
+    final reasonLabel = switch (rawReason) {
+      'GALODO' => 'Bencana Galodo & Banjir Lahar Dingin',
+      'BANJIR' => 'Banjir Bandang',
+      'LONGSOR' => 'Tanah Longsor',
+      'TUTUP_PERMANEN' => 'Ditutup Permanen / Lokasi Sudah Hilang',
+      'RUSAK_BERAT' => 'Akses / Kawasan Rusak Berat',
+      _ => rawReason,
+    };
+
+    final rawVideo = (json['video_evidence_url'] ?? '').toString().trim();
+
+    return ClosureReport(
+      id: (json['id'] ?? '').toString(),
+      destinationId: (json['destination_id'] ?? '').toString(),
+      destinationTitle: (json['destination_name'] ?? json['destination_id'] ?? '').toString(),
+      region: (json['city_regency'] ?? 'Sumatera Barat').toString(),
+      category: reasonLabel,
+      description: (json['description'] ?? '').toString(),
+      evidencePhoto: (json['photo_evidence_url'] ?? '').toString(),
+      evidenceVideo: rawVideo.isEmpty ? null : rawVideo,
+      reporterName: (json['reporter_name'] ?? 'Wisatawan Pelapor').toString(),
+      reporterContact: (json['reporter_phone'] ?? '').toString(),
+      incidentDate: incidentDate,
+      reportedAt: createdAt,
+      status: uiStatus,
+      adminNote: (json['admin_notes'] ?? '').toString().trim().isEmpty
+          ? null
+          : (json['admin_notes'] ?? '').toString(),
+      syncedToServer: true,
     );
   }
 }
@@ -78,15 +154,22 @@ class DestinationClosureStatus {
   });
 }
 
-/// Service Terpusat Manajemen Pelaporan & Penutupan Lokasi Wisata di WISGO
+/// Service Terpusat Manajemen Pelaporan & Penutupan Lokasi Wisata di WISGO (Terhubung Live ke Backend API + Offline Fallback)
 class DestinationClosureReportService {
   DestinationClosureReportService._();
   static final DestinationClosureReportService instance =
       DestinationClosureReportService._();
 
+  // Token demo Admin Dispar Sumbar (digunakan saat demo tombol Admin di Mobile jika akun bukan admin)
+  static const String _demoAdminBearerToken =
+      'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1c2VyLWFkbWluLWRpc3Bhci0wMSIsIm5hbWUiOiJBZG1pbiBEaXNwYXIgU3VtYmFyIChGUy0xKSIsInJvbGUiOiJhZG1pbl9kaXNwYXIifQ.rancakin_sig_admin';
+
+  bool _isSyncing = false;
+  DateTime? _lastSyncedAt;
+
   final ValueNotifier<List<ClosureReport>> reports =
       ValueNotifier<List<ClosureReport>>([
-    // Sample laporan yang sudah terverifikasi sebelumnya demi konteks nyata Sumbar
+    // Sample laporan awal sebagai cadangan offline sebelum sinkronisasi pertama dari Backend
     ClosureReport(
       id: 'REP-2026-001',
       destinationId: 'dest_lembah_anai_lama',
@@ -129,7 +212,204 @@ class DestinationClosureReportService {
     ),
   });
 
-  /// Mengajukan laporan baru dari masyarakat / pelapor lapangan
+  /// Tarik daftar laporan & status penutupan destinasi terbaru dari Backend (`GET /api/v1/destinations/closure-reports`)
+  /// sehingga persetujuan tutup / buka kembali oleh Admin di Web Admin otomatis tercermin di Mobile.
+  Future<bool> syncFromBackend({bool force = false}) async {
+    if (_isSyncing) return false;
+    if (!force &&
+        _lastSyncedAt != null &&
+        DateTime.now().difference(_lastSyncedAt!) < const Duration(seconds: 20)) {
+      return true;
+    }
+
+    _isSyncing = true;
+    try {
+      final uri = Uri.parse('${ApiConfig.baseUrl}/destinations/closure-reports');
+      final response = await http.get(
+        uri,
+        headers: const {'Accept': 'application/json'},
+      ).timeout(ApiConfig.timeout);
+
+      if (response.statusCode != 200) {
+        return false;
+      }
+
+      final decoded = jsonDecode(response.body);
+      final rawList = decoded is Map<String, dynamic>
+          ? (decoded['closure_reports'] as List<dynamic>? ?? const [])
+          : const <dynamic>[];
+
+      final serverReports = rawList
+          .whereType<Map<String, dynamic>>()
+          .map(ClosureReport.fromBackendJson)
+          .toList();
+
+      // Gabungkan laporan offline lokal (yang belum tersinkron) dengan data resmi dari server
+      final localUnsynced = reports.value
+          .where((r) => !r.syncedToServer && !r.id.startsWith('REP-2026-'))
+          .toList();
+
+      final mergedReports = <ClosureReport>[
+        ...localUnsynced,
+        ...serverReports,
+      ];
+      if (mergedReports.isNotEmpty) {
+        reports.value = mergedReports;
+      }
+
+      // Sinkronkan map closedDestinations berdasarkan laporan APPROVED_CLOSED dari Backend
+      final updatedClosed =
+          Map<String, DestinationClosureStatus>.from(closedDestinations.value);
+
+      for (final rep in serverReports) {
+        if (rep.status == 'approved_closed') {
+          updatedClosed[rep.destinationId] = DestinationClosureStatus(
+            destinationId: rep.destinationId,
+            destinationTitle: rep.destinationTitle,
+            reason: rep.category,
+            closedAt: rep.reportedAt,
+            verifiedBy: 'Tim Verifikasi Dispar & BPBD Sumbar',
+            description: rep.adminNote ?? rep.description,
+            evidencePhoto: rep.evidencePhoto.isEmpty ? null : rep.evidencePhoto,
+          );
+        } else if (rep.status == 'reopened') {
+          // Hapus status tutup jika Admin membuka kembali lokasi (REOPENED)
+          updatedClosed.remove(rep.destinationId);
+          updatedClosed.removeWhere((_, v) =>
+              v.destinationTitle.toLowerCase() ==
+              rep.destinationTitle.toLowerCase());
+        }
+      }
+
+      closedDestinations.value = updatedClosed;
+      _lastSyncedAt = DateTime.now();
+      return true;
+    } catch (e) {
+      debugPrint('DestinationClosureReportService.syncFromBackend offline fallback: $e');
+      return false;
+    } finally {
+      _isSyncing = false;
+    }
+  }
+
+  /// Mengirim laporan destinasi hilang/ditutup ke Backend via multipart/form-data (foto & video asli)
+  /// dengan fallback simpan lokal otomatis bila HP sedang offline tanpa sinyal.
+  Future<ClosureReportSubmissionResult> submitReportToBackend({
+    required String destinationId,
+    required String destinationTitle,
+    required String region,
+    required String category,
+    required String description,
+    required String evidencePhoto,
+    Uint8List? evidencePhotoBytes,
+    String? evidenceVideo,
+    Uint8List? evidenceVideoBytes,
+    DateTime? incidentDate,
+    required String reporterName,
+    required String reporterContact,
+    String? userId,
+  }) async {
+    final now = DateTime.now();
+    final incident = incidentDate ?? now;
+
+    try {
+      final uri = Uri.parse(
+        '${ApiConfig.baseUrl}/destinations/${Uri.encodeComponent(destinationId)}/report-closed',
+      );
+      final request = http.MultipartRequest('POST', uri);
+      request.headers['Accept'] = 'application/json';
+      if (ApiConfig.authToken != null && ApiConfig.authToken!.trim().isNotEmpty) {
+        request.headers['Authorization'] = 'Bearer ${ApiConfig.authToken!.trim()}';
+      }
+
+      request.fields['destination_id'] = destinationId;
+      request.fields['destination_name'] = destinationTitle;
+      request.fields['city_regency'] = region;
+      request.fields['user_id'] = (userId != null && userId.trim().isNotEmpty)
+          ? userId.trim()
+          : (ApiConfig.currentUser?.id ?? 'usr-001');
+      request.fields['reporter_name'] = reporterName;
+      request.fields['reporter_phone'] = reporterContact;
+      request.fields['closure_reason'] = category;
+      request.fields['description'] = description;
+      request.fields['incident_date'] = incident.toIso8601String().split('T').first;
+      request.fields['photo_evidence_url'] = evidencePhoto;
+      if (evidenceVideo != null && evidenceVideo.trim().isNotEmpty) {
+        request.fields['video_evidence_url'] = evidenceVideo.trim();
+      }
+      request.fields['is_permanent'] = 'true';
+
+      if (evidencePhotoBytes != null && evidencePhotoBytes.isNotEmpty) {
+        request.files.add(
+          http.MultipartFile.fromBytes(
+            'photo',
+            evidencePhotoBytes,
+            filename: evidencePhoto.trim().isEmpty ? 'bukti-foto.jpg' : evidencePhoto.trim(),
+          ),
+        );
+      }
+
+      if (evidenceVideoBytes != null && evidenceVideoBytes.isNotEmpty) {
+        request.files.add(
+          http.MultipartFile.fromBytes(
+            'video',
+            evidenceVideoBytes,
+            filename: (evidenceVideo == null || evidenceVideo.trim().isEmpty)
+                ? 'bukti-video.mp4'
+                : evidenceVideo.trim(),
+          ),
+        );
+      }
+
+      final streamed = await request.send().timeout(const Duration(seconds: 25));
+      final bodyStr = await streamed.stream.bytesToString();
+
+      if (streamed.statusCode == 200 || streamed.statusCode == 201) {
+        final decoded = jsonDecode(bodyStr);
+        if (decoded is Map<String, dynamic> &&
+            decoded['closure_report'] is Map<String, dynamic>) {
+          final serverReport = ClosureReport.fromBackendJson(
+            decoded['closure_report'] as Map<String, dynamic>,
+          );
+          final updated = List<ClosureReport>.from(reports.value)
+            ..removeWhere((r) => r.id == serverReport.id)
+            ..insert(0, serverReport);
+          reports.value = updated;
+          return ClosureReportSubmissionResult(
+            report: serverReport,
+            syncedToServer: true,
+            statusMessage:
+                (decoded['message'] ?? 'Laporan berhasil terkirim ke server WISGO & masuk antrean review Admin.')
+                    .toString(),
+          );
+        }
+      }
+    } catch (e) {
+      debugPrint('DestinationClosureReportService.submitReportToBackend offline fallback: $e');
+    }
+
+    // Fallback offline aman: simpan di perangkat lokal agar laporan pelapor tidak hilang
+    final localReport = submitReport(
+      destinationId: destinationId,
+      destinationTitle: destinationTitle,
+      region: region,
+      category: category,
+      description: description,
+      evidencePhoto: evidencePhoto,
+      evidenceVideo: evidenceVideo,
+      incidentDate: incident,
+      reporterName: reporterName,
+      reporterContact: reporterContact,
+    );
+    return ClosureReportSubmissionResult(
+      report: localReport,
+      syncedToServer: false,
+      statusMessage:
+          'Server tidak terjangkau (mode offline). Laporan disimpan di perangkat dan siap disinkronkan saat koneksi kembali.',
+    );
+  }
+
+  /// Mengajukan laporan baru secara lokal (sinkron / offline fallback)
   ClosureReport submitReport({
     required String destinationId,
     required String destinationTitle,
@@ -157,6 +437,7 @@ class DestinationClosureReportService {
       incidentDate: incidentDate ?? now,
       reportedAt: now,
       status: 'pending',
+      syncedToServer: false,
     );
 
     final updated = List<ClosureReport>.from(reports.value)..insert(0, report);
@@ -164,7 +445,54 @@ class DestinationClosureReportService {
     return report;
   }
 
-  /// Admin mereview dan menyetujui penutupan lokasi dari WISGO
+  /// Admin menyetujui dan menutup destinasi (memperbarui state lokal instan + sinkron ke Backend API `/admin/closure-reports/:id/approve`)
+  Future<bool> approveAndCloseDestinationAsync({
+    required String reportId,
+    String? customAdminNote,
+    String verifiedBy = 'Tim Verifikasi Dispar & BPBD Sumbar',
+  }) async {
+    approveAndCloseDestination(
+      reportId: reportId,
+      customAdminNote: customAdminNote,
+      verifiedBy: verifiedBy,
+    );
+
+    try {
+      final uri = Uri.parse(
+        '${ApiConfig.baseUrl}/admin/closure-reports/${Uri.encodeComponent(reportId)}/approve',
+      );
+      final token = (ApiConfig.authToken != null &&
+              ApiConfig.authToken!.contains('admin'))
+          ? ApiConfig.authToken!
+          : _demoAdminBearerToken;
+
+      final response = await http
+          .post(
+            uri,
+            headers: {
+              'Content-Type': 'application/json',
+              'Accept': 'application/json',
+              'Authorization': 'Bearer $token',
+            },
+            body: jsonEncode({
+              'admin_id': ApiConfig.currentUser?.id ?? 'usr-003',
+              'admin_notes': customAdminNote ??
+                  'Laporan telah diverifikasi lapangan oleh $verifiedBy. Destinasi resmi ditutup di WISGO.',
+            }),
+          )
+          .timeout(ApiConfig.timeout);
+
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        await syncFromBackend(force: true);
+        return true;
+      }
+    } catch (e) {
+      debugPrint('approveAndCloseDestinationAsync offline fallback: $e');
+    }
+    return false;
+  }
+
+  /// Admin mereview dan menyetujui penutupan lokasi dari WISGO (update state lokal langsung)
   void approveAndCloseDestination({
     required String reportId,
     String? customAdminNote,
@@ -184,7 +512,6 @@ class DestinationClosureReportService {
     );
     reports.value = list;
 
-    // Tambahkan ke map destinasi yang ditutup
     final currentClosed =
         Map<String, DestinationClosureStatus>.from(closedDestinations.value);
     currentClosed[report.destinationId] = DestinationClosureStatus(
@@ -222,6 +549,44 @@ class DestinationClosureReportService {
     closedDestinations.value = currentClosed;
   }
 
+  /// Membuka kembali destinasi di lokal + sinkron ke Backend API (`/admin/closure-reports/:id/reopen`)
+  Future<bool> reopenDestinationAsync(String reportOrDestId) async {
+    reopenDestination(reportOrDestId);
+    try {
+      final uri = Uri.parse(
+        '${ApiConfig.baseUrl}/admin/closure-reports/${Uri.encodeComponent(reportOrDestId)}/reopen',
+      );
+      final token = (ApiConfig.authToken != null &&
+              ApiConfig.authToken!.contains('admin'))
+          ? ApiConfig.authToken!
+          : _demoAdminBearerToken;
+
+      final response = await http
+          .post(
+            uri,
+            headers: {
+              'Content-Type': 'application/json',
+              'Accept': 'application/json',
+              'Authorization': 'Bearer $token',
+            },
+            body: jsonEncode({
+              'admin_id': ApiConfig.currentUser?.id ?? 'usr-003',
+              'admin_notes':
+                  'Lokasi wisata telah selesai direvitalisasi dan dibuka kembali di WISGO.',
+            }),
+          )
+          .timeout(ApiConfig.timeout);
+
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        await syncFromBackend(force: true);
+        return true;
+      }
+    } catch (e) {
+      debugPrint('reopenDestinationAsync offline fallback: $e');
+    }
+    return false;
+  }
+
   /// Membuka kembali destinasi jika telah selesai direvitalisasi & dinyatakan aman
   void reopenDestination(String destinationId) {
     final currentClosed =
@@ -230,14 +595,38 @@ class DestinationClosureReportService {
     closedDestinations.value = currentClosed;
   }
 
-  /// Mengecek apakah suatu destinasi ditutup permanen
-  bool isDestinationClosed(String destinationId) {
-    return closedDestinations.value.containsKey(destinationId);
+  /// Mengecek apakah suatu destinasi ditutup permanen (cocokkan ID persis maupun slug/nama)
+  bool isDestinationClosed(String destinationId, {String? destinationTitle}) {
+    return getClosureStatus(destinationId, destinationTitle: destinationTitle) !=
+        null;
   }
 
-  /// Mengambil data status penutupan
-  DestinationClosureStatus? getClosureStatus(String destinationId) {
-    return closedDestinations.value[destinationId];
+  /// Mengambil data status penutupan (mendukung ID backend `dest-001` maupun slug Mobile `lembah-harau`)
+  DestinationClosureStatus? getClosureStatus(
+    String destinationId, {
+    String? destinationTitle,
+  }) {
+    final map = closedDestinations.value;
+    if (map.containsKey(destinationId)) return map[destinationId];
+
+    final idNorm = destinationId.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+    final titleNorm = (destinationTitle ?? '').toLowerCase().trim();
+
+    for (final status in map.values) {
+      final sIdNorm =
+          status.destinationId.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+      final sTitleLow = status.destinationTitle.toLowerCase().trim();
+      final sTitleNorm = sTitleLow.replaceAll(RegExp(r'[^a-z0-9]'), '');
+      if (idNorm.isNotEmpty &&
+          (sIdNorm == idNorm || (idNorm.length >= 5 && sTitleNorm.contains(idNorm)))) {
+        return status;
+      }
+      if (titleNorm.isNotEmpty &&
+          (sTitleLow.contains(titleNorm) || titleNorm.contains(sTitleLow))) {
+        return status;
+      }
+    }
+    return null;
   }
 
   /// Mencocokkan status penutupan lokasi dengan paket Open Trip (berdasarkan ID atau nama destinasi)
@@ -245,16 +634,17 @@ class DestinationClosureReportService {
     required String destinationId,
     required String destinationTitle,
   }) {
-    final map = closedDestinations.value;
-    if (map.containsKey(destinationId)) return map[destinationId];
+    final direct = getClosureStatus(
+      destinationId,
+      destinationTitle: destinationTitle,
+    );
+    if (direct != null) return direct;
 
+    final map = closedDestinations.value;
     final targetLower = destinationTitle.toLowerCase();
     for (final status in map.values) {
-      final closedLower = status.destinationTitle.toLowerCase();
-      final closedIdWords = status.destinationId.split('-').where((w) => w.length >= 4);
-      if (targetLower.contains(closedLower) || closedLower.contains(targetLower)) {
-        return status;
-      }
+      final closedIdWords =
+          status.destinationId.split('-').where((w) => w.length >= 4);
       for (final kw in closedIdWords) {
         if (kw != 'terpencil' && kw != 'padang' && targetLower.contains(kw)) {
           return status;

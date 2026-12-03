@@ -22,9 +22,9 @@ interface PublicLandingPageProps {
 
 const CORE_FEATURES = [
   {
-    title: 'Direktori Destinasi & Budaya Minang',
+    title: 'Direktori Destinasi & Budaya Lokal',
     description:
-      'Katalog destinasi terverifikasi dengan 4 indikator medan nyata, Kalender Event Nagari, serta Kamus Budaya Minangkabau.',
+      'Katalog destinasi terverifikasi dengan 4 indikator medan nyata, Kalender Event Daerah, serta Kamus Bahasa & Etika Lokal.',
     icon: '/assets/icons/ikon-kategori/cat_wisata.png',
     tint: 'bg-[#EEF4EE]',
   },
@@ -38,12 +38,12 @@ const CORE_FEATURES = [
   {
     title: 'Panorama View 360°',
     description:
-      'Eksplorasi visual imersif sudut Aerial & Ground Sumatera Barat secara bersih sebelum wisatawan memulai perjalanan.',
+      'Eksplorasi visual imersif sudut Aerial & Ground setiap destinasi secara bersih sebelum wisatawan memulai perjalanan.',
     icon: '/assets/icons/ikon-kategori/cat_tur360.png',
     tint: 'bg-[#F8F3E6]',
   },
   {
-    title: 'Challenge Paspor Minang',
+    title: 'Challenge Paspor Digital',
     description:
       'Check-in GPS destinasi, sistem level petualang dan lencana otomatis, hingga klaim E-Sertifikat resmi saat 10/10 stempel.',
     icon: '/assets/icons/ikon-kategori/cat_paspor.png',
@@ -52,12 +52,12 @@ const CORE_FEATURES = [
   {
     title: 'Komando SOS & Cuaca Real-Time',
     description:
-      'Tanggap darurat GPS Online & Offline Fallback 112/115, cuaca Open-Meteo live, serta pantauan jalur ekstrem rawan bencana.',
+      'Tanggap darurat GPS Online & Offline Fallback 112/115, cuaca Open-Meteo & BMKG live, serta pantauan jalur rawan bencana.',
     icon: '/assets/icons/ikon-kategori/cat_darurat.png',
     tint: 'bg-[#FBF0EC]',
   },
   {
-    title: 'Tarif Perda & Smart QR',
+    title: 'Tarif Resmi & Smart QR',
     description:
       'Transparansi tarif resmi tiket, parkir, kapal, dan pemandu berbasis scan QR di lokasi lengkap dengan kanal lapor pungli.',
     icon: '/assets/icons/ikon-detail/det_tiket.png',
@@ -71,17 +71,17 @@ const GUIDE_STEPS = {
       step: '01',
       title: 'Cek Destinasi & Panorama 360°',
       description:
-        'Periksa akses kendaraan, tingkat trekking, cuaca live Open-Meteo, dan pratinjau Panorama 360° sebelum berangkat.',
+        'Periksa akses kendaraan, tingkat trekking, cuaca live, dan pratinjau Panorama 360° sebelum berangkat.',
     },
     {
       step: '02',
       title: 'Scan Plang Smart QR di Lokasi',
       description:
-        'Arahkan kamera ponsel ke plang Smart QR untuk memastikan tarif resmi Perda tanpa getok harga.',
+        'Arahkan kamera ponsel ke plang Smart QR untuk memastikan tarif resmi daerah tanpa getok harga.',
     },
     {
       step: '03',
-      title: 'Trip Go & Paspor Minang',
+      title: 'Trip Go & Paspor Digital',
       description:
         'Daftar open trip ber-Escrow aman dengan Grup Chat In-App serta kumpulkan 10 stempel GPS untuk E-Sertifikat.',
     },
@@ -89,7 +89,7 @@ const GUIDE_STEPS = {
       step: '04',
       title: 'Siaga SOS Online & Offline',
       description:
-        'Akses pelacakan GPS darurat, sirene/senter fisik, serta kontak 6 instansi resmi Sumbar (112/115) kapan saja.',
+        'Akses pelacakan GPS darurat, sirene/senter fisik, serta daftar instansi darurat resmi (112/115) kapan saja.',
     },
   ],
   admin: [
@@ -97,11 +97,11 @@ const GUIDE_STEPS = {
       step: '01',
       title: 'Masuk Portal Command Center',
       description:
-        'Login menggunakan kredensial resmi Dinas Pariwisata Provinsi Sumatera Barat atau operator terverifikasi.',
+        'Login menggunakan kredensial resmi Dinas Pariwisata atau pengelola destinasi terverifikasi.',
     },
     {
       step: '02',
-      title: 'Kelola Destinasi & Tarif Perda',
+      title: 'Kelola Destinasi & Tarif Resmi',
       description:
         'Tambah atau perbarui profil destinasi, ikon peta 3D, 4 indikator medan, serta unduh plang Smart QR siap cetak.',
     },
@@ -109,13 +109,13 @@ const GUIDE_STEPS = {
       step: '03',
       title: 'Verifikasi Trip Go & Gamifikasi',
       description:
-        'Validasi KYC penyelenggara open trip, pantau kesiapan rombongan, dan atur progresi level Paspor Minang.',
+        'Validasi KYC penyelenggara open trip, pantau kesiapan rombongan, dan atur progresi level Paspor Digital.',
     },
     {
       step: '04',
       title: 'Tindak Lanjut SOS & Pungli',
       description:
-        'Pantau laporan pungli, kondisi destinasi, dan status 4 jalur ekstrem secara real-time dalam satu dasbor.',
+        'Pantau laporan pungli, kondisi destinasi, dan peringatan jalur rawan secara real-time dalam satu dasbor.',
     },
   ],
 };
@@ -124,12 +124,12 @@ const FAQ_ITEMS = [
   {
     question: 'Siapa yang dapat masuk ke Portal Admin WISGO?',
     answer:
-      'Portal Admin WISGO diperuntukkan bagi operator resmi Dinas Pariwisata Provinsi Sumatera Barat, Pokdarwis terverifikasi, serta tim pemantau Satgas Saber Pungli dan siaga darurat.',
+      'Portal Admin WISGO diperuntukkan bagi operator resmi Dinas Pariwisata daerah, pengelola destinasi terverifikasi, serta tim pemantau Satgas Saber Pungli dan siaga darurat.',
   },
   {
     question: 'Bagaimana wisatawan mengecek tarif resmi melalui Smart QR?',
     answer:
-      'Wisatawan cukup memindai plang Smart QR di loket atau gerbang destinasi menggunakan kamera ponsel tanpa perlu mengunduh aplikasi, lalu rincian tarif Perda dan cuaca live langsung tampil.',
+      'Wisatawan cukup memindai plang Smart QR di loket atau gerbang destinasi menggunakan kamera ponsel tanpa perlu mengunduh aplikasi, lalu rincian tarif resmi dan cuaca live langsung tampil.',
   },
   {
     question: 'Apakah grup koordinasi Trip Go menggunakan WhatsApp?',
@@ -139,7 +139,7 @@ const FAQ_ITEMS = [
   {
     question: 'Bagaimana jika terjadi keadaan darurat di area tanpa sinyal?',
     answer:
-      'Aplikasi WISGO menyediakan mode Siaga SOS dengan pelacakan GPS Online maupun Offline Fallback, sirene & senter darurat fisik, serta daftar 6 instansi darurat resmi Sumatera Barat (112/115).',
+      'Aplikasi WISGO menyediakan mode Siaga SOS dengan pelacakan GPS Online maupun Offline Fallback, sirene & senter darurat fisik, serta daftar instansi darurat resmi (112/115).',
   },
 ];
 
@@ -165,7 +165,7 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-[#EDF3EE] via-[#F6F3EC] to-[#F6F3EC] text-[#1B1F1A] font-sans antialiased selection:bg-[#234B24]/15 selection:text-[#234B24] overflow-x-clip">
-      {/* 1. STICKY HEADER (Struktur bersih mengacu SITA PNP, palet WISGO) */}
+      {/* 1. STICKY HEADER */}
       <header className="sticky top-0 z-40 h-16 bg-white/90 backdrop-blur-md border-b border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.04)] flex items-center">
         <div className="w-full max-w-6xl mx-auto px-4 sm:px-6 flex items-center justify-between gap-4">
           <button
@@ -188,7 +188,7 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
                 WISGO
               </span>
               <span className="text-[10px] font-bold text-[#B5892B] tracking-widest uppercase mt-0.5">
-                SUMATERA BARAT
+                SMART TOURISM
               </span>
             </div>
           </button>
@@ -245,25 +245,25 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
         </div>
       </header>
 
-      {/* 2. HERO SECTION (Proporsi 2 kolom + 4 kartu metrik ala SITA, Login tetap di /login) */}
+      {/* 2. HERO SECTION */}
       <section className="pt-10 pb-16 sm:pt-14 sm:pb-20 lg:pt-16 lg:pb-24">
         <div className="max-w-6xl mx-auto px-4 sm:px-6">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-start">
             {/* Kolom Kiri: Eyebrow, Headline Editorial, Subheadline, 3 Aksi, 4 Stat Cards */}
             <div className="lg:col-span-7 space-y-6 pt-1 sm:pt-3">
               <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/80 border border-[#234B24]/10 text-[11px] font-bold tracking-wider uppercase text-[#234B24]">
-                <span>Dinas Pariwisata · Provinsi Sumatera Barat</span>
+                <span>Platform Ekosistem Pariwisata Cerdas</span>
               </div>
 
               <h1 className="font-serif text-4xl sm:text-5xl lg:text-[52px] font-bold tracking-tight text-[#1E3B1F] leading-[1.12]">
                 Ekosistem Wisata Cerdas{' '}
-                <span className="italic text-[#B5892B]">Ranah Minang</span>
+                <span className="italic text-[#B5892B]">Nusantara</span>
               </h1>
 
               <p className="text-sm sm:text-[15px] text-[#4A5248] leading-relaxed max-w-xl">
-                Satu platform terpadu untuk menjelajahi dan mengelola pariwisata Sumatera Barat:
-                direktori destinasi &amp; budaya Minang, Trip Go terverifikasi, Panorama 360°,
-                Paspor Minang, Smart QR Tarif Perda, hingga Komando SOS 19 Kab/Kota.
+                Satu platform terpadu untuk menjelajahi dan mengelola pariwisata secara transparan:
+                direktori destinasi &amp; budaya lokal, Trip Go terverifikasi, Panorama 360°,
+                Paspor Digital, Smart QR Tarif Resmi, hingga Komando SOS real-time.
               </p>
 
               {/* Baris Tombol Aksi */}
@@ -304,19 +304,19 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
                     Destinasi Aktif
                   </div>
                   <div className="text-[10px] text-[#5A655A] mt-0.5">
-                    Terverifikasi Perda
+                    Terverifikasi Resmi
                   </div>
                 </div>
 
                 <div className="bg-white/95 rounded-2xl p-4 border border-[#234B24]/8 shadow-[0_4px_20px_rgba(35,75,36,0.04)]">
                   <div className="text-2xl font-extrabold text-[#234B24] leading-none">
-                    19
+                    360°
                   </div>
                   <div className="text-[11px] font-bold text-[#1B1F1A] mt-2">
-                    Kabupaten / Kota
+                    Panorama Virtual
                   </div>
                   <div className="text-[10px] text-[#5A655A] mt-0.5">
-                    Cakupan Sumbar
+                    Pratinjau Imersif
                   </div>
                 </div>
 
@@ -346,19 +346,19 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
               </div>
             </div>
 
-            {/* Kolom Kanan: Kartu Showcase Destinasi Asli Sumbar & Akses Cepat Portal Admin */}
+            {/* Kolom Kanan: Kartu Showcase Destinasi & Akses Cepat Portal Admin */}
             <div className="lg:col-span-5">
               <div className="bg-white rounded-3xl overflow-hidden border border-[#234B24]/10 shadow-[0_14px_40px_rgba(35,75,36,0.08)]">
                 <div className="relative h-56 w-full overflow-hidden">
                   <img
                     src="/assets/scenery/harau.jpg"
-                    alt={sampleDest?.name || 'Lembah Harau Sumatera Barat'}
+                    alt={sampleDest?.name || 'Destinasi Wisata Unggulan WISGO'}
                     className="w-full h-full object-cover"
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-[#163017]/90 via-[#163017]/20 to-transparent" />
                   <div className="absolute top-4 left-4 right-4 flex items-center justify-between gap-2">
                     <span className="px-3 py-1 rounded-full text-[11px] font-bold bg-[#234B24]/90 text-white backdrop-blur-sm">
-                      Terverifikasi Pemprov
+                      Terverifikasi Resmi
                     </span>
                     <span className="px-3 py-1 rounded-full text-[11px] font-extrabold bg-white/95 text-[#234B24] shadow-sm">
                       {sampleDest?.ticket_price_summary || 'Rp 15.000 / org'}
@@ -366,12 +366,12 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
                   </div>
                   <div className="absolute bottom-4 left-5 right-5 text-white">
                     <h2 className="text-lg font-extrabold leading-tight">
-                      {sampleDest?.name || 'Lembah Harau & Sarasah Bunta'}
+                      {sampleDest?.name || 'Destinasi Wisata Unggulan'}
                     </h2>
                     <p className="text-xs text-white/85 flex items-center gap-1.5 mt-1">
                       <MapPin className="w-3.5 h-3.5 text-[#A7F3D0] shrink-0" />
                       <span>
-                        {sampleDest?.city_regency || 'Kab. Lima Puluh Kota'} ·{' '}
+                        {sampleDest?.city_regency || 'Indonesia'} ·{' '}
                         {sampleDest?.category || 'Alam & Geopark'}
                       </span>
                     </p>
@@ -417,7 +417,7 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
                   </button>
 
                   <p className="text-[11px] text-center text-[#5A655A]">
-                    Akses khusus admin Dinas Pariwisata &amp; pengelola resmi Sumatera Barat.
+                    Akses khusus admin Dinas Pariwisata &amp; pengelola destinasi terverifikasi.
                   </p>
                 </div>
               </div>
@@ -437,8 +437,8 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
               Apa yang bisa dilakukan di WISGO?
             </h2>
             <p className="text-xs sm:text-sm text-[#5A655A] leading-relaxed">
-              WISGO menyatukan data lapangan, layanan wisatawan, dan pengawasan Dinas Pariwisata
-              dalam satu ekosistem digital yang transparan dan siap pakai.
+              WISGO menyatukan data lapangan, layanan wisatawan, dan pengawasan pengelola pariwisata
+              dalam satu ekosistem digital yang transparan dan siap berkembang ke berbagai daerah.
             </p>
           </div>
 
@@ -478,13 +478,13 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
           <div className="bg-white rounded-3xl p-6 sm:p-10 border border-[#234B24]/8 shadow-[0_8px_30px_rgba(35,75,36,0.05)] grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
             <div className="lg:col-span-6 space-y-4">
               <span className="text-[11px] font-extrabold tracking-widest uppercase text-[#B5892B] block">
-                Transparansi Tarif Perda
+                Transparansi Tarif Resmi
               </span>
               <h2 className="font-serif text-2xl sm:text-3xl font-bold text-[#1E3B1F] leading-snug">
                 Smart QR Resmi Tanpa Getok Harga
               </h2>
               <p className="text-xs sm:text-sm text-[#4A5248] leading-relaxed">
-                Plang QR fisik di gerbang retribusi nagari menampilkan rincian resmi tiket masuk,
+                Plang QR fisik di gerbang lokasi wisata menampilkan rincian resmi tiket masuk,
                 parkir, sewa kapal, dan jasa pemandu lengkap dengan tombol lapor pungli.
               </p>
 
@@ -495,7 +495,7 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
                 </div>
                 <div className="flex items-start gap-2.5">
                   <CheckCircle2 className="w-4 h-4 text-[#1E9E5A] shrink-0 mt-0.5" />
-                  <span>Terhubung ke hotline darurat 112/115 dan Satgas Saber Pungli Sumbar.</span>
+                  <span>Terhubung ke hotline darurat 112/115 dan tim pengawasan resmi daerah.</span>
                 </div>
               </div>
 
@@ -514,7 +514,7 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
             <div className="lg:col-span-6 divide-y divide-[#234B24]/10 border-t lg:border-t-0 lg:border-l border-[#234B24]/10 pt-5 lg:pt-0 lg:pl-8 text-xs">
               <div className="pb-3 flex items-center justify-between">
                 <span className="font-extrabold text-[#234B24]">Barometer Tarif Resmi</span>
-                <span className="text-[11px] font-bold text-[#1E9E5A]">Perda Sumbar</span>
+                <span className="text-[11px] font-bold text-[#1E9E5A]">Terverifikasi Daerah</span>
               </div>
               <div className="py-3 flex items-center justify-between">
                 <span className="text-[#4A5248]">Tiket Masuk Dewasa</span>
@@ -525,7 +525,7 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
                 <strong className="text-[#1E3B1F]">Rp 5.000 / unit</strong>
               </div>
               <div className="py-3 flex items-center justify-between">
-                <span className="text-[#4A5248]">Jasa Pemandu Pokdarwis</span>
+                <span className="text-[#4A5248]">Jasa Pemandu Resmi</span>
                 <strong className="text-[#1E3B1F]">Rp 150.000 / grup</strong>
               </div>
               <div className="pt-3 flex items-center justify-between text-[11px] text-[#5A655A]">
@@ -591,7 +591,7 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
               Langkah Cepat Menggunakan WISGO
             </h2>
             <p className="text-xs sm:text-sm text-[#5A655A] leading-relaxed">
-              Alur ringkas untuk wisatawan di lapangan dan admin pengelola Dinas Pariwisata Sumatera Barat.
+              Alur ringkas untuk wisatawan di lapangan dan admin pengelola pariwisata di berbagai daerah.
             </p>
           </div>
 
@@ -645,7 +645,7 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
         </div>
       </section>
 
-      {/* 6. FAQ ACCORDION (Struktur bersih 1 kolom ala SITA PNP) */}
+      {/* 6. FAQ ACCORDION */}
       <section id="faq" className="py-14 sm:py-16">
         <div className="max-w-3xl mx-auto px-4 sm:px-6">
           <div className="text-center space-y-2.5 mb-10">
@@ -690,16 +690,16 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
         </div>
       </section>
 
-      {/* 6. DARK FOREST GREEN CTA BANNER + MINIMALIST FOOTER (Ala SITA PNP) */}
+      {/* 7. DARK FOREST GREEN CTA BANNER + MINIMALIST FOOTER */}
       <section className="pt-6 pb-12 sm:pb-16">
         <div className="max-w-5xl mx-auto px-4 sm:px-6">
           <div className="rounded-3xl bg-gradient-to-r from-[#1A381B] via-[#234B24] to-[#2B592C] text-white px-6 py-12 sm:px-12 sm:py-14 text-center space-y-4 shadow-[0_14px_36px_rgba(35,75,36,0.18)]">
             <h2 className="font-serif text-2xl sm:text-3xl font-bold tracking-tight text-white">
-              Siap Mengelola Ekosistem Wisata Sumatera Barat?
+              Siap Mengelola Ekosistem Wisata Cerdas?
             </h2>
             <p className="text-xs sm:text-sm text-white/80 max-w-xl mx-auto leading-relaxed">
               Masuk ke Portal Command Center WISGO untuk memantau destinasi, Trip Go, Smart QR,
-              dan tanggap darurat SOS di 19 Kabupaten/Kota.
+              dan tanggap darurat SOS secara terpadu di berbagai wilayah.
             </p>
             <div className="pt-2">
               <button
@@ -724,7 +724,7 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
                 }}
               />
               <span className="font-semibold text-[#234B24]">
-                Dinas Pariwisata Provinsi Sumatera Barat · WISGO v3.0
+                WISGO · Ekosistem Wisata Cerdas Nusantara
               </span>
             </div>
 
