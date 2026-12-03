@@ -233,6 +233,16 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.widgetWithText(TextField, 'Kawasan Bahari Mandeh'), findsOneWidget);
       expect(find.text('PERSIAPAN PENYELENGGARA'), findsOneWidget);
+
+      // Uji Tarif Peserta memiliki prefix Rp, hint 0, dan format pemisah ribuan titik (.)
+      final priceField = find.byKey(const Key('trip_go_price_field'));
+      expect(priceField, findsOneWidget);
+      expect(find.text('Rp'), findsOneWidget);
+      await tester.ensureVisible(priceField);
+      await tester.pumpAndSettle();
+      await tester.enterText(priceField, '150000');
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(TextField, '150.000'), findsOneWidget);
     });
 
     testWidgets('7. Berbagi Trip Go menampilkan Poster Lokasi & Emas Minang seperti Beranda', (tester) async {

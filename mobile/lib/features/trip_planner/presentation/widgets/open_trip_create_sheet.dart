@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../models/open_trip_model.dart';
@@ -1817,9 +1818,40 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
                       children: [
                         _buildFieldLabel('TARIF PESERTA'),
                         TextField(
+                          key: const Key('trip_go_price_field'),
                           controller: _priceController,
                           keyboardType: TextInputType.number,
-                          decoration: _inputDecoration(),
+                          inputFormatters: [
+                            FilteringTextInputFormatter.digitsOnly,
+                            _RupiahThousandsInputFormatter(),
+                          ],
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.ink,
+                          ),
+                          decoration: _inputDecoration('0').copyWith(
+                            hintStyle: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.muted,
+                            ),
+                            prefixIcon: const Padding(
+                              padding: EdgeInsets.only(left: 14, right: 6),
+                              child: Text(
+                                'Rp',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.forest,
+                                ),
+                              ),
+                            ),
+                            prefixIconConstraints: const BoxConstraints(
+                              minWidth: 0,
+                              minHeight: 0,
+                            ),
+                          ),
                         ),
                       ],
                     ),
@@ -2368,6 +2400,39 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
         borderRadius: BorderRadius.circular(12),
         borderSide: const BorderSide(color: AppColors.forest, width: 1.5),
       ),
+    );
+  }
+}
+
+/// Memformat angka nominal tarif peserta dengan pemisah ribuan titik (misal `150.000`).
+class _RupiahThousandsInputFormatter extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final digitsOnly = newValue.text.replaceAll(RegExp(r'\D'), '');
+    if (digitsOnly.isEmpty) {
+      return const TextEditingValue(
+        text: '',
+        selection: TextSelection.collapsed(offset: 0),
+      );
+    }
+
+    final normalized = digitsOnly.replaceFirst(RegExp(r'^0+(?=\d)'), '');
+    final buf = StringBuffer();
+    for (int i = 0; i < normalized.length; i++) {
+      final posFromEnd = normalized.length - i;
+      buf.write(normalized[i]);
+      if (posFromEnd > 1 && posFromEnd % 3 == 1) {
+        buf.write('.');
+      }
+    }
+
+    final formatted = buf.toString();
+    return TextEditingValue(
+      text: formatted,
+      selection: TextSelection.collapsed(offset: formatted.length),
     );
   }
 }
