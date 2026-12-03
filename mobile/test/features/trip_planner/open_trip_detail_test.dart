@@ -58,6 +58,9 @@ void main() {
       // expect(find.text('081211111111'), findsWidgets);
       expect(find.textContaining('135.000'), findsWidgets);
       expect(find.textContaining('Kuota Tersisa'), findsWidgets);
+      expect(find.text('TITIK KUMPUL • GOOGLE MAPS'), findsOneWidget);
+      expect(find.text(testTrip.meetingPointName), findsWidgets);
+      expect(find.text('Arahkan Maps ↗'), findsOneWidget);
     });
 
     testWidgets('2. Host melihat daftar peserta, tombol Edit Open Trip, dan tombol Hapus Trip', (tester) async {

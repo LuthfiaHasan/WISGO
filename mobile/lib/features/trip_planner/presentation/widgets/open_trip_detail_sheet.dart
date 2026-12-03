@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../../../core/network/api_config.dart';
 import '../../../../core/network/auth_guard.dart';
 import '../../../../core/services/api_service.dart';
@@ -6,6 +7,7 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../fe1_visual_map/destination_detail/widgets/destination_share_poster_sheet.dart';
 import '../../../reports/services/destination_closure_report_service.dart';
 import '../../models/open_trip_model.dart';
+import 'google_maps_meeting_point_sheet.dart';
 import 'open_trip_offline_rules_sheet.dart';
 import 'open_trip_payment_sheet.dart';
 import 'trip_go_agreement_dialog.dart';
@@ -590,6 +592,167 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
                                 label: 'Total Peserta',
                                 value: '$_totalParticipants Terdaftar',
                                 valueColor: AppColors.ink,
+                              ),
+                              const Divider(height: 16, color: AppColors.creamSubtle),
+                              _buildInfoRow(
+                                icon: Icons.location_on_rounded,
+                                label: 'Titik Kumpul',
+                                value: _currentTrip.meetingPointName,
+                                valueColor: AppColors.forest,
+                              ),
+                            ],
+                          ),
+                        ),
+
+                        const SizedBox(height: 14),
+
+                        // Titik Kumpul Terarah dengan Google Maps
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: AppColors.sageBorder),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.all(7),
+                                    decoration: BoxDecoration(
+                                      color: AppColors.danger.withValues(alpha: 0.12),
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: const Icon(
+                                      Icons.location_on_rounded,
+                                      size: 17,
+                                      color: AppColors.danger,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        const Text(
+                                          'TITIK KUMPUL • GOOGLE MAPS',
+                                          style: TextStyle(
+                                            fontSize: 10.5,
+                                            fontWeight: FontWeight.w800,
+                                            letterSpacing: 0.5,
+                                            color: AppColors.danger,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          _currentTrip.meetingPointName,
+                                          style: const TextStyle(
+                                            fontSize: 13.5,
+                                            fontWeight: FontWeight.w800,
+                                            color: AppColors.ink,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                _currentTrip.meetingPointAddress,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: AppColors.muted,
+                                  height: 1.4,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                'Koordinat: ${_currentTrip.meetingPointLat.toStringAsFixed(4)}, ${_currentTrip.meetingPointLng.toStringAsFixed(4)}',
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.forest,
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: OutlinedButton.icon(
+                                      onPressed: () {
+                                        showModalBottomSheet<void>(
+                                          context: context,
+                                          isScrollControlled: true,
+                                          backgroundColor: Colors.transparent,
+                                          builder: (_) => GoogleMapsMeetingPointSheet(
+                                            trip: _currentTrip,
+                                          ),
+                                        );
+                                      },
+                                      icon: const Icon(Icons.pin_drop_rounded, size: 15),
+                                      label: const Text(
+                                        'Detail Lokasi',
+                                        style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
+                                      ),
+                                      style: OutlinedButton.styleFrom(
+                                        foregroundColor: AppColors.forest,
+                                        side: const BorderSide(color: AppColors.sageBorder),
+                                        padding: const EdgeInsets.symmetric(vertical: 10),
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(10),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: ElevatedButton.icon(
+                                      onPressed: () async {
+                                        final dirUrl =
+                                            'https://www.google.com/maps/dir/?api=1&destination=${_currentTrip.meetingPointLat},${_currentTrip.meetingPointLng}';
+                                        final uri = Uri.tryParse(dirUrl) ??
+                                            Uri.parse(_currentTrip.googleMapsUrl);
+                                        bool opened = false;
+                                        try {
+                                          opened = await launchUrl(
+                                            uri,
+                                            mode: LaunchMode.externalApplication,
+                                          );
+                                        } catch (_) {
+                                          opened = false;
+                                        }
+                                        if (!opened && context.mounted) {
+                                          showModalBottomSheet<void>(
+                                            context: context,
+                                            isScrollControlled: true,
+                                            backgroundColor: Colors.transparent,
+                                            builder: (_) => GoogleMapsMeetingPointSheet(
+                                              trip: _currentTrip,
+                                            ),
+                                          );
+                                        }
+                                      },
+                                      icon: const Icon(Icons.directions_rounded, size: 16),
+                                      label: const Text(
+                                        'Arahkan Maps ↗',
+                                        style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
+                                      ),
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor: AppColors.forest,
+                                        foregroundColor: AppColors.cream,
+                                        elevation: 0,
+                                        padding: const EdgeInsets.symmetric(vertical: 10),
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(10),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ],
                           ),
