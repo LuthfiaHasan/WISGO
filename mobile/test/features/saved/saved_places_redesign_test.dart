@@ -65,16 +65,12 @@ void main() {
     await tester.tap(detailButtonFinder);
     await tester.pumpAndSettle();
 
-    // Verify we landed directly on clean tabbed full guide screen (no WA Vendor button)
+    // Verify we landed directly on clean 2-tab guide screen (no WA Vendor button)
     expect(find.text('Pesan via WhatsApp Vendor'), findsNothing);
     expect(find.text('Panduan'), findsOneWidget);
-    expect(find.text('Tarif & Fasilitas'), findsOneWidget);
+    expect(find.text('Tarif & Fasilitas'), findsNothing);
     expect(find.text('Kesiapan Medan Lapangan'), findsOneWidget);
-
-    // Switch to Tarif & Fasilitas tab
-    await tester.tap(find.text('Tarif & Fasilitas'));
-    await tester.pumpAndSettle();
-    expect(find.text('Rincian Biaya Resmi'), findsOneWidget);
+    expect(find.text('Fasilitas di Kawasan Wisata'), findsOneWidget);
 
     // Switch to Ulasan tab: verify locked before visit/Open Trip, then unlocked after Open Trip completion
     await tester.tap(find.textContaining('Ulasan ('));
