@@ -307,26 +307,41 @@ type AudioTriggerPoint struct {
 }
 
 // PungliReport laporan pungli / fasilitas rusak dari wisatawan ke Pusat Komando Satgas Saber Pungli
-type PungliReport struct {
+// CrimeReport laporan tindak kejahatan wisata (menggantikan Lapor Pungli & Fasilitas Rusak)
+type CrimeReport struct {
 	ID                    string    `json:"id"`
-	TicketCode            string    `json:"ticket_code"` // Contoh: PGL-202611-0091
+	TicketCode            string    `json:"ticket_code"`               // Contoh: KJH-202612-0001
 	DestinationID         string    `json:"destination_id"`
 	DestinationName       string    `json:"destination_name,omitempty"`
-	ReporterName          string    `json:"reporter_name"`     // Boleh Anonim ("Wisatawan Anonim")
-	IncidentCategory      string    `json:"incident_category"` // parkir_liar, tiket_di_atas_perda, paksaan_pemandu, fasilitas_rusak
+	UserID                string    `json:"user_id,omitempty"`
+	ReporterName          string    `json:"reporter_name"`             // Boleh Anonim ("Wisatawan Anonim")
+	IsAnonymous           bool      `json:"is_anonymous"`
+	ReporterContact       string    `json:"reporter_contact,omitempty"` // Opsional, dimasking pada lacak tiket publik
+	CrimeCategory         string    `json:"crime_category"`            // pencurian_copet | penipuan_pemerasan | pelecehan_intimidasi | kekerasan_pengancaman | perusakan_vandalisme | kejahatan_lainnya
+	IncidentCategory      string    `json:"incident_category"`         // Alias kompatibel FE lama
+	Severity              string    `json:"severity"`                  // rendah | sedang | tinggi | darurat
+	IncidentTime          time.Time `json:"incident_time"`
+	LocationDetail        string    `json:"location_detail,omitempty"`
+	LossAmountIDR         float64   `json:"loss_amount_idr"`
 	ChargedAmountIDR      float64   `json:"charged_amount_idr"`
 	OfficialPerdaPriceIDR float64   `json:"official_perda_price_idr"`
 	OverchargeAmountIDR   float64   `json:"overcharge_amount_idr"`
 	PhotoEvidence         string    `json:"photo_evidence"`
+	VideoEvidence         string    `json:"video_evidence,omitempty"`
 	UploadFormat          string    `json:"upload_format,omitempty"` // url, base64, multipart
 	Latitude              float64   `json:"latitude"`
 	Longitude             float64   `json:"longitude"`
 	Description           string    `json:"description"`
-	Status                string    `json:"status"` // Masuk, Diverifikasi, Ditindaklanjuti, Selesai
-	SatgasNotes           string    `json:"satgas_notes,omitempty"`
+	Status                string    `json:"status"`             // Masuk, Diverifikasi, Diteruskan ke Polisi, Ditindaklanjuti, Selesai, Ditolak
+	AssignedAuthority     string    `json:"assigned_authority"` // Polisi Pariwisata / Polres, Satpol PP, Pokdarwis / Pengelola
+	OfficerNotes          string    `json:"officer_notes,omitempty"`
+	SatgasNotes           string    `json:"satgas_notes,omitempty"` // Alias kompatibel FE lama
 	CreatedAt             time.Time `json:"created_at"`
 	UpdatedAt             time.Time `json:"updated_at"`
 }
+
+// PungliReport alias kompatibel untuk mencegah breaking change sebelum FE disambungkan ke Lapor Kejahatan
+type PungliReport = CrimeReport
 
 // --- Domain Models BE-1: Sprint 3 (Hari 11â€“15: Gaode Ranking, Hazard Alert, SOS GPS, Kamus Minang & Kalender Budaya) ---
 
@@ -1071,6 +1086,8 @@ type DestinationClosureReport struct {
 	ClosureReason    string     `json:"closure_reason"` // GALODO | BANJIR | LONGSOR | TUTUP_PERMANEN | RUSAK_BERAT | LAINNYA
 	Description      string     `json:"description"`
 	PhotoEvidenceURL string     `json:"photo_evidence_url,omitempty"`
+	VideoEvidenceURL string     `json:"video_evidence_url,omitempty"`
+	IncidentDate     string     `json:"incident_date,omitempty"`
 	Latitude         float64    `json:"latitude"`
 	Longitude        float64    `json:"longitude"`
 	IsPermanent      bool       `json:"is_permanent"`

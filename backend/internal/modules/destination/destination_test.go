@@ -904,4 +904,116 @@ func TestDestinationSuite(t *testing.T) {
 			t.Fatalf("expected valid HTML explorer preview page on /share/explorer/usr-001, got %d", recExpHTML.Code)
 		}
 	})
+
+	t.Run("TC-21: Multipart Foto & Video Upload Laporan Penutupan Destinasi + Pencocokan Slug Mobile", func(t *testing.T) {
+		tinyImg := image.NewRGBA(image.Rect(0, 0, 8, 8))
+		tinyImg.SetRGBA(0, 0, color.RGBA{185, 28, 28, 255})
+		var pngBuf bytes.Buffer
+		_ = png.Encode(&pngBuf, tinyImg)
+
+		var mpBody bytes.Buffer
+		mw := multipart.NewWriter(&mpBody)
+		_ = mw.WriteField("destination_id", "nyarai-terpencil")
+		_ = mw.WriteField("destination_name", "Ekowisata Air Terjun Nyarai & Lubuk Salero")
+		_ = mw.WriteField("city_regency", "Kab. Padang Pariaman")
+		_ = mw.WriteField("reporter_name", "Fia Lapangan")
+		_ = mw.WriteField("reporter_phone", "081275001122")
+		_ = mw.WriteField("closure_reason", "Bencana Galodo & Banjir Bandang")
+		_ = mw.WriteField("incident_date", "2026-12-02")
+		_ = mw.WriteField("description", "Jembatan akses trekking Nyarai terputus akibat banjir bandang hulu sungai.")
+		pf, _ := mw.CreateFormFile("photo", "nyarai-galodo.png")
+		_, _ = pf.Write(pngBuf.Bytes())
+		vf, _ := mw.CreateFormFile("video", "nyarai-galodo.mp4")
+		_, _ = vf.Write([]byte{0x00, 0x00, 0x00, 0x18, 'f', 't', 'y', 'p', 'm', 'p', '4', '2'})
+		_ = mw.Close()
+
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/destinations/nyarai-terpencil/report-closed", &mpBody)
+		req.Header.Set("Content-Type", mw.FormDataContentType())
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("expected 201 Created on multipart closure report, got %d: %s", rec.Code, rec.Body.String())
+		}
+
+		var res struct {
+			ClosureReport models.DestinationClosureReport `json:"closure_report"`
+		}
+		_ = json.Unmarshal(rec.Body.Bytes(), &res)
+		if !strings.HasPrefix(res.ClosureReport.PhotoEvidenceURL, "/uploads/closure-evidence/") ||
+			!strings.HasPrefix(res.ClosureReport.VideoEvidenceURL, "/uploads/closure-evidence/") ||
+			res.ClosureReport.IncidentDate != "2026-12-02" {
+			t.Fatalf("unexpected multipart closure report payload: %+v", res.ClosureReport)
+		}
+		t.Cleanup(func() {
+			_ = os.Remove(filepath.FromSlash(strings.TrimPrefix(res.ClosureReport.PhotoEvidenceURL, "/")))
+			_ = os.Remove(filepath.FromSlash(strings.TrimPrefix(res.ClosureReport.VideoEvidenceURL, "/")))
+		})
+	})
+
+	t.Run("TC-22: Unduh Maps Hybrid (Offline Bundle MapPack, Katalog Wilayah Sumbar, Estimator Tile, & CRUD user_offline_maps)", func(t *testing.T) {
+		// 1. GET /api/v1/destinations/dest-001/offline-bundle?radius_km=30 -> memuat map_pack lengkap
+		reqBundle := httptest.NewRequest(http.MethodGet, "/api/v1/destinations/dest-001/offline-bundle?radius_km=30", nil)
+		recBundle := httptest.NewRecorder()
+		r.ServeHTTP(recBundle, reqBundle)
+		if recBundle.Code != http.StatusOK {
+			t.Fatalf("expected 200 OK on offline-bundle, got %d: %s", recBundle.Code, recBundle.Body.String())
+		}
+		var bundle OfflineBundleResponse
+		if err := json.Unmarshal(recBundle.Body.Bytes(), &bundle); err != nil {
+			t.Fatalf("failed to decode offline-bundle: %v", err)
+		}
+		if bundle.MapPack == nil || bundle.MapPack.MinZoom != 9 || bundle.MapPack.MaxZoom != 13 || bundle.MapPack.EstimatedTiles <= 0 {
+			t.Fatalf("unexpected map_pack on radius 30km: %+v", bundle.MapPack)
+		}
+		if bundle.MapPack.DownloadStrategy != "HYBRID_CLIENT_TILE_DOWNLOAD" || bundle.MapPack.TileURLTemplate == "" {
+			t.Fatalf("expected HYBRID_CLIENT_TILE_DOWNLOAD & tile_url_template, got %+v", bundle.MapPack)
+		}
+
+		// 2. GET /api/v1/offline-maps/regions -> 6 paket wilayah Sumbar
+		reqReg := httptest.NewRequest(http.MethodGet, "/api/v1/offline-maps/regions", nil)
+		recReg := httptest.NewRecorder()
+		r.ServeHTTP(recReg, reqReg)
+		if recReg.Code != http.StatusOK || !bytes.Contains(recReg.Body.Bytes(), []byte("region-sumbar-full")) {
+			t.Fatalf("expected 200 OK with Sumbar offline regions, got %d: %s", recReg.Code, recReg.Body.String())
+		}
+
+		// 3. GET /api/v1/offline-maps/estimate?destination_id=dest-002&radius_km=50
+		reqEst := httptest.NewRequest(http.MethodGet, "/api/v1/offline-maps/estimate?destination_id=dest-002&radius_km=50", nil)
+		recEst := httptest.NewRecorder()
+		r.ServeHTTP(recEst, reqEst)
+		if recEst.Code != http.StatusOK || !bytes.Contains(recEst.Body.Bytes(), []byte("Lintas Kota")) {
+			t.Fatalf("expected 200 OK on offline map estimate, got %d: %s", recEst.Code, recEst.Body.String())
+		}
+
+		// 4. POST, GET, & DELETE /api/v1/offline-maps/my-areas
+		saveBody := []byte(`{
+			"user_id": "usr-map-test",
+			"area_id": "dest-002",
+			"area_name": "Jam Gadang Bukittinggi",
+			"radius_km": 15,
+			"tile_count": 140,
+			"size_bytes": 2867200
+		}`)
+		reqSave := httptest.NewRequest(http.MethodPost, "/api/v1/offline-maps/my-areas", bytes.NewReader(saveBody))
+		reqSave.Header.Set("Content-Type", "application/json")
+		recSave := httptest.NewRecorder()
+		r.ServeHTTP(recSave, reqSave)
+		if recSave.Code != http.StatusCreated {
+			t.Fatalf("expected 201 Created on POST /offline-maps/my-areas, got %d: %s", recSave.Code, recSave.Body.String())
+		}
+
+		reqList := httptest.NewRequest(http.MethodGet, "/api/v1/offline-maps/my-areas?user_id=usr-map-test", nil)
+		recList := httptest.NewRecorder()
+		r.ServeHTTP(recList, reqList)
+		if recList.Code != http.StatusOK || !bytes.Contains(recList.Body.Bytes(), []byte("Jam Gadang Bukittinggi")) {
+			t.Fatalf("expected saved area in GET /offline-maps/my-areas, got %d: %s", recList.Code, recList.Body.String())
+		}
+
+		reqDel := httptest.NewRequest(http.MethodDelete, "/api/v1/offline-maps/my-areas/dest-002?user_id=usr-map-test", nil)
+		recDel := httptest.NewRecorder()
+		r.ServeHTTP(recDel, reqDel)
+		if recDel.Code != http.StatusOK {
+			t.Fatalf("expected 200 OK on DELETE /offline-maps/my-areas/dest-002, got %d: %s", recDel.Code, recDel.Body.String())
+		}
+	})
 }
