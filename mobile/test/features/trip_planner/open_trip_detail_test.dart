@@ -254,6 +254,26 @@ void main() {
       expect(find.widgetWithText(TextField, 'Kawasan Bahari Mandeh'), findsOneWidget);
       expect(find.text('PERSIAPAN PENYELENGGARA'), findsOneWidget);
 
+      // Uji pencarian Titik Kumpul Google Maps ('Ganti Titik')
+      final gantiTitikBtn = find.text('Ganti Titik');
+      await tester.ensureVisible(gantiTitikBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(gantiTitikBtn);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Pilih Titik Kumpul Google Maps'), findsOneWidget);
+      final mpSearchField = find.byKey(const Key('meeting_point_search_field'));
+      expect(mpSearchField, findsOneWidget);
+
+      await tester.enterText(mpSearchField, 'Pasar Ateh');
+      await tester.pumpAndSettle();
+      expect(find.text('Pelataran Jam Gadang'), findsOneWidget);
+      expect(find.text('Gerbang Utama Istano Basa Pagaruyung'), findsNothing);
+
+      await tester.tap(find.text('Pelataran Jam Gadang'));
+      await tester.pumpAndSettle();
+      expect(find.text('Pelataran Jam Gadang'), findsOneWidget);
+
       // Uji Tarif Peserta memiliki prefix Rp, hint 0, dan format pemisah ribuan titik (.)
       final submitBtn = find.text('Ajukan Verifikasi Admin');
       await tester.ensureVisible(submitBtn);

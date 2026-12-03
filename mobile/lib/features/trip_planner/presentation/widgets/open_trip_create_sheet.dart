@@ -120,8 +120,10 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
   late String _meetingAddress;
   late double _meetingLat;
   late double _meetingLng;
-  String get _googleMapsUrl =>
-      'https://www.google.com/maps/search/?api=1&query=$_meetingLat,$_meetingLng';
+  String? _customMeetingMapsQuery;
+  String get _googleMapsUrl => _customMeetingMapsQuery != null
+      ? 'https://www.google.com/maps/search/?api=1&query=${Uri.encodeComponent(_customMeetingMapsQuery!)}'
+      : 'https://www.google.com/maps/search/?api=1&query=$_meetingLat,$_meetingLng';
   final TextEditingController _hostNameController = TextEditingController();
   final TextEditingController _hostLicenseController = TextEditingController();
   final TextEditingController _hostPhoneController = TextEditingController();
@@ -192,6 +194,7 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
     _meetingAddress = preset['address'] as String;
     _meetingLat = preset['lat'] as double;
     _meetingLng = preset['lng'] as double;
+    _customMeetingMapsQuery = null;
   }
 
   @override
@@ -904,89 +907,43 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
     });
   }
 
-  Future<void> _openGoogleMapsPin() async {
-    final uri = Uri.parse(_googleMapsUrl);
+  Future<void> _openGoogleMapsPin([String? overrideUrl]) async {
+    final uri = Uri.parse(overrideUrl ?? _googleMapsUrl);
     if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Pin Google Maps: $_meetingPointName ($_meetingLat, $_meetingLng)')),
-      );
+      setState(() {
+        _formErrorMessage =
+            'Pin Google Maps: $_meetingPointName (${_meetingLat.toStringAsFixed(4)}, ${_meetingLng.toStringAsFixed(4)})';
+      });
     }
   }
 
   Future<void> _showPickGoogleMapsHubDialog() async {
     await showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (ctx) => Container(
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
-        decoration: const BoxDecoration(
-          color: AppColors.cream,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-        ),
-        child: SafeArea(
-          top: false,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  margin: const EdgeInsets.only(bottom: 12),
-                  decoration: BoxDecoration(
-                    color: AppColors.warmBorder,
-                    borderRadius: BorderRadius.circular(99),
-                  ),
-                ),
-              ),
-              const Text(
-                'Pilih Titik Kumpul Google Maps',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.ink),
-              ),
-              const SizedBox(height: 10),
-              SizedBox(
-                height: 280,
-                child: ListView(
-                  children: _meetingPointsByDestination.entries.map((entry) {
-                    final preset = entry.value;
-                    final name = preset['name'] as String;
-                    final address = preset['address'] as String;
-                    final isCurrent = name == _meetingPointName;
-                    return ListTile(
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                      leading: Icon(
-                        Icons.location_on_rounded,
-                        color: isCurrent ? AppColors.forest : AppColors.danger,
-                      ),
-                      title: Text(
-                        name,
-                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: AppColors.ink),
-                      ),
-                      subtitle: Text(
-                        address,
-                        style: const TextStyle(fontSize: 11, color: AppColors.muted),
-                      ),
-                      trailing: isCurrent
-                          ? const Icon(Icons.check_circle_rounded, color: AppColors.forest)
-                          : null,
-                      onTap: () {
-                        setState(() {
-                          _meetingPointName = name;
-                          _meetingAddress = address;
-                          _meetingLat = preset['lat'] as double;
-                          _meetingLng = preset['lng'] as double;
-                        });
-                        Navigator.pop(ctx);
-                      },
-                    );
-                  }).toList(),
-                ),
-              ),
-            ],
-          ),
-        ),
+      builder: (ctx) => _GoogleMapsMeetingPointPickerSheet(
+        presets: _meetingPointsByDestination.entries.toList(),
+        currentMeetingPointName: _meetingPointName,
+        onOpenMapsUrl: _openGoogleMapsPin,
+        onSelected: ({
+          required String name,
+          required String address,
+          required double lat,
+          required double lng,
+          String? customMapsQuery,
+        }) {
+          setState(() {
+            _meetingPointName = name;
+            _meetingAddress = address;
+            _meetingLat = lat;
+            _meetingLng = lng;
+            _customMeetingMapsQuery = customMapsQuery;
+          });
+        },
+        fallbackLat: _meetingLat,
+        fallbackLng: _meetingLng,
       ),
     );
   }
@@ -1748,7 +1705,9 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
                               ),
                               const SizedBox(height: 4),
                               Text(
-                                'Pin GPS: ${_meetingLat.toStringAsFixed(4)}, ${_meetingLng.toStringAsFixed(4)}',
+                                _customMeetingMapsQuery != null
+                                    ? 'Pin Google Maps: $_customMeetingMapsQuery'
+                                    : 'Pin GPS: ${_meetingLat.toStringAsFixed(4)}, ${_meetingLng.toStringAsFixed(4)}',
                                 style: const TextStyle(
                                   fontSize: 11,
                                   fontWeight: FontWeight.w700,
@@ -2433,6 +2392,304 @@ class _RupiahThousandsInputFormatter extends TextInputFormatter {
     return TextEditingValue(
       text: formatted,
       selection: TextSelection.collapsed(offset: formatted.length),
+    );
+  }
+}
+
+class _GoogleMapsMeetingPointPickerSheet extends StatefulWidget {
+  final List<MapEntry<String, Map<String, dynamic>>> presets;
+  final String currentMeetingPointName;
+  final double fallbackLat;
+  final double fallbackLng;
+  final Future<void> Function([String? overrideUrl]) onOpenMapsUrl;
+  final void Function({
+    required String name,
+    required String address,
+    required double lat,
+    required double lng,
+    String? customMapsQuery,
+  }) onSelected;
+
+  const _GoogleMapsMeetingPointPickerSheet({
+    required this.presets,
+    required this.currentMeetingPointName,
+    required this.fallbackLat,
+    required this.fallbackLng,
+    required this.onOpenMapsUrl,
+    required this.onSelected,
+  });
+
+  @override
+  State<_GoogleMapsMeetingPointPickerSheet> createState() =>
+      _GoogleMapsMeetingPointPickerSheetState();
+}
+
+class _GoogleMapsMeetingPointPickerSheetState
+    extends State<_GoogleMapsMeetingPointPickerSheet> {
+  final TextEditingController _searchCtrl = TextEditingController();
+  String _searchQuery = '';
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final q = _searchQuery.trim().toLowerCase();
+    final entries = widget.presets.where((entry) {
+      if (q.isEmpty) return true;
+      final destName = entry.key.toLowerCase();
+      final name = (entry.value['name'] as String).toLowerCase();
+      final address = (entry.value['address'] as String).toLowerCase();
+      return destName.contains(q) || name.contains(q) || address.contains(q);
+    }).toList();
+
+    final rawQuery = _searchQuery.trim();
+    final hasExactPresetMatch = entries.any(
+      (e) => (e.value['name'] as String).toLowerCase() == rawQuery.toLowerCase(),
+    );
+
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      child: Material(
+        color: AppColors.cream,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+        clipBehavior: Clip.antiAlias,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.of(context).size.height * 0.78,
+          ),
+          child: SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      margin: const EdgeInsets.only(bottom: 12),
+                      decoration: BoxDecoration(
+                        color: AppColors.warmBorder,
+                        borderRadius: BorderRadius.circular(99),
+                      ),
+                    ),
+                  ),
+                  const Text(
+                    'Pilih Titik Kumpul Google Maps',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.ink,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Container(
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: AppColors.sageBorder),
+                    ),
+                    child: TextField(
+                      key: const Key('meeting_point_search_field'),
+                      controller: _searchCtrl,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.ink,
+                      ),
+                      decoration: InputDecoration(
+                        hintText: 'Cari titik kumpul, jalan, atau kota...',
+                        hintStyle: const TextStyle(
+                          fontSize: 12.5,
+                          color: AppColors.muted,
+                        ),
+                        prefixIcon: const Icon(
+                          Icons.search_rounded,
+                          size: 19,
+                          color: AppColors.forest,
+                        ),
+                        suffixIcon: _searchQuery.isNotEmpty
+                            ? IconButton(
+                                icon: const Icon(
+                                  Icons.close_rounded,
+                                  size: 18,
+                                  color: AppColors.muted,
+                                ),
+                                onPressed: () {
+                                  _searchCtrl.clear();
+                                  setState(() => _searchQuery = '');
+                                },
+                              )
+                            : null,
+                        border: InputBorder.none,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 12,
+                        ),
+                      ),
+                      onChanged: (val) => setState(() => _searchQuery = val),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Flexible(
+                    child: ListView(
+                      shrinkWrap: true,
+                      children: [
+                        if (rawQuery.isNotEmpty && !hasExactPresetMatch)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: Material(
+                              color: AppColors.sage.withValues(alpha: 0.65),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                                side: const BorderSide(
+                                  color: AppColors.sageBorder,
+                                ),
+                              ),
+                              clipBehavior: Clip.antiAlias,
+                              child: ListTile(
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 2,
+                                ),
+                                leading: const Icon(
+                                  Icons.add_location_alt_rounded,
+                                  color: AppColors.forest,
+                                ),
+                                title: Text(
+                                  'Gunakan "$rawQuery"',
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.forest,
+                                  ),
+                                ),
+                                subtitle: const Text(
+                                  'Titik kumpul kustom • otomatis diarahkan via Google Maps',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: AppColors.muted,
+                                  ),
+                                ),
+                                trailing: IconButton(
+                                  tooltip: 'Cari di Google Maps',
+                                  icon: const Icon(
+                                    Icons.open_in_new_rounded,
+                                    size: 18,
+                                    color: AppColors.forest,
+                                  ),
+                                  onPressed: () => widget.onOpenMapsUrl(
+                                    'https://www.google.com/maps/search/?api=1&query=${Uri.encodeComponent('$rawQuery Sumatera Barat')}',
+                                  ),
+                                ),
+                                onTap: () {
+                                  widget.onSelected(
+                                    name: rawQuery,
+                                    address:
+                                        'Titik kumpul pilihan penyelenggara • Sumatera Barat',
+                                    lat: widget.fallbackLat,
+                                    lng: widget.fallbackLng,
+                                    customMapsQuery: '$rawQuery Sumatera Barat',
+                                  );
+                                  Navigator.pop(context);
+                                },
+                              ),
+                            ),
+                          ),
+                        if (entries.isEmpty && rawQuery.isEmpty)
+                          const Padding(
+                            padding: EdgeInsets.all(20),
+                            child: Text(
+                              'Belum ada titik kumpul tersedia.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: AppColors.muted,
+                              ),
+                            ),
+                          )
+                        else
+                          ...entries.map((entry) {
+                            final preset = entry.value;
+                            final name = preset['name'] as String;
+                            final address = preset['address'] as String;
+                            final lat = preset['lat'] as double;
+                            final lng = preset['lng'] as double;
+                            final isCurrent =
+                                name == widget.currentMeetingPointName;
+                            return ListTile(
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 2,
+                              ),
+                              leading: Icon(
+                                Icons.location_on_rounded,
+                                color: isCurrent
+                                    ? AppColors.forest
+                                    : AppColors.danger,
+                              ),
+                              title: Text(
+                                name,
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.ink,
+                                ),
+                              ),
+                              subtitle: Text(
+                                address,
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  color: AppColors.muted,
+                                ),
+                              ),
+                              trailing: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  IconButton(
+                                    tooltip: 'Lihat di Google Maps',
+                                    icon: const Icon(
+                                      Icons.open_in_new_rounded,
+                                      size: 17,
+                                      color: AppColors.forest,
+                                    ),
+                                    onPressed: () => widget.onOpenMapsUrl(
+                                      'https://www.google.com/maps/search/?api=1&query=$lat,$lng',
+                                    ),
+                                  ),
+                                  if (isCurrent)
+                                    const Icon(
+                                      Icons.check_circle_rounded,
+                                      color: AppColors.forest,
+                                    ),
+                                ],
+                              ),
+                              onTap: () {
+                                widget.onSelected(
+                                  name: name,
+                                  address: address,
+                                  lat: lat,
+                                  lng: lng,
+                                );
+                                Navigator.pop(context);
+                              },
+                            );
+                          }),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
