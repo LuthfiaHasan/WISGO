@@ -6,14 +6,30 @@ import 'offline_tile_store_web.dart'
 /// - Android / iOS / Desktop: simpan permanen di folder dokumen aplikasi (`path_provider`).
 /// - Web: simpan di cache memori sesi agar tetap berjalan mulus tanpa error `dart:io`.
 abstract class OfflineTileStore {
-  static Future<void> writeTile(int z, int x, int y, Uint8List bytes) =>
-      impl.writeTileImpl(z, x, y, bytes);
+  static Future<void> writeTile(
+    int z,
+    int x,
+    int y,
+    Uint8List bytes, {
+    String styleKey = 'medan',
+  }) =>
+      impl.writeTileImpl(z, x, y, bytes, styleKey: styleKey);
 
-  static Future<Uint8List?> readTile(int z, int x, int y) =>
-      impl.readTileImpl(z, x, y);
+  static Future<Uint8List?> readTile(
+    int z,
+    int x,
+    int y, {
+    String styleKey = 'medan',
+  }) =>
+      impl.readTileImpl(z, x, y, styleKey: styleKey);
 
-  static Future<bool> hasTile(int z, int x, int y) =>
-      impl.hasTileImpl(z, x, y);
+  static Future<bool> hasTile(
+    int z,
+    int x,
+    int y, {
+    String styleKey = 'medan',
+  }) =>
+      impl.hasTileImpl(z, x, y, styleKey: styleKey);
 
   static Future<({int tileCount, int totalBytes})> getStats() =>
       impl.getStatsImpl();

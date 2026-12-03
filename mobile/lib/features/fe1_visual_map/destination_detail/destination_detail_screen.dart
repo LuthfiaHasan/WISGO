@@ -44,10 +44,29 @@ class DestinationDetailScreen extends StatefulWidget {
       _DestinationDetailScreenState();
 }
 
+class _VehicleTravelEstimate {
+  final String mode;
+  final String durationLabel;
+  final String note;
+  final IconData icon;
+  final Color accent;
+  final bool isFinalLeg;
+
+  const _VehicleTravelEstimate({
+    required this.mode,
+    required this.durationLabel,
+    required this.note,
+    required this.icon,
+    required this.accent,
+    this.isFinalLeg = false,
+  });
+}
+
 class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
   bool _isSavedOffline = false;
   late bool _isBookmarked;
   int _selectedSection = 0; // 0: Panduan, 1: Ulasan
+  bool _isDescriptionExpanded = false;
   late SavedDestinationModel _matchedPlace;
   late List<UserReview> _reviews;
   int _extraReviewsCount = 0;
@@ -165,7 +184,7 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
             ),
             actions: [
               Padding(
-                padding: const EdgeInsets.only(right: 6),
+                padding: const EdgeInsets.only(right: 8),
                 child: Center(
                   child: _buildHeroCircleAction(
                     icon: Icons.share_rounded,
@@ -176,7 +195,7 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
               ),
               if (widget.onToggleBookmark != null)
                 Padding(
-                  padding: const EdgeInsets.only(right: 6),
+                  padding: const EdgeInsets.only(right: 8),
                   child: Center(
                     child: _buildHeroCircleAction(
                       icon: _isBookmarked
@@ -199,7 +218,7 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                   ),
                 ),
               Padding(
-                padding: const EdgeInsets.only(right: 12),
+                padding: const EdgeInsets.only(right: 8),
                 child: Center(
                   child: _buildHeroCircleAction(
                     icon: _isSavedOffline
@@ -284,10 +303,17 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
     return Tooltip(
       message: tooltip,
       child: Material(
-        color: isActive
-            ? AppColors.forest.withValues(alpha: 0.92)
-            : AppColors.ink.withValues(alpha: 0.42),
-        shape: const CircleBorder(),
+        // Tetap memakai lingkaran gelap transparan yang konsisten agar tidak
+        // menyatu/hilang saat SliverAppBar menyusut ke warna hijau forest.
+        color: AppColors.ink.withValues(alpha: isActive ? 0.50 : 0.42),
+        shape: CircleBorder(
+          side: BorderSide(
+            color: isActive
+                ? AppColors.goldSoft.withValues(alpha: 0.65)
+                : Colors.white.withValues(alpha: 0.14),
+            width: isActive ? 1.2 : 0.8,
+          ),
+        ),
         child: InkWell(
           customBorder: const CircleBorder(),
           onTap: onTap,
@@ -297,7 +323,7 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
             child: Icon(
               icon,
               size: 18,
-              color: Colors.white,
+              color: isActive ? AppColors.goldSoft : Colors.white,
             ),
           ),
         ),
@@ -306,7 +332,6 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
   }
 
   Widget _buildHeroPhoto(DestinationModel dest) {
-    final bool isCulture = dest.category.toLowerCase().contains('budaya');
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -341,83 +366,45 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 9,
-                      vertical: 4,
+              // Kredit Foto Pengusul di atas judul destinasi
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 9,
+                  vertical: 4,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.45),
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.24),
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.camera_alt_rounded,
+                      color: AppColors.goldSoft,
+                      size: 11,
                     ),
-                    decoration: BoxDecoration(
-                      color: isCulture ? AppColors.goldMinang : AppColors.forest,
-                      borderRadius: BorderRadius.circular(999),
-                      border: Border.all(
-                        color: Colors.white.withValues(alpha: 0.28),
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(
-                          Icons.verified_rounded,
+                    const SizedBox(width: 4),
+                    Flexible(
+                      child: Text(
+                        'Foto: ${_matchedPlace.resolvedProposerName}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
                           color: Colors.white,
-                          size: 12,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
                         ),
-                        const SizedBox(width: 4),
-                        Text(
-                          '${dest.category} • Resmi',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.45),
-                      borderRadius: BorderRadius.circular(999),
-                      border: Border.all(
-                        color: Colors.white.withValues(alpha: 0.24),
                       ),
                     ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(
-                          Icons.camera_alt_rounded,
-                          color: AppColors.goldSoft,
-                          size: 11,
-                        ),
-                        const SizedBox(width: 4),
-                        Flexible(
-                          child: Text(
-                            'Foto: ${_matchedPlace.resolvedProposerName}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-              const SizedBox(height: 10),
-              // Nama Destinasi & Rating diletakkan di bagian bawah di dalam foto hero
+              const SizedBox(height: 8),
+              // Nama Destinasi di dalam foto hero
               Text(
                 dest.name,
                 maxLines: 2,
@@ -431,6 +418,7 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                 ),
               ),
               const SizedBox(height: 6),
+              // Baris bawah: Lokasi (kiri) & Rating (kanan)
               Row(
                 children: [
                   const Icon(
@@ -458,7 +446,7 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                       vertical: 4,
                     ),
                     decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.42),
+                      color: Colors.black.withValues(alpha: 0.45),
                       borderRadius: BorderRadius.circular(999),
                       border: Border.all(
                         color: Colors.white.withValues(alpha: 0.28),
@@ -598,140 +586,15 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                   ],
                 ),
               ),
-              const SizedBox(width: 8),
-              OutlinedButton.icon(
-                onPressed: _openSharePosterSheet,
-                  icon: const Icon(Icons.share_rounded, size: 14),
-                label: const Text(
-                  'Bagikan',
-                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800),
-                ),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: AppColors.forest,
-                  side: const BorderSide(color: AppColors.sageBorder),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 8,
-                  ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                ),
-              ),
             ],
           ),
         ),
 
-        // Ringkasan Destinasi & Catatan Medan
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.all(15),
-          decoration: BoxDecoration(
-            color: AppColors.bgCard,
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: AppColors.warmBorder),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  const Icon(Icons.auto_stories_rounded, size: 16, color: AppColors.forest),
-                  const SizedBox(width: 6),
-                  const Expanded(
-                    child: Text(
-                      'Tentang Destinasi & Rute',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.ink,
-                      ),
-                    ),
-                  ),
-                  InkWell(
-                    borderRadius: BorderRadius.circular(999),
-                    onTap: _openSharePosterSheet,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppColors.sage,
-                        borderRadius: BorderRadius.circular(999),
-                        border: Border.all(color: AppColors.sageBorder),
-                      ),
-                      child: const Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.photo_camera_back_rounded,
-                            size: 13,
-                            color: AppColors.forest,
-                          ),
-                          SizedBox(width: 4),
-                          Text(
-                            'Bagikan Foto',
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w800,
-                              color: AppColors.forest,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Text(
-                dest.description,
-                style: const TextStyle(
-                  fontSize: 13,
-                  height: 1.5,
-                  color: AppColors.ink,
-                ),
-              ),
-              if (_matchedPlace.terrainNote.isNotEmpty) ...[
-                const SizedBox(height: 10),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(11),
-                  decoration: BoxDecoration(
-                    color: AppColors.cream,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: AppColors.warmBorder),
-                  ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Icon(
-                        Icons.alt_route_rounded,
-                        size: 16,
-                        color: AppColors.brush,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          _matchedPlace.terrainNote,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            height: 1.45,
-                            color: AppColors.muted,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ),
-        const SizedBox(height: 16),
+        // Kartu Tentang Destinasi (Terstruktur & Informatif)
+        _buildAboutDestinationCard(dest),
+        const SizedBox(height: 18),
 
-        // Ringkasan Perjalanan (Jarak Tempuh & Estimasi Waktu)
+        // Ringkasan Perjalanan (Jarak Tempuh + Akses Kendaraan & Estimasi Waktu per Moda)
         const Text(
           'Ringkasan Perjalanan',
           style: TextStyle(
@@ -741,11 +604,19 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
             letterSpacing: -0.2,
           ),
         ),
+        const SizedBox(height: 2),
+        const Text(
+          'Jarak tempuh, akses kendaraan, dan estimasi waktu per moda',
+          style: TextStyle(
+            fontSize: 11.5,
+            color: AppColors.muted,
+          ),
+        ),
         const SizedBox(height: 10),
-        _buildFourStatsGrid(dest),
+        _buildTravelSummaryCard(dest, medan),
         const SizedBox(height: 18),
 
-        // 4 Indikator Kesiapan Medan Lapangan (Sinkron dengan Form Usul)
+        // 3 Indikator Kesiapan Medan Lapangan (Simetris 3 Kolom, tanpa duplikasi Akses Kendaraan)
         const Text(
           'Kesiapan Medan Lapangan',
           style: TextStyle(
@@ -756,7 +627,7 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
           ),
         ),
         const SizedBox(height: 10),
-        _buildFiveMedanGrid(medan),
+        _buildThreeMedanRow(medan),
         const SizedBox(height: 18),
 
         // Fasilitas Kawasan (Dipindahkan ke Tab Panduan)
@@ -777,135 +648,234 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
     );
   }
 
-  String _clarifyVehicleAccess(String raw) {
-    final clean = raw.trim();
-    final low = clean.toLowerCase();
-    if (low.contains('bus') && low.contains('mobil')) {
-      return 'Mobil & Bus Pariwisata OK';
+  String _resolveBestVisitTime(DestinationModel dest) {
+    final text =
+        '${dest.name} ${dest.category} ${_matchedPlace.natureType}'.toLowerCase();
+    if (text.contains('air terjun') ||
+        text.contains('nyarai') ||
+        text.contains('lubuk')) {
+      return '07:30 – 16:30 WIB • Pagi–Siang (debit air jernih)';
     }
-    if (low == 'mobil ok' || low == 'mobil' || low.contains('mobil pribadi')) {
-      return 'Mobil Pribadi OK';
+    if (text.contains('pantai') ||
+        text.contains('mandeh') ||
+        text.contains('bahari') ||
+        text.contains('pulau')) {
+      return '07:00 – 17:30 WIB • Pagi & Sore (cuaca cerah)';
     }
-    if (low.contains('motor') && low.contains('jalan kaki')) {
-      return 'Hanya Motor / Jalan Kaki';
+    if (text.contains('gunung') ||
+        text.contains('danau') ||
+        text.contains('ngarai') ||
+        text.contains('lembah')) {
+      return '06:30 – 17:30 WIB • Pagi cerah & pemandangan terbuka';
     }
-    if (low.contains('motor')) {
-      return 'Hanya Motor / Jalan Kaki';
+    if (text.contains('budaya') ||
+        text.contains('istano') ||
+        text.contains('jam gadang') ||
+        text.contains('nagari') ||
+        text.contains('religi')) {
+      return '08:00 – 18:00 WIB • Nyaman dikunjungi sepanjang hari';
     }
-    if (low.contains('jalan kaki') || low.contains('perahu')) {
-      return clean;
-    }
-    return clean.isEmpty ? 'Mobil Pribadi OK' : clean;
+    return '07:00 – 17:30 WIB • Disarankan pagi hingga sore';
   }
 
-  Widget _buildFourStatsGrid(DestinationModel dest) {
-    return GridView(
-      padding: EdgeInsets.zero,
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 2,
-        mainAxisSpacing: 10,
-        crossAxisSpacing: 10,
-        mainAxisExtent: 80,
-      ),
-      children: [
-        _buildStatTile(
-          assetPath: 'assets/images/ikon-detail/det_jarak.png',
-          fallbackIcon: Icons.route_outlined,
-          iconColor: AppColors.forest,
-          iconBg: AppColors.sage,
-          label: 'Jarak Tempuh',
-          child: Text(
-            dest.distanceKm,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w800,
-              color: AppColors.ink,
-            ),
-          ),
-        ),
-        _buildStatTile(
-          assetPath: 'assets/images/ikon-detail/det_waktu.png',
-          fallbackIcon: Icons.schedule_rounded,
-          iconColor: AppColors.info,
-          iconBg: AppColors.infoBg,
-          label: 'Estimasi Waktu',
-          child: Text(
-            dest.travelTime,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w800,
-              color: AppColors.ink,
-              height: 1.2,
-            ),
-          ),
-        ),
-      ],
-    );
-  }
+  Widget _buildAboutDestinationCard(DestinationModel dest) {
+    final categoryLabel = dest.category.trim().isNotEmpty
+        ? dest.category.trim()
+        : _matchedPlace.natureType;
+    final locationLabel = _matchedPlace.subRegion.trim().isNotEmpty
+        ? '${_matchedPlace.subRegion}, ${_matchedPlace.province}'
+        : '${dest.cityRegency}, ${_matchedPlace.province}';
+    final isLongDescription = dest.description.trim().length > 175;
 
-  Widget _buildStatTile({
-    required String assetPath,
-    required IconData fallbackIcon,
-    required Color iconColor,
-    required Color iconBg,
-    required String label,
-    required Widget child,
-  }) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      width: double.infinity,
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.78),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: AppColors.warmBorder.withValues(alpha: 0.85)),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 38,
-            height: 38,
-            decoration: BoxDecoration(
-              color: iconBg.withValues(alpha: 0.72),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            alignment: Alignment.center,
-            child: Image.asset(
-              assetPath,
-              width: 24,
-              height: 24,
-              fit: BoxFit.contain,
-              filterQuality: FilterQuality.medium,
-              errorBuilder: (_, __, ___) =>
-                  Icon(fallbackIcon, size: 18, color: iconColor),
-            ),
+        color: AppColors.bgCard,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppColors.warmBorder),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.ink.withValues(alpha: 0.03),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
           ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.center,
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Header Card Bersih + Badge Kategori
+          Padding(
+            padding: const EdgeInsets.fromLTRB(15, 14, 15, 12),
+            child: Row(
               children: [
-                Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.muted,
+                Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(
+                    color: AppColors.sage,
+                    borderRadius: BorderRadius.circular(11),
+                  ),
+                  child: const Icon(
+                    Icons.auto_stories_rounded,
+                    size: 18,
+                    color: AppColors.forest,
                   ),
                 ),
-                const SizedBox(height: 3),
-                DefaultTextStyle.merge(
-                  style: const TextStyle(
-                    fontFeatures: [FontFeature.tabularFigures()],
+                const SizedBox(width: 10),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Tentang Destinasi',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.ink,
+                        ),
+                      ),
+                      Text(
+                        'Gambaran lokasi & panduan kunjungan',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: AppColors.muted,
+                        ),
+                      ),
+                    ],
                   ),
-                  child: child,
+                ),
+                if (categoryLabel.isNotEmpty) ...[
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 9,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.sage,
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: AppColors.sageBorder),
+                    ),
+                    child: Text(
+                      categoryLabel,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.forest,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          Divider(
+            height: 1,
+            color: AppColors.warmBorder.withValues(alpha: 0.8),
+          ),
+
+          // Deskripsi + Info Kunci Terstruktur
+          Padding(
+            padding: const EdgeInsets.fromLTRB(15, 13, 15, 15),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  dest.description,
+                  maxLines: _isDescriptionExpanded ? null : 4,
+                  overflow: _isDescriptionExpanded
+                      ? TextOverflow.visible
+                      : TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    height: 1.55,
+                    color: AppColors.ink,
+                  ),
+                ),
+                if (isLongDescription) ...[
+                  const SizedBox(height: 4),
+                  GestureDetector(
+                    onTap: () => setState(
+                      () => _isDescriptionExpanded = !_isDescriptionExpanded,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          _isDescriptionExpanded
+                              ? 'Ringkas deskripsi'
+                              : 'Baca selengkapnya',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.forest,
+                          ),
+                        ),
+                        const SizedBox(width: 2),
+                        Icon(
+                          _isDescriptionExpanded
+                              ? Icons.keyboard_arrow_up_rounded
+                              : Icons.keyboard_arrow_down_rounded,
+                          size: 16,
+                          color: AppColors.forest,
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 13),
+
+                // Kotak Info Kunci Terstruktur (Lokasi, Waktu Kunjungan, Catatan Rute)
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: AppColors.creamSubtle.withValues(alpha: 0.65),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: AppColors.warmBorder.withValues(alpha: 0.9),
+                    ),
+                  ),
+                  child: Column(
+                    children: [
+                      _buildAboutInfoRow(
+                        icon: Icons.location_on_outlined,
+                        label: 'Lokasi Administratif',
+                        value: locationLabel,
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 9),
+                        child: Divider(
+                          height: 1,
+                          color: AppColors.warmBorder.withValues(alpha: 0.85),
+                        ),
+                      ),
+                      _buildAboutInfoRow(
+                        icon: Icons.wb_sunny_outlined,
+                        label: 'Jam & Waktu Terbaik',
+                        value: _resolveBestVisitTime(dest),
+                      ),
+                      if (_matchedPlace.terrainNote.trim().isNotEmpty) ...[
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 9),
+                          child: Divider(
+                            height: 1,
+                            color: AppColors.warmBorder.withValues(alpha: 0.85),
+                          ),
+                        ),
+                        _buildAboutInfoRow(
+                          icon: Icons.alt_route_rounded,
+                          label: 'Catatan Rute Lapangan',
+                          value: _matchedPlace.terrainNote,
+                        ),
+                      ],
+                    ],
+                  ),
                 ),
               ],
             ),
@@ -915,15 +885,467 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
     );
   }
 
-  Widget _buildFiveMedanGrid(MedanIndicatorModel medan) {
-    final items = [
-      (
-        asset: 'assets/images/ikon-detail/det_kendaraan.png',
-        icon: Icons.directions_car_filled_outlined,
-        title: 'Akses Kendaraan',
-        value: _clarifyVehicleAccess(medan.vehicleAccess),
-        color: AppColors.forest,
+  Widget _buildAboutInfoRow({
+    required IconData icon,
+    required String label,
+    required String value,
+  }) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          width: 28,
+          height: 28,
+          margin: const EdgeInsets.only(top: 1),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: AppColors.warmBorder),
+          ),
+          child: Icon(icon, size: 15, color: AppColors.forest),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                label,
+                style: const TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.muted,
+                ),
+              ),
+              const SizedBox(height: 1.5),
+              Text(
+                value,
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  height: 1.4,
+                  color: AppColors.ink,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  double _parseDistanceKm(DestinationModel dest) {
+    final match = RegExp(r'(\d+(?:[.,]\d+)?)').firstMatch(dest.distanceKm);
+    if (match != null) {
+      final parsed = double.tryParse(match.group(1)!.replaceAll(',', '.'));
+      if (parsed != null && parsed > 0) return parsed;
+    }
+    return _matchedPlace.distanceKm > 0 ? _matchedPlace.distanceKm : 25.0;
+  }
+
+  String _formatEstimatedMinutes(int totalMinutes) {
+    final clamped = totalMinutes.clamp(5, 720);
+    final hours = clamped ~/ 60;
+    final mins = clamped % 60;
+    if (hours == 0) return '± $mins mnt';
+    if (mins == 0) return '± $hours jam';
+    return '± ${hours}j ${mins}m';
+  }
+
+  List<_VehicleTravelEstimate> _resolveVehicleEstimates(
+    DestinationModel dest,
+    MedanIndicatorModel medan,
+  ) {
+    final distKm = _parseDistanceKm(dest);
+    final raw = medan.vehicleAccess.toLowerCase();
+    final contextText =
+        '${dest.name} ${dest.category} ${_matchedPlace.natureType} ${_matchedPlace.terrainNote} ${medan.trekkingLevel}'
+            .toLowerCase();
+
+    final hasExplicitList = raw.contains(',') || raw.contains('/');
+    bool allowMotor = raw.contains('motor');
+    bool allowMobil = raw.contains('mobil');
+    bool allowMinibus = raw.contains('minibus') || raw.contains('hiace');
+    bool allowBus = raw.contains('bus');
+    bool allowWalk = raw.contains('jalan kaki') || raw.contains('trekking');
+    bool allowBoat =
+        raw.contains('perahu') || raw.contains('boat') || raw.contains('kapal');
+
+    // Jika data lama hanya menulis "Mobil OK" atau kosong, aktifkan kombinasi realistis
+    if (!hasExplicitList) {
+      if (allowMobil || (!allowMotor && !allowWalk && !allowBoat)) {
+        allowMotor = true;
+        allowMobil = true;
+      }
+      if (contextText.contains('bus') ||
+          contextText.contains('istano') ||
+          contextText.contains('jam gadang') ||
+          contextText.contains('harau') ||
+          contextText.contains('maninjau')) {
+        allowBus = true;
+      }
+      if (contextText.contains('air terjun') ||
+          contextText.contains('nyarai') ||
+          contextText.contains('lubuk hitam') ||
+          contextText.contains('trekking') ||
+          contextText.contains('gunung padang')) {
+        allowWalk = true;
+      }
+      if (contextText.contains('mandeh') ||
+          contextText.contains('pulau') ||
+          contextText.contains('dermaga')) {
+        allowBoat = true;
+      }
+    }
+
+    final list = <_VehicleTravelEstimate>[];
+
+    if (allowMotor) {
+      final mins = (distKm / 46.0 * 60).round().clamp(10, 600);
+      list.add(
+        _VehicleTravelEstimate(
+          mode: 'Motor',
+          durationLabel: _formatEstimatedMinutes(mins),
+          note: allowWalk
+              ? 'Sampai posko parkir motor terdekat'
+              : 'Rute lancar sampai area parkir wisata',
+          icon: Icons.two_wheeler_rounded,
+          accent: AppColors.forest,
+        ),
+      );
+    }
+
+    if (allowMobil) {
+      final mins = (distKm / 40.0 * 60).round().clamp(12, 660);
+      list.add(
+        _VehicleTravelEstimate(
+          mode: 'Mobil Pribadi',
+          durationLabel: _formatEstimatedMinutes(mins),
+          note: allowBoat
+              ? 'Sampai dermaga penyeberangan wisata'
+              : (allowWalk
+                  ? 'Sampai gerbang / posko utama'
+                  : 'Akses jalan aspal hingga lokasi'),
+          icon: Icons.directions_car_rounded,
+          accent: AppColors.info,
+        ),
+      );
+    }
+
+    if (allowMinibus) {
+      final mins = (distKm / 36.0 * 60).round().clamp(15, 700);
+      list.add(
+        _VehicleTravelEstimate(
+          mode: 'Minibus / HiAce',
+          durationLabel: _formatEstimatedMinutes(mins),
+          note: 'Cocok untuk rombongan keluarga & wisata',
+          icon: Icons.airport_shuttle_rounded,
+          accent: AppColors.brush,
+        ),
+      );
+    }
+
+    if (allowBus) {
+      final mins = (distKm / 32.0 * 60).round().clamp(18, 720);
+      list.add(
+        _VehicleTravelEstimate(
+          mode: 'Bus Pariwisata',
+          durationLabel: _formatEstimatedMinutes(mins),
+          note: 'Tersedia kantong parkir bus di kawasan',
+          icon: Icons.directions_bus_rounded,
+          accent: AppColors.brush,
+        ),
+      );
+    }
+
+    if (allowBoat) {
+      list.add(
+        const _VehicleTravelEstimate(
+          mode: 'Perahu / Boat',
+          durationLabel: '+ 20–30 mnt',
+          note: 'Penyeberangan lanjutan dari dermaga',
+          icon: Icons.directions_boat_rounded,
+          accent: AppColors.info,
+          isFinalLeg: true,
+        ),
+      );
+    }
+
+    if (allowWalk) {
+      final isDirectWalk = !allowMotor && !allowMobil && distKm <= 4.0;
+      final isLongTrek = contextText.contains('nyarai') ||
+          contextText.contains('ekstrem') ||
+          contextText.contains('hutan lindung');
+      final walkLabel = isDirectWalk
+          ? _formatEstimatedMinutes((distKm / 4.0 * 60).round())
+          : (isLongTrek ? '+ 45–60 mnt' : '+ 15–30 mnt');
+      list.add(
+        _VehicleTravelEstimate(
+          mode: 'Jalan Kaki',
+          durationLabel: walkLabel,
+          note: isDirectWalk
+              ? 'Dapat ditempuh langsung berjalan kaki'
+              : 'Trekking lanjutan dari titik parkir ke spot utama',
+          icon: Icons.directions_walk_rounded,
+          accent: AppColors.terracotta,
+          isFinalLeg: !isDirectWalk,
+        ),
+      );
+    }
+
+    return list;
+  }
+
+  Widget _buildTravelSummaryCard(
+    DestinationModel dest,
+    MedanIndicatorModel medan,
+  ) {
+    final modes = _resolveVehicleEstimates(dest, medan);
+
+    return Container(
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: AppColors.bgCard,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppColors.warmBorder),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.ink.withValues(alpha: 0.03),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
+          ),
+        ],
       ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Header Strip: Jarak Tempuh + Jumlah Moda Akses
+          Container(
+            padding: const EdgeInsets.fromLTRB(14, 13, 14, 13),
+            decoration: BoxDecoration(
+              color: AppColors.sage.withValues(alpha: 0.55),
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(19),
+              ),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: AppColors.sageBorder),
+                  ),
+                  alignment: Alignment.center,
+                  child: Image.asset(
+                    'assets/images/ikon-detail/det_jarak.png',
+                    width: 24,
+                    height: 24,
+                    fit: BoxFit.contain,
+                    errorBuilder: (_, __, ___) => const Icon(
+                      Icons.route_outlined,
+                      size: 20,
+                      color: AppColors.forest,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 11),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Jarak Tempuh',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.muted,
+                        ),
+                      ),
+                      const SizedBox(height: 1),
+                      Text(
+                        dest.distanceKm,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 16.5,
+                          fontWeight: FontWeight.w900,
+                          color: AppColors.ink,
+                          fontFeatures: [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: AppColors.sageBorder),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.directions_car_filled_outlined,
+                        size: 13.5,
+                        color: AppColors.forest,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        '${modes.length} Moda Akses',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.forest,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          // Daftar Akses Kendaraan & Estimasi Waktu
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Row(
+                  children: [
+                    Icon(
+                      Icons.schedule_rounded,
+                      size: 14,
+                      color: AppColors.forest,
+                    ),
+                    SizedBox(width: 5),
+                    Expanded(
+                      child: Text(
+                        'Akses Kendaraan & Estimasi Waktu',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.forest,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                ...List.generate(modes.length, (index) {
+                  final item = modes[index];
+                  final isLast = index == modes.length - 1;
+                  return Column(
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            width: 36,
+                            height: 36,
+                            decoration: BoxDecoration(
+                              color: item.accent.withValues(alpha: 0.11),
+                              borderRadius: BorderRadius.circular(11),
+                            ),
+                            child: Icon(
+                              item.icon,
+                              size: 19,
+                              color: item.accent,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  item.mode,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.ink,
+                                  ),
+                                ),
+                                const SizedBox(height: 1),
+                                Text(
+                                  item.note,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    color: AppColors.muted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 9,
+                              vertical: 5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: item.isFinalLeg
+                                  ? AppColors.coralTint
+                                  : AppColors.creamSubtle,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: item.isFinalLeg
+                                    ? AppColors.terracotta.withValues(
+                                        alpha: 0.3,
+                                      )
+                                    : AppColors.warmBorder,
+                              ),
+                            ),
+                            child: Text(
+                              item.durationLabel,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w800,
+                                color: item.isFinalLeg
+                                    ? AppColors.terracotta
+                                    : AppColors.ink,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (!isLast)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 9),
+                          child: Divider(
+                            height: 1,
+                            color: AppColors.warmBorder.withValues(alpha: 0.75),
+                          ),
+                        ),
+                    ],
+                  );
+                }),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildThreeMedanRow(MedanIndicatorModel medan) {
+    final items = [
       (
         asset: 'assets/images/ikon-fasilitas/fac_trekking.png',
         icon: Icons.nordic_walking_outlined,
@@ -953,81 +1375,73 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
       ),
     ];
 
-    return GridView(
-      padding: EdgeInsets.zero,
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 2,
-        mainAxisSpacing: 10,
-        crossAxisSpacing: 10,
-        mainAxisExtent: 86,
-      ),
-      children: items.map((item) {
-        return Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: 0.78),
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(
-              color: AppColors.warmBorder.withValues(alpha: 0.85),
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: List.generate(items.length, (index) {
+        final item = items[index];
+        return Expanded(
+          child: Padding(
+            padding: EdgeInsets.only(right: index < items.length - 1 ? 8 : 0),
+            child: Container(
+              height: 108,
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+              decoration: BoxDecoration(
+                color: AppColors.bgCard,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: AppColors.warmBorder),
+              ),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      color: item.color.withValues(alpha: 0.11),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    alignment: Alignment.center,
+                    child: Image.asset(
+                      item.asset,
+                      width: 21,
+                      height: 21,
+                      fit: BoxFit.contain,
+                      filterQuality: FilterQuality.medium,
+                      errorBuilder: (_, __, ___) =>
+                          Icon(item.icon, size: 17, color: item.color),
+                    ),
+                  ),
+                  const SizedBox(height: 7),
+                  Text(
+                    item.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.muted,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    item.value,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w800,
+                      color: item.color,
+                      height: 1.2,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
-          child: Row(
-            children: [
-              Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: item.color.withValues(alpha: 0.11),
-                  borderRadius: BorderRadius.circular(11),
-                ),
-                alignment: Alignment.center,
-                child: Image.asset(
-                  item.asset,
-                  width: 23,
-                  height: 23,
-                  fit: BoxFit.contain,
-                  filterQuality: FilterQuality.medium,
-                  errorBuilder: (_, __, ___) =>
-                      Icon(item.icon, size: 17, color: item.color),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Text(
-                      item.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.muted,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      item.value,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w800,
-                        color: item.color,
-                        height: 1.2,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
         );
-      }).toList(),
+      }),
     );
   }
 
@@ -1064,12 +1478,16 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
             children: [
               Icon(Icons.eco_rounded, color: AppColors.forest, size: 18),
               SizedBox(width: 8),
-              Text(
-                'Tips Menjaga Tempat Ini',
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.forest,
+              Expanded(
+                child: Text(
+                  'Tips Menjaga Tempat Ini',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.forest,
+                  ),
                 ),
               ),
             ],
@@ -1357,80 +1775,182 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
     );
   }
 
-  /// Kartu Fasilitas Kawasan (dipindahkan dari Tab Tarif ke Tab Panduan)
+  String _cleanFacilityLabel(String raw) {
+    return raw
+        .replaceAll(RegExp(r'^[^\p{L}\p{N}]+', unicode: true), '')
+        .trim();
+  }
+
+  /// Kartu Fasilitas Kawasan yang rapi, terstruktur, dan bebas chip berantakan
   Widget _buildFacilitiesSectionCard() {
+    final facilities = _matchedPlace.facilities;
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(15),
       decoration: BoxDecoration(
         color: AppColors.bgCard,
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(20),
         border: Border.all(color: AppColors.warmBorder),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.ink.withValues(alpha: 0.03),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Row(
-            children: [
-              Icon(
-                Icons.widgets_outlined,
-                size: 17,
-                color: AppColors.forest,
-              ),
-              SizedBox(width: 7),
-              Expanded(
-                child: Text(
-                  'Fasilitas di Kawasan Wisata',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 14.5,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.ink,
+          // Header Card
+          Padding(
+            padding: const EdgeInsets.fromLTRB(15, 14, 15, 12),
+            child: Row(
+              children: [
+                Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(
+                    color: AppColors.sage,
+                    borderRadius: BorderRadius.circular(11),
+                  ),
+                  child: const Icon(
+                    Icons.widgets_outlined,
+                    size: 18,
+                    color: AppColors.forest,
                   ),
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: _matchedPlace.facilities.map((fac) {
-              return Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 6,
-                ),
-                decoration: BoxDecoration(
-                  color: AppColors.cream,
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: AppColors.warmBorder),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    WisgoFacilityIcon(
-                      facilityName: fac,
-                      size: 18,
-                      fallbackIcon: _getFacilityIcon(fac),
-                    ),
-                    const SizedBox(width: 6),
-                    Flexible(
-                      child: Text(
-                        fac,
-                        style: const TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.forest,
+                const SizedBox(width: 10),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Fasilitas di Kawasan Wisata',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.ink,
                         ),
                       ),
-                    ),
-                  ],
+                      Text(
+                        'Sarana pendukung yang tersedia di lokasi',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: AppColors.muted,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              );
-            }).toList(),
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 9,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.sage,
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: AppColors.sageBorder),
+                  ),
+                  child: Text(
+                    '${facilities.length} Tersedia',
+                    style: const TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.forest,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
+          Divider(
+            height: 1,
+            color: AppColors.warmBorder.withValues(alpha: 0.8),
+          ),
+
+          // Daftar Fasilitas Vertikal Rapi (1 baris per fasilitas, tidak patah/acak)
+          if (facilities.isEmpty)
+            const Padding(
+              padding: EdgeInsets.all(15),
+              child: Text(
+                'Informasi fasilitas belum dilengkapi untuk lokasi ini.',
+                style: TextStyle(fontSize: 12, color: AppColors.muted),
+              ),
+            )
+          else
+            Padding(
+              padding: const EdgeInsets.fromLTRB(15, 10, 15, 12),
+              child: Column(
+                children: List.generate(facilities.length, (index) {
+                  final rawFac = facilities[index];
+                  final label = _cleanFacilityLabel(rawFac);
+                  final isLast = index == facilities.length - 1;
+                  return Column(
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 6),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 34,
+                              height: 34,
+                              decoration: BoxDecoration(
+                                color: AppColors.creamSubtle.withValues(
+                                  alpha: 0.85,
+                                ),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: AppColors.warmBorder.withValues(
+                                    alpha: 0.9,
+                                  ),
+                                ),
+                              ),
+                              alignment: Alignment.center,
+                              child: WisgoFacilityIcon(
+                                facilityName: rawFac,
+                                size: 20,
+                                fallbackIcon: _getFacilityIcon(rawFac),
+                              ),
+                            ),
+                            const SizedBox(width: 11),
+                            Expanded(
+                              child: Text(
+                                label,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.ink,
+                                  height: 1.3,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            const Icon(
+                              Icons.check_circle_rounded,
+                              size: 16,
+                              color: AppColors.success,
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (!isLast)
+                        Divider(
+                          height: 1,
+                          color: AppColors.warmBorder.withValues(alpha: 0.65),
+                        ),
+                    ],
+                  );
+                }),
+              ),
+            ),
         ],
       ),
     );

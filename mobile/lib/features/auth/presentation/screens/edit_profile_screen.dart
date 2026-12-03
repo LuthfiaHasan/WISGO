@@ -7,6 +7,7 @@ import '../../../../core/network/api_config.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../services/auth_session.dart';
 import '../../services/indonesia_region_service.dart';
+import '../widgets/emergency_contact_card.dart';
 import '../widgets/profile_photo_crop_dialog.dart';
 
 /// Halaman Penuh Ganti Profil Wisatawan WISGO
@@ -32,8 +33,14 @@ class EditProfileScreen extends StatefulWidget {
   State<EditProfileScreen> createState() => _EditProfileScreenState();
 }
 
-class _EditProfileScreenState extends State<EditProfileScreen> {
+class _EditProfileScreenState extends State<EditProfileScreen>
+    with SingleTickerProviderStateMixin {
   final ImagePicker _imagePicker = ImagePicker();
+
+  late final AnimationController _extraCtrl;
+  late final Animation<double> _extraSizeCurve;
+  late final Animation<double> _extraFadeCurve;
+  late final Animation<double> _extraChevronTurns;
 
   late final TextEditingController _nameCtrl;
   late final TextEditingController _phoneDigitsCtrl;
@@ -54,22 +61,28 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   bool _isSaving = false;
   bool _showExtraDetails = true;
 
-  static const List<String> _roles = [
-    'Wisatawan Nusantara',
-    'Wisatawan Lokal Sumbar',
-    'International Traveler',
-  ];
-
-  static const List<String> _emergencyRelations = [
-    'Orang Tua',
-    'Pasangan',
-    'Saudara',
-    'Teman',
-  ];
-
   @override
   void initState() {
     super.initState();
+    _extraCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 260),
+      reverseDuration: const Duration(milliseconds: 200),
+      value: _showExtraDetails ? 1.0 : 0.0,
+    );
+    _extraSizeCurve = CurvedAnimation(
+      parent: _extraCtrl,
+      curve: Curves.easeOutCubic,
+      reverseCurve: Curves.easeInCubic,
+    );
+    _extraFadeCurve = CurvedAnimation(
+      parent: _extraCtrl,
+      curve: const Interval(0.15, 1.0, curve: Curves.easeOut),
+      reverseCurve: const Interval(0.0, 0.75, curve: Curves.easeIn),
+    );
+    _extraChevronTurns =
+        Tween<double>(begin: 0.0, end: 0.5).animate(_extraSizeCurve);
+
     final session = AuthSession.instance;
 
     final rawName = ApiConfig.currentUser?.fullName.isNotEmpty == true
@@ -86,14 +99,14 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
 
     _nameCtrl = TextEditingController(text: rawName);
     _phoneDigitsCtrl = TextEditingController(
-      text: _extractLocalIndonesianDigits(rawPhone),
+      text: extractIndonesianLocalDigits(rawPhone),
     );
     _emailCtrl = TextEditingController(text: session.userEmail);
     _emergencyNameCtrl = TextEditingController(
       text: session.emergencyContactName,
     );
     _emergencyPhoneDigitsCtrl = TextEditingController(
-      text: _extractLocalIndonesianDigits(session.emergencyContactPhone),
+      text: extractIndonesianLocalDigits(session.emergencyContactPhone),
     );
 
     _selectedAvatarMode = session.avatarMode;
@@ -102,12 +115,14 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     final candidateRole = widget.initialRole?.trim().isNotEmpty == true
         ? widget.initialRole!.trim()
         : session.userRole;
-    _selectedRole = _roles.contains(candidateRole) ? candidateRole : _roles.first;
+    _selectedRole = kWisgoTravelerRoles.contains(candidateRole)
+        ? candidateRole
+        : kWisgoTravelerRoles.first;
 
     _selectedEmergencyRelation =
-        _emergencyRelations.contains(session.emergencyContactRelation)
+        kWisgoEmergencyRelations.contains(session.emergencyContactRelation)
             ? session.emergencyContactRelation
-            : _emergencyRelations.first;
+            : kWisgoEmergencyRelations.first;
 
     final rawOrigin = widget.initialOrigin?.trim().isNotEmpty == true
         ? widget.initialOrigin!.trim()
@@ -136,33 +151,24 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     });
   }
 
+  void _toggleExtraDetails() {
+    setState(() => _showExtraDetails = !_showExtraDetails);
+    if (_showExtraDetails) {
+      _extraCtrl.forward();
+    } else {
+      _extraCtrl.reverse();
+    }
+  }
+
   @override
   void dispose() {
+    _extraCtrl.dispose();
     _nameCtrl.dispose();
     _phoneDigitsCtrl.dispose();
     _emailCtrl.dispose();
     _emergencyNameCtrl.dispose();
     _emergencyPhoneDigitsCtrl.dispose();
     super.dispose();
-  }
-
-  /// Mengambil angka lokal Indonesia tanpa prefiks `+62`, `62`, atau `0`.
-  String _extractLocalIndonesianDigits(String raw) {
-    final digits = raw.replaceAll(RegExp(r'\D'), '');
-    if (digits.isEmpty) return '';
-    if (digits.startsWith('62')) return digits.substring(2);
-    if (digits.startsWith('0')) return digits.substring(1);
-    return digits;
-  }
-
-  String _formatSavedPhone(String localDigits, {bool allowEmpty = false}) {
-    final clean = localDigits.replaceAll(RegExp(r'\D'), '');
-    if (clean.isEmpty) return allowEmpty ? '' : '+62 812-7578-953';
-    if (clean.length <= 3) return '+62 $clean';
-    if (clean.length <= 7) {
-      return '+62 ${clean.substring(0, 3)}-${clean.substring(3)}';
-    }
-    return '+62 ${clean.substring(0, 3)}-${clean.substring(3, 7)}-${clean.substring(7)}';
   }
 
   String get _previewInitials {
@@ -179,10 +185,6 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         .substring(0, parts.first.length >= 2 ? 2 : 1)
         .toUpperCase();
   }
-
-  bool get _hasEmergencyFilled =>
-      _emergencyNameCtrl.text.trim().isNotEmpty &&
-      _emergencyPhoneDigitsCtrl.text.trim().length >= 8;
 
   bool get _canSave =>
       !_isSaving &&
@@ -209,8 +211,8 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     setState(() => _isSaving = true);
 
     final nextName = _nameCtrl.text.trim();
-    final nextPhone = _formatSavedPhone(_phoneDigitsCtrl.text.trim());
-    final nextEmergencyPhone = _formatSavedPhone(
+    final nextPhone = formatIndonesianPhone(_phoneDigitsCtrl.text.trim());
+    final nextEmergencyPhone = formatIndonesianPhone(
       _emergencyPhoneDigitsCtrl.text.trim(),
       allowEmpty: true,
     );
@@ -588,57 +590,13 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   }
 
   void _showHelpDialog() {
-    showDialog<void>(
-      context: context,
-      builder: (ctx) {
-        return AlertDialog(
-          backgroundColor: AppColors.cream,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(22),
-          ),
-          title: Row(
-            children: [
-              const Icon(
-                Icons.verified_user_rounded,
-                color: AppColors.brush,
-                size: 20,
-              ),
-              const SizedBox(width: 8),
-              Text(
-                AppLocale.tr('Bantuan Profil', 'Profile Help'),
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.ink,
-                ),
-              ),
-            ],
-          ),
-          content: Text(
-            AppLocale.tr(
-              'Nomor HP diverifikasi melalui OTP WhatsApp sebagai identitas utama akun WISGO. Kontak Darurat dipakai otomatis saat tombol SOS ditekan, sedangkan Wilayah Asal dipakai untuk info wisata sesuai provinsi Anda.',
-              'Your phone number is verified via WhatsApp OTP. Emergency Contact is used during SOS alerts, and your Home Region powers province-based tourism updates.',
-            ),
-            style: const TextStyle(
-              fontSize: 13.5,
-              height: 1.5,
-              color: AppColors.muted,
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: Text(
-                AppLocale.tr('Mengerti', 'Got it'),
-                style: const TextStyle(
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.brush,
-                ),
-              ),
-            ),
-          ],
-        );
-      },
+    showProfileInfoGuideDialog(
+      context,
+      title: AppLocale.tr('Bantuan Profil', 'Profile Help'),
+      subtitle: AppLocale.tr(
+        'Panduan singkat tiap data di profil WISGO',
+        'Quick guide to your WISGO profile details',
+      ),
     );
   }
 
@@ -902,379 +860,16 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     );
   }
 
-  Widget _buildFrostedRolePill(String role) {
-    final active = _selectedRole == role;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(999),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: () => setState(() => _selectedRole = role),
-            borderRadius: BorderRadius.circular(999),
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 180),
-              curve: Curves.easeOutCubic,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-              decoration: BoxDecoration(
-                color: active
-                    ? AppColors.sage.withValues(alpha: 0.80)
-                    : Colors.white.withValues(alpha: 0.52),
-                borderRadius: BorderRadius.circular(999),
-                border: Border.all(
-                  color: active
-                      ? AppColors.brush.withValues(alpha: 0.48)
-                      : AppColors.warmBorder.withValues(alpha: 0.85),
-                  width: active ? 1.2 : 1.0,
-                ),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (active) ...[
-                    const Icon(
-                      Icons.check_rounded,
-                      size: 15,
-                      color: AppColors.forest,
-                    ),
-                    const SizedBox(width: 5),
-                  ],
-                  Text(
-                    role,
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: active ? FontWeight.w700 : FontWeight.w600,
-                      color: active ? AppColors.forest : AppColors.ink,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// Card Khusus Kontak Darurat SOS yang Menonjol Secara Visual
+  /// Card Kontak Darurat Simpel (Seragam 100% dengan Lengkapi Profil + Input +62 seperti Login)
   Widget _buildEmergencyContactCard() {
-    final isFilled = _hasEmergencyFilled;
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: const Color(0xFFFFF8F5),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: isFilled
-              ? AppColors.forest.withValues(alpha: 0.30)
-              : AppColors.terracotta.withValues(alpha: 0.42),
-          width: 1.25,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.terracotta.withValues(alpha: 0.08),
-            blurRadius: 14,
-            offset: const Offset(0, 5),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Header Card Darurat + Badge Status
-          Row(
-            children: [
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: AppColors.danger.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(13),
-                  border: Border.all(
-                    color: AppColors.danger.withValues(alpha: 0.22),
-                  ),
-                ),
-                alignment: Alignment.center,
-                child: const Icon(
-                  Icons.emergency_share_rounded,
-                  color: AppColors.danger,
-                  size: 20,
-                ),
-              ),
-              const SizedBox(width: 11),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      AppLocale.tr('Kontak Darurat SOS', 'SOS Emergency Contact'),
-                      style: const TextStyle(
-                        fontSize: 14.5,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.ink,
-                        letterSpacing: -0.2,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      AppLocale.tr(
-                        'Penting untuk keselamatan di jalur wisata',
-                        'Essential for safety on travel routes',
-                      ),
-                      style: const TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w500,
-                        color: AppColors.muted,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                decoration: BoxDecoration(
-                  color: isFilled
-                      ? AppColors.sage
-                      : AppColors.terracotta.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(999),
-                  border: Border.all(
-                    color: isFilled
-                        ? AppColors.sageBorder
-                        : AppColors.terracotta.withValues(alpha: 0.35),
-                  ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      isFilled
-                          ? Icons.verified_user_rounded
-                          : Icons.priority_high_rounded,
-                      size: 12,
-                      color: isFilled ? AppColors.forest : AppColors.terracotta,
-                    ),
-                    const SizedBox(width: 3),
-                    Text(
-                      isFilled
-                          ? AppLocale.tr('Aktif', 'Active')
-                          : AppLocale.tr('Penting', 'Important'),
-                      style: TextStyle(
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w800,
-                        color: isFilled ? AppColors.forest : AppColors.terracotta,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-
-          const SizedBox(height: 12),
-
-          // Info strip koneksi SOS
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.78),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: AppColors.warmBorder.withValues(alpha: 0.85),
-              ),
-            ),
-            child: Row(
-              children: [
-                const Icon(
-                  Icons.info_outline_rounded,
-                  size: 15,
-                  color: AppColors.terracotta,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    AppLocale.tr(
-                      'Nomor ini otomatis menerima lokasi GPS saat Anda menekan tombol Darurat SOS.',
-                      'This contact receives your GPS coordinates automatically when SOS is triggered.',
-                    ),
-                    style: const TextStyle(
-                      fontSize: 11.5,
-                      color: AppColors.ink,
-                      height: 1.35,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-          const SizedBox(height: 14),
-
-          // Hubungan Kontak Darurat
-          Text(
-            AppLocale.tr('Hubungan', 'Relationship'),
-            style: const TextStyle(
-              fontSize: 11.5,
-              fontWeight: FontWeight.w700,
-              color: AppColors.muted,
-            ),
-          ),
-          const SizedBox(height: 7),
-          Wrap(
-            spacing: 7,
-            runSpacing: 7,
-            children: _emergencyRelations.map((rel) {
-              final active = _selectedEmergencyRelation == rel;
-              return InkWell(
-                onTap: () => setState(() => _selectedEmergencyRelation = rel),
-                borderRadius: BorderRadius.circular(999),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: active
-                        ? AppColors.terracotta.withValues(alpha: 0.14)
-                        : Colors.white,
-                    borderRadius: BorderRadius.circular(999),
-                    border: Border.all(
-                      color: active
-                          ? AppColors.terracotta
-                          : AppColors.warmBorder,
-                    ),
-                  ),
-                  child: Text(
-                    rel,
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: active ? FontWeight.w800 : FontWeight.w600,
-                      color: active ? AppColors.terracotta : AppColors.ink,
-                    ),
-                  ),
-                ),
-              );
-            }).toList(),
-          ),
-
-          const SizedBox(height: 12),
-
-          // Nama Kontak Darurat
-          TextField(
-            controller: _emergencyNameCtrl,
-            textCapitalization: TextCapitalization.words,
-            onChanged: (_) => setState(() {}),
-            style: const TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w700,
-              color: AppColors.ink,
-            ),
-            decoration: InputDecoration(
-              labelText: AppLocale.tr('Nama Kontak Darurat', 'Emergency Contact Name'),
-              labelStyle: const TextStyle(fontSize: 12.5, color: AppColors.muted),
-              hintText: AppLocale.tr('Contoh: Ibu Siti / Kak Budi', 'e.g. Mom / Spouse'),
-              hintStyle: TextStyle(
-                fontSize: 13,
-                color: AppColors.muted.withValues(alpha: 0.6),
-              ),
-              prefixIcon: const Icon(
-                Icons.person_outline_rounded,
-                size: 18,
-                color: AppColors.terracotta,
-              ),
-              filled: true,
-              fillColor: Colors.white,
-              isDense: true,
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 12,
-                vertical: 12,
-              ),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(14),
-                borderSide: const BorderSide(color: AppColors.warmBorder),
-              ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(14),
-                borderSide: const BorderSide(color: AppColors.warmBorder),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(14),
-                borderSide: const BorderSide(
-                  color: AppColors.terracotta,
-                  width: 1.4,
-                ),
-              ),
-            ),
-          ),
-
-          const SizedBox(height: 10),
-
-          // Nomor HP Darurat (+62)
-          TextField(
-            controller: _emergencyPhoneDigitsCtrl,
-            keyboardType: TextInputType.phone,
-            onChanged: (_) => setState(() {}),
-            inputFormatters: [
-              FilteringTextInputFormatter.digitsOnly,
-              LengthLimitingTextInputFormatter(13),
-            ],
-            style: const TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w700,
-              color: AppColors.ink,
-              fontFeatures: [FontFeature.tabularFigures()],
-            ),
-            decoration: InputDecoration(
-              labelText: AppLocale.tr('Nomor HP Darurat', 'Emergency Phone Number'),
-              labelStyle: const TextStyle(fontSize: 12.5, color: AppColors.muted),
-              hintText: '81234567890',
-              hintStyle: TextStyle(
-                fontSize: 13,
-                color: AppColors.muted.withValues(alpha: 0.6),
-              ),
-              prefixIcon: Container(
-                margin: const EdgeInsets.fromLTRB(8, 6, 8, 6),
-                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFFF1EB),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(
-                    color: AppColors.terracotta.withValues(alpha: 0.28),
-                  ),
-                ),
-                child: const Text(
-                  '+62',
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.terracotta,
-                  ),
-                ),
-              ),
-              prefixIconConstraints: const BoxConstraints(minWidth: 0, minHeight: 0),
-              filled: true,
-              fillColor: Colors.white,
-              isDense: true,
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 12,
-                vertical: 12,
-              ),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(14),
-                borderSide: const BorderSide(color: AppColors.warmBorder),
-              ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(14),
-                borderSide: const BorderSide(color: AppColors.warmBorder),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(14),
-                borderSide: const BorderSide(
-                  color: AppColors.terracotta,
-                  width: 1.4,
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
+    return EmergencyContactCard(
+      nameController: _emergencyNameCtrl,
+      phoneDigitsController: _emergencyPhoneDigitsCtrl,
+      selectedRelation: _selectedEmergencyRelation,
+      onRelationChanged: (rel) =>
+          setState(() => _selectedEmergencyRelation = rel),
+      onChanged: () => setState(() {}),
+      onInfoTap: () => showEmergencyContactInfoDialog(context),
     );
   }
 
@@ -1516,7 +1111,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                   ),
                   decoration: _underlineDecoration(
                     hintText: AppLocale.tr(
-                      'Masukkan nama lengkap',
+                      'Masukkan nama lengkap Anda',
                       'Enter your full name',
                     ),
                   ),
@@ -1665,8 +1260,8 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                   ),
                   decoration: _underlineDecoration(
                     hintText: AppLocale.tr(
-                      'contoh@email.com',
-                      'name@email.com',
+                      'Masukkan alamat email Anda',
+                      'Enter your email address',
                     ),
                   ),
                 ),
@@ -1689,131 +1284,126 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
 
                 const SizedBox(height: 22),
 
-                // 6. DETAIL LAINNYA (WILAYAH ASAL BERJENJANG + KATEGORI WISATAWAN)
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(18),
-                  child: BackdropFilter(
-                    filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-                    child: Material(
-                      color: Colors.transparent,
-                      child: InkWell(
-                        onTap: () => setState(
-                          () => _showExtraDetails = !_showExtraDetails,
-                        ),
-                        borderRadius: BorderRadius.circular(18),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 13,
+                // 6. DETAIL LAINNYA (WILAYAH ASAL BERJENJANG + KATEGORI WISATAWAN — SMOOTH TANPA GLITCH)
+                Material(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  child: InkWell(
+                    onTap: _toggleExtraDetails,
+                    borderRadius: BorderRadius.circular(16),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 15,
+                        vertical: 13,
+                      ),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: AppColors.warmBorder),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.tune_rounded,
+                            size: 17,
+                            color: AppColors.brush,
                           ),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.56),
-                            borderRadius: BorderRadius.circular(18),
-                            border: Border.all(
-                              color: AppColors.warmBorder.withValues(alpha: 0.85),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              AppLocale.tr(
+                                'Detail lainnya (Wilayah Asal & Kategori)',
+                                'More details (Home Region & Type)',
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.ink,
+                              ),
                             ),
                           ),
-                          child: Row(
-                            children: [
-                              const Icon(
-                                Icons.tune_rounded,
-                                size: 17,
-                                color: AppColors.brush,
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Text(
-                                  AppLocale.tr(
-                                    'Detail lainnya (Wilayah Asal & Kategori)',
-                                    'More details (Home Region & Type)',
-                                  ),
-                                  style: const TextStyle(
-                                    fontSize: 13.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: AppColors.ink,
-                                  ),
-                                ),
-                              ),
-                              Icon(
-                                _showExtraDetails
-                                    ? Icons.keyboard_arrow_up_rounded
-                                    : Icons.keyboard_arrow_down_rounded,
-                                color: AppColors.muted,
-                                size: 21,
-                              ),
-                            ],
+                          RotationTransition(
+                            turns: _extraChevronTurns,
+                            child: const Icon(
+                              Icons.keyboard_arrow_down_rounded,
+                              color: AppColors.muted,
+                              size: 21,
+                            ),
                           ),
-                        ),
+                        ],
                       ),
                     ),
                   ),
                 ),
 
-                AnimatedCrossFade(
-                  duration: const Duration(milliseconds: 220),
-                  crossFadeState: _showExtraDetails
-                      ? CrossFadeState.showSecond
-                      : CrossFadeState.showFirst,
-                  firstChild: const SizedBox.shrink(),
-                  secondChild: Padding(
-                    padding: const EdgeInsets.only(top: 18),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // Dropdown Wilayah Berjenjang (Provinsi -> Kota/Kabupaten)
-                        Text(
-                          AppLocale.tr('Wilayah Asal', 'Home Region'),
-                          style: const TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.muted,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        _buildRegionSelectorTile(
-                          label: AppLocale.tr('Provinsi', 'Province'),
-                          value: _selectedProvince.name,
-                          icon: Icons.map_outlined,
-                          onTap: _openProvincePicker,
-                        ),
-                        const SizedBox(height: 10),
-                        _buildRegionSelectorTile(
-                          label: AppLocale.tr('Kota / Kabupaten', 'City / Regency'),
-                          value: _selectedCity.name,
-                          icon: Icons.location_city_rounded,
-                          isLoading: _isLoadingRegions,
-                          onTap: _openCityPicker,
-                        ),
-                        const SizedBox(height: 7),
-                        Text(
-                          AppLocale.tr(
-                            'Data wilayah terstandar untuk notifikasi destinasi baru sesuai provinsi Anda.',
-                            'Standardized region data powers province-based new destination alerts.',
-                          ),
-                          style: const TextStyle(
-                            fontSize: 11.5,
-                            color: AppColors.muted,
-                            height: 1.38,
-                          ),
-                        ),
+                ClipRect(
+                  child: SizeTransition(
+                    sizeFactor: _extraSizeCurve,
+                    axisAlignment: -1.0,
+                    child: FadeTransition(
+                      opacity: _extraFadeCurve,
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            // Dropdown Wilayah Berjenjang (Provinsi -> Kota/Kabupaten)
+                            Text(
+                              AppLocale.tr('Wilayah Asal', 'Home Region'),
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.muted,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            _buildRegionSelectorTile(
+                              label: AppLocale.tr('Provinsi', 'Province'),
+                              value: _selectedProvince.name,
+                              icon: Icons.map_outlined,
+                              onTap: _openProvincePicker,
+                            ),
+                            const SizedBox(height: 10),
+                            _buildRegionSelectorTile(
+                              label: AppLocale.tr('Kota / Kabupaten', 'City / Regency'),
+                              value: _selectedCity.name,
+                              icon: Icons.location_city_rounded,
+                              isLoading: _isLoadingRegions,
+                              onTap: _openCityPicker,
+                            ),
+                            const SizedBox(height: 7),
+                            Text(
+                              AppLocale.tr(
+                                'Data wilayah terstandar untuk notifikasi destinasi baru sesuai provinsi Anda.',
+                                'Standardized region data powers province-based new destination alerts.',
+                              ),
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                color: AppColors.muted,
+                                height: 1.38,
+                              ),
+                            ),
 
-                        const SizedBox(height: 22),
+                            const SizedBox(height: 20),
 
-                        Text(
-                          AppLocale.tr('Kategori Wisatawan', 'Traveler Type'),
-                          style: const TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.muted,
-                          ),
+                            Text(
+                              AppLocale.tr('Kategori Wisatawan', 'Traveler Type'),
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.muted,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            TravelerRoleSelector(
+                              selectedRole: _selectedRole,
+                              onSelected: (role) =>
+                                  setState(() => _selectedRole = role),
+                            ),
+                          ],
                         ),
-                        const SizedBox(height: 10),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: _roles.map(_buildFrostedRolePill).toList(),
-                        ),
-                      ],
+                      ),
                     ),
                   ),
                 ),

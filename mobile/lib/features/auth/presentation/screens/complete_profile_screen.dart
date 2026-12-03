@@ -3,9 +3,10 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/wisgo_logo.dart';
 import '../../../saved/presentation/screens/saved_places_screen.dart';
 import '../../services/auth_session.dart';
+import '../widgets/emergency_contact_card.dart';
 
-/// Layar Lengkapi Profil Awal setelah OTP berhasil (Opsi 2 — Seimbang & Relevan WISGO)
-/// Field: Nama Lengkap (wajib), Kota Asal/Domisili, Email (opsional), & Kontak Darurat (opsional).
+/// Layar Lengkapi Profil Awal setelah OTP berhasil (Seragam dengan Edit Profil)
+/// Field: Nama Lengkap (wajib), Kota Asal, Email (opsional), Kategori Wisatawan, & Card Kontak Darurat (+62).
 /// Pengguna juga dapat memilih "Lewati dulu" dan melengkapinya sendiri di Tab Profil.
 class CompleteProfileScreen extends StatefulWidget {
   const CompleteProfileScreen({
@@ -26,8 +27,11 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
   );
   final TextEditingController _emailController = TextEditingController();
   final TextEditingController _emergencyNameController = TextEditingController();
-  final TextEditingController _emergencyPhoneController = TextEditingController();
+  final TextEditingController _emergencyPhoneDigitsController =
+      TextEditingController();
 
+  String _selectedRole = kWisgoTravelerRoles.first;
+  String _selectedEmergencyRelation = kWisgoEmergencyRelations.first;
   String? _errorText;
 
   @override
@@ -36,7 +40,7 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
     _originController.dispose();
     _emailController.dispose();
     _emergencyNameController.dispose();
-    _emergencyPhoneController.dispose();
+    _emergencyPhoneDigitsController.dispose();
     super.dispose();
   }
 
@@ -47,6 +51,11 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
       return;
     }
 
+    final formattedEmergencyPhone = formatIndonesianPhone(
+      _emergencyPhoneDigitsController.text.trim(),
+      allowEmpty: true,
+    );
+
     AuthSession.instance.updateProfile(
       name: name,
       phone: widget.phoneNumber,
@@ -54,8 +63,10 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
           ? 'Padang, Sumatera Barat'
           : _originController.text.trim(),
       email: _emailController.text.trim(),
+      role: _selectedRole,
       emergencyContactName: _emergencyNameController.text.trim(),
-      emergencyContactPhone: _emergencyPhoneController.text.trim(),
+      emergencyContactPhone: formattedEmergencyPhone,
+      emergencyContactRelation: _selectedEmergencyRelation,
       isProfileComplete: true,
     );
 
@@ -72,64 +83,6 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
         builder: (_) => const SavedPlacesScreen(isGuest: false),
       ),
       (route) => false,
-    );
-  }
-
-  void _showInfoDialog({
-    required String title,
-    required String body,
-  }) {
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: AppColors.cream,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: Row(
-          children: [
-            const Icon(
-              Icons.info_outline_rounded,
-              color: AppColors.forest,
-              size: 20,
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                title,
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.ink,
-                ),
-              ),
-            ),
-          ],
-        ),
-        content: Text(
-          body,
-          style: const TextStyle(
-            fontSize: 13,
-            color: AppColors.muted,
-            height: 1.5,
-          ),
-        ),
-        actions: [
-          ElevatedButton(
-            onPressed: () => Navigator.pop(ctx),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.forest,
-              foregroundColor: AppColors.cream,
-              elevation: 0,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-            ),
-            child: const Text(
-              'Mengerti',
-              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
-            ),
-          ),
-        ],
-      ),
     );
   }
 
@@ -197,13 +150,10 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
                     ),
                   ),
                   IconButton(
-                    onPressed: () => _showInfoDialog(
+                    onPressed: () => showProfileInfoGuideDialog(
+                      context,
                       title: 'Kenapa Lengkapi Profil?',
-                      body:
-                          '• Nama & Kota Asal dipakai untuk koordinasi Trip Go dan ulasan destinasi.\n'
-                          '• Email dipakai untuk menerima e-tiket & bukti transaksi.\n'
-                          '• Kontak Darurat terhubung ke fitur Darurat SOS.\n\n'
-                          'Kamu bisa mengubah semua data ini kapan saja di Tab Profil.',
+                      subtitle: 'Kegunaan data profil Anda di WISGO',
                     ),
                     icon: const Icon(
                       Icons.info_outline_rounded,
@@ -275,10 +225,12 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
                     const SizedBox(height: 5),
                     _buildInput(
                       controller: _nameController,
-                      hint: 'Contoh: Latifa Keysha',
+                      hint: 'Masukkan nama lengkap Anda',
                       icon: Icons.person_outline_rounded,
                       onChanged: (_) {
-                        if (_errorText != null) setState(() => _errorText = null);
+                        setState(() {
+                          if (_errorText != null) _errorText = null;
+                        });
                       },
                     ),
                     const SizedBox(height: 12),
@@ -287,7 +239,7 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
                     const SizedBox(height: 5),
                     _buildInput(
                       controller: _originController,
-                      hint: 'Padang, Sumatera Barat',
+                      hint: 'Masukkan kota asal Anda',
                       icon: Icons.location_on_outlined,
                     ),
                     const SizedBox(height: 12),
@@ -309,76 +261,32 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
                     const SizedBox(height: 5),
                     _buildInput(
                       controller: _emailController,
-                      hint: 'nama@email.com',
+                      hint: 'Masukkan alamat email Anda',
                       icon: Icons.mail_outline_rounded,
                       keyboardType: TextInputType.emailAddress,
                     ),
                     const SizedBox(height: 14),
 
-                    const Divider(color: AppColors.warmBorder, height: 1),
-                    const SizedBox(height: 10),
-
-                    Row(
-                      children: [
-                        const Icon(
-                          Icons.health_and_safety_outlined,
-                          size: 16,
-                          color: AppColors.terracotta,
-                        ),
-                        const SizedBox(width: 6),
-                        const Expanded(
-                          child: Text(
-                            'Kontak Darurat',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.ink,
-                            ),
-                          ),
-                        ),
-                        const Text(
-                          'Opsional',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.muted,
-                          ),
-                        ),
-                        IconButton(
-                          onPressed: () => _showInfoDialog(
-                            title: 'Kontak Darurat SOS',
-                            body:
-                                'Nomor keluarga atau kerabat terdekat yang akan menjadi tujuan pesan koordinat GPS saat Anda menggunakan fitur Darurat SOS di lokasi blank spot.',
-                          ),
-                          icon: const Icon(
-                            Icons.warning_amber_rounded,
-                            size: 18,
-                            color: AppColors.warning,
-                          ),
-                          constraints: const BoxConstraints(
-                            minWidth: 36,
-                            minHeight: 36,
-                          ),
-                          padding: EdgeInsets.zero,
-                          tooltip: 'Info Kontak Darurat',
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    _buildInput(
-                      controller: _emergencyNameController,
-                      hint: 'Nama keluarga / kerabat',
-                      icon: Icons.badge_outlined,
-                    ),
+                    _buildLabel('Kategori Wisatawan'),
                     const SizedBox(height: 8),
-                    _buildInput(
-                      controller: _emergencyPhoneController,
-                      hint: 'No. HP kontak darurat',
-                      icon: Icons.phone_outlined,
-                      keyboardType: TextInputType.phone,
+                    TravelerRoleSelector(
+                      selectedRole: _selectedRole,
+                      onSelected: (role) => setState(() => _selectedRole = role),
                     ),
                   ],
                 ),
+              ),
+
+              const SizedBox(height: 12),
+
+              // Card Kontak Darurat Simpel (Seragam 100% dengan Edit Profil + Input +62 seperti Login)
+              EmergencyContactCard(
+                nameController: _emergencyNameController,
+                phoneDigitsController: _emergencyPhoneDigitsController,
+                selectedRelation: _selectedEmergencyRelation,
+                onRelationChanged: (rel) =>
+                    setState(() => _selectedEmergencyRelation = rel),
+                onInfoTap: () => showEmergencyContactInfoDialog(context),
               ),
 
               if (_errorText != null) ...[
@@ -402,23 +310,50 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
 
               const SizedBox(height: 16),
 
-              SizedBox(
+              // Tombol Simpan Seragam dengan Edit Profil (Gradasi Hijau WISGO saat aktif)
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 200),
                 height: 50,
-                child: ElevatedButton(
-                  onPressed: _saveAndContinue,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.forest,
-                    foregroundColor: AppColors.cream,
-                    elevation: 0,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(25),
-                    ),
-                  ),
-                  child: const Text(
-                    'Simpan & Mulai Jelajah',
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(999),
+                  gradient: _nameController.text.trim().isNotEmpty
+                      ? const LinearGradient(
+                          colors: [
+                            AppColors.brush,
+                            AppColors.forest,
+                          ],
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                        )
+                      : null,
+                  color: _nameController.text.trim().isNotEmpty
+                      ? null
+                      : AppColors.muted.withValues(alpha: 0.35),
+                  boxShadow: _nameController.text.trim().isNotEmpty
+                      ? [
+                          BoxShadow(
+                            color: AppColors.forest.withValues(alpha: 0.22),
+                            blurRadius: 16,
+                            offset: const Offset(0, 6),
+                          ),
+                        ]
+                      : null,
+                ),
+                child: Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    onTap: _saveAndContinue,
+                    borderRadius: BorderRadius.circular(999),
+                    child: const Center(
+                      child: Text(
+                        'Simpan & Mulai Jelajah',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.cream,
+                          letterSpacing: 0.2,
+                        ),
+                      ),
                     ),
                   ),
                 ),

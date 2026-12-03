@@ -54,6 +54,7 @@ import '../../../gamification/services/gamification_service.dart';
 import '../../../trip_planner/models/travel_experience_model.dart';
 import '../../../trip_planner/presentation/widgets/travel_experience_sheet.dart';
 import '../../../trip_planner/presentation/widgets/travel_share_card_sheet.dart';
+import '../widgets/destination_filter_sort_sheets.dart';
 import '../widgets/newly_added_destinations_section.dart';
 import '../widgets/offline_banner.dart';
 import '../widgets/saved_empty_state.dart';
@@ -204,42 +205,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
     },
   ];
 
-  static const List<Map<String, String>> _exploreRegions = [
-    {
-      'key': 'ALL',
-      'title': 'Semua Daerah',
-      'sub': '8 Lokasi Lengkap',
-    },
-    {
-      'key': 'Padang',
-      'title': 'Padang',
-      'sub': 'Air Terjun & Gunung',
-    },
-    {
-      'key': 'Payakumbuh & 50 Kota',
-      'title': 'Payakumbuh & 50 Kota',
-      'sub': 'Lembah Harau & Kapalo Banda',
-    },
-    {
-      'key': 'Bukittinggi & Agam',
-      'title': 'Bukittinggi & Agam',
-      'sub': 'Ngarai Sianok & Puncak Lawang',
-    },
-    {
-      'key': 'Daerah Terpencil',
-      'title': 'Daerah Terpencil',
-      'sub': 'Nyarai, Pariangan, Mandeh',
-    },
-  ];
-
-  static const List<Map<String, String>> _exploreTypes = [
-    {'key': 'ALL', 'label': 'Semua Kategori'},
-    {'key': 'Alam & Geopark', 'label': 'Alam & Geopark'},
-    {'key': 'Budaya & Nagari', 'label': 'Budaya & Nagari'},
-    {'key': 'Hidden Gem', 'label': 'Hidden Gem'},
-    {'key': 'Religi', 'label': 'Religi'},
-    {'key': 'Kuliner', 'label': 'Kuliner'},
-  ];
+  // Wilayah & kategori terpadu dikelola di destination_filter_sort_sheets.dart
 
   // Notifikasi & Pengingat Festival Budaya
   final Set<String> _remindedFestivalIds = {'ev_harau'};
@@ -899,186 +865,23 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
   // ===========================================================================
   // VIEW 0: JELAJAH DAERAH & ALAM SUMATERA BARAT
   // ===========================================================================
-  String get _activeSortLabel {
-    switch (_sortMode) {
-      case 'distance':
-        return AppLocale.tr('Terdekat', 'Nearest');
-      case 'rating':
-        return 'Top ★';
-      default:
-        return AppLocale.tr('Urutkan', 'Sort');
-    }
-  }
+  String get _activeSortLabel => wisgoSortButtonLabel(_sortMode);
 
-  IconData _getCategoryChipIcon(String key) {
-    switch (key) {
-      case 'Alam & Geopark':
-      case 'Gunung & Lembah':
-        return Icons.terrain_rounded;
-      case 'Budaya & Nagari':
-        return Icons.account_balance_rounded;
-      case 'Hidden Gem':
-        return Icons.diamond_outlined;
-      case 'Religi':
-        return Icons.mosque_rounded;
-      case 'Kuliner':
-        return Icons.restaurant_rounded;
-      case 'Air Terjun':
-        return Icons.water_drop_rounded;
-      case 'Pantai & Bahari':
-        return Icons.waves_rounded;
-      case 'Nagari & Hutan Terpencil':
-        return Icons.forest_rounded;
-      default:
-        return Icons.explore_rounded;
-    }
-  }
-
-  void _openSortBottomSheet() {
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) {
-        return Container(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 26),
-          decoration: const BoxDecoration(
-            color: AppColors.cream,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(
-                child: Container(
-                  width: 38,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: AppColors.warmBorder,
-                    borderRadius: BorderRadius.circular(99),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 14),
-              Text(
-                AppLocale.tr('Urutkan Destinasi', 'Sort Destinations'),
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.ink,
-                ),
-              ),
-              const SizedBox(height: 12),
-              _buildSortOptionTile(
-                ctx: ctx,
-                mode: 'default',
-                icon: Icons.auto_awesome_rounded,
-                title: AppLocale.tr('Rekomendasi Utama', 'Top Recommendations'),
-                subtitle: AppLocale.tr(
-                  'Urutan destinasi unggulan Sumatera Barat',
-                  'Curated highlights of West Sumatra',
-                ),
-              ),
-              const SizedBox(height: 8),
-              _buildSortOptionTile(
-                ctx: ctx,
-                mode: 'distance',
-                icon: Icons.near_me_rounded,
-                title: AppLocale.tr('Jarak Terdekat (GPS)', 'Nearest Distance (GPS)'),
-                subtitle: AppLocale.tr(
-                  'Menampilkan lokasi paling dekat dari posisimu',
-                  'Shows destinations closest to your location',
-                ),
-              ),
-              const SizedBox(height: 8),
-              _buildSortOptionTile(
-                ctx: ctx,
-                mode: 'rating',
-                icon: Icons.star_rounded,
-                title: AppLocale.tr('Rating Tertinggi', 'Highest Rated'),
-                subtitle: AppLocale.tr(
-                  'Berdasarkan ulasan wisatawan terverifikasi',
-                  'Based on verified traveler reviews',
-                ),
-              ),
-            ],
-          ),
-        );
-      },
+  Future<void> _openSortBottomSheet() async {
+    final picked = await showWisgoDestinationSortSheet(
+      context,
+      currentSortMode: _sortMode,
     );
-  }
-
-  Widget _buildSortOptionTile({
-    required BuildContext ctx,
-    required String mode,
-    required IconData icon,
-    required String title,
-    required String subtitle,
-  }) {
-    final selected = _sortMode == mode;
-    return Material(
-      color: selected ? AppColors.sage : Colors.white,
-      borderRadius: BorderRadius.circular(14),
-      child: InkWell(
-        onTap: () {
-          setState(() => _sortMode = mode);
-          Navigator.pop(ctx);
-          final scrollCtrl = _exploreScrollController;
-          if (scrollCtrl != null && scrollCtrl.hasClients) {
-            scrollCtrl.animateTo(
-              0,
-              duration: const Duration(milliseconds: 280),
-              curve: Curves.easeOutCubic,
-            );
-          }
-        },
-        borderRadius: BorderRadius.circular(14),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: selected ? AppColors.forest : AppColors.warmBorder,
-              width: selected ? 1.5 : 1,
-            ),
-          ),
-          child: Row(
-            children: [
-              Icon(icon, size: 20, color: AppColors.forest),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.ink,
-                      ),
-                    ),
-                    Text(
-                      subtitle,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: AppColors.muted,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              if (selected)
-                const Icon(
-                  Icons.check_circle_rounded,
-                  size: 20,
-                  color: AppColors.forest,
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
+    if (!mounted || picked == null) return;
+    setState(() => _sortMode = picked);
+    final scrollCtrl = _exploreScrollController;
+    if (scrollCtrl != null && scrollCtrl.hasClients) {
+      scrollCtrl.animateTo(
+        0,
+        duration: const Duration(milliseconds: 280),
+        curve: Curves.easeOutCubic,
+      );
+    }
   }
 
   Widget _buildHeroLandmarkSlider() {
@@ -2422,30 +2225,9 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
   }
 
   Widget _buildExploreView() {
-    var filtered = kAllSumbarDestinations.where((item) {
-      final regMatch = _currentExploreRegion == 'ALL' ||
-          item.region == _currentExploreRegion;
-      final typeMatch = _currentExploreType == 'ALL' ||
-          item.natureType.toLowerCase().contains(_currentExploreType.toLowerCase()) ||
-          item.categoryTag.toLowerCase().contains(_currentExploreType.toLowerCase()) ||
-          (_currentExploreType == 'Alam & Geopark' &&
-              (item.natureType == 'Air Terjun' ||
-                  item.natureType == 'Gunung & Lembah' ||
-                  item.natureType == 'Pantai & Bahari' ||
-                  item.natureType.contains('Alam'))) ||
-          (_currentExploreType == 'Budaya & Nagari' &&
-              (item.natureType == 'Nagari & Hutan Terpencil' ||
-                  item.categoryTag.toLowerCase().contains('nagari') ||
-                  item.categoryTag.toLowerCase().contains('budaya'))) ||
-          (_currentExploreType == 'Hidden Gem' &&
-              (item.natureType == 'Air Terjun' ||
-                  item.title.toLowerCase().contains('tersembunyi') ||
-                  item.title.toLowerCase().contains('cindakir') ||
-                  item.title.toLowerCase().contains('taram'))) ||
-          (_currentExploreType == 'Religi' &&
-              (item.facilities.any((f) => f.toLowerCase().contains('musholla') || f.toLowerCase().contains('masjid')))) ||
-          (_currentExploreType == 'Kuliner' &&
-              (item.facilities.any((f) => f.toLowerCase().contains('makanan') || f.toLowerCase().contains('kuliner'))));
+    final filtered = kAllSumbarDestinations.where((item) {
+      final regMatch = matchesWisgoRegion(item, _currentExploreRegion);
+      final typeMatch = matchesWisgoCategory(item, _currentExploreType);
       var searchMatch = true;
       if (_searchQuery.isNotEmpty) {
         final query = _searchQuery.toLowerCase();
@@ -2458,17 +2240,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
       return regMatch && typeMatch && searchMatch;
     }).toList();
 
-    if (_sortMode == 'distance') {
-      filtered.sort((a, b) {
-        final cmp = a.distanceKm.compareTo(b.distanceKm);
-        return cmp != 0 ? cmp : b.rating.compareTo(a.rating);
-      });
-    } else if (_sortMode == 'rating') {
-      filtered.sort((a, b) {
-        final cmp = b.rating.compareTo(a.rating);
-        return cmp != 0 ? cmp : a.distanceKm.compareTo(b.distanceKm);
-      });
-    }
+    sortWisgoDestinations(filtered, _sortMode);
 
     final isExploreFiltering = _searchQuery.isNotEmpty ||
         _sortMode != 'default' ||
@@ -2485,6 +2257,9 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
     } else if (_sortMode == 'distance') {
       exploreListHeading =
           AppLocale.tr('Urutan Jarak Terdekat', 'Nearest Destinations');
+    } else if (_sortMode == 'name') {
+      exploreListHeading =
+          AppLocale.tr('Urutan Nama Destinasi (A–Z)', 'Alphabetical (A–Z)');
     }
 
     return Stack(
@@ -2808,7 +2583,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   Icon(
-                                    Icons.tune_rounded,
+                                    Icons.swap_vert_rounded,
                                     size: 16,
                                     color: _sortMode == 'default'
                                         ? AppColors.forest
@@ -2969,7 +2744,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                     child: Column(
                       children: [
                         Text(
-                          'Belum ada kategori "$_currentExploreType" di wilayah $_currentExploreRegion',
+                          'Belum ada destinasi untuk filter ${wisgoCategoryDisplayLabel(_currentExploreType)} di ${wisgoRegionDisplayLabel(_currentExploreRegion)}',
                           textAlign: TextAlign.center,
                           style: const TextStyle(
                             fontSize: 13.5,
@@ -2979,7 +2754,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                         ),
                         const SizedBox(height: 4),
                         const Text(
-                          'Silakan pilih "Semua Kategori" atau pindah ke daerah lain.',
+                          'Silakan pilih wilayah lain atau reset filter untuk melihat seluruh destinasi Sumbar.',
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             fontSize: 11.5,
@@ -2988,8 +2763,10 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                         ),
                         const SizedBox(height: 12),
                         ElevatedButton(
-                          onPressed: () =>
-                              setState(() => _currentExploreType = 'ALL'),
+                          onPressed: () => setState(() {
+                            _currentExploreRegion = 'ALL';
+                            _currentExploreType = 'ALL';
+                          }),
                           style: ElevatedButton.styleFrom(
                             backgroundColor: AppColors.forest,
                             foregroundColor: AppColors.cream,
@@ -2998,9 +2775,9 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                               borderRadius: BorderRadius.circular(12),
                             ),
                           ),
-                          child: Text(
-                            'Tampilkan Semua Kategori di $_currentExploreRegion',
-                            style: const TextStyle(
+                          child: const Text(
+                            'Reset Filter Wilayah & Kategori',
+                            style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w700,
                             ),
@@ -5524,299 +5301,28 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
   }
 
   Widget _buildExploreFilterBar() {
-    final activeCount = (_currentExploreRegion != 'ALL' ? 1 : 0) +
-        (_currentExploreType != 'ALL' ? 1 : 0);
-    final regionLabel = _currentExploreRegion == 'ALL'
-        ? AppLocale.tr('Semua Daerah', 'All Regions')
-        : _exploreRegions.firstWhere(
-            (r) => r['key'] == _currentExploreRegion,
-            orElse: () => {'title': _currentExploreRegion},
-          )['title']!;
-    final typeLabel = _currentExploreType == 'ALL'
-        ? AppLocale.tr('Semua Kategori', 'All Categories')
-        : _exploreTypes.firstWhere(
-            (t) => t['key'] == _currentExploreType,
-            orElse: () => {'label': _currentExploreType},
-          )['label']!;
-
-    return Row(
-      children: [
-        Material(
-          color: activeCount > 0 ? AppColors.forest : AppColors.bgCard,
-          borderRadius: BorderRadius.circular(12),
-          child: InkWell(
-            onTap: _openExploreFilterSheet,
-            borderRadius: BorderRadius.circular(12),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: activeCount > 0 ? AppColors.forest : AppColors.warmBorder,
-                ),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    Icons.tune_rounded,
-                    size: 15,
-                    color: activeCount > 0 ? AppColors.cream : AppColors.forest,
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    activeCount > 0
-                        ? '${AppLocale.tr('Filter', 'Filter')} ($activeCount)'
-                        : AppLocale.tr('Filter Daerah & Kategori', 'Filter Region & Category'),
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: activeCount > 0 ? AppColors.cream : AppColors.ink,
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                  Icon(
-                    Icons.keyboard_arrow_down_rounded,
-                    size: 16,
-                    color: activeCount > 0 ? AppColors.cream : AppColors.muted,
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-        if (activeCount > 0) ...[
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              '$regionLabel • $typeLabel',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: AppColors.muted,
-              ),
-            ),
-          ),
-        ],
-      ],
+    return WisgoQuickFilterStrip(
+      selectedRegion: _currentExploreRegion,
+      selectedCategory: _currentExploreType,
+      filterButtonIdleLabel: AppLocale.tr('Filter Daerah', 'Filter Region'),
+      onOpenFilterSheet: _openExploreFilterSheet,
+      onSelectCategory: (cat) => setState(() => _currentExploreType = cat),
+      onClearRegion: () => setState(() => _currentExploreRegion = 'ALL'),
     );
   }
 
-  void _openExploreFilterSheet() {
-    String tempRegion = _currentExploreRegion;
-    String tempType = _currentExploreType;
-
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => StatefulBuilder(
-        builder: (modalCtx, setModalState) {
-          return Container(
-            decoration: const BoxDecoration(
-              color: AppColors.cream,
-              borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-            ),
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
-            child: SafeArea(
-              top: false,
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Center(
-                      child: Container(
-                        width: 40,
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: AppColors.warmBorder,
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            AppLocale.tr('Filter Destinasi Wisata', 'Filter Destinations'),
-                            style: const TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.ink,
-                            ),
-                          ),
-                        ),
-                        IconButton(
-                          onPressed: () => Navigator.pop(ctx),
-                          icon: const Icon(Icons.close_rounded, color: AppColors.ink),
-                          constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      AppLocale.tr('Wilayah Daerah', 'Region'),
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.forest,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: _exploreRegions.map((reg) {
-                        final selected = tempRegion == reg['key'];
-                        final label = reg['key'] == 'ALL'
-                            ? AppLocale.tr('Semua Daerah', 'All Regions')
-                            : reg['title']!;
-                        return Material(
-                          color: selected ? AppColors.forest : AppColors.bgCard,
-                          borderRadius: BorderRadius.circular(20),
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(20),
-                            onTap: () => setModalState(() => tempRegion = reg['key']!),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(20),
-                                border: Border.all(
-                                  color: selected ? AppColors.forest : AppColors.warmBorder,
-                                ),
-                              ),
-                              child: Text(
-                                label,
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                  color: selected ? AppColors.cream : AppColors.ink,
-                                ),
-                              ),
-                            ),
-                          ),
-                        );
-                      }).toList(),
-                    ),
-                    const SizedBox(height: 18),
-                    Text(
-                      AppLocale.tr('Kategori Wisata', 'Category'),
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.forest,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: _exploreTypes.map((type) {
-                        final selected = tempType == type['key'];
-                        return Material(
-                          color: selected ? AppColors.sage : AppColors.bgCard,
-                          borderRadius: BorderRadius.circular(20),
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(20),
-                            onTap: () => setModalState(() => tempType = type['key']!),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(20),
-                                border: Border.all(
-                                  color: selected ? AppColors.forest : AppColors.warmBorder,
-                                ),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    _getCategoryChipIcon(type['key']!),
-                                    size: 14,
-                                    color: selected ? AppColors.forest : AppColors.muted,
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    type['label']!,
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w700,
-                                      color: selected ? AppColors.forest : AppColors.ink,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        );
-                      }).toList(),
-                    ),
-                    const SizedBox(height: 22),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton(
-                            onPressed: () {
-                              setState(() {
-                                _currentExploreRegion = 'ALL';
-                                _currentExploreType = 'ALL';
-                              });
-                              Navigator.pop(ctx);
-                            },
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: AppColors.forest,
-                              side: const BorderSide(color: AppColors.sageBorder),
-                              padding: const EdgeInsets.symmetric(vertical: 13),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(14),
-                              ),
-                            ),
-                            child: Text(
-                              AppLocale.tr('Reset', 'Reset'),
-                              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          flex: 2,
-                          child: ElevatedButton(
-                            onPressed: () {
-                              setState(() {
-                                _currentExploreRegion = tempRegion;
-                                _currentExploreType = tempType;
-                              });
-                              Navigator.pop(ctx);
-                            },
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: AppColors.forest,
-                              foregroundColor: AppColors.cream,
-                              elevation: 0,
-                              padding: const EdgeInsets.symmetric(vertical: 13),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(14),
-                              ),
-                            ),
-                            child: Text(
-                              AppLocale.tr('Terapkan Filter', 'Apply Filter'),
-                              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          );
-        },
-      ),
+  Future<void> _openExploreFilterSheet() async {
+    final result = await showWisgoDestinationFilterSheet(
+      context,
+      initialRegion: _currentExploreRegion,
+      initialCategory: _currentExploreType,
+      destinations: kAllSumbarDestinations,
     );
+    if (!mounted || result == null) return;
+    setState(() {
+      _currentExploreRegion = result.region;
+      _currentExploreType = result.category;
+    });
   }
 
   String _resolveMapDestinationImageUrl(SumbarMapDestination mapDest) {

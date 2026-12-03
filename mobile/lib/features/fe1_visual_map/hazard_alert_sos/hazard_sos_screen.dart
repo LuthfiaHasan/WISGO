@@ -25,13 +25,17 @@ class HazardSosScreen extends StatefulWidget {
 }
 
 class _HazardSosScreenState extends State<HazardSosScreen>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   final DestinationRepository _repository = DestinationRepository();
+  final TextEditingController _searchController = TextEditingController();
+  String _searchQuery = '';
   bool _isLoading = true;
   List<HazardAlertModel> _corridors = [];
   List<EmergencyContactModel> _officialContacts = [];
   List<SumbarNewsModel> _portalNews = [];
   BMKGNowcastStatusModel? _bmkgStatus;
+  DateTime _bmkgLastSyncedAt = DateTime.now();
+  bool _isRefreshingBmkg = false;
   String _selectedNewsPortal = 'Semua';
   bool _isSyncingPortalNews = false;
 
@@ -44,10 +48,11 @@ class _HazardSosScreenState extends State<HazardSosScreen>
   double get _activeLng =>
       NetworkGpsMonitorService.instance.currentPosition.longitude;
 
-  // Sirine Darurat
+  // Sirine Darurat & Live Indicator Pulse
   bool _isSirenActive = false;
   AudioPlayer? _audioPlayer;
   late AnimationController _sirenPulseController;
+  late AnimationController _liveDotController;
 
   @override
   void initState() {
@@ -58,6 +63,10 @@ class _HazardSosScreenState extends State<HazardSosScreen>
       vsync: this,
       duration: const Duration(milliseconds: 900),
     );
+    _liveDotController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1400),
+    )..repeat(reverse: true);
 
     _loadHazards();
   }
@@ -73,7 +82,9 @@ class _HazardSosScreenState extends State<HazardSosScreen>
   @override
   void dispose() {
     NetworkGpsMonitorService.instance.removeListener(_onGlobalNetworkChanged);
+    _searchController.dispose();
     _sirenPulseController.dispose();
+    _liveDotController.dispose();
     _audioPlayer?.stop();
     _audioPlayer?.dispose();
     super.dispose();
@@ -128,8 +139,27 @@ class _HazardSosScreenState extends State<HazardSosScreen>
       _officialContacts = results[1] as List<EmergencyContactModel>;
       _portalNews = results[2] as List<SumbarNewsModel>;
       _bmkgStatus = results[3] as BMKGNowcastStatusModel;
+      _bmkgLastSyncedAt = DateTime.now();
       _isLoading = false;
     });
+  }
+
+  Future<void> _refreshBmkgNowcast() async {
+    if (_isRefreshingBmkg) return;
+    setState(() => _isRefreshingBmkg = true);
+    final latest = await _repository.getBMKGNowcastAlerts();
+    if (!mounted) return;
+    setState(() {
+      _bmkgStatus = latest;
+      _bmkgLastSyncedAt = DateTime.now();
+      _isRefreshingBmkg = false;
+    });
+  }
+
+  String get _bmkgTimeLabel {
+    final hh = _bmkgLastSyncedAt.hour.toString().padLeft(2, '0');
+    final mm = _bmkgLastSyncedAt.minute.toString().padLeft(2, '0');
+    return '$hh:$mm WIB';
   }
 
   Future<void> _refreshPortalNews() async {
@@ -200,6 +230,70 @@ class _HazardSosScreenState extends State<HazardSosScreen>
 
   @override
   Widget build(BuildContext context) {
+    final query = _searchQuery.trim().toLowerCase();
+    final isSearching = query.isNotEmpty;
+
+    final allHotlines = [
+      (
+        title: 'SAR Sumbar: 115',
+        agency: 'Basarnas Padang / Sumbar',
+        number: '115',
+        icon: Icons.phone_in_talk_rounded,
+        color: AppColors.danger,
+      ),
+      (
+        title: 'BPBD: 112',
+        agency: 'BPBD & Damkar Terpadu',
+        number: '112',
+        icon: Icons.emergency_rounded,
+        color: AppColors.warning,
+      ),
+      (
+        title: 'Ambulans: 118',
+        agency: 'Layanan Medis Darurat',
+        number: '118',
+        icon: Icons.local_hospital_rounded,
+        color: AppColors.forest,
+      ),
+      (
+        title: 'Polisi: 110',
+        agency: 'Kepolisian RI (Polri)',
+        number: '110',
+        icon: Icons.local_police_rounded,
+        color: AppColors.info,
+      ),
+    ];
+
+    final filteredHotlines = isSearching
+        ? allHotlines.where((h) {
+            final hay = '${h.title} ${h.agency} ${h.number}'.toLowerCase();
+            return hay.contains(query);
+          }).toList()
+        : allHotlines;
+
+    final filteredContacts = isSearching
+        ? _officialContacts.where((c) {
+            final hay =
+                '${c.agencyName} ${c.city} ${c.phoneNumber} ${c.agencyType}'
+                    .toLowerCase();
+            return hay.contains(query);
+          }).toList()
+        : _officialContacts;
+
+    final filteredNews = isSearching
+        ? _wisataDisasterNews.where((n) {
+            final hay =
+                '${n['title'] ?? ''} ${n['summary'] ?? ''} ${n['portal'] ?? ''} ${n['location'] ?? ''}'
+                    .toLowerCase();
+            return hay.contains(query);
+          }).toList()
+        : _wisataDisasterNews;
+
+    final noSearchMatch = isSearching &&
+        filteredHotlines.isEmpty &&
+        filteredContacts.isEmpty &&
+        filteredNews.isEmpty;
+
     return Scaffold(
       backgroundColor: AppColors.cream100,
       appBar: AppBar(
@@ -213,268 +307,369 @@ class _HazardSosScreenState extends State<HazardSosScreen>
         ],
       ),
       body: _isLoading
-          ? const Center(child: CircularProgressIndicator(color: AppColors.green800))
+          ? const Center(
+              child: CircularProgressIndicator(color: AppColors.green800),
+            )
           : ListView(
               padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
               children: [
-                // 1. STATUS BAR JARINGAN & OFFLINE CACHING GPS TERAKHIR
-                _buildOfflineCacheStatusBar(),
-                const SizedBox(height: 12),
-
-                // 1B. BANNER LIVE PERINGATAN DINI CUACA BMKG SUMATERA BARAT (bmkg.go.id)
-                _buildBMKGNowcastBanner(),
-                const SizedBox(height: 16),
-                const SizedBox(height: 14),
-
-                // 1B. PANEL SIAGA OFFLINE & PETA TANPA SINYAL (Prioritas Utama Saat Blank Spot!)
-                if (_isZeroSignalMode) ...[
-                  _buildOfflineRescuePanel(),
-                  const SizedBox(height: 14),
-                  _buildPhysicalRescueToolsCard(),
-                  const SizedBox(height: 18),
-                ],
-
-                // 2. HOTLINE DARURAT SUMATERA BARAT (Grid 2x2 Statis Tanpa Slider - Semua Langsung Terlihat)
-                const Text(
-                  'Kontak Darurat Siaga (Bebas Pulsa)',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.ink900,
+                // 0. MENU SEARCH CEPAT SOS (Hotline, Instansi, & Berita)
+                Container(
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: AppColors.warmBorder),
+                    boxShadow: [
+                      BoxShadow(
+                        color: AppColors.ink.withValues(alpha: 0.03),
+                        blurRadius: 8,
+                        offset: const Offset(0, 2),
+                      ),
+                    ],
+                  ),
+                  child: TextField(
+                    controller: _searchController,
+                    onChanged: (v) => setState(() => _searchQuery = v),
+                    style: const TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.ink,
+                    ),
+                    decoration: InputDecoration(
+                      hintText: 'Cari nomor darurat, instansi, atau berita...',
+                      hintStyle: const TextStyle(
+                        fontSize: 13,
+                        color: AppColors.muted,
+                      ),
+                      prefixIcon: const Icon(
+                        Icons.search_rounded,
+                        size: 20,
+                        color: AppColors.forest,
+                      ),
+                      suffixIcon: isSearching
+                          ? IconButton(
+                              onPressed: () {
+                                _searchController.clear();
+                                setState(() => _searchQuery = '');
+                              },
+                              icon: const Icon(
+                                Icons.close_rounded,
+                                size: 18,
+                                color: AppColors.muted,
+                              ),
+                            )
+                          : null,
+                      border: InputBorder.none,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 13,
+                      ),
+                    ),
                   ),
                 ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _buildHotlinePill(
-                        'SAR Sumbar: 115',
-                        'Basarnas Padang / Sumbar',
-                        '115',
-                        Icons.phone_in_talk_rounded,
-                        AppColors.danger,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: _buildHotlinePill(
-                        'BPBD: 112',
-                        'BPBD & Damkar Terpadu',
-                        '112',
-                        Icons.emergency_rounded,
-                        AppColors.warning,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _buildHotlinePill(
-                        'Ambulans: 118',
-                        'Layanan Medis Darurat',
-                        '118',
-                        Icons.local_hospital_rounded,
-                        AppColors.forest,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: _buildHotlinePill(
-                        'Polisi: 110',
-                        'Kepolisian RI (Polri)',
-                        '110',
-                        Icons.local_police_rounded,
-                        AppColors.info,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 24),
+                const SizedBox(height: 12),
 
-                // 3. 6 NOMOR DARURAT BENCANA RESMI SUMATERA BARAT (DATA REAL)
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Expanded(
-                      child: Text(
-                        'Nomor Darurat Bencana Sumbar',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.bold,
-                          color: AppColors.ink900,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: AppColors.green800.withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: const Text(
-                        '6 Kontak Resmi',
-                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.green800),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                ..._buildOfficialEmergencyCards(),
-                const SizedBox(height: 24),
-
-                // 4. BERITA PARIWISATA & INFO SUMATERA BARAT (Live RSS ANTARA Sumbar)
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Berita Pariwisata & Info Sumbar',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.bold,
-                              color: AppColors.ink900,
-                            ),
-                          ),
-                          SizedBox(height: 2),
-                          Text(
-                            'Live RSS Resmi: ANTARA Sumbar (Pariwisata)',
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.muted,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    InkWell(
-                      borderRadius: BorderRadius.circular(10),
-                      onTap: _isSyncingPortalNews ? null : _refreshPortalNews,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                        decoration: BoxDecoration(
-                          color: AppColors.coralTint,
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(
-                              Icons.sync_rounded,
-                              size: 14,
-                              color: AppColors.terracotta,
-                            ),
-                            const SizedBox(width: 4),
-                            Text(
-                              _isSyncingPortalNews
-                                  ? 'Menarik...'
-                                  : '${_wisataDisasterNews.length} Berita',
-                              style: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.terracotta,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                if (_isZeroSignalMode)
+                if (noSearchMatch) ...[
                   Container(
-                    width: double.infinity,
-                    margin: const EdgeInsets.only(bottom: 10),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 9,
-                    ),
+                    padding: const EdgeInsets.all(20),
                     decoration: BoxDecoration(
-                      color: const Color(0xFFFFF6EC),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: AppColors.warning.withValues(alpha: 0.40),
-                      ),
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: AppColors.warmBorder),
                     ),
-                    child: const Row(
+                    child: Column(
                       children: [
-                        Icon(
-                          Icons.offline_pin_rounded,
-                          size: 16,
-                          color: AppColors.warning,
+                        const Icon(
+                          Icons.search_off_rounded,
+                          size: 36,
+                          color: AppColors.muted,
                         ),
-                        SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            'Mode Offline aktif — menampilkan arsip berita & jalur terakhir yang tersimpan di HP.',
+                        const SizedBox(height: 8),
+                        Text(
+                          'Tidak ditemukan hasil untuk "$_searchQuery"',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.ink,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        TextButton(
+                          onPressed: () {
+                            _searchController.clear();
+                            setState(() => _searchQuery = '');
+                          },
+                          child: const Text(
+                            'Reset Pencarian',
                             style: TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.ink,
-                              height: 1.35,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.forest,
                             ),
                           ),
                         ),
                       ],
                     ),
                   ),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
+                ],
+
+                if (!isSearching) ...[
+                  // 1. STATUS BAR JARINGAN & OFFLINE CACHING GPS TERAKHIR
+                  _buildOfflineCacheStatusBar(),
+                  const SizedBox(height: 12),
+
+                  // 1B. CARD REALTIME PERINGATAN DINI CUACA BMKG SUMATERA BARAT
+                  _buildBMKGNowcastBanner(),
+                  const SizedBox(height: 16),
+
+                  // 1C. PANEL SIAGA OFFLINE & PETA TANPA SINYAL (Prioritas Utama Saat Blank Spot!)
+                  if (_isZeroSignalMode) ...[
+                    _buildOfflineRescuePanel(),
+                    const SizedBox(height: 14),
+                    _buildPhysicalRescueToolsCard(),
+                    const SizedBox(height: 18),
+                  ],
+                ],
+
+                // 2. HOTLINE DARURAT SUMATERA BARAT
+                if (filteredHotlines.isNotEmpty) ...[
+                  const Text(
+                    'Kontak Darurat Siaga (Bebas Pulsa)',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                      color: AppColors.ink900,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  for (int i = 0; i < filteredHotlines.length; i += 2) ...[
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _buildHotlinePill(
+                            filteredHotlines[i].title,
+                            filteredHotlines[i].agency,
+                            filteredHotlines[i].number,
+                            filteredHotlines[i].icon,
+                            filteredHotlines[i].color,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: i + 1 < filteredHotlines.length
+                              ? _buildHotlinePill(
+                                  filteredHotlines[i + 1].title,
+                                  filteredHotlines[i + 1].agency,
+                                  filteredHotlines[i + 1].number,
+                                  filteredHotlines[i + 1].icon,
+                                  filteredHotlines[i + 1].color,
+                                )
+                              : const SizedBox.shrink(),
+                        ),
+                      ],
+                    ),
+                    if (i + 2 < filteredHotlines.length)
+                      const SizedBox(height: 10),
+                  ],
+                  const SizedBox(height: 22),
+                ],
+
+                // 3. NOMOR DARURAT BENCANA RESMI SUMATERA BARAT
+                if (filteredContacts.isNotEmpty || !isSearching) ...[
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      'Semua',
-                      'ANTARA Pariwisata',
-                      'Info Jalur BPBD',
-                    ].map((portal) {
-                      final isSelected = _selectedNewsPortal == portal;
-                      return Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: ChoiceChip(
-                          label: Text(
-                            portal,
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: isSelected ? Colors.white : AppColors.ink900,
+                      const Expanded(
+                        child: Text(
+                          'Nomor Darurat Bencana Sumbar',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.bold,
+                            color: AppColors.ink900,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.green800.withValues(alpha: 0.1),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          '${filteredContacts.length} Kontak Resmi',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            color: AppColors.green800,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  ..._buildOfficialEmergencyCards(contacts: filteredContacts),
+                  const SizedBox(height: 22),
+                ],
+
+                // 4. BERITA PARIWISATA & INFO SUMATERA BARAT
+                if (filteredNews.isNotEmpty || !isSearching) ...[
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Berita Pariwisata & Info Sumbar',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.bold,
+                                color: AppColors.ink900,
+                              ),
+                            ),
+                            SizedBox(height: 2),
+                            Text(
+                              'Live RSS Resmi: ANTARA Sumbar (Pariwisata)',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.muted,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      InkWell(
+                        borderRadius: BorderRadius.circular(10),
+                        onTap: _isSyncingPortalNews ? null : _refreshPortalNews,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.coralTint,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.sync_rounded,
+                                size: 14,
+                                color: AppColors.terracotta,
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                _isSyncingPortalNews
+                                    ? 'Menarik...'
+                                    : '${filteredNews.length} Berita',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.terracotta,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  if (_isZeroSignalMode)
+                    Container(
+                      width: double.infinity,
+                      margin: const EdgeInsets.only(bottom: 10),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 9,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFF6EC),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: AppColors.warning.withValues(alpha: 0.40),
+                        ),
+                      ),
+                      child: const Row(
+                        children: [
+                          Icon(
+                            Icons.offline_pin_rounded,
+                            size: 16,
+                            color: AppColors.warning,
+                          ),
+                          SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Mode Offline aktif — menampilkan arsip berita & jalur terakhir yang tersimpan di HP.',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.ink,
+                                height: 1.35,
+                              ),
                             ),
                           ),
-                          selected: isSelected,
-                          selectedColor: portal == 'sumbarkita.id'
-                              ? const Color(0xFF064E3B)
-                              : portal == 'sumbar.antaranews'
-                                  ? const Color(0xFF991B1B)
-                                  : AppColors.green800,
-                          backgroundColor: Colors.white,
-                          side: BorderSide(
-                            color: isSelected ? Colors.transparent : AppColors.warmBorder,
+                        ],
+                      ),
+                    ),
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        'Semua',
+                        'ANTARA Pariwisata',
+                        'Info Jalur BPBD',
+                      ].map((portal) {
+                        final isSelected = _selectedNewsPortal == portal;
+                        return Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: ChoiceChip(
+                            label: Text(
+                              portal,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: isSelected
+                                    ? Colors.white
+                                    : AppColors.ink900,
+                              ),
+                            ),
+                            selected: isSelected,
+                            selectedColor: AppColors.green800,
+                            backgroundColor: Colors.white,
+                            side: BorderSide(
+                              color: isSelected
+                                  ? Colors.transparent
+                                  : AppColors.warmBorder,
+                            ),
+                            onSelected: (_) {
+                              setState(() => _selectedNewsPortal = portal);
+                            },
                           ),
-                          onSelected: (_) {
-                            setState(() => _selectedNewsPortal = portal);
-                          },
-                        ),
-                      );
-                    }).toList(),
+                        );
+                      }).toList(),
+                    ),
                   ),
-                ),
-                const SizedBox(height: 12),
-
-                ..._wisataDisasterNews.map((news) => _buildNewsCard(news)),
-                const SizedBox(height: 12),
+                  const SizedBox(height: 12),
+                  ...filteredNews.map((news) => _buildNewsCard(news)),
+                  const SizedBox(height: 12),
+                ],
 
                 // 5. ALAT BANTU SINYAL FISIK (saat offline sudah naik otomatis ke prioritas atas)
-                if (!_isZeroSignalMode) _buildPhysicalRescueToolsCard(),
+                if (!_isZeroSignalMode && !isSearching)
+                  _buildPhysicalRescueToolsCard(),
               ],
             ),
     );
@@ -508,8 +703,11 @@ class _HazardSosScreenState extends State<HazardSosScreen>
     }
   }
 
-  List<Widget> _buildOfficialEmergencyCards() {
-    if (_officialContacts.isEmpty) {
+  List<Widget> _buildOfficialEmergencyCards({
+    List<EmergencyContactModel>? contacts,
+  }) {
+    final list = contacts ?? _officialContacts;
+    if (list.isEmpty) {
       return [
         const Padding(
           padding: EdgeInsets.symmetric(vertical: 8),
@@ -523,7 +721,7 @@ class _HazardSosScreenState extends State<HazardSosScreen>
       ];
     }
 
-    return _officialContacts.map((c) {
+    return list.map((c) {
       final name = c.agencyName;
       final phone = c.phoneNumber;
       final city = c.city;
@@ -1664,100 +1862,303 @@ class _HazardSosScreenState extends State<HazardSosScreen>
   Widget _buildBMKGNowcastBanner() {
     final bmkg = _bmkgStatus;
     final bool hasAlert = bmkg?.hasActiveSumbarAlert == true;
-    final Color borderColor =
-        hasAlert ? Colors.red.shade300 : AppColors.sageBorder;
-    final Color bgColor =
+    final Color primaryColor =
+        hasAlert ? const Color(0xFFB91C1C) : AppColors.forest;
+    final Color headerEndColor =
+        hasAlert ? const Color(0xFF991B1B) : const Color(0xFF133322);
+    final Color softBg =
         hasAlert ? const Color(0xFFFEF2F2) : AppColors.sage;
-    final Color accentColor =
-        hasAlert ? Colors.red.shade800 : AppColors.forest;
+    final Color borderColor =
+        hasAlert ? const Color(0xFFFCA5A5) : AppColors.sageBorder;
     final String summaryText = bmkg?.sumbarSummary ??
-        'BMKG: Tidak Ada Peringatan Dini Cuaca Ekstrem di Sumatera Barat Saat Ini (Kondisi Kondusif).';
+        'Tidak ada peringatan dini cuaca ekstrem di wilayah Sumatera Barat saat ini. Jalur wisata terpantau kondusif.';
     final firstAlert =
         (bmkg != null && bmkg.alerts.isNotEmpty) ? bmkg.alerts.first : null;
+    final areaValue = (firstAlert != null && firstAlert.affectedAreas.isNotEmpty)
+        ? firstAlert.affectedAreas
+        : 'Seluruh Sumbar';
+    final nationalCount = bmkg?.totalNationalAlerts ?? 0;
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(14),
+      clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        color: bgColor,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: borderColor),
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: borderColor, width: 1.15),
+        boxShadow: [
+          BoxShadow(
+            color: primaryColor.withValues(alpha: 0.08),
+            blurRadius: 14,
+            offset: const Offset(0, 4),
+          ),
+        ],
       ),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Icon(
-                hasAlert
-                    ? Icons.thunderstorm_rounded
-                    : Icons.verified_user_rounded,
-                size: 18,
-                color: accentColor,
+          // 1. HEADER LIVE REALTIME (Dengan Indikator Titik Berdenyut + Jam WIB + Refresh)
+          Container(
+            padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                colors: [primaryColor, headerEndColor],
+                begin: Alignment.centerLeft,
+                end: Alignment.centerRight,
               ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  hasAlert
-                      ? 'Peringatan Dini Cuaca BMKG (Sumbar)'
-                      : 'BMKG Nowcast Sumbar • Kondusif',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w800,
-                    color: accentColor,
+            ),
+            child: Row(
+              children: [
+                AnimatedBuilder(
+                  animation: _liveDotController,
+                  builder: (_, __) {
+                    final opacity = 0.45 + (_liveDotController.value * 0.55);
+                    return Container(
+                      width: 8,
+                      height: 8,
+                      decoration: BoxDecoration(
+                        color: (hasAlert
+                                ? const Color(0xFFFDE047)
+                                : const Color(0xFF4ADE80))
+                            .withValues(alpha: opacity),
+                        shape: BoxShape.circle,
+                        boxShadow: [
+                          BoxShadow(
+                            color: (hasAlert
+                                    ? const Color(0xFFFDE047)
+                                    : const Color(0xFF4ADE80))
+                                .withValues(alpha: 0.55),
+                            blurRadius: 6,
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+                const SizedBox(width: 7),
+                const Expanded(
+                  child: Text(
+                    'LIVE • BMKG NOWCAST SUMBAR',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.7,
+                      color: Colors.white,
+                    ),
                   ),
                 ),
-              ),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: accentColor,
-                  borderRadius: BorderRadius.circular(8),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    _isRefreshingBmkg ? 'Memuat...' : _bmkgTimeLabel,
+                    style: const TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.white,
+                      fontFeatures: [FontFeature.tabularFigures()],
+                    ),
+                  ),
                 ),
-                child: Text(
-                  hasAlert ? 'SIAGA BMKG' : 'AMAN',
+                const SizedBox(width: 4),
+                InkWell(
+                  onTap: _isRefreshingBmkg ? null : _refreshBmkgNowcast,
+                  borderRadius: BorderRadius.circular(999),
+                  child: Padding(
+                    padding: const EdgeInsets.all(4),
+                    child: Icon(
+                      Icons.refresh_rounded,
+                      size: 16,
+                      color: Colors.white.withValues(alpha: 0.92),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          // 2. ISI STATUS CUACA REALTIME + 2 KARTU TELEMETRI RINGKAS
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 13, 14, 13),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: softBg,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      alignment: Alignment.center,
+                      child: Icon(
+                        hasAlert
+                            ? Icons.thunderstorm_rounded
+                            : Icons.wb_sunny_rounded,
+                        size: 21,
+                        color: primaryColor,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            hasAlert
+                                ? 'Peringatan Cuaca Ekstrem'
+                                : 'Cuaca Kondusif & Aman',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.ink,
+                              letterSpacing: -0.2,
+                            ),
+                          ),
+                          const SizedBox(height: 1),
+                          Text(
+                            hasAlert
+                                ? 'Waspada hujan lebat & angin kencang'
+                                : 'Pantauan real-time resmi BMKG RI',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.muted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 9,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: softBg,
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: borderColor),
+                      ),
+                      child: Text(
+                        hasAlert ? 'SIAGA' : 'AMAN',
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w800,
+                          color: primaryColor,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  summaryText,
                   style: const TextStyle(
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w800,
-                    color: Colors.white,
+                    fontSize: 12,
+                    color: AppColors.ink,
+                    height: 1.42,
                   ),
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Text(
-            summaryText,
-            style: const TextStyle(
-              fontSize: 12,
-              color: AppColors.ink,
-              height: 1.4,
-            ),
-          ),
-          if (firstAlert != null && firstAlert.affectedAreas.isNotEmpty) ...[
-            const SizedBox(height: 6),
-            Text(
-              'Wilayah terdampak: ${firstAlert.affectedAreas}',
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 11.5,
-                fontWeight: FontWeight.w600,
-                color: accentColor,
-                height: 1.35,
-              ),
-            ),
-          ],
-          const SizedBox(height: 6),
-          Text(
-            'Sumber live: bmkg.go.id/alerts/nowcast/id/rss.xml${bmkg != null && bmkg.totalNationalAlerts > 0 ? ' • ${bmkg.totalNationalAlerts} alert nasional aktif' : ''}',
-            style: const TextStyle(
-              fontSize: 10.5,
-              fontWeight: FontWeight.w600,
-              color: AppColors.muted,
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.creamSubtle,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: AppColors.warmBorder),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Wilayah Pantauan',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.muted,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              areaValue,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.ink,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.creamSubtle,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: AppColors.warmBorder),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Alert Nasional',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.muted,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              nationalCount > 0
+                                  ? '$nationalCount Wilayah Aktif'
+                                  : 'Terpantau Normal',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w800,
+                                color: nationalCount > 0
+                                    ? AppColors.terracotta
+                                    : AppColors.forest,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
             ),
           ),
         ],

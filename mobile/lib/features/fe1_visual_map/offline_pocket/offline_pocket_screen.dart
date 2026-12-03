@@ -30,6 +30,22 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
   bool _isAirplaneModeSimulated = false;
   int _selectedAreaIdx = 1;
   double _selectedRadiusKm = 15.0;
+  final Set<OfflineMapStyle> _selectedStyles = <OfflineMapStyle>{
+    OfflineMapStyle.medan,
+  };
+
+  void _toggleStyle(OfflineMapStyle style) {
+    if (_tileService.isDownloading) return;
+    setState(() {
+      if (_selectedStyles.contains(style)) {
+        if (_selectedStyles.length > 1) {
+          _selectedStyles.remove(style);
+        }
+      } else {
+        _selectedStyles.add(style);
+      }
+    });
+  }
 
   static const List<
       ({
@@ -135,6 +151,7 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
       entryFee: area.entryFee,
       center: center,
       radiusKm: _selectedRadiusKm,
+      styles: Set<OfflineMapStyle>.from(_selectedStyles),
     );
 
     if (!mounted) return;
@@ -246,6 +263,7 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
     final estimate = _tileService.estimateDownload(
       center: _activeAreaCenter(),
       radiusKm: _selectedRadiusKm,
+      styles: _selectedStyles,
     );
 
     return Scaffold(
@@ -545,6 +563,97 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
                               fontSize: 12,
                               fontWeight: FontWeight.w800,
                               color: active ? Colors.white : AppColors.ink,
+                            ),
+                          ),
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 14),
+
+                  // 3. Pilih Gaya Peta Offline (Default ringan: Medan; bisa pilih 1–3 gaya)
+                  const Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '3. Pilih Gaya Peta Offline',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.ink,
+                          ),
+                        ),
+                      ),
+                      Text(
+                        'Bisa pilih 1–3 gaya',
+                        style: TextStyle(
+                          fontSize: 10.8,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.muted,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: OfflineMapStyle.values.map((style) {
+                      final active = _selectedStyles.contains(style);
+                      final isLast = style == OfflineMapStyle.values.last;
+                      return Expanded(
+                        child: Padding(
+                          padding: EdgeInsets.only(right: isLast ? 0 : 7),
+                          child: InkWell(
+                            onTap: _tileService.isDownloading
+                                ? null
+                                : () => _toggleStyle(style),
+                            borderRadius: BorderRadius.circular(12),
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 160),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 9,
+                              ),
+                              decoration: BoxDecoration(
+                                color: active ? AppColors.sage : AppColors.cream,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: active
+                                      ? AppColors.forest
+                                      : AppColors.warmBorder,
+                                  width: active ? 1.3 : 1.0,
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(
+                                    active
+                                        ? Icons.check_circle_rounded
+                                        : style.icon,
+                                    size: 14,
+                                    color: active
+                                        ? AppColors.forest
+                                        : AppColors.muted,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Flexible(
+                                    child: Text(
+                                      style.label,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w800,
+                                        color: active
+                                            ? AppColors.forest
+                                            : AppColors.ink,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                         ),
