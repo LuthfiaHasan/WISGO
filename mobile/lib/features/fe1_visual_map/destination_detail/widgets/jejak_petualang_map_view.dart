@@ -306,8 +306,8 @@ class _SumbarGeoProjection {
   static const double minLat = -3.32;
 
   static Offset project(double lat, double lng, Size size) {
-    const double padX = 14.0;
-    const double padY = 10.0;
+    const double padX = 6.0;
+    const double padY = 4.0;
     final double availW = math.max(1.0, size.width - padX * 2);
     final double availH = math.max(1.0, size.height - padY * 2);
 
@@ -344,23 +344,32 @@ class VisitedPinCluster {
   /// Ambang zoom di mana pin cluster otomatis pecah menjadi pin satuan.
   static const double splitZoomThreshold = 1.6;
 
-  /// Mengelompokkan pin yang jarak proyeksi layarnya < `clusterRadiusPx` saat zoom < 1.6×.
-  /// Begitu zoom >= 1.6×, semua pin otomatis pecah menjadi pin satuan.
+  /// Mengelompokkan pin yang jarak proyeksi layarnya < `clusterRadiusPx` saat zoom < 1.6×,
+  /// lalu menjalankan algoritma anti-tumpuk (minimum spacing / repulsion) agar tidak ada
+  /// dua bulatan cluster atau pin yang saling menindih di atas peta Sumbar.
   static List<VisitedPinCluster> buildClusters({
     required List<VisitedSumbarPin> pins,
     required Size mapSize,
     required double zoom,
-    double clusterRadiusPx = 22.0,
+    double clusterRadiusPx = 34.0,
+    double minSpacingPx = 30.0,
   }) {
     final projected = <MapEntry<VisitedSumbarPin, Offset>>[
       for (final p in pins)
         MapEntry(p, _SumbarGeoProjection.project(p.latitude, p.longitude, mapSize)),
     ];
 
+    List<VisitedPinCluster> clusters;
     if (zoom >= splitZoomThreshold) {
-      return projected
+      clusters = projected
           .map((e) => VisitedPinCluster(pins: [e.key], center: e.value))
           .toList();
+      final zoomMinSpacing = math.max(14.0, 24.0 / zoom);
+      return _applyAntiOverlapSpacing(
+        clusters: clusters,
+        mapSize: mapSize,
+        minSpacingPx: zoomMinSpacing,
+      );
     }
 
     final visited = List<bool>.filled(projected.length, false);
@@ -394,7 +403,59 @@ class VisitedPinCluster {
       );
     }
 
-    return result;
+    return _applyAntiOverlapSpacing(
+      clusters: result,
+      mapSize: mapSize,
+      minSpacingPx: minSpacingPx,
+    );
+  }
+
+  /// Algoritma anti-tumpuk (repulsion) untuk mendorong dua titik/cluster yang jaraknya
+  /// lebih rapat dari `minSpacingPx` agar saling menjauh rapi tanpa keluar area peta.
+  static List<VisitedPinCluster> _applyAntiOverlapSpacing({
+    required List<VisitedPinCluster> clusters,
+    required Size mapSize,
+    required double minSpacingPx,
+  }) {
+    if (clusters.length <= 1) return clusters;
+
+    final positions = clusters.map((c) => c.center).toList();
+    const minX = 16.0;
+    final maxX = math.max(minX, mapSize.width - 16.0);
+    const minY = 16.0;
+    final maxY = math.max(minY, mapSize.height - 16.0);
+
+    for (int iter = 0; iter < 18; iter++) {
+      bool moved = false;
+      for (int i = 0; i < positions.length; i++) {
+        for (int j = i + 1; j < positions.length; j++) {
+          final delta = positions[j] - positions[i];
+          final dist = delta.distance;
+          if (dist < minSpacingPx) {
+            final safeDist = dist < 0.001 ? 0.001 : dist;
+            final dir = dist < 0.001
+                ? Offset(math.cos(i + j), math.sin(i + j))
+                : delta / safeDist;
+            final push = (minSpacingPx - dist) * 0.52;
+            positions[i] = Offset(
+              (positions[i].dx - dir.dx * push).clamp(minX, maxX),
+              (positions[i].dy - dir.dy * push).clamp(minY, maxY),
+            );
+            positions[j] = Offset(
+              (positions[j].dx + dir.dx * push).clamp(minX, maxX),
+              (positions[j].dy + dir.dy * push).clamp(minY, maxY),
+            );
+            moved = true;
+          }
+        }
+      }
+      if (!moved) break;
+    }
+
+    return [
+      for (int i = 0; i < clusters.length; i++)
+        VisitedPinCluster(pins: clusters[i].pins, center: positions[i]),
+    ];
   }
 }
 
@@ -804,7 +865,7 @@ class _JejakPetualangMapViewState extends State<JejakPetualangMapView> {
 
                         // 3. Peta Geografis Akurat Sumatera Barat + Mentawai (Bisa Zoom/Geser + Pin Merah Interaktif)
                         SizedBox(
-                          height: 244,
+                          height: 262,
                           child: LayoutBuilder(
                             builder: (context, constraints) {
                               final mapSize = Size(
@@ -855,8 +916,8 @@ class _JejakPetualangMapViewState extends State<JejakPetualangMapView> {
                                                   _selectedCluster?.pins.first.id ==
                                                       cluster.pins.first.id;
                                               return Positioned(
-                                                left: cluster.center.dx - 16,
-                                                top: cluster.center.dy - 16,
+                                                left: cluster.center.dx - 12,
+                                                top: cluster.center.dy - 12,
                                                 child: GestureDetector(
                                                   behavior:
                                                       HitTestBehavior.opaque,
@@ -888,8 +949,8 @@ class _JejakPetualangMapViewState extends State<JejakPetualangMapView> {
                                             final isSelected =
                                                 pin.id == _selectedPin.id;
                                             return Positioned(
-                                              left: cluster.center.dx - 15,
-                                              top: cluster.center.dy - 26,
+                                              left: cluster.center.dx - 12,
+                                              top: cluster.center.dy - 21,
                                               child: GestureDetector(
                                                 behavior:
                                                     HitTestBehavior.opaque,
@@ -1136,8 +1197,8 @@ class _JejakPetualangMapViewState extends State<JejakPetualangMapView> {
                               ),
                               const SizedBox(width: 10),
                               Container(
-                                width: 42,
-                                height: 42,
+                                width: 54,
+                                height: 54,
                                 padding: const EdgeInsets.all(2),
                                 decoration: BoxDecoration(
                                   color: Colors.white,
@@ -1145,6 +1206,7 @@ class _JejakPetualangMapViewState extends State<JejakPetualangMapView> {
                                 ),
                                 child: CustomPaint(
                                   painter: WisgoQrCodePainter(
+                                    data: WisgoQrCodePainter.buildExplorerShareUrl(),
                                     darkColor: const Color(0xFF0A2619),
                                     lightColor: Colors.white,
                                   ),
@@ -1458,14 +1520,14 @@ class _JejakPetualangMapViewState extends State<JejakPetualangMapView> {
     );
   }
 
-  /// Pin bulat berangka untuk gabungan beberapa destinasi yang saling berdekatan.
+  /// Pin bulat berangka ramping (24×24) untuk gabungan beberapa destinasi yang saling berdekatan.
   Widget _buildClusterBadge({
     required int count,
     required bool isSelected,
   }) {
     return Container(
-      width: 32,
-      height: 32,
+      width: 24,
+      height: 24,
       decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topLeft,
@@ -1477,13 +1539,13 @@ class _JejakPetualangMapViewState extends State<JejakPetualangMapView> {
         shape: BoxShape.circle,
         border: Border.all(
           color: Colors.white,
-          width: isSelected ? 2.4 : 2.0,
+          width: isSelected ? 2.0 : 1.5,
         ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.38),
-            blurRadius: 7,
-            offset: const Offset(0, 3),
+            color: Colors.black.withValues(alpha: 0.36),
+            blurRadius: 6,
+            offset: const Offset(0, 2),
           ),
         ],
       ),
@@ -1492,8 +1554,9 @@ class _JejakPetualangMapViewState extends State<JejakPetualangMapView> {
         '$count',
         style: const TextStyle(
           color: Colors.white,
-          fontSize: 12.5,
+          fontSize: 10.5,
           fontWeight: FontWeight.w900,
+          height: 1.0,
         ),
       ),
     );
@@ -1833,8 +1896,8 @@ class _JejakPetualangMapViewState extends State<JejakPetualangMapView> {
 
   Widget _buildRedMapPin(bool isSelected) {
     return SizedBox(
-      width: 30,
-      height: 30,
+      width: 24,
+      height: 24,
       child: Stack(
         alignment: Alignment.center,
         children: [
@@ -1842,8 +1905,8 @@ class _JejakPetualangMapViewState extends State<JejakPetualangMapView> {
             Positioned(
               top: 1,
               child: Container(
-                width: 22,
-                height: 22,
+                width: 19,
+                height: 19,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   color: const Color(0xFFFBBF24).withValues(alpha: 0.38),
@@ -1856,7 +1919,7 @@ class _JejakPetualangMapViewState extends State<JejakPetualangMapView> {
             ),
           Icon(
             Icons.location_on_rounded,
-            size: isSelected ? 24 : 20,
+            size: isSelected ? 21 : 18,
             color: isSelected
                 ? const Color(0xFFFF6B4A)
                 : const Color(0xFFE95238),

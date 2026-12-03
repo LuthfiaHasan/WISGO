@@ -18,10 +18,15 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // Auto GPS coordinates populated without manual input
+    // Auto GPS coordinates populated without manual input (scroll to GPS section in 2-tab form)
+    expect(find.text('Ajukan Destinasi'), findsOneWidget);
+    expect(find.text('Riwayat Usulan Saya'), findsOneWidget);
+    final mapsButton = find.text('Buka & Arahkan di Google Maps ↗');
+    await tester.ensureVisible(mapsButton);
+    await tester.pumpAndSettle();
     expect(find.textContaining('Koordinat GPS:'), findsOneWidget);
     expect(find.text('Lokasi Sekarang'), findsOneWidget);
-    expect(find.text('Buka & Arahkan di Google Maps ↗'), findsOneWidget);
+    expect(mapsButton, findsOneWidget);
 
     // Search available location & select
     final searchField = find.byKey(const Key('usul_gps_search_field'));

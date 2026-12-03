@@ -2,9 +2,11 @@ package destination
 
 import (
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/middleware"
@@ -50,6 +52,34 @@ func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	rg.GET("/destinations/:id", h.GetDestinationByID)
 	rg.GET("/destinations/:id/tariffs", h.GetDestinationTariffs)
 	rg.GET("/destinations/:id/offline-bundle", h.GetOfflineBundle)
+	rg.GET("/offline-maps/regions", h.GetOfflineMapRegions)
+	rg.GET("/offline-maps/estimate", h.GetOfflineMapEstimate)
+	rg.GET("/offline-maps/my-areas", h.GetUserOfflineMaps)
+	rg.POST("/offline-maps/my-areas", h.PostSaveUserOfflineMap)
+	rg.DELETE("/offline-maps/my-areas/:id", h.DeleteUserOfflineMap)
+	rg.GET("/destinations/:id/reviews", h.GetDestinationReviews)
+	rg.POST("/destinations/:id/reviews", h.PostDestinationReview)
+	rg.POST("/destinations/:id/reviews/unlock", h.PostUnlockDestinationReview)
+
+	// Fitur Berbagi Lokasi Wisata & Jejak Petualangan via Foto Visual (Stiker Transparan PNG, Kartu Penuh, Upload Foto, Preset, & Riwayat Cloud)
+	rg.GET("/destinations/share-card/photo-presets", h.GetShareCardPhotoPresets)
+	rg.POST("/destinations/share-card/upload-photo", h.UploadShareCardPhoto)
+	rg.GET("/destinations/share-cards/history", h.GetShareCardHistory)
+	rg.DELETE("/destinations/share-cards/:cardId", h.DeleteShareCardHistory)
+	rg.GET("/destinations/:id/share-card", h.GetDestinationShareCard)
+	rg.POST("/destinations/:id/share-card", h.PostDestinationShareCard)
+	rg.GET("/destinations/:id/share-card.svg", h.GetDestinationShareCardSVG)
+	rg.GET("/destinations/:id/share-card.png", h.GetDestinationShareCardPNG)
+	rg.GET("/destinations/:id/qr.png", h.GetDestinationQRPNG)
+	rg.GET("/destinations/:id/qr.svg", h.GetDestinationQRSVG)
+	rg.GET("/destinations/share-card/footprint", h.GetExplorerFootprintShareCard)
+	rg.POST("/destinations/share-card/footprint", h.PostExplorerFootprintShareCard)
+	rg.GET("/gamification/share-card", h.GetExplorerFootprintShareCard)
+	rg.POST("/gamification/share-card", h.PostExplorerFootprintShareCard)
+	rg.GET("/gamification/share-card.svg", h.GetExplorerFootprintShareCardSVG)
+	rg.GET("/gamification/share-card.png", h.GetExplorerFootprintShareCardPNG)
+	rg.GET("/gamification/qr.png", h.GetExplorerQRPNG)
+	rg.GET("/gamification/qr.svg", h.GetExplorerQRSVG)
 
 	// Wisatawan (Role: tourist): Input Wisata Hidden Gem (BE-1 Pilar 2 & 6 — Dilindungi Rate Limiter)
 	rg.POST("/destinations/hidden-gem", h.protectRateLimit("ugc_hidden_gem"), h.CreateHiddenGemTourist)
@@ -85,6 +115,18 @@ func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	rg.PUT("/admin/new-tours/:id/reject", cmsDisparOrPokdarwis, h.RejectNewTourAdmin)
 	rg.POST("/admin/new-tours/:id/reject", cmsDisparOrPokdarwis, h.RejectNewTourAdmin)
 	rg.POST("/admin/new-tours/merge", cmsDisparOrPokdarwis, h.MergeNewToursAdmin)
+
+	// Sistem Pelaporan & Penutupan Lokasi Wisata yang Sudah Tidak Ada / Tertutup Bencana (Galodo, Banjir, Longsor)
+	rg.POST("/destinations/:id/report-closed", h.protectRateLimit("closure_report"), h.PostSubmitClosureReport)
+	rg.POST("/destinations/closure-reports", h.protectRateLimit("closure_report"), h.PostSubmitClosureReport)
+	rg.GET("/destinations/closure-reports", h.GetClosureReports)
+	rg.GET("/admin/closure-reports", cmsDisparOrPokdarwis, h.GetClosureReports)
+	rg.PUT("/admin/closure-reports/:id/approve", cmsDisparOrPokdarwis, h.ApproveClosureReportAdmin)
+	rg.POST("/admin/closure-reports/:id/approve", cmsDisparOrPokdarwis, h.ApproveClosureReportAdmin)
+	rg.PUT("/admin/closure-reports/:id/reject", cmsDisparOrPokdarwis, h.RejectClosureReportAdmin)
+	rg.POST("/admin/closure-reports/:id/reject", cmsDisparOrPokdarwis, h.RejectClosureReportAdmin)
+	rg.PUT("/admin/closure-reports/:id/reopen", cmsDisparOrPokdarwis, h.ReopenClosedDestinationAdmin)
+	rg.POST("/admin/closure-reports/:id/reopen", cmsDisparOrPokdarwis, h.ReopenClosedDestinationAdmin)
 }
 
 func parseGPS(c *gin.Context) (bool, float64, float64) {
@@ -189,6 +231,7 @@ func (h *Handler) GetDestinationTariffs(c *gin.Context) {
 }
 
 // GetOfflineBundle menangani GET /api/v1/destinations/:id/offline-bundle & GET /api/v1/destinations/offline-bundle
+// Mendukung ?radius_km=5|15|30|50|100 untuk menghitung map_pack (bbox, zoom adaptif, estimasi ubin/MB, & tile URL)
 func (h *Handler) GetOfflineBundle(c *gin.Context) {
 	id := strings.TrimSpace(c.Param("id"))
 	if id == "" {
@@ -197,7 +240,13 @@ func (h *Handler) GetOfflineBundle(c *gin.Context) {
 	if id == "" {
 		id = "dest-001"
 	}
-	res, err := h.service.GetOfflineBundle(id)
+	radiusKm := 15.0
+	if rStr := strings.TrimSpace(c.Query("radius_km")); rStr != "" {
+		if parsed, err := strconv.ParseFloat(rStr, 64); err == nil && parsed > 0 {
+			radiusKm = parsed
+		}
+	}
+	res, err := h.service.GetOfflineBundleWithRadius(id, radiusKm)
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{
 			"status":  "error",
@@ -206,6 +255,81 @@ func (h *Handler) GetOfflineBundle(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, res)
+}
+
+// GetOfflineMapRegions GET /api/v1/offline-maps/regions
+func (h *Handler) GetOfflineMapRegions(c *gin.Context) {
+	regions := h.service.GetOfflineMapRegions()
+	c.JSON(http.StatusOK, gin.H{
+		"status":             "ok",
+		"download_strategy":  "HYBRID_CLIENT_TILE_DOWNLOAD",
+		"supported_radii_km": SupportedOfflineRadiiKm,
+		"total_regions":      len(regions),
+		"regions":            regions,
+	})
+}
+
+// GetOfflineMapEstimate GET /api/v1/offline-maps/estimate?destination_id=...&lat=...&lng=...&radius_km=30
+func (h *Handler) GetOfflineMapEstimate(c *gin.Context) {
+	destID := strings.TrimSpace(c.Query("destination_id"))
+	_, lat, lng := parseGPS(c)
+	radiusKm := 15.0
+	if rStr := strings.TrimSpace(c.Query("radius_km")); rStr != "" {
+		if parsed, err := strconv.ParseFloat(rStr, 64); err == nil && parsed > 0 {
+			radiusKm = parsed
+		}
+	}
+	pack, label := h.service.EstimateOfflineMapArea(destID, lat, lng, radiusKm)
+	c.JSON(http.StatusOK, gin.H{
+		"status":   "ok",
+		"label":    label,
+		"map_pack": pack,
+	})
+}
+
+// GetUserOfflineMaps GET /api/v1/offline-maps/my-areas?user_id=...
+func (h *Handler) GetUserOfflineMaps(c *gin.Context) {
+	userID := strings.TrimSpace(c.Query("user_id"))
+	summary := h.service.ListUserOfflineMaps(userID)
+	c.JSON(http.StatusOK, summary)
+}
+
+// PostSaveUserOfflineMap POST /api/v1/offline-maps/my-areas
+func (h *Handler) PostSaveUserOfflineMap(c *gin.Context) {
+	var req SaveUserOfflineMapRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"status":  "error",
+			"message": "Payload tidak valid: sertakan minimal 'area_id' dan 'area_name'.",
+		})
+		return
+	}
+	saved, err := h.service.UpsertUserOfflineMap(req)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusCreated, gin.H{
+		"status":  "saved",
+		"table":   "user_offline_maps",
+		"message": fmt.Sprintf("Peta offline '%s' (Radius %.0f km, %d ubin) berhasil disinkronkan ke cloud.", saved.AreaName, saved.RadiusKm, saved.TileCount),
+		"area":    saved,
+	})
+}
+
+// DeleteUserOfflineMap DELETE /api/v1/offline-maps/my-areas/:id?user_id=...
+func (h *Handler) DeleteUserOfflineMap(c *gin.Context) {
+	id := strings.TrimSpace(c.Param("id"))
+	userID := strings.TrimSpace(c.Query("user_id"))
+	if err := h.service.DeleteUserOfflineMap(id, userID); err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"status": "error", "message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"status":  "deleted",
+		"id":      id,
+		"message": fmt.Sprintf("Area peta offline '%s' berhasil dihapus dari daftar cloud.", id),
+	})
 }
 
 // CreateHiddenGemTourist menangani POST /api/v1/destinations/hidden-gem oleh Wisatawan (Role: tourist / publik)
@@ -572,6 +696,768 @@ func (h *Handler) MergeNewToursAdmin(c *gin.Context) {
 		"message":      fmt.Sprintf("Destinasi '%s' resmi diterbitkan dari penggabungan %d usulan komunitas!", dest.Name, len(tours)),
 		"destination":  dest,
 		"merged_tours": tours,
+	})
+}
+
+// RegisterPublicShareRoutes mendaftarkan halaman preview HTML publik (/share/:id & /share/explorer/:userId)
+// yang langsung terbuka ketika QR Code di-scan memakai kamera HP biasa atau Google Lens.
+func (h *Handler) RegisterPublicShareRoutes(r *gin.Engine) {
+	r.GET("/share/explorer/:userId", h.GetExplorerSharePreviewHTML)
+	r.GET("/share/:id", h.GetDestinationSharePreviewHTML)
+}
+
+func detectRequestBaseURL(c *gin.Context) string {
+	host := strings.TrimSpace(c.Request.Host)
+	if host == "" || strings.EqualFold(host, "example.com") {
+		return ""
+	}
+	scheme := "http"
+	if c.Request.TLS != nil || strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https") {
+		scheme = "https"
+	}
+	return scheme + "://" + host
+}
+
+func parseOptionalBoolQuery(raw string) *bool {
+	lower := strings.ToLower(strings.TrimSpace(raw))
+	if lower == "" {
+		return nil
+	}
+	switch lower {
+	case "true", "1", "yes", "aktif", "on":
+		v := true
+		return &v
+	case "false", "0", "no", "mati", "off":
+		v := false
+		return &v
+	default:
+		return nil
+	}
+}
+
+func buildShareCardReqFromQuery(c *gin.Context, defaultSave bool) DestinationShareCardRequest {
+	saveVal := defaultSave
+	if parsedSave := parseOptionalBoolQuery(c.Query("save_to_cloud")); parsedSave != nil {
+		saveVal = *parsedSave
+	}
+	var facilities []string
+	if rawFac := strings.TrimSpace(c.Query("facilities")); rawFac != "" {
+		for _, part := range strings.Split(rawFac, ",") {
+			if p := strings.TrimSpace(part); p != "" {
+				facilities = append(facilities, p)
+			}
+		}
+	}
+	return DestinationShareCardRequest{
+		UserID:         strings.TrimSpace(c.Query("user_id")),
+		TripID:         strings.TrimSpace(c.Query("trip_id")),
+		Mode:           strings.TrimSpace(c.Query("mode")),
+		ShowQRCode:     parseOptionalBoolQuery(c.Query("show_qr_code")),
+		ProposerName:   strings.TrimSpace(c.Query("proposer_name")),
+		CustomPhotoURL: strings.TrimSpace(c.Query("custom_photo_url")),
+		CategoryLabel:  strings.TrimSpace(c.Query("category_label")),
+		Caption:        strings.TrimSpace(c.Query("caption")),
+		Tagline:        strings.TrimSpace(c.Query("tagline")),
+		Facilities:     facilities,
+		QRPayload:      strings.TrimSpace(c.Query("qr_payload")),
+		RequestBaseURL: detectRequestBaseURL(c),
+		SaveToCloud:    &saveVal,
+	}
+}
+
+// GetShareCardPhotoPresets GET /api/v1/destinations/share-card/photo-presets?destination_id=...
+func (h *Handler) GetShareCardPhotoPresets(c *gin.Context) {
+	destID := strings.TrimSpace(c.Query("destination_id"))
+	presets := h.service.GetShareCardPhotoPresets(destID)
+	c.JSON(http.StatusOK, gin.H{
+		"status":         "success",
+		"destination_id": destID,
+		"total":          len(presets),
+		"presets":        presets,
+	})
+}
+
+// UploadShareCardPhoto POST /api/v1/destinations/share-card/upload-photo
+// Mendukung 3 skema sekaligus: multipart/form-data (field photo/file), JSON photo_base64, dan JSON photo_url
+func (h *Handler) UploadShareCardPhoto(c *gin.Context) {
+	contentType := strings.ToLower(c.GetHeader("Content-Type"))
+
+	// 1. Upload Multipart File (Kamera / Galeri HP)
+	if strings.HasPrefix(contentType, "multipart/form-data") {
+		fileHeader, err := c.FormFile("photo")
+		if err != nil {
+			fileHeader, err = c.FormFile("file")
+		}
+		if err != nil || fileHeader == nil {
+			c.JSON(http.StatusBadRequest, gin.H{
+				"status":  "error",
+				"code":    "MISSING_PHOTO_FILE",
+				"message": "Sertakan file foto pada field multipart 'photo' atau 'file'.",
+			})
+			return
+		}
+		f, err := fileHeader.Open()
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "Gagal membaca file foto yang diunggah."})
+			return
+		}
+		defer f.Close()
+
+		rawBytes, err := io.ReadAll(io.LimitReader(f, (8<<20)+1))
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "Gagal membaca isi file foto."})
+			return
+		}
+		res, err := h.service.SaveUploadedSharePhoto(rawBytes, fileHeader.Filename, fileHeader.Header.Get("Content-Type"), "multipart")
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": err.Error()})
+			return
+		}
+		c.JSON(http.StatusCreated, gin.H{
+			"status":  "success",
+			"message": "Foto pribadi berhasil diunggah untuk Stiker & Kartu Jejak WISGO.",
+			"data":    res,
+		})
+		return
+	}
+
+	// 2. Upload JSON (photo_base64 atau photo_url)
+	var body struct {
+		PhotoBase64 string `json:"photo_base64"`
+		PhotoURL    string `json:"photo_url"`
+		FileName    string `json:"file_name"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"status":  "error",
+			"code":    "INVALID_PHOTO_PAYLOAD",
+			"message": "Kirim multipart 'photo', atau JSON {'photo_base64': '...'} / {'photo_url': 'https://...'}.",
+		})
+		return
+	}
+
+	if strings.TrimSpace(body.PhotoBase64) != "" {
+		raw := strings.TrimSpace(body.PhotoBase64)
+		// Delegate melalui helper service (via generate / base64 decode)
+		if impl, ok := h.service.(*service); ok {
+			res, err := impl.saveBase64SharePhoto(raw)
+			if err != nil {
+				c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": err.Error()})
+				return
+			}
+			c.JSON(http.StatusCreated, gin.H{
+				"status":  "success",
+				"message": "Foto base64 berhasil disimpan ke server WISGO.",
+				"data":    res,
+			})
+			return
+		}
+	}
+
+	photoURL := strings.TrimSpace(body.PhotoURL)
+	if photoURL != "" && (strings.HasPrefix(photoURL, "http://") || strings.HasPrefix(photoURL, "https://") || strings.HasPrefix(photoURL, "/uploads/")) {
+		res := &UploadedSharePhotoResponse{
+			PhotoID:      fmt.Sprintf("scurl-%d", time.Now().UnixNano()%1000000),
+			PhotoURL:     photoURL,
+			UploadFormat: "url",
+			MimeType:     "image/jpeg",
+			SizeBytes:    0,
+			UploadedAt:   time.Now().Format(time.RFC3339),
+		}
+		c.JSON(http.StatusCreated, gin.H{
+			"status":  "success",
+			"message": "URL foto custom berhasil divalidasi untuk Jejak WISGO.",
+			"data":    res,
+		})
+		return
+	}
+
+	c.JSON(http.StatusBadRequest, gin.H{
+		"status":  "error",
+		"code":    "INVALID_PHOTO_SOURCE",
+		"message": "Sumber foto tidak valid. Gunakan file multipart, photo_base64, atau photo_url http(s)://.",
+	})
+}
+
+// GetShareCardHistory GET /api/v1/destinations/share-cards/history?user_id=...&destination_id=...&mode=...
+func (h *Handler) GetShareCardHistory(c *gin.Context) {
+	userID := strings.TrimSpace(c.Query("user_id"))
+	destID := strings.TrimSpace(c.Query("destination_id"))
+	mode := strings.TrimSpace(c.Query("mode"))
+
+	records := h.service.ListSavedShareCards(userID, destID, mode)
+	c.JSON(http.StatusOK, gin.H{
+		"status": "success",
+		"table":  "user_share_cards",
+		"total":  len(records),
+		"cards":  records,
+	})
+}
+
+// DeleteShareCardHistory DELETE /api/v1/destinations/share-cards/:cardId?user_id=...
+func (h *Handler) DeleteShareCardHistory(c *gin.Context) {
+	cardID := strings.TrimSpace(c.Param("cardId"))
+	userID := strings.TrimSpace(c.Query("user_id"))
+
+	if err := h.service.DeleteSavedShareCard(cardID, userID); err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"status": "error", "message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"status":  "deleted",
+		"card_id": cardID,
+		"message": fmt.Sprintf("Kartu Jejak WISGO '%s' berhasil dihapus dari arsip cloud.", cardID),
+	})
+}
+
+// GetDestinationShareCard GET /api/v1/destinations/:id/share-card
+func (h *Handler) GetDestinationShareCard(c *gin.Context) {
+	id := strings.TrimSpace(c.Param("id"))
+	req := buildShareCardReqFromQuery(c, false)
+	card, svgBytes, pngBytes, err := h.service.GenerateDestinationShareCard(id, req)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"status": "error", "message": err.Error()})
+		return
+	}
+
+	format := strings.ToLower(strings.TrimSpace(c.Query("format")))
+	if format == "svg" {
+		c.Data(http.StatusOK, "image/svg+xml; charset=utf-8", svgBytes)
+		return
+	}
+	if format == "png" {
+		c.Data(http.StatusOK, "image/png", pngBytes)
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"status":  "success",
+		"message": fmt.Sprintf("Kartu/Stiker Jejak WISGO '%s' (mode: %s) siap dibagikan tanpa link URL", card.LocationName, card.Mode),
+		"data":    card,
+	})
+}
+
+// PostDestinationShareCard POST /api/v1/destinations/:id/share-card
+// Mendukung JSON body maupun multipart/form-data (upload foto pribadi langsung saat buat kartu/stiker)
+func (h *Handler) PostDestinationShareCard(c *gin.Context) {
+	id := strings.TrimSpace(c.Param("id"))
+	var req DestinationShareCardRequest
+	contentType := strings.ToLower(c.GetHeader("Content-Type"))
+
+	if strings.HasPrefix(contentType, "multipart/form-data") {
+		req.UserID = strings.TrimSpace(c.PostForm("user_id"))
+		req.TripID = strings.TrimSpace(c.PostForm("trip_id"))
+		req.Mode = strings.TrimSpace(c.PostForm("mode"))
+		req.ShowQRCode = parseOptionalBoolQuery(c.PostForm("show_qr_code"))
+		req.ProposerName = strings.TrimSpace(c.PostForm("proposer_name"))
+		req.CustomPhotoURL = strings.TrimSpace(c.PostForm("custom_photo_url"))
+		req.CategoryLabel = strings.TrimSpace(c.PostForm("category_label"))
+		req.Caption = strings.TrimSpace(c.PostForm("caption"))
+		req.Tagline = strings.TrimSpace(c.PostForm("tagline"))
+		if rawFac := strings.TrimSpace(c.PostForm("facilities")); rawFac != "" {
+			for _, part := range strings.Split(rawFac, ",") {
+				if p := strings.TrimSpace(part); p != "" {
+					req.Facilities = append(req.Facilities, p)
+				}
+			}
+		}
+		if fileHeader, err := c.FormFile("photo"); err == nil && fileHeader != nil {
+			if f, openErr := fileHeader.Open(); openErr == nil {
+				rawBytes, readErr := io.ReadAll(io.LimitReader(f, (8<<20)+1))
+				_ = f.Close()
+				if readErr == nil && len(rawBytes) > 0 {
+					if uploaded, upErr := h.service.SaveUploadedSharePhoto(rawBytes, fileHeader.Filename, fileHeader.Header.Get("Content-Type"), "multipart"); upErr == nil && uploaded != nil {
+						req.CustomPhotoURL = uploaded.PhotoURL
+					}
+				}
+			}
+		}
+	} else {
+		_ = c.ShouldBindJSON(&req)
+	}
+
+	if req.SaveToCloud == nil {
+		saveTrue := true
+		req.SaveToCloud = &saveTrue
+	}
+	if req.RequestBaseURL == "" {
+		req.RequestBaseURL = detectRequestBaseURL(c)
+	}
+	if req.QRPayload == "" {
+		req.QRPayload = strings.TrimSpace(c.Query("qr_payload"))
+	}
+
+	card, svgBytes, pngBytes, err := h.service.GenerateDestinationShareCard(id, req)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"status": "error", "message": err.Error()})
+		return
+	}
+
+	format := strings.ToLower(strings.TrimSpace(c.Query("format")))
+	if format == "svg" {
+		c.Data(http.StatusCreated, "image/svg+xml; charset=utf-8", svgBytes)
+		return
+	}
+	if format == "png" {
+		c.Data(http.StatusCreated, "image/png", pngBytes)
+		return
+	}
+
+	c.JSON(http.StatusCreated, gin.H{
+		"status":  "success",
+		"message": fmt.Sprintf("Kartu/Stiker Jejak WISGO '%s' (mode: %s) berhasil dibuat & disimpan ke cloud", card.LocationName, card.Mode),
+		"data":    card,
+	})
+}
+
+// GetDestinationShareCardSVG GET /api/v1/destinations/:id/share-card.svg?mode=...&show_qr_code=...
+func (h *Handler) GetDestinationShareCardSVG(c *gin.Context) {
+	id := strings.TrimSpace(c.Param("id"))
+	req := buildShareCardReqFromQuery(c, false)
+	_, svgBytes, _, err := h.service.GenerateDestinationShareCard(id, req)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"status": "error", "message": err.Error()})
+		return
+	}
+	c.Data(http.StatusOK, "image/svg+xml; charset=utf-8", svgBytes)
+}
+
+// GetDestinationShareCardPNG GET /api/v1/destinations/:id/share-card.png?mode=...&show_qr_code=...
+func (h *Handler) GetDestinationShareCardPNG(c *gin.Context) {
+	id := strings.TrimSpace(c.Param("id"))
+	req := buildShareCardReqFromQuery(c, false)
+	_, _, pngBytes, err := h.service.GenerateDestinationShareCard(id, req)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"status": "error", "message": err.Error()})
+		return
+	}
+	c.Data(http.StatusOK, "image/png", pngBytes)
+}
+
+// GetDestinationQRPNG GET /api/v1/destinations/:id/qr.png?size=320&qr_payload=...
+// Menghasilkan gambar PNG QR Code ISO/IEC 18004 asli yang 100% bisa di-scan kamera HP & Google Lens.
+func (h *Handler) GetDestinationQRPNG(c *gin.Context) {
+	id := strings.TrimSpace(c.Param("id"))
+	dest, err := h.service.FindByID(id, false, 0, 0)
+	if err != nil || dest == nil {
+		c.JSON(http.StatusNotFound, gin.H{"status": "error", "message": fmt.Sprintf("destinasi '%s' tidak ditemukan", id)})
+		return
+	}
+	size, _ := strconv.Atoi(strings.TrimSpace(c.Query("size")))
+	payload := BuildShareDestinationQRPayload(detectRequestBaseURL(c), dest.ID, c.Query("qr_payload"))
+	pngBytes, err := RenderRealQRPNG(payload, size)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"status": "error", "message": "Gagal merender QR Code PNG"})
+		return
+	}
+	c.Header("X-WISGO-QR-Payload", payload)
+	c.Data(http.StatusOK, "image/png", pngBytes)
+}
+
+// GetDestinationQRSVG GET /api/v1/destinations/:id/qr.svg?size=320&qr_payload=...
+func (h *Handler) GetDestinationQRSVG(c *gin.Context) {
+	id := strings.TrimSpace(c.Param("id"))
+	dest, err := h.service.FindByID(id, false, 0, 0)
+	if err != nil || dest == nil {
+		c.JSON(http.StatusNotFound, gin.H{"status": "error", "message": fmt.Sprintf("destinasi '%s' tidak ditemukan", id)})
+		return
+	}
+	size, _ := strconv.Atoi(strings.TrimSpace(c.Query("size")))
+	payload := BuildShareDestinationQRPayload(detectRequestBaseURL(c), dest.ID, c.Query("qr_payload"))
+	svgBytes, err := RenderRealQRSVGStandalone(payload, size)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"status": "error", "message": "Gagal merender QR Code SVG"})
+		return
+	}
+	c.Header("X-WISGO-QR-Payload", payload)
+	c.Data(http.StatusOK, "image/svg+xml; charset=utf-8", svgBytes)
+}
+
+// GetExplorerQRPNG GET /api/v1/gamification/qr.png?user_id=...&size=320&qr_payload=...
+func (h *Handler) GetExplorerQRPNG(c *gin.Context) {
+	userID := strings.TrimSpace(c.Query("user_id"))
+	size, _ := strconv.Atoi(strings.TrimSpace(c.Query("size")))
+	payload := BuildShareExplorerQRPayload(detectRequestBaseURL(c), userID, c.Query("qr_payload"))
+	pngBytes, err := RenderRealQRPNG(payload, size)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"status": "error", "message": "Gagal merender QR Code PNG"})
+		return
+	}
+	c.Header("X-WISGO-QR-Payload", payload)
+	c.Data(http.StatusOK, "image/png", pngBytes)
+}
+
+// GetExplorerQRSVG GET /api/v1/gamification/qr.svg?user_id=...&size=320&qr_payload=...
+func (h *Handler) GetExplorerQRSVG(c *gin.Context) {
+	userID := strings.TrimSpace(c.Query("user_id"))
+	size, _ := strconv.Atoi(strings.TrimSpace(c.Query("size")))
+	payload := BuildShareExplorerQRPayload(detectRequestBaseURL(c), userID, c.Query("qr_payload"))
+	svgBytes, err := RenderRealQRSVGStandalone(payload, size)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"status": "error", "message": "Gagal merender QR Code SVG"})
+		return
+	}
+	c.Header("X-WISGO-QR-Payload", payload)
+	c.Data(http.StatusOK, "image/svg+xml; charset=utf-8", svgBytes)
+}
+
+// GetDestinationSharePreviewHTML GET /share/:id — Halaman preview web mobile-first saat QR di-scan kamera HP
+func (h *Handler) GetDestinationSharePreviewHTML(c *gin.Context) {
+	id := strings.TrimSpace(c.Param("id"))
+	saveFalse := false
+	req := DestinationShareCardRequest{
+		ProposerName:   strings.TrimSpace(c.Query("proposer_name")),
+		RequestBaseURL: detectRequestBaseURL(c),
+		SaveToCloud:    &saveFalse,
+	}
+	card, _, _, err := h.service.GenerateDestinationShareCard(id, req)
+	if err != nil {
+		c.Data(http.StatusNotFound, "text/html; charset=utf-8", []byte("<h1>Destinasi WISGO tidak ditemukan</h1>"))
+		return
+	}
+	c.Data(http.StatusOK, "text/html; charset=utf-8", RenderDestinationPreviewHTML(card))
+}
+
+// GetExplorerSharePreviewHTML GET /share/explorer/:userId — Halaman preview Jejak Petualanganku saat QR di-scan kamera HP
+func (h *Handler) GetExplorerSharePreviewHTML(c *gin.Context) {
+	userID := strings.TrimSpace(c.Param("userId"))
+	req := ExplorerFootprintShareRequest{
+		UserID:         userID,
+		FullName:       strings.TrimSpace(c.Query("full_name")),
+		RequestBaseURL: detectRequestBaseURL(c),
+	}
+	card, _, _ := h.service.GenerateExplorerFootprintShareCard(req)
+	c.Data(http.StatusOK, "text/html; charset=utf-8", RenderExplorerPreviewHTML(card))
+}
+
+// GetExplorerFootprintShareCard GET /api/v1/gamification/share-card & GET /api/v1/destinations/share-card/footprint
+func (h *Handler) GetExplorerFootprintShareCard(c *gin.Context) {
+	req := ExplorerFootprintShareRequest{
+		UserID:           strings.TrimSpace(c.Query("user_id")),
+		FullName:         strings.TrimSpace(c.Query("full_name")),
+		FavoriteCategory: strings.TrimSpace(c.Query("favorite_category")),
+		QRPayload:        strings.TrimSpace(c.Query("qr_payload")),
+		RequestBaseURL:   detectRequestBaseURL(c),
+	}
+	card, svgBytes, pngBytes := h.service.GenerateExplorerFootprintShareCard(req)
+
+	format := strings.ToLower(strings.TrimSpace(c.Query("format")))
+	if format == "svg" {
+		c.Data(http.StatusOK, "image/svg+xml; charset=utf-8", svgBytes)
+		return
+	}
+	if format == "png" {
+		c.Data(http.StatusOK, "image/png", pngBytes)
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"status":  "success",
+		"message": fmt.Sprintf("Kartu Foto Jejak Petualanganku (%s - %s) siap dibagikan tanpa link URL", card.FullName, card.LevelBadgeText),
+		"data":    card,
+	})
+}
+
+// PostExplorerFootprintShareCard POST /api/v1/gamification/share-card & POST /api/v1/destinations/share-card/footprint
+func (h *Handler) PostExplorerFootprintShareCard(c *gin.Context) {
+	var req ExplorerFootprintShareRequest
+	_ = c.ShouldBindJSON(&req)
+	if req.RequestBaseURL == "" {
+		req.RequestBaseURL = detectRequestBaseURL(c)
+	}
+	if req.QRPayload == "" {
+		req.QRPayload = strings.TrimSpace(c.Query("qr_payload"))
+	}
+	card, svgBytes, pngBytes := h.service.GenerateExplorerFootprintShareCard(req)
+
+	format := strings.ToLower(strings.TrimSpace(c.Query("format")))
+	if format == "svg" {
+		c.Data(http.StatusCreated, "image/svg+xml; charset=utf-8", svgBytes)
+		return
+	}
+	if format == "png" {
+		c.Data(http.StatusCreated, "image/png", pngBytes)
+		return
+	}
+
+	c.JSON(http.StatusCreated, gin.H{
+		"status":  "success",
+		"message": fmt.Sprintf("Kartu Foto Jejak Petualanganku (%s) berhasil dibuat & dicatat", card.FullName),
+		"data":    card,
+	})
+}
+
+// GetExplorerFootprintShareCardSVG GET /api/v1/gamification/share-card.svg
+func (h *Handler) GetExplorerFootprintShareCardSVG(c *gin.Context) {
+	req := ExplorerFootprintShareRequest{
+		UserID:         strings.TrimSpace(c.Query("user_id")),
+		FullName:       strings.TrimSpace(c.Query("full_name")),
+		QRPayload:      strings.TrimSpace(c.Query("qr_payload")),
+		RequestBaseURL: detectRequestBaseURL(c),
+	}
+	_, svgBytes, _ := h.service.GenerateExplorerFootprintShareCard(req)
+	c.Data(http.StatusOK, "image/svg+xml; charset=utf-8", svgBytes)
+}
+
+// GetExplorerFootprintShareCardPNG GET /api/v1/gamification/share-card.png
+func (h *Handler) GetExplorerFootprintShareCardPNG(c *gin.Context) {
+	req := ExplorerFootprintShareRequest{
+		UserID:         strings.TrimSpace(c.Query("user_id")),
+		FullName:       strings.TrimSpace(c.Query("full_name")),
+		QRPayload:      strings.TrimSpace(c.Query("qr_payload")),
+		RequestBaseURL: detectRequestBaseURL(c),
+	}
+	_, _, pngBytes := h.service.GenerateExplorerFootprintShareCard(req)
+	c.Data(http.StatusOK, "image/png", pngBytes)
+}
+
+// PostSubmitClosureReport POST /api/v1/destinations/:id/report-closed & POST /api/v1/destinations/closure-reports
+// Mendukung JSON maupun multipart/form-data (upload file foto & video bukti lapangan nyata dari Mobile)
+func (h *Handler) PostSubmitClosureReport(c *gin.Context) {
+	destID := strings.TrimSpace(c.Param("id"))
+	var req CreateClosureReportRequest
+	contentType := strings.ToLower(c.GetHeader("Content-Type"))
+
+	if strings.HasPrefix(contentType, "multipart/form-data") {
+		_ = c.Request.ParseMultipartForm(32 << 20)
+		req.DestinationID = strings.TrimSpace(c.PostForm("destination_id"))
+		req.DestinationName = strings.TrimSpace(c.PostForm("destination_name"))
+		req.CityRegency = strings.TrimSpace(c.PostForm("city_regency"))
+		req.UserID = strings.TrimSpace(c.PostForm("user_id"))
+		req.ReporterName = strings.TrimSpace(c.PostForm("reporter_name"))
+		req.ReporterPhone = strings.TrimSpace(c.PostForm("reporter_phone"))
+		req.ClosureReason = strings.TrimSpace(c.PostForm("closure_reason"))
+		req.Description = strings.TrimSpace(c.PostForm("description"))
+		req.PhotoEvidenceURL = strings.TrimSpace(c.PostForm("photo_evidence_url"))
+		req.VideoEvidenceURL = strings.TrimSpace(c.PostForm("video_evidence_url"))
+		req.IncidentDate = strings.TrimSpace(c.PostForm("incident_date"))
+		if v, err := strconv.ParseFloat(c.PostForm("latitude"), 64); err == nil {
+			req.Latitude = v
+		}
+		if v, err := strconv.ParseFloat(c.PostForm("longitude"), 64); err == nil {
+			req.Longitude = v
+		}
+		if p := parseOptionalBoolQuery(c.PostForm("is_permanent")); p != nil {
+			req.IsPermanent = p
+		}
+
+		// Simpan file bukti foto asli bila dikirim lewat multipart 'photo'
+		if photoHeader, err := c.FormFile("photo"); err == nil && photoHeader != nil {
+			if f, openErr := photoHeader.Open(); openErr == nil {
+				rawBytes, readErr := io.ReadAll(io.LimitReader(f, (10<<20)+1))
+				_ = f.Close()
+				if readErr == nil && len(rawBytes) > 0 {
+					savedURL, saveErr := SaveClosureEvidenceFile(rawBytes, photoHeader.Filename, photoHeader.Header.Get("Content-Type"), false)
+					if saveErr != nil {
+						c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": saveErr.Error()})
+						return
+					}
+					req.PhotoEvidenceURL = savedURL
+				}
+			}
+		}
+
+		// Simpan file bukti video asli bila dikirim lewat multipart 'video'
+		if videoHeader, err := c.FormFile("video"); err == nil && videoHeader != nil {
+			if f, openErr := videoHeader.Open(); openErr == nil {
+				rawBytes, readErr := io.ReadAll(io.LimitReader(f, (25<<20)+1))
+				_ = f.Close()
+				if readErr == nil && len(rawBytes) > 0 {
+					savedURL, saveErr := SaveClosureEvidenceFile(rawBytes, videoHeader.Filename, videoHeader.Header.Get("Content-Type"), true)
+					if saveErr != nil {
+						c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": saveErr.Error()})
+						return
+					}
+					req.VideoEvidenceURL = savedURL
+				}
+			}
+		}
+	} else {
+		if err := c.ShouldBindJSON(&req); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{
+				"status":  "error",
+				"code":    "INVALID_CLOSURE_REPORT_PAYLOAD",
+				"message": "Payload laporan tidak valid: wajib menyertakan alasan penutupan (misal: GALODO / BANJIR) dan deskripsi kondisi lokasi.",
+			})
+			return
+		}
+	}
+
+	report, err := h.service.SubmitClosureReport(destID, req)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusCreated, gin.H{
+		"status":         "submitted",
+		"table":          "destination_closure_reports",
+		"message":        fmt.Sprintf("Laporan penutupan lokasi '%s' (Alasan: %s) berhasil dikirim dan masuk antrean review Admin WISGO.", report.DestinationName, report.ClosureReason),
+		"closure_report": report,
+	})
+}
+
+// GetClosureReports GET /api/v1/destinations/closure-reports & GET /api/v1/admin/closure-reports
+func (h *Handler) GetClosureReports(c *gin.Context) {
+	statusFilter := strings.TrimSpace(c.Query("status"))
+	reasonFilter := strings.TrimSpace(c.Query("reason"))
+	if reasonFilter == "" {
+		reasonFilter = strings.TrimSpace(c.Query("closure_reason"))
+	}
+	list := h.service.ListClosureReports(statusFilter, reasonFilter)
+	c.JSON(http.StatusOK, gin.H{
+		"status":          "ok",
+		"table":           "destination_closure_reports",
+		"total":           len(list),
+		"closure_reports": list,
+	})
+}
+
+// ApproveClosureReportAdmin PUT/POST /api/v1/admin/closure-reports/:id/approve
+func (h *Handler) ApproveClosureReportAdmin(c *gin.Context) {
+	id := strings.TrimSpace(c.Param("id"))
+	var req ReviewClosureReportRequest
+	_ = c.ShouldBindJSON(&req)
+
+	report, closedDest, err := h.service.ApproveClosureReport(id, req)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"status": "error", "message": err.Error()})
+		return
+	}
+
+	if h.cache != nil {
+		h.cache.FlushAll()
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"status":             "approved_and_closed",
+		"message":            fmt.Sprintf("Laporan disetujui: Lokasi '%s' resmi DITUTUP & disembunyikan dari katalog publik WISGO karena %s.", report.DestinationName, report.ClosureReason),
+		"closure_report":     report,
+		"closed_destination": closedDest,
+	})
+}
+
+// RejectClosureReportAdmin PUT/POST /api/v1/admin/closure-reports/:id/reject
+func (h *Handler) RejectClosureReportAdmin(c *gin.Context) {
+	id := strings.TrimSpace(c.Param("id"))
+	var req ReviewClosureReportRequest
+	_ = c.ShouldBindJSON(&req)
+
+	report, err := h.service.RejectClosureReport(id, req)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"status": "error", "message": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"status":         "rejected",
+		"message":        fmt.Sprintf("Laporan penutupan '%s' ditolak. Lokasi tetap aktif di WISGO.", report.DestinationName),
+		"closure_report": report,
+	})
+}
+
+// ReopenClosedDestinationAdmin PUT/POST /api/v1/admin/closure-reports/:id/reopen
+func (h *Handler) ReopenClosedDestinationAdmin(c *gin.Context) {
+	id := strings.TrimSpace(c.Param("id"))
+	var req ReviewClosureReportRequest
+	_ = c.ShouldBindJSON(&req)
+
+	dest, report, err := h.service.ReopenClosedDestination(id, req)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"status": "error", "message": err.Error()})
+		return
+	}
+
+	if h.cache != nil {
+		h.cache.FlushAll()
+	}
+
+	destName := id
+	if dest != nil && strings.TrimSpace(dest.Name) != "" {
+		destName = dest.Name
+	} else if report != nil && strings.TrimSpace(report.DestinationName) != "" {
+		destName = report.DestinationName
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"status":               "reopened",
+		"message":              fmt.Sprintf("Lokasi '%s' telah dibuka kembali (REOPENED) dan tampil kembali di katalog publik WISGO.", destName),
+		"reopened_destination": dest,
+		"closure_report":       report,
+	})
+}
+
+// GetDestinationReviews GET /api/v1/destinations/:id/reviews
+func (h *Handler) GetDestinationReviews(c *gin.Context) {
+	id := strings.TrimSpace(c.Param("id"))
+	userID := strings.TrimSpace(c.Query("user_id"))
+
+	dest, reviews, access, err := h.service.GetDestinationReviews(id, userID)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"status": "error", "message": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"status":           "ok",
+		"table":            "destination_reviews",
+		"destination_id":   dest.ID,
+		"destination_name": dest.Name,
+		"rating":           dest.Rating,
+		"reviews_count":    dest.ReviewsCount,
+		"review_access":    access,
+		"total_returned":   len(reviews),
+		"reviews":          reviews,
+	})
+}
+
+// PostDestinationReview POST /api/v1/destinations/:id/reviews
+func (h *Handler) PostDestinationReview(c *gin.Context) {
+	id := strings.TrimSpace(c.Param("id"))
+	var req CreateDestinationReviewRequest
+	if err := c.ShouldBindJSON(&req); err != nil || strings.TrimSpace(req.Comment) == "" {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"status":  "error",
+			"code":    "INVALID_REVIEW_PAYLOAD",
+			"message": "Field 'comment' dan 'user_id' wajib diisi untuk mengirim ulasan.",
+		})
+		return
+	}
+
+	review, access, err := h.service.SubmitDestinationReview(id, req)
+	if err != nil {
+		if err.Error() == "REVIEW_LOCKED" {
+			c.JSON(http.StatusForbidden, gin.H{
+				"status":        "error",
+				"code":          "REVIEW_LOCKED_REQUIRES_CHECKIN_OR_TRIP",
+				"review_access": access,
+				"message":       access.LockMessage,
+			})
+			return
+		}
+		c.JSON(http.StatusNotFound, gin.H{"status": "error", "message": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusCreated, gin.H{
+		"status":        "created",
+		"table":         "destination_reviews",
+		"message":       "Ulasan Terverifikasi GPS berhasil disimpan ke database.",
+		"review":        review,
+		"review_access": access,
+	})
+}
+
+// PostUnlockDestinationReview POST /api/v1/destinations/:id/reviews/unlock
+func (h *Handler) PostUnlockDestinationReview(c *gin.Context) {
+	id := strings.TrimSpace(c.Param("id"))
+	var req UnlockReviewAccessRequest
+	_ = c.ShouldBindJSON(&req)
+	access := h.service.UnlockDestinationReviewAccess(id, req)
+	c.JSON(http.StatusOK, gin.H{
+		"status":        "unlocked",
+		"destination_id": id,
+		"review_access": access,
 	})
 }
 

@@ -30,16 +30,21 @@ class OfflineAreaMapViewerScreen extends StatefulWidget {
 class _OfflineAreaMapViewerScreenState
     extends State<OfflineAreaMapViewerScreen> {
   final MapController _mapController = MapController();
-  final WisgoOfflineFirstTileProvider _tileProvider =
-      WisgoOfflineFirstTileProvider();
+  final Map<OfflineMapStyle, WisgoOfflineFirstTileProvider> _tileProviders = {
+    for (final style in OfflineMapStyle.values)
+      style: WisgoOfflineFirstTileProvider(styleKey: style.key),
+  };
   final NetworkGpsMonitorService _monitor = NetworkGpsMonitorService.instance;
+  late OfflineMapStyle _activeStyle;
+  bool _followUser = false;
 
   double get _initialZoomForRadius {
     final r = widget.area.radiusKm;
     if (r <= 5) return 12.6;
     if (r <= 15) return 11.0;
     if (r <= 30) return 10.0;
-    return 9.2;
+    if (r <= 50) return 9.2;
+    return 8.2;
   }
 
   /// Menggeser sedikit titik tengah peta ke selatan agar lingkaran & pin tampak
@@ -52,7 +57,9 @@ class _OfflineAreaMapViewerScreenState
             ? 0.038
             : r <= 30
                 ? 0.075
-                : 0.13;
+                : r <= 50
+                    ? 0.13
+                    : 0.25;
     return LatLng(
       widget.area.center.latitude - latOffset,
       widget.area.center.longitude,
@@ -62,7 +69,9 @@ class _OfflineAreaMapViewerScreenState
   @override
   void initState() {
     super.initState();
+    _activeStyle = widget.area.effectiveStyles.first;
     _monitor.addListener(_onMonitorChanged);
+    _monitor.ensureStarted();
   }
 
   @override
@@ -72,7 +81,21 @@ class _OfflineAreaMapViewerScreenState
   }
 
   void _onMonitorChanged() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    setState(() {});
+    if (_followUser) {
+      _moveTo(_monitor.currentPosition, 15.0);
+    }
+  }
+
+  Future<void> _locateMeOffline() async {
+    if (!_monitor.isGpsLocked) {
+      await _monitor.requestLocationPermissionAndStart();
+    }
+    final pos = await _monitor.refreshLocationNow();
+    if (!mounted) return;
+    setState(() => _followUser = true);
+    _moveTo(pos, 15.2);
   }
 
   void _moveTo(LatLng target, double zoom) {
@@ -141,7 +164,7 @@ class _OfflineAreaMapViewerScreenState
       ),
       body: Stack(
         children: [
-          // 1. Peta Mapbox Offline-First + Lingkaran Batas Area + GPS Satelit
+              // 1. Peta Mapbox Offline-First + Lingkaran Batas Area + GPS Satelit Live
           FlutterMap(
             mapController: _mapController,
             options: MapOptions(
@@ -149,15 +172,21 @@ class _OfflineAreaMapViewerScreenState
               initialZoom: _initialZoomForRadius,
               minZoom: 7.0,
               maxZoom: 16.5,
+              onPositionChanged: (_, hasGesture) {
+                if (hasGesture && _followUser) {
+                  setState(() => _followUser = false);
+                }
+              },
             ),
             children: [
               TileLayer(
-                urlTemplate: OfflineMapTileService.activeTileUrlTemplate,
-                tileProvider: _tileProvider,
+                urlTemplate: _activeStyle.tileUrlTemplate,
+                tileProvider: _tileProviders[_activeStyle]!,
                 userAgentPackageName: 'com.wisgo.rancakin',
+                maxNativeZoom: 15,
                 maxZoom: 16,
               ),
-              // Lingkaran Batas Cakupan Radius Offline (dalam meter nyata!)
+              // Lingkaran Batas Cakupan Radius Offline + Halo Akurasi GPS Live
               CircleLayer(
                 circles: [
                   CircleMarker(
@@ -168,8 +197,29 @@ class _OfflineAreaMapViewerScreenState
                     borderColor: AppColors.forest.withValues(alpha: 0.72),
                     borderStrokeWidth: 2.0,
                   ),
+                  if (_monitor.isGpsLocked && _monitor.accuracyMeters != null)
+                    CircleMarker(
+                      point: gpsPos,
+                      radius: _monitor.accuracyMeters!.clamp(8.0, 120.0),
+                      useRadiusInMeter: true,
+                      color: const Color(0xFF2563EB).withValues(alpha: 0.14),
+                      borderColor:
+                          const Color(0xFF2563EB).withValues(alpha: 0.45),
+                      borderStrokeWidth: 1.2,
+                    ),
                 ],
               ),
+              // Jejak langkah perjalanan GPS live (breadcrumb) saat bergerak offline/online
+              if (_monitor.trailPoints.length >= 2)
+                PolylineLayer(
+                  polylines: [
+                    Polyline(
+                      points: _monitor.trailPoints,
+                      strokeWidth: 3.2,
+                      color: const Color(0xFF2563EB).withValues(alpha: 0.78),
+                    ),
+                  ],
+                ),
               // Pin Lokasi Tujuan & Titik Biru GPS Satelit Pengguna
               MarkerLayer(
                 markers: [
@@ -232,14 +282,13 @@ class _OfflineAreaMapViewerScreenState
             ],
           ),
 
-          // 2. Status Pill Kiri Atas (Mode Offline / GPS Satelit Aktif)
+          // 2. Status Pill + Pemilih Gaya Peta Offline (Jalan / Medan / Satelit)
           Positioned(
             top: 12,
             left: 12,
             right: 60,
-            child: Wrap(
-              spacing: 8,
-              runSpacing: 6,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Container(
                   padding: const EdgeInsets.symmetric(
@@ -268,40 +317,111 @@ class _OfflineAreaMapViewerScreenState
                         size: 14,
                       ),
                       const SizedBox(width: 6),
-                      Text(
-                        isOffline
-                            ? 'Mode Offline • GPS Satelit Aktif'
-                            : 'Area Tersimpan • ${area.radiusKm.toStringAsFixed(0)} km',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w800,
+                      Flexible(
+                        child: Text(
+                          isOffline
+                              ? 'Mode Offline • GPS Satelit Aktif'
+                              : 'Area Tersimpan • ${area.radiusKm.toStringAsFixed(0)} km',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                          ),
                         ),
                       ),
                     ],
+                  ),
+                ),
+                const SizedBox(height: 8),
+                // Switcher Gaya Peta Offline (Jalan / Medan / Satelit)
+                Container(
+                  padding: const EdgeInsets.all(3),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.94),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: AppColors.warmBorder),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.12),
+                        blurRadius: 8,
+                        offset: const Offset(0, 2),
+                      ),
+                    ],
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: OfflineMapStyle.values.map((style) {
+                      final selected = _activeStyle == style;
+                      final downloaded = area.effectiveStyles.contains(style);
+                      return InkWell(
+                        borderRadius: BorderRadius.circular(999),
+                        onTap: () => setState(() => _activeStyle = style),
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 160),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 9,
+                            vertical: 4.5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: selected
+                                ? AppColors.forest
+                                : Colors.transparent,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (downloaded) ...[
+                                Icon(
+                                  Icons.offline_pin_rounded,
+                                  size: 11,
+                                  color: selected
+                                      ? AppColors.goldSoft
+                                      : AppColors.success,
+                                ),
+                                const SizedBox(width: 3),
+                              ],
+                              Text(
+                                style.label,
+                                style: TextStyle(
+                                  fontSize: 10.8,
+                                  fontWeight: FontWeight.w700,
+                                  color:
+                                      selected ? Colors.white : AppColors.ink,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    }).toList(),
                   ),
                 ),
               ],
             ),
           ),
 
-          // 3. Tombol GPS Saya di Kanan Atas
+          // 3. Tombol GPS Live Saya di Kanan Atas (Zoom + Mode Ikuti Saya)
           Positioned(
             top: 12,
             right: 12,
             child: Material(
-              color: Colors.white,
+              color: _followUser ? const Color(0xFF2563EB) : Colors.white,
               shape: const CircleBorder(),
               elevation: 3,
               child: InkWell(
                 customBorder: const CircleBorder(),
-                onTap: () => _moveTo(gpsPos, 13.0),
-                child: const SizedBox(
+                onTap: _locateMeOffline,
+                child: SizedBox(
                   width: 40,
                   height: 40,
                   child: Icon(
                     Icons.my_location_rounded,
-                    color: Color(0xFF2563EB),
+                    color: _followUser
+                        ? Colors.white
+                        : const Color(0xFF2563EB),
                     size: 20,
                   ),
                 ),

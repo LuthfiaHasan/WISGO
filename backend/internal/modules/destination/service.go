@@ -17,6 +17,12 @@ type Service interface {
 	GetCategories() *CategoriesResponse
 	GetTariffs(idOrSlug string) (*TariffsResponse, error)
 	GetOfflineBundle(idOrSlug string) (*OfflineBundleResponse, error)
+	GetOfflineBundleWithRadius(idOrSlug string, radiusKm float64) (*OfflineBundleResponse, error)
+	GetOfflineMapRegions() []OfflineMapRegionPreset
+	EstimateOfflineMapArea(destID string, lat, lng, radiusKm float64) (*OfflineMapPackMetadata, string)
+	UpsertUserOfflineMap(req SaveUserOfflineMapRequest) (*UserOfflineMapArea, error)
+	ListUserOfflineMaps(userID string) *UserOfflineMapsSummaryResponse
+	DeleteUserOfflineMap(idOrAreaID, userID string) error
 	CreateCMS(input models.Destination) (models.Destination, error)
 	CreateHiddenGem(input CreateHiddenGemInput) (models.Destination, error)
 	GetPendingSubmissions() []models.Destination
@@ -31,6 +37,26 @@ type Service interface {
 	ApproveNewTour(id string) (*models.Destination, *models.NewTour, error)
 	RejectNewTour(id string, reason string) (*models.NewTour, error)
 	MergeNewTours(req MergeNewToursInput) (*models.Destination, []models.NewTour, error)
+
+	// Kartu Berbagi Foto Visual Tanpa Link (Stiker Transparan PNG, Kartu Penuh, Jejak Petualanganku, Upload Foto, Preset, & Riwayat Cloud)
+	GenerateDestinationShareCard(idOrSlug string, req DestinationShareCardRequest) (*DestinationShareCardResponse, []byte, []byte, error)
+	GenerateExplorerFootprintShareCard(req ExplorerFootprintShareRequest) (*ExplorerFootprintShareResponse, []byte, []byte)
+	GetShareCardPhotoPresets(destinationID string) []ShareCardPhotoPreset
+	SaveUploadedSharePhoto(rawBytes []byte, originalName, contentType, uploadFormat string) (*UploadedSharePhotoResponse, error)
+	ListSavedShareCards(userID, destinationID, mode string) []SavedShareCardRecord
+	DeleteSavedShareCard(cardID, userID string) error
+
+	// Sistem Pelaporan & Penutupan Lokasi Wisata yang Sudah Hilang / Tertutup Bencana (Galodo, Banjir, Longsor, Tutup Permanen)
+	SubmitClosureReport(destIDParam string, req CreateClosureReportRequest) (*models.DestinationClosureReport, error)
+	ListClosureReports(statusFilter, reasonFilter string) []models.DestinationClosureReport
+	ApproveClosureReport(reportID string, req ReviewClosureReportRequest) (*models.DestinationClosureReport, *models.Destination, error)
+	RejectClosureReport(reportID string, req ReviewClosureReportRequest) (*models.DestinationClosureReport, error)
+	ReopenClosedDestination(reportOrDestID string, req ReviewClosureReportRequest) (*models.Destination, *models.DestinationClosureReport, error)
+
+	// Ulasan Terverifikasi GPS & Proteksi Gembok "Ulasan Terkunci" (Tab 3 Detail Destinasi)
+	GetDestinationReviews(idOrSlug, userID string) (*models.Destination, []models.DestinationReview, models.DestinationReviewAccessStatus, error)
+	SubmitDestinationReview(idOrSlug string, req CreateDestinationReviewRequest) (*models.DestinationReview, models.DestinationReviewAccessStatus, error)
+	UnlockDestinationReviewAccess(destID string, req UnlockReviewAccessRequest) models.DestinationReviewAccessStatus
 }
 
 type service struct {
@@ -74,6 +100,10 @@ func (s *service) GetTariffs(idOrSlug string) (*TariffsResponse, error) {
 }
 
 func (s *service) GetOfflineBundle(idOrSlug string) (*OfflineBundleResponse, error) {
+	return s.GetOfflineBundleWithRadius(idOrSlug, 15.0)
+}
+
+func (s *service) GetOfflineBundleWithRadius(idOrSlug string, radiusKm float64) (*OfflineBundleResponse, error) {
 	dest, err := s.repo.FindByID(idOrSlug, false, 0, 0)
 	if err != nil {
 		return nil, err
@@ -104,22 +134,25 @@ func (s *service) GetOfflineBundle(idOrSlug string) (*OfflineBundleResponse, err
 
 	contacts := models.GetDefaultEmergencyContacts()
 	callProtocol := models.GetDefaultEmergencyCallProtocol()
+	mapPack := ComputeOfflineMapPack(dest.Latitude, dest.Longitude, radiusKm)
 
 	resp := &OfflineBundleResponse{
-		BundleVersion:         "v2.1-offline-sos",
+		BundleVersion:         OfflineMapBundleVersion,
 		GeneratedAt:           time.Now().Format(time.RFC3339),
-		LocalStorageSDK:       "Flutter Hive / Sqflite Ready",
-		OfflineBanner:         "⚡ Mode offline aktif · Tempat & Nomor Darurat siap dibuka tanpa sinyal.",
+		LocalStorageSDK:       "Flutter OfflineTileStore + Hive / Sqflite Ready",
+		OfflineBanner:         "⚡ Mode offline aktif · Peta, Tempat & Nomor Darurat siap dibuka tanpa sinyal.",
 		Destination:           dest,
 		Scenes360:             dest.Scenes360,
 		MicroMap:              microMap,
 		AudioTriggers:         microMap.AudioTriggers,
 		EmergencyContacts:     contacts,
 		EmergencyCallProtocol: &callProtocol,
+		MapPack:               mapPack,
 	}
 
 	if rawBytes, err := json.Marshal(resp); err == nil {
 		s.repo.SaveOfflineBundle(dest.ID, resp.BundleVersion, rawBytes)
+		persistOfflineBundleMapMetadata(dest.ID, mapPack, rawBytes)
 	}
 
 	return resp, nil

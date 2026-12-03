@@ -281,3 +281,137 @@ test('11. DestinationsRepo.syncFromBackend merges Go payloads cleanly and strips
     'syncFromBackend must preserve local Denah 2D points'
   );
 });
+
+test('12. Single-input Level Settings auto-calculates 0-N, N+1-2N tiers and syncs UserProfilesRepo', () => {
+  const { settings, levels } = repoMod.AdventurerLevelsRepo.setStepPoint(250);
+  assert.equal(settings.level_step_point, 250);
+  assert.equal(repoMod.AdventurerLevelsRepo.getStepPoint(), 250);
+  assert.equal(levels.length, 5);
+  assert.equal(levels[0].min_xp, 0);
+  assert.equal(levels[0].max_xp, 250);
+  assert.equal(levels[1].min_xp, 251);
+  assert.equal(levels[1].max_xp, 500);
+  assert.equal(levels[2].min_xp, 501);
+  assert.equal(levels[2].max_xp, 750);
+  assert.equal(levels[3].min_xp, 751);
+  assert.equal(levels[3].max_xp, 1000);
+  assert.equal(levels[4].min_xp, 1001);
+
+  assert.deepEqual(destMod.calculateAdventurerLevel(0, 250), { level: 1, name: 'Pemula' });
+  assert.deepEqual(destMod.calculateAdventurerLevel(250, 250), { level: 1, name: 'Pemula' });
+  assert.deepEqual(destMod.calculateAdventurerLevel(251, 250), { level: 2, name: 'Penjelajah' });
+  assert.deepEqual(destMod.calculateAdventurerLevel(501, 250), { level: 3, name: 'Petualang' });
+  assert.deepEqual(destMod.calculateAdventurerLevel(751, 250), { level: 4, name: 'Perintis' });
+  assert.deepEqual(destMod.calculateAdventurerLevel(1001, 250), { level: 5, name: 'Pengelana' });
+
+  // Reset back to default 100
+  repoMod.AdventurerLevelsRepo.setStepPoint(100);
+  assert.equal(repoMod.AdventurerLevelsRepo.getStepPoint(), 100);
+});
+
+test('13. Category CRUD + Safe Delete + Destination difficulty & checkin_points persistence', () => {
+  // Create custom category with uploaded data URL icon
+  repoMod.CategoriesRepo.save({
+    id: 'cat-agrowisata-test',
+    slug: 'agrowisata-test',
+    name: 'Agrowisata Test',
+    icon_url: 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=',
+    module_type: 'destination',
+  });
+  const createdCat = repoMod.CategoriesRepo.getById('cat-agrowisata-test');
+  assert.ok(createdCat);
+  assert.equal(createdCat.name, 'Agrowisata Test');
+
+  // Attach a destination using custom category + Hard difficulty + manual 350 checkin_points
+  const baseDest = repoMod.DestinationsRepo.getAll()[0];
+  repoMod.DestinationsRepo.save({
+    ...baseDest,
+    id: 'dest-custom-agro-1',
+    name: 'Kebun Teh Alahan Panjang Uji',
+    category_id: 'cat-agrowisata-test',
+    category: 'Agrowisata Test',
+    difficulty: 'Hard',
+    checkin_points: 350,
+  });
+  const savedDest = repoMod.DestinationsRepo.getById('dest-custom-agro-1');
+  assert.equal(savedDest?.category, 'Agrowisata Test');
+  assert.equal(savedDest?.difficulty, 'Hard');
+  assert.equal(savedDest?.checkin_points, 350);
+  assert.equal(
+    repoMod.CategoriesRepo.resolveIconForDestination(savedDest?.category_id, savedDest?.category),
+    'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4='
+  );
+
+  // Safe Delete must block deleting category while used by destination
+  const blocked = repoMod.CategoriesRepo.delete('cat-agrowisata-test');
+  assert.equal(blocked.ok, false);
+  assert.equal(blocked.usedCount, 1);
+
+  // Safe Delete with reassignment must succeed and move destination cleanly
+  const reassigned = repoMod.CategoriesRepo.delete('cat-agrowisata-test', 'cat-alam-geopark');
+  assert.equal(reassigned.ok, true);
+  assert.equal(repoMod.CategoriesRepo.getById('cat-agrowisata-test'), undefined);
+  assert.equal(repoMod.DestinationsRepo.getById('dest-custom-agro-1')?.category_id, 'cat-alam-geopark');
+
+  // Cleanup test destination
+  repoMod.DestinationsRepo.delete('dest-custom-agro-1');
+});
+
+test('14. DestinationReportsRepo soft-closes locations without deleting history & NotifikasiRepo targets Province/Radius', () => {
+  repoMod.DestinationsRepo.resetToDefault();
+  const reports = repoMod.DestinationReportsRepo.getAll();
+  assert.ok(reports.length >= 2, 'Should seed disaster/closure destination reports');
+
+  const firstRep = reports[0];
+  const { updatedDestination } = repoMod.DestinationReportsRepo.resolveReport(
+    firstRep.id,
+    'temporarily_closed',
+    'Ditutup sementara pasca galodo'
+  );
+  assert.ok(updatedDestination, 'Target destination must still exist (soft-hide, never hard-deleted)');
+  assert.equal(updatedDestination.operational_status, 'temporarily_closed');
+  assert.equal(updatedDestination.closure_reason, 'Ditutup sementara pasca galodo');
+
+  // Reopen cleanly
+  repoMod.DestinationsRepo.save({ ...updatedDestination, operational_status: 'active', closure_reason: undefined });
+  assert.equal(repoMod.DestinationsRepo.getById(updatedDestination.id)?.operational_status, 'active');
+
+  // Targeted Pop-Up Notification (Province vs Radius)
+  const sampleDest = repoMod.DestinationsRepo.getAll()[0];
+  const provNotif = repoMod.NotifikasiRepo.broadcastNewDestination(
+    { ...sampleDest, submitted_by_name: 'Rian Pratama', province: 'Sumatera Barat' },
+    { scope: 'province', province: 'Sumatera Barat' }
+  );
+  assert.equal(provNotif.target_scope, 'province');
+  assert.equal(provNotif.target_province, 'Sumatera Barat');
+  assert.ok(provNotif.message.includes('Rian Pratama'));
+
+  const radNotif = repoMod.NotifikasiRepo.broadcastNewDestination(sampleDest, {
+    scope: 'radius',
+    radiusKm: 25,
+  });
+  assert.equal(radNotif.target_scope, 'radius');
+  assert.equal(radNotif.target_radius_km, 25);
+});
+
+test('15. Destination Icon Pack registry & icon_key/icon_asset persistence with safe fallback', async () => {
+  const iconMod = await import('../src/data/destinationIcons.ts');
+  assert.equal(iconMod.DESTINATION_ICON_PACK.length, 38);
+  assert.ok(iconMod.DESTINATION_ICON_PACK.some((i) => i.key === 'cat_tripgo'));
+
+  // Fallback for legacy destination without icon_key
+  const fallback = iconMod.resolveDestinationIconItem(undefined, 'Budaya & Nagari', 'Istano Basa Pagaruyung');
+  assert.equal(fallback.key, 'pin_budaya');
+  assert.equal(fallback.mobileAssetPath, 'assets/images/ikon-peta/pin_budaya.png');
+
+  // Persist explicit icon_key on destination
+  const first = repoMod.DestinationsRepo.getAll()[0];
+  repoMod.DestinationsRepo.save({
+    ...first,
+    icon_key: 'fac_rumahgadang',
+    icon_asset: 'assets/images/ikon-fasilitas/fac_rumahgadang.png',
+  });
+  const reloaded = repoMod.DestinationsRepo.getById(first.id);
+  assert.equal(reloaded?.icon_key, 'fac_rumahgadang');
+  assert.equal(reloaded?.icon_asset, 'assets/images/ikon-fasilitas/fac_rumahgadang.png');
+});

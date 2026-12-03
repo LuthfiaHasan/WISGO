@@ -92,7 +92,7 @@ export const SosNewsSubTab: React.FC<SosNewsSubTabProps> = ({
           showToast(
             res.online
               ? `Berhasil menyinkronkan berita Sumatera Barat dari sumbarkita.id & sumbar.antaranews.com (${res.news.length} berita aktif).`
-              : 'Menampilkan berita terkurasi sumbarkita.id & sumbar.antaranews.com dari penyimpanan lokal V3.',
+              : 'Menampilkan berita terkurasi sumbarkita.id & sumbar.antaranews.com dari penyimpanan lokal.',
             'success'
           );
         }
@@ -270,15 +270,15 @@ export const SosNewsSubTab: React.FC<SosNewsSubTabProps> = ({
             </span>
             {backendOnline && (
               <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-50 text-sky-800 border border-sky-200">
-                Live Endpoint BE-1 Aktif
+                Sinkronisasi RSS Aktif
               </span>
             )}
           </div>
           <p className="text-xs text-[#4A5248]">
-            Agregasi berita resmi kebencanaan, jalur lintas, dan info wisata dari{' '}
+            Sinkronisasi RSS live &amp; kurasi berita kebencanaan/wisata dari{' '}
             <strong className="text-[#234B24]">sumbarkita.id</strong> &amp;{' '}
-            <strong className="text-red-800">sumbar.antaranews.com</strong> yang tayang langsung di layar{' '}
-            <code className="font-mono font-bold">hazard_sos_screen.dart</code> aplikasi Mobile.
+            <strong className="text-red-800">sumbar.antaranews.com</strong>. Admin mengatur status tayang,
+            level bahaya, himbauan resmi Dispar, serta rilis darurat manual untuk layar Siaga SOS Mobile.
           </p>
         </div>
 
@@ -476,7 +476,7 @@ export const SosNewsSubTab: React.FC<SosNewsSubTabProps> = ({
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
         >
           <form
             onSubmit={handleSave}

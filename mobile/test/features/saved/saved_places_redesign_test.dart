@@ -26,10 +26,9 @@ void main() {
     expect(find.text('Rekomendasi Terdekat'), findsOneWidget);
     expect(find.textContaining('Tiket: Rp'), findsNothing);
 
-    // Scroll down to verify the destination cards & compact facility icons
+    // Scroll down to verify the destination cards
     await tester.drag(find.byType(CustomScrollView), const Offset(0, -1150));
     await tester.pumpAndSettle();
-    expect(find.byTooltip('Tempat Parkir Warga'), findsOneWidget);
     expect(find.text('Panorama 360°'), findsWidgets);
     expect(find.text('Detail'), findsWidgets);
 
@@ -126,7 +125,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('USUL DESTINASI WISATA BARU'), findsOneWidget);
-    expect(find.text('Isi Contoh Narasi'), findsOneWidget);
+    expect(find.text('Ajukan Destinasi'), findsOneWidget);
+    expect(find.text('Riwayat Usulan Saya'), findsOneWidget);
   });
 
   testWidgets('Guest mode triggers AuthGuard login popup on Usul Wisata', (tester) async {

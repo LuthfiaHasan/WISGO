@@ -76,9 +76,9 @@ func (r *inMemoryRepository) FindAllWithSpatial(params SpatialFilterParams) []mo
 
 	var results []models.Destination
 	for _, d := range r.destinations {
-		// Filter status verifikasi: Default publik hanya menampilkan yang terverifikasi (bukan pending / rejected)
+		// Filter status verifikasi: Default publik hanya menampilkan yang terverifikasi (bukan pending / rejected / closed / closed_disaster)
 		if !params.IncludePending {
-			if d.VerificationStatus == "pending" || d.VerificationStatus == "rejected" {
+			if d.VerificationStatus != "" && d.VerificationStatus != "verified" {
 				continue
 			}
 		} else if params.VerificationStatus != "" && d.VerificationStatus != params.VerificationStatus {
@@ -115,6 +115,7 @@ func (r *inMemoryRepository) FindAllWithSpatial(params SpatialFilterParams) []mo
 			item.DistanceKm = CalculateSpatialDistanceKm(params.UserLat, params.UserLng, d.Latitude, d.Longitude)
 			item.TravelTimeMin = EstimateSumbarTravelMinutes(item.DistanceKm)
 		}
+		EnrichDestinationFullDetail(&item, "")
 		results = append(results, item)
 	}
 
@@ -147,6 +148,7 @@ func (r *inMemoryRepository) FindByID(idOrSlugOrQR string, hasUserGPS bool, user
 					item.WeatherStatus = item.Weather.WeatherStatus
 				}
 			}
+			EnrichDestinationFullDetail(&item, "")
 			return &item, nil
 		}
 	}

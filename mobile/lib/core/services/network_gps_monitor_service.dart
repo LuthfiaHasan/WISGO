@@ -26,6 +26,8 @@ class NetworkGpsMonitorService extends ChangeNotifier {
   LatLng _currentPosition = kDefaultPadangPosition;
   bool _isGpsLocked = false;
   double? _accuracyMeters;
+  double? _headingDegrees;
+  final List<LatLng> _trailPoints = <LatLng>[];
   String _gpsNote = 'GPS Siaga (Sumatera Barat)';
 
   StreamSubscription<List<ConnectivityResult>>? _connSub;
@@ -39,7 +41,14 @@ class NetworkGpsMonitorService extends ChangeNotifier {
   LatLng get currentPosition => _currentPosition;
   bool get isGpsLocked => _isGpsLocked;
   double? get accuracyMeters => _accuracyMeters;
+  double? get headingDegrees => _headingDegrees;
+  List<LatLng> get trailPoints => List.unmodifiable(_trailPoints);
   String get gpsNote => _gpsNote;
+
+  void clearTrail() {
+    _trailPoints.clear();
+    notifyListeners();
+  }
 
   /// Memulai listener koneksi & GPS satelit secara aman (toleran lingkungan test/web).
   /// Secara default TIDAK memunculkan dialog izin lokasi OS secara mendadak di Beranda;
@@ -164,12 +173,12 @@ class NetworkGpsMonitorService extends ChangeNotifier {
         _updateGpsPosition(pos);
       } catch (_) {}
 
-      // Streaming posisi GPS satelit berkelanjutan (tetap jalan saat sinyal hilang)
+      // Streaming posisi GPS satelit berkelanjutan (tetap jalan saat sinyal hilang, sensitif 3 m)
       _gpsSub?.cancel();
       _gpsSub = Geolocator.getPositionStream(
         locationSettings: const LocationSettings(
           accuracy: LocationAccuracy.high,
-          distanceFilter: 10,
+          distanceFilter: 3,
         ),
       ).listen(
         _updateGpsPosition,
@@ -181,9 +190,25 @@ class NetworkGpsMonitorService extends ChangeNotifier {
   }
 
   void _updateGpsPosition(Position pos) {
-    _currentPosition = LatLng(pos.latitude, pos.longitude);
+    final nextPos = LatLng(pos.latitude, pos.longitude);
+    _currentPosition = nextPos;
     _isGpsLocked = true;
     _accuracyMeters = pos.accuracy;
+    if (pos.heading >= 0 && pos.speed > 0.3) {
+      _headingDegrees = pos.heading;
+    }
+    if (_trailPoints.isEmpty) {
+      _trailPoints.add(nextPos);
+    } else {
+      final last = _trailPoints.last;
+      final movedMeters = const Distance().as(LengthUnit.Meter, last, nextPos);
+      if (movedMeters >= 5) {
+        _trailPoints.add(nextPos);
+        if (_trailPoints.length > 120) {
+          _trailPoints.removeAt(0);
+        }
+      }
+    }
     _gpsNote = isOffline
         ? 'GPS Satelit Aktif (Tanpa Internet • ±${pos.accuracy.round()}m)'
         : 'GPS Aktif (±${pos.accuracy.round()}m)';

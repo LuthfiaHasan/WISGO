@@ -105,30 +105,40 @@ type Destination struct {
 	IsHiddenGem        bool      `json:"is_hidden_gem"`   // Penanda wajib tampil kartu Tips Menjaga Tempat
 	VerificationStatus string    `json:"verification_status,omitempty"` // verified (default), pending (menunggu kurasi admin), rejected
 	QRPlacardCode      string    `json:"qr_placard_code,omitempty"`
-	OpeningHours  string    `json:"opening_hours,omitempty"`
-	WeatherStatus string    `json:"weather_status,omitempty"` // Status cuaca ringkas (Poin 7)
-	Weather       *WeatherInfo `json:"weather,omitempty"`     // Data cuaca real-time per kota/kabupaten (Poin 7)
-	CreatedAt     time.Time `json:"created_at"`
-	UpdatedAt     time.Time `json:"updated_at"`
+	OpeningHours       string    `json:"opening_hours,omitempty"`
+	SubRegion          string    `json:"sub_region,omitempty"`    // Contoh: Kec. Harau, Dekat Payakumbuh
+	DurationText       string    `json:"duration_text,omitempty"` // Contoh: 25 mnt dari Payakumbuh (3 jam dari Padang)
+	PerdaRef           string    `json:"perda_ref,omitempty"`     // Contoh: Perda Kab. Lima Puluh Kota • Retribusi Daerah
+	Rating             float64   `json:"rating"`                  // Contoh: 4.9
+	ReviewsCount       int       `json:"reviews_count"`           // Contoh: 310
+	WeatherStatus      string    `json:"weather_status,omitempty"` // Status cuaca ringkas (Poin 7)
+	Weather            *WeatherInfo `json:"weather,omitempty"`     // Data cuaca real-time per kota/kabupaten (Poin 7)
+	CreatedAt          time.Time `json:"created_at"`
+	UpdatedAt          time.Time `json:"updated_at"`
 
-	// Relasi Sprint 1 & Sprint 2 (1:1 MedanIndicator & MicroMap, 1:N Tips, Tariffs, Scenes360)
-	MedanIndicator *MedanIndicator  `json:"medan_indicator,omitempty"`
-	Tips           []LocalTip       `json:"tips,omitempty"`
-	Tariffs        []OfficialTariff `json:"tariffs,omitempty"`
-	Scenes360      []Scene360       `json:"scenes_360,omitempty"`
-	MicroMap       *ScenicMicroMap  `json:"micro_map,omitempty"`
+	// Relasi Sprint 1 & Sprint 2 (1:1 MedanIndicator & MicroMap, 1:N Tips, Tariffs, Scenes360, Reviews)
+	MedanIndicator *MedanIndicator                `json:"medan_indicator,omitempty"`
+	FacilitiesList []string                       `json:"facilities_list,omitempty"`
+	Tips           []LocalTip                     `json:"tips,omitempty"`
+	Tariffs        []OfficialTariff               `json:"tariffs,omitempty"`
+	Reviews        []DestinationReview            `json:"reviews,omitempty"`
+	ReviewAccess   *DestinationReviewAccessStatus `json:"review_access,omitempty"`
+	Scenes360      []Scene360                     `json:"scenes_360,omitempty"`
+	MicroMap       *ScenicMicroMap                `json:"micro_map,omitempty"`
 }
 
-// MedanIndicator memuat 5 Indikator Medan Lapangan (ERD Revisi #3: indikator_medan)
+// MedanIndicator memuat 5 Indikator Medan Lapangan + Catatan Rute & Daftar Chip Fasilitas (ERD Revisi #3: indikator_medan)
 type MedanIndicator struct {
-	ID             string `json:"id"`
-	DestinationID  string `json:"destination_id"`
-	VehicleAccess  string `json:"vehicle_access"`  // Mobil OK, Hanya Motor, Jalan Kaki
-	TrekkingLevel  string `json:"trekking_level"`  // Datar / Mudah, Sedang, Curam / Ekstrem
-	CellularSignal string `json:"cellular_signal"` // 4G Kuat, Sinyal Lemah, Blank Spot
-	Facilities     string `json:"facilities"`      // Toilet & Musala Lengkap, Terbatas, Belum Ada
-	GuideNeed      string `json:"guide_need"`       // Wajib Pemandu, Disarankan, Mandiri
-	PokdarwisName  string `json:"pokdarwis_name,omitempty"` // Opsional / Dihapus di skema baru
+	ID             string   `json:"id"`
+	DestinationID  string   `json:"destination_id"`
+	VehicleAccess  string   `json:"vehicle_access"`            // Mobil OK, Hanya Motor, Jalan Kaki
+	TrekkingLevel  string   `json:"trekking_level"`            // Mudah (Datar), Sedang, Curam / Ekstrem
+	CellularSignal string   `json:"cellular_signal"`           // 4G Kuat, Sinyal Lemah / Siap Luring, Blank Spot
+	Facilities     string   `json:"facilities"`                // Ringkasan: Tempat Parkir Luas Tepi Tebing, Sentra UMKM Makanan & Galamai, +3 lainnya
+	FacilitiesList []string `json:"facilities_list,omitempty"` // 5 Chip Lingkup Fasilitas Kawasan (Tab 2)
+	TerrainNote    string   `json:"terrain_note,omitempty"`    // Kotak Catatan Rute di Tab 1 Panduan
+	GuideNeed      string   `json:"guide_need"`                // Bisa Mandiri, Disarankan, Wajib Pemandu
+	PokdarwisName  string   `json:"pokdarwis_name,omitempty"`
 }
 
 // IndikatorMedan alias nama tabel ERD Revisi #3
@@ -154,11 +164,38 @@ type OfficialTariff struct {
 	ID            string  `json:"id"`
 	DestinationID string  `json:"destination_id"`
 	CategoryID    string  `json:"category_id,omitempty"` // Relasi FK ke categories.id (ERD Revisi #5)
-	ItemName      string  `json:"item_name"`             // Tiket Masuk, Parkir Motor, Parkir Mobil, Sewa Bendi
+	ItemName      string  `json:"item_name"`             // Tiket Masuk Gerbang Utama Lembah Harau, Retribusi Parkir Motor (Roda 2), dll.
+	SubNote       string  `json:"sub_note,omitempty"`    // Akses seluruh titik air terjun Sarasah & Aka Barayun
 	Category      string  `json:"category,omitempty"`
 	Price         float64 `json:"price"`
-	Unit          string  `json:"unit"`           // per orang, per kendaraan, per jam
-	RegulationRef string  `json:"regulation_ref"` // No Perda / Peraturan Nagari
+	FairMaxPrice  float64 `json:"fair_max_price_idr,omitempty"` // Batas tarif wajar Barometer Anti-Pungli
+	Unit          string  `json:"unit"`                         // per orang, per kendaraan, per 3 jam
+	TariffType    string  `json:"tariff_type,omitempty"`        // Resmi Perda, Karcis Resmi, Batas Wajar
+	RegulationRef string  `json:"regulation_ref"`               // Perda Kab. Lima Puluh Kota • Retribusi Daerah
+}
+
+// DestinationReview merepresentasikan tabel destination_reviews (Tab 3: Ulasan Terverifikasi GPS)
+type DestinationReview struct {
+	ID               string    `json:"id"`
+	DestinationID    string    `json:"destination_id"`
+	UserID           string    `json:"user_id"`
+	ReviewerName     string    `json:"reviewer_name"`
+	Rating           int       `json:"rating"`
+	Comment          string    `json:"comment"`
+	PhotoURL         string    `json:"photo_url,omitempty"`
+	VerifiedLabel    string    `json:"verified_label"`               // Terverifikasi • Kemarin
+	RealLocationNote string    `json:"real_location_note,omitempty"` // GPS Terverifikasi • Kec. Harau
+	IsGPSVerified    bool      `json:"is_gps_verified"`
+	CreatedAt        time.Time `json:"created_at"`
+}
+
+// DestinationReviewAccessStatus merepresentasikan status gembok "Ulasan Terkunci" pada Tab 3 Ulasan
+type DestinationReviewAccessStatus struct {
+	UserID           string `json:"user_id"`
+	IsReviewUnlocked bool   `json:"is_review_unlocked"`
+	UnlockSource     string `json:"unlock_source"` // LOCKED | GPS_CHECKIN | OPEN_TRIP_COMPLETED
+	LockTitle        string `json:"lock_title"`
+	LockMessage      string `json:"lock_message"`
 }
 
 // --- Domain Models BE-1: Sprint 2 (Hari 6â€“10: 360Â° 4-Pin, Shunlu, Peta Mikro, Lapor Pungli) ---
@@ -270,26 +307,41 @@ type AudioTriggerPoint struct {
 }
 
 // PungliReport laporan pungli / fasilitas rusak dari wisatawan ke Pusat Komando Satgas Saber Pungli
-type PungliReport struct {
+// CrimeReport laporan tindak kejahatan wisata (menggantikan Lapor Pungli & Fasilitas Rusak)
+type CrimeReport struct {
 	ID                    string    `json:"id"`
-	TicketCode            string    `json:"ticket_code"` // Contoh: PGL-202611-0091
+	TicketCode            string    `json:"ticket_code"`               // Contoh: KJH-202612-0001
 	DestinationID         string    `json:"destination_id"`
 	DestinationName       string    `json:"destination_name,omitempty"`
-	ReporterName          string    `json:"reporter_name"`     // Boleh Anonim ("Wisatawan Anonim")
-	IncidentCategory      string    `json:"incident_category"` // parkir_liar, tiket_di_atas_perda, paksaan_pemandu, fasilitas_rusak
+	UserID                string    `json:"user_id,omitempty"`
+	ReporterName          string    `json:"reporter_name"`             // Boleh Anonim ("Wisatawan Anonim")
+	IsAnonymous           bool      `json:"is_anonymous"`
+	ReporterContact       string    `json:"reporter_contact,omitempty"` // Opsional, dimasking pada lacak tiket publik
+	CrimeCategory         string    `json:"crime_category"`            // pencurian_copet | penipuan_pemerasan | pelecehan_intimidasi | kekerasan_pengancaman | perusakan_vandalisme | kejahatan_lainnya
+	IncidentCategory      string    `json:"incident_category"`         // Alias kompatibel FE lama
+	Severity              string    `json:"severity"`                  // rendah | sedang | tinggi | darurat
+	IncidentTime          time.Time `json:"incident_time"`
+	LocationDetail        string    `json:"location_detail,omitempty"`
+	LossAmountIDR         float64   `json:"loss_amount_idr"`
 	ChargedAmountIDR      float64   `json:"charged_amount_idr"`
 	OfficialPerdaPriceIDR float64   `json:"official_perda_price_idr"`
 	OverchargeAmountIDR   float64   `json:"overcharge_amount_idr"`
 	PhotoEvidence         string    `json:"photo_evidence"`
+	VideoEvidence         string    `json:"video_evidence,omitempty"`
 	UploadFormat          string    `json:"upload_format,omitempty"` // url, base64, multipart
 	Latitude              float64   `json:"latitude"`
 	Longitude             float64   `json:"longitude"`
 	Description           string    `json:"description"`
-	Status                string    `json:"status"` // Masuk, Diverifikasi, Ditindaklanjuti, Selesai
-	SatgasNotes           string    `json:"satgas_notes,omitempty"`
+	Status                string    `json:"status"`             // Masuk, Diverifikasi, Diteruskan ke Polisi, Ditindaklanjuti, Selesai, Ditolak
+	AssignedAuthority     string    `json:"assigned_authority"` // Polisi Pariwisata / Polres, Satpol PP, Pokdarwis / Pengelola
+	OfficerNotes          string    `json:"officer_notes,omitempty"`
+	SatgasNotes           string    `json:"satgas_notes,omitempty"` // Alias kompatibel FE lama
 	CreatedAt             time.Time `json:"created_at"`
 	UpdatedAt             time.Time `json:"updated_at"`
 }
+
+// PungliReport alias kompatibel untuk mencegah breaking change sebelum FE disambungkan ke Lapor Kejahatan
+type PungliReport = CrimeReport
 
 // --- Domain Models BE-1: Sprint 3 (Hari 11â€“15: Gaode Ranking, Hazard Alert, SOS GPS, Kamus Minang & Kalender Budaya) ---
 
@@ -1019,6 +1071,74 @@ type TripChatMessage struct {
 	IsPinnedNotice bool      `json:"is_pinned_notice"`
 	CreatedAt      time.Time `json:"created_at"`
 	ExpiresAt      time.Time `json:"expires_at"` // Otomatis dihapus setelah created_at + 90 hari
+}
+
+// DestinationClosureReport merepresentasikan tabel destination_closure_reports
+// untuk pelaporan lokasi wisata yang sudah hilang / tertutup bencana (Galodo, Banjir, Longsor, Tutup Permanen)
+type DestinationClosureReport struct {
+	ID               string     `json:"id"`
+	DestinationID    string     `json:"destination_id"`
+	DestinationName  string     `json:"destination_name"`
+	CityRegency      string     `json:"city_regency"`
+	UserID           string     `json:"user_id"`
+	ReporterName     string     `json:"reporter_name"`
+	ReporterPhone    string     `json:"reporter_phone,omitempty"`
+	ClosureReason    string     `json:"closure_reason"` // GALODO | BANJIR | LONGSOR | TUTUP_PERMANEN | RUSAK_BERAT | LAINNYA
+	Description      string     `json:"description"`
+	PhotoEvidenceURL string     `json:"photo_evidence_url,omitempty"`
+	VideoEvidenceURL string     `json:"video_evidence_url,omitempty"`
+	IncidentDate     string     `json:"incident_date,omitempty"`
+	Latitude         float64    `json:"latitude"`
+	Longitude        float64    `json:"longitude"`
+	IsPermanent      bool       `json:"is_permanent"`
+	Status           string     `json:"status"` // PENDING_REVIEW | APPROVED_CLOSED | REJECTED | REOPENED
+	AdminNotes       string     `json:"admin_notes,omitempty"`
+	ReviewedBy       string     `json:"reviewed_by,omitempty"`
+	CreatedAt        time.Time  `json:"created_at"`
+	ReviewedAt       *time.Time `json:"reviewed_at,omitempty"`
+}
+
+// GetDefaultDestinationClosureReports mengembalikan data awal laporan penutupan lokasi wisata (Galodo & Banjir)
+func GetDefaultDestinationClosureReports() []DestinationClosureReport {
+	now := time.Now()
+	return []DestinationClosureReport{
+		{
+			ID:               "cr-001",
+			DestinationID:    "dest-015",
+			DestinationName:  "Air Terjun Lembah Anai",
+			CityRegency:      "Kab. Tanah Datar",
+			UserID:           "usr-tourist-01",
+			ReporterName:     "Doni Pratama",
+			ReporterPhone:    "6281234567890",
+			ClosureReason:    "GALODO",
+			Description:      "Kolam pemandian dan jembatan akses air terjun sudah tertutup material batu besar akibat banjir bandang (galodo) lahar dingin Marapi. Lokasi wisata belum bisa dikunjungi.",
+			PhotoEvidenceURL: "https://images.unsplash.com/photo-1547683905-f686c993aae5?auto=format&fit=crop&w=900&q=80",
+			Latitude:         -0.4833,
+			Longitude:        100.3389,
+			IsPermanent:      false,
+			Status:           "PENDING_REVIEW",
+			AdminNotes:       "Menunggu verifikasi lapangan Tim TRC BPBD & Dispar Sumbar.",
+			CreatedAt:        now.Add(-4 * time.Hour),
+		},
+		{
+			ID:               "cr-002",
+			DestinationID:    "dest-018",
+			DestinationName:  "Taman Tepi Sungai Batang Arau",
+			CityRegency:      "Kota Padang",
+			UserID:           "usr-tourist-02",
+			ReporterName:     "Siti Rahma",
+			ReporterPhone:    "6281398765432",
+			ClosureReason:    "BANJIR",
+			Description:      "Area dek taman kayu di tepi sungai sudah hilang terbawa arus banjir besar minggu lalu, sehingga lokasi taman ini sudah tidak ada lagi di lapangan.",
+			PhotoEvidenceURL: "https://images.unsplash.com/photo-1469854523086-cc02fe5d8800?auto=format&fit=crop&w=900&q=80",
+			Latitude:         -0.9642,
+			Longitude:        100.3591,
+			IsPermanent:      true,
+			Status:           "PENDING_REVIEW",
+			AdminNotes:       "Menunggu pengecekan Pokdarwis Kota Tua Padang.",
+			CreatedAt:        now.Add(-2 * time.Hour),
+		},
+	}
 }
 
 

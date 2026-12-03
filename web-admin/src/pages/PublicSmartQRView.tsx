@@ -350,8 +350,8 @@ export const PublicSmartQRView: React.FC<PublicSmartQRViewProps> = ({
           {/* TAB 1: TARIF PERDA & TIPS MENJAGA TEMPAT INI */}
           {activeSection === 'tariffs' && (
             <div className="space-y-4">
-              <h2 className="text-sm font-extrabold text-[#1B1F1A] flex items-center gap-1.5">
-                <DollarSign className="w-4 h-4 text-[#234B24]" />
+              <h2 className="text-sm font-extrabold text-[#1B1F1A] flex items-center gap-2">
+                <img src="/assets/icons/ikon-detail/det_tiket.png" alt="" className="w-5 h-5 object-contain shrink-0" />
                 <span>Fair-Price Barometer (Standar Tarif Perda)</span>
               </h2>
               <p className="text-[11px] text-[#4A5248] leading-relaxed">
@@ -365,15 +365,31 @@ export const PublicSmartQRView: React.FC<PublicSmartQRViewProps> = ({
                       key={t.id}
                       className="p-3.5 rounded-2xl bg-[#F6F3EC] border border-[#CFD8BE] flex items-start justify-between gap-2"
                     >
-                      <div>
-                        <div className="text-[10px] font-bold text-[#234B24] uppercase tracking-wider">
-                          {t.category}
-                        </div>
-                        <div className="text-xs font-extrabold text-[#1B1F1A] mt-0.5">
-                          {t.item_name}
-                        </div>
-                        <div className="text-[10px] text-[#767676] mt-0.5">
-                          {t.regulation_ref || 'Perda Resmi Sumbar'}
+                      <div className="flex items-start gap-2.5">
+                        <img
+                          src={
+                            (t.category || '').toLowerCase().includes('parkir')
+                              ? '/assets/icons/ikon-fasilitas/fac_parkir.png'
+                              : (t.category || '').toLowerCase().includes('perahu') ||
+                                  (t.category || '').toLowerCase().includes('sewa')
+                                ? '/assets/icons/ikon-fasilitas/fac_kapal.png'
+                                : (t.category || '').toLowerCase().includes('pemandu')
+                                  ? '/assets/icons/ikon-fasilitas/fac_pemandu.png'
+                                  : '/assets/icons/ikon-fasilitas/fac_loket.png'
+                          }
+                          alt=""
+                          className="w-6 h-6 object-contain shrink-0 mt-0.5"
+                        />
+                        <div>
+                          <div className="text-[10px] font-bold text-[#234B24] uppercase tracking-wider">
+                            {t.category}
+                          </div>
+                          <div className="text-xs font-extrabold text-[#1B1F1A] mt-0.5">
+                            {t.item_name}
+                          </div>
+                          <div className="text-[10px] text-[#767676] mt-0.5">
+                            {t.regulation_ref || 'Perda Resmi Sumbar'}
+                          </div>
                         </div>
                       </div>
                       <div className="text-right shrink-0">
@@ -454,26 +470,38 @@ export const PublicSmartQRView: React.FC<PublicSmartQRViewProps> = ({
 
               {currentDest.medan_indicator ? (
                 <div className="space-y-2.5">
-                  <div className="p-3 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] flex items-center justify-between text-xs">
-                    <span className="font-bold text-[#4A5248]">1. Akses Kendaraan</span>
+                  <div className="p-3 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] flex items-center justify-between text-xs gap-2">
+                    <span className="font-bold text-[#4A5248] inline-flex items-center gap-1.5">
+                      <img src="/assets/icons/ikon-detail/det_kendaraan.png" alt="" className="w-4 h-4 object-contain" />
+                      1. Akses Kendaraan
+                    </span>
                     <span className="font-extrabold text-[#234B24]">
                       {currentDest.medan_indicator.vehicle_access}
                     </span>
                   </div>
-                  <div className="p-3 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] flex items-center justify-between text-xs">
-                    <span className="font-bold text-[#4A5248]">2. Tingkat Trekking</span>
+                  <div className="p-3 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] flex items-center justify-between text-xs gap-2">
+                    <span className="font-bold text-[#4A5248] inline-flex items-center gap-1.5">
+                      <img src="/assets/icons/ikon-fasilitas/fac_trekking.png" alt="" className="w-4 h-4 object-contain" />
+                      2. Tingkat Trekking
+                    </span>
                     <span className="font-extrabold text-[#234B24]">
                       {currentDest.medan_indicator.trekking_level}
                     </span>
                   </div>
-                  <div className="p-3 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] flex items-center justify-between text-xs">
-                    <span className="font-bold text-[#4A5248]">3. Fasilitas Resmi</span>
+                  <div className="p-3 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] flex items-center justify-between text-xs gap-2">
+                    <span className="font-bold text-[#4A5248] inline-flex items-center gap-1.5">
+                      <img src="/assets/icons/ikon-fasilitas/fac_gazebo.png" alt="" className="w-4 h-4 object-contain" />
+                      3. Fasilitas Resmi
+                    </span>
                     <span className="font-extrabold text-[#234B24] text-right max-w-[60%]">
                       {currentDest.medan_indicator.facilities}
                     </span>
                   </div>
-                  <div className="p-3 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] flex items-center justify-between text-xs">
-                    <span className="font-bold text-[#4A5248]">4. Kebutuhan Pemandu</span>
+                  <div className="p-3 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] flex items-center justify-between text-xs gap-2">
+                    <span className="font-bold text-[#4A5248] inline-flex items-center gap-1.5">
+                      <img src="/assets/icons/ikon-fasilitas/fac_pemandu.png" alt="" className="w-4 h-4 object-contain" />
+                      4. Kebutuhan Pemandu
+                    </span>
                     <span className="font-extrabold text-[#234B24]">
                       {currentDest.medan_indicator.guide_need}
                     </span>

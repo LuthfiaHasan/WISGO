@@ -38,6 +38,10 @@ func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	rg.GET("/spatial/hazards", h.GetLiveHazardAlerts)
 	rg.GET("/hazards/active", h.GetLiveHazardAlerts)
 	rg.GET("/hazards/alerts", h.GetLiveHazardAlerts)
+	rg.GET("/spatial/bmkg-alerts", h.GetBMKGNowcastAlerts)
+	rg.GET("/hazards/bmkg-alerts", h.GetBMKGNowcastAlerts)
+	rg.GET("/spatial/bmkg-alerts/home-banner", h.GetBMKGHomeEmergencyBanner)
+	rg.GET("/hazards/bmkg-alerts/home-banner", h.GetBMKGHomeEmergencyBanner)
 	rg.GET("/spatial/nearby", h.GetNearbyDestinations)
 	rg.GET("/spatial/emergency-contacts", h.GetEmergencyContacts)
 	rg.GET("/spatial/news", h.GetSosNews)
@@ -66,6 +70,7 @@ func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	admin.Use(adminAuth)
 	{
 		admin.POST("/hazards/trigger", h.PostTriggerHazardAdmin)
+		admin.POST("/spatial/bmkg-emergency", h.PostBMKGEmergencyOverrideAdmin)
 		admin.GET("/sos", h.GetSOSSignalsAdmin)
 		admin.PUT("/sos/:id/status", h.PutUpdateSOSTicketStatus)
 		admin.POST("/emergency-contacts", h.UpsertEmergencyContactAdmin)
@@ -136,6 +141,58 @@ func (h *Handler) PostCheckAudioGPSTrigger(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, resp)
+}
+
+// GetBMKGNowcastAlerts GET /api/v1/spatial/bmkg-alerts & GET /api/v1/hazards/bmkg-alerts
+// Mendukung ?scope=sumbar|all&refresh=true&simulate_emergency=true
+func (h *Handler) GetBMKGNowcastAlerts(c *gin.Context) {
+	scope := c.Query("scope")
+	forceRefresh := strings.EqualFold(strings.TrimSpace(c.Query("refresh")), "true")
+	simEmergency := strings.EqualFold(strings.TrimSpace(c.Query("simulate_emergency")), "true")
+	resp := GetCachedBMKGNowcastWithOptions(scope, forceRefresh, simEmergency)
+	c.JSON(http.StatusOK, resp)
+}
+
+// GetBMKGHomeEmergencyBanner GET /api/v1/spatial/bmkg-alerts/home-banner
+// Endpoint ringkas khusus Beranda: visible=true & display_placement="home_beranda" HANYA saat status DARURAT BMKG aktif.
+func (h *Handler) GetBMKGHomeEmergencyBanner(c *gin.Context) {
+	forceRefresh := strings.EqualFold(strings.TrimSpace(c.Query("refresh")), "true")
+	simEmergency := strings.EqualFold(strings.TrimSpace(c.Query("simulate_emergency")), "true")
+	resp := GetCachedBMKGNowcastWithOptions("sumbar", forceRefresh, simEmergency)
+	c.JSON(http.StatusOK, gin.H{
+		"status":                "ok",
+		"sumbar_status":         resp.SumbarStatus,
+		"is_emergency":          resp.IsEmergency,
+		"display_placement":     resp.DisplayPlacement,
+		"show_on_home":          resp.ShowOnHome,
+		"show_on_hazard_page":   resp.ShowOnHazardPage,
+		"admin_override_active": resp.AdminOverrideActive,
+		"home_emergency_banner": resp.HomeEmergencyBanner,
+		"synced_at":             resp.SyncedAt,
+	})
+}
+
+// PostBMKGEmergencyOverrideAdmin POST /api/v1/admin/spatial/bmkg-emergency
+// Mengaktifkan / menonaktifkan status DARURAT BMKG secara manual oleh Admin Dispar agar banner otomatis pindah ke Beranda.
+func (h *Handler) PostBMKGEmergencyOverrideAdmin(c *gin.Context) {
+	var req BMKGEmergencyOverrideRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"status":  "error",
+			"message": "Payload tidak valid: sertakan field boolean 'active' (true/false).",
+		})
+		return
+	}
+	resp := SetBMKGEmergencyOverride(req)
+	msg := "Mode Darurat BMKG dinonaktifkan — peringatan kembali ditempatkan di halaman Darurat SOS."
+	if req.Active {
+		msg = "Mode Darurat BMKG AKTIF — peringatan otomatis dipindahkan ke Beranda (home_beranda)."
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"status":  "updated",
+		"message": msg,
+		"data":    resp,
+	})
 }
 
 // GetLiveHazardAlerts GET /api/v1/spatial/hazards
@@ -374,10 +431,12 @@ func (h *Handler) GetSosNews(c *gin.Context) {
 	}
 	news := h.service.GetSosNews(portal, category, onlyPub)
 	c.JSON(http.StatusOK, gin.H{
-		"status":  "ok",
-		"sources": []string{"sumbarkita.id", "sumbar.antaranews.com"},
-		"total":   len(news),
-		"news":    news,
+		"status":            "ok",
+		"rss_feed":          AntaraSumbarPariwisataRSSURL,
+		"cache_ttl_minutes": int(LiveNewsCacheTTL.Minutes()),
+		"sources":           []string{"sumbar.antaranews.com"},
+		"total":             len(news),
+		"news":              news,
 	})
 }
 
@@ -386,7 +445,9 @@ func (h *Handler) SyncLivePortalNews(c *gin.Context) {
 	news, liveFetched := h.service.SyncLivePortalNews()
 	c.JSON(http.StatusOK, gin.H{
 		"status":            "synced",
-		"sources":           []string{"sumbarkita.id", "sumbar.antaranews.com"},
+		"rss_feed":          AntaraSumbarPariwisataRSSURL,
+		"cache_ttl_minutes": int(LiveNewsCacheTTL.Minutes()),
+		"sources":           []string{"sumbar.antaranews.com"},
 		"live_rss_fetched":  liveFetched,
 		"total":             len(news),
 		"news":              news,

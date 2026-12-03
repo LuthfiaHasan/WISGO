@@ -1,4 +1,4 @@
-import React, { useId, useState } from 'react';
+import React, { useEffect, useId, useState } from 'react';
 import {
   AlertTriangle,
   Battery,
@@ -25,6 +25,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  BMKGNowcastResponse,
   HazardAlert,
   HazardSeverity,
   PungliReport,
@@ -48,6 +49,9 @@ import {
 } from '../services/dbRepository';
 import { EmergencyContactsManager } from '../components/EmergencyContactsManager';
 import { SosNewsSubTab } from '../components/SosNewsSubTab';
+import { fetchBMKGNowcastAlertsWithBridge } from '../services/api';
+import { StatusBadge, TabCountBadge } from '../components/ui/StatusBadge';
+import { buildGoogleMapsUrl } from '../utils/formatters';
 
 interface CommandCenterPageProps {
   showToast: (message: string, type?: 'success' | 'info' | 'warning' | 'error') => void;
@@ -64,6 +68,20 @@ export const CommandCenterPage: React.FC<CommandCenterPageProps> = ({
   const [pungliReports, setPungliReports] = useState<PungliReport[]>(() =>
     PungliReportsRepo.getAll()
   );
+  const [bmkgNowcast, setBmkgNowcast] = useState<BMKGNowcastResponse | null>(null);
+  const [bmkgOnline, setBmkgOnline] = useState<boolean>(false);
+
+  useEffect(() => {
+    let active = true;
+    fetchBMKGNowcastAlertsWithBridge('sumbar').then((res) => {
+      if (!active) return;
+      setBmkgNowcast(res.data);
+      setBmkgOnline(res.online);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
   const [sosSignals, setSosSignals] = useState<SosSignal[]>(() => SosSignalsRepo.getAll());
   const [hazardAlerts, setHazardAlerts] = useState<HazardAlert[]>(() =>
     HazardAlertsRepo.getAll()
@@ -149,11 +167,16 @@ export const CommandCenterPage: React.FC<CommandCenterPageProps> = ({
   const handleRefreshOpenMeteo = async () => {
     setIsRefreshingMeteo(true);
     try {
-      const { items, liveSuccessCount } = await WeatherMonitoringRepo.refreshFromOpenMeteo();
+      const [{ items, liveSuccessCount }, bmkgRes] = await Promise.all([
+        WeatherMonitoringRepo.refreshFromOpenMeteo(),
+        fetchBMKGNowcastAlertsWithBridge('sumbar'),
+      ]);
       setWeatherList(items);
+      setBmkgNowcast(bmkgRes.data);
+      setBmkgOnline(bmkgRes.online);
       showToast(
         liveSuccessCount > 0
-          ? `Cuaca real-time berhasil disegarkan (${liveSuccessCount}/${items.length} wilayah).`
+          ? `Cuaca Open-Meteo (${liveSuccessCount}/${items.length}) & BMKG Nowcast (${bmkgRes.data.sumbar_status}) berhasil disegarkan.`
           : 'Koneksi layanan cuaca tidak tersedia — menampilkan data regional tersinkronisasi.',
         liveSuccessCount > 0 ? 'success' : 'info'
       );
@@ -260,53 +283,69 @@ export const CommandCenterPage: React.FC<CommandCenterPageProps> = ({
         <button
           type="button"
           onClick={() => setActiveTab('pungli')}
-          className={`h-9 px-3.5 rounded-lg text-xs font-bold flex items-center gap-2 ${activeTab === 'pungli' ? 'bg-[#234B24] text-white' : 'text-[#4A5248] hover:bg-[#234B24]/5'
+          className={`h-9 px-3.5 rounded-lg text-xs font-bold flex items-center gap-2 shrink-0 transition ${activeTab === 'pungli' ? 'bg-[#234B24] text-white shadow-sm' : 'text-[#4A5248] hover:text-[#234B24] hover:bg-[#234B24]/5'
             }`}
         >
           <ShieldAlert className="w-3.5 h-3.5" />
           <span>Aduan Pungli &amp; Fasilitas</span>
           {countMasuk > 0 && (
-            <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-[#F26B4B] text-white font-bold">
-              {countMasuk} Masuk
-            </span>
+            <TabCountBadge
+              count={`${countMasuk} Masuk`}
+              active={activeTab === 'pungli'}
+              highlight="warning"
+            />
           )}
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTab('sos')}
-          className={`h-9 px-3.5 rounded-lg text-xs font-bold flex items-center gap-2 ${activeTab === 'sos' ? 'bg-[#234B24] text-white' : 'text-[#4A5248] hover:bg-[#234B24]/5'
+          className={`h-9 px-3.5 rounded-lg text-xs font-bold flex items-center gap-2 shrink-0 transition ${activeTab === 'sos' ? 'bg-[#234B24] text-white shadow-sm' : 'text-[#4A5248] hover:text-[#234B24] hover:bg-[#234B24]/5'
             }`}
         >
-          <Phone className="w-3.5 h-3.5 text-[#F26B4B]" />
-          <span>Kontak Darurat &amp; Alat SOS</span>
+          <img src="/assets/icons/ikon-kategori/cat_darurat.png" alt="" className="w-4 h-4 object-contain shrink-0" />
+          <span>Antrean SOS &amp; Darurat</span>
+          <TabCountBadge
+            count={
+              sosSignals.filter((s) => s.status !== 'Evakuasi Selesai').length > 0
+                ? `${sosSignals.filter((s) => s.status !== 'Evakuasi Selesai').length} Aktif`
+                : sosSignals.length
+            }
+            active={activeTab === 'sos'}
+            highlight={
+              sosSignals.some((s) => s.status !== 'Evakuasi Selesai') ? 'danger' : 'none'
+            }
+          />
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTab('news')}
-          className={`h-9 px-3.5 rounded-lg text-xs font-bold flex items-center gap-2 ${activeTab === 'news' ? 'bg-[#234B24] text-white' : 'text-[#4A5248] hover:bg-[#234B24]/5'
+          className={`h-9 px-3.5 rounded-lg text-xs font-bold flex items-center gap-2 shrink-0 transition ${activeTab === 'news' ? 'bg-[#234B24] text-white shadow-sm' : 'text-[#4A5248] hover:text-[#234B24] hover:bg-[#234B24]/5'
             }`}
         >
-          <Newspaper className="w-3.5 h-3.5 text-[#1E9E5A]" />
+          <img src="/assets/icons/ikon-kategori/cat_shunlu.png" alt="" className="w-4 h-4 object-contain shrink-0" />
           <span>Berita Wisata &amp; Bencana</span>
-          <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-white/20 font-bold">
-            {sosNews.filter((n) => n.is_published).length}
-          </span>
+          <TabCountBadge
+            count={sosNews.filter((n) => n.is_published).length}
+            active={activeTab === 'news'}
+          />
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTab('weather')}
-          className={`h-9 px-3.5 rounded-lg text-xs font-bold flex items-center gap-2 ${activeTab === 'weather' ? 'bg-[#234B24] text-white' : 'text-[#4A5248] hover:bg-[#234B24]/5'
+          className={`h-9 px-3.5 rounded-lg text-xs font-bold flex items-center gap-2 shrink-0 transition ${activeTab === 'weather' ? 'bg-[#234B24] text-white shadow-sm' : 'text-[#4A5248] hover:text-[#234B24] hover:bg-[#234B24]/5'
             }`}
         >
           <CloudSun className="w-3.5 h-3.5 text-[#3B82F6]" />
           <span>Cuaca Real-Time</span>
           {extremeWeatherCount > 0 && (
-            <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-red-600 text-white font-bold">
-              {extremeWeatherCount} Ekstrem
-            </span>
+            <TabCountBadge
+              count={`${extremeWeatherCount} Ekstrem`}
+              active={activeTab === 'weather'}
+              highlight="danger"
+            />
           )}
         </button>
       </nav>
@@ -506,54 +545,29 @@ export const CommandCenterPage: React.FC<CommandCenterPageProps> = ({
             ))}
           </div>
 
-          {/* Alat Darurat Fisik Offline di Mobile (FE-2 e269e94) */}
-          <div className="bg-white rounded-2xl p-5 border border-[#234B24]/10 shadow-sm grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="p-4 rounded-2xl bg-[#F6F3EC] border border-[#CFD8BE] flex items-start gap-3">
-              <div className="w-10 h-10 rounded-xl bg-[#F26B4B] text-white flex items-center justify-center shrink-0">
-                <Volume2 className="w-5 h-5" />
-              </div>
+          {/* PRIORITAS 1: ANTREAN SINYAL DARURAT SOS (ONLINE GPS) */}
+          <section className="bg-white rounded-2xl p-5 border border-[#234B24]/10 shadow-sm space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[#234B24]/10">
               <div>
-                <h4 className="text-xs font-extrabold text-[#1B1F1A]">
-                  Sirine Audio Darurat 110dB (Alat Fisik Mobile)
-                </h4>
-                <p className="text-[11px] text-[#4A5248] mt-1">
-                  Membunyikan frekuensi peluit penyelamatan secara luring untuk menarik perhatian warga atau tim penyelamat di sekitar lokasi.
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h3 className="font-extrabold text-sm text-[#1B1F1A] flex items-center gap-2">
+                    <LifeBuoy className="w-4 h-4 text-[#F26B4B]" />
+                    <span>Antrean Sinyal Darurat SOS Lapangan</span>
+                  </h3>
+                  <StatusBadge tone="danger">Prioritas 1 · Online GPS</StatusBadge>
+                </div>
+                <p className="text-xs text-[#4A5248] mt-0.5">
+                  Pantau sinyal darurat wisatawan yang terhubung GPS secara langsung dan tugaskan tim SAR/BPBD terdekat.
                 </p>
               </div>
+              <StatusBadge tone="neutral">{sosSignals.length} Catatan</StatusBadge>
             </div>
-            <div className="p-4 rounded-2xl bg-[#F6F3EC] border border-[#CFD8BE] flex items-start gap-3">
-              <div className="w-10 h-10 rounded-xl bg-[#234B24] text-white flex items-center justify-center shrink-0">
-                <Flashlight className="w-5 h-5" />
-              </div>
-              <div>
-                <h4 className="text-xs font-extrabold text-[#1B1F1A]">
-                  Senter Isyarat Kode Morse S-O-S (· · · — — — · · ·)
-                </h4>
-                <p className="text-[11px] text-[#4A5248] mt-1">
-                  Kedipan lampu kilat LED otomatis sesuai standar penyelamatan internasional untuk visibilitas malam hari di medan alam.
-                </p>
-              </div>
-            </div>
-          </div>
 
-          {/* Direktori 6 Kontak Darurat Real Sumbar */}
-          <EmergencyContactsManager showToast={showToast} />
-
-          {/* Sekunder: Log Sinkronisasi SOS (Audit BE-1) */}
-          <details className="bg-white rounded-2xl p-5 border border-[#234B24]/10 shadow-sm">
-            <summary className="cursor-pointer font-extrabold text-sm text-[#234B24] flex items-center justify-between">
-              <span className="flex items-center gap-2">
-                <LifeBuoy className="w-4 h-4 text-[#F26B4B]" />
-                Log Sinkronisasi SOS Lapangan (Audit Endpoint BE-1 · {sosSignals.length} Catatan)
-              </span>
-              <span className="text-xs text-[#4A5248] font-semibold">Klik untuk buka/tutup</span>
-            </summary>
-
-            <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {sosSignals.map((sig) => (
                 <div
                   key={sig.id}
-                  className="p-4 rounded-2xl bg-[#F6F3EC] border border-[#CFD8BE] space-y-2.5 text-xs"
+                  className="p-4 rounded-2xl bg-[#F6F3EC]/70 border border-[#234B24]/12 space-y-2.5 text-xs"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div>
@@ -563,23 +577,32 @@ export const CommandCenterPage: React.FC<CommandCenterPageProps> = ({
                         {sig.phone_number} · {sig.passengers_count} Orang · {sig.emergency_type}
                       </div>
                     </div>
-                    <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-[#234B24] text-white">
+                    <StatusBadge
+                      tone={
+                        sig.status === 'Evakuasi Selesai'
+                          ? 'success'
+                          : sig.status === 'Tim SAR Meluncur'
+                            ? 'info'
+                            : 'danger'
+                      }
+                    >
                       {sig.status}
-                    </span>
+                    </StatusBadge>
                   </div>
 
-                  <div className="p-3 rounded-xl bg-white border border-[#CFD8BE] space-y-1">
-                    <div className="flex items-center justify-between">
-                      <span className="font-bold">
+                  <div className="pt-2.5 border-t border-[#234B24]/10 space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-[#1B1F1A]">
                         {sig.destination_name || sig.nearest_corridor} ({sig.city_regency || 'Sumbar'})
                       </span>
                       <a
-                        href={`https://maps.google.com/?q=${sig.latitude},${sig.longitude}`}
+                        href={buildGoogleMapsUrl(sig.latitude, sig.longitude)}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="text-blue-700 font-bold inline-flex items-center gap-1"
+                        title={`Koordinat: ${sig.latitude}, ${sig.longitude}`}
+                        className="text-[#234B24] hover:underline font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0"
                       >
-                        Maps <ExternalLink className="w-3 h-3" />
+                        Buka Maps <ExternalLink className="w-3 h-3" />
                       </a>
                     </div>
                     <div className="flex items-center justify-between text-[11px] text-[#4A5248]">
@@ -599,7 +622,7 @@ export const CommandCenterPage: React.FC<CommandCenterPageProps> = ({
                     </div>
                   )}
 
-                  <div className="pt-2 border-t border-[#CFD8BE] flex justify-end">
+                  <div className="pt-2 border-t border-[#234B24]/10 flex justify-end">
                     <button
                       type="button"
                       onClick={() => {
@@ -607,7 +630,7 @@ export const CommandCenterPage: React.FC<CommandCenterPageProps> = ({
                         setAssignedSarUnit(sig.sar_unit_assigned || '');
                         setSelectedSosStatus(sig.status);
                       }}
-                      className="px-3 py-1.5 rounded-xl bg-[#234B24] text-white text-xs font-bold"
+                      className="px-3.5 py-1.5 rounded-xl bg-[#234B24] hover:bg-[#1B3B1C] text-white text-xs font-bold whitespace-nowrap transition"
                     >
                       Perbarui Koordinasi
                     </button>
@@ -615,7 +638,48 @@ export const CommandCenterPage: React.FC<CommandCenterPageProps> = ({
                 </div>
               ))}
             </div>
-          </details>
+          </section>
+
+          {/* PRIORITAS 2: MODE OFFLINE FALLBACK (SIRENE, SENTER, & 6 INSTANSI DARURAT) */}
+          <div className="bg-white rounded-2xl p-5 border border-[#234B24]/10 shadow-sm space-y-3">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <h3 className="text-sm font-extrabold text-[#1B1F1A]">
+                Alat Darurat Fisik Wisatawan (Mode Offline Fallback)
+              </h3>
+              <StatusBadge tone="neutral">Bekerja Tanpa Sinyal</StatusBadge>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="p-4 rounded-2xl bg-[#F6F3EC] border border-[#234B24]/10 flex items-start gap-3">
+                <div className="w-10 h-10 rounded-xl bg-[#F26B4B] text-white flex items-center justify-center shrink-0">
+                  <Volume2 className="w-5 h-5" />
+                </div>
+                <div>
+                  <h4 className="text-xs font-extrabold text-[#1B1F1A]">
+                    Sirine Audio Darurat 110dB
+                  </h4>
+                  <p className="text-[11px] text-[#4A5248] mt-1">
+                    Membunyikan frekuensi peluit penyelamatan secara luring untuk menarik perhatian warga atau tim penyelamat di sekitar lokasi.
+                  </p>
+                </div>
+              </div>
+              <div className="p-4 rounded-2xl bg-[#F6F3EC] border border-[#234B24]/10 flex items-start gap-3">
+                <div className="w-10 h-10 rounded-xl bg-[#234B24] text-white flex items-center justify-center shrink-0">
+                  <Flashlight className="w-5 h-5" />
+                </div>
+                <div>
+                  <h4 className="text-xs font-extrabold text-[#1B1F1A]">
+                    Senter Isyarat Kode Morse S-O-S (· · · — — — · · ·)
+                  </h4>
+                  <p className="text-[11px] text-[#4A5248] mt-1">
+                    Kedipan lampu kilat LED otomatis sesuai standar penyelamatan internasional untuk visibilitas malam hari di medan alam.
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Direktori 6 Kontak Darurat Resmi Sumbar */}
+          <EmergencyContactsManager showToast={showToast} />
         </div>
       )}
 
@@ -657,6 +721,45 @@ export const CommandCenterPage: React.FC<CommandCenterPageProps> = ({
               </span>
             </button>
           </div>
+
+          {/* Peringatan Dini BMKG Nowcast Sumbar (Live RSS Backend PR #40) */}
+          {bmkgNowcast && (
+            <div
+              className={`rounded-2xl p-4 sm:p-5 border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                bmkgNowcast.has_active_sumbar_alert
+                  ? 'bg-red-50 border-red-200'
+                  : 'bg-[#F6F3EC] border-[#234B24]/15'
+              }`}
+            >
+              <div className="space-y-1">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-xs font-extrabold text-[#1B1F1A]">
+                    Peringatan Dini BMKG Nowcast (Sumatera Barat)
+                  </span>
+                  <span
+                    className={`px-2.5 py-0.5 rounded-full text-[10px] font-black ${
+                      bmkgNowcast.has_active_sumbar_alert
+                        ? 'bg-red-600 text-white'
+                        : 'bg-emerald-100 text-emerald-800'
+                    }`}
+                  >
+                    {bmkgNowcast.sumbar_status}
+                  </span>
+                  <span className="text-[10px] font-semibold text-[#5A655A]">
+                    {bmkgOnline ? 'Live RSS BMKG · Pembaruan 5 mnt' : 'Mode Offline · Menunggu Sinkronisasi BMKG'}
+                  </span>
+                </div>
+                <p className="text-xs text-[#4A5248] leading-relaxed">
+                  {bmkgNowcast.sumbar_summary}
+                </p>
+              </div>
+              {bmkgNowcast.alerts.length > 0 && (
+                <span className="text-[11px] font-extrabold text-red-700 shrink-0">
+                  {bmkgNowcast.alerts.length} Peringatan Aktif
+                </span>
+              )}
+            </div>
+          )}
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
             {weatherList.map((item) => (
@@ -769,7 +872,7 @@ export const CommandCenterPage: React.FC<CommandCenterPageProps> = ({
 
       {/* MODAL TINDAK LANJUT PUNGLI */}
       {selectedPungli && (
-        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
           <div className="bg-white rounded-[28px] w-full max-w-2xl p-6 shadow-2xl max-h-[90vh] overflow-y-auto space-y-4">
             <div className="flex items-center justify-between pb-3 border-b">
               <div>
@@ -844,7 +947,7 @@ export const CommandCenterPage: React.FC<CommandCenterPageProps> = ({
 
       {/* MODAL UPDATE SOS LOG */}
       {selectedSos && (
-        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
           <div className="bg-white rounded-[28px] w-full max-w-md p-6 shadow-2xl space-y-4">
             <h3 className="text-base font-extrabold">Perbarui Log SOS {selectedSos.sos_code}</h3>
             <div className="space-y-3 text-xs">
@@ -895,7 +998,7 @@ export const CommandCenterPage: React.FC<CommandCenterPageProps> = ({
 
       {/* MODAL UBAH STATUS JALUR RAWAN */}
       {selectedHazard && (
-        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
           <form onSubmit={handleSaveHazardAlert} className="bg-white rounded-[28px] w-full max-w-lg p-6 shadow-2xl space-y-4">
             <h3 className="text-base font-extrabold">
               Ubah Status Koridor: {selectedHazard.location}
@@ -955,7 +1058,7 @@ export const CommandCenterPage: React.FC<CommandCenterPageProps> = ({
 
       {/* MODAL EDIT KONDISI CUACA */}
       {editingWeather && (
-        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
           <form onSubmit={handleSaveWeatherEdit} className="bg-white rounded-[28px] w-full max-w-md p-6 shadow-2xl space-y-4">
             <h3 className="text-base font-extrabold">
               Edit Kondisi Cuaca — {editingWeather.city_regency}

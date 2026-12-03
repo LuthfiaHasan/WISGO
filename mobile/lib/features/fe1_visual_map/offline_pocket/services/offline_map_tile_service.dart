@@ -12,8 +12,60 @@ import '../../../../core/services/network_gps_monitor_service.dart';
 import '../../models/destination_model.dart';
 import 'offline_tile_store.dart';
 
+/// 3 pilihan gaya peta Mapbox yang dapat diunduh & dipakai saat offline.
+/// Default ringan: `medan` (kontur wisata alam & jalan). Pengguna dapat memilih
+/// 1 gaya (hemat memori) atau kombinasi 2–3 gaya sekaligus.
+enum OfflineMapStyle {
+  jalan(
+    key: 'jalan',
+    label: 'Jalan',
+    shortDesc: 'Ringan • Jalan & nama lokasi',
+    icon: Icons.map_rounded,
+    avgTileKb: 16.0,
+  ),
+  medan(
+    key: 'medan',
+    label: 'Medan',
+    shortDesc: 'Kontur gunung & wisata alam',
+    icon: Icons.terrain_rounded,
+    avgTileKb: 20.0,
+  ),
+  satelit(
+    key: 'satelit',
+    label: 'Satelit',
+    shortDesc: 'Citra bumi • ukuran lebih besar',
+    icon: Icons.satellite_alt_rounded,
+    avgTileKb: 34.0,
+  );
+
+  const OfflineMapStyle({
+    required this.key,
+    required this.label,
+    required this.shortDesc,
+    required this.icon,
+    required this.avgTileKb,
+  });
+
+  final String key;
+  final String label;
+  final String shortDesc;
+  final IconData icon;
+  final double avgTileKb;
+
+  String get tileUrlTemplate {
+    switch (this) {
+      case OfflineMapStyle.jalan:
+        return MapboxConfig.streetsTileUrl;
+      case OfflineMapStyle.medan:
+        return MapboxConfig.outdoorsTileUrl;
+      case OfflineMapStyle.satelit:
+        return MapboxConfig.satelliteStreetsTileUrl;
+    }
+  }
+}
+
 /// Data lengkap 1 lokasi/kawasan peta yang sudah disimpan untuk Mode Offline.
-/// Menyimpan koordinat, radius cakupan (5–50 km), info wisata, jumlah tile, & ukuran byte.
+/// Menyimpan koordinat, radius cakupan (5–100 km), gaya peta tersimpan, info wisata, jumlah tile, & ukuran byte.
 class DownloadedMapArea {
   final String id;
   final String name;
@@ -29,6 +81,7 @@ class DownloadedMapArea {
   final int tileCount;
   final int sizeBytes;
   final DateTime downloadedAt;
+  final List<OfflineMapStyle> downloadedStyles;
 
   const DownloadedMapArea({
     required this.id,
@@ -46,7 +99,13 @@ class DownloadedMapArea {
     required this.tileCount,
     this.sizeBytes = 0,
     required this.downloadedAt,
+    this.downloadedStyles = const [OfflineMapStyle.medan],
   });
+
+  List<OfflineMapStyle> get effectiveStyles =>
+      downloadedStyles.isEmpty ? const [OfflineMapStyle.medan] : downloadedStyles;
+
+  String get stylesLabel => effectiveStyles.map((s) => s.label).join(' • ');
 
   double get sizeMb => sizeBytes > 0
       ? sizeBytes / (1024 * 1024)
@@ -82,8 +141,14 @@ class OfflineMapTileService extends ChangeNotifier {
   OfflineMapTileService._();
   static final OfflineMapTileService instance = OfflineMapTileService._();
 
-  /// Pilihan radius cakupan peta offline (5 km hingga 50 km lintas kota/kabupaten)
-  static const List<double> supportedRadiusOptionsKm = [5.0, 15.0, 30.0, 50.0];
+  /// Pilihan radius cakupan peta offline (5 km hingga 100 km lintas provinsi)
+  static const List<double> supportedRadiusOptionsKm = [
+    5.0,
+    15.0,
+    30.0,
+    50.0,
+    100.0,
+  ];
 
   /// URL aktif untuk unduh & baca ubin offline (Mapbox Outdoors jika token aktif,
   /// atau Voyager modern sebagai fallback bebas layar blank).
@@ -154,15 +219,17 @@ class OfflineMapTileService extends ChangeNotifier {
     if (radiusKm <= 5) return 'Kawasan Wisata (Detail Penuh)';
     if (radiusKm <= 15) return 'Area Kecamatan & Akses Jalan';
     if (radiusKm <= 30) return '1 Kabupaten / Koridor Wisata';
-    return 'Lintas Kota / Jalur Panjang';
+    if (radiusKm <= 50) return 'Lintas Kota / Jalur Panjang';
+    return '1 Provinsi / Lintas Sumatera Barat';
   }
 
-  /// Rentang zoom adaptif agar cakupan luas (30–50 km) tetap cepat & hemat memori.
+  /// Rentang zoom adaptif agar cakupan luas (30–100 km) tetap cepat & hemat memori.
   static ({int minZoom, int maxZoom}) zoomRangeForRadius(double radiusKm) {
     if (radiusKm <= 5) return (minZoom: 11, maxZoom: 14);
     if (radiusKm <= 15) return (minZoom: 10, maxZoom: 13);
     if (radiusKm <= 30) return (minZoom: 9, maxZoom: 13);
-    return (minZoom: 9, maxZoom: 12);
+    if (radiusKm <= 50) return (minZoom: 9, maxZoom: 12);
+    return (minZoom: 8, maxZoom: 11);
   }
 
   Future<void> refreshStats() async {
@@ -216,35 +283,42 @@ class OfflineMapTileService extends ChangeNotifier {
     return tiles;
   }
 
-  /// Estimasi cepat jumlah tile & MB untuk radius 5 / 15 / 30 / 50 km.
+  /// Estimasi cepat jumlah tile & MB untuk radius 5 / 15 / 30 / 50 / 100 km
+  /// dan 1–3 pilihan gaya peta (Jalan / Medan / Satelit).
   ({int tileCount, double estimatedMb, int minZoom, int maxZoom})
       estimateDownload({
     required LatLng center,
     required double radiusKm,
+    Set<OfflineMapStyle> styles = const {OfflineMapStyle.medan},
   }) {
+    final effective = styles.isEmpty ? const {OfflineMapStyle.medan} : styles;
     final range = zoomRangeForRadius(radiusKm);
-    final list = computeTilesForRadius(
+    final baseList = computeTilesForRadius(
       center: center,
       radiusKm: radiusKm,
       minZoom: range.minZoom,
       maxZoom: range.maxZoom,
     );
-    final mb = (list.length * 20.0) / 1024.0;
+    final totalKb = effective.fold<double>(
+      0.0,
+      (sum, style) => sum + (baseList.length * style.avgTileKb),
+    );
     return (
-      tileCount: list.length,
-      estimatedMb: mb,
+      tileCount: baseList.length * effective.length,
+      estimatedMb: totalKb / 1024.0,
       minZoom: range.minZoom,
       maxZoom: range.maxZoom,
     );
   }
 
-  /// Mengunduh ubin peta Mapbox/Voyager untuk area & radius tertentu dan menyimpannya
-  /// ke daftar "Peta Lokasi Offline Saya".
+  /// Mengunduh ubin peta Mapbox/Voyager untuk area, radius, & 1–3 gaya peta pilihan,
+  /// lalu menyimpannya ke daftar "Peta Lokasi Offline Saya".
   Future<int> downloadRegionTiles({
     required String areaId,
     required String areaName,
     required LatLng center,
     required double radiusKm,
+    Set<OfflineMapStyle> styles = const {OfflineMapStyle.medan},
     String regency = 'Sumatera Barat',
     String category = 'Alam & Geopark',
     String imageUrl =
@@ -256,50 +330,71 @@ class OfflineMapTileService extends ChangeNotifier {
   }) async {
     if (_isDownloading) return 0;
 
+    final selectedStyles = (styles.isEmpty
+            ? const [OfflineMapStyle.medan]
+            : OfflineMapStyle.values.where(styles.contains).toList())
+        .toList();
+
     final range = zoomRangeForRadius(radiusKm);
-    final tiles = computeTilesForRadius(
+    final baseTiles = computeTilesForRadius(
       center: center,
       radiusKm: radiusKm,
       minZoom: range.minZoom,
       maxZoom: range.maxZoom,
     );
+    final jobs = <({OfflineMapStyle style, int z, int x, int y})>[
+      for (final style in selectedStyles)
+        for (final t in baseTiles)
+          (style: style, z: t.z, x: t.x, y: t.y),
+    ];
 
     _isDownloading = true;
     _cancelRequested = false;
     _downloadProgress = 0.0;
     _downloadedInSession = 0;
-    _totalInSession = tiles.length;
+    _totalInSession = jobs.length;
+    final styleNames = selectedStyles.map((s) => s.label).join('+');
     _activeDownloadLabel =
-        '$areaName (Radius ${radiusKm.toStringAsFixed(0)} km)';
+        '$areaName (${radiusKm.toStringAsFixed(0)} km • $styleNames)';
     notifyListeners();
 
     int successCount = 0;
     int sessionBytes = 0;
     const batchSize = 6;
     final client = http.Client();
-    final template = activeTileUrlTemplate;
 
     try {
-      for (int i = 0; i < tiles.length; i += batchSize) {
+      for (int i = 0; i < jobs.length; i += batchSize) {
         if (_cancelRequested) break;
-        final batch = tiles.sublist(i, math.min(i + batchSize, tiles.length));
-        await Future.wait(batch.map((t) async {
+        final batch = jobs.sublist(i, math.min(i + batchSize, jobs.length));
+        await Future.wait(batch.map((job) async {
           try {
-            final existing = await OfflineTileStore.readTile(t.z, t.x, t.y);
+            final existing = await OfflineTileStore.readTile(
+              job.z,
+              job.x,
+              job.y,
+              styleKey: job.style.key,
+            );
             if (existing != null && existing.isNotEmpty) {
               successCount++;
               sessionBytes += existing.length;
               return;
             }
-            final url = template
-                .replaceAll('{z}', '${t.z}')
-                .replaceAll('{x}', '${t.x}')
-                .replaceAll('{y}', '${t.y}');
+            final url = job.style.tileUrlTemplate
+                .replaceAll('{z}', '${job.z}')
+                .replaceAll('{x}', '${job.x}')
+                .replaceAll('{y}', '${job.y}');
             final resp = await client
                 .get(Uri.parse(url), headers: _tileHeaders)
                 .timeout(const Duration(seconds: 8));
             if (resp.statusCode == 200 && resp.bodyBytes.isNotEmpty) {
-              await OfflineTileStore.writeTile(t.z, t.x, t.y, resp.bodyBytes);
+              await OfflineTileStore.writeTile(
+                job.z,
+                job.x,
+                job.y,
+                resp.bodyBytes,
+                styleKey: job.style.key,
+              );
               successCount++;
               sessionBytes += resp.bodyBytes.length;
             }
@@ -308,15 +403,23 @@ class OfflineMapTileService extends ChangeNotifier {
           }
         }));
 
-        _downloadedInSession = math.min(i + batch.length, tiles.length);
+        _downloadedInSession = math.min(i + batch.length, jobs.length);
         _downloadProgress =
-            tiles.isEmpty ? 1.0 : _downloadedInSession / tiles.length;
-        onProgress?.call(_downloadProgress, _downloadedInSession, tiles.length);
+            jobs.isEmpty ? 1.0 : _downloadedInSession / jobs.length;
+        onProgress?.call(_downloadProgress, _downloadedInSession, jobs.length);
         notifyListeners();
       }
 
       if (!_cancelRequested) {
-        // Simpan ke daftar "Peta Lokasi Offline Saya" walau sebagian tile offline/terbatas
+        // Gabungkan gaya yang sebelumnya sudah tersimpan untuk area yang sama (jika ada)
+        final prev = findArea(areaId, areaName: areaName);
+        final mergedStyles = <OfflineMapStyle>{
+          ...?prev?.effectiveStyles,
+          ...selectedStyles,
+        };
+        final orderedMerged =
+            OfflineMapStyle.values.where(mergedStyles.contains).toList();
+
         _downloadedAreas.removeWhere((a) => a.id == areaId);
         _downloadedAreas.insert(
           0,
@@ -332,9 +435,10 @@ class OfflineMapTileService extends ChangeNotifier {
             radiusKm: radiusKm,
             minZoom: range.minZoom,
             maxZoom: range.maxZoom,
-            tileCount: successCount > 0 ? successCount : tiles.length,
+            tileCount: successCount > 0 ? successCount : jobs.length,
             sizeBytes: sessionBytes,
             downloadedAt: DateTime.now(),
+            downloadedStyles: orderedMerged,
           ),
         );
       }
@@ -352,6 +456,7 @@ class OfflineMapTileService extends ChangeNotifier {
   Future<int> saveDestinationOffline({
     required DestinationModel destination,
     required double radiusKm,
+    Set<OfflineMapStyle> styles = const {OfflineMapStyle.medan},
     void Function(double progress, int done, int total)? onProgress,
   }) {
     final safeLat =
@@ -368,6 +473,7 @@ class OfflineMapTileService extends ChangeNotifier {
       description: destination.description,
       center: LatLng(safeLat, safeLng),
       radiusKm: radiusKm,
+      styles: styles,
       onProgress: onProgress,
     );
   }
@@ -407,9 +513,11 @@ class OfflineMapTileService extends ChangeNotifier {
 class WisgoOfflineFirstTileProvider extends TileProvider {
   WisgoOfflineFirstTileProvider({
     this.cacheFetchedTiles = true,
+    this.styleKey = 'medan',
   });
 
   final bool cacheFetchedTiles;
+  final String styleKey;
 
   // 1x1 PNG warna krem hangat WISGO (#EFE7D8) untuk fallback halus area belum terunduh
   static final Uint8List _offlinePlaceholderPng = base64Decode(
@@ -423,6 +531,7 @@ class WisgoOfflineFirstTileProvider extends TileProvider {
       z: coordinates.z,
       x: coordinates.x,
       y: coordinates.y,
+      styleKey: styleKey,
       url: url,
       cacheFetchedTiles: cacheFetchedTiles,
       fallbackBytes: _offlinePlaceholderPng,
@@ -436,6 +545,7 @@ class _WisgoCachedTileImageProvider
     required this.z,
     required this.x,
     required this.y,
+    required this.styleKey,
     required this.url,
     required this.cacheFetchedTiles,
     required this.fallbackBytes,
@@ -444,6 +554,7 @@ class _WisgoCachedTileImageProvider
   final int z;
   final int x;
   final int y;
+  final String styleKey;
   final String url;
   final bool cacheFetchedTiles;
   final Uint8List fallbackBytes;
@@ -463,13 +574,18 @@ class _WisgoCachedTileImageProvider
     return MultiFrameImageStreamCompleter(
       codec: _loadAsync(decode),
       scale: 1.0,
-      debugLabel: 'WisgoTile($z/$x/$y)',
+      debugLabel: 'WisgoTile($styleKey/$z/$x/$y)',
     );
   }
 
   Future<ui.Codec> _loadAsync(ImageDecoderCallback decode) async {
-    // 1. Cek cache lokal terlebih dahulu (instan & jalan 100% di Mode Pesawat)
-    final cached = await OfflineTileStore.readTile(z, x, y);
+    // 1. Cek cache lokal sesuai gaya peta terlebih dahulu (instan & jalan 100% di Mode Pesawat)
+    final cached = await OfflineTileStore.readTile(
+      z,
+      x,
+      y,
+      styleKey: styleKey,
+    );
     if (cached != null && cached.isNotEmpty) {
       final buffer = await ui.ImmutableBuffer.fromUint8List(cached);
       return decode(buffer);
@@ -481,7 +597,7 @@ class _WisgoCachedTileImageProvider
       return decode(buffer);
     }
 
-    // 3. Online: ambil dari Mapbox / Voyager lalu simpan opportunistically ke cache lokal
+    // 3. Online: ambil dari Mapbox / Esri lalu simpan opportunistically ke cache lokal sesuai gaya
     try {
       final resp = await http
           .get(
@@ -491,7 +607,15 @@ class _WisgoCachedTileImageProvider
           .timeout(const Duration(seconds: 7));
       if (resp.statusCode == 200 && resp.bodyBytes.isNotEmpty) {
         if (cacheFetchedTiles) {
-          unawaited(OfflineTileStore.writeTile(z, x, y, resp.bodyBytes));
+          unawaited(
+            OfflineTileStore.writeTile(
+              z,
+              x,
+              y,
+              resp.bodyBytes,
+              styleKey: styleKey,
+            ),
+          );
         }
         final buffer = await ui.ImmutableBuffer.fromUint8List(resp.bodyBytes);
         return await decode(buffer);
@@ -510,8 +634,9 @@ class _WisgoCachedTileImageProvider
       other.z == z &&
       other.x == x &&
       other.y == y &&
+      other.styleKey == styleKey &&
       other.url == url;
 
   @override
-  int get hashCode => Object.hash(z, x, y, url);
+  int get hashCode => Object.hash(z, x, y, styleKey, url);
 }

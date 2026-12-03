@@ -4,7 +4,6 @@ import {
   Check,
   CheckCircle2,
   Clock,
-  Database,
   Eye,
   EyeOff,
   GitMerge,
@@ -25,7 +24,8 @@ import {
   SUMBAR_REGENCIES,
   categoryNameToId,
 } from '../data/mockDestinations';
-import { NewTourRepo } from '../services/dbRepository';
+import { DestinationsRepo, NewTourRepo, NotifikasiRepo } from '../services/dbRepository';
+import { buildGoogleMapsUrl } from '../utils/formatters';
 import {
   approveNewTourWithBridge,
   createNewTourWithBridge,
@@ -74,8 +74,8 @@ export const UgcSubmissionsSubTab: React.FC<UgcSubmissionsSubTabProps> = ({
         if (notify) {
           showToast(
             res.online
-              ? 'Meja Kurasi new_tour berhasil disinkronkan dengan Database PostgreSQL BE-1.'
-              : 'Menampilkan antrean new_tour dari penyimpanan lokal V3.',
+              ? 'Daftar usulan destinasi berhasil disinkronkan dengan server.'
+              : 'Menampilkan antrean usulan destinasi dari penyimpanan lokal.',
             res.online ? 'success' : 'info'
           );
         }
@@ -183,12 +183,27 @@ export const UgcSubmissionsSubTab: React.FC<UgcSubmissionsSubTabProps> = ({
   const handleApproveSubmission = async (sub: NewTour) => {
     const { createdDestination: created, submissions: nextSubs, syncedRemote } =
       await approveNewTourWithBridge(sub);
+    // Pastikan nama pengusul, highlight Lokasi Baru, & Pop-Up Notifikasi Provinsi tercatat
+    const enriched = {
+      ...created,
+      province: created.province || 'Sumatera Barat',
+      province_code: created.province_code || '13',
+      submitted_by_name: sub.submitter_name,
+      operational_status: 'active' as const,
+      is_new_highlight: true,
+      new_until: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString(),
+    };
+    DestinationsRepo.save(enriched);
+    NotifikasiRepo.broadcastNewDestination(enriched, {
+      scope: 'province',
+      province: enriched.province,
+    });
     setSubmissions(nextSubs);
     if (syncedRemote) setBackendSynced(true);
     if (inspectingTour?.id === sub.id) setInspectingTour(null);
     onRefreshDestinations();
     showToast(
-      `Usulan "${created.name}" oleh ${sub.submitter_name} disetujui & masuk ke Direktori Destinasi.`,
+      `Usulan "${created.name}" (Pengusul: ${sub.submitter_name}) disetujui, masuk Highlight Lokasi Baru, & Pop-Up Notifikasi Provinsi Sumatera Barat dipicu.`,
       'success'
     );
   };
@@ -277,10 +292,6 @@ export const UgcSubmissionsSubTab: React.FC<UgcSubmissionsSubTabProps> = ({
       <div className="bg-white rounded-2xl p-5 border border-[#234B24]/15 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-sm">
         <div className="space-y-1">
           <div className="flex items-center gap-2 flex-wrap">
-            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-[#234B24] text-[#F6F3EC] inline-flex items-center gap-1">
-              <Database className="w-3 h-3 text-[#A7F3D0]" />
-              Tabel ERD: new_tour
-            </span>
             <span
               className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold border inline-flex items-center gap-1 ${
                 backendSynced
@@ -293,14 +304,14 @@ export const UgcSubmissionsSubTab: React.FC<UgcSubmissionsSubTabProps> = ({
                   backendSynced ? 'bg-emerald-600 animate-pulse' : 'bg-amber-500'
                 }`}
               />
-              {backendSynced ? 'Tersinkron Live PostgreSQL BE-1' : 'Penyimpanan Lokal V3 Aktif'}
+              {backendSynced ? 'Server Terhubung' : 'Mode Offline'}
             </span>
           </div>
           <h2 className="text-base font-extrabold text-[#1B1F1A]">
-            Meja Kurasi Usulan Destinasi Wisatawan (UGC &amp; Hidden Gem)
+            Kurasi Usulan Destinasi Wisatawan
           </h2>
           <p className="text-xs text-[#4A5248]">
-            Verifikasi usulan destinasi baru dari wisatawan (relasi <code className="font-mono font-bold text-[#234B24]">new_tour.category_id → categories.id</code>). Saat disetujui, data otomatis dipromosikan ke tabel <code className="font-mono font-bold text-[#234B24]">destinations</code>, <code className="font-mono font-bold text-[#234B24]">indikator_medan</code>, dan <code className="font-mono font-bold text-[#234B24]">aturan_destinasi</code>.
+            Tinjau usulan destinasi baru dari komunitas. Usulan yang disetujui otomatis masuk ke Direktori Destinasi lengkap dengan indikator medan dan panduan etika.
           </p>
         </div>
 
@@ -562,10 +573,16 @@ export const UgcSubmissionsSubTab: React.FC<UgcSubmissionsSubTabProps> = ({
                               GPS Terlindungi (Sensitif)
                             </span>
                           ) : (
-                            <>
+                            <a
+                              href={buildGoogleMapsUrl(sub.latitude, sub.longitude)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              title={`Koordinat: ${sub.latitude.toFixed(4)}, ${sub.longitude.toFixed(4)}`}
+                              className="inline-flex items-center gap-1 text-[#234B24] font-bold hover:underline"
+                            >
                               <MapPin className="w-3 h-3 text-[#F26B4B]" />
-                              {sub.latitude.toFixed(4)}, {sub.longitude.toFixed(4)}
-                            </>
+                              <span>Buka Maps ↗</span>
+                            </a>
                           )}
                         </div>
                       </td>
@@ -623,15 +640,15 @@ export const UgcSubmissionsSubTab: React.FC<UgcSubmissionsSubTabProps> = ({
                         )}
                       </td>
 
-                      <td className="py-3.5 px-4 text-right">
-                        <div className="flex items-center justify-end gap-1.5 flex-wrap">
+                      <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center justify-end gap-1.5 whitespace-nowrap">
                           <button
                             type="button"
                             onClick={() => setInspectingTour(sub)}
-                            className="px-2.5 py-1.5 rounded-lg bg-[#F6F3EC] hover:bg-[#E4E9DA] text-[#234B24] border border-[#CFD8BE] font-bold text-[11px] inline-flex items-center gap-1"
-                            title="Inspeksi detail usulan new_tour"
+                            className="px-2.5 py-1.5 rounded-lg bg-[#F6F3EC] hover:bg-[#E4E9DA] text-[#234B24] border border-[#CFD8BE] font-bold text-[11px] inline-flex items-center gap-1 whitespace-nowrap"
+                            title="Tinjau detail usulan destinasi"
                           >
-                            <Eye className="w-3.5 h-3.5" /> Detail
+                            <Eye className="w-3.5 h-3.5" /> Tinjau
                           </button>
                           {sub.status === 'pending' ? (
                             <>

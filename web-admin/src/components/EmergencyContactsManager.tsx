@@ -303,7 +303,7 @@ export const EmergencyContactsManager: React.FC<EmergencyContactsManagerProps> =
       </div>
 
       {isModalOpen && (
-        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
           <form onSubmit={handleSave} className="bg-white rounded-[28px] w-full max-w-lg p-6 shadow-2xl space-y-4">
             <div className="flex items-center justify-between pb-3 border-b">
               <h3 className="text-base font-extrabold">

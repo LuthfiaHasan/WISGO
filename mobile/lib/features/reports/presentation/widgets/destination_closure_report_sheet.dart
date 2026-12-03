@@ -55,6 +55,7 @@ class _DestinationClosureReportSheetState
   void initState() {
     super.initState();
     _selectedDestination = widget.destination ?? kAllSumbarDestinations.first;
+    DestinationClosureReportService.instance.syncFromBackend();
 
     final user = ApiConfig.currentUser;
     final sessionName = AuthSession.instance.userName.trim();
@@ -199,22 +200,30 @@ class _DestinationClosureReportSheetState
     });
 
     try {
-      final report = DestinationClosureReportService.instance.submitReport(
+      final result =
+          await DestinationClosureReportService.instance.submitReportToBackend(
         destinationId: _selectedDestination.id,
         destinationTitle: _selectedDestination.title,
         region: _selectedDestination.subRegion,
         category: reason,
         description: desc,
         evidencePhoto: _uploadedPhoto!.name!,
+        evidencePhotoBytes: _uploadedPhoto!.bytes,
         evidenceVideo: _uploadedVideo!.name!,
+        evidenceVideoBytes: _uploadedVideo!.bytes,
         incidentDate: _incidentDate,
         reporterName: reporterName,
         reporterContact: reporterContact,
+        userId: ApiConfig.currentUser?.id,
       );
 
       if (!mounted) return;
       widget.onReportProcessed?.call();
-      _showReportConfirmationDialog(report);
+      _showReportConfirmationDialog(
+        result.report,
+        syncedToServer: result.syncedToServer,
+        statusMessage: result.statusMessage,
+      );
     } catch (e) {
       if (mounted) {
         _showErrorSnack('Gagal mengirim laporan: $e');
@@ -226,7 +235,11 @@ class _DestinationClosureReportSheetState
     }
   }
 
-  void _showReportConfirmationDialog(ClosureReport report) {
+  void _showReportConfirmationDialog(
+    ClosureReport report, {
+    bool syncedToServer = true,
+    String? statusMessage,
+  }) {
     showDialog<void>(
       context: context,
       useRootNavigator: true,
@@ -321,13 +334,21 @@ class _DestinationClosureReportSheetState
             Container(
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: AppColors.sage.withValues(alpha: 0.5),
+                color: (syncedToServer ? AppColors.sage : AppColors.warningBg)
+                    .withValues(alpha: 0.55),
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: AppColors.sageBorder),
+                border: Border.all(
+                  color: syncedToServer
+                      ? AppColors.sageBorder
+                      : AppColors.warning,
+                ),
               ),
-              child: const Text(
-                'Prosedur Verifikasi: Laporan beserta bukti foto & video telah masuk ke antrean Tim Mitigasi Dispar & BPBD Sumatera Barat. Jika tervalidasi di lapangan, destinasi akan resmi ditutup di aplikasi demi keselamatan wisatawan.',
-                style: TextStyle(
+              child: Text(
+                statusMessage ??
+                    (syncedToServer
+                        ? 'Tersinkron ke Server WISGO: Laporan beserta bukti foto & video telah masuk ke antrean Tim Mitigasi Dispar & BPBD Sumatera Barat.'
+                        : 'Mode Offline: Laporan disimpan di perangkat dan siap disinkronkan saat koneksi kembali.'),
+                style: const TextStyle(
                   fontSize: 11,
                   height: 1.4,
                   fontWeight: FontWeight.w600,
@@ -353,10 +374,11 @@ class _DestinationClosureReportSheetState
             ),
           ),
           ElevatedButton.icon(
-            onPressed: () {
+            onPressed: () async {
               Navigator.pop(ctx);
-              // Simulasi aksi Admin: Langsung setujui dan tutup destinasi
-              DestinationClosureReportService.instance.approveAndCloseDestination(
+              // Aksi Admin: Setujui & tutup destinasi sekaligus sinkronkan ke Backend WISGO
+              final synced = await DestinationClosureReportService.instance
+                  .approveAndCloseDestinationAsync(
                 reportId: report.id,
                 customAdminNote:
                     'Diverifikasi Dispar & BPBD Sumbar: Lokasi telah terdampak bencana/tertutup. Destinasi resmi dinonaktifkan di WISGO demi keselamatan wisatawan.',
@@ -368,7 +390,9 @@ class _DestinationClosureReportSheetState
                     backgroundColor: AppColors.terracotta,
                     behavior: SnackBarBehavior.floating,
                     content: Text(
-                      'Destinasi "${report.destinationTitle}" resmi DITUTUP di WISGO.',
+                      synced
+                          ? 'Destinasi "${report.destinationTitle}" resmi DITUTUP & tersinkron ke server WISGO.'
+                          : 'Destinasi "${report.destinationTitle}" resmi DITUTUP di WISGO (mode offline).',
                     ),
                   ),
                 );

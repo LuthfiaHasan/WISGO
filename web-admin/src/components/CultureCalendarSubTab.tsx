@@ -24,6 +24,7 @@ import { SUMBAR_REGENCIES } from '../data/mockDestinations';
 import { CulturalEventsRepo } from '../services/dbRepository';
 import { broadcastSystemNotification } from '../services/api';
 import { ImageDropzone } from './ImageDropzone';
+import { buildGoogleMapsUrl, formatDateIndo } from '../utils/formatters';
 
 interface CultureCalendarSubTabProps {
   showToast: (message: string, type?: 'success' | 'info' | 'warning' | 'error') => void;
@@ -213,7 +214,7 @@ export const CultureCalendarSubTab: React.FC<CultureCalendarSubTabProps> = ({
 
         <div className="bg-[#E4E9DA] p-5 rounded-3xl border border-[#CFD8BE] shadow-sm">
           <div className="text-xs font-bold uppercase tracking-wider text-[#234B24]">
-            Sinkron FE-1 Budaya
+            Resmi Dispar Sumbar
           </div>
           <div className="mt-2 flex items-baseline justify-between">
             <span className="text-2xl font-extrabold text-[#234B24]">Rundown &amp; Adat</span>
@@ -334,8 +335,11 @@ export const CultureCalendarSubTab: React.FC<CultureCalendarSubTabProps> = ({
                       <div className="flex items-center gap-1.5 font-semibold">
                         <Clock className="w-3.5 h-3.5 shrink-0 text-[#767676]" />
                         <span>
-                          {evt.next_event_date}
-                          {evt.end_date && evt.end_date !== evt.next_event_date ? ` s.d. ${evt.end_date}` : ''} · {evt.schedule_rule}
+                          {formatDateIndo(evt.next_event_date)}
+                          {evt.end_date && evt.end_date !== evt.next_event_date
+                            ? ` s.d. ${formatDateIndo(evt.end_date)}`
+                            : ''}{' '}
+                          · {evt.schedule_rule}
                         </span>
                       </div>
                       {evt.organizer && (
@@ -372,10 +376,17 @@ export const CultureCalendarSubTab: React.FC<CultureCalendarSubTabProps> = ({
                   </div>
                 </div>
 
-                <div className="p-4 bg-[#F6F3EC] border-t border-[#234B24]/10 flex items-center justify-between">
-                  <span className="text-[10px] font-mono text-[#4A5248]">
-                    GPS: {evt.latitude.toFixed(3)}, {evt.longitude.toFixed(3)}
-                  </span>
+                <div className="p-4 bg-[#F6F3EC] border-t border-[#234B24]/10 flex items-center justify-between gap-2">
+                  <a
+                    href={buildGoogleMapsUrl(evt.latitude, evt.longitude)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title={`Koordinat: ${evt.latitude.toFixed(4)}, ${evt.longitude.toFixed(4)}`}
+                    className="text-[11px] font-bold text-[#234B24] hover:underline inline-flex items-center gap-1 whitespace-nowrap"
+                  >
+                    <MapPin className="w-3.5 h-3.5 text-[#F26B4B]" />
+                    <span>Buka Maps ↗</span>
+                  </a>
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"

@@ -140,12 +140,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
               type="button"
               aria-current={isActive ? 'page' : undefined}
               onClick={() => handleItemClick(item.key)}
-              className={`w-full text-left rounded-xl transition-all duration-150 flex items-center min-h-[40px] text-xs font-semibold ${collapsed
+              className={`w-full text-left rounded-xl transition-all duration-150 flex items-center min-h-[40px] text-xs font-semibold border ${collapsed
                   ? 'justify-center p-2.5'
                   : 'justify-between px-3 py-2.5 gap-2.5'
                 } ${isActive
-                  ? 'bg-[#F6F3EC] text-[#234B24] font-bold shadow-sm'
-                  : 'text-white/80 hover:text-white hover:bg-white/8'
+                  ? 'bg-white/15 backdrop-blur-sm border-white/15 text-white font-bold shadow-[0_2px_10px_rgba(0,0,0,0.08)]'
+                  : 'border-transparent text-white/75 hover:text-white hover:bg-white/10'
                 }`}
             >
               <div
@@ -153,7 +153,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   }`}
               >
                 <span
-                  className={`shrink-0 transition-colors ${isActive ? 'text-[#234B24]' : 'text-white/70'
+                  className={`shrink-0 transition-colors ${isActive ? 'text-white' : 'text-white/70'
                     }`}
                 >
                   {item.icon}
@@ -165,11 +165,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
               {!collapsed && item.badge && (
                 <span
-                  className={`text-[10.5px] font-extrabold px-1.5 py-0.5 rounded-md shrink-0 whitespace-nowrap leading-none ${item.badgeColor
+                  className={`text-[10.5px] font-extrabold px-2 py-0.5 rounded-full shrink-0 whitespace-nowrap leading-none ${item.badgeColor
                       ? item.badgeColor
                       : isActive
-                        ? 'bg-[#234B24]/10 text-[#234B24]'
-                        : 'bg-white/10 text-white/90'
+                        ? 'bg-white/20 text-white'
+                        : 'bg-white/12 text-white/90'
                     }`}
                 >
                   {item.badge}
@@ -203,7 +203,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     <>
       <aside
         aria-label="Navigasi Utama WISGO Admin"
-        className={`hidden lg:flex flex-col justify-between shrink-0 h-screen sticky top-0 z-30 bg-[#234B24] text-[#F6F3EC] border-r border-black/10 no-print transition-all duration-200 select-none ${isCollapsed ? 'w-[72px]' : 'w-60'
+        className={`hidden lg:flex flex-col justify-between shrink-0 h-screen sticky top-0 z-30 bg-gradient-to-b from-[#2E6230] via-[#234B24] to-[#132B14] text-[#F6F3EC] border-r border-black/15 shadow-[4px_0_24px_rgba(19,43,20,0.12)] no-print transition-all duration-200 select-none ${isCollapsed ? 'w-[72px]' : 'w-60'
           }`}
       >
         <div className="flex flex-col min-h-0 flex-1">
@@ -277,29 +277,51 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     }`}
                 >
                   <QrCode className="w-4 h-4 shrink-0 text-[#F26B4B]" />
-                  {!isCollapsed && <span className="truncate">Smart QR (/qr)</span>}
+                  {!isCollapsed && <span className="truncate">Pratinjau Smart QR</span>}
                 </button>
               )}
             </div>
           </nav>
         </div>
 
-        <div className="p-3 border-t border-white/8 bg-black/10 shrink-0">
+        <div className="p-3 border-t border-white/10 shrink-0">
           {!isCollapsed ? (
-            <div className="flex items-center justify-between gap-2">
-              <div className="min-w-0 flex-1">
-                <span className="text-xs font-bold text-white block truncate leading-none">
-                  {session.user.full_name || 'Admin Otoritas'}
-                </span>
-                <span className="text-[10px] text-white/50 block truncate mt-1">
-                  {backendOnline ? 'Online' : 'Sinkron Lokal V3'}
-                </span>
-              </div>
+            <div className="flex items-center justify-between gap-2.5 p-2.5 rounded-xl bg-white/10 border border-white/10 backdrop-blur-sm">
+              {(() => {
+                const rawName = session.user.full_name || 'Admin Dispar';
+                const parts = rawName.split(/\s+[—–-]\s+/);
+                const primaryName = parts[0] || rawName;
+                const roleLabel =
+                  parts[1] ||
+                  (session.user.role === 'pokdarwis'
+                    ? 'Operator Pokdarwis'
+                    : 'Dinas Pariwisata');
+                const initials = primaryName
+                  .split(/\s+/)
+                  .slice(0, 2)
+                  .map((w) => w[0]?.toUpperCase() || '')
+                  .join('') || 'AD';
+                return (
+                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                    <div className="w-8 h-8 rounded-full bg-[#EAB308] text-[#1B1F1A] text-[11px] font-extrabold flex items-center justify-center shrink-0 shadow-xs">
+                      {initials}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <span className="text-xs font-bold text-white block leading-tight truncate">
+                        {primaryName}
+                      </span>
+                      <span className="text-[10px] text-white/70 block leading-tight truncate mt-0.5">
+                        {roleLabel}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })()}
               <button
                 type="button"
                 onClick={onLogout}
                 title="Keluar"
-                className="p-2 rounded-lg text-white/70 hover:text-white hover:bg-[#F26B4B] transition-colors shrink-0"
+                className="p-1.5 rounded-lg text-white/75 hover:text-white hover:bg-white/15 transition-colors shrink-0"
                 aria-label="Keluar dari akun admin"
               >
                 <LogOut className="w-4 h-4" />
@@ -334,7 +356,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             aria-hidden="true"
           />
 
-          <aside className="fixed inset-y-0 left-0 w-72 max-w-[85vw] bg-[#234B24] text-[#F6F3EC] shadow-2xl flex flex-col justify-between z-10">
+          <aside className="fixed inset-y-0 left-0 w-72 max-w-[85vw] bg-gradient-to-b from-[#2E6230] via-[#234B24] to-[#132B14] text-[#F6F3EC] shadow-2xl flex flex-col justify-between z-10">
             <div className="flex flex-col min-h-0 flex-1">
               <div className="p-4 border-b border-white/8 flex items-center justify-between shrink-0">
                 <div className="flex items-center gap-2.5">
@@ -399,7 +421,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     >
                       <span className="flex items-center gap-2.5">
                         <QrCode className="w-4 h-4 text-[#F26B4B]" />
-                        <span>Smart QR (/qr)</span>
+                        <span>Pratinjau Smart QR</span>
                       </span>
                       <ExternalLink className="w-3.5 h-3.5 text-white/50" />
                     </button>

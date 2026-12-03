@@ -880,7 +880,7 @@ export const ExecutiveAnalyticsPage: React.FC<ExecutiveAnalyticsPageProps> = ({
       {/* 1.5. BARIS KONTROL FILTER REAKTIF (+ CUSTOM DATE PICKER) */}
       <section
         aria-label="Panel Filter Laporan Eksekutif"
-        className="bg-white rounded-xl p-3 border border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.03)] no-print flex flex-wrap items-center gap-2.5"
+        className="bg-white rounded-xl p-3 border border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.03)] no-print grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2.5"
       >
         <select
           value={periodPreset}

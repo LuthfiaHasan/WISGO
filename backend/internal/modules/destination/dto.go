@@ -46,6 +46,7 @@ type OfflineBundleResponse struct {
 	AudioTriggers        []models.AudioTriggerPoint   `json:"audio_triggers"`
 	EmergencyContacts     []models.EmergencyContact     `json:"emergency_contacts"`
 	EmergencyCallProtocol *models.EmergencyCallProtocol `json:"emergency_call_protocol"`
+	MapPack               *OfflineMapPackMetadata       `json:"map_pack,omitempty"`
 }
 
 // TariffsResponse respon rincian tarif resmi Perda destinasi

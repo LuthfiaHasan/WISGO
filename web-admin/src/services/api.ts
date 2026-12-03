@@ -7,10 +7,13 @@ import {
   AdminAuthCredentials,
   AdminAuthResponse,
   BenchmarkRunResult,
+  BMKGNowcastResponse,
   Challenge,
   CulturalEvent,
   DenahPoint,
   Destination,
+  DestinationClosureReport,
+  DestinationClosureReportCategory,
   EmergencyContact,
   GaodeBehaviorRanking,
   GaodeWeightConfig,
@@ -29,6 +32,8 @@ import {
   SosSignal,
   SosStatus,
   SystemBenchmarkMetrics,
+  TripChatMessageItem,
+  UserShareCard,
 } from '../types/contract';
 import { toDestinationSlug } from '../data/mockDestinations';
 import {
@@ -36,6 +41,7 @@ import {
   CulturalEventsRepo,
   DEFAULT_GAODE_WEIGHTS,
   DenahPointsRepo,
+  DestinationReportsRepo,
   DestinationsRepo,
   EmergencyContactsRepo,
   GaodeRankingsRepo,
@@ -862,6 +868,63 @@ export async function fetchOpenTrips(): Promise<OpenTrip[]> {
   return OpenTripsRepo.getAll();
 }
 
+export async function fetchTripChatMessagesWithBridge(tripId: string): Promise<{
+  messages: TripChatMessageItem[];
+  online: boolean;
+  retentionDays: number;
+  autoPurgedCount: number;
+}> {
+  try {
+    const res = await apiClient.get(`/trips/${encodeURIComponent(tripId)}/chat`);
+    const raw = res.data?.messages as Array<Record<string, unknown>> | undefined;
+    if (res.status >= 200 && res.status < 300 && Array.isArray(raw)) {
+      const mapped: TripChatMessageItem[] = raw.map((m) => ({
+        id: String(m.id || `msg-${Date.now()}`),
+        user_id: m.user_id ? String(m.user_id) : undefined,
+        sender_name: String(m.sender_name || 'Peserta'),
+        sender_role: String(m.sender_role) === 'Host' ? 'Host' : 'Peserta',
+        message: String(m.message || ''),
+        timestamp: String(m.created_at || m.timestamp || new Date().toISOString()),
+        expires_at: m.expires_at ? String(m.expires_at) : undefined,
+        is_pinned_notice: Boolean(m.is_pinned_notice),
+      }));
+      return {
+        messages: mapped,
+        online: true,
+        retentionDays: Number(res.data?.retention_days ?? 90),
+        autoPurgedCount: Number(res.data?.auto_purged_count ?? 0),
+      };
+    }
+  } catch {
+    // Fallback ke cache lokal V3
+  }
+  const localTrip = OpenTripsRepo.getAll().find((t) => t.id === tripId);
+  return {
+    messages: localTrip?.trip_planner?.messages || [],
+    online: false,
+    retentionDays: 90,
+    autoPurgedCount: 0,
+  };
+}
+
+export async function purgeExpiredTripChatsWithBridge(): Promise<{
+  online: boolean;
+  purgedCount: number;
+}> {
+  try {
+    const res = await apiClient.delete('/trips/chat/purge-expired');
+    if (res.status >= 200 && res.status < 300) {
+      return {
+        online: true,
+        purgedCount: Number(res.data?.auto_purged_count ?? 0),
+      };
+    }
+  } catch {
+    // Backend offline
+  }
+  return { online: false, purgedCount: 0 };
+}
+
 export async function updateOpenTripStatus(
   tripId: string,
   status: OpenTripStatus
@@ -1125,4 +1188,208 @@ export async function runSystemBenchmark(
   };
 
   return SystemBenchmarkRepo.save(updated);
+}
+
+// ============================================================================
+// LAPORAN PENUTUPAN DESTINASI BENCANA (Migrasi 000007: destination_closure_reports)
+// ============================================================================
+function mapBackendClosureReasonToCategory(reason?: string): DestinationClosureReportCategory {
+  const upper = (reason || '').toUpperCase();
+  if (upper.includes('GALODO') || upper.includes('BANJIR') || upper.includes('LONGSOR')) {
+    return 'bencana_galodo';
+  }
+  if (upper.includes('RUSAK')) return 'rusak_berat';
+  if (upper.includes('PERMANEN')) return 'tutup_permanen';
+  return 'lokasi_tidak_ditemukan';
+}
+
+function normalizeRemoteClosureReport(raw: Record<string, unknown>): DestinationClosureReport {
+  const closureReason = String(raw.closure_reason || 'GALODO');
+  const rawStatus = String(raw.status || 'PENDING_REVIEW').toUpperCase();
+  const isPermanent = raw.is_permanent !== false;
+  let status: DestinationClosureReport['status'] = 'pending';
+  if (rawStatus === 'APPROVED') {
+    status = isPermanent ? 'resolved_closed' : 'resolved_temp_closed';
+  } else if (rawStatus === 'REJECTED') {
+    status = 'rejected';
+  } else if (rawStatus === 'REOPENED') {
+    status = 'REOPENED';
+  }
+  return {
+    id: String(raw.id || `cr-${Date.now()}`),
+    destination_id: String(raw.destination_id || ''),
+    destination_name: String(raw.destination_name || 'Destinasi Wisata'),
+    city_regency: String(raw.city_regency || 'Sumatera Barat'),
+    user_id: raw.user_id ? String(raw.user_id) : undefined,
+    report_category: mapBackendClosureReasonToCategory(closureReason),
+    closure_reason: closureReason,
+    description: String(raw.description || ''),
+    photo_evidence: raw.photo_evidence_url ? String(raw.photo_evidence_url) : undefined,
+    photo_evidence_url: raw.photo_evidence_url ? String(raw.photo_evidence_url) : undefined,
+    reporter_name: String(raw.reporter_name || 'Wisatawan WISGO'),
+    reporter_phone: raw.reporter_phone ? String(raw.reporter_phone) : undefined,
+    latitude: typeof raw.latitude === 'number' ? raw.latitude : undefined,
+    longitude: typeof raw.longitude === 'number' ? raw.longitude : undefined,
+    is_permanent: isPermanent,
+    status,
+    admin_notes: raw.admin_notes ? String(raw.admin_notes) : undefined,
+    reviewed_by: raw.reviewed_by ? String(raw.reviewed_by) : undefined,
+    reviewed_at: raw.reviewed_at ? String(raw.reviewed_at) : undefined,
+    created_at: String(raw.created_at || new Date().toISOString()),
+  };
+}
+
+export async function fetchClosureReportsWithBridge(): Promise<{
+  reports: DestinationClosureReport[];
+  online: boolean;
+}> {
+  try {
+    const res = await apiClient.get('/admin/closure-reports');
+    const list = Array.isArray(res.data?.closure_reports)
+      ? res.data.closure_reports
+      : Array.isArray(res.data?.data)
+        ? res.data.data
+        : Array.isArray(res.data)
+          ? res.data
+          : null;
+    if (res.status >= 200 && res.status < 300 && list) {
+      return {
+        reports: list.map((item: Record<string, unknown>) => normalizeRemoteClosureReport(item)),
+        online: true,
+      };
+    }
+  } catch {
+    // Fallback ke localStorage V3
+  }
+  return { reports: DestinationReportsRepo.getAll(), online: false };
+}
+
+export async function resolveClosureReportWithBridge(
+  reportId: string,
+  decision: 'temporarily_closed' | 'permanently_closed' | 'rejected',
+  adminNotes?: string
+): Promise<{ reports: DestinationClosureReport[]; syncedRemote: boolean }> {
+  let syncedRemote = false;
+  try {
+    const endpoint =
+      decision === 'rejected'
+        ? `/admin/closure-reports/${encodeURIComponent(reportId)}/reject`
+        : `/admin/closure-reports/${encodeURIComponent(reportId)}/approve`;
+    const res = await apiClient.put(endpoint, {
+      admin_notes: adminNotes || '',
+      is_permanent: decision === 'permanently_closed',
+    });
+    syncedRemote = res.status >= 200 && res.status < 300;
+  } catch {
+    syncedRemote = false;
+  }
+  const { reports } = DestinationReportsRepo.resolveReport(reportId, decision, adminNotes);
+  return { reports, syncedRemote };
+}
+
+export async function reopenClosedDestinationWithBridge(
+  dest: Destination,
+  reportId?: string,
+  adminNotes?: string
+): Promise<{ syncedRemote: boolean }> {
+  let syncedRemote = false;
+  if (reportId) {
+    try {
+      const res = await apiClient.put(
+        `/admin/closure-reports/${encodeURIComponent(reportId)}/reopen`,
+        { admin_notes: adminNotes || 'Lokasi telah dibuka kembali oleh Admin Dispar.' }
+      );
+      syncedRemote = res.status >= 200 && res.status < 300;
+    } catch {
+      syncedRemote = false;
+    }
+  }
+  DestinationsRepo.save({
+    ...dest,
+    operational_status: 'active',
+    closure_reason: undefined,
+    closed_at: undefined,
+    updated_at: new Date().toISOString(),
+  });
+  return { syncedRemote };
+}
+
+// ============================================================================
+// BMKG NOWCAST LIVE RSS, REAL QR ENDPOINT & JEJAK WISGO SHARE CARDS (PR #40)
+// ============================================================================
+export async function fetchBMKGNowcastAlertsWithBridge(
+  scope: 'sumbar' | 'all' = 'sumbar'
+): Promise<{ data: BMKGNowcastResponse; online: boolean }> {
+  try {
+    const res = await apiClient.get('/spatial/bmkg-alerts', { params: { scope } });
+    if (res.status >= 200 && res.status < 300 && res.data) {
+      return {
+        data: {
+          status: String(res.data.status || 'ok'),
+          rss_feed: String(res.data.rss_feed || 'https://www.bmkg.go.id/alerts/nowcast/id/rss.xml'),
+          cache_ttl_minutes: Number(res.data.cache_ttl_minutes ?? 5),
+          scope: String(res.data.scope || scope),
+          has_active_sumbar_alert: Boolean(res.data.has_active_sumbar_alert),
+          sumbar_status: String(res.data.sumbar_status || 'KONDUSIF'),
+          sumbar_summary: String(
+            res.data.sumbar_summary || 'Belum ada peringatan dini cuaca ekstrem BMKG untuk Sumatera Barat.'
+          ),
+          total_national_alerts: Number(res.data.total_national_alerts ?? 0),
+          total_returned: Number(res.data.total_returned ?? 0),
+          alerts: Array.isArray(res.data.alerts) ? res.data.alerts : [],
+        },
+        online: true,
+      };
+    }
+  } catch {
+    // Fallback offline saat endpoint BMKG backend tidak terjangkau
+  }
+
+  return {
+    data: {
+      status: 'offline_fallback',
+      rss_feed: 'https://www.bmkg.go.id/alerts/nowcast/id/rss.xml',
+      cache_ttl_minutes: 5,
+      scope,
+      has_active_sumbar_alert: false,
+      sumbar_status: 'KONDUSIF',
+      sumbar_summary: 'Mode lokal aktif — nyalakan Backend Go (dev terbaru) untuk menarik BMKG Nowcast RSS live.',
+      total_national_alerts: 0,
+      total_returned: 0,
+      alerts: [],
+    },
+    online: false,
+  };
+}
+
+export function getBackendDestinationQRUrl(
+  destinationId: string,
+  format: 'png' | 'svg' = 'png',
+  size = 320
+): string {
+  const base = (import.meta.env.VITE_API_BASE_URL || '/api/v1').replace(/\/$/, '');
+  return `${base}/destinations/${encodeURIComponent(destinationId)}/qr.${format}?size=${size}`;
+}
+
+export async function fetchShareCardHistoryWithBridge(
+  destinationId?: string
+): Promise<{ cards: UserShareCard[]; online: boolean }> {
+  try {
+    const res = await apiClient.get('/destinations/share-cards/history', {
+      params: destinationId ? { destination_id: destinationId } : undefined,
+    });
+    const list = Array.isArray(res.data?.cards)
+      ? res.data.cards
+      : Array.isArray(res.data?.data)
+        ? res.data.data
+        : Array.isArray(res.data)
+          ? res.data
+          : null;
+    if (res.status >= 200 && res.status < 300 && list) {
+      return { cards: list as UserShareCard[], online: true };
+    }
+  } catch {
+    // Fallback offline
+  }
+  return { cards: [], online: false };
 }
