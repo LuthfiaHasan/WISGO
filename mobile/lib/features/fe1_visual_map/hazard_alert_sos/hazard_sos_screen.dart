@@ -1377,7 +1377,7 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                         height: 82,
                         child: WisgoDestinationImage(
                           source: resolveSumbarNewsImage(
-                            imageUrl: news['image_url'] as String? ?? '',
+                            imageUrl: imageUrl,
                             title: news['title'] as String? ?? '',
                             region: news['region'] as String? ?? '',
                           ),
@@ -1421,7 +1421,11 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                 const SizedBox(height: 10),
                 Row(
                   children: [
-                    const Icon(Icons.location_on_outlined, size: 14, color: AppColors.forest),
+                    const Icon(
+                      Icons.location_on_outlined,
+                      size: 14,
+                      color: AppColors.forest,
+                    ),
                     const SizedBox(width: 4),
                     Expanded(
                       child: Text(
@@ -1499,56 +1503,56 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                           runSpacing: 6,
                           crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
-                          _buildPortalBadge(portalDomain),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 9,
-                              vertical: 4,
-                            ),
-                            decoration: BoxDecoration(
-                              color: color.withValues(alpha: 0.14),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Text(
-                              '${news['category']} • ${news['severity']}',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w700,
-                                color: color,
+                            _buildPortalBadge(portalDomain),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 9,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: color.withValues(alpha: 0.14),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Text(
+                                '${news['category']} • ${news['severity']}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: color,
+                                ),
                               ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 4),
-                  IconButton(
-                    onPressed: () => Navigator.pop(ctx),
-                    icon: const Icon(Icons.close_rounded, color: AppColors.ink),
-                    constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(18),
-                child: SizedBox(
-                  height: 164,
-                  width: double.infinity,
-                  child: WisgoDestinationImage(
-                    source: resolveSumbarNewsImage(
-                      imageUrl: news['image_url'] as String? ?? '',
-                      title: news['title'] as String? ?? '',
-                      region: news['region'] as String? ?? '',
+                    const SizedBox(width: 4),
+                    IconButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      icon: const Icon(Icons.close_rounded, color: AppColors.ink),
+                      constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
                     ),
-                    destinationTitle: news['title'] as String? ?? '',
-                    fit: BoxFit.cover,
+                  ],
+                ),
+                const SizedBox(height: 8),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(18),
+                  child: SizedBox(
+                    height: 164,
+                    width: double.infinity,
+                    child: WisgoDestinationImage(
+                      source: resolveSumbarNewsImage(
+                        imageUrl: imageUrl,
+                        title: news['title'] as String? ?? '',
+                        region: news['region'] as String? ?? '',
+                      ),
+                      destinationTitle: news['title'] as String? ?? '',
+                      fit: BoxFit.cover,
+                    ),
                   ),
                 ),
-              ),
               const SizedBox(height: 12),
               Text(
                 news['title'] as String,
