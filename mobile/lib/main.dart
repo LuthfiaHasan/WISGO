@@ -2,11 +2,14 @@ import 'package:flutter/material.dart';
 import 'core/theme/app_theme.dart';
 import 'features/auth/presentation/screens/splash_screen.dart';
 import 'features/auth/services/auth_session.dart';
+import 'features/reports/services/destination_closure_report_service.dart';
 import 'features/saved/presentation/screens/saved_places_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await AuthSession.instance.restorePersistedSession();
+  // Auto-sync daftar laporan & status destinasi ditutup dari Backend WISGO tanpa memblokir startup
+  DestinationClosureReportService.instance.syncFromBackend();
   runApp(const WisgoApp());
 }
 

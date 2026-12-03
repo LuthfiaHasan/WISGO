@@ -17,6 +17,12 @@ type Service interface {
 	GetCategories() *CategoriesResponse
 	GetTariffs(idOrSlug string) (*TariffsResponse, error)
 	GetOfflineBundle(idOrSlug string) (*OfflineBundleResponse, error)
+	GetOfflineBundleWithRadius(idOrSlug string, radiusKm float64) (*OfflineBundleResponse, error)
+	GetOfflineMapRegions() []OfflineMapRegionPreset
+	EstimateOfflineMapArea(destID string, lat, lng, radiusKm float64) (*OfflineMapPackMetadata, string)
+	UpsertUserOfflineMap(req SaveUserOfflineMapRequest) (*UserOfflineMapArea, error)
+	ListUserOfflineMaps(userID string) *UserOfflineMapsSummaryResponse
+	DeleteUserOfflineMap(idOrAreaID, userID string) error
 	CreateCMS(input models.Destination) (models.Destination, error)
 	CreateHiddenGem(input CreateHiddenGemInput) (models.Destination, error)
 	GetPendingSubmissions() []models.Destination
@@ -94,6 +100,10 @@ func (s *service) GetTariffs(idOrSlug string) (*TariffsResponse, error) {
 }
 
 func (s *service) GetOfflineBundle(idOrSlug string) (*OfflineBundleResponse, error) {
+	return s.GetOfflineBundleWithRadius(idOrSlug, 15.0)
+}
+
+func (s *service) GetOfflineBundleWithRadius(idOrSlug string, radiusKm float64) (*OfflineBundleResponse, error) {
 	dest, err := s.repo.FindByID(idOrSlug, false, 0, 0)
 	if err != nil {
 		return nil, err
@@ -124,22 +134,25 @@ func (s *service) GetOfflineBundle(idOrSlug string) (*OfflineBundleResponse, err
 
 	contacts := models.GetDefaultEmergencyContacts()
 	callProtocol := models.GetDefaultEmergencyCallProtocol()
+	mapPack := ComputeOfflineMapPack(dest.Latitude, dest.Longitude, radiusKm)
 
 	resp := &OfflineBundleResponse{
-		BundleVersion:         "v2.1-offline-sos",
+		BundleVersion:         OfflineMapBundleVersion,
 		GeneratedAt:           time.Now().Format(time.RFC3339),
-		LocalStorageSDK:       "Flutter Hive / Sqflite Ready",
-		OfflineBanner:         "⚡ Mode offline aktif · Tempat & Nomor Darurat siap dibuka tanpa sinyal.",
+		LocalStorageSDK:       "Flutter OfflineTileStore + Hive / Sqflite Ready",
+		OfflineBanner:         "⚡ Mode offline aktif · Peta, Tempat & Nomor Darurat siap dibuka tanpa sinyal.",
 		Destination:           dest,
 		Scenes360:             dest.Scenes360,
 		MicroMap:              microMap,
 		AudioTriggers:         microMap.AudioTriggers,
 		EmergencyContacts:     contacts,
 		EmergencyCallProtocol: &callProtocol,
+		MapPack:               mapPack,
 	}
 
 	if rawBytes, err := json.Marshal(resp); err == nil {
 		s.repo.SaveOfflineBundle(dest.ID, resp.BundleVersion, rawBytes)
+		persistOfflineBundleMapMetadata(dest.ID, mapPack, rawBytes)
 	}
 
 	return resp, nil

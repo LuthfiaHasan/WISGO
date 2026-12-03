@@ -469,4 +469,111 @@ func TestSpatialSuite(t *testing.T) {
 			t.Fatalf("unexpected BMKG metadata: %+v", resp)
 		}
 	})
+
+	t.Run("TC-S4-16: Perpindahan Otomatis Peringatan BMKG ke Beranda saat Status DARURAT (RSS Ekstrem, Simulasi, & Override Admin)", func(t *testing.T) {
+		// 1. Uji klasifikasi otomatis: cuaca ekstrem -> Darurat (IsEmergency=true), hujan lebat biasa -> Siaga (IsEmergency=false)
+		sevExt, isEmergExt := ClassifyBMKGSeverity("Hujan Sangat Lebat disertai Angin Kencang di Sumatera Barat", "Potensi banjir bandang dan longsor di Lembah Anai.")
+		if sevExt != "Darurat" || !isEmergExt {
+			t.Fatalf("expected extreme BMKG alert classified as Darurat/IsEmergency=true, got sev=%s emerg=%v", sevExt, isEmergExt)
+		}
+		sevNorm, isEmergNorm := ClassifyBMKGSeverity("Hujan Lebat disertai Petir di Sumatera Barat", "Berpotensi terjadi hujan lebat lokal.")
+		if sevNorm != "Siaga" || isEmergNorm {
+			t.Fatalf("expected standard heavy rain classified as Siaga/IsEmergency=false, got sev=%s emerg=%v", sevNorm, isEmergNorm)
+		}
+
+		// Pastikan override bersih sebelum uji
+		SetBMKGEmergencyOverride(BMKGEmergencyOverrideRequest{Active: false})
+		t.Cleanup(func() {
+			SetBMKGEmergencyOverride(BMKGEmergencyOverrideRequest{Active: false})
+		})
+
+		// 2. Uji kondisi normal/non-Darurat pada /spatial/bmkg-alerts/home-banner -> tetap di hazard_sos
+		reqNormal := httptest.NewRequest(http.MethodGet, "/api/v1/spatial/bmkg-alerts/home-banner", nil)
+		recNormal := httptest.NewRecorder()
+		r.ServeHTTP(recNormal, reqNormal)
+		if recNormal.Code != http.StatusOK {
+			t.Fatalf("expected 200 OK on home-banner, got %d", recNormal.Code)
+		}
+		var normalRes struct {
+			IsEmergency      bool                     `json:"is_emergency"`
+			DisplayPlacement string                   `json:"display_placement"`
+			ShowOnHome       bool                     `json:"show_on_home"`
+			ShowOnHazardPage bool                     `json:"show_on_hazard_page"`
+			Banner           *BMKGHomeEmergencyBanner `json:"home_emergency_banner"`
+		}
+		_ = json.Unmarshal(recNormal.Body.Bytes(), &normalRes)
+		if normalRes.IsEmergency || normalRes.DisplayPlacement != "hazard_sos" || normalRes.ShowOnHome || !normalRes.ShowOnHazardPage {
+			t.Fatalf("expected non-emergency placement hazard_sos, got %+v", normalRes)
+		}
+
+		// 3. Uji simulasi darurat (?simulate_emergency=true) -> pindah eksklusif ke Beranda (home_beranda)
+		reqSim := httptest.NewRequest(http.MethodGet, "/api/v1/spatial/bmkg-alerts/home-banner?simulate_emergency=true", nil)
+		recSim := httptest.NewRecorder()
+		r.ServeHTTP(recSim, reqSim)
+		if recSim.Code != http.StatusOK {
+			t.Fatalf("expected 200 OK on simulated emergency home-banner, got %d", recSim.Code)
+		}
+		var simRes struct {
+			SumbarStatus     string                   `json:"sumbar_status"`
+			IsEmergency      bool                     `json:"is_emergency"`
+			DisplayPlacement string                   `json:"display_placement"`
+			ShowOnHome       bool                     `json:"show_on_home"`
+			ShowOnHazardPage bool                     `json:"show_on_hazard_page"`
+			Banner           *BMKGHomeEmergencyBanner `json:"home_emergency_banner"`
+		}
+		_ = json.Unmarshal(recSim.Body.Bytes(), &simRes)
+		if simRes.SumbarStatus != "DARURAT_BMKG" || !simRes.IsEmergency || simRes.DisplayPlacement != "home_beranda" || !simRes.ShowOnHome || simRes.ShowOnHazardPage {
+			t.Fatalf("expected exclusive home_beranda placement during emergency, got %+v", simRes)
+		}
+		if simRes.Banner == nil || !simRes.Banner.Visible || simRes.Banner.ThemeColor != "#DC2626" {
+			t.Fatalf("expected visible red home_emergency_banner, got %+v", simRes.Banner)
+		}
+
+		// 4. Uji Override Admin (401 tanpa token, 200 dengan TokenAdminDispar -> pindah ke home_beranda lalu nonaktifkan kembali)
+		overrideBody := []byte(`{"active":true,"title":"DARURAT GALODO LEMBAH ANAI","affected_areas":"Tanah Datar, Padang Panjang"}`)
+		reqUnauth := httptest.NewRequest(http.MethodPost, "/api/v1/admin/spatial/bmkg-emergency", bytes.NewReader(overrideBody))
+		reqUnauth.Header.Set("Content-Type", "application/json")
+		recUnauth := httptest.NewRecorder()
+		r.ServeHTTP(recUnauth, reqUnauth)
+		if recUnauth.Code != http.StatusUnauthorized {
+			t.Fatalf("expected 401 Unauthorized without admin token, got %d", recUnauth.Code)
+		}
+
+		reqAdminOn := httptest.NewRequest(http.MethodPost, "/api/v1/admin/spatial/bmkg-emergency", bytes.NewReader(overrideBody))
+		reqAdminOn.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+		reqAdminOn.Header.Set("Content-Type", "application/json")
+		recAdminOn := httptest.NewRecorder()
+		r.ServeHTTP(recAdminOn, reqAdminOn)
+		if recAdminOn.Code != http.StatusOK {
+			t.Fatalf("expected 200 OK activating BMKG emergency override, got %d: %s", recAdminOn.Code, recAdminOn.Body.String())
+		}
+
+		// Verifikasi GET /spatial/bmkg-alerts otomatis berpindah ke home_beranda
+		reqAfterOn := httptest.NewRequest(http.MethodGet, "/api/v1/spatial/bmkg-alerts", nil)
+		recAfterOn := httptest.NewRecorder()
+		r.ServeHTTP(recAfterOn, reqAfterOn)
+		var afterOn BMKGNowcastResponse
+		_ = json.Unmarshal(recAfterOn.Body.Bytes(), &afterOn)
+		if afterOn.SumbarStatus != "DARURAT_BMKG" || afterOn.DisplayPlacement != "home_beranda" || !afterOn.ShowOnHome || afterOn.ShowOnHazardPage || !afterOn.AdminOverrideActive {
+			t.Fatalf("expected BMKG alerts moved to home_beranda after admin override, got %+v", afterOn)
+		}
+
+		// Matikan kembali override -> kembali ke hazard_sos
+		reqAdminOff := httptest.NewRequest(http.MethodPost, "/api/v1/admin/spatial/bmkg-emergency", bytes.NewReader([]byte(`{"active":false}`)))
+		reqAdminOff.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+		reqAdminOff.Header.Set("Content-Type", "application/json")
+		recAdminOff := httptest.NewRecorder()
+		r.ServeHTTP(recAdminOff, reqAdminOff)
+		if recAdminOff.Code != http.StatusOK {
+			t.Fatalf("expected 200 OK deactivating BMKG emergency override, got %d", recAdminOff.Code)
+		}
+		reqAfterOff := httptest.NewRequest(http.MethodGet, "/api/v1/spatial/bmkg-alerts", nil)
+		recAfterOff := httptest.NewRecorder()
+		r.ServeHTTP(recAfterOff, reqAfterOff)
+		var afterOff BMKGNowcastResponse
+		_ = json.Unmarshal(recAfterOff.Body.Bytes(), &afterOff)
+		if afterOff.DisplayPlacement != "hazard_sos" || afterOff.ShowOnHome || !afterOff.ShowOnHazardPage || afterOff.AdminOverrideActive {
+			t.Fatalf("expected BMKG alerts restored to hazard_sos after deactivation, got %+v", afterOff)
+		}
+	})
 }
