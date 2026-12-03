@@ -11,7 +11,6 @@ import '../../../reports/services/destination_closure_report_service.dart';
 import '../../models/destination_model.dart';
 import '../../offline_pocket/offline_pocket_screen.dart';
 import '../../offline_pocket/services/offline_map_tile_service.dart';
-import '../../offline_pocket/widgets/offline_area_map_viewer_screen.dart';
 
 /// Gaya peta real (tanpa perlu API Key berbayar)
 enum SumbarMapLayer {
@@ -1274,87 +1273,6 @@ class _SumbarRealMapWidgetState extends State<SumbarRealMapWidget> {
                 ),
               ),
             ),
-
-            // 1C. CHIP PINTASAN LOKASI OFFLINE TERSIMPAN (1 Tap Langsung Fokus / Buka Peta Offline)
-            if (OfflineMapTileService.instance.downloadedAreas.isNotEmpty)
-              Positioned(
-                top: 48,
-                left: 12,
-                right: 12,
-                child: SizedBox(
-                  height: 30,
-                  child: ListView.separated(
-                    scrollDirection: Axis.horizontal,
-                    itemCount:
-                        OfflineMapTileService.instance.downloadedAreas.length,
-                    separatorBuilder: (_, __) => const SizedBox(width: 6),
-                    itemBuilder: (ctx, i) {
-                      final area =
-                          OfflineMapTileService.instance.downloadedAreas[i];
-                      return Material(
-                        color: Colors.transparent,
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(999),
-                          onTap: () {
-                            try {
-                              _mapController.move(
-                                area.center,
-                                area.radiusKm <= 15 ? 11.5 : 10.2,
-                              );
-                            } catch (_) {}
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute<void>(
-                                builder: (_) =>
-                                    OfflineAreaMapViewerScreen(area: area),
-                              ),
-                            );
-                          },
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 4,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppColors.forest.withValues(alpha: 0.92),
-                              borderRadius: BorderRadius.circular(999),
-                              border: Border.all(
-                                color: Colors.white.withValues(alpha: 0.3),
-                              ),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: Colors.black.withValues(alpha: 0.16),
-                                  blurRadius: 6,
-                                  offset: const Offset(0, 2),
-                                ),
-                              ],
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Icon(
-                                  Icons.offline_pin_rounded,
-                                  size: 13,
-                                  color: AppColors.goldSoft,
-                                ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  '${_shortPinLabel(area.name)} (${area.radiusKm.toStringAsFixed(0)} km)',
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-              ),
 
             // 2. TOP RIGHT: Minimalist Map Layer Switcher (Jalan / Satelit / Medan)
             Positioned(

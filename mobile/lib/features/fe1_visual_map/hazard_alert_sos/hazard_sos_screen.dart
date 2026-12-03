@@ -1301,7 +1301,6 @@ class _HazardSosScreenState extends State<HazardSosScreen>
     final Color color = news['color'] as Color;
     final String portalDomain =
         news['portal_domain'] as String? ?? 'sumbar.antaranews.com';
-    final String imageUrl = news['image_url'] as String? ?? '';
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
@@ -1465,7 +1464,6 @@ class _HazardSosScreenState extends State<HazardSosScreen>
         news['portal_domain'] as String? ?? 'sumbar.antaranews.com';
     final String sourceUrl =
         news['source_url'] as String? ?? 'https://sumbar.antaranews.com/pariwisata';
-    final String imageUrl = news['image_url'] as String? ?? '';
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,

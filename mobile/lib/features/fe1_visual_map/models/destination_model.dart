@@ -622,7 +622,7 @@ class SumbarNewsModel {
       sourceUrl: rawUrl.isNotEmpty
           ? rawUrl
           : (domain == 'sumbar.antaranews.com'
-              ? 'https://sumbar.antaranews.com/'
+              ? 'https://sumbar.antaranews.com/pariwisata'
               : 'https://sumbarkita.id/'),
       imageUrl: (json['image_url'] ?? json['thumbnail'] ?? json['image'] ?? '')
           .toString(),

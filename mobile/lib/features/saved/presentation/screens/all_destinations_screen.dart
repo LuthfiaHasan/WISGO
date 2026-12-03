@@ -1,3 +1,4 @@
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import '../../../../core/localization/app_locale.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -14,6 +15,7 @@ class AllDestinationsScreen extends StatefulWidget {
   final bool Function(String destinationId) isBookmarkedResolver;
   final void Function(String destinationId) onToggleBookmark;
   final void Function(SavedDestinationModel place) onOpenDestination;
+  final void Function(SavedDestinationModel place)? onOpen360;
   final String initialRegion;
   final String initialType;
   final String initialSearchQuery;
@@ -25,6 +27,7 @@ class AllDestinationsScreen extends StatefulWidget {
     required this.isBookmarkedResolver,
     required this.onToggleBookmark,
     required this.onOpenDestination,
+    this.onOpen360,
     this.initialRegion = 'ALL',
     this.initialType = 'ALL',
     this.initialSearchQuery = '',
@@ -418,16 +421,6 @@ class _AllDestinationsScreenState extends State<AllDestinationsScreen> {
     );
   }
 
-  String _formatTicket(int tiket) {
-    if (tiket <= 0) return 'Gratis';
-    final s = tiket.toString();
-    final formatted = s.replaceAllMapped(
-      RegExp(r'(\d)(?=(\d{3})+(?!\d))'),
-      (m) => '${m[1]}.',
-    );
-    return 'Rp $formatted';
-  }
-
   @override
   Widget build(BuildContext context) {
     final filtered = _filteredDestinations;
@@ -735,12 +728,13 @@ class _AllDestinationsScreenState extends State<AllDestinationsScreen> {
     final isSaved = widget.isBookmarkedResolver(place.id);
     final distText =
         '${place.distanceKm.toStringAsFixed(place.distanceKm.truncateToDouble() == place.distanceKm ? 0 : 1)} km';
+    const cardBg = Color(0xFFFFFCF7);
 
     return Container(
       decoration: BoxDecoration(
-        color: const Color(0xFFFFFCF7),
+        color: cardBg,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppColors.warmBorder.withValues(alpha: 0.9)),
+        border: Border.all(color: AppColors.warmBorder.withValues(alpha: 0.85)),
         boxShadow: [
           BoxShadow(
             color: AppColors.ink.withValues(alpha: 0.05),
@@ -750,155 +744,275 @@ class _AllDestinationsScreenState extends State<AllDestinationsScreen> {
         ],
       ),
       clipBehavior: Clip.antiAlias,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: () => widget.onOpenDestination(place),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SizedBox(
-                height: 126,
-                width: double.infinity,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    WisgoDestinationImage(
-                      source: place.imageUrl,
-                      destinationId: place.id,
-                      destinationTitle: place.title,
-                      fit: BoxFit.cover,
-                    ),
-                    DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
+      child: Stack(
+        children: [
+          // Foto Penuh + Blur Progresif Lebih Rendah (Identik Gaya Beranda)
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            height: 152,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                WisgoDestinationImage(
+                  source: place.imageUrl,
+                  destinationId: place.id,
+                  destinationTitle: place.title,
+                  fit: BoxFit.cover,
+                  cacheWidth: 480,
+                ),
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  height: 40,
+                  child: ClipRect(
+                    child: ImageFiltered(
+                      imageFilter: ImageFilter.blur(sigmaX: 7, sigmaY: 7),
+                      child: ShaderMask(
+                        shaderCallback: (rect) => const LinearGradient(
                           begin: Alignment.topCenter,
                           end: Alignment.bottomCenter,
-                          colors: [
-                            Colors.black.withValues(alpha: 0.18),
-                            Colors.transparent,
-                            Colors.black.withValues(alpha: 0.48),
-                          ],
+                          colors: [Colors.transparent, Colors.white],
+                          stops: [0.0, 0.65],
+                        ).createShader(rect),
+                        blendMode: BlendMode.dstIn,
+                        child: WisgoDestinationImage(
+                          source: place.imageUrl,
+                          destinationId: place.id,
+                          destinationTitle: place.title,
+                          fit: BoxFit.cover,
+                          cacheWidth: 320,
+                          alignment: Alignment.bottomCenter,
+                          filterQuality: FilterQuality.low,
+                          fallback: const SizedBox.shrink(),
                         ),
                       ),
                     ),
-                    Positioned(
-                      top: 8,
-                      right: 8,
-                      child: Material(
-                        color: isSaved
-                            ? AppColors.forest
-                            : Colors.white.withValues(alpha: 0.92),
-                        shape: const CircleBorder(),
-                        child: InkWell(
-                          customBorder: const CircleBorder(),
-                          onTap: () {
-                            widget.onToggleBookmark(place.id);
-                            setState(() {});
-                          },
-                          child: SizedBox(
-                            width: 28,
-                            height: 28,
-                            child: Icon(
-                              isSaved
-                                  ? Icons.bookmark_rounded
-                                  : Icons.bookmark_border_rounded,
-                              size: 15,
-                              color:
-                                  isSaved ? AppColors.goldSoft : AppColors.ink,
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          // Gradasi Full-Card Menyatu Halus ke Ivory (Foto Lebih Lega & Jelas)
+          Positioned.fill(
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      AppColors.ink.withValues(alpha: 0.20),
+                      Colors.transparent,
+                      cardBg.withValues(alpha: 0.80),
+                      cardBg,
+                      cardBg,
+                    ],
+                    stops: const [0.0, 0.36, 0.54, 0.64, 1.0],
+                  ),
+                ),
+              ),
+            ),
+          ),
+
+          // Badge Rating + Jarak (Kiri Atas) & Bookmark (Kanan Atas) — Seragam Beranda
+          Positioned(
+            top: 8,
+            left: 8,
+            right: 8,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Flexible(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 3.5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.ink.withValues(alpha: 0.56),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.star_rounded,
+                          size: 12,
+                          color: AppColors.goldSoft,
+                        ),
+                        const SizedBox(width: 2),
+                        Flexible(
+                          child: Text(
+                            '${place.rating.toStringAsFixed(1)} • $distText',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.white,
+                              fontFeatures: [FontFeature.tabularFigures()],
                             ),
                           ),
                         ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                GestureDetector(
+                  onTap: () {
+                    widget.onToggleBookmark(place.id);
+                    setState(() {});
+                  },
+                  child: Container(
+                    width: 28,
+                    height: 28,
+                    decoration: BoxDecoration(
+                      color: AppColors.ink.withValues(alpha: 0.44),
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.30),
                       ),
                     ),
-                    Positioned(
-                      left: 8,
-                      bottom: 7,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 7,
-                          vertical: 2.5,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.54),
-                          borderRadius: BorderRadius.circular(999),
-                        ),
+                    alignment: Alignment.center,
+                    child: Icon(
+                      isSaved
+                          ? Icons.bookmark_rounded
+                          : Icons.bookmark_border_rounded,
+                      size: 15,
+                      color: isSaved ? AppColors.goldSoft : Colors.white,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          // Konten Bawah Kartu (Judul + Lokasi + 2 Tombol Panorama 360° & Detail)
+          Positioned.fill(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: GestureDetector(
+                    onTap: () => widget.onOpenDestination(place),
+                    behavior: HitTestBehavior.translucent,
+                    child: const SizedBox.expand(),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(9, 0, 9, 9),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      GestureDetector(
+                        onTap: () => widget.onOpenDestination(place),
                         child: Text(
-                          distText,
+                          place.title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 10,
-                            fontWeight: FontWeight.w700,
+                            fontSize: 12.8,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.ink,
+                            height: 1.18,
+                            letterSpacing: -0.25,
                           ),
                         ),
                       ),
-                    ),
-                  ],
-                ),
-              ),
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(10, 8, 10, 9),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        place.title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.ink,
-                          height: 1.2,
-                        ),
-                      ),
+                      const SizedBox(height: 3),
                       Row(
                         children: [
                           const Icon(
-                            Icons.location_on_outlined,
-                            size: 11.5,
-                            color: AppColors.muted,
+                            Icons.location_on_rounded,
+                            size: 11,
+                            color: AppColors.brush,
                           ),
-                          const SizedBox(width: 3),
+                          const SizedBox(width: 2),
                           Expanded(
                             child: Text(
-                              place.region,
+                              place.subRegion,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
-                                fontSize: 10.8,
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w500,
                                 color: AppColors.muted,
-                                fontWeight: FontWeight.w600,
                               ),
                             ),
                           ),
                         ],
                       ),
+                      const SizedBox(height: 7),
                       Row(
                         children: [
-                          const Icon(
-                            Icons.star_rounded,
-                            size: 13,
-                            color: Color(0xFFD97706),
-                          ),
-                          const SizedBox(width: 2),
-                          Text(
-                            place.rating.toStringAsFixed(1),
-                            style: const TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w800,
-                              color: AppColors.ink,
+                          Expanded(
+                            child: SizedBox(
+                              height: 29,
+                              child: OutlinedButton(
+                                onPressed: () =>
+                                    (widget.onOpen360 ?? widget.onOpenDestination)(
+                                  place,
+                                ),
+                                style: OutlinedButton.styleFrom(
+                                  backgroundColor: AppColors.creamSubtle,
+                                  foregroundColor: AppColors.forest,
+                                  side: const BorderSide(
+                                    color: AppColors.sageBorder,
+                                  ),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 4,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                ),
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(
+                                    AppLocale.tr('Panorama 360°', '360°'),
+                                    style: const TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                              ),
                             ),
                           ),
-                          const Spacer(),
-                          Text(
-                            _formatTicket(place.calcRates.tiket),
-                            style: const TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w800,
-                              color: AppColors.forest,
+                          const SizedBox(width: 5),
+                          Expanded(
+                            child: SizedBox(
+                              height: 29,
+                              child: ElevatedButton(
+                                onPressed: () => widget.onOpenDestination(place),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: AppColors.forest,
+                                  foregroundColor: AppColors.cream,
+                                  elevation: 0,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 4,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                ),
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(
+                                    AppLocale.tr('Detail', 'Details'),
+                                    style: const TextStyle(
+                                      fontSize: 10.8,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                              ),
                             ),
                           ),
                         ],
@@ -906,10 +1020,10 @@ class _AllDestinationsScreenState extends State<AllDestinationsScreen> {
                     ],
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
+        ],
       ),
     );
   }
