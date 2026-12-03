@@ -137,6 +137,7 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
   bool get _isHardRoute => _difficultyLevel == 'Hard';
   bool _hasUploadedLicense = false;
   PickedPhotoResult? _licensePhoto;
+  String? _formErrorMessage;
 
   // Itinerary Rundown yang diisi manual oleh pembuat trip (Sistem sediakan slot jam)
   late List<TripItineraryStep> _itinerarySteps;
@@ -1012,21 +1013,48 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
     }
   }
 
+  Widget _buildFormErrorBanner() {
+    if (_formErrorMessage == null) return const SizedBox.shrink();
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: AppColors.coralTint,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.terracotta),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(Icons.error_outline_rounded, size: 17, color: AppColors.terracotta),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              _formErrorMessage!,
+              style: const TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+                color: AppColors.terracotta,
+                height: 1.35,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _pickKtpPhoto() async {
     final result = await pickOrganizerPhotoMax250Kb(
       defaultFileName: 'foto_ktp_penyelenggara.jpg',
     );
     if (!mounted || result.cancelled) return;
     if (result.errorMessage != null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          backgroundColor: AppColors.terracotta,
-          content: Text(result.errorMessage!),
-        ),
-      );
+      setState(() => _formErrorMessage = result.errorMessage);
       return;
     }
     setState(() {
+      _formErrorMessage = null;
       _ktpPhoto = result;
       _hasUploadedKtp = true;
     });
@@ -1038,77 +1066,48 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
     );
     if (!mounted || result.cancelled) return;
     if (result.errorMessage != null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          backgroundColor: AppColors.terracotta,
-          content: Text(result.errorMessage!),
-        ),
-      );
+      setState(() => _formErrorMessage = result.errorMessage);
       return;
     }
     setState(() {
+      _formErrorMessage = null;
       _licensePhoto = result;
       _hasUploadedLicense = true;
     });
   }
 
   void _submitTrip() {
-    if (_titleController.text.trim().isEmpty || _priceController.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Lengkapi judul perjalanan dan tarif peserta')),
-      );
-      return;
-    }
-
     if (_hostNameController.text.trim().isEmpty ||
         _hostPhoneController.text.trim().isEmpty ||
         _hostSocialController.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          backgroundColor: AppColors.terracotta,
-          content: Text(
-            'Lengkapi Nama, Nomor WhatsApp, dan Instagram terlebih dahulu.',
-          ),
-        ),
-      );
+      setState(() {
+        _formErrorMessage = 'Lengkapi Nama, Nomor WhatsApp, dan Instagram di Langkah 1 terlebih dahulu.';
+      });
       return;
     }
 
     if (!_hasUploadedKtp) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          backgroundColor: AppColors.terracotta,
-          content: Text(
-            'Selesaikan Upload KTP terlebih dahulu.',
-          ),
-        ),
-      );
+      setState(() {
+        _formErrorMessage = 'Selesaikan Upload KTP di Langkah 2 terlebih dahulu.';
+      });
+      return;
+    }
+
+    if (_titleController.text.trim().isEmpty || _priceController.text.trim().isEmpty) {
+      setState(() {
+        _formErrorMessage = 'Lengkapi Judul Trip Go dan Tarif Peserta terlebih dahulu.';
+      });
       return;
     }
 
     if (_isHardRoute && (!_hasUploadedLicense || _hostLicenseController.text.trim().isEmpty)) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          backgroundColor: AppColors.terracotta,
-          content: Text(
-            'Level Hard wajib Upload Lisensi dan mengisi Keterangan Lisensi.',
-          ),
-        ),
-      );
+      setState(() {
+        _formErrorMessage = 'Rute Level Hard wajib Upload Lisensi dan mengisi Keterangan Lisensi di bagian atas Detail Trip.';
+      });
       return;
     }
 
-    if (!_isHardRoute && _hostExperienceController.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          backgroundColor: AppColors.terracotta,
-          content: Text(
-            'Silakan isi Keterangan Lisensi atau Pengalaman terlebih dahulu.',
-          ),
-        ),
-      );
-      return;
-    }
+    setState(() => _formErrorMessage = null);
 
     final price = int.tryParse(_priceController.text.replaceAll(RegExp(r'\D'), '')) ?? 100000;
     final quota = int.tryParse(_quotaMaxController.text.replaceAll(RegExp(r'\D'), '')) ?? 8;
@@ -1198,15 +1197,6 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
 
     widget.onTripCreated(newTrip);
     Navigator.pop(context);
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        backgroundColor: AppColors.forest,
-        content: Text(
-          ' Berhasil membuat Trip Go: ${newTrip.singleDestination} ($newTrip.category)!',
-        ),
-      ),
-    );
   }
 
   @override
@@ -1299,20 +1289,21 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
                   decoration: _inputDecoration('@username'),
                 ),
                 const SizedBox(height: 18),
+                _buildFormErrorBanner(),
                 ElevatedButton(
                   onPressed: () {
                     if (_hostNameController.text.trim().isEmpty ||
                         _hostPhoneController.text.trim().isEmpty ||
                         _hostSocialController.text.trim().isEmpty) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          backgroundColor: AppColors.terracotta,
-                          content: Text('Lengkapi Nama, Nomor WhatsApp, dan Instagram terlebih dahulu.'),
-                        ),
-                      );
+                      setState(() {
+                        _formErrorMessage = 'Lengkapi Nama, Nomor WhatsApp, dan Instagram terlebih dahulu.';
+                      });
                       return;
                     }
-                    setState(() => _wizardStep = 1);
+                    setState(() {
+                      _formErrorMessage = null;
+                      _wizardStep = 1;
+                    });
                   },
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppColors.forest,
@@ -1402,12 +1393,16 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
                   ),
                 ),
                 const SizedBox(height: 18),
+                _buildFormErrorBanner(),
                 Row(
                   children: [
                     Expanded(
                       flex: 2,
                       child: OutlinedButton(
-                        onPressed: () => setState(() => _wizardStep = 0),
+                        onPressed: () => setState(() {
+                          _formErrorMessage = null;
+                          _wizardStep = 0;
+                        }),
                         style: OutlinedButton.styleFrom(
                           foregroundColor: AppColors.forest,
                           side: const BorderSide(color: AppColors.sageBorder),
@@ -1423,15 +1418,15 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
                       child: ElevatedButton(
                         onPressed: () {
                           if (!_hasUploadedKtp) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                backgroundColor: AppColors.terracotta,
-                                content: Text('Selesaikan Upload KTP terlebih dahulu.'),
-                              ),
-                            );
+                            setState(() {
+                              _formErrorMessage = 'Selesaikan Upload KTP terlebih dahulu.';
+                            });
                             return;
                           }
-                          setState(() => _wizardStep = 2);
+                          setState(() {
+                            _formErrorMessage = null;
+                            _wizardStep = 2;
+                          });
                         },
                         style: ElevatedButton.styleFrom(
                           backgroundColor: AppColors.forest,
@@ -1865,7 +1860,8 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
                         TextField(
                           controller: _quotaMaxController,
                           keyboardType: TextInputType.number,
-                          decoration: _inputDecoration(),
+                          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                          decoration: _inputDecoration('8'),
                         ),
                       ],
                     ),
@@ -2294,12 +2290,16 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
               const SizedBox(height: 14),
 
               // Tombol Navigasi & Ajukan Verifikasi Admin
+              _buildFormErrorBanner(),
               Row(
                 children: [
                   Expanded(
                     flex: 2,
                     child: OutlinedButton(
-                      onPressed: () => setState(() => _wizardStep = 1),
+                      onPressed: () => setState(() {
+                        _formErrorMessage = null;
+                        _wizardStep = 1;
+                      }),
                       style: OutlinedButton.styleFrom(
                         foregroundColor: AppColors.forest,
                         side: const BorderSide(color: AppColors.sageBorder),

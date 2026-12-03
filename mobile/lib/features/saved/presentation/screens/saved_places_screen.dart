@@ -281,7 +281,8 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
   String _openTripFilterCategory = 'Semua';
   String _tripGoSearchQuery = '';
   List<OpenTripItem>? _customOpenTrips;
-  List<OpenTripItem> get _activeOpenTrips => _customOpenTrips ?? kMockOpenTrips;
+  List<OpenTripItem> get _activeOpenTrips =>
+      _customOpenTrips ??= List<OpenTripItem>.from(kMockOpenTrips);
 
 
 
@@ -3167,8 +3168,9 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
         allTrips: _activeOpenTrips,
         onTripCreated: (newTrip) {
           setState(() {
-            _customOpenTrips ??= List<OpenTripItem>.from(kMockOpenTrips);
-            _customOpenTrips!.insert(0, newTrip);
+            if (!_activeOpenTrips.any((t) => t.id == newTrip.id)) {
+              _activeOpenTrips.insert(0, newTrip);
+            }
           });
         },
         onTripsChanged: () => setState(() {}),

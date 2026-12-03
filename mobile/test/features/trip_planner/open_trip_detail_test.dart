@@ -176,14 +176,30 @@ void main() {
 
     testWidgets('6. OpenTripCreateSheet Langkah 2 hanya berisi Upload KTP tanpa Verifikasi Wajah', (tester) async {
       await tester.binding.setSurfaceSize(const Size(430, 932));
+      OpenTripItem? createdTrip;
 
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
-            body: OpenTripCreateSheet(onTripCreated: (_) {}),
+            body: Builder(
+              builder: (ctx) => ElevatedButton(
+                onPressed: () {
+                  showModalBottomSheet<void>(
+                    context: ctx,
+                    isScrollControlled: true,
+                    builder: (_) => OpenTripCreateSheet(
+                      onTripCreated: (trip) => createdTrip = trip,
+                    ),
+                  );
+                },
+                child: const Text('Buka Form'),
+              ),
+            ),
           ),
         ),
       );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Buka Form'));
       await tester.pumpAndSettle();
 
       // Verifikasi pill Langkah 2
@@ -235,6 +251,19 @@ void main() {
       expect(find.text('PERSIAPAN PENYELENGGARA'), findsOneWidget);
 
       // Uji Tarif Peserta memiliki prefix Rp, hint 0, dan format pemisah ribuan titik (.)
+      final submitBtn = find.text('Ajukan Verifikasi Admin');
+      await tester.ensureVisible(submitBtn);
+      await tester.pumpAndSettle();
+
+      // Klik Ajukan saat tarif kosong -> menampilkan error banner inline di dalam form
+      await tester.tap(submitBtn);
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Lengkapi Judul Trip Go dan Tarif Peserta terlebih dahulu.'),
+        findsOneWidget,
+      );
+      expect(createdTrip, isNull);
+
       final priceField = find.byKey(const Key('trip_go_price_field'));
       expect(priceField, findsOneWidget);
       expect(find.text('Rp'), findsOneWidget);
@@ -243,6 +272,15 @@ void main() {
       await tester.enterText(priceField, '150000');
       await tester.pumpAndSettle();
       expect(find.widgetWithText(TextField, '150.000'), findsOneWidget);
+
+      // Klik Ajukan setelah lengkap -> berhasil mengirim pengajuan verifikasi
+      await tester.ensureVisible(submitBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(submitBtn);
+      await tester.pumpAndSettle();
+      expect(createdTrip, isNotNull);
+      expect(createdTrip!.singleDestination, 'Kawasan Bahari Mandeh');
+      expect(createdTrip!.pricePerPerson, 150000);
     });
 
     testWidgets('7. Berbagi Trip Go menampilkan Poster Lokasi & Emas Minang seperti Beranda', (tester) async {
