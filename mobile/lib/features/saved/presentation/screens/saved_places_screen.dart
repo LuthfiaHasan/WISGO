@@ -43,6 +43,7 @@ import '../../../fe1_visual_map/map_explore_shunlu/map_explore_screen.dart';
 import '../../../fe1_visual_map/map_explore_shunlu/widgets/sumbar_real_map_widget.dart';
 import '../../../fe1_visual_map/models/destination_model.dart';
 import '../../../fe1_visual_map/offline_pocket/offline_pocket_screen.dart';
+import '../../../fe1_visual_map/offline_pocket/widgets/downloaded_offline_maps_section.dart';
 import '../../../fe1_visual_map/virtual_tour_360/virtual_tour_360_gallery_screen.dart';
 import '../../../fe1_visual_map/virtual_tour_360/virtual_tour_360_screen.dart';
 import '../../../booking/presentation/widgets/quick_booking_panel.dart';
@@ -186,8 +187,8 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
     {
       'label': 'Check-In',
       'labelEn': 'Check-In',
-      'icon': Icons.qr_code_scanner_rounded,
-      'activeIcon': Icons.qr_code_scanner_rounded,
+      'icon': Icons.where_to_vote_outlined,
+      'activeIcon': Icons.where_to_vote_rounded,
     },
     {
       'label': 'Peta',
@@ -1306,11 +1307,11 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
         'label': AppLocale.tr('Check-In', 'Check-In'),
         'fullTitle': AppLocale.tr('Check-In GPS & Challenge', 'GPS Check-In'),
         'subtitle': AppLocale.tr(
-          'Scan QR / lokasi wisata untuk kumpulkan XP & stempel',
-          'Scan QR / destination GPS to earn XP & stamps',
+          'Check-in dalam radius lokasi wisata untuk kumpulkan XP & stempel',
+          'Check in within destination GPS radius to earn XP & stamps',
         ),
         'section': 'Budaya, Keamanan & Paspor',
-        'icon': Icons.qr_code_scanner_rounded,
+        'icon': Icons.where_to_vote_rounded,
         'iconAsset': 'assets/images/ikon-kategori/cat_checkin.png',
         'iconColor': AppColors.success,
         'bgColor': AppColors.successBg,
@@ -6226,243 +6227,12 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
     );
   }
 
-  /// 4. Pantauan Jalur Utama & Keamanan
+  /// 4. Daftar Peta Offline yang Telah Diunduh
   Widget _buildPantauanJalurSumbarSection() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(
-              AppLocale.tr(
-                'Pantauan Jalur Utama Sumbar',
-                'Main Route Monitor',
-              ),
-              style: const TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w800,
-                color: AppColors.ink,
-                letterSpacing: -0.3,
-              ),
-            ),
-            GestureDetector(
-              onTap: () => Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => const HazardSosScreen(),
-                ),
-              ),
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 4,
-                ),
-                decoration: BoxDecoration(
-                  color: AppColors.dangerBg,
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: const Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.sos_rounded,
-                      size: 12,
-                      color: AppColors.danger,
-                    ),
-                    SizedBox(width: 4),
-                    Text(
-                      'Radar SOS →',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.danger,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 4),
-        Text(
-          AppLocale.tr(
-            'Kondisi tanjakan, tikungan & jalur rawan terkini.',
-            'Current steep slope, curve, and corridor safety status.',
-          ),
-          style: const TextStyle(
-            fontSize: 11,
-            color: AppColors.muted,
-          ),
-        ),
-        const SizedBox(height: 10),
-        Row(
-          children: [
-            Expanded(
-              child: _buildJalurCompactCard(
-                name: 'Sitinjau Lauik',
-                route: 'Padang – Solok',
-                statusLabel: 'Lancar',
-                note: 'Tanjakan licin',
-                slope: '24°',
-                dotColor: AppColors.success,
-                badgeBg: AppColors.successBorder,
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: _buildJalurCompactCard(
-                name: 'Kelok 9',
-                route: 'Payakumbuh – Riau',
-                statusLabel: 'Lancar',
-                note: 'Ramai wisatawan',
-                slope: '12°',
-                dotColor: AppColors.success,
-                badgeBg: AppColors.successBorder,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        Row(
-          children: [
-            Expanded(
-              child: _buildJalurCompactCard(
-                name: 'Kelok 44',
-                route: 'Maninjau, Agam',
-                statusLabel: 'Hati-hati',
-                note: '44 tikungan curam',
-                slope: '22°',
-                dotColor: AppColors.warning,
-                badgeBg: AppColors.warningBg,
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: _buildJalurCompactCard(
-                name: 'Lembah Anai',
-                route: 'Padang Panjang',
-                statusLabel: 'Lancar',
-                note: 'Debit air normal',
-                slope: '18°',
-                dotColor: AppColors.success,
-                badgeBg: AppColors.successBorder,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 14),
-
-        // Quick Actions: Radar Grup & Aduan Jalur
-        Row(
-          children: [
-            Expanded(
-              child: _buildPetaQuickToolCard(
-                icon: Icons.radar_rounded,
-                iconBg: const Color(0xFFE6F0FA),
-                iconColor: AppColors.info,
-                title: AppLocale.tr('Radar Grup', 'Group Radar'),
-                subtitle: AppLocale.tr(
-                  'Pantau rombongan',
-                  'Track group GPS',
-                ),
-                onTap: _openLiveGroupTrackingModal,
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: _buildPetaQuickToolCard(
-                icon: Icons.shield_outlined,
-                iconBg: AppColors.warningBg,
-                iconColor: AppColors.warningDark,
-                title: AppLocale.tr('Aduan Jalur', 'Route Report'),
-                subtitle: AppLocale.tr(
-                  'Pungli & jalan rusak',
-                  'Illegal fees & hazards',
-                ),
-                onTap: () => _openLaporPungliModal(tab: 'pungli'),
-              ),
-            ),
-          ],
-        ),
-      ],
-    );
+    return const DownloadedOfflineMapsSection();
   }
 
-  Widget _buildPetaQuickToolCard({
-    required IconData icon,
-    required Color iconBg,
-    required Color iconColor,
-    required String title,
-    required String subtitle,
-    required VoidCallback onTap,
-  }) {
-    return Material(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(16),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(16),
-        child: Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: AppColors.warmBorder),
-            boxShadow: [
-              BoxShadow(
-                color: AppColors.ink.withValues(alpha: 0.03),
-                blurRadius: 8,
-                offset: const Offset(0, 3),
-              ),
-            ],
-          ),
-          child: Row(
-            children: [
-              Container(
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(
-                  color: iconBg,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(icon, color: iconColor, size: 20),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.ink,
-                      ),
-                    ),
-                    const SizedBox(height: 1),
-                    Text(
-                      subtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: AppColors.muted,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
+  // ignore: unused_element
   Widget _buildJalurCompactCard({
     required String name,
     required String route,
@@ -6607,7 +6377,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                 top: 0,
                 left: 0,
                 right: 0,
-                height: 144,
+                height: 174,
                 child: ColorFiltered(
                   colorFilter: isClosed
                       ? const ColorFilter.matrix(<double>[
@@ -6633,10 +6403,10 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                         left: 0,
                         right: 0,
                         bottom: 0,
-                        height: 54,
+                        height: 44,
                         child: ClipRect(
                           child: ImageFiltered(
-                            imageFilter: ImageFilter.blur(sigmaX: 9, sigmaY: 9),
+                            imageFilter: ImageFilter.blur(sigmaX: 7, sigmaY: 7),
                             child: ShaderMask(
                               shaderCallback: (rect) => const LinearGradient(
                                 begin: Alignment.topCenter,
@@ -6678,7 +6448,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                           cardBg,
                           cardBg,
                         ],
-                        stops: const [0.0, 0.24, 0.43, 0.52, 1.0],
+                        stops: const [0.0, 0.36, 0.54, 0.63, 1.0],
                       ),
                     ),
                   ),
@@ -6855,64 +6625,6 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                                 ),
                               ),
                             ],
-                          ),
-                          const SizedBox(height: 7),
-                          // Deretan Ikon Fasilitas 3D Clay Sejajar Penuh Kiri-Kanan
-                          ColorFiltered(
-                            colorFilter: isClosed
-                                ? const ColorFilter.matrix(<double>[
-                                    0.2126, 0.7152, 0.0722, 0, 0,
-                                    0.2126, 0.7152, 0.0722, 0, 0,
-                                    0.2126, 0.7152, 0.0722, 0, 0,
-                                    0,      0,      0,      1, 0,
-                                  ])
-                                : const ColorFilter.mode(Colors.transparent, BlendMode.dst),
-                            child: SizedBox(
-                              height: 27,
-                              child: Row(
-                                children: List.generate(
-                                  place.facilities.take(5).length,
-                                  (fIdx) {
-                                    final fac = place.facilities[fIdx];
-                                    final totalFac = place.facilities.take(5).length;
-                                    return Expanded(
-                                      child: Padding(
-                                        padding: EdgeInsets.only(
-                                          right: fIdx == totalFac - 1 ? 0 : 4,
-                                        ),
-                                        child: Tooltip(
-                                          message: fac,
-                                          preferBelow: false,
-                                          child: InkWell(
-                                            onTap: () =>
-                                                _openFacilityDetailSheet(fac, place),
-                                            borderRadius: BorderRadius.circular(8),
-                                            child: Container(
-                                              height: 27,
-                                              decoration: BoxDecoration(
-                                                color: AppColors.creamSubtle
-                                                    .withValues(alpha: 0.85),
-                                                borderRadius: BorderRadius.circular(8),
-                                                border: Border.all(
-                                                  color: AppColors.warmBorder
-                                                      .withValues(alpha: 0.8),
-                                                ),
-                                              ),
-                                              alignment: Alignment.center,
-                                              child: WisgoFacilityIcon(
-                                                facilityName: fac,
-                                                size: 17,
-                                                fallbackIcon: _getFacilityIcon(fac),
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    );
-                                  },
-                                ),
-                              ),
-                            ),
                           ),
                           const SizedBox(height: 8),
                           // 2 Tombol Aksi Sejajar Rapi
@@ -7267,51 +6979,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                             ),
                           ],
                         ),
-                        const SizedBox(width: 8),
-                        Flexible(
-                          child: SingleChildScrollView(
-                            scrollDirection: Axis.horizontal,
-                            reverse: true,
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: place.facilities.take(5).map((fac) {
-                                return Padding(
-                                  padding: const EdgeInsets.only(left: 5),
-                                  child: Tooltip(
-                                    message: fac,
-                                    preferBelow: false,
-                                    child: MouseRegion(
-                                      cursor: SystemMouseCursors.click,
-                                      child: InkWell(
-                                        onTap: () =>
-                                            _openFacilityDetailSheet(fac, place),
-                                        borderRadius: BorderRadius.circular(8),
-                                        child: Container(
-                                          width: 30,
-                                          height: 30,
-                                          decoration: BoxDecoration(
-                                            color: AppColors.creamSubtle.withValues(alpha: 0.82),
-                                            borderRadius: BorderRadius.circular(9),
-                                            border: Border.all(
-                                              color: AppColors.warmBorder
-                                                  .withValues(alpha: 0.85),
-                                            ),
-                                          ),
-                                          alignment: Alignment.center,
-                                          child: WisgoFacilityIcon(
-                                            facilityName: fac,
-                                            size: 19,
-                                            fallbackIcon: _getFacilityIcon(fac),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                );
-                              }).toList(),
-                            ),
-                          ),
-                        ),
+
                       ],
                     ),
                     const SizedBox(height: 10),
@@ -7713,6 +7381,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
   // ===========================================================================
   // MODAL 5: LAPORAN SATGAS SABER PUNGLI & FASILITAS RUSAK (ITEM 9)
   // ===========================================================================
+  // ignore: unused_element
   void _openLaporPungliModal({String tab = 'pungli'}) {
     _runWithAuthGuard(
       title: 'Masuk untuk Lapor Pungli',
@@ -7849,6 +7518,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
   // ===========================================================================
   // MODAL 9: PANTAU LOKASI ROMBONGAN (ITEM 17)
   // ===========================================================================
+  // ignore: unused_element
   void _openLiveGroupTrackingModal() {
     showModalBottomSheet(
       context: context,
@@ -7918,6 +7588,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
   // ===========================================================================
   // MODAL 13: DETAIL FASILITAS LINGKUNGAN KAWASAN (DENGAN HOVER & DETAIL)
   // ===========================================================================
+  // ignore: unused_element
   void _openFacilityDetailSheet(String facName, SavedDestinationModel place) {
     String detailText;
     final lower = facName.toLowerCase();
@@ -8727,8 +8398,8 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                         const SizedBox(height: 4),
                         Text(
                           AppLocale.tr(
-                            'Check-in GPS di kawasan wisata (< 500m) untuk mengumpulkan stempel resmi nagari & naik peringkat.',
-                            'Check in via GPS at attractions (< 500m) to collect official village stamps & level up.',
+                            'Check-in GPS di kawasan wisata (< 100m) untuk mengumpulkan stempel resmi nagari & naik peringkat.',
+                            'Check in via GPS at attractions (< 100m) to collect official village stamps & level up.',
                           ),
                           style: const TextStyle(
                             fontSize: 11.5,

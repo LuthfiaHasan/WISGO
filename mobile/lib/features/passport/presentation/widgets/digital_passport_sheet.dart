@@ -207,7 +207,7 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
 
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('📍 Koordinat GPS Terverifikasi (<500m)! Stempel & Lencana Resmi Berhasil Ditambahkan.'),
+            content: Text('📍 Koordinat GPS Terverifikasi (<100m)! Stempel & Lencana Resmi Berhasil Ditambahkan.'),
             backgroundColor: AppColors.forest,
           ),
         );
@@ -917,7 +917,7 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                             ),
                             const SizedBox(height: 5),
                             Text(
-                              'Selesaikan tantangan resmi dengan tiba di lokasi wisata dan scan check-in GPS (<500m). Penuhi 10/10 stempel untuk membuka Sertifikat Digital & Reward Resmi Dispar.',
+                              'Selesaikan tantangan resmi dengan tiba di dalam radius lokasi wisata (<100m) dan lakukan check-in GPS. Penuhi 10/10 stempel untuk membuka Sertifikat Digital & Reward Resmi Dispar.',
                               style: TextStyle(
                                 fontSize: 11,
                                 color: Colors.white.withValues(alpha: 0.8),
@@ -1357,7 +1357,7 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                               child: Text(
                                 b.isUnlocked
                                     ? (b.unlockDate ?? 'Terverifikasi GPS')
-                                    : '${(b.distanceMeters / 1000).toStringAsFixed(1)} km • Scan GPS',
+                                    : '${(b.distanceMeters / 1000).toStringAsFixed(1)} km • Radius GPS',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(

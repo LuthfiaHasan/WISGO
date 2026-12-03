@@ -4,7 +4,6 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/auth_guard_dialog.dart';
 import '../../../core/widgets/wisgo_destination_image.dart';
 import '../../../core/widgets/wisgo_facility_icon.dart';
-import '../../../core/widgets/crowd_badge.dart';
 import '../../auth/presentation/screens/login_screen.dart';
 import '../../auth/services/auth_session.dart';
 import '../../fair_price/data/models/fair_price_tariff_model.dart';
@@ -18,7 +17,7 @@ import '../offline_pocket/widgets/save_offline_map_sheet.dart';
 import 'widgets/destination_share_poster_sheet.dart';
 
 /// Halaman Panduan & Detail Lengkap Destinasi (FE-1)
-/// Tampilan clean, terstruktur dalam 3 tab (Panduan, Tarif & Fasilitas, Ulasan)
+/// Tampilan clean, terstruktur dalam 2 tab (Panduan & Ulasan)
 /// agar informatif, visual, dan tidak monoton.
 class DestinationDetailScreen extends StatefulWidget {
   final DestinationModel destination;
@@ -48,7 +47,7 @@ class DestinationDetailScreen extends StatefulWidget {
 class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
   bool _isSavedOffline = false;
   late bool _isBookmarked;
-  int _selectedSection = 0; // 0: Panduan, 1: Tarif & Fasilitas, 2: Ulasan
+  int _selectedSection = 0; // 0: Panduan, 1: Ulasan
   late SavedDestinationModel _matchedPlace;
   late List<UserReview> _reviews;
   int _extraReviewsCount = 0;
@@ -58,7 +57,7 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
     super.initState();
     DestinationClosureReportService.instance.closedDestinations
         .addListener(_onClosureChanged);
-    _selectedSection = widget.initialSection.clamp(0, 2);
+    _selectedSection = widget.initialSection >= 1 ? 1 : 0;
     _isBookmarked = widget.initialBookmarked;
     _matchedPlace = widget.fullData ??
         kAllSumbarDestinations.firstWhere(
@@ -254,7 +253,7 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                     },
                   ),
 
-                  // Segmented Switcher: Panduan | Tarif & Fasilitas | Ulasan
+                  // Segmented Switcher: Panduan | Ulasan
                   _buildSectionSwitcher(),
                   const SizedBox(height: 18),
 
@@ -265,9 +264,7 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                     switchOutCurve: Curves.easeIn,
                     child: _selectedSection == 0
                         ? _buildPanduanSection(dest, medan)
-                        : _selectedSection == 1
-                            ? _buildTarifFasilitasSection()
-                            : _buildUlasanSection(),
+                        : _buildUlasanSection(),
                   ),
                 ],
               ),
@@ -387,35 +384,6 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                       vertical: 4,
                     ),
                     decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.2),
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(
-                          Icons.star_rounded,
-                          color: Colors.amber,
-                          size: 13,
-                        ),
-                        const SizedBox(width: 3),
-                        Text(
-                          '${_matchedPlace.rating}',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
                       color: Colors.black.withValues(alpha: 0.45),
                       borderRadius: BorderRadius.circular(999),
                       border: Border.all(
@@ -448,7 +416,8 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                   ),
                 ],
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 10),
+              // Nama Destinasi & Rating diletakkan di bagian bawah di dalam foto hero
               Text(
                 dest.name,
                 maxLines: 2,
@@ -461,7 +430,7 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                   height: 1.2,
                 ),
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: 6),
               Row(
                 children: [
                   const Icon(
@@ -482,6 +451,39 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                       ),
                     ),
                   ),
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 9,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.42),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.28),
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.star_rounded,
+                          color: Colors.amber,
+                          size: 14,
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          '${_matchedPlace.rating}',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ],
               ),
             ],
@@ -494,7 +496,6 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
   Widget _buildSectionSwitcher() {
     final labels = [
       'Panduan',
-      'Tarif & Fasilitas',
       'Ulasan (${_reviews.length})',
     ];
 
@@ -730,7 +731,7 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
         ),
         const SizedBox(height: 16),
 
-        // 4 Statistik Keputusan (Grid 2x2 Visual Tanpa Nomor Kaku)
+        // Ringkasan Perjalanan (Jarak Tempuh & Estimasi Waktu)
         const Text(
           'Ringkasan Perjalanan',
           style: TextStyle(
@@ -744,7 +745,7 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
         _buildFourStatsGrid(dest),
         const SizedBox(height: 18),
 
-        // 5 Indikator Kesiapan Medan (Visual Grid Cards — Tidak Monoton)
+        // 4 Indikator Kesiapan Medan Lapangan (Sinkron dengan Form Usul)
         const Text(
           'Kesiapan Medan Lapangan',
           style: TextStyle(
@@ -758,9 +759,17 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
         _buildFiveMedanGrid(medan),
         const SizedBox(height: 18),
 
+        // Fasilitas Kawasan (Dipindahkan ke Tab Panduan)
+        _buildFacilitiesSectionCard(),
+        const SizedBox(height: 18),
+
         // Tips Menjaga Tempat Ini
         _buildTipsCard(dest.tips),
         const SizedBox(height: 18),
+
+        // Suara Wisatawan • Lapor Kendala Lapangan (Dipindahkan ke Tab Panduan)
+        _buildNegativeReportCard(),
+        const SizedBox(height: 14),
 
         // Lapor Lokasi Tutup / Bencana Alam (Galodo/Banjir)
         _buildReportClosureCard(),
@@ -768,17 +777,25 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
     );
   }
 
-  String _formatEntryFeeDisplay(String raw) {
-    final trimmed = raw.trim();
-    final match = RegExp(r'^Rp\s*(\d{4,})$', caseSensitive: false)
-        .firstMatch(trimmed);
-    if (match == null) return trimmed;
-    final digits = match.group(1)!;
-    final formatted = digits.replaceAllMapped(
-      RegExp(r'(\d)(?=(\d{3})+(?!\d))'),
-      (m) => '${m[1]}.',
-    );
-    return 'Rp $formatted';
+  String _clarifyVehicleAccess(String raw) {
+    final clean = raw.trim();
+    final low = clean.toLowerCase();
+    if (low.contains('bus') && low.contains('mobil')) {
+      return 'Mobil & Bus Pariwisata OK';
+    }
+    if (low == 'mobil ok' || low == 'mobil' || low.contains('mobil pribadi')) {
+      return 'Mobil Pribadi OK';
+    }
+    if (low.contains('motor') && low.contains('jalan kaki')) {
+      return 'Hanya Motor / Jalan Kaki';
+    }
+    if (low.contains('motor')) {
+      return 'Hanya Motor / Jalan Kaki';
+    }
+    if (low.contains('jalan kaki') || low.contains('perahu')) {
+      return clean;
+    }
+    return clean.isEmpty ? 'Mobil Pribadi OK' : clean;
   }
 
   Widget _buildFourStatsGrid(DestinationModel dest) {
@@ -825,31 +842,6 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
               fontWeight: FontWeight.w800,
               color: AppColors.ink,
               height: 1.2,
-            ),
-          ),
-        ),
-        _buildStatTile(
-          assetPath: 'assets/images/ikon-detail/det_keramaian.png',
-          fallbackIcon: Icons.people_alt_outlined,
-          iconColor: AppColors.goldMinang,
-          iconBg: AppColors.warningBg,
-          label: 'Keramaian',
-          child: CrowdBadge(level: dest.crowdLevelEnum),
-        ),
-        _buildStatTile(
-          assetPath: 'assets/images/ikon-detail/det_tiket.png',
-          fallbackIcon: Icons.confirmation_number_outlined,
-          iconColor: AppColors.forest,
-          iconBg: AppColors.sage,
-          label: 'Tiket Masuk',
-          child: Text(
-            _formatEntryFeeDisplay(dest.entryFee),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w800,
-              color: AppColors.forest,
             ),
           ),
         ),
@@ -929,13 +921,13 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
         asset: 'assets/images/ikon-detail/det_kendaraan.png',
         icon: Icons.directions_car_filled_outlined,
         title: 'Akses Kendaraan',
-        value: medan.vehicleAccess,
+        value: _clarifyVehicleAccess(medan.vehicleAccess),
         color: AppColors.forest,
       ),
       (
         asset: 'assets/images/ikon-fasilitas/fac_trekking.png',
         icon: Icons.nordic_walking_outlined,
-        title: 'Trekking',
+        title: 'Level Jalur',
         value: medan.trekkingLevel,
         color: medan.trekkingLevel.contains('Ekstrem')
             ? AppColors.terracotta
@@ -961,89 +953,19 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
       ),
     ];
 
-    return Column(
-      children: [
-        GridView(
-          padding: EdgeInsets.zero,
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 2,
-            mainAxisSpacing: 10,
-            crossAxisSpacing: 10,
-            mainAxisExtent: 82,
-          ),
-          children: items.map((item) {
-            return Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.78),
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(
-                  color: AppColors.warmBorder.withValues(alpha: 0.85),
-                ),
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    width: 36,
-                    height: 36,
-                    decoration: BoxDecoration(
-                      color: item.color.withValues(alpha: 0.11),
-                      borderRadius: BorderRadius.circular(11),
-                    ),
-                    alignment: Alignment.center,
-                    child: Image.asset(
-                      item.asset,
-                      width: 23,
-                      height: 23,
-                      fit: BoxFit.contain,
-                      filterQuality: FilterQuality.medium,
-                      errorBuilder: (_, __, ___) =>
-                          Icon(item.icon, size: 17, color: item.color),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Text(
-                          item.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.muted,
-                          ),
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          item.value,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w800,
-                            color: item.color,
-                            height: 1.2,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            );
-          }).toList(),
-        ),
-        const SizedBox(height: 10),
-        // Indikator ke-5 (Fasilitas Umum) full-width agar rapi dan simetris
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+    return GridView(
+      padding: EdgeInsets.zero,
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 2,
+        mainAxisSpacing: 10,
+        crossAxisSpacing: 10,
+        mainAxisExtent: 86,
+      ),
+      children: items.map((item) {
+        return Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           decoration: BoxDecoration(
             color: Colors.white.withValues(alpha: 0.78),
             borderRadius: BorderRadius.circular(18),
@@ -1054,46 +976,49 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
           child: Row(
             children: [
               Container(
-                width: 38,
-                height: 38,
+                width: 36,
+                height: 36,
                 decoration: BoxDecoration(
-                  color: AppColors.sage.withValues(alpha: 0.72),
-                  borderRadius: BorderRadius.circular(12),
+                  color: item.color.withValues(alpha: 0.11),
+                  borderRadius: BorderRadius.circular(11),
                 ),
                 alignment: Alignment.center,
                 child: Image.asset(
-                  'assets/images/ikon-fasilitas/fac_toilet.png',
+                  item.asset,
                   width: 23,
                   height: 23,
                   fit: BoxFit.contain,
                   filterQuality: FilterQuality.medium,
-                  errorBuilder: (_, __, ___) => const Icon(
-                    Icons.wc_outlined,
-                    size: 18,
-                    color: AppColors.forest,
-                  ),
+                  errorBuilder: (_, __, ___) =>
+                      Icon(item.icon, size: 17, color: item.color),
                 ),
               ),
               const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    const Text(
-                      'Fasilitas Umum',
-                      style: TextStyle(
-                        fontSize: 11.5,
+                    Text(
+                      item.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 11,
                         fontWeight: FontWeight.w600,
                         color: AppColors.muted,
                       ),
                     ),
-                    const SizedBox(height: 2),
+                    const SizedBox(height: 3),
                     Text(
-                      medan.facilities,
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.ink,
+                      item.value,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        color: item.color,
+                        height: 1.2,
                       ),
                     ),
                   ],
@@ -1101,8 +1026,8 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
               ),
             ],
           ),
-        ),
-      ],
+        );
+      }).toList(),
     );
   }
 
@@ -1432,187 +1357,142 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
     );
   }
 
-  Widget _buildTarifFasilitasSection() {
-    return Column(
-      key: const ValueKey('tab-tarif'),
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        // Fasilitas Lengkap
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.all(15),
-          decoration: BoxDecoration(
-            color: AppColors.bgCard,
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: AppColors.warmBorder),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+  /// Kartu Fasilitas Kawasan (dipindahkan dari Tab Tarif ke Tab Panduan)
+  Widget _buildFacilitiesSectionCard() {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(15),
+      decoration: BoxDecoration(
+        color: AppColors.bgCard,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppColors.warmBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Row(
             children: [
-              const Text(
-                'Lingkup Fasilitas Kawasan',
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.ink,
-                ),
+              Icon(
+                Icons.widgets_outlined,
+                size: 17,
+                color: AppColors.forest,
               ),
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: _matchedPlace.facilities.map((fac) {
-                  return Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 6,
-                    ),
-                    decoration: BoxDecoration(
-                      color: AppColors.cream,
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: AppColors.warmBorder),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        WisgoFacilityIcon(
-                          facilityName: fac,
-                          size: 18,
-                          fallbackIcon: _getFacilityIcon(fac),
-                        ),
-                        const SizedBox(width: 6),
-                        Flexible(
-                          child: Text(
-                            fac,
-                            style: const TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.forest,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  );
-                }).toList(),
+              SizedBox(width: 7),
+              Expanded(
+                child: Text(
+                  'Fasilitas di Kawasan Wisata',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.ink,
+                  ),
+                ),
               ),
             ],
           ),
-        ),
-        const SizedBox(height: 14),
-
-        // Rincian Biaya Resmi Sesuai Perda
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.all(15),
-          decoration: BoxDecoration(
-            color: AppColors.bgCard,
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: AppColors.warmBorder),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Rincian Biaya Resmi',
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.ink,
-                ),
-              ),
-              const SizedBox(height: 3),
-              Text(
-                _matchedPlace.perdaRef,
-                style: const TextStyle(
-                  fontSize: 11,
-                  color: AppColors.muted,
-                ),
-              ),
-              const SizedBox(height: 12),
-              ...List.generate(_matchedPlace.verticalFees.length, (idx) {
-                final fee = _matchedPlace.verticalFees[idx];
-                return Container(
-                  padding: EdgeInsets.only(top: idx > 0 ? 10 : 0),
-                  margin: EdgeInsets.only(top: idx > 0 ? 10 : 0),
-                  decoration: idx > 0
-                      ? const BoxDecoration(
-                          border: Border(
-                            top: BorderSide(color: AppColors.warmBorder),
-                          ),
-                        )
-                      : null,
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              fee.label,
-                              style: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.ink,
-                              ),
-                            ),
-                            Text(
-                              fee.sub,
-                              style: const TextStyle(
-                                fontSize: 11,
-                                color: AppColors.muted,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Text(
-                        fee.price,
-                        style: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.forest,
-                          fontFeatures: [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              }),
-              const SizedBox(height: 12),
-              Container(
-                width: double.infinity,
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: _matchedPlace.facilities.map((fac) {
+              return Container(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 10,
-                  vertical: 8,
+                  vertical: 6,
                 ),
                 decoration: BoxDecoration(
-                  color: AppColors.creamSubtle,
-                  borderRadius: BorderRadius.circular(10),
+                  color: AppColors.cream,
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: AppColors.warmBorder),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    WisgoFacilityIcon(
+                      facilityName: fac,
+                      size: 18,
+                      fallbackIcon: _getFacilityIcon(fac),
+                    ),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        fac,
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.forest,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }).toList(),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Kartu Laporan Hal Negatif di Tempat Wisata (dipindahkan ke Tab Panduan)
+  Widget _buildNegativeReportCard() {
+    if (widget.fe2FairPriceSlot != null) {
+      return widget.fe2FairPriceSlot!;
+    }
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.coralTint.withValues(alpha: 0.6),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: AppColors.terracotta.withValues(alpha: 0.28),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(12),
                   border: Border.all(
-                    color: AppColors.warmBorder.withValues(alpha: 0.9),
+                    color: AppColors.terracotta.withValues(alpha: 0.22),
                   ),
                 ),
-                child: const Row(
+                alignment: Alignment.center,
+                child: const Icon(
+                  Icons.campaign_rounded,
+                  size: 20,
+                  color: AppColors.terracotta,
+                ),
+              ),
+              const SizedBox(width: 10),
+              const Expanded(
+                child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(
-                      Icons.info_outline_rounded,
-                      size: 14,
-                      color: AppColors.muted,
+                    Text(
+                      'Suara Wisatawan • Lapor Kendala Lapangan',
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.ink,
+                      ),
                     ),
-                    SizedBox(width: 7),
-                    Expanded(
-                      child: Text(
-                        'Catatan: Harga tiket dan retribusi dapat berubah sewaktu-waktu sesuai kebijakan pengelola.',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontStyle: FontStyle.italic,
-                          color: AppColors.muted,
-                          height: 1.38,
-                        ),
+                    SizedBox(height: 2),
+                    Text(
+                      'Menemui hal negatif, pungli, atau fasilitas rusak di tempat wisata? Laporkan langsung agar segera ditindak.',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: AppColors.muted,
+                        height: 1.35,
                       ),
                     ),
                   ],
@@ -1620,143 +1500,81 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
               ),
             ],
           ),
-        ),
-                const SizedBox(height: 12),
-                // Kartu Laporan Langsung di Bagian Luar (Anti-Pungli & Fasilitas Rusak — Tanpa Barometer)
-                if (widget.fe2FairPriceSlot != null) ...[
-                  const SizedBox(height: 4),
-                  widget.fe2FairPriceSlot!,
-                ] else
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: AppColors.coralTint.withValues(alpha: 0.6),
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(
-                        color: AppColors.terracotta.withValues(alpha: 0.28),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: SizedBox(
+                  height: 40,
+                  child: ElevatedButton.icon(
+                    onPressed: () => _openDirectReportSheet(
+                      initialTab: 'pungli',
+                    ),
+                    icon: const Icon(
+                      Icons.report_gmailerrorred_rounded,
+                      size: 15,
+                    ),
+                    label: const Text(
+                      'Lapor Hal Negatif',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11.8,
+                        fontWeight: FontWeight.w800,
                       ),
                     ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Container(
-                              width: 36,
-                              height: 36,
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                borderRadius: BorderRadius.circular(11),
-                                border: Border.all(
-                                  color: AppColors.terracotta.withValues(alpha: 0.2),
-                                ),
-                              ),
-                              alignment: Alignment.center,
-                              child: const Icon(
-                                Icons.report_gmailerrorred_rounded,
-                                size: 19,
-                                color: AppColors.terracotta,
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            const Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'Lapor Pungli & Fasilitas Rusak',
-                                    style: TextStyle(
-                                      fontSize: 13.5,
-                                      fontWeight: FontWeight.w800,
-                                      color: AppColors.ink,
-                                    ),
-                                  ),
-                                  SizedBox(height: 2),
-                                  Text(
-                                    'Temui tarif tidak wajar atau fasilitas rusak? Laporkan langsung ke Satgas Dispar Sumbar.',
-                                    style: TextStyle(
-                                      fontSize: 11.5,
-                                      color: AppColors.muted,
-                                      height: 1.35,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: SizedBox(
-                                height: 40,
-                                child: ElevatedButton.icon(
-                                  onPressed: () => _openDirectReportSheet(
-                                    initialTab: 'pungli',
-                                  ),
-                                  icon: const Icon(
-                                    Icons.gavel_rounded,
-                                    size: 15,
-                                  ),
-                                  label: const Text(
-                                    'Lapor Pungli',
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w800,
-                                    ),
-                                  ),
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: AppColors.terracotta,
-                                    foregroundColor: Colors.white,
-                                    elevation: 0,
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(12),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: SizedBox(
-                                height: 40,
-                                child: OutlinedButton.icon(
-                                  onPressed: () => _openDirectReportSheet(
-                                    initialTab: 'fasilitas',
-                                  ),
-                                  icon: const Icon(
-                                    Icons.build_circle_outlined,
-                                    size: 15,
-                                    color: AppColors.forest,
-                                  ),
-                                  label: const Text(
-                                    'Fasilitas Rusak',
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w700,
-                                      color: AppColors.forest,
-                                    ),
-                                  ),
-                                  style: OutlinedButton.styleFrom(
-                                    backgroundColor: Colors.white,
-                                    side: const BorderSide(
-                                      color: AppColors.sageBorder,
-                                    ),
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(12),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.terracotta,
+                      foregroundColor: Colors.white,
+                      elevation: 0,
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
                     ),
                   ),
-      ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: SizedBox(
+                  height: 40,
+                  child: OutlinedButton.icon(
+                    onPressed: () => _openDirectReportSheet(
+                      initialTab: 'fasilitas',
+                    ),
+                    icon: const Icon(
+                      Icons.build_circle_outlined,
+                      size: 15,
+                      color: AppColors.forest,
+                    ),
+                    label: const Text(
+                      'Fasilitas Rusak',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11.8,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.forest,
+                      ),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      backgroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      side: const BorderSide(
+                        color: AppColors.sageBorder,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 
