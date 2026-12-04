@@ -3,21 +3,6 @@ import 'package:flutter/services.dart';
 import '../../../../core/localization/app_locale.dart';
 import '../../../../core/theme/app_colors.dart';
 
-/// Daftar standar Kategori Wisatawan yang konsisten di Lengkapi Profil & Edit Profil.
-const List<String> kWisgoTravelerRoles = [
-  'Wisatawan Nusantara',
-  'Wisatawan Lokal Sumbar',
-  'International Traveler',
-];
-
-/// Daftar standar Hubungan Kontak Darurat di Lengkapi Profil & Edit Profil.
-const List<String> kWisgoEmergencyRelations = [
-  'Orang Tua',
-  'Pasangan',
-  'Saudara',
-  'Teman',
-];
-
 /// Mengambil angka lokal Indonesia tanpa prefiks `+62`, `62`, atau `0`.
 String extractIndonesianLocalDigits(String raw) {
   final digits = raw.replaceAll(RegExp(r'\D'), '');
@@ -46,16 +31,12 @@ class EmergencyContactCard extends StatefulWidget {
     super.key,
     required this.nameController,
     required this.phoneDigitsController,
-    required this.selectedRelation,
-    required this.onRelationChanged,
     this.onChanged,
     this.onInfoTap,
   });
 
   final TextEditingController nameController;
   final TextEditingController phoneDigitsController;
-  final String selectedRelation;
-  final ValueChanged<String> onRelationChanged;
   final VoidCallback? onChanged;
   final VoidCallback? onInfoTap;
 
@@ -205,47 +186,7 @@ class _EmergencyContactCardState extends State<EmergencyContactCard> {
 
           const SizedBox(height: 11),
 
-          // Hubungan (ringkas 1 wrap — krem & hijau selaras dengan card di atasnya)
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: kWisgoEmergencyRelations.map((rel) {
-              final active = widget.selectedRelation == rel;
-              return InkWell(
-                onTap: () {
-                  widget.onRelationChanged(rel);
-                  widget.onChanged?.call();
-                },
-                borderRadius: BorderRadius.circular(999),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 160),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 5.5,
-                  ),
-                  decoration: BoxDecoration(
-                    color: active ? AppColors.forest : Colors.white,
-                    borderRadius: BorderRadius.circular(999),
-                    border: Border.all(
-                      color: active ? AppColors.forest : AppColors.warmBorder,
-                    ),
-                  ),
-                  child: Text(
-                    rel,
-                    style: TextStyle(
-                      fontSize: 11.2,
-                      fontWeight: active ? FontWeight.w700 : FontWeight.w600,
-                      color: active ? Colors.white : AppColors.ink,
-                    ),
-                  ),
-                ),
-              );
-            }).toList(),
-          ),
-
-          const SizedBox(height: 11),
-
-          // Input Nama Kontak Darurat (tanpa contoh nama, selaras krem-putih)
+          // Input Nama Kontak Darurat (selaras dengan kontrak BE: emergency_contact_name)
           TextField(
             controller: widget.nameController,
             textCapitalization: TextCapitalization.words,
@@ -402,68 +343,6 @@ class _EmergencyContactCardState extends State<EmergencyContactCard> {
   }
 }
 
-/// Pemilih Kategori Wisatawan yang simpel (1 baris 3 segmen rapi)
-/// dan seragam di Lengkapi Profil & Edit Profil.
-class TravelerRoleSelector extends StatelessWidget {
-  const TravelerRoleSelector({
-    super.key,
-    required this.selectedRole,
-    required this.onSelected,
-  });
-
-  final String selectedRole;
-  final ValueChanged<String> onSelected;
-
-  static const List<({String value, String shortLabel})> _items = [
-    (value: 'Wisatawan Lokal Sumbar', shortLabel: 'Lokal Sumbar'),
-    (value: 'Wisatawan Nusantara', shortLabel: 'Nusantara'),
-    (value: 'International Traveler', shortLabel: 'Mancanegara'),
-  ];
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: AppColors.cream.withValues(alpha: 0.72),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.warmBorder),
-      ),
-      child: Row(
-        children: _items.map((item) {
-          final active = selectedRole == item.value;
-          return Expanded(
-            child: InkWell(
-              onTap: () => onSelected(item.value),
-              borderRadius: BorderRadius.circular(10),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 170),
-                curve: Curves.easeOutCubic,
-                padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 4),
-                decoration: BoxDecoration(
-                  color: active ? AppColors.forest : Colors.transparent,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                alignment: Alignment.center,
-                child: Text(
-                  item.shortLabel,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: active ? FontWeight.w700 : FontWeight.w600,
-                    color: active ? Colors.white : AppColors.ink,
-                  ),
-                ),
-              ),
-            ),
-          );
-        }).toList(),
-      ),
-    );
-  }
-}
-
 /// Dialog panduan profil terstruktur & informatif yang seragam antara
 /// "Kenapa Lengkapi Profil?" (Lengkapi Profil) dan "Bantuan Profil" (Edit Profil).
 Future<void> showProfileInfoGuideDialog(
@@ -565,8 +444,8 @@ Future<void> showProfileInfoGuideDialog(
                     iconBg: AppColors.sage,
                     iconColor: AppColors.forest,
                     title: AppLocale.tr(
-                      'Identitas, WA & Kategori',
-                      'Identity, WA & Category',
+                      'Nama & Nomor WhatsApp',
+                      'Name & WhatsApp Number',
                     ),
                     desc: AppLocale.tr(
                       'Digunakan untuk koordinasi Trip Go, ulasan destinasi, dan Paspor Digital WISGO.',

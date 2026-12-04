@@ -8,9 +8,9 @@ import '../../auth/presentation/screens/login_screen.dart';
 import '../../auth/services/auth_session.dart';
 import '../../fair_price/data/models/fair_price_tariff_model.dart';
 import '../../reports/presentation/widgets/destination_closure_report_sheet.dart';
-import '../../reports/presentation/widgets/lapor_pungli_sheet.dart';
 import '../../reports/services/destination_closure_report_service.dart';
 import '../../saved/services/destination_review_store.dart';
+import '../hazard_alert_sos/hazard_sos_screen.dart';
 import '../models/destination_model.dart';
 import '../offline_pocket/services/offline_map_tile_service.dart';
 import '../offline_pocket/widgets/save_offline_map_sheet.dart';
@@ -130,6 +130,12 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
     );
   }
 
+  void _openHazardSosScreen() {
+    Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const HazardSosScreen()),
+    );
+  }
+
   IconData _getFacilityIcon(String facility) {
     final f = facility.toLowerCase();
     if (f.contains('parkir')) return Icons.local_parking_rounded;
@@ -240,10 +246,8 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
               Padding(
                 padding: const EdgeInsets.only(right: 12),
                 child: Center(
-                  child: _buildHeroCircleAction(
-                    icon: Icons.flag_outlined,
-                    tooltip: 'Lapor Lokasi Tutup / Bencana',
-                    onTap: _openClosureReportSheet,
+                  child: _buildHeroSosAction(
+                    onTap: _openHazardSosScreen,
                   ),
                 ),
               ),
@@ -290,6 +294,53 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  /// Tombol pil SOS berwarna merah tegas di AppBar Detail Destinasi
+  /// (seragam tingginya 38px dengan tombol bulat di sebelahnya).
+  Widget _buildHeroSosAction({required VoidCallback onTap}) {
+    return Tooltip(
+      message: 'Darurat SOS & Laporan Bencana',
+      child: Material(
+        color: const Color(0xFFDC2626).withValues(alpha: 0.92),
+        shape: StadiumBorder(
+          side: BorderSide(
+            color: Colors.white.withValues(alpha: 0.32),
+            width: 1.0,
+          ),
+        ),
+        child: InkWell(
+          customBorder: const StadiumBorder(),
+          onTap: onTap,
+          child: const SizedBox(
+            height: 38,
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: 11),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.health_and_safety_rounded,
+                    size: 16,
+                    color: Colors.white,
+                  ),
+                  SizedBox(width: 4),
+                  Text(
+                    'SOS',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 0.5,
+                      color: Colors.white,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -1735,45 +1786,8 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
   }
 
   // ===========================================================================
-  // TAB 2: TARIF RESMI, FASILITAS & LAPORAN LANGSUNG (TANPA BAROMETER)
+  // FASILITAS & LAPORAN LANGSUNG KE PUSAT DARURAT SOS
   // ===========================================================================
-  void _openDirectReportSheet({String initialTab = 'pungli'}) {
-    _runWithAuthGuard(
-      title: 'Masuk untuk Kirim Laporan',
-      description:
-          'Masuk ke akun WISGO agar laporan pungli, ketidaksesuaian tarif, atau fasilitas rusak Anda tercatat resmi oleh Satgas Dispar Sumbar.',
-      onAllowed: () {
-        showModalBottomSheet<void>(
-          context: context,
-          isScrollControlled: true,
-          backgroundColor: Colors.transparent,
-          builder: (_) => LaporPungliSheet(
-            initialTab: initialTab,
-            onSubmitSuccess: (ticket) {
-              if (!mounted) return;
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  backgroundColor: AppColors.forest,
-                  behavior: SnackBarBehavior.floating,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  content: Text(
-                    'Laporan Resmi #$ticket berhasil diteruskan ke Satgas!',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: Colors.white,
-                    ),
-                  ),
-                ),
-              );
-            },
-          ),
-        );
-      },
-    );
-  }
 
   String _cleanFacilityLabel(String raw) {
     return raw
@@ -1956,7 +1970,7 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
     );
   }
 
-  /// Kartu Laporan Hal Negatif di Tempat Wisata (dipindahkan ke Tab Panduan)
+  /// Kartu Suara Wisatawan • Lapor Kendala Lapangan (langsung mengarah ke halaman Darurat SOS)
   Widget _buildNegativeReportCard() {
     if (widget.fe2FairPriceSlot != null) {
       return widget.fe2FairPriceSlot!;
@@ -1965,10 +1979,11 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
       width: double.infinity,
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: AppColors.coralTint.withValues(alpha: 0.6),
+        color: const Color(0xFFFEF2F2),
         borderRadius: BorderRadius.circular(18),
         border: Border.all(
-          color: AppColors.terracotta.withValues(alpha: 0.28),
+          color: const Color(0xFFDC2626).withValues(alpha: 0.32),
+          width: 1.1,
         ),
       ),
       child: Column(
@@ -1980,17 +1995,14 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                 width: 38,
                 height: 38,
                 decoration: BoxDecoration(
-                  color: Colors.white,
+                  color: const Color(0xFFDC2626),
                   borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: AppColors.terracotta.withValues(alpha: 0.22),
-                  ),
                 ),
                 alignment: Alignment.center,
                 child: const Icon(
-                  Icons.campaign_rounded,
+                  Icons.health_and_safety_rounded,
                   size: 20,
-                  color: AppColors.terracotta,
+                  color: Colors.white,
                 ),
               ),
               const SizedBox(width: 10),
@@ -2008,7 +2020,7 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                     ),
                     SizedBox(height: 2),
                     Text(
-                      'Menemui hal negatif, pungli, atau fasilitas rusak di tempat wisata? Laporkan langsung agar segera ditindak.',
+                      'Menemui kendala lapangan, pungli, cuaca ekstrem, atau kondisi darurat? Laporkan langsung melalui Pusat SOS.',
                       style: TextStyle(
                         fontSize: 11.5,
                         color: AppColors.muted,
@@ -2021,77 +2033,31 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
             ],
           ),
           const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: SizedBox(
-                  height: 40,
-                  child: ElevatedButton.icon(
-                    onPressed: () => _openDirectReportSheet(
-                      initialTab: 'pungli',
-                    ),
-                    icon: const Icon(
-                      Icons.report_gmailerrorred_rounded,
-                      size: 15,
-                    ),
-                    label: const Text(
-                      'Lapor Hal Negatif',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 11.8,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.terracotta,
-                      foregroundColor: Colors.white,
-                      elevation: 0,
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                  ),
+          SizedBox(
+            width: double.infinity,
+            height: 42,
+            child: ElevatedButton.icon(
+              onPressed: _openHazardSosScreen,
+              icon: const Icon(Icons.sos_rounded, size: 18),
+              label: const Text(
+                'Buka Darurat SOS & Laporan',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w800,
                 ),
               ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: SizedBox(
-                  height: 40,
-                  child: OutlinedButton.icon(
-                    onPressed: () => _openDirectReportSheet(
-                      initialTab: 'fasilitas',
-                    ),
-                    icon: const Icon(
-                      Icons.build_circle_outlined,
-                      size: 15,
-                      color: AppColors.forest,
-                    ),
-                    label: const Text(
-                      'Fasilitas Rusak',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 11.8,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.forest,
-                      ),
-                    ),
-                    style: OutlinedButton.styleFrom(
-                      backgroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                      side: const BorderSide(
-                        color: AppColors.sageBorder,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                  ),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFFDC2626),
+                foregroundColor: Colors.white,
+                elevation: 0,
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
                 ),
               ),
-            ],
+            ),
           ),
         ],
       ),

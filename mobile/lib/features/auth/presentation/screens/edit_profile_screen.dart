@@ -50,8 +50,6 @@ class _EditProfileScreenState extends State<EditProfileScreen>
 
   late String _selectedAvatarMode;
   Uint8List? _customPhotoBytes;
-  late String _selectedRole;
-  late String _selectedEmergencyRelation;
   late IndonesiaProvince _selectedProvince;
   late IndonesiaCity _selectedCity;
 
@@ -111,18 +109,6 @@ class _EditProfileScreenState extends State<EditProfileScreen>
 
     _selectedAvatarMode = session.avatarMode;
     _customPhotoBytes = session.avatarBytes;
-
-    final candidateRole = widget.initialRole?.trim().isNotEmpty == true
-        ? widget.initialRole!.trim()
-        : session.userRole;
-    _selectedRole = kWisgoTravelerRoles.contains(candidateRole)
-        ? candidateRole
-        : kWisgoTravelerRoles.first;
-
-    _selectedEmergencyRelation =
-        kWisgoEmergencyRelations.contains(session.emergencyContactRelation)
-            ? session.emergencyContactRelation
-            : kWisgoEmergencyRelations.first;
 
     final rawOrigin = widget.initialOrigin?.trim().isNotEmpty == true
         ? widget.initialOrigin!.trim()
@@ -229,8 +215,6 @@ class _EditProfileScreenState extends State<EditProfileScreen>
       cityName: _selectedCity.name,
       emergencyContactName: _emergencyNameCtrl.text.trim(),
       emergencyContactPhone: nextEmergencyPhone,
-      emergencyContactRelation: _selectedEmergencyRelation,
-      role: _selectedRole,
       avatarMode: _selectedAvatarMode,
       avatarBytes: _selectedAvatarMode == 'custom_photo' ? _customPhotoBytes : null,
       clearAvatarBytes: _selectedAvatarMode != 'custom_photo',
@@ -865,9 +849,6 @@ class _EditProfileScreenState extends State<EditProfileScreen>
     return EmergencyContactCard(
       nameController: _emergencyNameCtrl,
       phoneDigitsController: _emergencyPhoneDigitsCtrl,
-      selectedRelation: _selectedEmergencyRelation,
-      onRelationChanged: (rel) =>
-          setState(() => _selectedEmergencyRelation = rel),
       onChanged: () => setState(() {}),
       onInfoTap: () => showEmergencyContactInfoDialog(context),
     );
@@ -1284,7 +1265,7 @@ class _EditProfileScreenState extends State<EditProfileScreen>
 
                 const SizedBox(height: 22),
 
-                // 6. DETAIL LAINNYA (WILAYAH ASAL BERJENJANG + KATEGORI WISATAWAN — SMOOTH TANPA GLITCH)
+                // 6. DETAIL LAINNYA (WILAYAH ASAL BERJENJANG — SMOOTH TANPA GLITCH)
                 Material(
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(16),
@@ -1311,8 +1292,8 @@ class _EditProfileScreenState extends State<EditProfileScreen>
                           Expanded(
                             child: Text(
                               AppLocale.tr(
-                                'Detail lainnya (Wilayah Asal & Kategori)',
-                                'More details (Home Region & Type)',
+                                'Detail lainnya (Wilayah Asal)',
+                                'More details (Home Region)',
                               ),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
@@ -1383,23 +1364,6 @@ class _EditProfileScreenState extends State<EditProfileScreen>
                                 color: AppColors.muted,
                                 height: 1.38,
                               ),
-                            ),
-
-                            const SizedBox(height: 20),
-
-                            Text(
-                              AppLocale.tr('Kategori Wisatawan', 'Traveler Type'),
-                              style: const TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.muted,
-                              ),
-                            ),
-                            const SizedBox(height: 10),
-                            TravelerRoleSelector(
-                              selectedRole: _selectedRole,
-                              onSelected: (role) =>
-                                  setState(() => _selectedRole = role),
                             ),
                           ],
                         ),
