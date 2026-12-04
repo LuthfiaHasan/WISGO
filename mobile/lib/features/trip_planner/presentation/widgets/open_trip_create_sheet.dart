@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../../../../core/network/api_config.dart';
+import '../../../../core/services/api_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../models/open_trip_model.dart';
 import '../../utils/organizer_media_helper.dart';
@@ -14,10 +16,12 @@ import '../../utils/organizer_media_helper.dart';
 /// 7. Ketentuan aktivitas luar aplikasi.
 class OpenTripCreateSheet extends StatefulWidget {
   final Function(OpenTripItem) onTripCreated;
+  final bool isOfflineMode;
 
   const OpenTripCreateSheet({
     super.key,
     required this.onTripCreated,
+    this.isOfflineMode = false,
   });
 
   @override
@@ -131,6 +135,7 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
   bool get _isHardRoute => _difficultyLevel == 'Hard';
   bool _hasUploadedLicense = false;
   PickedPhotoResult? _licensePhoto;
+  bool _isSubmitting = false;
 
   // Itinerary Rundown yang diisi manual oleh pembuat trip (Sistem sediakan slot jam)
   late List<TripItineraryStep> _itinerarySteps;
@@ -775,7 +780,7 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
     });
   }
 
-  void _submitTrip() {
+  Future<void> _submitTrip() async {
     if (_titleController.text.trim().isEmpty || _priceController.text.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Lengkapi judul perjalanan dan tarif peserta')),
@@ -836,8 +841,85 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
     final price = int.tryParse(_priceController.text.replaceAll(RegExp(r'\D'), '')) ?? 100000;
     final quota = int.tryParse(_quotaMaxController.text.replaceAll(RegExp(r'\D'), '')) ?? 8;
 
+    var tripId = 'TRIP-${DateTime.now().millisecondsSinceEpoch}';
+    var hostId = ApiConfig.currentUserId.isNotEmpty
+        ? ApiConfig.currentUserId
+        : 'ORG-USER';
+    var isLiveTrip = false;
+
+    if (!widget.isOfflineMode && ApiConfig.isAuthenticated) {
+      if (_isSubmitting) return;
+      setState(() => _isSubmitting = true);
+      try {
+        final departureDateTime = DateTime(
+          _departureDate.year,
+          _departureDate.month,
+          _departureDate.day,
+          _departureTime.hour,
+          _departureTime.minute,
+        );
+        final res = await ApiService.createSharedTrip(
+          title: _titleController.text.trim(),
+          destinationRoute: _selectedSingleDestination,
+          departureDate: departureDateTime,
+          availableSeats: quota,
+          costPerPerson: price.toDouble(),
+          contactWa: _hostPhoneController.text.trim(),
+          category: _autoDeterminedCategory,
+          userId: ApiConfig.currentUserId,
+        );
+        if (!mounted) return;
+        if (!res.isSuccess) {
+          setState(() => _isSubmitting = false);
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              backgroundColor: AppColors.terracotta,
+              content: Text(
+                res.message.trim().isNotEmpty
+                    ? res.message
+                    : 'Gagal mengajukan Open Trip ke server.',
+              ),
+            ),
+          );
+          return;
+        }
+        final rawData = res.data;
+        Map<String, dynamic> tripMap = const {};
+        if (rawData is Map) {
+          final coerced = Map<String, dynamic>.from(rawData);
+          final nested = coerced['trip'];
+          tripMap = nested is Map ? Map<String, dynamic>.from(nested) : coerced;
+        }
+        final srvId = (tripMap['id'] ?? '').toString().trim();
+        final srvHostId = (tripMap['user_id'] ?? '').toString().trim();
+        if (srvId.isNotEmpty) {
+          tripId = srvId;
+        }
+        if (srvHostId.isNotEmpty) {
+          hostId = srvHostId;
+        }
+        isLiveTrip = true;
+      } catch (e) {
+        if (!mounted) return;
+        setState(() => _isSubmitting = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: AppColors.terracotta,
+            content: Text('Gagal mengajukan Open Trip: $e'),
+          ),
+        );
+        return;
+      }
+      if (mounted) {
+        setState(() => _isSubmitting = false);
+      }
+    }
+
     final newTrip = OpenTripItem(
-      id: 'TRIP-${DateTime.now().millisecondsSinceEpoch}',
+      id: tripId,
+      hostUserId: hostId,
+      contactWa: _hostPhoneController.text.trim(),
+      isLive: isLiveTrip,
       title: _titleController.text.trim(),
       singleDestination: _selectedSingleDestination, // ATURAN 1: 1 Destinasi Tunggal
       category: _autoDeterminedCategory, // ATURAN 2: Kategori Otomatis
@@ -863,7 +945,7 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
       difficultyLevel: _difficultyLevel,
       isCreatedByCurrentUser: true,
       organizer: VerifiedOrganizer(
-        id: 'ORG-USER',
+        id: hostId,
         name: _hostNameController.text.trim(),
         isVerified: false,
         licenseNumber: _hostLicenseController.text.trim(),
@@ -1965,7 +2047,7 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
                   Expanded(
                     flex: 3,
                     child: ElevatedButton(
-                      onPressed: _submitTrip,
+                      onPressed: _isSubmitting ? null : _submitTrip,
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppColors.forest,
                         foregroundColor: Colors.white,
