@@ -11,6 +11,8 @@ import '../models/destination_model.dart';
 import '../offline_pocket/offline_pocket_screen.dart';
 import '../offline_pocket/services/offline_map_tile_service.dart';
 import '../offline_pocket/widgets/offline_area_map_viewer_screen.dart';
+import 'all_sumbar_news_screen.dart';
+import 'sumbar_news_detail_screen.dart';
 import 'widgets/morse_sos_modal.dart';
 import 'widgets/sumbar_news_section.dart';
 
@@ -36,8 +38,8 @@ class _HazardSosScreenState extends State<HazardSosScreen>
   BMKGNowcastStatusModel? _bmkgStatus;
   DateTime _bmkgLastSyncedAt = DateTime.now();
   bool _isRefreshingBmkg = false;
-  String _selectedNewsPortal = 'Semua';
   bool _isSyncingPortalNews = false;
+  bool _showAllContacts = false;
 
   // Status Jaringan & Offline Caching (sinkron global NetworkGpsMonitorService)
   bool _isZeroSignalMode = false;
@@ -474,7 +476,7 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                   const SizedBox(height: 22),
                 ],
 
-                // 3. NOMOR DARURAT BENCANA RESMI SUMATERA BARAT
+                // 3. NOMOR DARURAT BENCANA RESMI SUMATERA BARAT (1 Kartu Terpadu Rapi)
                 if (filteredContacts.isNotEmpty || !isSearching) ...[
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -486,7 +488,7 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontSize: 15,
-                            fontWeight: FontWeight.bold,
+                            fontWeight: FontWeight.w800,
                             color: AppColors.ink900,
                           ),
                         ),
@@ -494,54 +496,59 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                       const SizedBox(width: 8),
                       Container(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 3,
+                          horizontal: 9,
+                          vertical: 3.5,
                         ),
                         decoration: BoxDecoration(
-                          color: AppColors.green800.withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(8),
+                          color: AppColors.sage,
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(color: AppColors.sageBorder),
                         ),
                         child: Text(
                           '${filteredContacts.length} Kontak Resmi',
                           style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.green800,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.forest,
                           ),
                         ),
                       ),
                     ],
                   ),
                   const SizedBox(height: 10),
-                  ..._buildOfficialEmergencyCards(contacts: filteredContacts),
+                  _buildOfficialEmergencyDirectoryCard(
+                    contacts: filteredContacts,
+                    expandAll: isSearching || _showAllContacts,
+                  ),
                   const SizedBox(height: 22),
                 ],
 
-                // 4. BERITA PARIWISATA & INFO SUMATERA BARAT
+                // 4. BERITA TERKINI SUMBAR (RINGKAS MAKS. 2 BERITA + TOMBOL KE HALAMAN BERITA)
                 if (filteredNews.isNotEmpty || !isSearching) ...[
                   Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       const Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Berita Pariwisata & Info Sumbar',
+                              'Berita Terkini Sumbar',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.bold,
+                                fontSize: 15.5,
+                                fontWeight: FontWeight.w800,
                                 color: AppColors.ink900,
                               ),
                             ),
-                            SizedBox(height: 2),
+                            SizedBox(height: 1),
                             Text(
-                              'Live RSS Resmi: ANTARA Sumbar (Pariwisata)',
+                              'Ringkasan info jalur & pariwisata terbaru',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 fontSize: 11.5,
-                                fontWeight: FontWeight.w600,
+                                fontWeight: FontWeight.w500,
                                 color: AppColors.muted,
                               ),
                             ),
@@ -550,38 +557,62 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                       ),
                       const SizedBox(width: 8),
                       InkWell(
-                        borderRadius: BorderRadius.circular(10),
-                        onTap: _isSyncingPortalNews ? null : _refreshPortalNews,
+                        borderRadius: BorderRadius.circular(999),
+                        onTap: _openAllNewsScreen,
                         child: Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 10,
-                            vertical: 6,
+                            vertical: 5,
                           ),
                           decoration: BoxDecoration(
-                            color: AppColors.coralTint,
-                            borderRadius: BorderRadius.circular(10),
+                            color: AppColors.sage,
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(color: AppColors.sageBorder),
                           ),
-                          child: Row(
+                          child: const Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              const Icon(
-                                Icons.sync_rounded,
-                                size: 14,
-                                color: AppColors.terracotta,
-                              ),
-                              const SizedBox(width: 4),
                               Text(
-                                _isSyncingPortalNews
-                                    ? 'Menarik...'
-                                    : '${filteredNews.length} Berita',
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.terracotta,
+                                'Lihat Semua',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.forest,
                                 ),
+                              ),
+                              SizedBox(width: 3),
+                              Icon(
+                                Icons.arrow_forward_rounded,
+                                size: 12.5,
+                                color: AppColors.forest,
                               ),
                             ],
                           ),
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      SizedBox(
+                        width: 30,
+                        height: 30,
+                        child: IconButton(
+                          padding: EdgeInsets.zero,
+                          tooltip: 'Perbarui Berita',
+                          onPressed:
+                              _isSyncingPortalNews ? null : _refreshPortalNews,
+                          icon: _isSyncingPortalNews
+                              ? const SizedBox(
+                                  width: 14,
+                                  height: 14,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: AppColors.forest,
+                                  ),
+                                )
+                              : const Icon(
+                                  Icons.refresh_rounded,
+                                  size: 17,
+                                  color: AppColors.forest,
+                                ),
                         ),
                       ),
                     ],
@@ -624,47 +655,39 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                         ],
                       ),
                     ),
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: [
-                        'Semua',
-                        'ANTARA Pariwisata',
-                        'Info Jalur BPBD',
-                      ].map((portal) {
-                        final isSelected = _selectedNewsPortal == portal;
-                        return Padding(
-                          padding: const EdgeInsets.only(right: 8),
-                          child: ChoiceChip(
-                            label: Text(
-                              portal,
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                                color: isSelected
-                                    ? Colors.white
-                                    : AppColors.ink900,
-                              ),
-                            ),
-                            selected: isSelected,
-                            selectedColor: AppColors.green800,
+                  ...(isSearching ? filteredNews : filteredNews.take(2))
+                      .map((news) => _buildNewsCard(news)),
+                  if (!isSearching && filteredNews.length > 2)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2, bottom: 14),
+                      child: Center(
+                        child: OutlinedButton.icon(
+                          onPressed: _openAllNewsScreen,
+                          style: OutlinedButton.styleFrom(
                             backgroundColor: Colors.white,
-                            side: BorderSide(
-                              color: isSelected
-                                  ? Colors.transparent
-                                  : AppColors.warmBorder,
+                            foregroundColor: AppColors.forest,
+                            side: const BorderSide(color: AppColors.sageBorder),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 9,
                             ),
-                            onSelected: (_) {
-                              setState(() => _selectedNewsPortal = portal);
-                            },
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(999),
+                            ),
                           ),
-                        );
-                      }).toList(),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  ...filteredNews.map((news) => _buildNewsCard(news)),
-                  const SizedBox(height: 12),
+                          icon: const Icon(Icons.newspaper_rounded, size: 15),
+                          label: Text(
+                            'Lihat Semua Berita (${filteredNews.length})',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                      ),
+                    )
+                  else
+                    const SizedBox(height: 10),
                 ],
 
                 // 5. ALAT BANTU SINYAL FISIK (saat offline sudah naik otomatis ke prioritas atas)
@@ -703,115 +726,200 @@ class _HazardSosScreenState extends State<HazardSosScreen>
     }
   }
 
-  List<Widget> _buildOfficialEmergencyCards({
-    List<EmergencyContactModel>? contacts,
+  Widget _buildOfficialEmergencyDirectoryCard({
+    required List<EmergencyContactModel> contacts,
+    required bool expandAll,
   }) {
-    final list = contacts ?? _officialContacts;
-    if (list.isEmpty) {
-      return [
-        const Padding(
-          padding: EdgeInsets.symmetric(vertical: 8),
-          child: Center(
-            child: Text(
-              'Memuat kontak darurat dari server backend…',
-              style: TextStyle(fontSize: 12, color: AppColors.muted),
-            ),
-          ),
-        ),
-      ];
-    }
-
-    return list.map((c) {
-      final name = c.agencyName;
-      final phone = c.phoneNumber;
-      final city = c.city;
-      final color = _getContactColor(c.agencyType);
-      final icon = _getContactIcon(c.agencyType);
-
+    if (contacts.isEmpty) {
       return Container(
-        margin: const EdgeInsets.only(bottom: 10),
+        width: double.infinity,
+        padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
           color: Colors.white,
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(18),
           border: Border.all(color: AppColors.warmBorder),
-          boxShadow: [
-            BoxShadow(
-              color: AppColors.ink.withValues(alpha: 0.02),
-              blurRadius: 6,
-              offset: const Offset(0, 2),
-            ),
-          ],
         ),
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            borderRadius: BorderRadius.circular(16),
-            onTap: () => _showCallSimulationDialog(name, phone, icon, color),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-              child: Row(
-                children: [
-                  Container(
-                    width: 40,
-                    height: 40,
-                    decoration: BoxDecoration(
-                      color: color.withValues(alpha: 0.12),
-                      shape: BoxShape.circle,
-                    ),
-                    child: Icon(icon, color: color, size: 20),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          name,
-                          style: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.ink900,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          city,
-                          style: const TextStyle(fontSize: 12, color: AppColors.muted),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: AppColors.cream100,
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: AppColors.warmBorder),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.phone_outlined, size: 13, color: color),
-                        const SizedBox(width: 4),
-                        Text(
-                          phone,
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
-                            color: color,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
+        child: const Text(
+          'Memuat kontak darurat resmi Sumatera Barat…',
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 12, color: AppColors.muted),
         ),
       );
-    }).toList();
+    }
+
+    final visible = expandAll ? contacts : contacts.take(3).toList();
+    final hasMore = contacts.length > 3;
+
+    return Container(
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppColors.warmBorder),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.ink.withValues(alpha: 0.03),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Column(
+        children: [
+          ...List.generate(visible.length, (index) {
+            final c = visible[index];
+            final color = _getContactColor(c.agencyType);
+            final icon = _getContactIcon(c.agencyType);
+            final isLastItem = index == visible.length - 1;
+
+            return Column(
+              children: [
+                Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    borderRadius: BorderRadius.vertical(
+                      top: index == 0 ? const Radius.circular(19) : Radius.zero,
+                      bottom: (isLastItem && !hasMore)
+                          ? const Radius.circular(19)
+                          : Radius.zero,
+                    ),
+                    onTap: () => _showCallSimulationDialog(
+                      c.agencyName,
+                      c.phoneNumber,
+                      icon,
+                      color,
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 11,
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 36,
+                            height: 36,
+                            decoration: BoxDecoration(
+                              color: color.withValues(alpha: 0.11),
+                              borderRadius: BorderRadius.circular(11),
+                            ),
+                            child: Icon(icon, color: color, size: 18),
+                          ),
+                          const SizedBox(width: 11),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  c.agencyName,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.ink900,
+                                  ),
+                                ),
+                                const SizedBox(height: 1),
+                                Text(
+                                  c.city,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    color: AppColors.muted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 9,
+                              vertical: 5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.creamSubtle,
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(color: AppColors.warmBorder),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.call_rounded, size: 12.5, color: color),
+                                const SizedBox(width: 4),
+                                Text(
+                                  c.phoneNumber,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w800,
+                                    color: color,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                if (!isLastItem)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    child: Divider(
+                      height: 1,
+                      color: AppColors.warmBorder.withValues(alpha: 0.75),
+                    ),
+                  ),
+              ],
+            );
+          }),
+          if (hasMore && _searchQuery.trim().isEmpty) ...[
+            Divider(
+              height: 1,
+              color: AppColors.warmBorder.withValues(alpha: 0.85),
+            ),
+            InkWell(
+              borderRadius: const BorderRadius.vertical(
+                bottom: Radius.circular(19),
+              ),
+              onTap: () => setState(() => _showAllContacts = !_showAllContacts),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      _showAllContacts
+                          ? 'Ringkas daftar kontak'
+                          : 'Tampilkan semua (${contacts.length} instansi)',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.forest,
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    Icon(
+                      _showAllContacts
+                          ? Icons.keyboard_arrow_up_rounded
+                          : Icons.keyboard_arrow_down_rounded,
+                      size: 16,
+                      color: AppColors.forest,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
   }
 
   void _showCallSimulationDialog(String agency, String number, IconData icon, Color color) {
@@ -891,22 +999,24 @@ class _HazardSosScreenState extends State<HazardSosScreen>
     );
   }
 
-  // WIDGET 1: STATUS BAR JARINGAN & OFFLINE CACHING GPS
+  // WIDGET 1: STATUS BAR JARINGAN & OFFLINE CACHING GPS (Ringkas & Rapi)
   Widget _buildOfflineCacheStatusBar() {
     return Container(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.fromLTRB(13, 8, 10, 10),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(
-          color: _isZeroSignalMode ? Colors.orange.shade300 : AppColors.ink.withValues(alpha: 0.08),
-          width: 1.2,
+          color: _isZeroSignalMode
+              ? Colors.orange.shade300
+              : AppColors.warmBorder,
+          width: 1.1,
         ),
         boxShadow: [
           BoxShadow(
-            color: AppColors.ink.withValues(alpha: 0.04),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
+            color: AppColors.ink.withValues(alpha: 0.03),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
           ),
         ],
       ),
@@ -920,18 +1030,26 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                 child: Row(
                   children: [
                     Icon(
-                      _isZeroSignalMode ? Icons.signal_cellular_off_rounded : Icons.cell_tower_rounded,
-                      size: 18,
-                      color: _isZeroSignalMode ? Colors.orange.shade800 : AppColors.green800,
+                      _isZeroSignalMode
+                          ? Icons.signal_cellular_off_rounded
+                          : Icons.cell_tower_rounded,
+                      size: 16,
+                      color: _isZeroSignalMode
+                          ? Colors.orange.shade800
+                          : AppColors.green800,
                     ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 7),
                     Flexible(
                       child: Text(
-                        _isZeroSignalMode ? 'Mode Blank Spot (Zero-Signal)' : 'Sinyal Normal (Data Aktif)',
+                        _isZeroSignalMode
+                            ? 'Mode Blank Spot (Zero-Signal)'
+                            : 'Sinyal Normal (Data Aktif)',
                         style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.bold,
-                          color: _isZeroSignalMode ? Colors.orange.shade900 : AppColors.green800,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w800,
+                          color: _isZeroSignalMode
+                              ? Colors.orange.shade900
+                              : AppColors.green800,
                         ),
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -939,17 +1057,25 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                   ],
                 ),
               ),
-              const SizedBox(width: 8),
-              // Switch Simulasi Sinyal
+              const SizedBox(width: 6),
+              // Switch Simulasi Sinyal Ringkas
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Text('Offline:', style: TextStyle(fontSize: 12, color: AppColors.muted)),
-                  const SizedBox(width: 4),
+                  const Text(
+                    'Offline:',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.muted,
+                    ),
+                  ),
+                  const SizedBox(width: 2),
                   Transform.scale(
-                    scale: 0.75,
+                    scale: 0.72,
                     child: Switch(
                       value: _isZeroSignalMode,
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       activeColor: Colors.orange.shade800,
                       onChanged: (val) {
                         setState(() => _isZeroSignalMode = val);
@@ -960,7 +1086,10 @@ class _HazardSosScreenState extends State<HazardSosScreen>
               ),
             ],
           ),
-          const Divider(height: 14),
+          Divider(
+            height: 10,
+            color: AppColors.warmBorder.withValues(alpha: 0.8),
+          ),
           Row(
             children: [
               const Icon(Icons.pin_drop_rounded, size: 14, color: AppColors.green800),
@@ -1452,14 +1581,54 @@ class _HazardSosScreenState extends State<HazardSosScreen>
       };
     }).toList();
 
-    final combined = <Map<String, dynamic>>[...portalArticles, ...liveAlerts];
-    if (_selectedNewsPortal == 'ANTARA Pariwisata') {
-      return portalArticles;
-    }
-    if (_selectedNewsPortal == 'Info Jalur BPBD') {
-      return liveAlerts;
-    }
-    return combined;
+    return <Map<String, dynamic>>[...portalArticles, ...liveAlerts];
+  }
+
+  SumbarNewsModel _mapToNewsModel(Map<String, dynamic> news, int index) {
+    return SumbarNewsModel(
+      id: 'sos-news-$index-${(news['title'] as String? ?? '').hashCode}',
+      title: news['title'] as String? ?? 'Berita Sumatera Barat',
+      summary: news['summary'] as String? ?? '',
+      category: news['category'] as String? ?? 'Info Wisata',
+      severity: news['severity'] as String? ?? 'NORMAL',
+      region: news['region'] as String? ?? 'Sumatera Barat',
+      source: news['source'] as String? ?? 'ANTARA Sumbar',
+      portalDomain: news['portal_domain'] as String? ?? 'sumbar.antaranews.com',
+      sourceUrl: news['source_url'] as String? ?? 'https://sumbar.antaranews.com/',
+      imageUrl: news['image_url'] as String? ?? '',
+      publishedAt: news['time'] as String? ?? 'Hari ini',
+      advice: news['advice'] as String? ?? '',
+    );
+  }
+
+  List<SumbarNewsModel> get _allNewsModels {
+    final items = _wisataDisasterNews;
+    return List.generate(items.length, (i) => _mapToNewsModel(items[i], i));
+  }
+
+  void _openAllNewsScreen() {
+    Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => AllSumbarNewsScreen(
+          initialArticles: _allNewsModels,
+        ),
+      ),
+    );
+  }
+
+  void _openNewsDetailPage(Map<String, dynamic> news) {
+    final models = _allNewsModels;
+    final target = _mapToNewsModel(news, 0);
+    Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => SumbarNewsDetailScreen(
+          article: target,
+          relatedArticles: models,
+        ),
+      ),
+    );
   }
 
   Widget _buildPortalBadge(String portalDomain) {
@@ -1512,7 +1681,7 @@ class _HazardSosScreenState extends State<HazardSosScreen>
         borderRadius: BorderRadius.circular(18),
         child: InkWell(
           borderRadius: BorderRadius.circular(18),
-          onTap: () => _showNewsDetailSheet(news),
+          onTap: () => _openNewsDetailPage(news),
           child: Padding(
             padding: const EdgeInsets.all(14),
             child: Column(
@@ -1646,213 +1815,6 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                 ),
               ],
             ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  void _showNewsDetailSheet(Map<String, dynamic> news) {
-    final Color color = news['color'] as Color;
-    final String portalDomain =
-        news['portal_domain'] as String? ?? 'sumbar.antaranews.com';
-    final String sourceUrl =
-        news['source_url'] as String? ?? 'https://sumbar.antaranews.com/pariwisata';
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => Container(
-        decoration: const BoxDecoration(
-          color: AppColors.cream,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-        ),
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
-        child: SafeArea(
-          top: false,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Center(
-                  child: Container(
-                    width: 40,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: AppColors.warmBorder,
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.only(top: 6),
-                        child: Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                          _buildPortalBadge(portalDomain),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 9,
-                              vertical: 4,
-                            ),
-                            decoration: BoxDecoration(
-                              color: color.withValues(alpha: 0.14),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Text(
-                              '${news['category']} • ${news['severity']}',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w700,
-                                color: color,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                  IconButton(
-                    onPressed: () => Navigator.pop(ctx),
-                    icon: const Icon(Icons.close_rounded, color: AppColors.ink),
-                    constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(18),
-                child: SizedBox(
-                  height: 164,
-                  width: double.infinity,
-                  child: WisgoDestinationImage(
-                    source: resolveSumbarNewsImage(
-                      imageUrl: news['image_url'] as String? ?? '',
-                      title: news['title'] as String? ?? '',
-                      region: news['region'] as String? ?? '',
-                    ),
-                    destinationTitle: news['title'] as String? ?? '',
-                    fit: BoxFit.cover,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                news['title'] as String,
-                style: const TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.ink,
-                  height: 1.3,
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                '${news['source']} • ${news['region']} • ${news['time']}',
-                style: const TextStyle(fontSize: 12, color: AppColors.muted),
-              ),
-              const SizedBox(height: 14),
-              Text(
-                news['summary'] as String,
-                style: const TextStyle(fontSize: 14, color: AppColors.ink, height: 1.5),
-              ),
-              const SizedBox(height: 14),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: AppColors.sage,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: AppColors.sageBorder),
-                ),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Icon(Icons.shield_outlined, size: 18, color: AppColors.forest),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        news['advice'] as String,
-                        style: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.forest,
-                          height: 1.4,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 12),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: AppColors.warmBorder),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.link_rounded, size: 18, color: AppColors.green800),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        sourceUrl,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.ink900,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    TextButton.icon(
-                      style: TextButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                        minimumSize: Size.zero,
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        backgroundColor: AppColors.cream100,
-                      ),
-                      onPressed: () {
-                        Clipboard.setData(ClipboardData(text: sourceUrl));
-                        Navigator.pop(ctx);
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text('Tautan berita $portalDomain disalin ke clipboard!'),
-                            backgroundColor: AppColors.green800,
-                          ),
-                        );
-                      },
-                      icon: const Icon(Icons.copy_rounded, size: 14, color: AppColors.green800),
-                      label: const Text(
-                        'Salin Link',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.green800,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
           ),
         ),
       ),
@@ -2167,42 +2129,73 @@ class _HazardSosScreenState extends State<HazardSosScreen>
   }
 
   Widget _buildHotlinePill(String title, String agency, String number, IconData icon, Color color) {
+    final shortName = title.split(':').first.trim();
     return Material(
       color: AppColors.bgCard,
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(18),
       child: InkWell(
         onTap: () => _showCallSimulationDialog(agency, number, icon, color),
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(18),
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(18),
             border: Border.all(color: color.withValues(alpha: 0.28)),
+            boxShadow: [
+              BoxShadow(
+                color: color.withValues(alpha: 0.05),
+                blurRadius: 8,
+                offset: const Offset(0, 2),
+              ),
+            ],
           ),
           child: Row(
             children: [
               Container(
-                width: 32,
-                height: 32,
+                width: 36,
+                height: 36,
                 decoration: BoxDecoration(
                   color: color.withValues(alpha: 0.12),
-                  shape: BoxShape.circle,
+                  borderRadius: BorderRadius.circular(11),
                 ),
-                child: Icon(icon, size: 16, color: color),
+                child: Icon(icon, size: 18, color: color),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 9),
               Expanded(
-                child: Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.ink,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      number,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w900,
+                        color: color,
+                        height: 1.05,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      shortName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.ink,
+                      ),
+                    ),
+                  ],
                 ),
+              ),
+              Icon(
+                Icons.call_rounded,
+                size: 15,
+                color: color.withValues(alpha: 0.72),
               ),
             ],
           ),

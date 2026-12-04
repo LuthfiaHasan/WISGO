@@ -30,8 +30,6 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
   final TextEditingController _emergencyPhoneDigitsController =
       TextEditingController();
 
-  String _selectedRole = kWisgoTravelerRoles.first;
-  String _selectedEmergencyRelation = kWisgoEmergencyRelations.first;
   String? _errorText;
 
   @override
@@ -63,10 +61,8 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
           ? 'Padang, Sumatera Barat'
           : _originController.text.trim(),
       email: _emailController.text.trim(),
-      role: _selectedRole,
       emergencyContactName: _emergencyNameController.text.trim(),
       emergencyContactPhone: formattedEmergencyPhone,
-      emergencyContactRelation: _selectedEmergencyRelation,
       isProfileComplete: true,
     );
 
@@ -265,14 +261,6 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
                       icon: Icons.mail_outline_rounded,
                       keyboardType: TextInputType.emailAddress,
                     ),
-                    const SizedBox(height: 14),
-
-                    _buildLabel('Kategori Wisatawan'),
-                    const SizedBox(height: 8),
-                    TravelerRoleSelector(
-                      selectedRole: _selectedRole,
-                      onSelected: (role) => setState(() => _selectedRole = role),
-                    ),
                   ],
                 ),
               ),
@@ -283,9 +271,6 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
               EmergencyContactCard(
                 nameController: _emergencyNameController,
                 phoneDigitsController: _emergencyPhoneDigitsController,
-                selectedRelation: _selectedEmergencyRelation,
-                onRelationChanged: (rel) =>
-                    setState(() => _selectedEmergencyRelation = rel),
                 onInfoTap: () => showEmergencyContactInfoDialog(context),
               ),
 
