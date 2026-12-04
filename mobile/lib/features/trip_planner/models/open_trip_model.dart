@@ -712,6 +712,35 @@ String determineCategoryForDestination(String destinationName) {
   return 'Alam & Geopark';
 }
 
+/// Mencocokkan nama destinasi Open Trip ke katalog destinasi live terlebih dahulu
+/// sebelum fallback ke katalog lokal statis secara aman (tanpa StateError).
+SavedDestinationModel resolveTripDestination(
+  String destName,
+  List<SavedDestinationModel> liveCatalog,
+) {
+  final lower = destName.trim().toLowerCase();
+  final candidates = <SavedDestinationModel>[
+    ...liveCatalog,
+    ...kAllSumbarDestinations,
+  ];
+  if (lower.isNotEmpty) {
+    final keywords =
+        lower.split(RegExp(r'[\s&,()]+')).where((w) => w.length >= 4).toList();
+    for (final d in candidates) {
+      final dLower = d.title.toLowerCase();
+      if (dLower.contains(lower) || lower.contains(dLower)) {
+        return d;
+      }
+      for (final kw in keywords) {
+        if (dLower.contains(kw)) return d;
+      }
+    }
+  }
+  return liveCatalog.isNotEmpty
+      ? liveCatalog.first
+      : kAllSumbarDestinations.first;
+}
+
 /// Model Peserta Terdaftar beserta Kelengkapan Data & Persiapan untuk Penyelenggara
 class OpenTripParticipant {
   final String userId;
@@ -1064,6 +1093,10 @@ class OpenTripItem {
     Map<String, dynamic> json, {
     List<SavedDestinationModel> destinations = const [],
     int fallbackIndex = 0,
+    Set<String> joinedTripIds = const {},
+    String? currentUserId,
+    bool? isJoined,
+    bool? isCreatedByCurrentUser,
   }) {
     final destId = (json['destination_id'] ?? '').toString().trim();
     final rawRoute = (json['destination_route'] ?? '').toString().trim();
@@ -1103,15 +1136,23 @@ class OpenTripItem {
     final contactWa = (json['contact_wa'] ?? '').toString().trim();
     final depLabel = _formatBackendDate((json['departure_date'] ?? '').toString());
     final hostId = (json['user_id'] ?? '').toString().trim();
+    final tripId = (json['id'] ?? 'live-trip-$fallbackIndex').toString();
+    final effectiveJoined = isJoined ?? joinedTripIds.contains(tripId);
+    final trimmedUid = (currentUserId ?? '').trim();
+    final effectiveCreatedByMe = isCreatedByCurrentUser ??
+        (trimmedUid.isNotEmpty && hostId.isNotEmpty && hostId == trimmedUid);
     final cover = matchedDest?.imageUrl ??
         'https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=800';
 
     return OpenTripItem(
-      id: (json['id'] ?? 'live-trip-$fallbackIndex').toString(),
+      id: tripId,
       hostUserId: hostId,
       destinationId: destId.isNotEmpty ? destId : (matchedDest?.id ?? ''),
       contactWa: contactWa.isNotEmpty ? contactWa : '0812-7578-953',
       isLive: true,
+      isCurrentUserJoined: effectiveJoined,
+      isRegisteredAndPaid: effectiveJoined,
+      isCreatedByCurrentUser: effectiveCreatedByMe,
       title: (json['title'] ?? 'Open Trip Sumbar').toString(),
       singleDestination: singleDest,
       category: resolvedCategory,
