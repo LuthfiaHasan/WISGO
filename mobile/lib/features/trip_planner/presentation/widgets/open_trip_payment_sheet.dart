@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../../../../core/network/api_config.dart';
+import '../../../../core/services/api_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../models/open_trip_model.dart';
 import '../../services/trip_eticket_store.dart';
@@ -8,10 +10,12 @@ import 'trip_eticket_sheet.dart';
 /// Total Pembayaran & Tombol Bayar dipaku (sticky) di bagian bawah agar tidak perlu di-scroll.
 class OpenTripPaymentSheet extends StatefulWidget {
   final OpenTripItem trip;
+  final bool isOfflineMode;
 
   const OpenTripPaymentSheet({
     super.key,
     required this.trip,
+    this.isOfflineMode = false,
   });
 
   @override
@@ -51,67 +55,180 @@ class _OpenTripPaymentSheetState extends State<OpenTripPaymentSheet> {
   int get _availableSlots => widget.trip.quotaMax - widget.trip.quotaFilled;
   int get _totalAmount => widget.trip.pricePerPerson * _participantCount;
 
+  String _mapPaymentMethodForApi(String raw) {
+    final norm = raw.trim().toUpperCase().replaceAll(' ', '_');
+    switch (norm) {
+      case 'QRIS':
+        return 'QRIS';
+      case 'WISGO_PAY':
+      case 'WISGOPAY':
+      case 'E_WALLET':
+      case 'WALLET':
+        return 'WISGO_PAY';
+      case 'VIRTUAL_ACCOUNT':
+      case 'BANK_TRANSFER':
+      case 'VA':
+        return 'VIRTUAL_ACCOUNT';
+      default:
+        return 'QRIS';
+    }
+  }
+
+  Map<String, dynamic>? _extractMap(dynamic raw, String nestedKey) {
+    if (raw is! Map) return null;
+    final outer = Map<String, dynamic>.from(raw);
+    final inner = outer[nestedKey];
+    if (inner is Map) return Map<String, dynamic>.from(inner);
+    return outer;
+  }
+
+  void _showErrorSnackBar(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor: AppColors.terracotta,
+        content: Text(message),
+      ),
+    );
+  }
+
+  void _recordPaymentSuccess(String resolvedCode) {
+    final uid = ApiConfig.currentUserId.isNotEmpty
+        ? ApiConfig.currentUserId
+        : 'usr-current';
+    final ticket = TripETicket(
+      bookingCode: resolvedCode,
+      tripId: widget.trip.id,
+      tripTitle: widget.trip.title,
+      singleDestination: widget.trip.singleDestination,
+      category: widget.trip.category,
+      departureDate: widget.trip.departureDate,
+      departureTime: widget.trip.departureTime,
+      duration: widget.trip.duration,
+      meetingPointName: widget.trip.meetingPointName,
+      meetingPointAddress: widget.trip.meetingPointAddress,
+      organizerName: widget.trip.organizer.name,
+      organizerPhone: widget.trip.organizer.phone,
+      participantCount: _participantCount,
+      totalAmount: _totalAmount,
+      paymentMethod: _selectedPaymentMethod,
+      issuedAt: DateTime.now(),
+    );
+    TripETicketStore.instance.addTicket(ticket);
+    widget.trip.participants.insert(
+      0,
+      OpenTripParticipant(
+        userId: uid,
+        bookingCode: resolvedCode,
+        fullName: _nameCtrl.text.trim().isEmpty
+            ? (ApiConfig.currentUserName.isNotEmpty
+                ? ApiConfig.currentUserName
+                : 'Peserta Open Trip')
+            : _nameCtrl.text.trim(),
+        phoneNumber: _phoneCtrl.text.trim().isEmpty
+            ? (ApiConfig.currentUserPhone.isNotEmpty
+                ? ApiConfig.currentUserPhone
+                : '0812-3456-7890')
+            : _phoneCtrl.text.trim(),
+        emergencyContact: _emergencyCtrl.text.trim().isEmpty
+            ? '-'
+            : _emergencyCtrl.text.trim(),
+        seatCount: _participantCount,
+        paymentMethod: _selectedPaymentMethod,
+        totalPaid: _totalAmount,
+        specialNotes: _notesCtrl.text.trim(),
+        joinedAt: 'Hari ini',
+        isScheduleReady: widget.trip.isScheduleReviewed,
+        readinessDone:
+            widget.trip.readinessChecklist.where((e) => e.isDone).length,
+        readinessTotal: widget.trip.readinessChecklist.length,
+        packingDone: widget.trip.packingList.where((e) => e.isPacked).length,
+        packingTotal: widget.trip.packingList.length,
+        isFinalized: widget.trip.isReadinessFinalized,
+      ),
+    );
+    setState(() {
+      _bookingCode = resolvedCode;
+      _isProcessing = false;
+      _isPaid = true;
+      _issuedTicket = ticket;
+      widget.trip.isCurrentUserJoined = true;
+      widget.trip.isRegisteredAndPaid = true;
+      widget.trip.paidBookingCode = resolvedCode;
+      widget.trip.quotaFilled =
+          (widget.trip.quotaFilled + _participantCount)
+              .clamp(0, widget.trip.quotaMax);
+    });
+  }
+
   Future<void> _processPayment() async {
+    if (_isProcessing) return;
     setState(() => _isProcessing = true);
+
+    if (!widget.isOfflineMode && ApiConfig.isAuthenticated && widget.trip.isLive) {
+      try {
+        final createRes = await ApiService.createOpenTripPayment(
+          tripId: widget.trip.id,
+          seats: _participantCount,
+          paymentMethod: _mapPaymentMethodForApi(_selectedPaymentMethod),
+          userId: ApiConfig.currentUserId,
+          fullName: _nameCtrl.text.trim(),
+          phoneNumber: _phoneCtrl.text.trim(),
+        );
+        if (!mounted) return;
+        if (!createRes.isSuccess) {
+          setState(() => _isProcessing = false);
+          _showErrorSnackBar(
+            createRes.message.trim().isNotEmpty
+                ? createRes.message
+                : 'Gagal membuat pembayaran Open Trip.',
+          );
+          return;
+        }
+
+        final createPay = _extractMap(createRes.data, 'payment');
+        final paymentId = (createPay?['id'] ?? '').toString().trim();
+        if (paymentId.isEmpty) {
+          setState(() => _isProcessing = false);
+          _showErrorSnackBar('ID transaksi pembayaran tidak ditemukan.');
+          return;
+        }
+
+        final confirmRes = await ApiService.confirmOpenTripPayment(
+          tripId: widget.trip.id,
+          paymentId: paymentId,
+          userId: ApiConfig.currentUserId,
+        );
+        if (!mounted) return;
+        if (!confirmRes.isSuccess) {
+          setState(() => _isProcessing = false);
+          _showErrorSnackBar(
+            confirmRes.message.trim().isNotEmpty
+                ? confirmRes.message
+                : 'Konfirmasi pembayaran Open Trip gagal.',
+          );
+          return;
+        }
+
+        final confirmPay = _extractMap(confirmRes.data, 'payment');
+        final qrTicket = (confirmPay?['qr_ticket_code'] ??
+                createPay?['qr_ticket_code'] ??
+                '')
+            .toString()
+            .trim();
+        final resolvedCode = qrTicket.isNotEmpty ? qrTicket : _bookingCode;
+        _recordPaymentSuccess(resolvedCode);
+        return;
+      } catch (e) {
+        if (!mounted) return;
+        setState(() => _isProcessing = false);
+        _showErrorSnackBar('Gagal memproses pembayaran: $e');
+        return;
+      }
+    }
 
     Future.delayed(const Duration(milliseconds: 1100), () {
       if (!mounted) return;
-      final ticket = TripETicket(
-        bookingCode: _bookingCode,
-        tripId: widget.trip.id,
-        tripTitle: widget.trip.title,
-        singleDestination: widget.trip.singleDestination,
-        category: widget.trip.category,
-        departureDate: widget.trip.departureDate,
-        departureTime: widget.trip.departureTime,
-        duration: widget.trip.duration,
-        meetingPointName: widget.trip.meetingPointName,
-        meetingPointAddress: widget.trip.meetingPointAddress,
-        organizerName: widget.trip.organizer.name,
-        organizerPhone: widget.trip.organizer.phone,
-        participantCount: _participantCount,
-        totalAmount: _totalAmount,
-        paymentMethod: _selectedPaymentMethod,
-        issuedAt: DateTime.now(),
-      );
-      TripETicketStore.instance.addTicket(ticket);
-      widget.trip.participants.insert(
-        0,
-        OpenTripParticipant(
-          userId: 'usr-current',
-          bookingCode: _bookingCode,
-          fullName: _nameCtrl.text.trim().isEmpty
-              ? 'Peserta Open Trip'
-              : _nameCtrl.text.trim(),
-          phoneNumber: _phoneCtrl.text.trim().isEmpty
-              ? '0812-3456-7890'
-              : _phoneCtrl.text.trim(),
-          emergencyContact: _emergencyCtrl.text.trim().isEmpty
-              ? '-'
-              : _emergencyCtrl.text.trim(),
-          seatCount: _participantCount,
-          paymentMethod: _selectedPaymentMethod,
-          totalPaid: _totalAmount,
-          specialNotes: _notesCtrl.text.trim(),
-          joinedAt: 'Hari ini',
-          isScheduleReady: widget.trip.isScheduleReviewed,
-          readinessDone:
-              widget.trip.readinessChecklist.where((e) => e.isDone).length,
-          readinessTotal: widget.trip.readinessChecklist.length,
-          packingDone: widget.trip.packingList.where((e) => e.isPacked).length,
-          packingTotal: widget.trip.packingList.length,
-          isFinalized: widget.trip.isReadinessFinalized,
-        ),
-      );
-      setState(() {
-        _isProcessing = false;
-        _isPaid = true;
-        _issuedTicket = ticket;
-        widget.trip.isCurrentUserJoined = true;
-        widget.trip.quotaFilled =
-            (widget.trip.quotaFilled + _participantCount)
-                .clamp(0, widget.trip.quotaMax);
-      });
+      _recordPaymentSuccess(_bookingCode);
     });
   }
 

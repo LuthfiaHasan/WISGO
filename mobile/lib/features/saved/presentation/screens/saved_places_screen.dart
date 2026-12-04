@@ -4336,6 +4336,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                   return OpenTripCard(
                     trip: trip,
                     isOrganizerView: false,
+                    isOfflineMode: _isOfflineMode,
                     onTripUpdated: () {
                       _syncReadinessReminderNotifications();
                       if (!_isOfflineMode) {
