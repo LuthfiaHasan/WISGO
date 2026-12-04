@@ -6157,6 +6157,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                                             trip: matchedTrip,
                                             isOrganizerMode: false,
                                             isJoinedParticipant: true,
+                                            isOfflineMode: _isOfflineMode,
                                             onReadinessFinalized: _syncReadinessReminderNotifications,
                                           ),
                                         );

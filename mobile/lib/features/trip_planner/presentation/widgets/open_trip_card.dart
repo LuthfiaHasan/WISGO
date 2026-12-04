@@ -806,6 +806,7 @@ class _OpenTripCardState extends State<OpenTripCard> {
                                         trip: trip,
                                         isOrganizerMode: true,
                                         isJoinedParticipant: true,
+                                        isOfflineMode: widget.isOfflineMode,
                                       ),
                                     );
                                   },
@@ -896,6 +897,7 @@ class _OpenTripCardState extends State<OpenTripCard> {
                                       trip: trip,
                                       isOrganizerMode: false,
                                       isJoinedParticipant: true,
+                                      isOfflineMode: widget.isOfflineMode,
                                       onReadinessFinalized: widget.onTripUpdated,
                                     ),
                                   );
@@ -1079,6 +1081,7 @@ class _OpenTripCardState extends State<OpenTripCard> {
                                       trip: trip,
                                       isOrganizerMode: false,
                                       isJoinedParticipant: false,
+                                      isOfflineMode: widget.isOfflineMode,
                                     ),
                                   );
                                 },

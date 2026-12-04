@@ -509,6 +509,7 @@ class _OpenTripOrganizerHubSheetState extends State<OpenTripOrganizerHubSheet> {
                                             trip: trip,
                                             isOrganizerMode: true,
                                             isJoinedParticipant: true,
+                                            isOfflineMode: widget.isOfflineMode,
                                           ),
                                         );
                                       },

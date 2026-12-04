@@ -1,4 +1,8 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import '../../../../core/network/api_client.dart';
+import '../../../../core/network/api_config.dart';
+import '../../../../core/services/api_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../models/open_trip_model.dart';
 import 'destination_weather_sheet.dart';
@@ -17,6 +21,7 @@ class TripPlannerDetailSheet extends StatefulWidget {
   final OpenTripItem trip;
   final bool isOrganizerMode;
   final bool isJoinedParticipant;
+  final bool isOfflineMode;
   final VoidCallback? onReadinessFinalized;
 
   const TripPlannerDetailSheet({
@@ -24,6 +29,7 @@ class TripPlannerDetailSheet extends StatefulWidget {
     required this.trip,
     this.isOrganizerMode = false,
     this.isJoinedParticipant = true,
+    this.isOfflineMode = false,
     this.onReadinessFinalized,
   });
 
@@ -40,6 +46,10 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
   final TextEditingController _newChecklistController = TextEditingController();
   final TextEditingController _newPackingController = TextEditingController();
 
+  bool get _canReadLiveBackend => !widget.isOfflineMode && widget.trip.isLive;
+  bool get _canWriteLiveBackend =>
+      _canReadLiveBackend && ApiConfig.isAuthenticated;
+
   @override
   void initState() {
     super.initState();
@@ -51,6 +61,296 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
         setState(() => _currentTabIndex = _tabController.index);
       }
     });
+    if (_canReadLiveBackend) {
+      unawaited(_syncLivePlannerData());
+    }
+  }
+
+  Future<void> _syncLivePlannerData() async {
+    try {
+      final results = await Future.wait([
+        ApiService.getOpenTripRundown(widget.trip.id),
+        ApiService.getOpenTripReadiness(widget.trip.id),
+        ApiService.getOpenTripPacking(widget.trip.id),
+      ]);
+      if (!mounted) return;
+      _applyLivePlannerResponses(results[0], results[1], results[2]);
+    } catch (_) {
+      // Offline fallback: pertahankan data lokal pada widget.trip.
+    }
+  }
+
+  void _applyLivePlannerResponses(
+    ApiResponse<dynamic> rundownRes,
+    ApiResponse<dynamic> readinessRes,
+    ApiResponse<dynamic> packingRes,
+  ) {
+    if (!mounted) return;
+    setState(() {
+      if (rundownRes.isSuccess && rundownRes.data is Map) {
+        final raw = (rundownRes.data as Map)['rundown'];
+        if (raw is List) {
+          widget.trip.itinerary
+            ..clear()
+            ..addAll(
+              raw
+                  .whereType<Map>()
+                  .map((e) => TripItineraryStep.fromBackendJson(
+                      Map<String, dynamic>.from(e))),
+            );
+        }
+      }
+
+      if (readinessRes.isSuccess && readinessRes.data is Map) {
+        final rMap = readinessRes.data as Map;
+        final raw = rMap['readiness'] ?? rMap['items'];
+        if (raw is List) {
+          widget.trip.readinessChecklist
+            ..clear()
+            ..addAll(
+              raw
+                  .whereType<Map>()
+                  .map((e) => TripReadinessItem.fromBackendJson(
+                      Map<String, dynamic>.from(e))),
+            );
+        }
+      }
+
+      if (packingRes.isSuccess && packingRes.data is Map) {
+        final pMap = packingRes.data as Map;
+        final checkById = <String, Map<String, dynamic>>{};
+        final rawChecks = pMap['my_checks'];
+        if (rawChecks is List) {
+          for (final c in rawChecks.whereType<Map>()) {
+            final itemId = (c['item_id'] ?? '').toString().trim();
+            if (itemId.isNotEmpty) {
+              checkById[itemId] = Map<String, dynamic>.from(c);
+            }
+          }
+        }
+        final rawItems = pMap['items'];
+        if (rawItems is List) {
+          widget.trip.packingList
+            ..clear()
+            ..addAll(
+              rawItems.whereType<Map>().map((rawItem) {
+                final itemMap = Map<String, dynamic>.from(rawItem);
+                final id = (itemMap['id'] ?? '').toString().trim();
+                final chk = checkById[id];
+                final rawPacked = chk?['is_packed'];
+                final isPacked = rawPacked is bool
+                    ? rawPacked
+                    : rawPacked?.toString().toLowerCase() == 'true';
+                return TripPackingItem.fromBackendJson(
+                  itemMap,
+                  isPacked: isPacked,
+                  checkedAt: chk?['checked_at']?.toString(),
+                );
+              }),
+            );
+        }
+        final rawConf = pMap['my_confirmation'];
+        if (rawConf is Map &&
+            (rawConf['status'] ?? '').toString().toUpperCase() == 'CONFIRMED') {
+          widget.trip.isReadinessFinalized = true;
+        }
+      }
+    });
+  }
+
+  void _showSyncError(String fallback, ApiResponse<dynamic> res) {
+    final msg = res.message.trim().isNotEmpty ? res.message : fallback;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor: AppColors.terracotta,
+        content: Text(msg),
+      ),
+    );
+  }
+
+  List<TripItineraryStep> _cloneItinerary() => [
+        for (final s in widget.trip.itinerary)
+          TripItineraryStep(
+            id: s.id,
+            time: s.time,
+            activity: s.activity,
+            location: s.location,
+            notes: s.notes,
+            status: s.status,
+            icon: s.icon,
+          ),
+      ];
+
+  Future<void> _persistRundown(List<TripItineraryStep> snapshot) async {
+    if (!_canWriteLiveBackend || !widget.isOrganizerMode) return;
+    try {
+      final payload = [
+        for (var i = 0; i < widget.trip.itinerary.length; i++)
+          widget.trip.itinerary[i].toBackendJson(sortOrder: i),
+      ];
+      final res = await ApiService.updateOpenTripRundown(
+        tripId: widget.trip.id,
+        rundown: payload,
+        userId: ApiConfig.currentUserId,
+      );
+      if (!mounted) return;
+      if (!res.isSuccess) {
+        setState(() {
+          widget.trip.itinerary
+            ..clear()
+            ..addAll(snapshot);
+        });
+        _showSyncError('Gagal menyimpan perubahan rundown.', res);
+        return;
+      }
+      final raw = res.data is Map ? (res.data as Map)['rundown'] : null;
+      if (raw is List) {
+        setState(() {
+          widget.trip.itinerary
+            ..clear()
+            ..addAll(
+              raw
+                  .whereType<Map>()
+                  .map((e) => TripItineraryStep.fromBackendJson(
+                      Map<String, dynamic>.from(e))),
+            );
+        });
+      }
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        widget.trip.itinerary
+          ..clear()
+          ..addAll(snapshot);
+      });
+    }
+  }
+
+  Future<void> _persistReadiness(List<TripReadinessItem> snapshot) async {
+    if (!_canWriteLiveBackend || !widget.isOrganizerMode) return;
+    try {
+      final payload = [
+        for (var i = 0; i < widget.trip.readinessChecklist.length; i++)
+          widget.trip.readinessChecklist[i].toBackendJson(sortOrder: i),
+      ];
+      final res = await ApiService.updateOpenTripReadiness(
+        tripId: widget.trip.id,
+        items: payload,
+        userId: ApiConfig.currentUserId,
+      );
+      if (!mounted) return;
+      if (!res.isSuccess) {
+        setState(() {
+          widget.trip.readinessChecklist
+            ..clear()
+            ..addAll(snapshot);
+        });
+        _showSyncError('Gagal menyimpan checklist persiapan.', res);
+        return;
+      }
+      final raw = res.data is Map
+          ? ((res.data as Map)['readiness'] ?? (res.data as Map)['items'])
+          : null;
+      if (raw is List) {
+        setState(() {
+          widget.trip.readinessChecklist
+            ..clear()
+            ..addAll(
+              raw
+                  .whereType<Map>()
+                  .map((e) => TripReadinessItem.fromBackendJson(
+                      Map<String, dynamic>.from(e))),
+            );
+        });
+      }
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        widget.trip.readinessChecklist
+          ..clear()
+          ..addAll(snapshot);
+      });
+    }
+  }
+
+  Future<void> _persistPacking(List<TripPackingItem> snapshot) async {
+    if (!_canWriteLiveBackend || !widget.isOrganizerMode) return;
+    try {
+      final payload = [
+        for (var i = 0; i < widget.trip.packingList.length; i++)
+          widget.trip.packingList[i].toBackendJson(sortOrder: i),
+      ];
+      final res = await ApiService.updateOpenTripPacking(
+        tripId: widget.trip.id,
+        items: payload,
+        userId: ApiConfig.currentUserId,
+      );
+      if (!mounted) return;
+      if (!res.isSuccess) {
+        setState(() {
+          widget.trip.packingList
+            ..clear()
+            ..addAll(snapshot);
+        });
+        _showSyncError('Gagal menyimpan daftar barang bawaan.', res);
+        return;
+      }
+      final raw = res.data is Map ? (res.data as Map)['items'] : null;
+      if (raw is List) {
+        final prevPacked = {
+          for (final item in widget.trip.packingList)
+            item.itemName.toLowerCase(): item.isPacked,
+        };
+        setState(() {
+          widget.trip.packingList
+            ..clear()
+            ..addAll(
+              raw.whereType<Map>().map((e) {
+                final m = Map<String, dynamic>.from(e);
+                final nameKey = (m['item_name'] ?? '').toString().trim().toLowerCase();
+                return TripPackingItem.fromBackendJson(
+                  m,
+                  isPacked: prevPacked[nameKey] ?? false,
+                );
+              }),
+            );
+        });
+      }
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        widget.trip.packingList
+          ..clear()
+          ..addAll(snapshot);
+      });
+    }
+  }
+
+  Future<void> _togglePackingItem(TripPackingItem pack, bool nextValue) async {
+    final prevValue = pack.isPacked;
+    setState(() => pack.isPacked = nextValue);
+    if (!_canWriteLiveBackend ||
+        widget.isOrganizerMode ||
+        !widget.isJoinedParticipant ||
+        pack.id.isEmpty) {
+      return;
+    }
+    try {
+      final res = await ApiService.toggleOpenTripPackingCheck(
+        tripId: widget.trip.id,
+        itemId: pack.id,
+        isPacked: nextValue,
+        userId: ApiConfig.currentUserId,
+      );
+      if (!mounted) return;
+      if (!res.isSuccess) {
+        setState(() => pack.isPacked = prevValue);
+        _showSyncError('Gagal menyimpan status barang bawaan.', res);
+      }
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => pack.isPacked = prevValue);
+    }
   }
 
   @override
@@ -247,6 +547,9 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
             ElevatedButton(
               onPressed: () {
                 if (_newChecklistController.text.trim().isNotEmpty) {
+                  final snapshot = List<TripReadinessItem>.from(
+                    widget.trip.readinessChecklist,
+                  );
                   setState(() {
                     widget.trip.readinessChecklist.add(
                       TripReadinessItem(
@@ -259,6 +562,7 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
                     );
                     _newChecklistController.clear();
                   });
+                  unawaited(_persistReadiness(snapshot));
                 }
                 Navigator.pop(ctx);
               },
@@ -293,6 +597,9 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
             ElevatedButton(
               onPressed: () {
                 if (_newPackingController.text.trim().isNotEmpty) {
+                  final snapshot = List<TripPackingItem>.from(
+                    widget.trip.packingList,
+                  );
                   setState(() {
                     widget.trip.packingList.add(
                       TripPackingItem(
@@ -305,6 +612,7 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
                     );
                     _newPackingController.clear();
                   });
+                  unawaited(_persistPacking(snapshot));
                 }
                 Navigator.pop(ctx);
               },
@@ -539,6 +847,7 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
                     }
 
                     final newStep = TripItineraryStep(
+                      id: editingStep?.id ?? '',
                       time: selectedTimeRange,
                       activity: activityText,
                       location: locationCtrl.text.trim().isEmpty ? widget.trip.singleDestination : locationCtrl.text.trim(),
@@ -553,6 +862,7 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
                                   : Icons.landscape_rounded)),
                     );
 
+                    final snapshot = _cloneItinerary();
                     setState(() {
                       if (isEditing) {
                         widget.trip.itinerary[editIndex] = newStep;
@@ -560,6 +870,7 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
                         widget.trip.itinerary.add(newStep);
                       }
                     });
+                    unawaited(_persistRundown(snapshot));
 
                     Navigator.pop(ctx);
                   },
@@ -1430,6 +1741,7 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
                                 children: [
                                   InkWell(
                                     onTap: () {
+                                      final snapshot = _cloneItinerary();
                                       setState(() {
                                         if (step.status == 'Akan Datang') {
                                           step.status = 'Sedang Berlangsung';
@@ -1439,6 +1751,7 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
                                           step.status = 'Akan Datang';
                                         }
                                       });
+                                      unawaited(_persistRundown(snapshot));
                                     },
                                     borderRadius: BorderRadius.circular(6),
                                     child: Container(
@@ -1483,9 +1796,11 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
                                         constraints: const BoxConstraints(),
                                         tooltip: 'Hapus Rundown',
                                         onPressed: () {
+                                          final snapshot = _cloneItinerary();
                                           setState(() {
                                             widget.trip.itinerary.removeAt(index);
                                           });
+                                          unawaited(_persistRundown(snapshot));
                                         },
                                       ),
                                     ],
@@ -1544,26 +1859,31 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
                 color: item.isDone ? AppColors.success.withValues(alpha: 0.4) : AppColors.sageBorder,
               ),
             ),
-            child: CheckboxListTile(
-              value: item.isDone,
-              activeColor: AppColors.forest,
-              onChanged: canToggle
-                  ? (val) {
-                      setState(() => item.isDone = val ?? false);
-                    }
-                  : null,
-              title: Text(
-                item.title,
-                style: TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w800,
-                  decoration: item.isDone ? TextDecoration.lineThrough : null,
-                  color: item.isDone ? AppColors.muted : AppColors.ink,
+            child: Material(
+              type: MaterialType.transparency,
+              borderRadius: BorderRadius.circular(12),
+              clipBehavior: Clip.antiAlias,
+              child: CheckboxListTile(
+                value: item.isDone,
+                activeColor: AppColors.forest,
+                onChanged: canToggle
+                    ? (val) {
+                        setState(() => item.isDone = val ?? false);
+                      }
+                    : null,
+                title: Text(
+                  item.title,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w800,
+                    decoration: item.isDone ? TextDecoration.lineThrough : null,
+                    color: item.isDone ? AppColors.muted : AppColors.ink,
+                  ),
                 ),
-              ),
-              subtitle: Text(
-                '${item.category} • ${item.description}',
-                style: const TextStyle(fontSize: 11, color: AppColors.muted),
+                subtitle: Text(
+                  '${item.category} • ${item.description}',
+                  style: const TextStyle(fontSize: 11, color: AppColors.muted),
+                ),
               ),
             ),
           );
@@ -1605,26 +1925,29 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
                 color: pack.isPacked ? AppColors.success.withValues(alpha: 0.4) : AppColors.sageBorder,
               ),
             ),
-            child: CheckboxListTile(
-              value: pack.isPacked,
-              activeColor: AppColors.forest,
-              onChanged: canToggle
-                  ? (val) {
-                      setState(() => pack.isPacked = val ?? false);
-                    }
-                  : null,
-              title: Text(
-                pack.itemName,
-                style: TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w800,
-                  decoration: pack.isPacked ? TextDecoration.lineThrough : null,
-                  color: pack.isPacked ? AppColors.muted : AppColors.ink,
+            child: Material(
+              type: MaterialType.transparency,
+              borderRadius: BorderRadius.circular(12),
+              clipBehavior: Clip.antiAlias,
+              child: CheckboxListTile(
+                value: pack.isPacked,
+                activeColor: AppColors.forest,
+                onChanged: canToggle
+                    ? (val) => unawaited(_togglePackingItem(pack, val ?? false))
+                    : null,
+                title: Text(
+                  pack.itemName,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w800,
+                    decoration: pack.isPacked ? TextDecoration.lineThrough : null,
+                    color: pack.isPacked ? AppColors.muted : AppColors.ink,
+                  ),
                 ),
-              ),
-              subtitle: Text(
-                '${pack.category}${pack.notes.isNotEmpty ? ' • ${pack.notes}' : ''}',
-                style: const TextStyle(fontSize: 11, color: AppColors.muted),
+                subtitle: Text(
+                  '${pack.category}${pack.notes.isNotEmpty ? ' • ${pack.notes}' : ''}',
+                  style: const TextStyle(fontSize: 11, color: AppColors.muted),
+                ),
               ),
             ),
           );
