@@ -5,12 +5,15 @@ import '../../../fe1_visual_map/destination_detail/widgets/destination_share_pos
 import '../../../reports/services/destination_closure_report_service.dart';
 import '../../../saved/services/destination_review_store.dart';
 import '../../models/open_trip_model.dart';
+import '../../services/trip_eticket_store.dart';
 import 'destination_panorama_sheet.dart';
 import 'destination_weather_sheet.dart';
 import 'google_maps_meeting_point_sheet.dart';
 import 'open_trip_detail_sheet.dart';
+import 'open_trip_participants_sheet.dart';
 import 'open_trip_payment_sheet.dart';
 import 'organizer_rating_dialog.dart';
+import 'trip_eticket_sheet.dart';
 import 'trip_go_agreement_dialog.dart';
 import 'trip_group_chat_sheet.dart';
 import 'trip_planner_detail_sheet.dart';
@@ -20,6 +23,7 @@ import 'verified_organizer_sheet.dart';
 class OpenTripCard extends StatefulWidget {
   final OpenTripItem trip;
   final VoidCallback? onTripUpdated;
+  final ValueChanged<OpenTripItem>? onTripEdited;
   final ValueChanged<String>? onTripDeleted;
   final VoidCallback? onOpenDestination360;
   final VoidCallback? onOpenDestinationReviews;
@@ -30,6 +34,7 @@ class OpenTripCard extends StatefulWidget {
     super.key,
     required this.trip,
     this.onTripUpdated,
+    this.onTripEdited,
     this.onTripDeleted,
     this.onOpenDestination360,
     this.onOpenDestinationReviews,
@@ -51,14 +56,18 @@ class _OpenTripCardState extends State<OpenTripCard> {
         );
   }
 
-  void _openDetailSheet() {
+  void _openDetailSheet({bool initialOpenEdit = false}) {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (_) => OpenTripDetailSheet(
         trip: widget.trip,
-        onTripUpdated: (updated) => widget.onTripUpdated?.call(),
+        initialOpenEdit: initialOpenEdit,
+        onTripUpdated: (updated) {
+          widget.onTripEdited?.call(updated);
+          widget.onTripUpdated?.call();
+        },
         onTripDeleted: widget.onTripDeleted,
       ),
     );
@@ -289,7 +298,7 @@ class _OpenTripCardState extends State<OpenTripCard> {
                                           ? 'Terdaftar ✓'
                                           : (isQuotaFull
                                               ? 'Penuh'
-                                              : 'Sisa $availableQuota Kursi')),
+                                              : 'Sisa $availableQuota Kuota')),
                                   style: const TextStyle(
                                     fontSize: 11,
                                     fontWeight: FontWeight.w700,
@@ -648,60 +657,109 @@ class _OpenTripCardState extends State<OpenTripCard> {
                     const Divider(height: 1, color: AppColors.divider),
                     const SizedBox(height: AppSpacing.md),
 
-                    // 4. Baris Harga + Tombol Detail (Poin 8)
+                    // 4. Baris Harga + Tombol E-Tiket (jika sudah terdaftar) & Detail
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
+                        Expanded(
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.baseline,
+                            textBaseline: TextBaseline.alphabetic,
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  'Rp ${_formatRupiah(trip.pricePerPerson)}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTypography.withTabularFigures(
+                                    const TextStyle(
+                                      fontSize: 16.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: AppColors.forest,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const Text(
+                                ' / org',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w500,
+                                  color: AppColors.muted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                         Row(
-                          crossAxisAlignment: CrossAxisAlignment.baseline,
-                          textBaseline: TextBaseline.alphabetic,
+                          mainAxisSize: MainAxisSize.min,
                           children: [
-                            Text(
-                              'Rp ${_formatRupiah(trip.pricePerPerson)}',
-                              style: AppTypography.withTabularFigures(
-                                const TextStyle(
-                                  fontSize: 16.5,
+                            if (trip.isCurrentUserJoined ||
+                                trip.isRegisteredAndPaid) ...[
+                              TextButton.icon(
+                                onPressed: () {
+                                  final ticket = TripETicketStore.instance
+                                      .resolveTicketForJoinedTrip(trip);
+                                  showTripETicketSheet(context, ticket);
+                                },
+                                icon: const Icon(
+                                  Icons.confirmation_number_rounded,
+                                  size: 14,
+                                  color: AppColors.forest,
+                                ),
+                                label: const Text(
+                                  'E-Tiket',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.forest,
+                                  ),
+                                ),
+                                style: TextButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 9,
+                                    vertical: 4,
+                                  ),
+                                  backgroundColor: AppColors.creamSubtle,
+                                  side: const BorderSide(
+                                    color: AppColors.sageBorder,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius:
+                                        BorderRadius.circular(AppRadius.xs),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                            ],
+                            TextButton.icon(
+                              onPressed: _openDetailSheet,
+                              icon: const Icon(
+                                Icons.info_outline_rounded,
+                                size: 15,
+                                color: AppColors.forest,
+                              ),
+                              label: const Text(
+                                'Detail',
+                                style: TextStyle(
+                                  fontSize: 12,
                                   fontWeight: FontWeight.w800,
                                   color: AppColors.forest,
                                 ),
                               ),
-                            ),
-                            const Text(
-                              ' / org',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w500,
-                                color: AppColors.muted,
+                              style: TextButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 4,
+                                ),
+                                backgroundColor: AppColors.sage,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius:
+                                      BorderRadius.circular(AppRadius.xs),
+                                ),
                               ),
                             ),
                           ],
-                        ),
-                        TextButton.icon(
-                          onPressed: _openDetailSheet,
-                          icon: const Icon(
-                            Icons.info_outline_rounded,
-                            size: 15,
-                            color: AppColors.forest,
-                          ),
-                          label: const Text(
-                            'Detail',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w800,
-                              color: AppColors.forest,
-                            ),
-                          ),
-                          style: TextButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 4,
-                            ),
-                            backgroundColor: AppColors.sage,
-                            shape: RoundedRectangleBorder(
-                              borderRadius:
-                                  BorderRadius.circular(AppRadius.xs),
-                            ),
-                          ),
                         ),
                       ],
                     ),
@@ -745,29 +803,69 @@ class _OpenTripCardState extends State<OpenTripCard> {
                             ],
                           ),
                         ),
-                        SizedBox(
-                          width: double.infinity,
-                          height: 42,
-                          child: ElevatedButton.icon(
-                            onPressed: widget.onSimulateAdminApprove,
-                            icon: const Icon(Icons.verified_rounded, size: 16),
-                            label: const Text(
-                              'Simulasi ACC Admin (Uji Coba)',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w800,
+                        Row(
+                          children: [
+                            Expanded(
+                              flex: 3,
+                              child: SizedBox(
+                                height: 42,
+                                child: ElevatedButton.icon(
+                                  onPressed: widget.onSimulateAdminApprove,
+                                  icon: const Icon(Icons.verified_rounded, size: 16),
+                                  label: const Text(
+                                    'ACC Admin (Uji)',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: AppColors.forest,
+                                    foregroundColor: AppColors.cream,
+                                    elevation: 0,
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius:
+                                          BorderRadius.circular(AppRadius.sm),
+                                    ),
+                                  ),
+                                ),
                               ),
                             ),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: AppColors.forest,
-                              foregroundColor: AppColors.cream,
-                              elevation: 0,
-                              shape: RoundedRectangleBorder(
-                                borderRadius:
-                                    BorderRadius.circular(AppRadius.sm),
+                            const SizedBox(width: AppSpacing.sm),
+                            Expanded(
+                              flex: 2,
+                              child: SizedBox(
+                                height: 42,
+                                child: OutlinedButton.icon(
+                                  onPressed: () =>
+                                      _openDetailSheet(initialOpenEdit: true),
+                                  icon: const Icon(Icons.edit_rounded, size: 15),
+                                  label: const Text(
+                                    'Edit Trip',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: AppColors.forest,
+                                    side: const BorderSide(
+                                      color: AppColors.sageBorder,
+                                      width: 1.3,
+                                    ),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius:
+                                          BorderRadius.circular(AppRadius.sm),
+                                    ),
+                                  ),
+                                ),
                               ),
                             ),
-                          ),
+                          ],
                         ),
                       ] else ...[
                         Row(
@@ -820,6 +918,90 @@ class _OpenTripCardState extends State<OpenTripCard> {
                               child: SizedBox(
                                 height: 42,
                                 child: OutlinedButton.icon(
+                                  onPressed: () =>
+                                      _openDetailSheet(initialOpenEdit: true),
+                                  icon: const Icon(
+                                    Icons.edit_rounded,
+                                    size: 15,
+                                  ),
+                                  label: const Text(
+                                    'Edit Open Trip',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: AppColors.forest,
+                                    side: const BorderSide(
+                                      color: AppColors.forest,
+                                      width: 1.3,
+                                    ),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius:
+                                          BorderRadius.circular(AppRadius.sm),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: AppSpacing.sm),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: SizedBox(
+                                height: 38,
+                                child: OutlinedButton.icon(
+                                  onPressed: () {
+                                    showModalBottomSheet(
+                                      context: context,
+                                      isScrollControlled: true,
+                                      backgroundColor: Colors.transparent,
+                                      builder: (_) => OpenTripParticipantsSheet(
+                                        trip: trip,
+                                        onUpdated: () {
+                                          if (mounted) setState(() {});
+                                          widget.onTripUpdated?.call();
+                                        },
+                                      ),
+                                    );
+                                  },
+                                  icon: const Icon(
+                                    Icons.people_alt_rounded,
+                                    size: 15,
+                                  ),
+                                  label: Text(
+                                    'Peserta (${trip.participants.length})',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: AppColors.forest,
+                                    side: const BorderSide(
+                                      color: AppColors.sageBorder,
+                                      width: 1.2,
+                                    ),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius:
+                                          BorderRadius.circular(AppRadius.sm),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: AppSpacing.sm),
+                            Expanded(
+                              child: SizedBox(
+                                height: 38,
+                                child: OutlinedButton.icon(
                                   onPressed: () {
                                     showModalBottomSheet(
                                       context: context,
@@ -846,7 +1028,7 @@ class _OpenTripCardState extends State<OpenTripCard> {
                                     foregroundColor: AppColors.forest,
                                     side: const BorderSide(
                                       color: AppColors.sageBorder,
-                                      width: 1.3,
+                                      width: 1.2,
                                     ),
                                     shape: RoundedRectangleBorder(
                                       borderRadius:
@@ -859,7 +1041,8 @@ class _OpenTripCardState extends State<OpenTripCard> {
                           ],
                         ),
                       ],
-                    ] else if (trip.isCurrentUserJoined) ...[
+                    ] else if (trip.isCurrentUserJoined ||
+                        trip.isRegisteredAndPaid) ...[
                       Row(
                         children: [
                           Expanded(

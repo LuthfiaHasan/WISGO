@@ -118,7 +118,7 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
                         ),
                         SizedBox(height: 4),
                         Text(
-                          '• Persiapan & barang bawaan sudah lengkap',
+                          '• Barang bawaan wajib sudah lengkap & info persiapan terbaca',
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w700,
@@ -226,40 +226,62 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
 
 
   void _showAddChecklistDialog() {
+    final descCtrl = TextEditingController();
     showDialog(
       context: context,
       builder: (ctx) {
         return AlertDialog(
-          title: const Text('Tambah Kebutuhan Perjalanan', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.forest)),
-          content: TextField(
-            controller: _newChecklistController,
-            autofocus: true,
-            decoration: const InputDecoration(
-              hintText: 'Contoh: Konfirmasi Sewa Alat Snorkeling',
-              hintStyle: TextStyle(fontSize: 12),
-            ),
+          title: const Text(
+            'Tambah Persiapan Penyelenggara',
+            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.forest),
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: _newChecklistController,
+                autofocus: true,
+                decoration: const InputDecoration(
+                  hintText: 'Contoh: Konfirmasi Armada & Pemandu Lokal',
+                  hintStyle: TextStyle(fontSize: 12),
+                ),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: descCtrl,
+                decoration: const InputDecoration(
+                  hintText: 'Keterangan info untuk peserta (opsional)',
+                  hintStyle: TextStyle(fontSize: 12),
+                ),
+              ),
+            ],
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(ctx),
+              onPressed: () {
+                descCtrl.dispose();
+                Navigator.pop(ctx);
+              },
               child: const Text('Batal', style: TextStyle(color: AppColors.muted)),
             ),
             ElevatedButton(
               onPressed: () {
                 if (_newChecklistController.text.trim().isNotEmpty) {
+                  final desc = descCtrl.text.trim();
                   setState(() {
                     widget.trip.readinessChecklist.add(
                       TripReadinessItem(
                         id: 'item_${DateTime.now().millisecondsSinceEpoch}',
                         title: _newChecklistController.text.trim(),
-                        description: 'Ditambahkan oleh peserta',
-                        isDone: false,
-                        category: 'Logistik',
+                        description: desc.isEmpty ? 'Disiapkan oleh penyelenggara' : desc,
+                        isDone: true,
+                        category: 'Penyelenggara',
                       ),
                     );
                     _newChecklistController.clear();
                   });
                 }
+                descCtrl.dispose();
                 Navigator.pop(ctx);
               },
               style: ElevatedButton.styleFrom(backgroundColor: AppColors.forest),
@@ -790,7 +812,7 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
                 ),
                 const SizedBox(height: 10),
 
-                // TabBar Bersih Tanpa Angka Pecahan
+                // TabBar: Jadwal -> Barang Bawaan (tengah) -> Persiapan (terakhir)
                 TabBar(
                   controller: _tabController,
                   labelColor: AppColors.forest,
@@ -807,17 +829,15 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
                     ),
                     Tab(
                       text: widget.isJoinedParticipant &&
-                              readinessTotal > 0 &&
-                              readinessDone >= readinessTotal
-                          ? 'Persiapan ✓'
-                          : 'Persiapan',
-                    ),
-                    Tab(
-                      text: widget.isJoinedParticipant &&
                               packingTotal > 0 &&
                               packingDone >= packingTotal
                           ? 'Barang Bawaan ✓'
                           : 'Barang Bawaan',
+                    ),
+                    Tab(
+                      text: widget.isJoinedParticipant && widget.trip.isReadinessFinalized
+                          ? 'Persiapan ✓'
+                          : 'Persiapan',
                     ),
                   ],
                 ),
@@ -825,14 +845,14 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
             ),
           ),
 
-          // Tab Views
+          // Tab Views: Jadwal -> Barang Bawaan (tengah) -> Persiapan (terakhir)
           Expanded(
             child: TabBarView(
               controller: _tabController,
               children: [
                 _buildItineraryTab(),
-                _buildReadinessChecklistTab(readinessDone, readinessTotal, readinessPercent),
                 _buildPackingListTab(packingDone, packingTotal),
+                _buildReadinessChecklistTab(readinessDone, readinessTotal, readinessPercent),
               ],
             ),
           ),
@@ -920,7 +940,7 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
                             SizedBox(width: 8),
                             Expanded(
                               child: Text(
-                                'Daftar trip terlebih dahulu untuk mengisi checklist persiapan.',
+                                'Daftar trip terlebih dahulu untuk mengisi checklist barang bawaan.',
                                 style: TextStyle(
                                   fontSize: 11.5,
                                   fontWeight: FontWeight.w600,
@@ -950,7 +970,6 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
     required int packingTotal,
   }) {
     final trip = widget.trip;
-    final allReadinessDone = readinessTotal == 0 || readinessDone >= readinessTotal;
     final allPackingDone = packingTotal == 0 || packingDone >= packingTotal;
 
     if (trip.isReadinessFinalized) {
@@ -1005,7 +1024,7 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
       );
     }
 
-    // Step 1: Jadwal -> "Lanjut Persiapan"
+    // Step 1: Jadwal -> "Lanjut Barang Bawaan" (tengah)
     if (_currentTabIndex == 0) {
       return Row(
         children: [
@@ -1051,7 +1070,7 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
               ),
             ),
             child: const Text(
-              'Lanjut Persiapan →',
+              'Lanjut Barang →',
               style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
             ),
           ),
@@ -1059,7 +1078,7 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
       );
     }
 
-    // Step 2: Persiapan -> "Lanjut Barang Bawaan"
+    // Step 2 (Tengah): Barang Bawaan -> "Lanjut Persiapan" (terakhir)
     if (_currentTabIndex == 1) {
       return Row(
         children: [
@@ -1069,19 +1088,19 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  allReadinessDone
-                      ? 'Persiapan Lengkap ✓'
-                      : 'Checklist Persiapan',
+                  allPackingDone
+                      ? 'Barang Bawaan Lengkap ✓'
+                      : 'Checklist Barang Bawaan',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w800,
-                    color: allReadinessDone ? AppColors.success : AppColors.ink,
+                    color: allPackingDone ? AppColors.success : AppColors.ink,
                   ),
                 ),
                 const Text(
-                  'Centang daftar persiapan sebelum lanjut ke barang bawaan.',
+                  'Centang barang bawaan Anda sebelum lihat info persiapan.',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: 11, color: AppColors.muted),
@@ -1091,7 +1110,7 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
           ),
           const SizedBox(width: 10),
           ElevatedButton(
-            onPressed: allReadinessDone ? () => _tabController.animateTo(2) : null,
+            onPressed: allPackingDone ? () => _tabController.animateTo(2) : null,
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.forest,
               foregroundColor: AppColors.cream,
@@ -1104,7 +1123,7 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
               ),
             ),
             child: const Text(
-              'Lanjut Barang →',
+              'Lanjut Persiapan →',
               style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
             ),
           ),
@@ -1112,21 +1131,17 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
       );
     }
 
-    // Step 3: Barang Bawaan -> Finalisasi Semua
-    final bool canFinalize =
-        trip.isScheduleReviewed && allReadinessDone && allPackingDone;
+    // Step 3 (Terakhir): Info Persiapan Penyelenggara -> Finalisasi Semua
+    final bool canFinalize = trip.isScheduleReviewed && allPackingDone;
     String actionLabel = 'Konfirmasi Kesiapan';
     VoidCallback? onPressed;
 
     if (!trip.isScheduleReviewed) {
       actionLabel = 'Cek Jadwal';
       onPressed = () => _tabController.animateTo(0);
-    } else if (!allReadinessDone) {
-      actionLabel = 'Cek Persiapan';
-      onPressed = () => _tabController.animateTo(1);
     } else if (!allPackingDone) {
-      actionLabel = 'Konfirmasi Kesiapan';
-      onPressed = null;
+      actionLabel = 'Cek Barang';
+      onPressed = () => _tabController.animateTo(1);
     } else {
       onPressed = () => _showReadinessConfirmDialog(
             readinessDone,
@@ -1146,7 +1161,7 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
               Text(
                 canFinalize
                     ? 'Siap Berangkat ✓'
-                    : 'Checklist Barang Bawaan',
+                    : 'Info Persiapan Penyelenggara',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
@@ -1156,7 +1171,7 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
                 ),
               ),
               const Text(
-                'Centang barang bawaan Anda sebelum konfirmasi kesiapan.',
+                'Tinjau persiapan dari penyelenggara lalu konfirmasi.',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(fontSize: 11, color: AppColors.muted),
@@ -1507,9 +1522,11 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
   }
 
   // ===========================================================================
-  // TAB 2: CHECKLIST PERSIAPAN
+  // TAB 3 (TERAKHIR): PERSIAPAN (Dibuat Penyelenggara, Info-Only bagi Peserta)
   // ===========================================================================
   Widget _buildReadinessChecklistTab(int doneCount, int totalCount, double percent) {
+    final items = widget.trip.readinessChecklist;
+
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
       children: [
@@ -1518,7 +1535,7 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             const Text(
-              'DAFTAR PERSIAPAN PESERTA',
+              'PERSIAPAN PENYELENGGARA',
               style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 0.6, color: AppColors.forest),
             ),
             if (widget.isOrganizerMode)
@@ -1530,41 +1547,158 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
               ),
           ],
         ),
-        const SizedBox(height: 6),
+        if (!widget.isOrganizerMode) ...[
+          const SizedBox(height: 6),
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: AppColors.infoBg,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: AppColors.info.withValues(alpha: 0.25)),
+            ),
+            child: const Row(
+              children: [
+                Icon(Icons.info_outline_rounded, size: 16, color: AppColors.info),
+                SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Bagian persiapan disusun oleh penyelenggara sebagai tampilan informasi untuk peserta Trip Go.',
+                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.ink, height: 1.35),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+        const SizedBox(height: 10),
 
-        // List Checklist
-        ...widget.trip.readinessChecklist.map((item) {
-          final canToggle = !widget.isOrganizerMode && widget.isJoinedParticipant;
+        if (items.isEmpty)
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: AppColors.sageBorder),
+            ),
+            child: Text(
+              widget.isOrganizerMode
+                  ? 'Belum ada daftar persiapan. Ketuk "Tambah Item" untuk menambahkan info persiapan bagi peserta.'
+                  : 'Belum ada informasi persiapan tambahan dari penyelenggara.',
+              style: const TextStyle(fontSize: 12, color: AppColors.muted),
+            ),
+          ),
+
+        // List Item Persiapan: Editable untuk Penyelenggara, Info-Only untuk Peserta
+        ...items.asMap().entries.map((entry) {
+          final index = entry.key;
+          final item = entry.value;
+
+          if (widget.isOrganizerMode) {
+            return Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: item.isDone ? AppColors.success.withValues(alpha: 0.4) : AppColors.sageBorder,
+                ),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: CheckboxListTile(
+                      value: item.isDone,
+                      activeColor: AppColors.forest,
+                      onChanged: (val) {
+                        setState(() => item.isDone = val ?? false);
+                      },
+                      title: Text(
+                        item.title,
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.ink,
+                        ),
+                      ),
+                      subtitle: Text(
+                        '${item.category} • ${item.description}',
+                        style: const TextStyle(fontSize: 11, color: AppColors.muted),
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.delete_outline_rounded, size: 18, color: AppColors.danger),
+                    tooltip: 'Hapus item persiapan',
+                    onPressed: () {
+                      setState(() => items.removeAt(index));
+                    },
+                  ),
+                  const SizedBox(width: 4),
+                ],
+              ),
+            );
+          }
+
+          // Tampilan Informasi Saja (Read-only) bagi Peserta Trip Go
           return Container(
             margin: const EdgeInsets.only(bottom: 8),
+            padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
               color: Colors.white,
               borderRadius: BorderRadius.circular(12),
               border: Border.all(
-                color: item.isDone ? AppColors.success.withValues(alpha: 0.4) : AppColors.sageBorder,
+                color: item.isDone ? AppColors.successBorder : AppColors.sageBorder,
               ),
             ),
-            child: CheckboxListTile(
-              value: item.isDone,
-              activeColor: AppColors.forest,
-              onChanged: canToggle
-                  ? (val) {
-                      setState(() => item.isDone = val ?? false);
-                    }
-                  : null,
-              title: Text(
-                item.title,
-                style: TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w800,
-                  decoration: item.isDone ? TextDecoration.lineThrough : null,
-                  color: item.isDone ? AppColors.muted : AppColors.ink,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  item.isDone ? Icons.verified_rounded : Icons.schedule_rounded,
+                  size: 18,
+                  color: item.isDone ? AppColors.success : AppColors.info,
                 ),
-              ),
-              subtitle: Text(
-                '${item.category} • ${item.description}',
-                style: const TextStyle(fontSize: 11, color: AppColors.muted),
-              ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        item.title,
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.ink,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '${item.category} • ${item.description}',
+                        style: const TextStyle(fontSize: 11, color: AppColors.muted, height: 1.35),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: item.isDone ? AppColors.successBg : AppColors.creamSubtle,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(
+                      color: item.isDone ? AppColors.successBorder : AppColors.warmBorder,
+                    ),
+                  ),
+                  child: Text(
+                    item.isDone ? 'Siap' : 'Disiapkan',
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                      color: item.isDone ? AppColors.success : AppColors.muted,
+                    ),
+                  ),
+                ),
+              ],
             ),
           );
         }),

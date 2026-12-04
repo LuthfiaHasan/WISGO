@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../models/open_trip_model.dart';
@@ -41,6 +42,11 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
 
   late String _selectedSingleDestination;
   late String _autoDeterminedCategory;
+  final TextEditingController _destinationSearchController = TextEditingController();
+  final FocusNode _destinationFocusNode = FocusNode();
+  final ScrollController _destinationDropdownScrollController = ScrollController();
+  bool _isDestinationDropdownOpen = false;
+  String _destinationFilterQuery = '';
 
   final TextEditingController _titleController = TextEditingController();
   final TextEditingController _priceController = TextEditingController();
@@ -114,8 +120,10 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
   late String _meetingAddress;
   late double _meetingLat;
   late double _meetingLng;
-  String get _googleMapsUrl =>
-      'https://www.google.com/maps/search/?api=1&query=$_meetingLat,$_meetingLng';
+  String? _customMeetingMapsQuery;
+  String get _googleMapsUrl => _customMeetingMapsQuery != null
+      ? 'https://www.google.com/maps/search/?api=1&query=${Uri.encodeComponent(_customMeetingMapsQuery!)}'
+      : 'https://www.google.com/maps/search/?api=1&query=$_meetingLat,$_meetingLng';
   final TextEditingController _hostNameController = TextEditingController();
   final TextEditingController _hostLicenseController = TextEditingController();
   final TextEditingController _hostPhoneController = TextEditingController();
@@ -131,6 +139,7 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
   bool get _isHardRoute => _difficultyLevel == 'Hard';
   bool _hasUploadedLicense = false;
   PickedPhotoResult? _licensePhoto;
+  String? _formErrorMessage;
 
   // Itinerary Rundown yang diisi manual oleh pembuat trip (Sistem sediakan slot jam)
   late List<TripItineraryStep> _itinerarySteps;
@@ -160,6 +169,24 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
     ),
   ];
 
+  // Persiapan Penyelenggara (di-create oleh penyelenggara, info-only di peserta Trip Go)
+  final List<TripReadinessItem> _organizerReadinessItems = [
+    TripReadinessItem(
+      id: 'ready_1',
+      title: 'Konfirmasi Transportasi Rombongan',
+      description: 'Armada wisata siap',
+      isDone: true,
+      category: 'Transportasi',
+    ),
+    TripReadinessItem(
+      id: 'ready_2',
+      title: 'Tiket Masuk Resmi Perda Telah Dibayar',
+      description: 'Melalui sistem pembayaran terintegrasi WISGO',
+      isDone: true,
+      category: 'Perizinan',
+    ),
+  ];
+
   void _applyGoogleMapsPointFor(String dest) {
     final preset = _meetingPointsByDestination[dest] ??
         _meetingPointsByDestination.values.first;
@@ -167,12 +194,14 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
     _meetingAddress = preset['address'] as String;
     _meetingLat = preset['lat'] as double;
     _meetingLng = preset['lng'] as double;
+    _customMeetingMapsQuery = null;
   }
 
   @override
   void initState() {
     super.initState();
     _selectedSingleDestination = _availableSingleDestinations.first;
+    _destinationSearchController.text = _selectedSingleDestination;
     _autoDeterminedCategory = determineCategoryForDestination(_selectedSingleDestination);
     _titleController.text = 'Eksplorasi $_selectedSingleDestination';
     _applyGoogleMapsPointFor(_selectedSingleDestination);
@@ -594,6 +623,9 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
 
   @override
   void dispose() {
+    _destinationSearchController.dispose();
+    _destinationFocusNode.dispose();
+    _destinationDropdownScrollController.dispose();
     _titleController.dispose();
     _priceController.dispose();
     _quotaMaxController.dispose();
@@ -603,6 +635,252 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
     _hostSocialController.dispose();
     _hostExperienceController.dispose();
     super.dispose();
+  }
+
+  void _showAddOrganizerReadinessDialog() {
+    final titleCtrl = TextEditingController();
+    final descCtrl = TextEditingController();
+
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text(
+          'Tambah Persiapan Penyelenggara',
+          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.forest),
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: titleCtrl,
+              autofocus: true,
+              decoration: _inputDecoration('Judul (misal: Armada & Pemandu Lokal Siap)'),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: descCtrl,
+              maxLines: 2,
+              decoration: _inputDecoration('Keterangan untuk informasi peserta'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Batal', style: TextStyle(color: AppColors.muted)),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              final title = titleCtrl.text.trim();
+              if (title.isEmpty) return;
+              final desc = descCtrl.text.trim();
+              setState(() {
+                _organizerReadinessItems.add(
+                  TripReadinessItem(
+                    id: 'ready_${DateTime.now().millisecondsSinceEpoch}',
+                    title: title,
+                    description: desc.isEmpty ? 'Disiapkan oleh penyelenggara' : desc,
+                    isDone: true,
+                    category: 'Penyelenggara',
+                  ),
+                );
+              });
+              Navigator.pop(ctx);
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.forest,
+              foregroundColor: AppColors.cream,
+            ),
+            child: const Text('Tambah'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDestinationSearchDropdown() {
+    final q = _destinationFilterQuery.trim().toLowerCase();
+    final filtered = _availableSingleDestinations
+        .where((dest) => q.isEmpty || dest.toLowerCase().contains(q))
+        .toList();
+
+    return TapRegion(
+      onTapOutside: (_) {
+        if (_isDestinationDropdownOpen || _destinationFocusNode.hasFocus) {
+          setState(() {
+            _isDestinationDropdownOpen = false;
+            _destinationFilterQuery = '';
+            _destinationSearchController.text = _selectedSingleDestination;
+          });
+          _destinationFocusNode.unfocus();
+        }
+      },
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            decoration: BoxDecoration(
+              color: AppColors.cream,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: _isDestinationDropdownOpen ? AppColors.forest : AppColors.sageBorder,
+                width: _isDestinationDropdownOpen ? 1.5 : 1.0,
+              ),
+            ),
+            child: TextField(
+              key: const Key('trip_go_destination_search_field'),
+              controller: _destinationSearchController,
+              focusNode: _destinationFocusNode,
+              style: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w800,
+                color: AppColors.forest,
+              ),
+              decoration: InputDecoration(
+                hintText: 'Ketik cari lokasi ($_selectedSingleDestination)',
+                hintStyle: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.muted,
+                ),
+                prefixIcon: const Icon(Icons.search_rounded, size: 19, color: AppColors.forest),
+                suffixIcon: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (_isDestinationDropdownOpen && _destinationSearchController.text.isNotEmpty)
+                      IconButton(
+                        icon: const Icon(Icons.close_rounded, size: 17, color: AppColors.muted),
+                        tooltip: 'Hapus pencarian',
+                        onPressed: () {
+                          setState(() {
+                            _destinationSearchController.clear();
+                            _destinationFilterQuery = '';
+                          });
+                        },
+                      ),
+                    IconButton(
+                      icon: Icon(
+                        _isDestinationDropdownOpen
+                            ? Icons.keyboard_arrow_up_rounded
+                            : Icons.keyboard_arrow_down_rounded,
+                        color: AppColors.forest,
+                      ),
+                      onPressed: () {
+                        setState(() {
+                          if (_isDestinationDropdownOpen) {
+                            _isDestinationDropdownOpen = false;
+                            _destinationFilterQuery = '';
+                            _destinationSearchController.text = _selectedSingleDestination;
+                            _destinationFocusNode.unfocus();
+                          } else {
+                            _isDestinationDropdownOpen = true;
+                            _destinationFilterQuery = '';
+                            _destinationSearchController.clear();
+                            _destinationFocusNode.requestFocus();
+                          }
+                        });
+                      },
+                    ),
+                  ],
+                ),
+                border: InputBorder.none,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
+              ),
+              onTap: () {
+                setState(() {
+                  _isDestinationDropdownOpen = true;
+                  _destinationFilterQuery = '';
+                  _destinationSearchController.clear();
+                });
+              },
+              onChanged: (val) {
+                setState(() {
+                  _isDestinationDropdownOpen = true;
+                  _destinationFilterQuery = val;
+                });
+              },
+            ),
+          ),
+          if (_isDestinationDropdownOpen)
+            Container(
+              margin: const EdgeInsets.only(top: 6),
+              constraints: const BoxConstraints(maxHeight: 192), // ~4 item terlihat, selebihnya scroll
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppColors.sageBorder),
+                boxShadow: [
+                  BoxShadow(
+                    color: AppColors.ink.withValues(alpha: 0.08),
+                    blurRadius: 12,
+                    offset: const Offset(0, 4),
+                  ),
+                ],
+              ),
+              child: filtered.isEmpty
+                  ? const Padding(
+                      padding: EdgeInsets.all(14),
+                      child: Text(
+                        'Destinasi tidak ditemukan.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontSize: 12, color: AppColors.muted),
+                      ),
+                    )
+                  : Scrollbar(
+                      controller: _destinationDropdownScrollController,
+                      thumbVisibility: true,
+                      child: ListView.separated(
+                        controller: _destinationDropdownScrollController,
+                        primary: false,
+                        shrinkWrap: true,
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        itemCount: filtered.length,
+                        separatorBuilder: (_, __) => const Divider(height: 1, color: AppColors.creamSubtle),
+                        itemBuilder: (ctx, idx) {
+                          final dest = filtered[idx];
+                          final isSelected = dest == _selectedSingleDestination;
+                          return InkWell(
+                            onTap: () {
+                              _onDestinationChanged(dest);
+                              _destinationFocusNode.unfocus();
+                            },
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                              color: isSelected ? AppColors.sage.withValues(alpha: 0.55) : Colors.transparent,
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    Icons.place_rounded,
+                                    size: 16,
+                                    color: isSelected ? AppColors.forest : AppColors.muted,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      dest,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
+                                        color: isSelected ? AppColors.forest : AppColors.ink,
+                                      ),
+                                    ),
+                                  ),
+                                  if (isSelected)
+                                    const Icon(Icons.check_rounded, size: 17, color: AppColors.forest),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+            ),
+        ],
+      ),
+    );
   }
 
   bool _detectHardRoute(String dest) {
@@ -618,6 +896,9 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
   void _onDestinationChanged(String newDest) {
     setState(() {
       _selectedSingleDestination = newDest;
+      _destinationSearchController.text = newDest;
+      _destinationFilterQuery = '';
+      _isDestinationDropdownOpen = false;
       // Item 2: Kategori otomatis ditentukan berdasarkan destinasi yang dipilih
       _autoDeterminedCategory = determineCategoryForDestination(newDest);
       _difficultyLevel = _detectHardRoute(newDest) ? 'Hard' : 'Medium';
@@ -626,89 +907,43 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
     });
   }
 
-  Future<void> _openGoogleMapsPin() async {
-    final uri = Uri.parse(_googleMapsUrl);
+  Future<void> _openGoogleMapsPin([String? overrideUrl]) async {
+    final uri = Uri.parse(overrideUrl ?? _googleMapsUrl);
     if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Pin Google Maps: $_meetingPointName ($_meetingLat, $_meetingLng)')),
-      );
+      setState(() {
+        _formErrorMessage =
+            'Pin Google Maps: $_meetingPointName (${_meetingLat.toStringAsFixed(4)}, ${_meetingLng.toStringAsFixed(4)})';
+      });
     }
   }
 
   Future<void> _showPickGoogleMapsHubDialog() async {
     await showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (ctx) => Container(
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
-        decoration: const BoxDecoration(
-          color: AppColors.cream,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-        ),
-        child: SafeArea(
-          top: false,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  margin: const EdgeInsets.only(bottom: 12),
-                  decoration: BoxDecoration(
-                    color: AppColors.warmBorder,
-                    borderRadius: BorderRadius.circular(99),
-                  ),
-                ),
-              ),
-              const Text(
-                'Pilih Titik Kumpul Google Maps',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.ink),
-              ),
-              const SizedBox(height: 10),
-              SizedBox(
-                height: 280,
-                child: ListView(
-                  children: _meetingPointsByDestination.entries.map((entry) {
-                    final preset = entry.value;
-                    final name = preset['name'] as String;
-                    final address = preset['address'] as String;
-                    final isCurrent = name == _meetingPointName;
-                    return ListTile(
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                      leading: Icon(
-                        Icons.location_on_rounded,
-                        color: isCurrent ? AppColors.forest : AppColors.danger,
-                      ),
-                      title: Text(
-                        name,
-                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: AppColors.ink),
-                      ),
-                      subtitle: Text(
-                        address,
-                        style: const TextStyle(fontSize: 11, color: AppColors.muted),
-                      ),
-                      trailing: isCurrent
-                          ? const Icon(Icons.check_circle_rounded, color: AppColors.forest)
-                          : null,
-                      onTap: () {
-                        setState(() {
-                          _meetingPointName = name;
-                          _meetingAddress = address;
-                          _meetingLat = preset['lat'] as double;
-                          _meetingLng = preset['lng'] as double;
-                        });
-                        Navigator.pop(ctx);
-                      },
-                    );
-                  }).toList(),
-                ),
-              ),
-            ],
-          ),
-        ),
+      builder: (ctx) => _GoogleMapsMeetingPointPickerSheet(
+        presets: _meetingPointsByDestination.entries.toList(),
+        currentMeetingPointName: _meetingPointName,
+        onOpenMapsUrl: _openGoogleMapsPin,
+        onSelected: ({
+          required String name,
+          required String address,
+          required double lat,
+          required double lng,
+          String? customMapsQuery,
+        }) {
+          setState(() {
+            _meetingPointName = name;
+            _meetingAddress = address;
+            _meetingLat = lat;
+            _meetingLng = lng;
+            _customMeetingMapsQuery = customMapsQuery;
+          });
+        },
+        fallbackLat: _meetingLat,
+        fallbackLng: _meetingLng,
       ),
     );
   }
@@ -735,21 +970,48 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
     }
   }
 
+  Widget _buildFormErrorBanner() {
+    if (_formErrorMessage == null) return const SizedBox.shrink();
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: AppColors.coralTint,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.terracotta),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(Icons.error_outline_rounded, size: 17, color: AppColors.terracotta),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              _formErrorMessage!,
+              style: const TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+                color: AppColors.terracotta,
+                height: 1.35,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _pickKtpPhoto() async {
     final result = await pickOrganizerPhotoMax250Kb(
       defaultFileName: 'foto_ktp_penyelenggara.jpg',
     );
     if (!mounted || result.cancelled) return;
     if (result.errorMessage != null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          backgroundColor: AppColors.terracotta,
-          content: Text(result.errorMessage!),
-        ),
-      );
+      setState(() => _formErrorMessage = result.errorMessage);
       return;
     }
     setState(() {
+      _formErrorMessage = null;
       _ktpPhoto = result;
       _hasUploadedKtp = true;
     });
@@ -761,77 +1023,48 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
     );
     if (!mounted || result.cancelled) return;
     if (result.errorMessage != null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          backgroundColor: AppColors.terracotta,
-          content: Text(result.errorMessage!),
-        ),
-      );
+      setState(() => _formErrorMessage = result.errorMessage);
       return;
     }
     setState(() {
+      _formErrorMessage = null;
       _licensePhoto = result;
       _hasUploadedLicense = true;
     });
   }
 
   void _submitTrip() {
-    if (_titleController.text.trim().isEmpty || _priceController.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Lengkapi judul perjalanan dan tarif peserta')),
-      );
-      return;
-    }
-
     if (_hostNameController.text.trim().isEmpty ||
         _hostPhoneController.text.trim().isEmpty ||
         _hostSocialController.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          backgroundColor: AppColors.terracotta,
-          content: Text(
-            'Lengkapi Nama, Nomor WhatsApp, dan Instagram terlebih dahulu.',
-          ),
-        ),
-      );
+      setState(() {
+        _formErrorMessage = 'Lengkapi Nama, Nomor WhatsApp, dan Instagram di Langkah 1 terlebih dahulu.';
+      });
       return;
     }
 
     if (!_hasUploadedKtp) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          backgroundColor: AppColors.terracotta,
-          content: Text(
-            'Selesaikan Upload KTP terlebih dahulu.',
-          ),
-        ),
-      );
+      setState(() {
+        _formErrorMessage = 'Selesaikan Upload KTP di Langkah 2 terlebih dahulu.';
+      });
+      return;
+    }
+
+    if (_titleController.text.trim().isEmpty || _priceController.text.trim().isEmpty) {
+      setState(() {
+        _formErrorMessage = 'Lengkapi Judul Trip Go dan Tarif Peserta terlebih dahulu.';
+      });
       return;
     }
 
     if (_isHardRoute && (!_hasUploadedLicense || _hostLicenseController.text.trim().isEmpty)) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          backgroundColor: AppColors.terracotta,
-          content: Text(
-            'Level Hard wajib Upload Lisensi dan mengisi Keterangan Lisensi.',
-          ),
-        ),
-      );
+      setState(() {
+        _formErrorMessage = 'Rute Level Hard wajib Upload Lisensi dan mengisi Keterangan Lisensi di bagian atas Detail Trip.';
+      });
       return;
     }
 
-    if (!_isHardRoute && _hostExperienceController.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          backgroundColor: AppColors.terracotta,
-          content: Text(
-            'Silakan isi Keterangan Lisensi atau Pengalaman terlebih dahulu.',
-          ),
-        ),
-      );
-      return;
-    }
+    setState(() => _formErrorMessage = null);
 
     final price = int.tryParse(_priceController.text.replaceAll(RegExp(r'\D'), '')) ?? 100000;
     final quota = int.tryParse(_quotaMaxController.text.replaceAll(RegExp(r'\D'), '')) ?? 8;
@@ -878,22 +1111,7 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
         organizationName: 'Penyelenggara Trip Go WISGO',
       ),
       offlineRules: List<OfflineTripRule>.from(_offlineRules),
-      readinessChecklist: [
-        TripReadinessItem(
-          id: 'ready_1',
-          title: 'Konfirmasi Transportasi Rombongan',
-          description: 'Armada wisata siap',
-          isDone: true,
-          category: 'Transportasi',
-        ),
-        TripReadinessItem(
-          id: 'ready_2',
-          title: 'Tiket Masuk Resmi Perda Telah Dibayar',
-          description: 'Melalui sistem pembayaran terintegrasi WISGO',
-          isDone: true,
-          category: 'Perizinan',
-        ),
-      ],
+      readinessChecklist: List<TripReadinessItem>.from(_organizerReadinessItems),
       jobdeskList: [
         TripJobdeskItem(
           id: 'j_1',
@@ -936,15 +1154,6 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
 
     widget.onTripCreated(newTrip);
     Navigator.pop(context);
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        backgroundColor: AppColors.forest,
-        content: Text(
-          ' Berhasil membuat Trip Go: ${newTrip.singleDestination} ($newTrip.category)!',
-        ),
-      ),
-    );
   }
 
   @override
@@ -1037,20 +1246,21 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
                   decoration: _inputDecoration('@username'),
                 ),
                 const SizedBox(height: 18),
+                _buildFormErrorBanner(),
                 ElevatedButton(
                   onPressed: () {
                     if (_hostNameController.text.trim().isEmpty ||
                         _hostPhoneController.text.trim().isEmpty ||
                         _hostSocialController.text.trim().isEmpty) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          backgroundColor: AppColors.terracotta,
-                          content: Text('Lengkapi Nama, Nomor WhatsApp, dan Instagram terlebih dahulu.'),
-                        ),
-                      );
+                      setState(() {
+                        _formErrorMessage = 'Lengkapi Nama, Nomor WhatsApp, dan Instagram terlebih dahulu.';
+                      });
                       return;
                     }
-                    setState(() => _wizardStep = 1);
+                    setState(() {
+                      _formErrorMessage = null;
+                      _wizardStep = 1;
+                    });
                   },
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppColors.forest,
@@ -1140,12 +1350,16 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
                   ),
                 ),
                 const SizedBox(height: 18),
+                _buildFormErrorBanner(),
                 Row(
                   children: [
                     Expanded(
                       flex: 2,
                       child: OutlinedButton(
-                        onPressed: () => setState(() => _wizardStep = 0),
+                        onPressed: () => setState(() {
+                          _formErrorMessage = null;
+                          _wizardStep = 0;
+                        }),
                         style: OutlinedButton.styleFrom(
                           foregroundColor: AppColors.forest,
                           side: const BorderSide(color: AppColors.sageBorder),
@@ -1161,15 +1375,15 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
                       child: ElevatedButton(
                         onPressed: () {
                           if (!_hasUploadedKtp) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                backgroundColor: AppColors.terracotta,
-                                content: Text('Selesaikan Upload KTP terlebih dahulu.'),
-                              ),
-                            );
+                            setState(() {
+                              _formErrorMessage = 'Selesaikan Upload KTP terlebih dahulu.';
+                            });
                             return;
                           }
-                          setState(() => _wizardStep = 2);
+                          setState(() {
+                            _formErrorMessage = null;
+                            _wizardStep = 2;
+                          });
                         },
                         style: ElevatedButton.styleFrom(
                           backgroundColor: AppColors.forest,
@@ -1324,33 +1538,9 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
                 ),
               ),
 
-              // Tujuan Destinasi
+              // Tujuan Destinasi (Drop Down Scroll + Search langsung di lokasi)
               _buildFieldLabel('TUJUAN DESTINASI'),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                decoration: BoxDecoration(
-                  color: AppColors.cream,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AppColors.sageBorder),
-                ),
-                child: DropdownButtonHideUnderline(
-                  child: DropdownButton<String>(
-                    value: _selectedSingleDestination,
-                    isExpanded: true,
-                    icon: const Icon(Icons.arrow_drop_down_rounded, color: AppColors.forest),
-                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: AppColors.forest),
-                    items: _availableSingleDestinations.map((dest) {
-                      return DropdownMenuItem<String>(
-                        value: dest,
-                        child: Text(dest),
-                      );
-                    }).toList(),
-                    onChanged: (val) {
-                      if (val != null) _onDestinationChanged(val);
-                    },
-                  ),
-                ),
-              ),
+              _buildDestinationSearchDropdown(),
               const SizedBox(height: 10),
 
               // 2. ATURAN 2: KATEGORI OTOMATIS (Auto Category Detection)
@@ -1515,7 +1705,9 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
                               ),
                               const SizedBox(height: 4),
                               Text(
-                                'Pin GPS: ${_meetingLat.toStringAsFixed(4)}, ${_meetingLng.toStringAsFixed(4)}',
+                                _customMeetingMapsQuery != null
+                                    ? 'Pin Google Maps: $_customMeetingMapsQuery'
+                                    : 'Pin GPS: ${_meetingLat.toStringAsFixed(4)}, ${_meetingLng.toStringAsFixed(4)}',
                                 style: const TextStyle(
                                   fontSize: 11,
                                   fontWeight: FontWeight.w700,
@@ -1580,9 +1772,40 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
                       children: [
                         _buildFieldLabel('TARIF PESERTA'),
                         TextField(
+                          key: const Key('trip_go_price_field'),
                           controller: _priceController,
                           keyboardType: TextInputType.number,
-                          decoration: _inputDecoration(),
+                          inputFormatters: [
+                            FilteringTextInputFormatter.digitsOnly,
+                            _RupiahThousandsInputFormatter(),
+                          ],
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.ink,
+                          ),
+                          decoration: _inputDecoration('0').copyWith(
+                            hintStyle: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.muted,
+                            ),
+                            prefixIcon: const Padding(
+                              padding: EdgeInsets.only(left: 14, right: 6),
+                              child: Text(
+                                'Rp',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.forest,
+                                ),
+                              ),
+                            ),
+                            prefixIconConstraints: const BoxConstraints(
+                              minWidth: 0,
+                              minHeight: 0,
+                            ),
+                          ),
                         ),
                       ],
                     ),
@@ -1596,7 +1819,8 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
                         TextField(
                           controller: _quotaMaxController,
                           keyboardType: TextInputType.number,
-                          decoration: _inputDecoration(),
+                          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                          decoration: _inputDecoration('8'),
                         ),
                       ],
                     ),
@@ -1945,13 +2169,96 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
               ),
               const SizedBox(height: 14),
 
+              // Persiapan Penyelenggara (di-create penyelenggara, hanya informasi di peserta)
+              _buildFieldLabel('PERSIAPAN PENYELENGGARA'),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppColors.bgCard,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: AppColors.warmBorder),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Dibuat oleh penyelenggara dan tampil sebagai informasi di bagian Persiapan peserta Trip Go.',
+                      style: TextStyle(fontSize: 11, color: AppColors.muted),
+                    ),
+                    const SizedBox(height: 8),
+                    ..._organizerReadinessItems.asMap().entries.map((entry) {
+                      final idx = entry.key;
+                      final item = entry.value;
+                      return Container(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: AppColors.creamSubtle,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: AppColors.warmBorder),
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Icon(Icons.fact_check_rounded, size: 16, color: AppColors.forest),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    item.title,
+                                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: AppColors.ink),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    item.description,
+                                    style: const TextStyle(fontSize: 11, color: AppColors.muted),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            IconButton(
+                              icon: const Icon(Icons.delete_outline_rounded, size: 15, color: AppColors.danger),
+                              visualDensity: VisualDensity.compact,
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(),
+                              onPressed: () => setState(() => _organizerReadinessItems.removeAt(idx)),
+                            ),
+                          ],
+                        ),
+                      );
+                    }),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        onPressed: _showAddOrganizerReadinessDialog,
+                        icon: const Icon(Icons.add_rounded, size: 16),
+                        label: const Text('Tambah Info Persiapan Penyelenggara', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800)),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: AppColors.forest,
+                          side: const BorderSide(color: AppColors.forest),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                          padding: const EdgeInsets.symmetric(vertical: 9),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+
               // Tombol Navigasi & Ajukan Verifikasi Admin
+              _buildFormErrorBanner(),
               Row(
                 children: [
                   Expanded(
                     flex: 2,
                     child: OutlinedButton(
-                      onPressed: () => setState(() => _wizardStep = 1),
+                      onPressed: () => setState(() {
+                        _formErrorMessage = null;
+                        _wizardStep = 1;
+                      }),
                       style: OutlinedButton.styleFrom(
                         foregroundColor: AppColors.forest,
                         side: const BorderSide(color: AppColors.sageBorder),
@@ -2051,6 +2358,337 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
         borderSide: const BorderSide(color: AppColors.forest, width: 1.5),
+      ),
+    );
+  }
+}
+
+/// Memformat angka nominal tarif peserta dengan pemisah ribuan titik (misal `150.000`).
+class _RupiahThousandsInputFormatter extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final digitsOnly = newValue.text.replaceAll(RegExp(r'\D'), '');
+    if (digitsOnly.isEmpty) {
+      return const TextEditingValue(
+        text: '',
+        selection: TextSelection.collapsed(offset: 0),
+      );
+    }
+
+    final normalized = digitsOnly.replaceFirst(RegExp(r'^0+(?=\d)'), '');
+    final buf = StringBuffer();
+    for (int i = 0; i < normalized.length; i++) {
+      final posFromEnd = normalized.length - i;
+      buf.write(normalized[i]);
+      if (posFromEnd > 1 && posFromEnd % 3 == 1) {
+        buf.write('.');
+      }
+    }
+
+    final formatted = buf.toString();
+    return TextEditingValue(
+      text: formatted,
+      selection: TextSelection.collapsed(offset: formatted.length),
+    );
+  }
+}
+
+class _GoogleMapsMeetingPointPickerSheet extends StatefulWidget {
+  final List<MapEntry<String, Map<String, dynamic>>> presets;
+  final String currentMeetingPointName;
+  final double fallbackLat;
+  final double fallbackLng;
+  final Future<void> Function([String? overrideUrl]) onOpenMapsUrl;
+  final void Function({
+    required String name,
+    required String address,
+    required double lat,
+    required double lng,
+    String? customMapsQuery,
+  }) onSelected;
+
+  const _GoogleMapsMeetingPointPickerSheet({
+    required this.presets,
+    required this.currentMeetingPointName,
+    required this.fallbackLat,
+    required this.fallbackLng,
+    required this.onOpenMapsUrl,
+    required this.onSelected,
+  });
+
+  @override
+  State<_GoogleMapsMeetingPointPickerSheet> createState() =>
+      _GoogleMapsMeetingPointPickerSheetState();
+}
+
+class _GoogleMapsMeetingPointPickerSheetState
+    extends State<_GoogleMapsMeetingPointPickerSheet> {
+  final TextEditingController _searchCtrl = TextEditingController();
+  String _searchQuery = '';
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final q = _searchQuery.trim().toLowerCase();
+    final entries = widget.presets.where((entry) {
+      if (q.isEmpty) return true;
+      final destName = entry.key.toLowerCase();
+      final name = (entry.value['name'] as String).toLowerCase();
+      final address = (entry.value['address'] as String).toLowerCase();
+      return destName.contains(q) || name.contains(q) || address.contains(q);
+    }).toList();
+
+    final rawQuery = _searchQuery.trim();
+    final hasExactPresetMatch = entries.any(
+      (e) => (e.value['name'] as String).toLowerCase() == rawQuery.toLowerCase(),
+    );
+
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      child: Material(
+        color: AppColors.cream,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+        clipBehavior: Clip.antiAlias,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.of(context).size.height * 0.78,
+          ),
+          child: SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      margin: const EdgeInsets.only(bottom: 12),
+                      decoration: BoxDecoration(
+                        color: AppColors.warmBorder,
+                        borderRadius: BorderRadius.circular(99),
+                      ),
+                    ),
+                  ),
+                  const Text(
+                    'Pilih Titik Kumpul Google Maps',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.ink,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Container(
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: AppColors.sageBorder),
+                    ),
+                    child: TextField(
+                      key: const Key('meeting_point_search_field'),
+                      controller: _searchCtrl,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.ink,
+                      ),
+                      decoration: InputDecoration(
+                        hintText: 'Cari titik kumpul, jalan, atau kota...',
+                        hintStyle: const TextStyle(
+                          fontSize: 12.5,
+                          color: AppColors.muted,
+                        ),
+                        prefixIcon: const Icon(
+                          Icons.search_rounded,
+                          size: 19,
+                          color: AppColors.forest,
+                        ),
+                        suffixIcon: _searchQuery.isNotEmpty
+                            ? IconButton(
+                                icon: const Icon(
+                                  Icons.close_rounded,
+                                  size: 18,
+                                  color: AppColors.muted,
+                                ),
+                                onPressed: () {
+                                  _searchCtrl.clear();
+                                  setState(() => _searchQuery = '');
+                                },
+                              )
+                            : null,
+                        border: InputBorder.none,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 12,
+                        ),
+                      ),
+                      onChanged: (val) => setState(() => _searchQuery = val),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Flexible(
+                    child: ListView(
+                      shrinkWrap: true,
+                      children: [
+                        if (rawQuery.isNotEmpty && !hasExactPresetMatch)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: Material(
+                              color: AppColors.sage.withValues(alpha: 0.65),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                                side: const BorderSide(
+                                  color: AppColors.sageBorder,
+                                ),
+                              ),
+                              clipBehavior: Clip.antiAlias,
+                              child: ListTile(
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 2,
+                                ),
+                                leading: const Icon(
+                                  Icons.add_location_alt_rounded,
+                                  color: AppColors.forest,
+                                ),
+                                title: Text(
+                                  'Gunakan "$rawQuery"',
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.forest,
+                                  ),
+                                ),
+                                subtitle: const Text(
+                                  'Titik kumpul kustom • otomatis diarahkan via Google Maps',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: AppColors.muted,
+                                  ),
+                                ),
+                                trailing: IconButton(
+                                  tooltip: 'Cari di Google Maps',
+                                  icon: const Icon(
+                                    Icons.open_in_new_rounded,
+                                    size: 18,
+                                    color: AppColors.forest,
+                                  ),
+                                  onPressed: () => widget.onOpenMapsUrl(
+                                    'https://www.google.com/maps/search/?api=1&query=${Uri.encodeComponent('$rawQuery Sumatera Barat')}',
+                                  ),
+                                ),
+                                onTap: () {
+                                  widget.onSelected(
+                                    name: rawQuery,
+                                    address:
+                                        'Titik kumpul pilihan penyelenggara • Sumatera Barat',
+                                    lat: widget.fallbackLat,
+                                    lng: widget.fallbackLng,
+                                    customMapsQuery: '$rawQuery Sumatera Barat',
+                                  );
+                                  Navigator.pop(context);
+                                },
+                              ),
+                            ),
+                          ),
+                        if (entries.isEmpty && rawQuery.isEmpty)
+                          const Padding(
+                            padding: EdgeInsets.all(20),
+                            child: Text(
+                              'Belum ada titik kumpul tersedia.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: AppColors.muted,
+                              ),
+                            ),
+                          )
+                        else
+                          ...entries.map((entry) {
+                            final preset = entry.value;
+                            final name = preset['name'] as String;
+                            final address = preset['address'] as String;
+                            final lat = preset['lat'] as double;
+                            final lng = preset['lng'] as double;
+                            final isCurrent =
+                                name == widget.currentMeetingPointName;
+                            return ListTile(
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 2,
+                              ),
+                              leading: Icon(
+                                Icons.location_on_rounded,
+                                color: isCurrent
+                                    ? AppColors.forest
+                                    : AppColors.danger,
+                              ),
+                              title: Text(
+                                name,
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.ink,
+                                ),
+                              ),
+                              subtitle: Text(
+                                address,
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  color: AppColors.muted,
+                                ),
+                              ),
+                              trailing: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  IconButton(
+                                    tooltip: 'Lihat di Google Maps',
+                                    icon: const Icon(
+                                      Icons.open_in_new_rounded,
+                                      size: 17,
+                                      color: AppColors.forest,
+                                    ),
+                                    onPressed: () => widget.onOpenMapsUrl(
+                                      'https://www.google.com/maps/search/?api=1&query=$lat,$lng',
+                                    ),
+                                  ),
+                                  if (isCurrent)
+                                    const Icon(
+                                      Icons.check_circle_rounded,
+                                      color: AppColors.forest,
+                                    ),
+                                ],
+                              ),
+                              onTap: () {
+                                widget.onSelected(
+                                  name: name,
+                                  address: address,
+                                  lat: lat,
+                                  lng: lng,
+                                );
+                                Navigator.pop(context);
+                              },
+                            );
+                          }),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

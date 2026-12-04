@@ -3,6 +3,7 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../saved/services/destination_review_store.dart';
 import '../../models/open_trip_model.dart';
 import 'open_trip_create_sheet.dart';
+import 'open_trip_detail_sheet.dart';
 import 'open_trip_participants_sheet.dart';
 import 'trip_group_chat_sheet.dart';
 import 'trip_planner_detail_sheet.dart';
@@ -26,6 +27,80 @@ class OpenTripOrganizerHubSheet extends StatefulWidget {
 }
 
 class _OpenTripOrganizerHubSheetState extends State<OpenTripOrganizerHubSheet> {
+  String? _hubBannerMessage;
+  bool _hubBannerIsError = false;
+
+  void _approveTripForTesting(OpenTripItem trip) {
+    setState(() {
+      trip.verificationStatus = TripVerificationStatus.approved;
+      _hubBannerIsError = false;
+      _hubBannerMessage =
+          'Disetujui Admin! "${trip.title}" kini aktif di Trip Go & seluruh menu Penyelenggara terbuka.';
+    });
+    OrganizerNotificationBridge.emit(
+      tripId: trip.id,
+      tripTitle: trip.title,
+      approved: true,
+    );
+    widget.onTripsChanged();
+  }
+
+  Future<void> _showSubmitSuccessDialog(OpenTripItem newTrip) async {
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.cream,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Row(
+          children: [
+            Icon(Icons.verified_rounded, color: AppColors.forest, size: 22),
+            SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Pengajuan Verifikasi Terkirim ✓',
+                style: TextStyle(
+                  fontSize: 15.5,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.ink,
+                ),
+              ),
+            ),
+          ],
+        ),
+        content: Text(
+          'Open Trip "${newTrip.title}" (${newTrip.singleDestination}) berhasil diajukan dengan status Menunggu Admin.\n\nUntuk pengujian prototype, Anda bisa langsung menyetujuinya sekarang agar seluruh fitur Trip Go langsung berjalan.',
+          style: const TextStyle(fontSize: 12.5, color: AppColors.ink, height: 1.45),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text(
+              'Nanti (Menunggu Admin)',
+              style: TextStyle(color: AppColors.muted, fontWeight: FontWeight.w700),
+            ),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              Navigator.pop(ctx);
+              _approveTripForTesting(newTrip);
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.forest,
+              foregroundColor: AppColors.cream,
+              elevation: 0,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            ),
+            child: const Text(
+              'ACC Admin Sekarang (Uji)',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _openCreateForm() {
     showModalBottomSheet<void>(
       context: context,
@@ -33,16 +108,18 @@ class _OpenTripOrganizerHubSheetState extends State<OpenTripOrganizerHubSheet> {
       backgroundColor: Colors.transparent,
       builder: (_) => OpenTripCreateSheet(
         onTripCreated: (newTrip) {
+          if (!widget.allTrips.any((t) => t.id == newTrip.id)) {
+            widget.allTrips.insert(0, newTrip);
+          }
           widget.onTripCreated(newTrip);
-          setState(() {});
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              backgroundColor: AppColors.forest,
-              content: Text(
-                'Pengajuan Open Trip terkirim! Menunggu verifikasi Admin WISGO.',
-              ),
-            ),
-          );
+          setState(() {
+            _hubBannerIsError = false;
+            _hubBannerMessage =
+                'Pengajuan "${newTrip.title}" terkirim! Ketuk "ACC Admin (Uji)" di bawah untuk mengaktifkan fitur.';
+          });
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            _showSubmitSuccessDialog(newTrip);
+          });
         },
       ),
     );
@@ -159,6 +236,41 @@ class _OpenTripOrganizerHubSheetState extends State<OpenTripOrganizerHubSheet> {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
                 children: [
+                  if (_hubBannerMessage != null) ...[
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 12),
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: _hubBannerIsError ? AppColors.dangerBg : AppColors.successBg,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: _hubBannerIsError ? AppColors.danger : AppColors.successBorder,
+                        ),
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(
+                            _hubBannerIsError ? Icons.info_outline_rounded : Icons.check_circle_rounded,
+                            size: 18,
+                            color: _hubBannerIsError ? AppColors.danger : AppColors.success,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              _hubBannerMessage!,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: _hubBannerIsError ? AppColors.danger : AppColors.forest,
+                                height: 1.35,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                   // Kartu Status Penyelenggara 5 Langkah
                   Container(
                     padding: const EdgeInsets.all(14),
@@ -400,68 +512,44 @@ class _OpenTripOrganizerHubSheetState extends State<OpenTripOrganizerHubSheet> {
                             ] else if (!isApproved) ...[
                               Row(
                                 children: [
-                                  Expanded(
-                                    child: ElevatedButton.icon(
-                                      onPressed: () {
-                                        setState(() {
-                                          trip.verificationStatus =
-                                              TripVerificationStatus.approved;
-                                        });
-                                        OrganizerNotificationBridge.emit(
-                                          tripId: trip.id,
-                                          tripTitle: trip.title,
-                                          approved: true,
-                                        );
-                                        widget.onTripsChanged();
-                                        ScaffoldMessenger.of(context).showSnackBar(
-                                          const SnackBar(
-                                            backgroundColor: AppColors.success,
-                                            content: Text(
-                                              'Notifikasi terkirim: Disetujui Admin! Manajemen Penyelenggara kini aktif.',
-                                            ),
+                                    Expanded(
+                                      child: ElevatedButton.icon(
+                                        onPressed: () => _approveTripForTesting(trip),
+                                        icon: const Icon(Icons.verified_rounded, size: 15),
+                                        label: const Text(
+                                          'ACC Admin (Uji)',
+                                          style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
+                                        ),
+                                        style: ElevatedButton.styleFrom(
+                                          backgroundColor: AppColors.forest,
+                                          foregroundColor: AppColors.cream,
+                                          shape: RoundedRectangleBorder(
+                                            borderRadius: BorderRadius.circular(10),
                                           ),
-                                        );
-                                      },
-                                      icon: const Icon(Icons.verified_rounded, size: 15),
-                                      label: const Text(
-                                        'ACC Admin (Uji)',
-                                        style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
-                                      ),
-                                      style: ElevatedButton.styleFrom(
-                                        backgroundColor: AppColors.forest,
-                                        foregroundColor: AppColors.cream,
-                                        shape: RoundedRectangleBorder(
-                                          borderRadius: BorderRadius.circular(10),
                                         ),
                                       ),
                                     ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: OutlinedButton.icon(
-                                      onPressed: () {
-                                        setState(() {
-                                          trip.verificationStatus =
-                                              TripVerificationStatus.rejected;
-                                          trip.adminRejectionReason =
-                                              'Foto KTP kurang jelas atau nomor lisensi tidak valid.';
-                                        });
-                                        OrganizerNotificationBridge.emit(
-                                          tripId: trip.id,
-                                          tripTitle: trip.title,
-                                          approved: false,
-                                          reason: trip.adminRejectionReason!,
-                                        );
-                                        widget.onTripsChanged();
-                                        ScaffoldMessenger.of(context).showSnackBar(
-                                          const SnackBar(
-                                            backgroundColor: AppColors.danger,
-                                            content: Text(
-                                              'Notifikasi terkirim: Pengajuan Ditolak Admin.',
-                                            ),
-                                          ),
-                                        );
-                                      },
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: OutlinedButton.icon(
+                                        onPressed: () {
+                                          setState(() {
+                                            trip.verificationStatus =
+                                                TripVerificationStatus.rejected;
+                                            trip.adminRejectionReason =
+                                                'Foto KTP kurang jelas atau nomor lisensi tidak valid.';
+                                            _hubBannerIsError = true;
+                                            _hubBannerMessage =
+                                                'Notifikasi terkirim: Pengajuan "${trip.title}" ditolak Admin (uji).';
+                                          });
+                                          OrganizerNotificationBridge.emit(
+                                            tripId: trip.id,
+                                            tripTitle: trip.title,
+                                            approved: false,
+                                            reason: trip.adminRejectionReason!,
+                                          );
+                                          widget.onTripsChanged();
+                                        },
                                       icon: const Icon(Icons.close_rounded, size: 15),
                                       label: const Text(
                                         'Tolak (Uji)',
@@ -598,6 +686,52 @@ class _OpenTripOrganizerHubSheetState extends State<OpenTripOrganizerHubSheet> {
                                       ),
                                     ),
                                 ],
+                              ),
+                              const SizedBox(height: 8),
+                              SizedBox(
+                                width: double.infinity,
+                                child: OutlinedButton.icon(
+                                  onPressed: () {
+                                    showModalBottomSheet<void>(
+                                      context: context,
+                                      isScrollControlled: true,
+                                      backgroundColor: Colors.transparent,
+                                      builder: (_) => OpenTripDetailSheet(
+                                        trip: trip,
+                                        initialOpenEdit: true,
+                                        onTripUpdated: (updated) {
+                                          setState(() {
+                                            final idx = widget.allTrips
+                                                .indexWhere((t) => t.id == updated.id);
+                                            if (idx != -1) {
+                                              widget.allTrips[idx] = updated;
+                                            }
+                                          });
+                                          widget.onTripsChanged();
+                                        },
+                                        onTripDeleted: (deletedId) {
+                                          setState(() {
+                                            widget.allTrips
+                                                .removeWhere((t) => t.id == deletedId);
+                                          });
+                                          widget.onTripsChanged();
+                                        },
+                                      ),
+                                    );
+                                  },
+                                  icon: const Icon(Icons.edit_rounded, size: 15),
+                                  label: const Text(
+                                    'Edit Open Trip',
+                                    style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
+                                  ),
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: AppColors.forest,
+                                    side: const BorderSide(color: AppColors.forest),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                  ),
+                                ),
                               ),
                             ],
                           ],

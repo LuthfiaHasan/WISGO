@@ -225,7 +225,7 @@ class _OpenTripParticipantsSheetState extends State<OpenTripParticipantsSheet> {
                               ),
                               const SizedBox(height: 4),
                               Text(
-                                '${p.bookingCode} • ${p.seatCount} Kursi • ${p.paymentMethod} (LUNAS)',
+                                '${p.bookingCode} • ${p.seatCount} Kuota • ${p.paymentMethod} (LUNAS)',
                                 style: const TextStyle(
                                   fontSize: 11.5,
                                   fontWeight: FontWeight.w700,

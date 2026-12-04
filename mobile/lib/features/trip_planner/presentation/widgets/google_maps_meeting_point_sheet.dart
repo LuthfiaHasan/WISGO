@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../models/open_trip_model.dart';
 
@@ -326,8 +327,23 @@ class GoogleMapsMeetingPointSheet extends StatelessWidget {
                 const SizedBox(width: 12),
                 Expanded(
                   child: ElevatedButton.icon(
-                    onPressed: () {
-                      Clipboard.setData(ClipboardData(text: trip.googleMapsUrl));
+                    onPressed: () async {
+                      final dirUrl =
+                          'https://www.google.com/maps/dir/?api=1&destination=${trip.meetingPointLat},${trip.meetingPointLng}';
+                      final uri = Uri.tryParse(dirUrl) ?? Uri.parse(trip.googleMapsUrl);
+                      bool launched = false;
+                      try {
+                        launched = await launchUrl(
+                          uri,
+                          mode: LaunchMode.externalApplication,
+                        );
+                      } catch (_) {
+                        launched = false;
+                      }
+                      if (!launched) {
+                        await Clipboard.setData(ClipboardData(text: trip.googleMapsUrl));
+                      }
+                      if (!context.mounted) return;
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(
                           backgroundColor: AppColors.danger,
@@ -339,7 +355,9 @@ class GoogleMapsMeetingPointSheet extends StatelessWidget {
                               const SizedBox(width: 10),
                               Expanded(
                                 child: Text(
-                                  'Tautan Google Maps disalin: ${trip.meetingPointName}',
+                                  launched
+                                      ? 'Membuka rute Google Maps ke ${trip.meetingPointName}'
+                                      : 'Tautan Google Maps disalin: ${trip.meetingPointName}',
                                   style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
                                 ),
                               ),

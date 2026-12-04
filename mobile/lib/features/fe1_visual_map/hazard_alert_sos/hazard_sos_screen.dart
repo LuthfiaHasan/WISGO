@@ -1788,7 +1788,11 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                 const SizedBox(height: 10),
                 Row(
                   children: [
-                    const Icon(Icons.location_on_outlined, size: 14, color: AppColors.forest),
+                    const Icon(
+                      Icons.location_on_outlined,
+                      size: 14,
+                      color: AppColors.forest,
+                    ),
                     const SizedBox(width: 4),
                     Expanded(
                       child: Text(
