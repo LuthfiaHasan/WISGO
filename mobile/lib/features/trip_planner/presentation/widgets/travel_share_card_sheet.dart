@@ -14,8 +14,6 @@ import '../../../auth/services/auth_session.dart';
 import '../../../fe1_visual_map/destination_detail/utils/poster_share_helper.dart';
 import '../../../fe1_visual_map/destination_detail/widgets/jejak_petualang_map_view.dart';
 import '../../../fe1_visual_map/destination_detail/widgets/poster_png_preview_dialog.dart';
-import '../../../gamification/models/gamification_model.dart';
-import '../../../gamification/services/gamification_service.dart';
 import '../../models/travel_experience_model.dart';
 
 /// Painter untuk Merender QR Code Asli Standar ISO/IEC 18004 (100% Bisa Di-Scan Kamera HP, Online & Offline)
@@ -23,15 +21,13 @@ class WisgoQrCodePainter extends CustomPainter {
   final Color darkColor;
   final Color lightColor;
   final String data;
-  String get qrData => data;
 
   WisgoQrCodePainter({
     this.darkColor = AppColors.forest,
     this.lightColor = Colors.white,
     String? data,
-    String? qrData,
-  }) : data = ((data ?? qrData) != null && (data ?? qrData)!.trim().isNotEmpty)
-            ? (data ?? qrData)!.trim()
+  }) : data = (data != null && data.trim().isNotEmpty)
+            ? data.trim()
             : buildDestinationShareUrl('dest-001');
 
   /// Menghasilkan base origin publik yang sinkron dengan server backend WISGO
@@ -175,20 +171,6 @@ class _TravelShareCardSheetState extends State<TravelShareCardSheet>
     },
   ];
 
-  void _onGamificationUpdated() {
-    if (mounted) setState(() {});
-  }
-
-  PostingShareTemplate get _activeTemplate {
-    final service = GamificationService.instance;
-    final targetMode =
-        _isTransparentSticker ? 'transparent_sticker' : 'full_card';
-    for (final tpl in service.shareTemplates) {
-      if (tpl.previewMode == targetMode) return tpl;
-    }
-    return service.primaryShareTemplate;
-  }
-
   String get _destinationShareUrl {
     final slug = widget.experience.destinationName
         .toLowerCase()
@@ -204,13 +186,10 @@ class _TravelShareCardSheetState extends State<TravelShareCardSheet>
     _selectedPhotoUrl = widget.experience.activePhotoUrl;
     _captionText =
         'Jelajah ${widget.experience.destinationName} bareng WISGO! Stempel #${widget.experience.stampNumber} (${widget.experience.visitedCount}/${widget.experience.totalDestinations} destinasi). Gelar: ${widget.experience.levelTitle}. Dijelajahi bersama WISGO 🏔️✨\n\nInfo lokasi & peta offline: $_destinationShareUrl\n\n#JejakWISGO #WisataSumbar #Minangkabau #WonderfulIndonesia';
-    GamificationService.instance.addListener(_onGamificationUpdated);
-    GamificationService.instance.syncShareTemplatesFromBackend();
   }
 
   @override
   void dispose() {
-    GamificationService.instance.removeListener(_onGamificationUpdated);
     _tabController.dispose();
     super.dispose();
   }
@@ -904,13 +883,6 @@ class _TravelShareCardSheetState extends State<TravelShareCardSheet>
   // ================= TAB 1: KARTU & STIKER JEJAK WISGO CREATOR =================
   Widget _buildJejakWisgoCardCreatorTab() {
     final exp = widget.experience;
-    final activeTemplate = _activeTemplate;
-    final watermarkText = activeTemplate.watermarkText.isNotEmpty
-        ? activeTemplate.watermarkText
-        : 'Dijelajahi bersama WISGO';
-    final qrDownloadUrl = activeTemplate.qrDownloadUrl.isNotEmpty
-        ? activeTemplate.qrDownloadUrl
-        : 'https://wisgo.sumbarprov.go.id/download';
 
     return SingleChildScrollView(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
@@ -1391,12 +1363,12 @@ class _TravelShareCardSheetState extends State<TravelShareCardSheet>
                                   child: const WisgoLogo(width: 46),
                                 ),
                                 const SizedBox(width: 10),
-                                Expanded(
+                                const Expanded(
                                   child: Column(
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
                                     children: [
-                                      const Text(
+                                      Text(
                                         'WISGO',
                                         style: TextStyle(
                                           fontSize: 14,
@@ -1405,10 +1377,10 @@ class _TravelShareCardSheetState extends State<TravelShareCardSheet>
                                           letterSpacing: 1.2,
                                         ),
                                       ),
-                                      const SizedBox(height: 1),
+                                      SizedBox(height: 1),
                                       Text(
-                                        watermarkText,
-                                        style: const TextStyle(
+                                        'Dijelajahi bersama WISGO',
+                                        style: TextStyle(
                                           fontSize: 11,
                                           fontWeight: FontWeight.w600,
                                           color: AppColors.successBorder,
@@ -1420,10 +1392,9 @@ class _TravelShareCardSheetState extends State<TravelShareCardSheet>
                                 if (_showQrCode) ...[
                                   const SizedBox(width: 8),
                                   CustomPaint(
-                                    key: const Key('qr_share_code_paint'),
                                     size: const Size(54, 54),
                                     painter: WisgoQrCodePainter(
-                                      data: qrDownloadUrl,
+                                      data: WisgoQrCodePainter.buildDestinationShareUrl(exp.id),
                                       darkColor: AppColors.forest,
                                       lightColor: Colors.white,
                                     ),
@@ -1931,14 +1902,10 @@ class _TravelShareCardSheetState extends State<TravelShareCardSheet>
               padding: const EdgeInsets.fromLTRB(18, 12, 16, 12),
               child: Row(
                 children: [
-                  Expanded(
+                  const Expanded(
                     child: Text(
-                      _activeTemplate.watermarkText.isNotEmpty &&
-                              _activeTemplate.watermarkText !=
-                                  'Dijelajahi bersama WISGO'
-                          ? _activeTemplate.watermarkText
-                          : 'Jelajahi tanpa sinyal di WISGO',
-                      style: const TextStyle(
+                      'Jelajahi tanpa sinyal di WISGO',
+                      style: TextStyle(
                         color: Colors.white,
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
@@ -1956,11 +1923,8 @@ class _TravelShareCardSheetState extends State<TravelShareCardSheet>
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: CustomPaint(
-                        key: const Key('qr_share_code_paint'),
                         painter: WisgoQrCodePainter(
-                          data: _activeTemplate.qrDownloadUrl.isNotEmpty
-                              ? _activeTemplate.qrDownloadUrl
-                              : WisgoQrCodePainter.buildDestinationShareUrl(exp.id),
+                          data: WisgoQrCodePainter.buildDestinationShareUrl(exp.id),
                           darkColor: const Color(0xFF0E291C),
                           lightColor: Colors.white,
                         ),

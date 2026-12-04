@@ -1,9 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
-import '../../../../core/network/api_config.dart';
-import '../../../../core/services/api_service.dart';
 import '../../../../core/theme/app_colors.dart';
-import '../../../fair_price/data/models/fair_price_tariff_model.dart';
 import '../../models/open_trip_model.dart';
 import '../../utils/organizer_media_helper.dart';
 
@@ -17,16 +14,10 @@ import '../../utils/organizer_media_helper.dart';
 /// 7. Ketentuan aktivitas luar aplikasi.
 class OpenTripCreateSheet extends StatefulWidget {
   final Function(OpenTripItem) onTripCreated;
-  final List<SavedDestinationModel>? destinations;
-  final bool isOfflineMode;
-  final String? defaultContactWa;
 
   const OpenTripCreateSheet({
     super.key,
     required this.onTripCreated,
-    this.destinations,
-    this.isOfflineMode = false,
-    this.defaultContactWa,
   });
 
   @override
@@ -34,15 +25,26 @@ class OpenTripCreateSheet extends StatefulWidget {
 }
 
 class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
-  late final List<SavedDestinationModel> _destinationCatalog;
-  late SavedDestinationModel _selectedDestination;
+  // Daftar Destinasi Tunggal Resmi Sumatera Barat (5 Kluster Kategori Induk)
+  final List<String> _availableSingleDestinations = [
+    'Lembah Harau & Sarasah Bunta',
+    'Jam Gadang Bukittinggi',
+    'Istano Basa Pagaruyung',
+    'Ekowisata Air Terjun Nyarai',
+    'Kawasan Bahari Mandeh',
+    'Jembatan Akar Bayang',
+    'Desa Wisata Nagari Tuo Pariangan',
+    'Masjid Raya Sumatera Barat',
+    'Los Lambuang Nasi Kapau Pasar Ateh',
+    'Danau Singkarak & Kuliner Ikan Bilih',
+  ];
+
   late String _selectedSingleDestination;
   late String _autoDeterminedCategory;
-  bool _isSubmitting = false;
 
   final TextEditingController _titleController = TextEditingController();
-  final TextEditingController _priceController = TextEditingController(text: '125000');
-  final TextEditingController _quotaMaxController = TextEditingController(text: '8');
+  final TextEditingController _priceController = TextEditingController();
+  final TextEditingController _quotaMaxController = TextEditingController();
 
   // Titik Kumpul Terintegrasi Google Maps
   static const Map<String, Map<String, dynamic>> _meetingPointsByDestination = {
@@ -114,16 +116,14 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
   late double _meetingLng;
   String get _googleMapsUrl =>
       'https://www.google.com/maps/search/?api=1&query=$_meetingLat,$_meetingLng';
-  late final TextEditingController _hostNameController;
-  final TextEditingController _hostLicenseController =
-      TextEditingController(text: 'HPI-SB-2024-0412 (Pemandu Berlisensi)');
-  late final TextEditingController _hostPhoneController;
+  final TextEditingController _hostNameController = TextEditingController();
+  final TextEditingController _hostLicenseController = TextEditingController();
+  final TextEditingController _hostPhoneController = TextEditingController();
   final TextEditingController _hostSocialController = TextEditingController();
   final TextEditingController _hostExperienceController = TextEditingController();
 
   DateTime _departureDate = DateTime(2026, 12, 12);
   TimeOfDay _departureTime = const TimeOfDay(hour: 6, minute: 30);
-  bool _agreedToHostTerms = false;
   int _wizardStep = 0; // 0: Data Diri, 1: Upload KTP, 2: Detail Trip
   bool _hasUploadedKtp = false;
   PickedPhotoResult? _ktpPhoto;
@@ -172,28 +172,10 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
   @override
   void initState() {
     super.initState();
-    _destinationCatalog =
-        (widget.destinations != null && widget.destinations!.isNotEmpty)
-            ? widget.destinations!
-            : kAllSumbarDestinations;
-    _selectedDestination = _destinationCatalog.first;
-    _selectedSingleDestination = _selectedDestination.title;
-    _autoDeterminedCategory =
-        determineCategoryForDestination(_selectedSingleDestination);
+    _selectedSingleDestination = _availableSingleDestinations.first;
+    _autoDeterminedCategory = determineCategoryForDestination(_selectedSingleDestination);
     _titleController.text = 'Eksplorasi $_selectedSingleDestination';
     _applyGoogleMapsPointFor(_selectedSingleDestination);
-
-    final currentUser = ApiConfig.currentUser;
-    final defaultHostName = (currentUser != null && currentUser.fullName.isNotEmpty)
-        ? currentUser.fullName
-        : 'Rahmat Hidayat (Guide Nagari)';
-    final defaultPhone = (widget.defaultContactWa?.trim().isNotEmpty == true)
-        ? widget.defaultContactWa!.trim()
-        : ((currentUser != null && currentUser.phoneNumber.isNotEmpty)
-            ? currentUser.phoneNumber
-            : '0812-7578-953');
-    _hostNameController = TextEditingController(text: defaultHostName);
-    _hostPhoneController = TextEditingController(text: defaultPhone);
 
     // Inisialisasi rundown default dengan jam dari sistem untuk diisi/diubah pembuat trip
     _itinerarySteps = [
@@ -633,15 +615,14 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
         lower.contains('jembatan akar');
   }
 
-  void _onDestinationChanged(SavedDestinationModel newDest) {
+  void _onDestinationChanged(String newDest) {
     setState(() {
-      _selectedDestination = newDest;
-      _selectedSingleDestination = newDest.title;
+      _selectedSingleDestination = newDest;
       // Item 2: Kategori otomatis ditentukan berdasarkan destinasi yang dipilih
-      _autoDeterminedCategory = determineCategoryForDestination(newDest.title);
-      _difficultyLevel = _detectHardRoute(newDest.title) ? 'Hard' : 'Medium';
-      _titleController.text = 'Eksplorasi ${newDest.title}';
-      _applyGoogleMapsPointFor(newDest.title);
+      _autoDeterminedCategory = determineCategoryForDestination(newDest);
+      _difficultyLevel = _detectHardRoute(newDest) ? 'Hard' : 'Medium';
+      _titleController.text = 'Eksplorasi $newDest';
+      _applyGoogleMapsPointFor(newDest);
     });
   }
 
@@ -794,8 +775,7 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
     });
   }
 
-  Future<void> _submitTrip() async {
-    if (_isSubmitting) return;
+  void _submitTrip() {
     if (_titleController.text.trim().isEmpty || _priceController.text.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Lengkapi judul perjalanan dan tarif peserta')),
@@ -853,118 +833,15 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
       return;
     }
 
-    setState(() => _isSubmitting = true);
-
     final price = int.tryParse(_priceController.text.replaceAll(RegExp(r'\D'), '')) ?? 100000;
-    final quota = (int.tryParse(_quotaMaxController.text.replaceAll(RegExp(r'\D'), '')) ?? 8)
-        .clamp(1, 50);
-    final title = _titleController.text.trim();
-    final contactWa = _hostPhoneController.text.trim();
-
-    String tripId = 'TRIP-${DateTime.now().millisecondsSinceEpoch}';
-    String hostUserId = ApiConfig.currentUserId;
-    bool syncedLive = false;
-
-    if (!widget.isOfflineMode) {
-      try {
-        final response = await ApiService.createSharedTrip(
-          title: title,
-          destinationId: _selectedDestination.id,
-          category: _autoDeterminedCategory,
-          destinationRoute: _selectedSingleDestination,
-          departureDate: _departureDate,
-          availableSeats: quota,
-          costPerPerson: price.toDouble(),
-          contactWa: contactWa,
-        );
-        if (response.isSuccess) {
-          syncedLive = true;
-          if (response.data is Map<String, dynamic>) {
-            final data = response.data as Map<String, dynamic>;
-            final tripMap = data['trip'] is Map<String, dynamic>
-                ? data['trip'] as Map<String, dynamic>
-                : data;
-            final returnedId = (tripMap['id'] ?? '').toString().trim();
-            final returnedUserId = (tripMap['user_id'] ?? '').toString().trim();
-            if (returnedId.isNotEmpty) tripId = returnedId;
-            if (returnedUserId.isNotEmpty) hostUserId = returnedUserId;
-          }
-        } else if (response.statusCode >= 400 &&
-            response.statusCode < 500 &&
-            response.statusCode != 408) {
-          if (!mounted) return;
-          setState(() => _isSubmitting = false);
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              backgroundColor: Colors.red.shade800,
-              content: Text(
-                response.message.isNotEmpty
-                    ? response.message
-                    : 'Gagal membuat Open Trip. Periksa kembali data yang dimasukkan.',
-              ),
-            ),
-          );
-          return;
-        }
-      } catch (_) {
-        // Fallback ke daftar lokal bila jaringan tidak terjangkau
-      }
-    }
-
-    final defaultReadiness = <TripReadinessItem>[
-      TripReadinessItem(
-        id: '',
-        title: 'Konfirmasi Armada & Titik Kumpul',
-        description: 'Koordinasi armada wisata & titik kumpul $_meetingPointName',
-        isDone: false,
-        categoryId: 'cat_rdy_transportasi',
-        category: 'Transportasi',
-      ),
-      TripReadinessItem(
-        id: '',
-        title: 'Tiket Masuk & Izin Resmi Perda',
-        description: 'Pastikan retribusi tiket & izin lokal $_selectedSingleDestination siap',
-        isDone: false,
-        categoryId: 'cat_rdy_perizinan',
-        category: 'Perizinan',
-      ),
-      TripReadinessItem(
-        id: '',
-        title: 'Cek Prakiraan Cuaca BMKG & Briefing',
-        description: 'Pantau cuaca H-1 dan kirim briefing keberangkatan ke peserta',
-        isDone: false,
-        categoryId: 'cat_rdy_keamanan',
-        category: 'Keamanan',
-      ),
-    ];
-
-    if (syncedLive && !widget.isOfflineMode) {
-      try {
-        await ApiService.updateOpenTripReadiness(
-          tripId: tripId,
-          userId: hostUserId,
-          items: [
-            for (int i = 0; i < defaultReadiness.length; i++)
-              defaultReadiness[i].toBackendJson(sortOrder: i),
-          ],
-        );
-      } catch (_) {
-        // Non-blocking: Host tetap bisa kelola Kesiapan Trip dari detail sheet
-      }
-    }
-
-    if (!mounted) return;
-    setState(() => _isSubmitting = false);
+    final quota = int.tryParse(_quotaMaxController.text.replaceAll(RegExp(r'\D'), '')) ?? 8;
 
     final newTrip = OpenTripItem(
-      id: tripId,
-      hostUserId: hostUserId,
-      destinationId: _selectedDestination.id,
-      isLive: syncedLive,
-      title: title,
+      id: 'TRIP-${DateTime.now().millisecondsSinceEpoch}',
+      title: _titleController.text.trim(),
       singleDestination: _selectedSingleDestination, // ATURAN 1: 1 Destinasi Tunggal
       category: _autoDeterminedCategory, // ATURAN 2: Kategori Otomatis
-      coverUrl: _selectedDestination.imageUrl,
+      coverUrl: 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=800',
       departureDate:
           '${_departureDate.day}/${_departureDate.month}/${_departureDate.year}',
       returnDate:
@@ -981,21 +858,17 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
       includes: List<String>.from(_includes),
       excludes: List<String>.from(_excludes),
       quotaMax: quota,
-      quotaFilled: syncedLive ? 0 : 1, // Selaras dengan available_seats backend saat live
-      verificationStatus: syncedLive
-          ? TripVerificationStatus.approved
-          : TripVerificationStatus.pendingAdmin,
+      quotaFilled: 1, // Host sebagai peserta pertama
+      verificationStatus: TripVerificationStatus.pendingAdmin,
       difficultyLevel: _difficultyLevel,
       isCreatedByCurrentUser: true,
       organizer: VerifiedOrganizer(
-        id: hostUserId.isNotEmpty ? hostUserId : 'ORG-USER',
+        id: 'ORG-USER',
         name: _hostNameController.text.trim(),
-        isVerified: syncedLive,
+        isVerified: false,
         licenseNumber: _hostLicenseController.text.trim(),
-        ktpStatus: syncedLive
-            ? 'Terverifikasi e-KTP & KYC WISGO'
-            : 'Menunggu Verifikasi Admin WISGO',
-        phone: contactWa,
+        ktpStatus: 'Menunggu Verifikasi Admin WISGO',
+        phone: _hostPhoneController.text.trim(),
         socialMedia: _hostSocialController.text.trim().isEmpty
             ? '@wisgo_host'
             : _hostSocialController.text.trim(),
@@ -1005,7 +878,22 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
         organizationName: 'Penyelenggara Trip Go WISGO',
       ),
       offlineRules: List<OfflineTripRule>.from(_offlineRules),
-      readinessChecklist: defaultReadiness,
+      readinessChecklist: [
+        TripReadinessItem(
+          id: 'ready_1',
+          title: 'Konfirmasi Transportasi Rombongan',
+          description: 'Armada wisata siap',
+          isDone: true,
+          category: 'Transportasi',
+        ),
+        TripReadinessItem(
+          id: 'ready_2',
+          title: 'Tiket Masuk Resmi Perda Telah Dibayar',
+          description: 'Melalui sistem pembayaran terintegrasi WISGO',
+          isDone: true,
+          category: 'Perizinan',
+        ),
+      ],
       jobdeskList: [
         TripJobdeskItem(
           id: 'j_1',
@@ -1053,9 +941,7 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
       SnackBar(
         backgroundColor: AppColors.forest,
         content: Text(
-          syncedLive
-              ? 'Open Trip "${newTrip.title}" (${newTrip.category}) berhasil dipublikasikan ke cloud!'
-              : 'Berhasil membuat Open Trip: ${newTrip.singleDestination} (${newTrip.category})!',
+          ' Berhasil membuat Trip Go: ${newTrip.singleDestination} ($newTrip.category)!',
         ),
       ),
     );
@@ -1449,37 +1335,26 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
                 ),
                 child: DropdownButtonHideUnderline(
                   child: DropdownButton<String>(
-                    key: const Key('dropdown_open_trip_destination'),
-                    value: _selectedDestination.id,
+                    value: _selectedSingleDestination,
                     isExpanded: true,
                     icon: const Icon(Icons.arrow_drop_down_rounded, color: AppColors.forest),
                     style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: AppColors.forest),
-                    items: _destinationCatalog.map((dest) {
+                    items: _availableSingleDestinations.map((dest) {
                       return DropdownMenuItem<String>(
-                        value: dest.id,
-                        child: Text(
-                          dest.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                        value: dest,
+                        child: Text(dest),
                       );
                     }).toList(),
                     onChanged: (val) {
-                      if (val == null) return;
-                      final picked = _destinationCatalog.firstWhere(
-                        (d) => d.id == val,
-                        orElse: () => _selectedDestination,
-                      );
-                      _onDestinationChanged(picked);
+                      if (val != null) _onDestinationChanged(val);
                     },
                   ),
                 ),
               ),
               const SizedBox(height: 10),
 
-              // 2. ATURAN 2: KATEGORI OTOMATIS TERKUNCI (Auto Category Detection)
+              // 2. ATURAN 2: KATEGORI OTOMATIS (Auto Category Detection)
               Container(
-                key: const Key('locked_open_trip_category'),
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
                   color: AppColors.successBg,
@@ -1488,15 +1363,15 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
                 ),
                 child: Row(
                   children: [
-                    const Icon(Icons.lock_outline_rounded, color: AppColors.success, size: 19),
+                    const Icon(Icons.auto_awesome_rounded, color: AppColors.success, size: 20),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            'Kategori Otomatis Terdeteksi (${_selectedDestination.natureType}):',
-                            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.forest),
+                          const Text(
+                            'Kategori Otomatis Terdeteksi:',
+                            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.forest),
                           ),
                           const SizedBox(height: 2),
                           Text(
@@ -1518,7 +1393,6 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
               // Judul Trip
               _buildFieldLabel('JUDUL TRIP GO'),
               TextField(
-                key: const Key('input_open_trip_title'),
                 controller: _titleController,
                 decoration: _inputDecoration('Contoh: Eksplor Tebing Lembah Harau'),
               ),
@@ -2070,79 +1944,8 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
                 ),
               ),
               const SizedBox(height: 14),
-              // Standar Resmi & Checkbox Persetujuan Perjanjian Host WISGO
-              Container(
-                key: const Key('open_trip_host_agreement_box'),
-                padding: const EdgeInsets.fromLTRB(12, 12, 12, 6),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF0FDF4),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                    color: _agreedToHostTerms
-                        ? AppColors.forest
-                        : const Color(0xFF22C55E).withValues(alpha: 0.35),
-                  ),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Row(
-                      children: [
-                        Icon(Icons.verified_user_rounded, size: 15, color: AppColors.forest),
-                        SizedBox(width: 6),
-                        Expanded(
-                          child: Text(
-                            'PERJANJIAN & STANDAR RESMI HOST WISGO',
-                            style: TextStyle(
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w900,
-                              color: AppColors.forest,
-                              letterSpacing: 0.4,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    const Text(
-                      '• 1 Destinasi tunggal dengan kategori otomatis & tarif transparan.\n'
-                      '• Transaksi peserta dijamin Escrow WISGO hingga trip terlaksana.\n'
-                      '• Host bertanggung jawab atas SOP keselamatan, titik kumpul presisi & toleransi 15 menit.',
-                      style: TextStyle(
-                        fontSize: 10.5,
-                        color: Color(0xFF166534),
-                        height: 1.4,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Material(
-                      color: Colors.transparent,
-                      child: CheckboxListTile(
-                        key: const Key('checkbox_host_agreement'),
-                        value: _agreedToHostTerms,
-                        onChanged: (val) {
-                          setState(() => _agreedToHostTerms = val ?? false);
-                        },
-                        contentPadding: EdgeInsets.zero,
-                        controlAffinity: ListTileControlAffinity.leading,
-                        dense: true,
-                        activeColor: AppColors.forest,
-                        title: const Text(
-                          'Saya menyetujui Standar Resmi & Perjanjian Penyelenggara Open Trip WISGO.',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.ink,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 16),
 
-              // Tombol Navigasi & Ajukan Verifikasi Admin / Publikasikan
+              // Tombol Navigasi & Ajukan Verifikasi Admin
               Row(
                 children: [
                   Expanded(
@@ -2162,27 +1965,17 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
                   Expanded(
                     flex: 3,
                     child: ElevatedButton(
-                      key: const Key('btn_submit_open_trip'),
-                      onPressed: (_isSubmitting || !_agreedToHostTerms) ? null : _submitTrip,
+                      onPressed: _submitTrip,
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppColors.forest,
                         foregroundColor: Colors.white,
                         padding: const EdgeInsets.symmetric(vertical: 14),
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                       ),
-                      child: _isSubmitting
-                          ? const SizedBox(
-                              width: 20,
-                              height: 20,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2.2,
-                                color: Colors.white,
-                              ),
-                            )
-                          : const Text(
-                              'Ajukan Verifikasi Admin',
-                              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
-                            ),
+                      child: const Text(
+                        'Ajukan Verifikasi Admin',
+                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
+                      ),
                     ),
                   ),
                 ],

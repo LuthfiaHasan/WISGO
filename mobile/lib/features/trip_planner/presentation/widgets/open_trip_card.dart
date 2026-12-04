@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_tokens.dart';
-import '../../../../core/widgets/auth_guard_dialog.dart';
 import '../../../fe1_visual_map/destination_detail/widgets/destination_share_poster_sheet.dart';
 import '../../../reports/services/destination_closure_report_service.dart';
 import '../../../saved/services/destination_review_store.dart';
@@ -9,7 +8,6 @@ import '../../models/open_trip_model.dart';
 import 'destination_panorama_sheet.dart';
 import 'destination_weather_sheet.dart';
 import 'google_maps_meeting_point_sheet.dart';
-import 'host_escrow_sheet.dart';
 import 'open_trip_detail_sheet.dart';
 import 'open_trip_payment_sheet.dart';
 import 'organizer_rating_dialog.dart';
@@ -23,17 +21,6 @@ class OpenTripCard extends StatefulWidget {
   final OpenTripItem trip;
   final VoidCallback? onTripUpdated;
   final ValueChanged<String>? onTripDeleted;
-  final bool isJoined;
-  final bool isHost;
-  final bool isOfflineMode;
-  final OpenTripPaymentItem? userPayment;
-  final VoidCallback? onViewETicket;
-  final VoidCallback? onJoinedSuccess;
-  final void Function(OpenTripPaymentItem payment)? onPaymentCompleted;
-  final VoidCallback? onRefundSuccess;
-  final VoidCallback? onEscrowReleased;
-  final VoidCallback? onManageHostEscrow;
-  final VoidCallback? onDeletePressed;
   final VoidCallback? onOpenDestination360;
   final VoidCallback? onOpenDestinationReviews;
   final bool isOrganizerView;
@@ -44,17 +31,6 @@ class OpenTripCard extends StatefulWidget {
     required this.trip,
     this.onTripUpdated,
     this.onTripDeleted,
-    this.isJoined = false,
-    this.isHost = false,
-    this.isOfflineMode = false,
-    this.userPayment,
-    this.onViewETicket,
-    this.onJoinedSuccess,
-    this.onPaymentCompleted,
-    this.onRefundSuccess,
-    this.onEscrowReleased,
-    this.onManageHostEscrow,
-    this.onDeletePressed,
     this.onOpenDestination360,
     this.onOpenDestinationReviews,
     this.isOrganizerView = false,
@@ -134,36 +110,22 @@ class _OpenTripCardState extends State<OpenTripCard> {
       return;
     }
 
-    AuthGuard.check(
+    final agreed = await showTripGoJoinAgreementDialog(
       context,
-      featureName: 'Gabung Open Trip',
-      onAuthenticated: () async {
-        final agreed = await showTripGoJoinAgreementDialog(
-          context,
-          tripTitle: widget.trip.title,
-        );
-        if (!agreed || !mounted) return;
-
-        await showModalBottomSheet(
-          context: context,
-          isScrollControlled: true,
-          backgroundColor: Colors.transparent,
-          builder: (_) => OpenTripPaymentSheet(
-            trip: widget.trip,
-            isOfflineMode: widget.isOfflineMode,
-            existingPayment: widget.userPayment,
-            onJoinedSuccess: widget.onJoinedSuccess,
-            onPaymentCompleted: widget.onPaymentCompleted,
-            onRefundSuccess: widget.onRefundSuccess,
-            onEscrowReleased: widget.onEscrowReleased,
-          ),
-        );
-        if (mounted) {
-          setState(() {});
-          widget.onTripUpdated?.call();
-        }
-      },
+      tripTitle: widget.trip.title,
     );
+    if (!agreed || !mounted) return;
+
+    await showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => OpenTripPaymentSheet(trip: widget.trip),
+    );
+    if (mounted) {
+      setState(() {});
+      widget.onTripUpdated?.call();
+    }
   }
 
   void _toggleMeetingReminder() {
@@ -298,9 +260,6 @@ class _OpenTripCardState extends State<OpenTripCard> {
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Container(
-                                key: widget.isHost
-                                    ? Key('badge_host_open_trip_${trip.id}')
-                                    : null,
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 10,
                                   vertical: 4,
@@ -311,16 +270,12 @@ class _OpenTripCardState extends State<OpenTripCard> {
                                               TripVerificationStatus.pendingAdmin
                                           ? AppColors.warning
                                           : AppColors.success)
-                                      : widget.isHost
-                                          ? AppColors.forest
-                                              .withValues(alpha: 0.92)
-                                          : (widget.isJoined ||
-                                                  trip.isCurrentUserJoined)
-                                              ? AppColors.success
-                                              : (isQuotaFull
-                                                  ? AppColors.terracotta
-                                                  : AppColors.forest
-                                                      .withValues(alpha: 0.92)),
+                                      : (trip.isCurrentUserJoined
+                                          ? AppColors.success
+                                          : (isQuotaFull
+                                              ? AppColors.terracotta
+                                              : AppColors.forest
+                                                  .withValues(alpha: 0.92))),
                                   borderRadius:
                                       BorderRadius.circular(AppRadius.pill),
                                 ),
@@ -330,14 +285,11 @@ class _OpenTripCardState extends State<OpenTripCard> {
                                               TripVerificationStatus.pendingAdmin
                                           ? 'Menunggu Admin'
                                           : 'Terverifikasi ✓')
-                                      : widget.isHost
-                                          ? 'Trip Anda (Host)'
-                                          : (widget.isJoined ||
-                                                  trip.isCurrentUserJoined)
-                                              ? 'Terdaftar'
-                                              : (isQuotaFull
-                                                  ? 'Penuh'
-                                                  : 'Sisa $availableQuota Kursi'),
+                                      : (trip.isCurrentUserJoined
+                                          ? 'Terdaftar ✓'
+                                          : (isQuotaFull
+                                              ? 'Penuh'
+                                              : 'Sisa $availableQuota Kursi')),
                                   style: const TextStyle(
                                     fontSize: 11,
                                     fontWeight: FontWeight.w700,
@@ -755,7 +707,7 @@ class _OpenTripCardState extends State<OpenTripCard> {
                     ),
                     const SizedBox(height: AppSpacing.md),
 
-                    // 5. Tombol Aksi Utama sesuai Role (Penyelenggara vs Host Live vs Peserta Terdaftar vs Wisatawan)
+                    // 5. Tombol Aksi Utama sesuai Role (Penyelenggara vs Peserta Terdaftar vs Wisatawan)
                     if (widget.isOrganizerView) ...[
                       if (trip.verificationStatus ==
                           TripVerificationStatus.pendingAdmin) ...[
@@ -907,113 +859,7 @@ class _OpenTripCardState extends State<OpenTripCard> {
                           ],
                         ),
                       ],
-                    ] else if (widget.isHost) ...[
-                      Row(
-                        children: [
-                          Expanded(
-                            child: SizedBox(
-                              height: 42,
-                              child: OutlinedButton.icon(
-                                onPressed: () {
-                                  showModalBottomSheet(
-                                    context: context,
-                                    isScrollControlled: true,
-                                    backgroundColor: Colors.transparent,
-                                    builder: (_) => TripPlannerDetailSheet(
-                                      trip: trip,
-                                      isJoined: true,
-                                      isOrganizerMode: true,
-                                      isJoinedParticipant: true,
-                                      userPayment: widget.userPayment,
-                                      onEscrowReleased: widget.onEscrowReleased,
-                                    ),
-                                  );
-                                },
-                                icon: const Icon(
-                                  Icons.fact_check_outlined,
-                                  size: 15,
-                                ),
-                                label: const Text(
-                                  'Persiapan',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                                style: OutlinedButton.styleFrom(
-                                  foregroundColor: AppColors.forest,
-                                  side: const BorderSide(
-                                    color: AppColors.sageBorder,
-                                    width: 1.3,
-                                  ),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius:
-                                        BorderRadius.circular(AppRadius.sm),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: AppSpacing.sm),
-                          if (widget.onDeletePressed != null) ...[
-                            IconButton(
-                              key: Key('btn_delete_open_trip_${trip.id}'),
-                              tooltip: 'Hapus Open Trip',
-                              icon: const Icon(
-                                Icons.delete_outline_rounded,
-                                size: 20,
-                                color: Color(0xFFDC2626),
-                              ),
-                              onPressed: widget.onDeletePressed,
-                            ),
-                            const SizedBox(width: 4),
-                          ],
-                          Expanded(
-                            child: SizedBox(
-                              height: 42,
-                              child: ElevatedButton.icon(
-                                key: Key('btn_host_escrow_open_trip_${trip.id}'),
-                                onPressed: widget.onManageHostEscrow ??
-                                    () {
-                                      showModalBottomSheet(
-                                        context: context,
-                                        isScrollControlled: true,
-                                        backgroundColor: Colors.transparent,
-                                        builder: (_) => HostEscrowSheet(
-                                          trip: trip,
-                                          onTripUpdated: widget.onTripUpdated,
-                                        ),
-                                      );
-                                    },
-                                icon: const Icon(Icons.groups_rounded, size: 15),
-                                label: const Text(
-                                  'Peserta & Dana',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: AppColors.forest,
-                                  foregroundColor: AppColors.cream,
-                                  elevation: 0,
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius:
-                                        BorderRadius.circular(AppRadius.sm),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ] else if (widget.isJoined ||
-                        widget.userPayment != null ||
-                        trip.isCurrentUserJoined) ...[
+                    ] else if (trip.isCurrentUserJoined) ...[
                       Row(
                         children: [
                           Expanded(
@@ -1028,11 +874,8 @@ class _OpenTripCardState extends State<OpenTripCard> {
                                     backgroundColor: Colors.transparent,
                                     builder: (_) => TripPlannerDetailSheet(
                                       trip: trip,
-                                      isJoined: true,
                                       isOrganizerMode: false,
                                       isJoinedParticipant: true,
-                                      userPayment: widget.userPayment,
-                                      onEscrowReleased: widget.onEscrowReleased,
                                       onReadinessFinalized: widget.onTripUpdated,
                                     ),
                                   );
@@ -1049,7 +892,7 @@ class _OpenTripCardState extends State<OpenTripCard> {
                                       : 'Lengkapi Persiapan',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w800,
                                   ),
@@ -1071,69 +914,41 @@ class _OpenTripCardState extends State<OpenTripCard> {
                             flex: 2,
                             child: SizedBox(
                               height: 42,
-                              child: widget.onViewETicket != null
-                                  ? ElevatedButton.icon(
-                                      key: Key(
-                                          'badge_joined_open_trip_${trip.id}'),
-                                      onPressed: widget.onViewETicket,
-                                      icon: const Icon(
-                                        Icons.confirmation_number_rounded,
-                                        size: 15,
-                                      ),
-                                      label: const Text(
-                                        'Lihat E-Ticket ✓',
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          fontSize: 11.5,
-                                          fontWeight: FontWeight.w700,
-                                        ),
-                                      ),
-                                      style: ElevatedButton.styleFrom(
-                                        backgroundColor: AppColors.forest,
-                                        foregroundColor: AppColors.cream,
-                                        elevation: 0,
-                                        shape: RoundedRectangleBorder(
-                                          borderRadius: BorderRadius.circular(
-                                              AppRadius.sm),
-                                        ),
-                                      ),
-                                    )
-                                  : OutlinedButton.icon(
-                                      onPressed: () {
-                                        showModalBottomSheet(
-                                          context: context,
-                                          isScrollControlled: true,
-                                          backgroundColor: Colors.transparent,
-                                          builder: (_) =>
-                                              TripGroupChatSheet(trip: trip),
-                                        );
-                                      },
-                                      icon: const Icon(
-                                        Icons.forum_outlined,
-                                        size: 15,
-                                      ),
-                                      label: const Text(
-                                        'Buka Chat',
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w700,
-                                        ),
-                                      ),
-                                      style: OutlinedButton.styleFrom(
-                                        foregroundColor: AppColors.forest,
-                                        side: const BorderSide(
-                                          color: AppColors.sageBorder,
-                                          width: 1.3,
-                                        ),
-                                        shape: RoundedRectangleBorder(
-                                          borderRadius: BorderRadius.circular(
-                                              AppRadius.sm),
-                                        ),
-                                      ),
-                                    ),
+                              child: OutlinedButton.icon(
+                                onPressed: () {
+                                  showModalBottomSheet(
+                                    context: context,
+                                    isScrollControlled: true,
+                                    backgroundColor: Colors.transparent,
+                                    builder: (_) =>
+                                        TripGroupChatSheet(trip: trip),
+                                  );
+                                },
+                                icon: const Icon(
+                                  Icons.forum_outlined,
+                                  size: 15,
+                                ),
+                                label: const Text(
+                                  'Buka Chat',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: AppColors.forest,
+                                  side: const BorderSide(
+                                    color: AppColors.sageBorder,
+                                    width: 1.3,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius:
+                                        BorderRadius.circular(AppRadius.sm),
+                                  ),
+                                ),
+                              ),
                             ),
                           ),
                         ],
@@ -1242,11 +1057,8 @@ class _OpenTripCardState extends State<OpenTripCard> {
                                     backgroundColor: Colors.transparent,
                                     builder: (_) => TripPlannerDetailSheet(
                                       trip: trip,
-                                      isJoined: widget.isJoined,
                                       isOrganizerMode: false,
                                       isJoinedParticipant: false,
-                                      userPayment: widget.userPayment,
-                                      onEscrowReleased: widget.onEscrowReleased,
                                     ),
                                   );
                                 },
@@ -1255,7 +1067,7 @@ class _OpenTripCardState extends State<OpenTripCard> {
                                   size: 15,
                                 ),
                                 label: const Text(
-                                  'Persiapan',
+                                  'Lihat Rencana',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
@@ -1282,7 +1094,6 @@ class _OpenTripCardState extends State<OpenTripCard> {
                             child: SizedBox(
                               height: 42,
                               child: ElevatedButton.icon(
-                                key: Key('btn_join_open_trip_${trip.id}'),
                                 onPressed:
                                     isQuotaFull ? null : _handleDaftarAndBayar,
                                 icon: const Icon(Icons.payment_rounded, size: 15),
@@ -1364,4 +1175,3 @@ class _OpenTripCardState extends State<OpenTripCard> {
     );
   }
 }
-
