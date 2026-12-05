@@ -793,8 +793,24 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
         _savedIds.clear();
         _joinedOpenTripIds.clear();
         _userOpenTripPayments.clear();
+        _activeOpenTrips = [
+          for (final trip in _activeOpenTrips)
+            trip.copyWith(
+              isCurrentUserJoined: false,
+              isRegisteredAndPaid: false,
+              paidBookingCode: '',
+              isCreatedByCurrentUser: false,
+              isScheduleReviewed: false,
+              isReadinessFinalized: false,
+              isTripCompleted: false,
+              hasReviewedOrganizer: false,
+            ),
+        ];
       }
     });
+    if (user == null && !_isOfflineMode) {
+      unawaited(_fetchOpenTripsFromBackend());
+    }
     if (user != null && _lastSyncedAuthUserId != user.id) {
       _lastSyncedAuthUserId = user.id;
       _fetchSavedPlacesFromBackend();
@@ -1478,6 +1494,9 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
           }
         }
         final activeUid = ApiConfig.isAuthenticated ? ApiConfig.currentUserId : '';
+        final prevById = <String, OpenTripItem>{
+          for (final existing in _activeOpenTrips) existing.id: existing,
+        };
         final parsed = <OpenTripItem>[];
         for (int i = 0; i < rawList.length; i++) {
           final item = rawList[i];
@@ -1492,6 +1511,16 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
             final payment = syncedPayments[trip.id];
             if (payment != null && payment.bookingCode.isNotEmpty) {
               trip.paidBookingCode = payment.bookingCode;
+            }
+            if (ApiConfig.isAuthenticated) {
+              final prev = prevById[trip.id];
+              if (prev != null &&
+                  (trip.isCurrentUserJoined || trip.isCreatedByCurrentUser)) {
+                trip.isScheduleReviewed = prev.isScheduleReviewed;
+                trip.isReadinessFinalized = prev.isReadinessFinalized;
+                trip.isTripCompleted = prev.isTripCompleted;
+                trip.hasReviewedOrganizer = prev.hasReviewedOrganizer;
+              }
             }
             parsed.add(trip);
           }

@@ -232,5 +232,98 @@ void main() {
         );
       },
     );
+
+    testWidgets(
+      'Create persists Step-3 rundown steps to PUT /community/shared-trips/:id/rundown (Important #3)',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(430, 1200));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        ApiConfig.setAuthSession(
+          token: 'jwt-stage2-host',
+          user: const UserProfile(
+            id: 'usr-host-88',
+            phoneNumber: '628127578953',
+            fullName: 'Rahmat Hidayat',
+            role: 'tourist',
+          ),
+        );
+
+        Map<String, dynamic>? capturedRundownBody;
+        ApiClient.testHttpClient = MockClient((request) async {
+          if (request.method == 'POST' &&
+              request.url.path == '/api/v1/community/shared-trips') {
+            return http.Response(
+              jsonEncode({
+                'status': 'success',
+                'message': 'Open Trip berhasil dibuat',
+                'data': {
+                  'trip': {
+                    'id': 'srv-trip-99',
+                    'user_id': 'usr-host-88',
+                    'title': 'Eksplorasi Lembah Harau & Sarasah Bunta',
+                    'destination_route': 'Lembah Harau & Sarasah Bunta',
+                    'category': 'Alam & Geopark',
+                    'available_seats': 8,
+                    'cost_per_person': 125000,
+                    'contact_wa': '08127578953',
+                  },
+                },
+              }),
+              201,
+            );
+          }
+          if (request.method == 'PUT' &&
+              request.url.path == '/api/v1/community/shared-trips/srv-trip-99/rundown') {
+            capturedRundownBody = jsonDecode(request.body) as Map<String, dynamic>;
+            return http.Response(
+              jsonEncode({
+                'status': 'success',
+                'data': {'rundown': capturedRundownBody!['rundown']},
+              }),
+              200,
+            );
+          }
+          return http.Response('{}', 404);
+        });
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Builder(
+              builder: (ctx) => Scaffold(
+                body: Center(
+                  child: ElevatedButton(
+                    onPressed: () {
+                      showModalBottomSheet<void>(
+                        context: ctx,
+                        isScrollControlled: true,
+                        builder: (_) => OpenTripCreateSheet(
+                          isOfflineMode: false,
+                          onTripCreated: (_) {},
+                        ),
+                      );
+                    },
+                    child: const Text('Buka Create'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await tester.tap(find.text('Buka Create'));
+        await tester.pumpAndSettle();
+
+        await fillWizardAndSubmit(tester);
+
+        expect(capturedRundownBody, isNotNull);
+        final list = capturedRundownBody!['rundown'] as List<dynamic>;
+        expect(list.length, greaterThanOrEqualTo(4));
+        expect(
+          (list.first as Map<String, dynamic>)['activity'],
+          contains('Kumpul di Meeting Point'),
+        );
+      },
+    );
   });
 }

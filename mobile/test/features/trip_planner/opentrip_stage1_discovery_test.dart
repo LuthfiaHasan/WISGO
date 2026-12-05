@@ -181,5 +181,224 @@ void main() {
         expect(find.text('Terdaftar ✓'), findsOneWidget);
       },
     );
+
+    test(
+      'resolveTripDestination prioritizes full match and highest keyword score over generic 4-char keywords (Important #4)',
+      () {
+        final template = kAllSumbarDestinations.first;
+        final emptyTitleEntry = SavedDestinationModel(
+          id: 'dest-empty-title',
+          baroIndex: 0,
+          region: 'Padang',
+          subRegion: 'Test',
+          natureType: 'Alam',
+          categoryTag: 'Alam',
+          title: '   ',
+          distance: '1 km',
+          distanceKm: 1.0,
+          duration: '5 mnt',
+          terrainNote: '-',
+          imageUrl: '',
+          perdaRef: '-',
+          rating: 4.5,
+          reviewsCount: 1,
+          facilities: const <String>[],
+          reviews: template.reviews,
+          denahPoints: template.denahPoints,
+          verticalFees: template.verticalFees,
+          calcRates: template.calcRates,
+          tariffs: template.tariffs,
+        );
+
+        final resolvedNyarai = resolveTripDestination(
+          'Ekowisata Air Terjun Nyarai',
+          [emptyTitleEntry],
+        );
+        expect(resolvedNyarai.id, 'nyarai-terpencil');
+      },
+    );
+
+    testWidgets(
+      'Finalizing readiness in live mode preserves Siap Berangkat badge across onTripUpdated refetch (Important #1)',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(800, 1000));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        ApiConfig.setAuthSession(
+          token: 'jwt-stage1-user',
+          user: const UserProfile(
+            id: 'usr-p1',
+            phoneNumber: '628127578953',
+            fullName: 'Peserta Stage 1',
+            role: 'tourist',
+          ),
+        );
+
+        ApiClient.testHttpClient = MockClient((request) async {
+          if (request.method == 'GET' &&
+              request.url.path == '/api/v1/community/shared-trips') {
+            return http.Response(
+              jsonEncode({
+                'status': 'success',
+                'data': {
+                  'trips': [
+                    {
+                      'id': 'st-keep-flag',
+                      'user_id': 'usr-host-7',
+                      'title': 'Eksplorasi Harau Terjaga',
+                      'destination_route': 'Lembah Harau',
+                      'category': 'Alam & Geopark',
+                      'available_seats': 6,
+                      'cost_per_person': 85000,
+                    },
+                  ],
+                  'joined_trip_ids': ['st-keep-flag'],
+                },
+              }),
+              200,
+            );
+          }
+          if (request.method == 'GET' &&
+              request.url.path.endsWith('/readiness')) {
+            return http.Response(
+              jsonEncode({
+                'status': 'success',
+                'data': {'readiness': <dynamic>[]},
+              }),
+              200,
+            );
+          }
+          if (request.method == 'GET' &&
+              request.url.path.endsWith('/packing')) {
+            return http.Response(
+              jsonEncode({
+                'status': 'success',
+                'data': {'items': <dynamic>[], 'my_checks': <dynamic>[]},
+              }),
+              200,
+            );
+          }
+          return http.Response(
+            jsonEncode({'status': 'success', 'data': <String, dynamic>{}}),
+            200,
+          );
+        });
+
+        await tester.pumpWidget(
+          const MaterialApp(
+            home: SavedPlacesScreen(
+              initialTabIndex: 1,
+              initialLoading: false,
+              initialOfflineMode: false,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Lengkapi Persiapan'), findsOneWidget);
+        await tester.tap(find.text('Lengkapi Persiapan'));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Lanjut Persiapan →'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Lanjut Barang →'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Konfirmasi Kesiapan'));
+        await tester.pumpAndSettle();
+
+        // Centang konfirmasi di dialog dan simpan
+        await tester.tap(find.byType(Checkbox).last);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Setuju & Simpan'));
+        await tester.pumpAndSettle();
+
+        // Tutup modal TripPlannerDetailSheet kembali ke OpenTripCard
+        Navigator.of(tester.element(find.text('Finalisasi Kesiapan Tervalidasi ✓'))).pop();
+        await tester.pumpAndSettle();
+
+        expect(find.text('Siap Berangkat ✓'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'Logout clears joined and host Open Trip state so Guest no longer sees Terdaftar or host trips (Important #2)',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(800, 1000));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        ApiConfig.setAuthSession(
+          token: 'jwt-stage1-user',
+          user: const UserProfile(
+            id: 'usr-p1',
+            phoneNumber: '628127578953',
+            fullName: 'Peserta Stage 1',
+            role: 'tourist',
+          ),
+        );
+
+        ApiClient.testHttpClient = MockClient((request) async {
+          if (request.method == 'GET' &&
+              request.url.path == '/api/v1/community/shared-trips') {
+            final uid = request.url.queryParameters['user_id'] ?? '';
+            return http.Response(
+              jsonEncode({
+                'status': 'success',
+                'data': {
+                  'trips': [
+                    {
+                      'id': 'st-joined-1',
+                      'user_id': 'usr-other-host',
+                      'title': 'Susur Harau',
+                      'destination_route': 'Lembah Harau',
+                      'category': 'Alam & Geopark',
+                      'available_seats': 5,
+                      'cost_per_person': 100000,
+                    },
+                    {
+                      'id': 'st-owned-1',
+                      'user_id': 'usr-p1',
+                      'title': 'Trip Milik Sendiri',
+                      'destination_route': 'Ngarai Sianok',
+                      'category': 'Alam & Geopark',
+                      'available_seats': 4,
+                      'cost_per_person': 90000,
+                    },
+                  ],
+                  'joined_trip_ids': uid == 'usr-p1' ? ['st-joined-1'] : <String>[],
+                },
+              }),
+              200,
+            );
+          }
+          return http.Response(
+            jsonEncode({'status': 'success', 'data': <String, dynamic>{}}),
+            200,
+          );
+        });
+
+        await tester.pumpWidget(
+          const MaterialApp(
+            home: SavedPlacesScreen(
+              initialTabIndex: 1,
+              initialLoading: false,
+              initialOfflineMode: false,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Terdaftar ✓'), findsOneWidget);
+        expect(find.text('Open Trip (1)'), findsOneWidget);
+
+        // Simulasikan logout (membersihkan auth session)
+        ApiConfig.clearAuth();
+        await tester.pumpAndSettle();
+
+        expect(find.text('Terdaftar ✓'), findsNothing);
+        expect(find.text('Lengkapi Persiapan'), findsNothing);
+        expect(find.text('Open Trip (1)'), findsNothing);
+        expect(find.text('Daftar & Bayar'), findsWidgets);
+      },
+    );
   });
 }

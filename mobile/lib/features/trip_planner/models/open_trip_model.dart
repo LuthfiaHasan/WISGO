@@ -722,18 +722,35 @@ SavedDestinationModel resolveTripDestination(
   final candidates = <SavedDestinationModel>[
     ...liveCatalog,
     ...kAllSumbarDestinations,
-  ];
-  if (lower.isNotEmpty) {
-    final keywords =
-        lower.split(RegExp(r'[\s&,()]+')).where((w) => w.length >= 4).toList();
+  ].where((d) => d.title.trim().isNotEmpty).toList();
+  if (lower.isNotEmpty && candidates.isNotEmpty) {
+    // Pass 1: kecocokan nama penuh / substring langsung
     for (final d in candidates) {
-      final dLower = d.title.toLowerCase();
-      if (dLower.contains(lower) || lower.contains(dLower)) {
+      final dLower = d.title.trim().toLowerCase();
+      if (dLower == lower || dLower.contains(lower) || lower.contains(dLower)) {
         return d;
       }
-      for (final kw in keywords) {
-        if (dLower.contains(kw)) return d;
+    }
+    // Pass 2: kecocokan keyword (>= 4 huruf) dengan skor tertinggi
+    final keywords = lower
+        .split(RegExp(r'[\s&,()]+'))
+        .where((w) => w.length >= 4)
+        .toSet();
+    if (keywords.isNotEmpty) {
+      SavedDestinationModel? bestMatch;
+      var bestScore = 0;
+      for (final d in candidates) {
+        final dLower = d.title.trim().toLowerCase();
+        var score = 0;
+        for (final kw in keywords) {
+          if (dLower.contains(kw)) score++;
+        }
+        if (score > bestScore) {
+          bestScore = score;
+          bestMatch = d;
+        }
       }
+      if (bestMatch != null) return bestMatch;
     }
   }
   return liveCatalog.isNotEmpty
@@ -1302,6 +1319,12 @@ class OpenTripItem {
     List<TripChatMessage>? messages,
     String? communicationChannel,
     String? whatsappGroupLink,
+    bool? isCreatedByCurrentUser,
+    bool? isCurrentUserJoined,
+    bool? isScheduleReviewed,
+    bool? isReadinessFinalized,
+    bool? isTripCompleted,
+    bool? hasReviewedOrganizer,
   }) {
     return OpenTripItem(
       id: id ?? this.id,
@@ -1345,6 +1368,13 @@ class OpenTripItem {
       messages: messages ?? this.messages,
       communicationChannel: communicationChannel ?? this.communicationChannel,
       whatsappGroupLink: whatsappGroupLink ?? this.whatsappGroupLink,
+      isCreatedByCurrentUser:
+          isCreatedByCurrentUser ?? this.isCreatedByCurrentUser,
+      isCurrentUserJoined: isCurrentUserJoined ?? this.isCurrentUserJoined,
+      isScheduleReviewed: isScheduleReviewed ?? this.isScheduleReviewed,
+      isReadinessFinalized: isReadinessFinalized ?? this.isReadinessFinalized,
+      isTripCompleted: isTripCompleted ?? this.isTripCompleted,
+      hasReviewedOrganizer: hasReviewedOrganizer ?? this.hasReviewedOrganizer,
     );
   }
 }

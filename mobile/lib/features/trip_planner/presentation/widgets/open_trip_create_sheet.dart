@@ -899,6 +899,28 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
           hostId = srvHostId;
         }
         isLiveTrip = true;
+        if (srvId.isNotEmpty && _itinerarySteps.isNotEmpty) {
+          final rundownPayload = [
+            for (var i = 0; i < _itinerarySteps.length; i++)
+              _itinerarySteps[i].toBackendJson(sortOrder: i),
+          ];
+          final rundownRes = await ApiService.updateOpenTripRundown(
+            tripId: tripId,
+            rundown: rundownPayload,
+            userId: hostId,
+          );
+          if (!mounted) return;
+          if (!rundownRes.isSuccess) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                backgroundColor: AppColors.terracotta,
+                content: Text(
+                  'Trip dibuat, namun gagal menyimpan rundown awal. Silakan simpan dari Atur Rencana.',
+                ),
+              ),
+            );
+          }
+        }
       } catch (e) {
         if (!mounted) return;
         setState(() => _isSubmitting = false);
