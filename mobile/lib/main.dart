@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'core/theme/app_theme.dart';
 import 'features/auth/presentation/screens/splash_screen.dart';
@@ -6,7 +7,10 @@ import 'features/saved/presentation/screens/saved_places_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await AuthSession.instance.restorePersistedSession();
+  final restored = await AuthSession.instance.restorePersistedSession();
+  if (restored) {
+    unawaited(AuthSession.instance.refreshSessionFromServer());
+  }
   runApp(const WisgoApp());
 }
 

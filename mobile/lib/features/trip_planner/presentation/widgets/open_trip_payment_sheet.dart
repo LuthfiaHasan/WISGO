@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../../../core/network/api_config.dart';
 import '../../../../core/services/api_service.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../auth/services/auth_session.dart';
 import '../../models/open_trip_model.dart';
 import '../../services/trip_eticket_store.dart';
 import 'trip_eticket_sheet.dart';
@@ -41,6 +42,33 @@ class _OpenTripPaymentSheetState extends State<OpenTripPaymentSheet> {
     super.initState();
     _bookingCode =
         'TRIP-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}';
+    final session = AuthSession.instance;
+    final apiUser = ApiConfig.currentUser;
+    const placeholders = <String>{
+      '',
+      'Wisatawan',
+      'Wisatawan WISGO',
+      'Wisatawan Ranah Minang',
+      'Vendor Event Ranah Minang',
+    };
+    final candidateName = !session.isGuest
+        ? session.userName.trim()
+        : (apiUser?.fullName.trim() ?? '');
+    if (!placeholders.contains(candidateName)) {
+      _nameCtrl.text = candidateName;
+    }
+    final candidatePhone = !session.isGuest
+        ? session.userPhone.trim()
+        : (apiUser?.phoneNumber.trim() ?? '');
+    if (candidatePhone.isNotEmpty) {
+      _phoneCtrl.text = candidatePhone;
+    }
+    final candidateEmergency = !session.isGuest
+        ? session.emergencyContactPhone.trim()
+        : (apiUser?.emergencyContactPhone.trim() ?? '');
+    if (candidateEmergency.isNotEmpty) {
+      _emergencyCtrl.text = candidateEmergency;
+    }
   }
 
   @override

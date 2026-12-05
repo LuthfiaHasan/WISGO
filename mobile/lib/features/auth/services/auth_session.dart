@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/models/user_profile.dart';
 import '../../../core/network/api_config.dart';
+import '../../../core/services/api_service.dart';
 
 /// Pengelola status sesi autentikasi pengguna WISGO (Singleton ChangeNotifier)
 /// Tersinkronisasi atomik dengan ApiConfig.authNotifier agar Tab Profil & seluruh
@@ -113,19 +114,48 @@ class AuthSession extends ChangeNotifier {
           _provinceName = (map['provinceName'] ?? 'Sumatera Barat').toString();
           _cityId = (map['cityId'] ?? '1371').toString();
           _cityName = (map['cityName'] ?? 'Kota Padang').toString();
+          final savedToken = (map['authToken'] ?? '').toString().trim();
+          final savedUserId = (map['userId'] ?? '').toString().trim();
+          final restoredName = (map['name'] ?? 'Wisatawan WISGO').toString();
+          final restoredPhone = (map['phone'] ?? '').toString();
+          final restoredEmail = (map['email'] ?? '').toString();
+          final restoredRole = (map['role'] ?? 'Wisatawan Nusantara').toString();
+          final restoredOrigin =
+              (map['origin'] ?? 'Kota Padang, Sumatera Barat').toString();
+          final restoredEmergencyName =
+              (map['emergencyContactName'] ?? '').toString();
+          final restoredEmergencyPhone =
+              (map['emergencyContactPhone'] ?? '').toString();
+          final restoredEmergencyRelation =
+              (map['emergencyContactRelation'] ?? 'Orang Tua').toString();
+          final restoredComplete = map['isProfileComplete'] == true;
+
+          if (savedToken.isNotEmpty || savedUserId.isNotEmpty) {
+            ApiConfig.setAuthSession(
+              token: savedToken.isNotEmpty ? savedToken : null,
+              user: UserProfile(
+                id: savedUserId,
+                phoneNumber: restoredPhone,
+                fullName: restoredName,
+                role: restoredRole,
+                origin: restoredOrigin,
+                email: restoredEmail,
+                emergencyContactName: restoredEmergencyName,
+                emergencyContactPhone: restoredEmergencyPhone,
+                isProfileComplete: restoredComplete,
+              ),
+            );
+          }
           setAuthenticatedUser(
-            name: (map['name'] ?? 'Wisatawan WISGO').toString(),
-            phone: (map['phone'] ?? '').toString(),
-            email: (map['email'] ?? '').toString(),
-            role: (map['role'] ?? 'Wisatawan Nusantara').toString(),
-            origin: (map['origin'] ?? 'Kota Padang, Sumatera Barat').toString(),
-            emergencyContactName:
-                (map['emergencyContactName'] ?? '').toString(),
-            emergencyContactPhone:
-                (map['emergencyContactPhone'] ?? '').toString(),
-            emergencyContactRelation:
-                (map['emergencyContactRelation'] ?? 'Orang Tua').toString(),
-            isProfileComplete: map['isProfileComplete'] == true,
+            name: restoredName,
+            phone: restoredPhone,
+            email: restoredEmail,
+            role: restoredRole,
+            origin: restoredOrigin,
+            emergencyContactName: restoredEmergencyName,
+            emergencyContactPhone: restoredEmergencyPhone,
+            emergencyContactRelation: restoredEmergencyRelation,
+            isProfileComplete: restoredComplete,
             persist: false,
           );
           return true;
@@ -147,6 +177,8 @@ class AuthSession extends ChangeNotifier {
       }
       await prefs.setBool(_prefKeyLoggedIn, true);
       final payload = <String, dynamic>{
+        'authToken': ApiConfig.authToken ?? '',
+        'userId': ApiConfig.currentUser?.id ?? '',
         'name': _userName,
         'phone': _userPhone,
         'email': _userEmail,
@@ -257,11 +289,11 @@ class AuthSession extends ChangeNotifier {
   }
 
   /// Menyinkronkan state UI AuthSession dari profil backend yang sudah disimpan di ApiConfig
-  /// tanpa menimpa ApiConfig.authNotifier atau mereset field role/avatarUrl/createdAt.
+  /// tanpa mereset field role/avatarUrl/createdAt.
   void syncFromApiUser(
     UserProfile user, {
     String? phoneFallback,
-    bool isProfileComplete = true,
+    bool? isProfileComplete,
   }) {
     _isGuest = false;
     _userName = user.fullName.trim().isNotEmpty ? user.fullName.trim() : 'Wisatawan WISGO';
@@ -270,8 +302,60 @@ class AuthSession extends ChangeNotifier {
         : (phoneFallback?.trim() ?? '');
     _userPhone = resolvedPhone;
     _userRole = user.role.trim().isNotEmpty ? user.role.trim() : 'Wisatawan Nusantara';
-    _isProfileComplete = isProfileComplete;
+    if (user.origin.trim().isNotEmpty) {
+      _userOrigin = user.origin.trim();
+    }
+    _userEmail = user.email.trim();
+    _emergencyContactName = user.emergencyContactName.trim();
+    _emergencyContactPhone = user.emergencyContactPhone.trim();
+    _isProfileComplete = isProfileComplete ?? user.isProfileComplete;
+    ApiConfig.setCurrentUser(
+      user.copyWith(
+        phoneNumber: _userPhone,
+        fullName: _userName,
+        origin: _userOrigin,
+        email: _userEmail,
+        emergencyContactName: _emergencyContactName,
+        emergencyContactPhone: _emergencyContactPhone,
+        isProfileComplete: _isProfileComplete,
+      ),
+    );
+    unawaited(_persistSessionState());
     notifyListeners();
+  }
+
+  /// Segarkan profil aktif dari `GET /api/v1/auth/me` saat aplikasi dibuka.
+  /// - 200 OK -> perbarui AuthSession & ApiConfig
+  /// - 401    -> token kadaluarsa, reset ke mode tamu
+  /// - lain   -> pertahankan sesi cache lokal
+  Future<void> refreshSessionFromServer() async {
+    if (!ApiConfig.isAuthenticated || _isGuest) return;
+    try {
+      final response = await ApiService.getCurrentUser();
+      if (response.isSuccess && response.data != null) {
+        UserProfile? profile;
+        if (response.data is UserProfile) {
+          profile = response.data as UserProfile;
+        } else if (response.data is Map<String, dynamic>) {
+          final raw = response.data as Map<String, dynamic>;
+          final userMap = raw['user'] is Map<String, dynamic>
+              ? raw['user'] as Map<String, dynamic>
+              : raw;
+          profile = UserProfile.fromJson(userMap);
+        }
+        if (profile != null) {
+          syncFromApiUser(
+            profile,
+            phoneFallback: _userPhone,
+            isProfileComplete: profile.isProfileComplete,
+          );
+        }
+      } else if (response.statusCode == 401) {
+        setGuestMode();
+      }
+    } catch (_) {
+      // Pertahankan sesi cache lokal saat offline atau error jaringan.
+    }
   }
 
   void setAuthenticatedUser({
@@ -312,6 +396,11 @@ class AuthSession extends ChangeNotifier {
         role: existing?.role.isNotEmpty == true ? existing!.role : 'tourist',
         avatarUrl: existing?.avatarUrl,
         createdAt: existing?.createdAt,
+        origin: _userOrigin,
+        email: _userEmail,
+        emergencyContactName: _emergencyContactName,
+        emergencyContactPhone: _emergencyContactPhone,
+        isProfileComplete: _isProfileComplete,
       ),
     );
     if (persist) {
@@ -399,6 +488,11 @@ class AuthSession extends ChangeNotifier {
           role: existing?.role ?? 'tourist',
           avatarUrl: existing?.avatarUrl,
           createdAt: existing?.createdAt,
+          origin: _userOrigin,
+          email: _userEmail,
+          emergencyContactName: _emergencyContactName,
+          emergencyContactPhone: _emergencyContactPhone,
+          isProfileComplete: _isProfileComplete,
         ),
       );
     }

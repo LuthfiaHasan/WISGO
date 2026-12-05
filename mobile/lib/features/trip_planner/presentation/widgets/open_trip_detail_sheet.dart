@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import '../../../../core/network/api_config.dart';
-import '../../../../core/network/auth_guard.dart';
 import '../../../../core/services/api_service.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/widgets/auth_guard_dialog.dart';
 import '../../../fe1_visual_map/destination_detail/widgets/destination_share_poster_sheet.dart';
 import '../../../reports/services/destination_closure_report_service.dart';
 import '../../models/open_trip_model.dart';
@@ -148,9 +148,18 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
   }
 
   Future<void> _handleJoinTrip() async {
-    final allowed = AuthGuard.check(context);
-    if (!allowed) return;
+    AuthGuard.check(
+      context,
+      featureName: 'Gabung Open Trip',
+      requireCompleteProfile: true,
+      onAuthenticated: () {
+        if (!mounted) return;
+        _continueJoinTrip();
+      },
+    );
+  }
 
+  Future<void> _continueJoinTrip() async {
     final closure = DestinationClosureReportService.instance.findClosureForTrip(
       destinationId: _currentTrip.destinationId,
       destinationTitle: _currentTrip.singleDestination,

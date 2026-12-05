@@ -17,6 +17,7 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/auth_guard_dialog.dart';
 import '../../../../core/widgets/wisgo_destination_image.dart';
 import '../../../../core/widgets/wisgo_facility_icon.dart';
+import '../../../auth/presentation/screens/complete_profile_screen.dart';
 import '../../../auth/presentation/screens/edit_profile_screen.dart';
 import '../../../auth/presentation/screens/login_screen.dart';
 import '../../../auth/presentation/widgets/account_action_section.dart';
@@ -9888,6 +9889,65 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                         ],
                       ),
                       if (!_isCurrentGuest) ...[
+                        if (!AuthSession.instance.isProfileComplete) ...[
+                          const SizedBox(height: 12),
+                          Material(
+                            color: AppColors.coralTint,
+                            borderRadius: BorderRadius.circular(14),
+                            child: InkWell(
+                              key: const Key('btn_profile_incomplete_banner'),
+                              borderRadius: BorderRadius.circular(14),
+                              onTap: () async {
+                                await Navigator.of(context).push<bool>(
+                                  MaterialPageRoute<bool>(
+                                    builder: (_) => CompleteProfileScreen(
+                                      phoneNumber: AuthSession.instance.userPhone,
+                                      returnResultOnFinish: true,
+                                    ),
+                                  ),
+                                );
+                                if (mounted) setState(() {});
+                              },
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 10,
+                                ),
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(
+                                    color: AppColors.terracotta.withValues(alpha: 0.35),
+                                  ),
+                                ),
+                                child: const Row(
+                                  children: [
+                                    Icon(
+                                      Icons.info_outline_rounded,
+                                      size: 18,
+                                      color: AppColors.terracotta,
+                                    ),
+                                    SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        'Profil belum lengkap — Lengkapi sekarang',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
+                                          color: AppColors.terracotta,
+                                        ),
+                                      ),
+                                    ),
+                                    Icon(
+                                      Icons.chevron_right_rounded,
+                                      size: 18,
+                                      color: AppColors.terracotta,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
                         const SizedBox(height: 14),
                         // Strip XP & 4 Metrik Ringkas (1 Wadah Bersih tanpa Teks Panjang)
                         AnimatedBuilder(

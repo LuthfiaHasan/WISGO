@@ -170,6 +170,7 @@ class _AddReviewModalState extends State<AddReviewModal> {
     AuthGuard.check(
       context,
       featureName: 'Kirim Ulasan Destinasi',
+      requireCompleteProfile: true,
       onAuthenticated: _submitReviewToApi,
     );
   }

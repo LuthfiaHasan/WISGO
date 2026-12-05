@@ -3,7 +3,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rancakin_mobile/core/models/user_profile.dart';
 import 'package:rancakin_mobile/core/network/api_config.dart';
 import 'package:rancakin_mobile/core/widgets/auth_guard_dialog.dart';
+import 'package:rancakin_mobile/features/auth/presentation/screens/complete_profile_screen.dart';
 import 'package:rancakin_mobile/features/auth/presentation/screens/login_screen.dart';
+import 'package:rancakin_mobile/features/auth/services/auth_session.dart';
 import 'package:rancakin_mobile/features/passport/presentation/widgets/digital_passport_sheet.dart';
 import 'package:rancakin_mobile/features/proposal/presentation/widgets/usul_destinasi_sheet.dart';
 
@@ -113,11 +115,11 @@ void main() {
           findsOneWidget,
         );
 
-        // Actions are visible
+        // Actions are visible (FE AuthGuardDialog design)
         expect(find.byKey(const Key('btn_auth_guard_login')), findsOneWidget);
-        expect(find.text('Masuk dengan WhatsApp'), findsOneWidget);
+        expect(find.text('Masuk / Daftar Akun WISGO'), findsOneWidget);
         expect(find.byKey(const Key('btn_auth_guard_guest')), findsOneWidget);
-        expect(find.text('Lanjutkan sebagai Tamu'), findsOneWidget);
+        expect(find.text('Lanjutkan Jelajah sebagai Tamu'), findsOneWidget);
 
         // Tap "Lanjutkan sebagai Tamu" dismisses the modal
         await tester.tap(find.byKey(const Key('btn_auth_guard_guest')));
@@ -251,6 +253,115 @@ void main() {
         // Proposer text field is autofilled from ApiConfig.currentUser; WA phone field is removed
         expect(find.text('Ahmad Fauzi Rangkayo'), findsOneWidget);
         expect(find.text('+62 811-2233-4455'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'Profile Gate Opsi 1: incomplete profile prompts before identity action and opens CompleteProfileScreen',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(430, 932));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        const incompleteUser = UserProfile(
+          id: 'usr-inc-01',
+          phoneNumber: '+62 812-0000-1111',
+          fullName: 'Wisatawan WISGO',
+          role: 'tourist',
+          isProfileComplete: false,
+        );
+        ApiConfig.setAuthSession(token: 'jwt-inc-01', user: incompleteUser);
+        AuthSession.instance.syncFromApiUser(
+          incompleteUser,
+          isProfileComplete: false,
+        );
+
+        bool callbackInvoked = false;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => ElevatedButton(
+                  onPressed: () {
+                    AuthGuard.check(
+                      context,
+                      featureName: 'Gabung Open Trip',
+                      requireCompleteProfile: true,
+                      onAuthenticated: () => callbackInvoked = true,
+                    );
+                  },
+                  child: const Text('Trigger Profile Gate'),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // 1. Tap trigger -> muncul prompt Lengkapi Data Diri Dulu, callback belum jalan
+        await tester.tap(find.text('Trigger Profile Gate'));
+        await tester.pumpAndSettle();
+        expect(find.text('Lengkapi Data Diri Dulu'), findsOneWidget);
+        expect(callbackInvoked, isFalse);
+
+        // 2. Tap 'Nanti Saja' -> tutup sheet, callback tetap tidak jalan
+        await tester.tap(find.text('Nanti Saja'));
+        await tester.pumpAndSettle();
+        expect(find.text('Lengkapi Data Diri Dulu'), findsNothing);
+        expect(callbackInvoked, isFalse);
+
+        // 3. Trigger lagi -> tap 'Lengkapi Sekarang' -> buka CompleteProfileScreen
+        await tester.tap(find.text('Trigger Profile Gate'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Lengkapi Sekarang'));
+        await tester.pumpAndSettle();
+        expect(find.byType(CompleteProfileScreen), findsOneWidget);
+        expect(callbackInvoked, isFalse);
+      },
+    );
+
+    testWidgets(
+      'Profile Gate Opsi 1: complete profile executes callback immediately without modal',
+      (tester) async {
+        const completeUser = UserProfile(
+          id: 'usr-cmp-01',
+          phoneNumber: '+62 812-9999-8888',
+          fullName: 'Rina Minang',
+          role: 'tourist',
+          isProfileComplete: true,
+        );
+        ApiConfig.setAuthSession(token: 'jwt-cmp-01', user: completeUser);
+        AuthSession.instance.syncFromApiUser(
+          completeUser,
+          isProfileComplete: true,
+        );
+
+        bool callbackInvoked = false;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => ElevatedButton(
+                  onPressed: () {
+                    AuthGuard.check(
+                      context,
+                      featureName: 'Gabung Open Trip',
+                      requireCompleteProfile: true,
+                      onAuthenticated: () => callbackInvoked = true,
+                    );
+                  },
+                  child: const Text('Trigger Complete Gate'),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Trigger Complete Gate'));
+        await tester.pumpAndSettle();
+
+        expect(callbackInvoked, isTrue);
+        expect(find.text('Lengkapi Data Diri Dulu'), findsNothing);
       },
     );
   });

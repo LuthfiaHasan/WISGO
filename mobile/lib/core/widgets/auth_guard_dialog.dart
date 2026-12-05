@@ -1,26 +1,93 @@
 import 'package:flutter/material.dart';
 import '../network/api_config.dart';
 import '../theme/app_colors.dart';
+import '../theme/app_tokens.dart';
+import '../../features/auth/presentation/screens/complete_profile_screen.dart';
 import '../../features/auth/presentation/screens/login_screen.dart';
+import '../../features/auth/services/auth_session.dart';
+import 'wisgo_button.dart';
 
-/// Helper terpusat untuk memagari fitur yang memerlukan akun terautentikasi (Auth Guard)
-/// - Menjalankan callback langsung jika pengguna sudah login (`ApiConfig.isAuthenticated == true`)
-/// - Menampilkan bottom sheet bernuansa Minangkabau (desain.md Section 07.1, Radius 28px) jika masih Mode Tamu
+/// AuthGuard - Pelindung Aksi Interaktif Pengguna (desain.md Section 07.1)
+/// Menggunakan tampilan resmi FE (`origin/dev`) sambil terhubung langsung ke sesi
+/// live `ApiConfig.isAuthenticated` & callback `onAuthenticated` milik BE-2.
 class AuthGuard {
-  /// Periksa status autentikasi sebelum mengeksekusi aksi
+  static bool _isCurrentProfileComplete() {
+    if (!AuthSession.instance.isGuest) {
+      return AuthSession.instance.isProfileComplete;
+    }
+    final user = ApiConfig.currentUser;
+    if (user == null) return false;
+    if (user.isProfileComplete) return true;
+    const placeholders = <String>{
+      '',
+      'Wisatawan',
+      'Wisatawan WISGO',
+      'Wisatawan Ranah Minang',
+      'Vendor Event Ranah Minang',
+    };
+    return !placeholders.contains(user.fullName.trim());
+  }
+
+  /// Pastikan profil wisatawan yang sudah login telah dilengkapi sebelum aksi beridentitas.
+  /// Mengembalikan `true` jika profil sudah lengkap atau berhasil dilengkapi.
+  static Future<bool> ensureProfileComplete(
+    BuildContext context, {
+    required String featureName,
+  }) async {
+    if (!ApiConfig.isAuthenticated) return false;
+    if (_isCurrentProfileComplete()) return true;
+
+    final shouldComplete = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      barrierColor: Colors.black.withValues(alpha: 0.55),
+      builder: (sheetContext) => _ProfileGateSheet(featureName: featureName),
+    );
+    if (shouldComplete != true || !context.mounted) return false;
+
+    final phone = AuthSession.instance.userPhone.trim().isNotEmpty
+        ? AuthSession.instance.userPhone.trim()
+        : (ApiConfig.currentUser?.phoneNumber.trim() ?? '');
+    await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) => CompleteProfileScreen(
+          phoneNumber: phone,
+          returnResultOnFinish: true,
+        ),
+      ),
+    );
+    return _isCurrentProfileComplete();
+  }
+
+  /// Periksa status autentikasi (dan opsional kelengkapan profil) sebelum mengeksekusi aksi
   static void check(
     BuildContext context, {
     required String featureName,
+    String? actionTitle,
+    String? actionDescription,
+    bool requireCompleteProfile = false,
     required VoidCallback onAuthenticated,
   }) {
     if (ApiConfig.isAuthenticated) {
-      onAuthenticated();
+      if (!requireCompleteProfile || _isCurrentProfileComplete()) {
+        onAuthenticated();
+        return;
+      }
+      ensureProfileComplete(context, featureName: featureName).then((ok) {
+        if (ok && context.mounted) {
+          onAuthenticated();
+        }
+      });
       return;
     }
 
     showAuthGuardDialog(
       context,
       featureName: featureName,
+      actionTitle: actionTitle,
+      actionDescription: actionDescription,
+      requireCompleteProfile: requireCompleteProfile,
       onAuthenticated: onAuthenticated,
     );
   }
@@ -29,20 +96,29 @@ class AuthGuard {
   static Future<void> show(
     BuildContext context, {
     required String featureName,
+    String? actionTitle,
+    String? actionDescription,
+    bool requireCompleteProfile = false,
     VoidCallback? onAuthenticated,
   }) {
     return showAuthGuardDialog(
       context,
       featureName: featureName,
+      actionTitle: actionTitle,
+      actionDescription: actionDescription,
+      requireCompleteProfile: requireCompleteProfile,
       onAuthenticated: onAuthenticated,
     );
   }
 }
 
-/// Menampilkan modal bottom sheet Minangkabau Auth Guard
+/// Menampilkan modal bottom sheet Auth Guard bertema resmi FE (`origin/dev`)
 Future<void> showAuthGuardDialog(
   BuildContext context, {
   required String featureName,
+  String? actionTitle,
+  String? actionDescription,
+  bool requireCompleteProfile = false,
   VoidCallback? onAuthenticated,
 }) {
   return showModalBottomSheet(
@@ -52,128 +128,134 @@ Future<void> showAuthGuardDialog(
     barrierColor: Colors.black.withValues(alpha: 0.55),
     builder: (sheetContext) => AuthGuardDialog(
       featureName: featureName,
+      actionTitle: actionTitle,
+      actionDescription: actionDescription,
+      requireCompleteProfile: requireCompleteProfile,
       onAuthenticated: onAuthenticated,
     ),
   );
 }
 
-/// Komponen Bottom Sheet Elegan dengan Palet Minangkabau Resmi (AppColors, Radius 28px)
+/// Komponen Bottom Sheet Auth Guard 100% selaras desain FE (`origin/dev`)
+/// dengan hook navigasi `LoginScreen` + `onAuthenticated` milik BE-2.
 class AuthGuardDialog extends StatelessWidget {
   final String featureName;
+  final String? actionTitle;
+  final String? actionDescription;
+  final bool requireCompleteProfile;
   final VoidCallback? onAuthenticated;
 
   const AuthGuardDialog({
     super.key,
     required this.featureName,
+    this.actionTitle,
+    this.actionDescription,
+    this.requireCompleteProfile = false,
     this.onAuthenticated,
   });
 
   @override
   Widget build(BuildContext context) {
+    final resolvedTitle = (actionTitle != null && actionTitle!.trim().isNotEmpty)
+        ? actionTitle!.trim()
+        : 'Masuk Terlebih Dahulu';
+    final resolvedDescription =
+        (actionDescription != null && actionDescription!.trim().isNotEmpty)
+            ? actionDescription!.trim()
+            : 'Fitur $featureName memerlukan akun WhatsApp terverifikasi agar data dan stempel tersimpan aman ke cloud.';
+
     return Container(
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         color: AppColors.cream,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-        border: Border(
-          top: BorderSide(color: AppColors.sageBorder, width: 1.5),
-          left: BorderSide(color: AppColors.sageBorder, width: 1.5),
-          right: BorderSide(color: AppColors.sageBorder, width: 1.5),
-        ),
+        borderRadius: AppRadius.brSheet,
       ),
-      padding: EdgeInsets.only(
-        top: 14,
-        left: 24,
-        right: 24,
-        bottom: MediaQuery.of(context).viewInsets.bottom + 28,
+      padding: EdgeInsets.fromLTRB(
+        AppSpacing.xl,
+        AppSpacing.md,
+        AppSpacing.xl,
+        MediaQuery.of(context).viewInsets.bottom + AppSpacing.xl,
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Center(
-            child: Container(
-              width: 44,
-              height: 4.5,
-              decoration: BoxDecoration(
-                color: AppColors.sageBorder,
-                borderRadius: BorderRadius.circular(3),
+      child: SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // Drag Handle
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                margin: const EdgeInsets.only(bottom: AppSpacing.lg),
+                decoration: BoxDecoration(
+                  color: AppColors.warmBorder,
+                  borderRadius: AppRadius.brPill,
+                ),
               ),
             ),
-          ),
-          const SizedBox(height: 22),
-          Container(
-            width: 68,
-            height: 68,
-            decoration: BoxDecoration(
-              color: AppColors.coralTint,
-              shape: BoxShape.circle,
-              border: Border.all(
-                color: AppColors.terracotta.withValues(alpha: 0.35),
-                width: 2,
+
+            // Icon Shield (desain FE)
+            Center(
+              child: Container(
+                width: 56,
+                height: 56,
+                decoration: const BoxDecoration(
+                  color: AppColors.sage,
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.lock_person_rounded,
+                  color: AppColors.forest,
+                  size: 28,
+                ),
               ),
             ),
-            child: const Center(
-              child: Icon(
-                Icons.lock_person_rounded,
-                color: AppColors.terracotta,
-                size: 34,
+            const SizedBox(height: AppSpacing.md),
+
+            // Judul & Deskripsi
+            Text(
+              resolvedTitle,
+              style: AppTypography.h2,
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              resolvedDescription,
+              style: AppTypography.bodySmall.copyWith(color: AppColors.muted),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: AppSpacing.md),
+
+            // Pill Metode Login (desain FE)
+            Center(
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                decoration: BoxDecoration(
+                  color: AppColors.sage.withValues(alpha: 0.65),
+                  borderRadius: AppRadius.brPill,
+                  border: Border.all(
+                    color: AppColors.sageBorder.withValues(alpha: 0.7),
+                  ),
+                ),
+                child: Text(
+                  'Tersedia via WhatsApp OTP  •  Google  •  Apple',
+                  style: AppTypography.caption.copyWith(
+                    color: AppColors.forest,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 11.5,
+                  ),
+                ),
               ),
             ),
-          ),
-          const SizedBox(height: 18),
-          const Text(
-            'Masuk Terlebih Dahulu',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 20,
-              fontWeight: FontWeight.w800,
-              color: AppColors.ink,
-              letterSpacing: -0.3,
-            ),
-          ),
-          const SizedBox(height: 10),
-          Text(
-            'Fitur $featureName memerlukan akun WhatsApp terverifikasi agar data dan stempel tersimpan aman ke cloud.',
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              fontSize: 14,
-              height: 1.45,
-              fontWeight: FontWeight.w400,
-              color: AppColors.muted,
-            ),
-          ),
-          const SizedBox(height: 20),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            decoration: BoxDecoration(
-              color: AppColors.creamSubtle,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: AppColors.warmBorder),
-            ),
-            child: Column(
-              children: [
-                _buildBenefitRow(
-                  icon: Icons.cloud_done_rounded,
-                  text: 'Sinkronisasi cloud otomatis ke database Supabase',
-                ),
-                const SizedBox(height: 8),
-                _buildBenefitRow(
-                  icon: Icons.verified_user_rounded,
-                  text: 'Stempel Paspor Minang & Sertifikat atas nama pribadi',
-                ),
-                const SizedBox(height: 8),
-                _buildBenefitRow(
-                  icon: Icons.shield_rounded,
-                  text: 'Pemberdayaan destinasi resmi & aman anti-pemalsuan',
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 24),
-          SizedBox(
-            width: double.infinity,
-            height: 52,
-            child: ElevatedButton.icon(
+            const SizedBox(height: AppSpacing.lg),
+
+            // Tombol Masuk / Daftar Akun WISGO (buka LoginScreen + callback BE-2)
+            WisgoButton(
               key: const Key('btn_auth_guard_login'),
+              label: 'Masuk / Daftar Akun WISGO',
+              icon: const Icon(Icons.login_rounded, size: 19),
+              variant: WisgoButtonVariant.primary,
               onPressed: () {
                 final navigator = Navigator.of(context);
                 final onAuth = onAuthenticated;
@@ -183,76 +265,119 @@ class AuthGuardDialog extends StatelessWidget {
                   MaterialPageRoute(builder: (_) => const LoginScreen()),
                 )
                     .then((_) {
-                  if (ApiConfig.isAuthenticated && onAuth != null) {
+                  if (ApiConfig.isAuthenticated &&
+                      (!requireCompleteProfile ||
+                          AuthGuard._isCurrentProfileComplete()) &&
+                      onAuth != null) {
                     onAuth();
                   }
                 });
               },
-              icon: const Icon(Icons.chat_bubble_rounded, size: 20, color: Colors.white),
-              label: const Text(
-                'Masuk dengan WhatsApp',
-                style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700,
-                  color: Colors.white,
-                  letterSpacing: 0.2,
-                ),
-              ),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.forest,
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                ),
-              ),
             ),
-          ),
-          const SizedBox(height: 12),
-          SizedBox(
-            width: double.infinity,
-            height: 48,
-            child: OutlinedButton(
+            const SizedBox(height: AppSpacing.sm),
+
+            // Tombol Nanti Saja / Mode Tamu
+            WisgoButton(
               key: const Key('btn_auth_guard_guest'),
+              label: 'Lanjutkan Jelajah sebagai Tamu',
+              variant: WisgoButtonVariant.outline,
+              size: WisgoButtonSize.medium,
               onPressed: () {
                 Navigator.of(context).pop();
               },
-              style: OutlinedButton.styleFrom(
-                side: const BorderSide(color: AppColors.sageBorder, width: 1.5),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                ),
-              ),
-              child: const Text(
-                'Lanjutkan sebagai Tamu',
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.muted,
-                ),
-              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
+}
 
-  Widget _buildBenefitRow({required IconData icon, required String text}) {
-    return Row(
-      children: [
-        Icon(icon, size: 16, color: AppColors.brush),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Text(
-            text,
-            style: const TextStyle(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w500,
-              color: AppColors.ink,
+class _ProfileGateSheet extends StatelessWidget {
+  final String featureName;
+
+  const _ProfileGateSheet({required this.featureName});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: const BoxDecoration(
+        color: AppColors.cream,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      padding: EdgeInsets.fromLTRB(
+        24,
+        14,
+        24,
+        24 + MediaQuery.paddingOf(context).bottom,
+      ),
+      child: SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: AppColors.warmBorder,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+              ),
             ),
-          ),
+            const SizedBox(height: 18),
+            Center(
+              child: Container(
+                width: 56,
+                height: 56,
+                decoration: BoxDecoration(
+                  color: AppColors.sage,
+                  borderRadius: BorderRadius.circular(18),
+                ),
+                child: const Icon(
+                  Icons.badge_outlined,
+                  color: AppColors.forest,
+                  size: 28,
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            const Text(
+              'Lengkapi Data Diri Dulu',
+              style: TextStyle(
+                fontSize: 19,
+                fontWeight: FontWeight.w800,
+                color: AppColors.ink,
+              ),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Untuk menggunakan fitur $featureName, lengkapi nama dan kontak Anda terlebih dahulu agar identitas peserta tercatat dengan benar.',
+              style: AppTypography.bodySmall.copyWith(color: AppColors.muted),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 20),
+            WisgoButton(
+              key: const Key('btn_profile_gate_complete'),
+              label: 'Lengkapi Sekarang',
+              icon: const Icon(Icons.edit_note_rounded, size: 19),
+              variant: WisgoButtonVariant.primary,
+              onPressed: () => Navigator.of(context).pop(true),
+            ),
+            const SizedBox(height: 10),
+            WisgoButton(
+              key: const Key('btn_profile_gate_later'),
+              label: 'Nanti Saja',
+              variant: WisgoButtonVariant.outline,
+              size: WisgoButtonSize.medium,
+              onPressed: () => Navigator.of(context).pop(false),
+            ),
+          ],
         ),
-      ],
+      ),
     );
   }
 }

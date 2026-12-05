@@ -118,6 +118,7 @@ class _OpenTripCardState extends State<OpenTripCard> {
       AuthGuard.check(
         context,
         featureName: 'Daftar & Bayar Open Trip',
+        requireCompleteProfile: true,
         onAuthenticated: () => unawaited(_proceedDaftarAndBayar()),
       );
       return;

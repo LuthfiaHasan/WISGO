@@ -37,6 +37,10 @@ class ApiService {
     });
   }
 
+  static bool lastVerifyIsNewUser = false;
+  static bool lastVerifyProfileComplete = false;
+  static bool lastVerifyHasProfileCompleteFlag = false;
+
   /// Verifikasi kode OTP dan dapatkan token autentikasi JWT
   static Future<ApiResponse<dynamic>> verifyOtp({
     required String phoneNumber,
@@ -50,12 +54,26 @@ class ApiService {
     });
 
     if (response.isSuccess && response.data is Map<String, dynamic>) {
-      final token = response.data['token']?.toString();
-      final userMap = response.data['user'];
+      final map = response.data as Map<String, dynamic>;
+      final token = map['token']?.toString();
+      final userMap = map['user'];
+      final hasExplicitTopFlag = map.containsKey('is_profile_complete');
+      final hasExplicitUserFlag =
+          userMap is Map<String, dynamic> && userMap.containsKey('is_profile_complete');
+      lastVerifyHasProfileCompleteFlag =
+          hasExplicitTopFlag || hasExplicitUserFlag;
+      final topComplete = map['is_profile_complete'] == true;
+      lastVerifyIsNewUser = map['is_new_user'] == true;
+
       UserProfile? profile;
       if (userMap is Map<String, dynamic>) {
         profile = UserProfile.fromJson(userMap);
+        if (topComplete && !profile.isProfileComplete) {
+          profile = profile.copyWith(isProfileComplete: true);
+        }
       }
+      lastVerifyProfileComplete =
+          topComplete || (profile?.isProfileComplete ?? false);
       ApiConfig.setAuthSession(token: token, user: profile);
     }
     return response;
@@ -64,6 +82,35 @@ class ApiService {
   /// Ambil profil wisatawan yang sedang login
   static Future<ApiResponse<dynamic>> getCurrentUser() async {
     return await ApiClient.get('/auth/me');
+  }
+
+  /// Simpan atau perbarui data diri wisatawan ke backend (PUT /api/v1/auth/profile)
+  static Future<ApiResponse<dynamic>> updateProfile({
+    required String fullName,
+    String? origin,
+    String? email,
+    String? emergencyContactName,
+    String? emergencyContactPhone,
+    bool isProfileComplete = true,
+  }) async {
+    final body = <String, dynamic>{
+      'full_name': fullName.trim(),
+      if (origin != null) 'origin': origin.trim(),
+      if (email != null) 'email': email.trim(),
+      if (emergencyContactName != null)
+        'emergency_contact_name': emergencyContactName.trim(),
+      if (emergencyContactPhone != null)
+        'emergency_contact_phone': emergencyContactPhone.trim(),
+      'is_profile_complete': isProfileComplete,
+    };
+    final response = await ApiClient.put('/auth/profile', body: body);
+    if (response.isSuccess && response.data is Map<String, dynamic>) {
+      final userMap = response.data as Map<String, dynamic>;
+      if (userMap.containsKey('id') || userMap.containsKey('full_name')) {
+        ApiConfig.setCurrentUser(UserProfile.fromJson(userMap));
+      }
+    }
+    return response;
   }
 
   /// Ambil daftar destinasi yang disimpan (favorit/bookmark)
@@ -96,6 +143,9 @@ class ApiService {
 
   /// Logout wisatawan dan bersihkan sesi auth in-memory
   static void logout() {
+    lastVerifyIsNewUser = false;
+    lastVerifyProfileComplete = false;
+    lastVerifyHasProfileCompleteFlag = false;
     ApiConfig.clearAuth();
   }
 

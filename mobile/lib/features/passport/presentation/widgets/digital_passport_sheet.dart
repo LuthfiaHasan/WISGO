@@ -511,6 +511,7 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
               AuthGuard.check(
                 context,
                 featureName: 'Cetak Sertifikat Gubernur',
+                requireCompleteProfile: true,
                 onAuthenticated: _showDigitalCertificateModal,
               );
             },
@@ -975,6 +976,7 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                                 onPressed: () => AuthGuard.check(
                                   context,
                                   featureName: 'Cetak Sertifikat Gubernur',
+                                  requireCompleteProfile: true,
                                   onAuthenticated: _showDigitalCertificateModal,
                                 ),
                                 icon: const Icon(Icons.workspace_premium_rounded, size: 16),

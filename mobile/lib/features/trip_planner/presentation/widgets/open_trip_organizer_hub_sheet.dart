@@ -61,6 +61,7 @@ class _OpenTripOrganizerHubSheetState extends State<OpenTripOrganizerHubSheet> {
     AuthGuard.check(
       context,
       featureName: 'Buat Open Trip',
+      requireCompleteProfile: true,
       onAuthenticated: openCreateSheet,
     );
   }

@@ -12,6 +12,7 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_tokens.dart';
 import '../../../../core/widgets/auth_guard_dialog.dart';
 import '../../../../core/widgets/wisgo_facility_icon.dart';
+import '../../../auth/services/auth_session.dart';
 import '../../../fair_price/data/models/fair_price_tariff_model.dart';
 import '../../../saved/presentation/widgets/review_photo_helper.dart';
 
@@ -71,12 +72,32 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
     'Kota Pariaman',
   ];
 
-  static const List<({String label, IconData icon})> _categories = [
-    (label: 'Hidden Gem', icon: Icons.explore_rounded),
-    (label: 'Alam & Geopark', icon: Icons.terrain_rounded),
-    (label: 'Budaya & Nagari', icon: Icons.account_balance_rounded),
-    (label: 'Religi', icon: Icons.mosque_rounded),
-    (label: 'Kuliner', icon: Icons.restaurant_rounded),
+  static const List<({String label, IconData icon, String asset})> _categories = [
+    (
+      label: 'Hidden Gem',
+      icon: Icons.explore_rounded,
+      asset: 'assets/images/ikon-kategori/cat_wisata.png',
+    ),
+    (
+      label: 'Alam & Geopark',
+      icon: Icons.terrain_rounded,
+      asset: 'assets/images/ikon-peta/pin_gunung.png',
+    ),
+    (
+      label: 'Budaya & Nagari',
+      icon: Icons.account_balance_rounded,
+      asset: 'assets/images/ikon-peta/pin_budaya.png',
+    ),
+    (
+      label: 'Religi',
+      icon: Icons.mosque_rounded,
+      asset: 'assets/images/ikon-peta/pin_religi.png',
+    ),
+    (
+      label: 'Kuliner',
+      icon: Icons.restaurant_rounded,
+      asset: 'assets/images/ikon-peta/pin_kuliner.png',
+    ),
   ];
 
   static const List<String> _vehicleAccessOptions = [
@@ -159,10 +180,19 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
     _tipsMenjagaController = TextEditingController();
     _tipsAdatController = TextEditingController();
 
+    const placeholders = <String>{
+      '',
+      'Wisatawan',
+      'Wisatawan WISGO',
+      'Wisatawan Ranah Minang',
+      'Vendor Event Ranah Minang',
+    };
     final user = ApiConfig.currentUser;
-    final defaultProposer = (user != null && user.fullName.trim().isNotEmpty)
+    final candidateProposer = (user != null && user.fullName.trim().isNotEmpty)
         ? user.fullName.trim()
         : (ApiConfig.isAuthenticated ? ApiConfig.currentUserName.trim() : '');
+    final defaultProposer =
+        placeholders.contains(candidateProposer) ? '' : candidateProposer;
     _proposerController = TextEditingController(text: defaultProposer);
   }
 
@@ -1005,6 +1035,7 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
                   return _buildSelectableChip(
                     label: cat.label,
                     leadingIcon: cat.icon,
+                    leadingAsset: cat.asset,
                     isSelected: isSelected,
                     onTap: () => setState(() => _selectedCategory = cat.label),
                   );
@@ -1559,8 +1590,22 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
                     AuthGuard.check(
                       context,
                       featureName: 'Pengusulan Destinasi Baru',
+                      requireCompleteProfile: true,
                       onAuthenticated: () {
                         if (!mounted) return;
+                        const placeholders = <String>{
+                          '',
+                          'Wisatawan',
+                          'Wisatawan WISGO',
+                          'Wisatawan Ranah Minang',
+                          'Vendor Event Ranah Minang',
+                        };
+                        final currentProposer = _proposerController.text.trim();
+                        final resolvedName = AuthSession.instance.userName.trim();
+                        if (placeholders.contains(currentProposer) &&
+                            !placeholders.contains(resolvedName)) {
+                          _proposerController.text = resolvedName;
+                        }
                         _handleSubmitProposal();
                       },
                     );
@@ -1975,6 +2020,7 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
   Widget _buildSelectableChip({
     required String label,
     IconData? leadingIcon,
+    String? leadingAsset,
     required bool isSelected,
     required VoidCallback onTap,
   }) {
@@ -2001,7 +2047,21 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (leadingIcon != null) ...[
+              if (leadingAsset != null) ...[
+                Image.asset(
+                  leadingAsset,
+                  width: 18,
+                  height: 18,
+                  fit: BoxFit.contain,
+                  filterQuality: FilterQuality.medium,
+                  errorBuilder: (_, __, ___) => Icon(
+                    leadingIcon ?? Icons.terrain_rounded,
+                    size: 15,
+                    color: isSelected ? AppColors.forest : AppColors.muted,
+                  ),
+                ),
+                const SizedBox(width: 6),
+              ] else if (leadingIcon != null) ...[
                 Icon(
                   leadingIcon,
                   size: 15,
