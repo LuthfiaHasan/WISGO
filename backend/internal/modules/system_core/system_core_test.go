@@ -528,3 +528,53 @@ func TestAdminDiscoveryRadiusEndpoint_RBACValidationAndSync(t *testing.T) {
 		}
 	}
 }
+
+func TestGetNotifications_WithoutGPSExcludesRadiusBroadcasts(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	destRepo := destination.NewRepository()
+	scenesRepo := scenes360.NewRepository()
+	spatialRepo := spatial.NewRepository()
+	cultureRepo := culture_ranking.NewRepository()
+
+	sysRepo := NewRepository(destRepo, scenesRepo, spatialRepo, cultureRepo)
+	cache := middleware.NewInMemoryTTLCache(5 * time.Minute)
+	rateLimiter := middleware.NewTokenBucketRateLimiter(60, 60*time.Second)
+
+	pushRepo := push.NewRepository()
+	pushSvc := push.NewService(pushRepo, nil, 100)
+	_ = pushSvc.NotifyNewDestination(context.Background(), push.NewDestinationEvent{
+		DestinationID: "dest-strict-gps-01",
+		Name:          "Pantai Gandoriah Baru",
+		CityRegency:   "Kota Pariaman",
+		Latitude:      -0.6264,
+		Longitude:     100.1190,
+		RadiusKm:      100,
+	})
+
+	svc := NewServiceWithBroadcasts(sysRepo, cache, rateLimiter, pushSvc)
+	handler := NewHandler(svc)
+	handler.RegisterRoutes(r.Group("/api/v1"))
+
+	for _, url := range []string{
+		"/api/v1/notifications",
+		"/api/v1/notifications?lat=0&lng=0",
+	} {
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, url, nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: expected 200 OK, got %d", url, rec.Code)
+		}
+		var resp struct {
+			Notifications []SystemNotificationItem `json:"notifications"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("%s: decode failed: %v", url, err)
+		}
+		for _, n := range resp.Notifications {
+			if n.TargetScope == "radius_broadcast" || n.NotificationType == "NEW_DESTINATION" {
+				t.Fatalf("%s: expected 0 radius_broadcast rows without valid GPS, got %+v", url, n)
+			}
+		}
+	}
+}

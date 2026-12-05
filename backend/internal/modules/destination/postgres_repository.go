@@ -1049,37 +1049,115 @@ func (r *postgresRepository) UpsertNewTour(tour models.NewTour) models.NewTour {
 	return saved
 }
 
+func (r *postgresRepository) fetchNewTourByIDFromDB(id string) (models.NewTour, bool) {
+	if r.db == nil || strings.TrimSpace(id) == "" {
+		return models.NewTour{}, false
+	}
+	var n models.NewTour
+	err := r.db.QueryRow(`
+		SELECT
+			id,
+			COALESCE(user_id, 'usr-tourist-01'),
+			name,
+			COALESCE(category_id, 'cat-hidden-gem'),
+			city_regency,
+			COALESCE(description, ''),
+			latitude,
+			longitude,
+			COALESCE(tips_menjaga, ''),
+			COALESCE(is_sensitive, FALSE),
+			COALESCE(status, 'pending'),
+			COALESCE(created_at::text, NOW()::text)
+		FROM new_tour
+		WHERE LOWER(id) = LOWER($1)
+		LIMIT 1;
+	`, strings.TrimSpace(id)).Scan(
+		&n.ID, &n.UserID, &n.Name, &n.CategoryID,
+		&n.CityRegency, &n.Description, &n.Latitude, &n.Longitude,
+		&n.TipsMenjaga, &n.IsSensitive, &n.Status, &n.CreatedAt,
+	)
+	if err != nil {
+		return models.NewTour{}, false
+	}
+	n.Category = mapCategoryIDToName(n.CategoryID)
+	n.Facilities = []string{"Jalur Trekking", "Spot Foto Alami"}
+	n.EstimatedPrice = "Rp 10.000 / orang"
+	n.PhotoURL = "https://images.unsplash.com/photo-1596401057633-54a8fe8ef647?auto=format&fit=crop&w=900&q=80"
+	n.SubmitterName = "Wisatawan Komunitas WISGO"
+	n.SubmitterPhone = "6281234567890"
+	return n, true
+}
+
+func (r *postgresRepository) hydrateNewTourIfMissing(id string) {
+	for _, fb := range r.fallback.ListNewTours("") {
+		if strings.EqualFold(fb.ID, strings.TrimSpace(id)) {
+			return
+		}
+	}
+	if tour, ok := r.fetchNewTourByIDFromDB(id); ok {
+		_ = r.fallback.UpsertNewTour(tour)
+	}
+}
+
 func (r *postgresRepository) ApproveNewTourToDestination(id string) (*models.Destination, *models.NewTour, error) {
+	r.hydrateNewTourIfMissing(id)
+
+	// Guard idempotency lintas restart jika row DB sudah berstatus approved & destinasi sudah ada di Postgres
+	if r.db != nil {
+		if tour, ok := r.fetchNewTourByIDFromDB(id); ok && strings.EqualFold(tour.Status, "approved") {
+			for _, existing := range r.FindAllWithSpatial(SpatialFilterParams{}) {
+				if strings.EqualFold(strings.TrimSpace(existing.Name), strings.TrimSpace(tour.Name)) &&
+					strings.EqualFold(existing.VerificationStatus, "verified") {
+					cp := existing
+					tour.MergedIntoDestinationID = cp.ID
+					return &cp, &tour, nil
+				}
+			}
+		}
+	}
+
 	dest, tour, err := r.fallback.ApproveNewTourToDestination(id)
 	if err != nil {
 		return nil, nil, err
 	}
-	_, _ = r.db.Exec(`UPDATE new_tour SET status = 'approved' WHERE LOWER(id) = LOWER($1);`, id)
+	if r.db != nil {
+		_, _ = r.db.Exec(`UPDATE new_tour SET status = 'approved' WHERE LOWER(id) = LOWER($1);`, id)
+	}
 	if dest != nil {
-		_ = r.CreateCMS(*dest)
+		created := r.CreateCMS(*dest)
+		dest = &created
 	}
 	return dest, tour, nil
 }
 
 func (r *postgresRepository) RejectNewTour(id string, reason string) (*models.NewTour, error) {
+	r.hydrateNewTourIfMissing(id)
 	tour, err := r.fallback.RejectNewTour(id, reason)
 	if err != nil {
 		return nil, err
 	}
-	_, _ = r.db.Exec(`UPDATE new_tour SET status = 'rejected' WHERE LOWER(id) = LOWER($1);`, id)
+	if r.db != nil {
+		_, _ = r.db.Exec(`UPDATE new_tour SET status = 'rejected' WHERE LOWER(id) = LOWER($1);`, id)
+	}
 	return tour, nil
 }
 
 func (r *postgresRepository) MergeNewToursToDestination(req MergeNewToursInput) (*models.Destination, []models.NewTour, error) {
+	for _, sid := range req.SubmissionIDs {
+		r.hydrateNewTourIfMissing(sid)
+	}
 	dest, tours, err := r.fallback.MergeNewToursToDestination(req)
 	if err != nil {
 		return nil, nil, err
 	}
-	for _, t := range tours {
-		_, _ = r.db.Exec(`UPDATE new_tour SET status = 'approved' WHERE LOWER(id) = LOWER($1);`, t.ID)
+	if r.db != nil {
+		for _, t := range tours {
+			_, _ = r.db.Exec(`UPDATE new_tour SET status = 'approved' WHERE LOWER(id) = LOWER($1);`, t.ID)
+		}
 	}
 	if dest != nil {
-		_ = r.CreateCMS(*dest)
+		created := r.CreateCMS(*dest)
+		dest = &created
 	}
 	return dest, tours, nil
 }

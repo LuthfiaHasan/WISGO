@@ -329,38 +329,14 @@ const listRadiusBroadcastsGPSQuery = `
 `
 
 func (r *postgresRepository) ListRadiusBroadcasts(lat, lng float64, hasGPS bool, globalRadiusKm float64) ([]RadiusNotificationRecord, error) {
+	if !hasGPS || !hasValidCoordinates(lat, lng) {
+		return []RadiusNotificationRecord{}, nil
+	}
 	if r.db == nil {
 		return nil, errors.New("koneksi database belum tersedia")
 	}
 
-	var (
-		rows *sql.Rows
-		err  error
-	)
-
-	if hasGPS && hasValidCoordinates(lat, lng) {
-		rows, err = r.db.Query(listRadiusBroadcastsGPSQuery, lat, lng, globalRadiusKm)
-	} else {
-		query := `
-			SELECT
-				id,
-				notification_type,
-				title,
-				message,
-				COALESCE(reference_id, ''),
-				COALESCE(target_scope, 'radius_broadcast'),
-				COALESCE(target_lat, 0),
-				COALESCE(target_lng, 0),
-				COALESCE(radius_km, 100.0),
-				0.0 AS distance_km,
-				created_at
-			FROM notifikasi
-			WHERE target_scope = 'radius_broadcast'
-			ORDER BY created_at DESC
-			LIMIT 20;
-		`
-		rows, err = r.db.Query(query)
-	}
+	rows, err := r.db.Query(listRadiusBroadcastsGPSQuery, lat, lng, globalRadiusKm)
 	if err != nil {
 		return nil, err
 	}

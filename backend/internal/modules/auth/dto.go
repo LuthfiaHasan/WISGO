@@ -20,9 +20,22 @@ type OTPVerifyRequest struct {
 
 // AuthResponse respon sukses login & token JWT
 type AuthResponse struct {
-	Token       string      `json:"token"`
-	User        models.User `json:"user"`
-	LoginChoice string      `json:"login_choice,omitempty"` // Opsi awal login terpilih: "wisata" atau "event"
+	Token             string      `json:"token"`
+	User              models.User `json:"user"`
+	LoginChoice       string      `json:"login_choice,omitempty"` // Opsi awal login terpilih: "wisata" atau "event"
+	IsNewUser         bool        `json:"is_new_user"`
+	IsProfileComplete bool        `json:"is_profile_complete"`
+}
+
+// UpdateProfileRequest payload untuk melengkapi/memperbarui data diri user yang sedang login
+type UpdateProfileRequest struct {
+	FullName              string  `json:"full_name"`
+	Origin                *string `json:"origin,omitempty"`
+	Email                 *string `json:"email,omitempty"`
+	EmergencyContactName  *string `json:"emergency_contact_name,omitempty"`
+	EmergencyContactPhone *string `json:"emergency_contact_phone,omitempty"`
+	AvatarURL             *string `json:"avatar_url,omitempty"`
+	IsProfileComplete     *bool   `json:"is_profile_complete,omitempty"`
 }
 
 // ToggleSavedRequest payload simpan/hapus tempat favorit

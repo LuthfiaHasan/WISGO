@@ -770,6 +770,12 @@ func extractUserIDFromBearer(authHeader string) string {
 	case strings.HasPrefix(token, "jwt-wisgo-"):
 		rest = strings.TrimPrefix(token, "jwt-wisgo-")
 	default:
+		if token == middleware.TokenTourist || token == middleware.TokenVendor || token == middleware.TokenPokdarwis || token == middleware.TokenAdminDispar {
+			return ""
+		}
+		if _, uid, ok := middleware.ResolveTokenRole(token); ok {
+			return strings.TrimSpace(uid)
+		}
 		return ""
 	}
 	lastDash := strings.LastIndex(rest, "-")

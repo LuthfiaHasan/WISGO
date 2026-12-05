@@ -2333,3 +2333,111 @@ func TestAdminDestinationSubmissions_EditReapproveAndDeleteLifecycle(t *testing.
 		t.Fatalf("expected 0 submissions after permanent delete, got %d", afterDelRes.Total)
 	}
 }
+
+func TestApproveAndMergeNewTours_SetsVerifiedAtAndDispatchesRadiusPush(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	repo := NewRepository()
+	spy := newSpyDestinationNotifier()
+	svc := NewServiceWithNotifier(repo, spy, 100)
+	handler := NewHandler(svc, nil)
+	handler.RegisterRoutes(r.Group("/api/v1"))
+
+	created, err := svc.CreateNewTour(models.NewTour{
+		ID:          "nt-test-radius-01",
+		UserID:      "usr-tour-01",
+		Name:        "Air Terjun Ngalau Test",
+		CityRegency: "Kab. Lima Puluh Kota",
+		Latitude:    -0.1132,
+		Longitude:   100.6721,
+	})
+	if err != nil {
+		t.Fatalf("CreateNewTour failed: %v", err)
+	}
+
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/new-tours/"+created.ID+"/approve", nil)
+	req.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK on approve new_tour, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	svc.(interface{ WaitPendingNotifications() }).WaitPendingNotifications()
+
+	if len(spy.events) != 1 {
+		t.Fatalf("expected 1 NotifyNewDestination event, got %d", len(spy.events))
+	}
+	if spy.events[0].RadiusKm != 100 {
+		t.Fatalf("expected RadiusKm=100, got %v", spy.events[0].RadiusKm)
+	}
+
+	// Idempotent re-approve harus mengembalikan destinasi yang sama dan tidak mengirim push kedua
+	reqSecond := httptest.NewRequest(http.MethodPut, "/api/v1/admin/new-tours/"+created.ID+"/approve", nil)
+	reqSecond.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+	recSecond := httptest.NewRecorder()
+	r.ServeHTTP(recSecond, reqSecond)
+	if recSecond.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK on idempotent re-approve, got %d: %s", recSecond.Code, recSecond.Body.String())
+	}
+	svc.(interface{ WaitPendingNotifications() }).WaitPendingNotifications()
+	if len(spy.events) != 1 {
+		t.Fatalf("expected idempotent re-approve to keep NotifyNewDestination count at 1, got %d", len(spy.events))
+	}
+
+	recNewly := httptest.NewRecorder()
+	r.ServeHTTP(recNewly, httptest.NewRequest(http.MethodGet, "/api/v1/destinations?newly_approved=true&recent_days=14&lat=-0.1132&lng=100.6721", nil))
+	var list []models.Destination
+	_ = json.Unmarshal(recNewly.Body.Bytes(), &list)
+	found := false
+	for _, d := range list {
+		if d.ID == spy.events[0].DestinationID && d.IsNew && d.VerifiedAt != nil {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("expected approved new_tour in newly_approved query with is_new=true and verified_at!=nil, got %+v", list)
+	}
+}
+
+func TestMergeNewTours_HydratesFromSubmissionsAndSetsVerifiedAt(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	repo := NewRepository()
+	spy := newSpyDestinationNotifier()
+	svc := NewServiceWithNotifier(repo, spy, 120)
+	handler := NewHandler(svc, nil)
+	handler.RegisterRoutes(r.Group("/api/v1"))
+
+	mergePayload := []byte(`{
+		"submission_ids": ["nt-ephemeral-01"],
+		"submissions": [{
+			"id": "nt-ephemeral-01",
+			"user_id": "usr-01",
+			"name": "Puncak Batu Kapur",
+			"city_regency": "Kab. Solok",
+			"description": "Pemandangan bukit kapur",
+			"latitude": -0.7891,
+			"longitude": 100.6542
+		}]
+	}`)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/admin/new-tours/merge", bytes.NewBuffer(mergePayload))
+	req.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	svc.(interface{ WaitPendingNotifications() }).WaitPendingNotifications()
+	if len(spy.events) != 1 || spy.events[0].RadiusKm != 120 {
+		t.Fatalf("expected 1 push event with RadiusKm=120, got %+v", spy.events)
+	}
+	spy.mu.Lock()
+	gotStatusCount := len(spy.statusEvents)
+	spy.mu.Unlock()
+	if gotStatusCount != 1 {
+		t.Fatalf("expected 1 submission status push event for contributor, got %d", gotStatusCount)
+	}
+}

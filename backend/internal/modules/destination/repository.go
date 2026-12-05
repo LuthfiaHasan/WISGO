@@ -731,6 +731,8 @@ func buildDestinationFromNewTour(tour models.NewTour) models.Destination {
 
 	distKm := CalculateSpatialDistanceKm(-0.9471, 100.4172, tour.Latitude, tour.Longitude)
 	travelMin := EstimateSumbarTravelMinutes(distKm)
+	now := time.Now()
+	verifiedAt := now
 
 	return models.Destination{
 		ID:                 newID,
@@ -750,6 +752,10 @@ func buildDestinationFromNewTour(tour models.NewTour) models.Destination {
 		EstimatedCost:      10000,
 		IsHiddenGem:        catID == "cat-hidden-gem" || tour.IsSensitive,
 		VerificationStatus: "verified",
+		VerifiedAt:         &verifiedAt,
+		IsNew:              true,
+		SubmittedByUserID:  strings.TrimSpace(tour.UserID),
+		ContributorName:    strings.TrimSpace(tour.SubmitterName),
 		QRPlacardCode:      fmt.Sprintf("WISGO-PLG-%d", time.Now().Unix()%10000),
 		OpeningHours:       "08.00 - 17.00 WIB",
 		MedanIndicator: &models.MedanIndicator{
@@ -772,8 +778,8 @@ func buildDestinationFromNewTour(tour models.NewTour) models.Destination {
 				IsImportant:   true,
 			},
 		},
-		CreatedAt: time.Now(),
-		UpdatedAt: time.Now(),
+		CreatedAt: now,
+		UpdatedAt: now,
 	}
 }
 
@@ -792,6 +798,18 @@ func (r *inMemoryRepository) ApproveNewTourToDestination(id string) (*models.Des
 	if target == nil {
 		r.mu.Unlock()
 		return nil, nil, fmt.Errorf("Usulan new_tour '%s' tidak ditemukan", id)
+	}
+
+	// Idempotent guard: kembalikan destinasi yang sudah dibuat jika new_tour sudah pernah di-approve
+	if strings.EqualFold(target.Status, "approved") && strings.TrimSpace(target.MergedIntoDestinationID) != "" {
+		for _, existingDest := range r.destinations {
+			if strings.EqualFold(existingDest.ID, target.MergedIntoDestinationID) {
+				cp := existingDest
+				enrichDestinationMeta(&cp)
+				r.mu.Unlock()
+				return &cp, target, nil
+			}
+		}
 	}
 
 	dest := buildDestinationFromNewTour(*target)
@@ -892,6 +910,14 @@ func (r *inMemoryRepository) MergeNewToursToDestination(req MergeNewToursInput) 
 			r.newTours[i].MergedRole = role
 			r.newTours[i].AdminNotes = fmt.Sprintf("Digabungkan menjadi destinasi '%s' sebagai %s.", dest.Name, role)
 			updatedTours = append(updatedTours, r.newTours[i])
+		}
+	}
+	if len(updatedTours) == 0 {
+		for _, sub := range matched {
+			cp := sub
+			cp.Status = "approved"
+			cp.MergedIntoDestinationID = dest.ID
+			updatedTours = append(updatedTours, cp)
 		}
 	}
 	r.destinations = append([]models.Destination{dest}, r.destinations...)

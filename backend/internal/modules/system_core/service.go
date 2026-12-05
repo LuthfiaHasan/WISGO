@@ -413,60 +413,40 @@ func (s *service) listPersonalNotificationsFromDB(db *sql.DB, userID string) ([]
 }
 
 func (s *service) listRadiusBroadcastsFromDB(db *sql.DB, hasGPS bool, lat, lng, radiusKm float64) []SystemNotificationItem {
-	var (
-		rows *sql.Rows
-		err  error
-	)
+	useGPS := hasGPS && isValidNotificationGPS(lat, lng)
+	if !useGPS {
+		return nil
+	}
 	effectiveRadius := radiusKm
 	if effectiveRadius <= 0 || math.IsNaN(effectiveRadius) || math.IsInf(effectiveRadius, 0) {
 		effectiveRadius = s.GetDiscoveryRadiusKm()
 	}
-	useGPS := hasGPS && isValidNotificationGPS(lat, lng)
-	if useGPS {
-		rows, err = db.Query(`
-			SELECT
-				id,
-				notification_type,
-				title,
-				message,
-				COALESCE(reference_id, ''),
-				COALESCE(target_scope, 'radius_broadcast'),
-				$3::double precision,
-				ST_Distance(
-					ST_SetSRID(ST_MakePoint(target_lng, target_lat), 4326)::geography,
-					ST_SetSRID(ST_MakePoint($2, $1), 4326)::geography
-				) / 1000.0 AS distance_km,
-				created_at
-			FROM notifikasi
-			WHERE target_scope = 'radius_broadcast'
-			  AND target_lat IS NOT NULL
-			  AND target_lng IS NOT NULL
-			  AND ST_DWithin(
-				  ST_SetSRID(ST_MakePoint(target_lng, target_lat), 4326)::geography,
-				  ST_SetSRID(ST_MakePoint($2, $1), 4326)::geography,
-				  $3 * 1000.0
-			  )
-			ORDER BY created_at DESC
-			LIMIT 20;
-		`, lat, lng, effectiveRadius)
-	} else {
-		rows, err = db.Query(`
-			SELECT
-				id,
-				notification_type,
-				title,
-				message,
-				COALESCE(reference_id, ''),
-				COALESCE(target_scope, 'radius_broadcast'),
-				COALESCE(radius_km, 100.0),
-				0.0 AS distance_km,
-				created_at
-			FROM notifikasi
-			WHERE target_scope = 'radius_broadcast'
-			ORDER BY created_at DESC
-			LIMIT 20;
-		`)
-	}
+	rows, err := db.Query(`
+		SELECT
+			id,
+			notification_type,
+			title,
+			message,
+			COALESCE(reference_id, ''),
+			COALESCE(target_scope, 'radius_broadcast'),
+			$3::double precision,
+			ST_Distance(
+				ST_SetSRID(ST_MakePoint(target_lng, target_lat), 4326)::geography,
+				ST_SetSRID(ST_MakePoint($2, $1), 4326)::geography
+			) / 1000.0 AS distance_km,
+			created_at
+		FROM notifikasi
+		WHERE target_scope = 'radius_broadcast'
+		  AND target_lat IS NOT NULL
+		  AND target_lng IS NOT NULL
+		  AND ST_DWithin(
+			  ST_SetSRID(ST_MakePoint(target_lng, target_lat), 4326)::geography,
+			  ST_SetSRID(ST_MakePoint($2, $1), 4326)::geography,
+			  $3 * 1000.0
+		  )
+		ORDER BY created_at DESC
+		LIMIT 20;
+	`, lat, lng, effectiveRadius)
 	if err != nil {
 		return nil
 	}

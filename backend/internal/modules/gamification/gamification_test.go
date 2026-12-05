@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -1328,5 +1330,39 @@ func TestGamification_LevelsProfilesAndShareTemplates(t *testing.T) {
 	}
 	if !hasChallengeReward {
 		t.Fatalf("Expected CHALLENGE_REWARD item with 300 XP in admin profiles")
+	}
+}
+
+func TestShareTemplatesMigration_IdempotentAfter000009(t *testing.T) {
+	migrationBytes, err := os.ReadFile(filepath.Join("..", "..", "..", "migrations", "000012_challenges_system.sql"))
+	if err != nil {
+		t.Fatalf("Failed to read 000012_challenges_system.sql: %v", err)
+	}
+	migrationSQL := string(migrationBytes)
+
+	requiredCols := []string{
+		"template_name",
+		"watermark_text",
+		"qr_download_url",
+		"background_banner_url",
+		"badge_placeholder_text",
+		"preview_mode",
+		"updated_at",
+	}
+
+	for name, sqlText := range map[string]string{
+		"000012_challenges_system.sql": migrationSQL,
+		"shareTemplatesEnsureDDL":      shareTemplatesEnsureDDL,
+	} {
+		insertIdx := strings.Index(sqlText, "INSERT INTO posting_share_templates")
+		if insertIdx == -1 {
+			t.Fatalf("%s missing INSERT INTO posting_share_templates", name)
+		}
+		preInsertSQL := sqlText[:insertIdx]
+		for _, col := range requiredCols {
+			if !strings.Contains(preInsertSQL, "ADD COLUMN IF NOT EXISTS "+col) {
+				t.Fatalf("%s missing ALTER TABLE ... ADD COLUMN IF NOT EXISTS %s before seed INSERT", name, col)
+			}
+		}
 	}
 }

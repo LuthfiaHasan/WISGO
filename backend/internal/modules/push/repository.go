@@ -228,31 +228,32 @@ func (r *inMemoryRepository) SaveRadiusBroadcast(rec RadiusNotificationRecord) e
 }
 
 func (r *inMemoryRepository) ListRadiusBroadcasts(lat, lng float64, hasGPS bool, globalRadiusKm float64) ([]RadiusNotificationRecord, error) {
+	if !hasGPS || !hasValidCoordinates(lat, lng) {
+		return []RadiusNotificationRecord{}, nil
+	}
+
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
 	result := make([]RadiusNotificationRecord, 0, len(r.broadcasts))
-	useGPS := hasGPS && hasValidCoordinates(lat, lng)
 
 	for _, b := range r.broadcasts {
 		item := b
-		if useGPS {
-			if !hasValidCoordinates(b.TargetLat, b.TargetLng) {
-				continue
-			}
-			effectiveRadius := globalRadiusKm
-			if effectiveRadius <= 0 {
-				effectiveRadius = b.RadiusKm
-			}
-			if effectiveRadius <= 0 {
-				effectiveRadius = defaultDiscoveryRadiusKm
-			}
-			distKm := common.CalculateHaversineDistance(lat, lng, b.TargetLat, b.TargetLng) / 1000.0
-			if distKm > effectiveRadius {
-				continue
-			}
-			item.DistanceKm = math.Round(distKm*100) / 100
+		if !hasValidCoordinates(b.TargetLat, b.TargetLng) {
+			continue
 		}
+		effectiveRadius := globalRadiusKm
+		if effectiveRadius <= 0 {
+			effectiveRadius = b.RadiusKm
+		}
+		if effectiveRadius <= 0 {
+			effectiveRadius = defaultDiscoveryRadiusKm
+		}
+		distKm := common.CalculateHaversineDistance(lat, lng, b.TargetLat, b.TargetLng) / 1000.0
+		if distKm > effectiveRadius {
+			continue
+		}
+		item.DistanceKm = math.Round(distKm*100) / 100
 		result = append(result, item)
 	}
 

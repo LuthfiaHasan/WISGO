@@ -1,12 +1,16 @@
 package auth
 
 import (
+	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/LuthfiaHasan/WISGO/backend/internal/models"
 )
+
+var ErrUserNotFound = errors.New("pengguna tidak ditemukan")
 
 // OTPEntry menyimpan kode OTP beserta batas waktu kedaluwarsa (TTL)
 type OTPEntry struct {
@@ -22,6 +26,7 @@ type Repository interface {
 	FindUserByPhone(phone string) (*models.User, bool)
 	FindUserByID(id string) (*models.User, bool)
 	CreateUser(user models.User) error
+	UpdateUserProfile(userID string, req UpdateProfileRequest) (*models.User, error)
 	GetSavedPlaces(userID string) ([]models.SavedPlace, error)
 	ToggleSavedPlace(userID, destinationID string) (bool, int, error)
 }
@@ -48,11 +53,12 @@ func NewRepository() Repository {
 
 	// Seeder User Awal
 	initialUser := models.User{
-		ID:          "usr-001",
-		PhoneNumber: "6281211112222",
-		FullName:    "Rahmat Hidayat (Wisatawan Mandiri)",
-		Role:        "tourist",
-		CreatedAt:   time.Now(),
+		ID:                "usr-001",
+		PhoneNumber:       "6281211112222",
+		FullName:          "Rahmat Hidayat (Wisatawan Mandiri)",
+		Role:              "tourist",
+		IsProfileComplete: true,
+		CreatedAt:         time.Now(),
 	}
 	repo.users[initialUser.ID] = initialUser
 	repo.phoneToID[initialUser.PhoneNumber] = initialUser.ID
@@ -147,6 +153,43 @@ func (r *inMemoryRepository) CreateUser(user models.User) error {
 	r.users[user.ID] = user
 	r.phoneToID[user.PhoneNumber] = user.ID
 	return nil
+}
+
+func (r *inMemoryRepository) UpdateUserProfile(userID string, req UpdateProfileRequest) (*models.User, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	user, exists := r.users[userID]
+	if !exists {
+		return nil, ErrUserNotFound
+	}
+	if name := strings.TrimSpace(req.FullName); name != "" {
+		user.FullName = name
+	}
+	if req.Origin != nil {
+		user.Origin = strings.TrimSpace(*req.Origin)
+	}
+	if req.Email != nil {
+		user.Email = strings.TrimSpace(*req.Email)
+	}
+	if req.EmergencyContactName != nil {
+		user.EmergencyContactName = strings.TrimSpace(*req.EmergencyContactName)
+	}
+	if req.EmergencyContactPhone != nil {
+		user.EmergencyContactPhone = strings.TrimSpace(*req.EmergencyContactPhone)
+	}
+	if req.AvatarURL != nil {
+		user.AvatarURL = strings.TrimSpace(*req.AvatarURL)
+	}
+	if req.IsProfileComplete != nil {
+		user.IsProfileComplete = *req.IsProfileComplete
+	} else if strings.TrimSpace(req.FullName) != "" {
+		user.IsProfileComplete = true
+	}
+
+	r.users[userID] = user
+	cp := user
+	return &cp, nil
 }
 
 func (r *inMemoryRepository) GetSavedPlaces(userID string) ([]models.SavedPlace, error) {

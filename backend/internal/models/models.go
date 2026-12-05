@@ -581,11 +581,17 @@ type ApiTelemetryLog struct {
 
 // User profil pengguna / wisatawan
 type User struct {
-	ID          string    `json:"id"`
-	PhoneNumber string    `json:"phone_number"`
-	FullName    string    `json:"full_name"`
-	Role        string    `json:"role"` // tourist, partner, admin_dispar, satgas_pungli
-	CreatedAt   time.Time `json:"created_at"`
+	ID                    string    `json:"id"`
+	PhoneNumber           string    `json:"phone_number"`
+	FullName              string    `json:"full_name"`
+	Role                  string    `json:"role"` // tourist, partner, admin_dispar, satgas_pungli
+	Origin                string    `json:"origin,omitempty"`
+	Email                 string    `json:"email,omitempty"`
+	EmergencyContactName  string    `json:"emergency_contact_name,omitempty"`
+	EmergencyContactPhone string    `json:"emergency_contact_phone,omitempty"`
+	AvatarURL             string    `json:"avatar_url,omitempty"`
+	IsProfileComplete     bool      `json:"is_profile_complete"`
+	CreatedAt             time.Time `json:"created_at"`
 }
 
 // SavedPlace bookmark tempat favorit wisatawan (Pilar 3 & Layar 04)

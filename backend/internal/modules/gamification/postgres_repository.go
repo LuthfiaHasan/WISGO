@@ -27,6 +27,31 @@ func NewPostgresRepository(db *sql.DB) Repository {
 	return repo
 }
 
+const shareTemplatesEnsureDDL = `
+	CREATE TABLE IF NOT EXISTS posting_share_templates (
+		id VARCHAR(64) PRIMARY KEY,
+		template_name VARCHAR(160) NOT NULL DEFAULT '',
+		watermark_text VARCHAR(200) NOT NULL DEFAULT '',
+		qr_download_url TEXT NOT NULL DEFAULT '',
+		background_banner_url TEXT NOT NULL DEFAULT '',
+		badge_placeholder_text VARCHAR(160) NOT NULL DEFAULT '',
+		preview_mode VARCHAR(40) NOT NULL DEFAULT 'transparent_sticker',
+		updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+	);
+	ALTER TABLE posting_share_templates ADD COLUMN IF NOT EXISTS template_name VARCHAR(160) NOT NULL DEFAULT '';
+	ALTER TABLE posting_share_templates ADD COLUMN IF NOT EXISTS watermark_text VARCHAR(200) NOT NULL DEFAULT '';
+	ALTER TABLE posting_share_templates ADD COLUMN IF NOT EXISTS qr_download_url TEXT NOT NULL DEFAULT '';
+	ALTER TABLE posting_share_templates ADD COLUMN IF NOT EXISTS background_banner_url TEXT NOT NULL DEFAULT '';
+	ALTER TABLE posting_share_templates ADD COLUMN IF NOT EXISTS badge_placeholder_text VARCHAR(160) NOT NULL DEFAULT '';
+	ALTER TABLE posting_share_templates ADD COLUMN IF NOT EXISTS preview_mode VARCHAR(40) NOT NULL DEFAULT 'transparent_sticker';
+	ALTER TABLE posting_share_templates ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+	INSERT INTO posting_share_templates (id, template_name, watermark_text, qr_download_url, background_banner_url, badge_placeholder_text, preview_mode)
+	VALUES
+		('tpl-transparent', 'Jejak WISGO — Stiker Transparan PNG (IG Story / TikTok)', 'Dijelajahi bersama WISGO', 'https://wisgo.sumbarprov.go.id/download', 'https://images.unsplash.com/photo-1596401057633-54a8fe8ef647?auto=format&fit=crop&w=1000&q=80', 'Stiker Tipografi 3-Blok Transparan + QR Unduh WISGO', 'transparent_sticker'),
+		('tpl-fullcard', 'Jejak WISGO — Kartu Penuh (Full Card Feed Komunitas)', 'Dijelajahi bersama WISGO', 'https://wisgo.sumbarprov.go.id/download', 'https://images.unsplash.com/photo-1548013146-72479768bada?auto=format&fit=crop&w=1000&q=80', 'Kartu Foto Destinasi + Lencana Paspor Digital Sumbar', 'full_card')
+	ON CONFLICT (id) DO NOTHING;
+`
+
 func (r *postgresRepository) ensureTables() {
 	if r.db == nil {
 		return
@@ -203,23 +228,7 @@ func (r *postgresRepository) ensureTables() {
 		},
 		{
 			label: "tabel posting_share_templates",
-			query: `
-				CREATE TABLE IF NOT EXISTS posting_share_templates (
-					id VARCHAR(64) PRIMARY KEY,
-					template_name VARCHAR(160) NOT NULL,
-					watermark_text VARCHAR(200) NOT NULL,
-					qr_download_url TEXT NOT NULL,
-					background_banner_url TEXT NOT NULL DEFAULT '',
-					badge_placeholder_text VARCHAR(160) NOT NULL DEFAULT '',
-					preview_mode VARCHAR(40) NOT NULL DEFAULT 'transparent_sticker',
-					updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-				);
-				INSERT INTO posting_share_templates (id, template_name, watermark_text, qr_download_url, background_banner_url, badge_placeholder_text, preview_mode)
-				VALUES
-					('tpl-transparent', 'Jejak WISGO — Stiker Transparan PNG (IG Story / TikTok)', 'Dijelajahi bersama WISGO', 'https://wisgo.sumbarprov.go.id/download', 'https://images.unsplash.com/photo-1596401057633-54a8fe8ef647?auto=format&fit=crop&w=1000&q=80', 'Stiker Tipografi 3-Blok Transparan + QR Unduh WISGO', 'transparent_sticker'),
-					('tpl-fullcard', 'Jejak WISGO — Kartu Penuh (Full Card Feed Komunitas)', 'Dijelajahi bersama WISGO', 'https://wisgo.sumbarprov.go.id/download', 'https://images.unsplash.com/photo-1548013146-72479768bada?auto=format&fit=crop&w=1000&q=80', 'Kartu Foto Destinasi + Lencana Paspor Digital Sumbar', 'full_card')
-				ON CONFLICT (id) DO NOTHING;
-			`,
+			query: shareTemplatesEnsureDDL,
 		},
 		{
 			label: "seed starter challenges",

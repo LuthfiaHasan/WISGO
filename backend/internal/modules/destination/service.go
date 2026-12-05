@@ -571,7 +571,12 @@ func (s *service) CreateNewTour(input models.NewTour) (models.NewTour, error) {
 }
 
 func (s *service) ApproveNewTour(id string) (*models.Destination, *models.NewTour, error) {
-	return s.repo.ApproveNewTourToDestination(id)
+	dest, tour, err := s.repo.ApproveNewTourToDestination(id)
+	if err == nil && dest != nil {
+		s.dispatchNewDestinationPush(*dest, 0)
+		s.dispatchSubmissionStatusPush(*dest)
+	}
+	return dest, tour, err
 }
 
 func (s *service) RejectNewTour(id string, reason string) (*models.NewTour, error) {
@@ -579,6 +584,25 @@ func (s *service) RejectNewTour(id string, reason string) (*models.NewTour, erro
 }
 
 func (s *service) MergeNewTours(req MergeNewToursInput) (*models.Destination, []models.NewTour, error) {
-	return s.repo.MergeNewToursToDestination(req)
+	dest, tours, err := s.repo.MergeNewToursToDestination(req)
+	if err == nil && dest != nil {
+		s.dispatchNewDestinationPush(*dest, 0)
+		notifiedUsers := make(map[string]bool)
+		if uid := strings.TrimSpace(dest.SubmittedByUserID); uid != "" {
+			notifiedUsers[strings.ToLower(uid)] = true
+			s.dispatchSubmissionStatusPush(*dest)
+		}
+		for _, t := range tours {
+			uid := strings.TrimSpace(t.UserID)
+			if uid == "" || notifiedUsers[strings.ToLower(uid)] {
+				continue
+			}
+			notifiedUsers[strings.ToLower(uid)] = true
+			contributorDest := *dest
+			contributorDest.SubmittedByUserID = uid
+			s.dispatchSubmissionStatusPush(contributorDest)
+		}
+	}
+	return dest, tours, err
 }
 

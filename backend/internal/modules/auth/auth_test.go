@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -405,5 +406,230 @@ func TestSavedPlaces_RejectMissingUserId(t *testing.T) {
 
 	if wUrlParam.Code != http.StatusBadRequest {
 		t.Fatalf("Expected 400 Bad Request when user_id is omitted on URL param route, got %d. Body: %s", wUrlParam.Code, wUrlParam.Body.String())
+	}
+}
+
+func TestProfilePersistenceAcrossRelogin(t *testing.T) {
+	r, _ := setupTestRouter()
+
+	// 1. User baru login OTP tanpa full_name -> is_new_user=true, is_profile_complete=false, token JWT HS256
+	verifyBody, _ := json.Marshal(OTPVerifyRequest{
+		PhoneNumber: "6281275789530",
+		OTPCode:     "1234",
+	})
+	wLogin := httptest.NewRecorder()
+	r.ServeHTTP(wLogin, httptest.NewRequest(http.MethodPost, "/api/v1/auth/verify-otp", bytes.NewReader(verifyBody)))
+	if wLogin.Code != http.StatusOK {
+		t.Fatalf("Expected 200 OK for first login, got %d: %s", wLogin.Code, wLogin.Body.String())
+	}
+	var loginResp struct {
+		Data AuthResponse `json:"data"`
+	}
+	if err := json.Unmarshal(wLogin.Body.Bytes(), &loginResp); err != nil {
+		t.Fatalf("Failed to decode verify-otp response: %v", err)
+	}
+	if !loginResp.Data.IsNewUser || loginResp.Data.IsProfileComplete {
+		t.Fatalf("Expected is_new_user=true & is_profile_complete=false, got new=%v complete=%v", loginResp.Data.IsNewUser, loginResp.Data.IsProfileComplete)
+	}
+	if strings.Count(loginResp.Data.Token, ".") != 2 {
+		t.Fatalf("Expected 3-segment HS256 JWT token, got %q", loginResp.Data.Token)
+	}
+
+	// 2. Simpan data diri lewat PUT /api/v1/auth/profile
+	updateBody, _ := json.Marshal(map[string]interface{}{
+		"full_name":               "Uda Rancak",
+		"origin":                  "Bukittinggi",
+		"email":                   "uda@rancak.in",
+		"emergency_contact_name":  "Uni Siti",
+		"emergency_contact_phone": "081234567890",
+	})
+	reqPut := httptest.NewRequest(http.MethodPut, "/api/v1/auth/profile", bytes.NewReader(updateBody))
+	reqPut.Header.Set("Authorization", "Bearer "+loginResp.Data.Token)
+	wPut := httptest.NewRecorder()
+	r.ServeHTTP(wPut, reqPut)
+	if wPut.Code != http.StatusOK {
+		t.Fatalf("Expected 200 OK for PUT /api/v1/auth/profile, got %d: %s", wPut.Code, wPut.Body.String())
+	}
+
+	// 3. Verifikasi GET /api/v1/auth/me mengembalikan seluruh field yang disimpan
+	reqMe := httptest.NewRequest(http.MethodGet, "/api/v1/auth/me", nil)
+	reqMe.Header.Set("Authorization", "Bearer "+loginResp.Data.Token)
+	wMe := httptest.NewRecorder()
+	r.ServeHTTP(wMe, reqMe)
+	if wMe.Code != http.StatusOK {
+		t.Fatalf("Expected 200 OK for GET /api/v1/auth/me, got %d: %s", wMe.Code, wMe.Body.String())
+	}
+	var meResp struct {
+		Data struct {
+			FullName              string `json:"full_name"`
+			Origin                string `json:"origin"`
+			Email                 string `json:"email"`
+			EmergencyContactName  string `json:"emergency_contact_name"`
+			EmergencyContactPhone string `json:"emergency_contact_phone"`
+			IsProfileComplete     bool   `json:"is_profile_complete"`
+		} `json:"data"`
+	}
+	_ = json.Unmarshal(wMe.Body.Bytes(), &meResp)
+	if meResp.Data.FullName != "Uda Rancak" || meResp.Data.Origin != "Bukittinggi" || meResp.Data.Email != "uda@rancak.in" ||
+		meResp.Data.EmergencyContactName != "Uni Siti" || meResp.Data.EmergencyContactPhone != "081234567890" || !meResp.Data.IsProfileComplete {
+		t.Fatalf("Unexpected GET /auth/me payload: %+v", meResp.Data)
+	}
+
+	// 4. Simulasikan logout & login kembali dengan nomor yang sama tanpa full_name
+	wRelogin := httptest.NewRecorder()
+	r.ServeHTTP(wRelogin, httptest.NewRequest(http.MethodPost, "/api/v1/auth/verify-otp", bytes.NewReader(verifyBody)))
+	if wRelogin.Code != http.StatusOK {
+		t.Fatalf("Expected 200 OK on relogin, got %d: %s", wRelogin.Code, wRelogin.Body.String())
+	}
+	var reloginResp struct {
+		Data AuthResponse `json:"data"`
+	}
+	_ = json.Unmarshal(wRelogin.Body.Bytes(), &reloginResp)
+	if reloginResp.Data.IsNewUser {
+		t.Fatalf("Expected is_new_user=false on relogin")
+	}
+	if !reloginResp.Data.IsProfileComplete || !reloginResp.Data.User.IsProfileComplete {
+		t.Fatalf("Expected is_profile_complete=true on relogin, got top=%v user=%v", reloginResp.Data.IsProfileComplete, reloginResp.Data.User.IsProfileComplete)
+	}
+	if reloginResp.Data.User.FullName != "Uda Rancak" || reloginResp.Data.User.Origin != "Bukittinggi" || reloginResp.Data.User.Email != "uda@rancak.in" {
+		t.Fatalf("Persisted profile lost across relogin: %+v", reloginResp.Data.User)
+	}
+
+	// 5. Partial update lewat PATCH /api/v1/auth/me hanya mengubah field yang dikirim
+	patchBody, _ := json.Marshal(map[string]interface{}{
+		"origin": "Payakumbuh",
+	})
+	reqPatch := httptest.NewRequest(http.MethodPatch, "/api/v1/auth/me", bytes.NewReader(patchBody))
+	reqPatch.Header.Set("Authorization", "Bearer "+reloginResp.Data.Token)
+	wPatch := httptest.NewRecorder()
+	r.ServeHTTP(wPatch, reqPatch)
+	if wPatch.Code != http.StatusOK {
+		t.Fatalf("Expected 200 OK for PATCH /api/v1/auth/me, got %d: %s", wPatch.Code, wPatch.Body.String())
+	}
+	var patchResp struct {
+		Data struct {
+			FullName string `json:"full_name"`
+			Origin   string `json:"origin"`
+			Email    string `json:"email"`
+		} `json:"data"`
+	}
+	_ = json.Unmarshal(wPatch.Body.Bytes(), &patchResp)
+	if patchResp.Data.Origin != "Payakumbuh" || patchResp.Data.FullName != "Uda Rancak" || patchResp.Data.Email != "uda@rancak.in" {
+		t.Fatalf("Partial PATCH overwrote existing fields: %+v", patchResp.Data)
+	}
+}
+
+func TestUpdateProfileValidationAndAuth(t *testing.T) {
+	r, _ := setupTestRouter()
+
+	body, _ := json.Marshal(map[string]interface{}{"full_name": "Budi"})
+	// 1. Tanpa Bearer token -> 401
+	wNoAuth := httptest.NewRecorder()
+	r.ServeHTTP(wNoAuth, httptest.NewRequest(http.MethodPut, "/api/v1/auth/profile", bytes.NewReader(body)))
+	if wNoAuth.Code != http.StatusUnauthorized {
+		t.Fatalf("Expected 401 for missing token, got %d", wNoAuth.Code)
+	}
+
+	// 2. Token tidak valid -> 401
+	reqBad := httptest.NewRequest(http.MethodPut, "/api/v1/auth/profile", bytes.NewReader(body))
+	reqBad.Header.Set("Authorization", "Bearer token-palsu")
+	wBad := httptest.NewRecorder()
+	r.ServeHTTP(wBad, reqBad)
+	if wBad.Code != http.StatusUnauthorized {
+		t.Fatalf("Expected 401 for invalid token, got %d", wBad.Code)
+	}
+
+	// Login user baru untuk uji validasi
+	verifyBody, _ := json.Marshal(OTPVerifyRequest{PhoneNumber: "628123456789", OTPCode: "1234"})
+	wLogin := httptest.NewRecorder()
+	r.ServeHTTP(wLogin, httptest.NewRequest(http.MethodPost, "/api/v1/auth/verify-otp", bytes.NewReader(verifyBody)))
+	var loginResp struct {
+		Data AuthResponse `json:"data"`
+	}
+	_ = json.Unmarshal(wLogin.Body.Bytes(), &loginResp)
+
+	// 3. Kosongkan full_name saat ingin melengkapi profil (user masih bernama placeholder) -> 400
+	emptyNameBody, _ := json.Marshal(map[string]interface{}{"origin": "Padang"})
+	reqEmpty := httptest.NewRequest(http.MethodPut, "/api/v1/auth/profile", bytes.NewReader(emptyNameBody))
+	reqEmpty.Header.Set("Authorization", "Bearer "+loginResp.Data.Token)
+	wEmpty := httptest.NewRecorder()
+	r.ServeHTTP(wEmpty, reqEmpty)
+	if wEmpty.Code != http.StatusBadRequest {
+		t.Fatalf("Expected 400 when completing profile without full_name, got %d: %s", wEmpty.Code, wEmpty.Body.String())
+	}
+
+	// 4. Format email tidak valid -> 400
+	badEmailBody, _ := json.Marshal(map[string]interface{}{
+		"full_name": "Rina Minang",
+		"email":     "bukan-email",
+	})
+	reqEmail := httptest.NewRequest(http.MethodPut, "/api/v1/auth/profile", bytes.NewReader(badEmailBody))
+	reqEmail.Header.Set("Authorization", "Bearer "+loginResp.Data.Token)
+	wEmail := httptest.NewRecorder()
+	r.ServeHTTP(wEmail, reqEmail)
+	if wEmail.Code != http.StatusBadRequest {
+		t.Fatalf("Expected 400 for invalid email, got %d: %s", wEmail.Code, wEmail.Body.String())
+	}
+
+	// 5. Mode "Lewati dulu" (is_profile_complete: false tanpa full_name) -> 200 & tetap incomplete
+	skipBody, _ := json.Marshal(map[string]interface{}{
+		"origin":              "Solok",
+		"is_profile_complete": false,
+	})
+	reqSkip := httptest.NewRequest(http.MethodPatch, "/api/v1/auth/me", bytes.NewReader(skipBody))
+	reqSkip.Header.Set("Authorization", "Bearer "+loginResp.Data.Token)
+	wSkip := httptest.NewRecorder()
+	r.ServeHTTP(wSkip, reqSkip)
+	if wSkip.Code != http.StatusOK {
+		t.Fatalf("Expected 200 OK for skipped profile update, got %d: %s", wSkip.Code, wSkip.Body.String())
+	}
+	var skipResp struct {
+		Data struct {
+			Origin            string `json:"origin"`
+			IsProfileComplete bool   `json:"is_profile_complete"`
+		} `json:"data"`
+	}
+	_ = json.Unmarshal(wSkip.Body.Bytes(), &skipResp)
+	if skipResp.Data.Origin != "Solok" || skipResp.Data.IsProfileComplete {
+		t.Fatalf("Unexpected skip response: %+v", skipResp.Data)
+	}
+}
+
+func TestSavedPlaces_ResolvesOTPBearerToken(t *testing.T) {
+	r, _ := setupTestRouter()
+
+	verifyBody, _ := json.Marshal(OTPVerifyRequest{
+		PhoneNumber: "6281275789530",
+		OTPCode:     "1234",
+		FullName:    "Siti Bearer",
+	})
+	wLogin := httptest.NewRecorder()
+	r.ServeHTTP(wLogin, httptest.NewRequest(http.MethodPost, "/api/v1/auth/verify-otp", bytes.NewReader(verifyBody)))
+	if wLogin.Code != http.StatusOK {
+		t.Fatalf("Expected 200 OK on login, got %d", wLogin.Code)
+	}
+	var loginResp struct {
+		Data AuthResponse `json:"data"`
+	}
+	_ = json.Unmarshal(wLogin.Body.Bytes(), &loginResp)
+
+	// Toggle saved tanpa user_id di body/query — cukup Authorization Bearer
+	reqToggle := httptest.NewRequest(http.MethodPost, "/api/v1/users/saved/dest-09", nil)
+	reqToggle.Header.Set("Authorization", "Bearer "+loginResp.Data.Token)
+	wToggle := httptest.NewRecorder()
+	r.ServeHTTP(wToggle, reqToggle)
+	if wToggle.Code != http.StatusOK {
+		t.Fatalf("Expected 200 OK for Bearer-authenticated saved toggle, got %d: %s", wToggle.Code, wToggle.Body.String())
+	}
+
+	reqList := httptest.NewRequest(http.MethodGet, "/api/v1/users/saved", nil)
+	reqList.Header.Set("Authorization", "Bearer "+loginResp.Data.Token)
+	wList := httptest.NewRecorder()
+	r.ServeHTTP(wList, reqList)
+	if wList.Code != http.StatusOK {
+		t.Fatalf("Expected 200 OK for GET /api/v1/users/saved, got %d", wList.Code)
+	}
+	if !strings.Contains(wList.Body.String(), "dest-09") {
+		t.Fatalf("Expected dest-09 in saved places list for bearer user, got: %s", wList.Body.String())
 	}
 }

@@ -264,8 +264,8 @@ func TestRepository_DisableTokensAndBroadcasts(t *testing.T) {
 		t.Fatalf("expected 0 broadcasts for Banda Aceh, got len=%d err=%v", len(farList), err)
 	}
 	noGPSList, err := repo.ListRadiusBroadcasts(0, 0, false, 0)
-	if err != nil || len(noGPSList) != 1 {
-		t.Fatalf("expected 1 recent broadcast when hasGPS=false, got len=%d err=%v", len(noGPSList), err)
+	if err != nil || len(noGPSList) != 0 {
+		t.Fatalf("expected 0 broadcasts when hasGPS=false, got len=%d err=%v", len(noGPSList), err)
 	}
 }
 
@@ -746,5 +746,30 @@ func TestPushService_DiscoveryRadiusSettingAndBroadcastFilter(t *testing.T) {
 func TestPostgresRadiusBroadcastsQuery_ExplicitDoublePrecisionCast(t *testing.T) {
 	if !strings.Contains(listRadiusBroadcastsGPSQuery, "$3::double precision") {
 		t.Fatalf("expected PostgreSQL radius broadcast query to explicitly cast $3::double precision for float64 support, got:\n%s", listRadiusBroadcastsGPSQuery)
+	}
+}
+
+func TestListRadiusBroadcasts_RequiresValidGPS(t *testing.T) {
+	repo := NewRepository()
+	svc := NewService(repo, nil, 100)
+	_ = svc.NotifyNewDestination(context.Background(), NewDestinationEvent{
+		DestinationID: "dest-padang-01",
+		Name:          "Pantai Padang Baru",
+		Latitude:      -0.9471,
+		Longitude:     100.4172,
+		RadiusKm:      100,
+	})
+
+	if got := svc.ListRadiusBroadcasts(0, 0, false); len(got) != 0 {
+		t.Fatalf("expected 0 radius broadcasts without GPS, got %d: %+v", len(got), got)
+	}
+	if got := svc.ListRadiusBroadcasts(0, 0, true); len(got) != 0 {
+		t.Fatalf("expected 0 radius broadcasts with (0,0) invalid GPS, got %d: %+v", len(got), got)
+	}
+	if got := svc.ListRadiusBroadcasts(-95, 100, true); len(got) != 0 {
+		t.Fatalf("expected 0 radius broadcasts with out-of-range GPS, got %d: %+v", len(got), got)
+	}
+	if got := svc.ListRadiusBroadcasts(-0.95, 100.41, true); len(got) != 1 {
+		t.Fatalf("expected 1 radius broadcast inside 100km GPS radius, got %d", len(got))
 	}
 }

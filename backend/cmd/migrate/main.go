@@ -109,6 +109,8 @@ func main() {
 		"migrations/000013_device_tokens_and_discovery_push.sql",
 		"migrations/000014_destination_submission_metadata.sql",
 		"migrations/000015_discovery_radius_setting.sql",
+		"migrations/000016_lockdown_supabase_rls.sql",
+		"migrations/000017_user_profile_fields.sql",
 	}
 
 	for _, fileRel := range migrationFiles {

@@ -172,14 +172,30 @@ CREATE INDEX IF NOT EXISTS idx_user_xp_adjustments_user
 -- 7. Tabel posting_share_templates + seed 2 template resmi Jejak WISGO
 CREATE TABLE IF NOT EXISTS posting_share_templates (
     id VARCHAR(64) PRIMARY KEY,
-    template_name VARCHAR(160) NOT NULL,
-    watermark_text VARCHAR(200) NOT NULL,
-    qr_download_url TEXT NOT NULL,
+    template_name VARCHAR(160) NOT NULL DEFAULT '',
+    watermark_text VARCHAR(200) NOT NULL DEFAULT '',
+    qr_download_url TEXT NOT NULL DEFAULT '',
     background_banner_url TEXT NOT NULL DEFAULT '',
     badge_placeholder_text VARCHAR(160) NOT NULL DEFAULT '',
     preview_mode VARCHAR(40) NOT NULL DEFAULT 'transparent_sticker',
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- Pastikan kolom BE-2 tersedia bila tabel posting_share_templates sudah dibuat lebih dulu oleh 000009
+ALTER TABLE posting_share_templates
+    ADD COLUMN IF NOT EXISTS template_name VARCHAR(160) NOT NULL DEFAULT '';
+ALTER TABLE posting_share_templates
+    ADD COLUMN IF NOT EXISTS watermark_text VARCHAR(200) NOT NULL DEFAULT '';
+ALTER TABLE posting_share_templates
+    ADD COLUMN IF NOT EXISTS qr_download_url TEXT NOT NULL DEFAULT '';
+ALTER TABLE posting_share_templates
+    ADD COLUMN IF NOT EXISTS background_banner_url TEXT NOT NULL DEFAULT '';
+ALTER TABLE posting_share_templates
+    ADD COLUMN IF NOT EXISTS badge_placeholder_text VARCHAR(160) NOT NULL DEFAULT '';
+ALTER TABLE posting_share_templates
+    ADD COLUMN IF NOT EXISTS preview_mode VARCHAR(40) NOT NULL DEFAULT 'transparent_sticker';
+ALTER TABLE posting_share_templates
+    ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 
 INSERT INTO posting_share_templates (
     id, template_name, watermark_text, qr_download_url,
