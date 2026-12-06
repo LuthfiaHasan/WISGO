@@ -948,6 +948,25 @@ func TestDestinationSuite(t *testing.T) {
 			_ = os.Remove(filepath.FromSlash(strings.TrimPrefix(res.ClosureReport.PhotoEvidenceURL, "/")))
 			_ = os.Remove(filepath.FromSlash(strings.TrimPrefix(res.ClosureReport.VideoEvidenceURL, "/")))
 		})
+
+		// Verifikasi alias field model Dart ClosureReport (destination_title, region, category, reporter_contact, evidence_photo)
+		aliasBody := []byte(`{
+			"destination_id": "dest-001",
+			"destination_title": "Lembah Harau",
+			"region": "Kab. Lima Puluh Kota",
+			"category": "Longsor Tebing",
+			"reporter_name": "Budi Wisatawan",
+			"reporter_contact": "081363001122",
+			"evidence_photo": "https://cdn.wisgo.id/bukti-longsor.jpg",
+			"description": "Akses jalan setapak tertutup material longsor kecil."
+		}`)
+		reqAlias := httptest.NewRequest(http.MethodPost, "/api/v1/destinations/dest-001/report-closed", bytes.NewReader(aliasBody))
+		reqAlias.Header.Set("Content-Type", "application/json")
+		recAlias := httptest.NewRecorder()
+		r.ServeHTTP(recAlias, reqAlias)
+		if recAlias.Code != http.StatusCreated || !bytes.Contains(recAlias.Body.Bytes(), []byte("LONGSOR")) || !bytes.Contains(recAlias.Body.Bytes(), []byte("081363001122")) {
+			t.Fatalf("expected 201 Created with aliased FE fields, got %d: %s", recAlias.Code, recAlias.Body.String())
+		}
 	})
 
 	t.Run("TC-22: Unduh Maps Hybrid (Offline Bundle MapPack, Katalog Wilayah Sumbar, Estimator Tile, & CRUD user_offline_maps)", func(t *testing.T) {
@@ -1014,6 +1033,52 @@ func TestDestinationSuite(t *testing.T) {
 		r.ServeHTTP(recDel, reqDel)
 		if recDel.Code != http.StatusOK {
 			t.Fatalf("expected 200 OK on DELETE /offline-maps/my-areas/dest-002, got %d: %s", recDel.Code, recDel.Body.String())
+		}
+	})
+
+	t.Run("TC-23: Jalur Trekking Wisata Terpencil (destination_trails & offline-bundle)", func(t *testing.T) {
+		// 1. GET /api/v1/offline-maps/trails -> daftar jalur kurasi Sumbar
+		reqAll := httptest.NewRequest(http.MethodGet, "/api/v1/offline-maps/trails", nil)
+		recAll := httptest.NewRecorder()
+		r.ServeHTTP(recAll, reqAll)
+		if recAll.Code != http.StatusOK || !bytes.Contains(recAll.Body.Bytes(), []byte("Air Terjun Nyarai")) {
+			t.Fatalf("expected 200 OK with curated trails, got %d: %s", recAll.Code, recAll.Body.String())
+		}
+
+		// 2. GET /api/v1/destinations/dest-001/trail -> jalur Lembah Harau
+		reqOne := httptest.NewRequest(http.MethodGet, "/api/v1/destinations/dest-001/trail", nil)
+		recOne := httptest.NewRecorder()
+		r.ServeHTTP(recOne, reqOne)
+		if recOne.Code != http.StatusOK || !bytes.Contains(recOne.Body.Bytes(), []byte("Sarasah Bunta")) {
+			t.Fatalf("expected 200 OK with Harau trail, got %d: %s", recOne.Code, recOne.Body.String())
+		}
+
+		// 3. GET /api/v1/destinations/dest-001/offline-bundle -> otomatis memuat trekking_trail
+		reqBundle := httptest.NewRequest(http.MethodGet, "/api/v1/destinations/dest-001/offline-bundle?radius_km=5", nil)
+		recBundle := httptest.NewRecorder()
+		r.ServeHTTP(recBundle, reqBundle)
+		if recBundle.Code != http.StatusOK || !bytes.Contains(recBundle.Body.Bytes(), []byte("trekking_trail")) {
+			t.Fatalf("expected offline-bundle to include trekking_trail, got %d: %s", recBundle.Code, recBundle.Body.String())
+		}
+
+		// 4. POST /api/v1/destinations/dest-talang/trail -> tambah jalur trekking baru
+		trailPayload := []byte(`{
+			"trail_name": "Jalur Pendakian Danau Talang Solok",
+			"trailhead_name": "Posko Wisata Kampuang Batu Dalam",
+			"distance_km": 3.4,
+			"estimated_walk_minutes": 75,
+			"elevation_gain_m": 290,
+			"difficulty": "Sedang",
+			"guide_required": false,
+			"waypoints": [[-1.0085, 100.6780], [-1.0120, 100.6815], [-1.0155, 100.6845]],
+			"checkpoints": [{"name":"Posko Kampuang Batu","type":"trailhead","lat":-1.0085,"lng":100.6780,"km_from_start":0}]
+		}`)
+		reqPost := httptest.NewRequest(http.MethodPost, "/api/v1/destinations/dest-talang/trail", bytes.NewReader(trailPayload))
+		reqPost.Header.Set("Content-Type", "application/json")
+		recPost := httptest.NewRecorder()
+		r.ServeHTTP(recPost, reqPost)
+		if recPost.Code != http.StatusCreated || !bytes.Contains(recPost.Body.Bytes(), []byte("Danau Talang")) {
+			t.Fatalf("expected 201 Created on POST /destinations/dest-talang/trail, got %d: %s", recPost.Code, recPost.Body.String())
 		}
 	})
 }

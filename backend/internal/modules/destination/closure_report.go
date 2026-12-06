@@ -16,17 +16,24 @@ import (
 )
 
 // CreateClosureReportRequest payload laporan wisatawan saat menemukan lokasi wisata sudah hilang / tertutup bencana
+// (mendukung penuh alias field dari model Dart ClosureReport maupun kontrak API baku)
 type CreateClosureReportRequest struct {
 	DestinationID    string  `json:"destination_id,omitempty"`
 	DestinationName  string  `json:"destination_name,omitempty"`
+	DestinationTitle string  `json:"destination_title,omitempty"` // Alias model FE ClosureReport
 	CityRegency      string  `json:"city_regency,omitempty"`
+	Region           string  `json:"region,omitempty"` // Alias model FE ClosureReport
 	UserID           string  `json:"user_id,omitempty"`
 	ReporterName     string  `json:"reporter_name"`
 	ReporterPhone    string  `json:"reporter_phone,omitempty"`
-	ClosureReason    string  `json:"closure_reason"` // GALODO | BANJIR | LONGSOR | TUTUP_PERMANEN | RUSAK_BERAT | LAINNYA
+	ReporterContact  string  `json:"reporter_contact,omitempty"` // Alias model FE ClosureReport
+	ClosureReason    string  `json:"closure_reason"`             // GALODO | BANJIR | LONGSOR | TUTUP_PERMANEN | RUSAK_BERAT | LAINNYA
+	Category         string  `json:"category,omitempty"`         // Alias model FE ClosureReport
 	Description      string  `json:"description"`
 	PhotoEvidenceURL string  `json:"photo_evidence_url,omitempty"`
+	EvidencePhoto    string  `json:"evidence_photo,omitempty"` // Alias model FE ClosureReport
 	VideoEvidenceURL string  `json:"video_evidence_url,omitempty"`
+	EvidenceVideo    string  `json:"evidence_video,omitempty"` // Alias model FE ClosureReport
 	IncidentDate     string  `json:"incident_date,omitempty"`
 	Latitude         float64 `json:"latitude,omitempty"`
 	Longitude        float64 `json:"longitude,omitempty"`
@@ -126,6 +133,26 @@ func SaveClosureEvidenceFile(rawBytes []byte, originalName, contentType string, 
 
 // SubmitClosureReport mencatat laporan lokasi wisata yang sudah tidak ada / tertutup bencana (Galodo, Banjir, dll.)
 func (s *service) SubmitClosureReport(destIDParam string, req CreateClosureReportRequest) (*models.DestinationClosureReport, error) {
+	// Selaraskan alias field dari Frontend model ClosureReport
+	if strings.TrimSpace(req.DestinationName) == "" && strings.TrimSpace(req.DestinationTitle) != "" {
+		req.DestinationName = strings.TrimSpace(req.DestinationTitle)
+	}
+	if strings.TrimSpace(req.CityRegency) == "" && strings.TrimSpace(req.Region) != "" {
+		req.CityRegency = strings.TrimSpace(req.Region)
+	}
+	if strings.TrimSpace(req.ReporterPhone) == "" && strings.TrimSpace(req.ReporterContact) != "" {
+		req.ReporterPhone = strings.TrimSpace(req.ReporterContact)
+	}
+	if strings.TrimSpace(req.ClosureReason) == "" && strings.TrimSpace(req.Category) != "" {
+		req.ClosureReason = strings.TrimSpace(req.Category)
+	}
+	if strings.TrimSpace(req.PhotoEvidenceURL) == "" && strings.TrimSpace(req.EvidencePhoto) != "" {
+		req.PhotoEvidenceURL = strings.TrimSpace(req.EvidencePhoto)
+	}
+	if strings.TrimSpace(req.VideoEvidenceURL) == "" && strings.TrimSpace(req.EvidenceVideo) != "" {
+		req.VideoEvidenceURL = strings.TrimSpace(req.EvidenceVideo)
+	}
+
 	targetDestID := strings.TrimSpace(destIDParam)
 	if targetDestID == "" {
 		targetDestID = strings.TrimSpace(req.DestinationID)

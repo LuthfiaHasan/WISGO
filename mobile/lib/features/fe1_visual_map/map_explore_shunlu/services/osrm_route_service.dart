@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
+import '../../../../core/config/mapbox_config.dart';
 import '../../../../core/localization/app_locale.dart';
 
 /// Satu langkah panduan arah belokan (Turn-by-Turn) dari jaringan jalan nyata OSRM.
@@ -65,104 +66,151 @@ class OsrmRouteService {
 
   static final Map<String, List<RoadRouteOption>> _cache = {};
 
-  static String _cacheKey(LatLng start, LatLng end) =>
-      '${start.latitude.toStringAsFixed(4)},${start.longitude.toStringAsFixed(4)}->'
+  static String _cacheKey(
+    LatLng start,
+    LatLng end, {
+    String profile = 'driving',
+  }) =>
+      '$profile:${start.latitude.toStringAsFixed(4)},${start.longitude.toStringAsFixed(4)}->'
       '${end.latitude.toStringAsFixed(4)},${end.longitude.toStringAsFixed(4)}';
 
-  static List<RoadRouteOption>? getCached(LatLng start, LatLng end) =>
-      _cache[_cacheKey(start, end)];
+  static List<RoadRouteOption>? getCached(
+    LatLng start,
+    LatLng end, {
+    String profile = 'driving',
+  }) =>
+      _cache[_cacheKey(start, end, profile: profile)];
 
-  /// Mengambil rute jalan raya nyata beserta rute alternatif & panduan belokan turn-by-turn.
+  /// Mengambil rute jalan raya nyata (`driving`) atau jalur pejalan kaki (`walking`).
+  /// Untuk `walking`: prioritaskan Mapbox Directions `mapbox/walking` bila token aktif,
+  /// lalu fallback gratis ke OSRM Foot (`routing.openstreetmap.de/routed-foot`).
   static Future<List<RoadRouteOption>?> fetchRoutes({
     required LatLng origin,
     required LatLng destination,
+    String profile = 'driving',
   }) async {
-    final key = _cacheKey(origin, destination);
+    final normProfile =
+        profile == 'walking' || profile == 'foot' ? 'walking' : 'driving';
+    final key = _cacheKey(origin, destination, profile: normProfile);
     if (_cache.containsKey(key)) {
       return _cache[key];
     }
 
-    final url = Uri.parse(
-      'https://router.project-osrm.org/route/v1/driving/'
-      '${origin.longitude},${origin.latitude};'
-      '${destination.longitude},${destination.latitude}'
-      '?overview=full&geometries=geojson&steps=true&alternatives=true',
-    );
-
-    try {
-      final response = await http
-          .get(url, headers: const {'User-Agent': 'WISGO-Sumbar-App/1.0'})
-          .timeout(const Duration(seconds: 8));
-
-      if (response.statusCode != 200) return null;
-
-      final decoded = jsonDecode(response.body) as Map<String, dynamic>;
-      final rawRoutes = decoded['routes'] as List<dynamic>?;
-      if (rawRoutes == null || rawRoutes.isEmpty) return null;
-
-      final parsed = <RoadRouteOption>[];
-      for (final raw in rawRoutes.take(2)) {
-        final routeMap = raw as Map<String, dynamic>;
-        final geometry = routeMap['geometry'] as Map<String, dynamic>?;
-        final coords = geometry?['coordinates'] as List<dynamic>?;
-        if (coords == null || coords.length < 2) continue;
-
-        final points = coords.map((c) {
-          final pair = c as List<dynamic>;
-          return LatLng(
-            (pair[1] as num).toDouble(),
-            (pair[0] as num).toDouble(),
-          );
-        }).toList();
-
-        final distKm = ((routeMap['distance'] as num?)?.toDouble() ?? 0) / 1000;
-        final durMin =
-            (((routeMap['duration'] as num?)?.toDouble() ?? 0) / 60).round().clamp(1, 999);
-
-        final steps = <RoadRouteStep>[];
-        final legs = routeMap['legs'] as List<dynamic>? ?? const [];
-        for (final leg in legs) {
-          final legSteps =
-              (leg as Map<String, dynamic>)['steps'] as List<dynamic>? ?? const [];
-          for (final rawStep in legSteps) {
-            final stepMap = rawStep as Map<String, dynamic>;
-            final maneuver =
-                stepMap['maneuver'] as Map<String, dynamic>? ?? const {};
-            final type = maneuver['type'] as String? ?? 'continue';
-            final modifier = maneuver['modifier'] as String? ?? '';
-            final rawName = (stepMap['name'] as String? ?? '').trim();
-            final cleanName = rawName.split(',').first.trim();
-            final distM = (stepMap['distance'] as num?)?.toDouble() ?? 0;
-
-            steps.add(
-              _buildStep(
-                type: type,
-                modifier: modifier,
-                roadName: cleanName,
-                distanceMeters: distM,
-              ),
-            );
-          }
-        }
-
-        parsed.add(
-          RoadRouteOption(
-            points: points,
-            distanceKm: distKm,
-            durationMinutes: durMin,
-            steps: steps,
+    final candidateUrls = <Uri>[];
+    if (normProfile == 'walking') {
+      if (MapboxConfig.hasValidToken) {
+        candidateUrls.add(
+          Uri.parse(
+            'https://api.mapbox.com/directions/v5/mapbox/walking/'
+            '${origin.longitude},${origin.latitude};'
+            '${destination.longitude},${destination.latitude}'
+            '?overview=full&geometries=geojson&steps=true&alternatives=false'
+            '&access_token=${MapboxConfig.effectiveToken}',
           ),
         );
       }
-
-      if (parsed.isEmpty) return null;
-      // Urutkan rute tercepat / terpendek di indeks 0
-      parsed.sort((a, b) => a.durationMinutes.compareTo(b.durationMinutes));
-      _cache[key] = parsed;
-      return parsed;
-    } catch (_) {
-      return null;
+      candidateUrls.add(
+        Uri.parse(
+          'https://routing.openstreetmap.de/routed-foot/route/v1/foot/'
+          '${origin.longitude},${origin.latitude};'
+          '${destination.longitude},${destination.latitude}'
+          '?overview=full&geometries=geojson&steps=true',
+        ),
+      );
+    } else {
+      candidateUrls.add(
+        Uri.parse(
+          'https://router.project-osrm.org/route/v1/driving/'
+          '${origin.longitude},${origin.latitude};'
+          '${destination.longitude},${destination.latitude}'
+          '?overview=full&geometries=geojson&steps=true&alternatives=true',
+        ),
+      );
     }
+
+    for (final url in candidateUrls) {
+      try {
+        final response = await http
+            .get(url, headers: const {'User-Agent': 'WISGO-Sumbar-App/1.0'})
+            .timeout(const Duration(seconds: 8));
+
+        if (response.statusCode != 200) continue;
+
+        final decoded = jsonDecode(response.body) as Map<String, dynamic>;
+        final rawRoutes = decoded['routes'] as List<dynamic>?;
+        if (rawRoutes == null || rawRoutes.isEmpty) continue;
+
+        final parsed = <RoadRouteOption>[];
+        for (final raw in rawRoutes.take(2)) {
+          final routeMap = raw as Map<String, dynamic>;
+          final geometry = routeMap['geometry'] as Map<String, dynamic>?;
+          final coords = geometry?['coordinates'] as List<dynamic>?;
+          if (coords == null || coords.length < 2) continue;
+
+          final points = coords.map((c) {
+            final pair = c as List<dynamic>;
+            return LatLng(
+              (pair[1] as num).toDouble(),
+              (pair[0] as num).toDouble(),
+            );
+          }).toList();
+
+          final distKm =
+              ((routeMap['distance'] as num?)?.toDouble() ?? 0) / 1000;
+          final rawDurMin =
+              (((routeMap['duration'] as num?)?.toDouble() ?? 0) / 60).round();
+          final durMin =
+              (normProfile == 'walking' && rawDurMin < (distKm * 12).round())
+                  ? (distKm * 15).round().clamp(1, 999)
+                  : rawDurMin.clamp(1, 999);
+
+          final steps = <RoadRouteStep>[];
+          final legs = routeMap['legs'] as List<dynamic>? ?? const [];
+          for (final leg in legs) {
+            final legSteps = (leg as Map<String, dynamic>)['steps']
+                    as List<dynamic>? ??
+                const [];
+            for (final rawStep in legSteps) {
+              final stepMap = rawStep as Map<String, dynamic>;
+              final maneuver =
+                  stepMap['maneuver'] as Map<String, dynamic>? ?? const {};
+              final type = maneuver['type'] as String? ?? 'continue';
+              final modifier = maneuver['modifier'] as String? ?? '';
+              final rawName = (stepMap['name'] as String? ?? '').trim();
+              final cleanName = rawName.split(',').first.trim();
+              final distM = (stepMap['distance'] as num?)?.toDouble() ?? 0;
+
+              steps.add(
+                _buildStep(
+                  type: type,
+                  modifier: modifier,
+                  roadName: cleanName,
+                  distanceMeters: distM,
+                ),
+              );
+            }
+          }
+
+          parsed.add(
+            RoadRouteOption(
+              points: points,
+              distanceKm: distKm,
+              durationMinutes: durMin,
+              steps: steps,
+            ),
+          );
+        }
+
+        if (parsed.isNotEmpty) {
+          parsed.sort((a, b) => a.durationMinutes.compareTo(b.durationMinutes));
+          _cache[key] = parsed;
+          return parsed;
+        }
+      } catch (_) {
+        continue;
+      }
+    }
+    return null;
   }
 
   static RoadRouteStep _buildStep({

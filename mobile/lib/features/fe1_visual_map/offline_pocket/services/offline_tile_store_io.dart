@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:path_provider/path_provider.dart';
+import '../../../../core/config/mapbox_config.dart';
 
 Directory? _cachedDir;
 final Map<String, Uint8List> _memHotCache = <String, Uint8List>{};
@@ -21,7 +22,10 @@ Future<Directory?> _getTileDir() async {
   }
 }
 
-String _key(int z, int x, int y) => '${z}_${x}_$y.png';
+String _key(int z, int x, int y) =>
+    '${MapboxConfig.cacheNamespace}_${z}_${x}_$y.png';
+
+String _legacyKey(int z, int x, int y) => '${z}_${x}_$y.png';
 
 Future<void> writeTileImpl(int z, int x, int y, Uint8List bytes) async {
   final k = _key(z, x, y);
@@ -52,6 +56,19 @@ Future<Uint8List?> readTileImpl(int z, int x, int y) async {
         return bytes;
       }
     }
+    // Kompatibilitas mundur: baca ubin Esri lama hanya jika sedang dalam mode fallback non-Mapbox
+    if (!MapboxConfig.hasValidToken) {
+      final legacy = File('${dir.path}${Platform.pathSeparator}${_legacyKey(z, x, y)}');
+      if (await legacy.exists()) {
+        final bytes = await legacy.readAsBytes();
+        if (bytes.isNotEmpty) {
+          if (_memHotCache.length < 300) {
+            _memHotCache[k] = bytes;
+          }
+          return bytes;
+        }
+      }
+    }
   } catch (_) {}
   return null;
 }
@@ -62,7 +79,15 @@ Future<bool> hasTileImpl(int z, int x, int y) async {
   final dir = await _getTileDir();
   if (dir == null) return false;
   try {
-    return await File('${dir.path}${Platform.pathSeparator}$k').exists();
+    if (await File('${dir.path}${Platform.pathSeparator}$k').exists()) {
+      return true;
+    }
+    if (!MapboxConfig.hasValidToken) {
+      return await File(
+        '${dir.path}${Platform.pathSeparator}${_legacyKey(z, x, y)}',
+      ).exists();
+    }
+    return false;
   } catch (_) {
     return false;
   }

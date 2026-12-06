@@ -28,9 +28,12 @@ type CrimeSeverityOption struct {
 	Label string `json:"label"`
 }
 
-// CreateCrimeReportRequest payload pelaporan kejahatan wisata (sekaligus kompatibel payload pungli lama)
+// CreateCrimeReportRequest payload pelaporan kejahatan wisata (sekaligus kompatibel penuh payload Frontend LaporPungliSheet)
 type CreateCrimeReportRequest struct {
 	DestinationID     string  `json:"destination_id"`
+	DestinationName   string  `json:"destination_name,omitempty"` // Alias FE: nama destinasi
+	LocationName      string  `json:"location_name,omitempty"`    // Alias FE: dropdown lokasi
+	Location          string  `json:"location,omitempty"`         // Alias FE: dropdown lokasi ("Lembah Harau (Kab. 50 Kota)")
 	UserID            string  `json:"user_id,omitempty"`
 	ReporterName      string  `json:"reporter_name"`
 	IsAnonymous       *bool   `json:"is_anonymous,omitempty"`
@@ -38,16 +41,24 @@ type CreateCrimeReportRequest struct {
 	CrimeCategory     string  `json:"crime_category,omitempty"`    // pencurian_copet | penipuan_pemerasan | pelecehan_intimidasi | kekerasan_pengancaman | perusakan_vandalisme | kejahatan_lainnya
 	IncidentCategory  string  `json:"incident_category,omitempty"` // Alias kompatibel FE lama
 	IncidentType      string  `json:"incident_type,omitempty"`
+	ReportType        string  `json:"report_type,omitempty"` // Alias FE: pungli | fasilitas | hal_negatif
+	Tab               string  `json:"tab,omitempty"`         // Alias FE: pungli | fasilitas
+	FacilityType      string  `json:"facility_type,omitempty"`
+	JenisFasilitas    string  `json:"jenis_fasilitas,omitempty"`
 	Severity          string  `json:"severity,omitempty"` // rendah | sedang | tinggi | darurat
 	IncidentTime      string  `json:"incident_time,omitempty"`
 	LocationDetail    string  `json:"location_detail,omitempty"`
 	LossAmountIDR     float64 `json:"loss_amount_idr,omitempty"`
 	ChargedAmountIDR  float64 `json:"charged_amount_idr,omitempty"`
+	Amount            float64 `json:"amount,omitempty"`         // Alias FE: nominal pungli
+	NominalPungli     float64 `json:"nominal_pungli,omitempty"` // Alias FE: nominal pungli
 	OfficialPriceIDR  float64 `json:"official_perda_price_idr,omitempty"`
 	OverchargeIDR     float64 `json:"overcharge_amount_idr,omitempty"`
 	PhotoEvidence     string  `json:"photo_evidence"`
+	PhotoEvidenceURL  string  `json:"photo_evidence_url,omitempty"`
 	PhotoBase64       string  `json:"photo_base64,omitempty"`
 	VideoEvidence     string  `json:"video_evidence,omitempty"`
+	VideoEvidenceURL  string  `json:"video_evidence_url,omitempty"`
 	VideoBase64       string  `json:"video_base64,omitempty"`
 	Latitude          float64 `json:"latitude"`
 	Longitude         float64 `json:"longitude"`

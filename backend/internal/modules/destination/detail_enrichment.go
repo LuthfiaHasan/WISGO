@@ -1,11 +1,14 @@
 package destination
 
 import (
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/lib/pq"
 
 	"github.com/LuthfiaHasan/WISGO/backend/internal/database"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/models"
@@ -241,36 +244,40 @@ func EnrichDestinationFullDetail(d *models.Destination, userID string) {
 	d.ReviewAccess = &access
 }
 
-func loadDestinationReviews(destID, destName, city string) []models.DestinationReview {
-	if db := database.GetDB(); db != nil && database.IsConnected() {
-		rows, err := db.Query(`
-			SELECT id, destination_id, user_id, COALESCE(NULLIF(reviewer_name, ''), 'Penjelajah WISGO'),
-			       rating, review_comment, COALESCE(photo_url, ''),
-			       COALESCE(NULLIF(verified_label, ''), 'Terverifikasi • Kemarin'),
-			       COALESCE(real_location_note, ''), is_gps_verified, created_at
-			FROM destination_reviews
-			WHERE destination_id = $1
-			ORDER BY created_at DESC;
-		`, destID)
-		if err == nil {
-			defer rows.Close()
-			var dbList []models.DestinationReview
-			for rows.Next() {
-				var r models.DestinationReview
-				if err := rows.Scan(
-					&r.ID, &r.DestinationID, &r.UserID, &r.ReviewerName,
-					&r.Rating, &r.Comment, &r.PhotoURL,
-					&r.VerifiedLabel, &r.RealLocationNote, &r.IsGPSVerified, &r.CreatedAt,
-				); err == nil {
-					dbList = append(dbList, r)
-				}
-			}
-			if len(dbList) > 0 {
-				return dbList
-			}
+// LoadDestinationReviewsBatch memuat ulasan untuk banyak destinasi sekaligus dalam 1 batch query (anti N+1).
+func LoadDestinationReviewsBatch(db *sql.DB, destIDs []string) map[string][]models.DestinationReview {
+	result := make(map[string][]models.DestinationReview, len(destIDs))
+	if db == nil || len(destIDs) == 0 {
+		return result
+	}
+	rows, err := db.Query(`
+		SELECT id, destination_id, user_id, COALESCE(NULLIF(reviewer_name, ''), 'Penjelajah WISGO'),
+		       rating, review_comment, COALESCE(photo_url, ''),
+		       COALESCE(NULLIF(verified_label, ''), 'Terverifikasi • Kemarin'),
+		       COALESCE(real_location_note, ''), is_gps_verified, created_at
+		FROM destination_reviews
+		WHERE destination_id = ANY($1)
+		ORDER BY created_at DESC;
+	`, pq.Array(destIDs))
+	if err != nil {
+		return result
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var r models.DestinationReview
+		if err := rows.Scan(
+			&r.ID, &r.DestinationID, &r.UserID, &r.ReviewerName,
+			&r.Rating, &r.Comment, &r.PhotoURL,
+			&r.VerifiedLabel, &r.RealLocationNote, &r.IsGPSVerified, &r.CreatedAt,
+		); err == nil {
+			result[r.DestinationID] = append(result[r.DestinationID], r)
 		}
 	}
+	return result
+}
 
+func fallbackDestinationReviews(destID, destName, city string) []models.DestinationReview {
 	reviewsMu.Lock()
 	defer reviewsMu.Unlock()
 	if list, ok := inMemoryReviewsMap[destID]; ok && len(list) > 0 {
@@ -306,6 +313,39 @@ func loadDestinationReviews(destID, destName, city string) []models.DestinationR
 			CreatedAt:        now.Add(-72 * time.Hour),
 		},
 	}
+}
+
+func loadDestinationReviews(destID, destName, city string) []models.DestinationReview {
+	if db := database.GetDB(); db != nil && database.IsConnected() {
+		rows, err := db.Query(`
+			SELECT id, destination_id, user_id, COALESCE(NULLIF(reviewer_name, ''), 'Penjelajah WISGO'),
+			       rating, review_comment, COALESCE(photo_url, ''),
+			       COALESCE(NULLIF(verified_label, ''), 'Terverifikasi • Kemarin'),
+			       COALESCE(real_location_note, ''), is_gps_verified, created_at
+			FROM destination_reviews
+			WHERE destination_id = $1
+			ORDER BY created_at DESC;
+		`, destID)
+		if err == nil {
+			defer rows.Close()
+			var dbList []models.DestinationReview
+			for rows.Next() {
+				var r models.DestinationReview
+				if err := rows.Scan(
+					&r.ID, &r.DestinationID, &r.UserID, &r.ReviewerName,
+					&r.Rating, &r.Comment, &r.PhotoURL,
+					&r.VerifiedLabel, &r.RealLocationNote, &r.IsGPSVerified, &r.CreatedAt,
+				); err == nil {
+					dbList = append(dbList, r)
+				}
+			}
+			if len(dbList) > 0 {
+				return dbList
+			}
+		}
+	}
+
+	return fallbackDestinationReviews(destID, destName, city)
 }
 
 // CheckDestinationReviewAccess memeriksa apakah user sudah Check-In GPS (stemp_visit) atau selesai Open Trip (open_trip_payments)

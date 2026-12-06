@@ -195,13 +195,16 @@ class DownloadedOfflineMapsSection extends StatelessWidget {
   Widget _buildOfflineAreaCard(BuildContext context, DownloadedMapArea area) {
     final radiusLabel = '${area.radiusKm.toStringAsFixed(0)} km';
     final sizeLabel = '${area.sizeMb.toStringAsFixed(1)} MB';
+    final needsDownload = area.needsLocalDownload;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: AppColors.sageBorder),
+        border: Border.all(
+          color: needsDownload ? AppColors.warmBorder : AppColors.sageBorder,
+        ),
         boxShadow: [
           BoxShadow(
             color: AppColors.ink.withValues(alpha: 0.04),
@@ -217,7 +220,9 @@ class DownloadedOfflineMapsSection extends StatelessWidget {
           onTap: () => Navigator.push(
             context,
             MaterialPageRoute(
-              builder: (_) => OfflineAreaMapViewerScreen(area: area),
+              builder: (_) => needsDownload
+                  ? const OfflinePocketScreen()
+                  : OfflineAreaMapViewerScreen(area: area),
             ),
           ),
           child: Padding(
@@ -250,24 +255,36 @@ class DownloadedOfflineMapsSection extends StatelessWidget {
                               vertical: 2,
                             ),
                             decoration: BoxDecoration(
-                              color: AppColors.successBorder,
+                              color: needsDownload
+                                  ? const Color(0xFFFEF3C7)
+                                  : AppColors.successBorder,
                               borderRadius: BorderRadius.circular(6),
                             ),
-                            child: const Row(
+                            child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 Icon(
-                                  Icons.offline_bolt_rounded,
+                                  needsDownload
+                                      ? Icons.cloud_download_outlined
+                                      : Icons.offline_bolt_rounded,
                                   size: 10,
-                                  color: AppColors.success,
+                                  color: needsDownload
+                                      ? const Color(0xFFB45309)
+                                      : AppColors.success,
                                 ),
-                                SizedBox(width: 3),
+                                const SizedBox(width: 3),
                                 Text(
-                                  'Siap Offline',
+                                  needsDownload
+                                      ? 'Perlu Unduh Tile'
+                                      : (area.hasOfflineRoute
+                                          ? 'Offline + Rute'
+                                          : 'Siap Offline'),
                                   style: TextStyle(
                                     fontSize: 10,
                                     fontWeight: FontWeight.w800,
-                                    color: AppColors.success,
+                                    color: needsDownload
+                                        ? const Color(0xFFB45309)
+                                        : AppColors.success,
                                   ),
                                 ),
                               ],
@@ -301,7 +318,9 @@ class DownloadedOfflineMapsSection extends StatelessWidget {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        '${area.regency} • ${area.tileCount} ubin peta tersimpan',
+                        needsDownload
+                            ? '${area.regency} • Tersimpan di akun cloud'
+                            : '${area.regency} • ${area.tileCount} ubin peta tersimpan',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
@@ -319,23 +338,27 @@ class DownloadedOfflineMapsSection extends StatelessWidget {
                     vertical: 7,
                   ),
                   decoration: BoxDecoration(
-                    color: AppColors.forest,
+                    color: needsDownload
+                        ? AppColors.terracotta
+                        : AppColors.forest,
                     borderRadius: BorderRadius.circular(10),
                   ),
-                  child: const Row(
+                  child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
-                        'Buka',
-                        style: TextStyle(
+                        needsDownload ? 'Unduh' : 'Buka',
+                        style: const TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w800,
                           color: Colors.white,
                         ),
                       ),
-                      SizedBox(width: 2),
+                      const SizedBox(width: 2),
                       Icon(
-                        Icons.chevron_right_rounded,
+                        needsDownload
+                            ? Icons.download_rounded
+                            : Icons.chevron_right_rounded,
                         size: 14,
                         color: Colors.white,
                       ),

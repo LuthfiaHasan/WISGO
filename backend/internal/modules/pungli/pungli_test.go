@@ -310,4 +310,46 @@ func TestPungliSuite(t *testing.T) {
 			_ = os.Remove(filepath.FromSlash(strings.TrimPrefix(res.Report.VideoEvidence, "/")))
 		})
 	})
+
+	t.Run("TC-S5-11: Penyelarasan Field Frontend Suara Wisatawan (Tab pungli & fasilitas + Auto-Resolve Lokasi)", func(t *testing.T) {
+		// 1. Payload persis Tab 'pungli' dari LaporPungliSheet (pakai location + amount + tab)
+		pungliBody := []byte(`{
+			"tab": "pungli",
+			"location": "Lembah Harau (Kab. 50 Kota)",
+			"amount": 20000,
+			"description": "Oknum memungut tarif parkir motor tanpa karcis resmi perda."
+		}`)
+		reqP := httptest.NewRequest(http.MethodPost, "/api/v1/pungli/report", bytes.NewReader(pungliBody))
+		reqP.Header.Set("Content-Type", "application/json")
+		recP := httptest.NewRecorder()
+		r.ServeHTTP(recP, reqP)
+		if recP.Code != http.StatusCreated {
+			t.Fatalf("expected 201 Created for FE tab pungli payload, got %d: %s", recP.Code, recP.Body.String())
+		}
+		var resP CreateCrimeReportResponse
+		_ = json.Unmarshal(recP.Body.Bytes(), &resP)
+		if resP.Report.DestinationID != "dest-001" || resP.Report.CrimeCategory != "penipuan_pemerasan" || resP.Report.LossAmountIDR != 20000 {
+			t.Fatalf("unexpected resolved pungli report: dest=%s cat=%s loss=%.0f", resP.Report.DestinationID, resP.Report.CrimeCategory, resP.Report.LossAmountIDR)
+		}
+
+		// 2. Payload persis Tab 'fasilitas' dari LaporPungliSheet (pakai tab='fasilitas' + facility_type + location)
+		fasilitasBody := []byte(`{
+			"tab": "fasilitas",
+			"location": "Jam Gadang (Kota Bukittinggi)",
+			"facility_type": "Toilet Umum / Air Bersih Rusak",
+			"description": "Keran air toilet sebelah barat plaza tidak mengalir sejak pagi."
+		}`)
+		reqF := httptest.NewRequest(http.MethodPost, "/api/v1/pungli/report", bytes.NewReader(fasilitasBody))
+		reqF.Header.Set("Content-Type", "application/json")
+		recF := httptest.NewRecorder()
+		r.ServeHTTP(recF, reqF)
+		if recF.Code != http.StatusCreated {
+			t.Fatalf("expected 201 Created for FE tab fasilitas payload, got %d: %s", recF.Code, recF.Body.String())
+		}
+		var resF CreateCrimeReportResponse
+		_ = json.Unmarshal(recF.Body.Bytes(), &resF)
+		if resF.Report.DestinationID != "dest-002" || resF.Report.CrimeCategory != "perusakan_vandalisme" || resF.Report.AssignedAuthority != "Pokdarwis / Pengelola" || resF.Report.LocationDetail != "Toilet Umum / Air Bersih Rusak" {
+			t.Fatalf("unexpected resolved fasilitas report: dest=%s cat=%s auth=%s locDetail=%q", resF.Report.DestinationID, resF.Report.CrimeCategory, resF.Report.AssignedAuthority, resF.Report.LocationDetail)
+		}
+	})
 }

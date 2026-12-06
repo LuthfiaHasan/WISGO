@@ -1377,7 +1377,7 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                         height: 82,
                         child: WisgoDestinationImage(
                           source: resolveSumbarNewsImage(
-                            imageUrl: imageUrl,
+                            imageUrl: news['image_url'] as String? ?? '',
                             title: news['title'] as String? ?? '',
                             region: news['region'] as String? ?? '',
                           ),
@@ -1544,7 +1544,7 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                     width: double.infinity,
                     child: WisgoDestinationImage(
                       source: resolveSumbarNewsImage(
-                        imageUrl: imageUrl,
+                        imageUrl: news['image_url'] as String? ?? '',
                         title: news['title'] as String? ?? '',
                         region: news['region'] as String? ?? '',
                       ),

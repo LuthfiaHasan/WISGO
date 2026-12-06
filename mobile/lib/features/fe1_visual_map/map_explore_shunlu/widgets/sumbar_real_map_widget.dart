@@ -1022,6 +1022,10 @@ class _SumbarRealMapWidgetState extends State<SumbarRealMapWidget> {
                       : _activeLayer.tileUrl,
                   tileProvider: _offlineTileProvider,
                   userAgentPackageName: 'com.wisgo.rancakin',
+                  minNativeZoom:
+                      NetworkGpsMonitorService.instance.isOffline ? 7 : 0,
+                  maxNativeZoom:
+                      NetworkGpsMonitorService.instance.isOffline ? 13 : 18,
                   maxZoom: 18,
                 ),
                 if (OfflineMapTileService.instance.downloadedAreas.isNotEmpty)
