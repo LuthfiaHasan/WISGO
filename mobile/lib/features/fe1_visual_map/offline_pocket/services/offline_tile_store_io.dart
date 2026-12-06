@@ -22,13 +22,19 @@ Future<Directory?> _getTileDir() async {
   }
 }
 
-String _key(int z, int x, int y) =>
-    '${MapboxConfig.cacheNamespace}_${z}_${x}_$y.png';
+String _key(int z, int x, int y, String styleKey) =>
+    '${styleKey}_${z}_${x}_$y.png';
 
 String _legacyKey(int z, int x, int y) => '${z}_${x}_$y.png';
 
-Future<void> writeTileImpl(int z, int x, int y, Uint8List bytes) async {
-  final k = _key(z, x, y);
+Future<void> writeTileImpl(
+  int z,
+  int x,
+  int y,
+  Uint8List bytes, {
+  String styleKey = 'medan',
+}) async {
+  final k = _key(z, x, y, styleKey);
   _memHotCache[k] = bytes;
   final dir = await _getTileDir();
   if (dir == null) return;
@@ -38,8 +44,13 @@ Future<void> writeTileImpl(int z, int x, int y, Uint8List bytes) async {
   } catch (_) {}
 }
 
-Future<Uint8List?> readTileImpl(int z, int x, int y) async {
-  final k = _key(z, x, y);
+Future<Uint8List?> readTileImpl(
+  int z,
+  int x,
+  int y, {
+  String styleKey = 'medan',
+}) async {
+  final k = _key(z, x, y, styleKey);
   final inMem = _memHotCache[k];
   if (inMem != null) return inMem;
 
@@ -56,11 +67,11 @@ Future<Uint8List?> readTileImpl(int z, int x, int y) async {
         return bytes;
       }
     }
-    // Kompatibilitas mundur: baca ubin Esri lama hanya jika sedang dalam mode fallback non-Mapbox
-    if (!MapboxConfig.hasValidToken) {
-      final legacy = File('${dir.path}${Platform.pathSeparator}${_legacyKey(z, x, y)}');
-      if (await legacy.exists()) {
-        final bytes = await legacy.readAsBytes();
+    if (styleKey == 'medan') {
+      final legacyFile =
+          File('${dir.path}${Platform.pathSeparator}${_legacyKey(z, x, y)}');
+      if (await legacyFile.exists()) {
+        final bytes = await legacyFile.readAsBytes();
         if (bytes.isNotEmpty) {
           if (_memHotCache.length < 300) {
             _memHotCache[k] = bytes;
@@ -73,8 +84,13 @@ Future<Uint8List?> readTileImpl(int z, int x, int y) async {
   return null;
 }
 
-Future<bool> hasTileImpl(int z, int x, int y) async {
-  final k = _key(z, x, y);
+Future<bool> hasTileImpl(
+  int z,
+  int x,
+  int y, {
+  String styleKey = 'medan',
+}) async {
+  final k = _key(z, x, y, styleKey);
   if (_memHotCache.containsKey(k)) return true;
   final dir = await _getTileDir();
   if (dir == null) return false;
@@ -82,7 +98,7 @@ Future<bool> hasTileImpl(int z, int x, int y) async {
     if (await File('${dir.path}${Platform.pathSeparator}$k').exists()) {
       return true;
     }
-    if (!MapboxConfig.hasValidToken) {
+    if (styleKey == 'medan') {
       return await File(
         '${dir.path}${Platform.pathSeparator}${_legacyKey(z, x, y)}',
       ).exists();

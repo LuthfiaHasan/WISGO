@@ -6,6 +6,7 @@ import 'package:rancakin_mobile/features/trip_planner/models/open_trip_model.dar
 import 'package:rancakin_mobile/features/trip_planner/presentation/widgets/open_trip_card.dart';
 import 'package:rancakin_mobile/features/trip_planner/presentation/widgets/open_trip_create_sheet.dart';
 import 'package:rancakin_mobile/features/trip_planner/presentation/widgets/open_trip_detail_sheet.dart';
+import 'package:rancakin_mobile/features/trip_planner/presentation/widgets/trip_group_chat_sheet.dart';
 
 void main() {
   setUp(() {
@@ -57,7 +58,10 @@ void main() {
       expect(find.text('Sabtu, 28 Nov 2026 • 06.00 WIB'), findsWidgets);
       // expect(find.text('081211111111'), findsWidgets);
       expect(find.textContaining('135.000'), findsWidgets);
-      expect(find.textContaining('Kursi Tersisa'), findsWidgets);
+      expect(find.textContaining('Kuota Tersisa'), findsWidgets);
+      expect(find.text('TITIK KUMPUL • GOOGLE MAPS'), findsOneWidget);
+      expect(find.text(testTrip.meetingPointName), findsWidgets);
+      expect(find.text('Arahkan Maps ↗'), findsOneWidget);
     });
 
     testWidgets('2. Host melihat daftar peserta, tombol Edit Open Trip, dan tombol Hapus Trip', (tester) async {
@@ -122,7 +126,7 @@ void main() {
       expect(find.textContaining('Daftar Peserta Bergabung'), findsNothing);
     });
 
-    testWidgets('4. Non-host saat kuota kursi habis menampilkan badge Penuh', (tester) async {
+    testWidgets('4. Non-host saat kuota habis menampilkan badge Penuh', (tester) async {
       ApiConfig.clearAuth();
 
       final fullTrip = testTrip.copyWith(quotaFilled: 8, quotaMax: 8);
@@ -169,21 +173,37 @@ void main() {
       expect(find.text('Simpan Perubahan'), findsOneWidget);
       expect(find.text('Judul Trip Go'), findsOneWidget);
       expect(find.text('Destinasi Utama (Katalog BE-1)'), findsOneWidget);
-      expect(find.text('Sisa Kursi'), findsWidgets);
+      expect(find.text('Sisa Kuota'), findsWidgets);
       expect(find.text('Biaya / Orang (Rp)'), findsOneWidget);
       expect(find.text('Nomor WhatsApp Host'), findsOneWidget);
     });
 
     testWidgets('6. OpenTripCreateSheet Langkah 2 hanya berisi Upload KTP tanpa Verifikasi Wajah', (tester) async {
       await tester.binding.setSurfaceSize(const Size(430, 932));
+      OpenTripItem? createdTrip;
 
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
-            body: OpenTripCreateSheet(onTripCreated: (_) {}),
+            body: Builder(
+              builder: (ctx) => ElevatedButton(
+                onPressed: () {
+                  showModalBottomSheet<void>(
+                    context: ctx,
+                    isScrollControlled: true,
+                    builder: (_) => OpenTripCreateSheet(
+                      onTripCreated: (trip) => createdTrip = trip,
+                    ),
+                  );
+                },
+                child: const Text('Buka Form'),
+              ),
+            ),
           ),
         ),
       );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Buka Form'));
       await tester.pumpAndSettle();
 
       // Verifikasi pill Langkah 2
@@ -212,6 +232,79 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('DETAIL TRIP'), findsOneWidget);
+
+      // Uji Drop Down Scroll + Search Tujuan Destinasi (ketik langsung di lokasi)
+      final destField = find.byKey(const Key('trip_go_destination_search_field'));
+      expect(destField, findsOneWidget);
+      expect(find.widgetWithText(TextField, 'Lembah Harau & Sarasah Bunta'), findsOneWidget);
+      await tester.ensureVisible(destField);
+      await tester.pumpAndSettle();
+      await tester.tap(destField);
+      await tester.pumpAndSettle();
+
+      await tester.enterText(destField, 'Mandeh');
+      await tester.pumpAndSettle();
+      final mandehOption = find.text('Kawasan Bahari Mandeh');
+      expect(mandehOption, findsOneWidget);
+      await tester.ensureVisible(mandehOption);
+      await tester.pumpAndSettle();
+
+      await tester.tap(mandehOption);
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(TextField, 'Kawasan Bahari Mandeh'), findsOneWidget);
+      expect(find.text('PERSIAPAN PENYELENGGARA'), findsOneWidget);
+
+      // Uji pencarian Titik Kumpul Google Maps ('Ganti Titik')
+      final gantiTitikBtn = find.text('Ganti Titik');
+      await tester.ensureVisible(gantiTitikBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(gantiTitikBtn);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Pilih Titik Kumpul Google Maps'), findsOneWidget);
+      final mpSearchField = find.byKey(const Key('meeting_point_search_field'));
+      expect(mpSearchField, findsOneWidget);
+
+      await tester.enterText(mpSearchField, 'Pasar Ateh');
+      await tester.pumpAndSettle();
+      expect(find.text('Pelataran Jam Gadang'), findsOneWidget);
+      expect(find.text('Gerbang Utama Istano Basa Pagaruyung'), findsNothing);
+
+      await tester.tap(find.text('Pelataran Jam Gadang'));
+      await tester.pumpAndSettle();
+      expect(find.text('Pelataran Jam Gadang'), findsOneWidget);
+
+      // Uji Tarif Peserta memiliki prefix Rp, hint 0, dan format pemisah ribuan titik (.)
+      final submitBtn = find.text('Ajukan Verifikasi Admin');
+      await tester.ensureVisible(submitBtn);
+      await tester.pumpAndSettle();
+
+      // Klik Ajukan saat tarif kosong -> menampilkan error banner inline di dalam form
+      await tester.tap(submitBtn);
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Lengkapi Judul Trip Go dan Tarif Peserta terlebih dahulu.'),
+        findsOneWidget,
+      );
+      expect(createdTrip, isNull);
+
+      final priceField = find.byKey(const Key('trip_go_price_field'));
+      expect(priceField, findsOneWidget);
+      expect(find.text('Rp'), findsOneWidget);
+      await tester.ensureVisible(priceField);
+      await tester.pumpAndSettle();
+      await tester.enterText(priceField, '150000');
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(TextField, '150.000'), findsOneWidget);
+
+      // Klik Ajukan setelah lengkap -> berhasil mengirim pengajuan verifikasi
+      await tester.ensureVisible(submitBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(submitBtn);
+      await tester.pumpAndSettle();
+      expect(createdTrip, isNotNull);
+      expect(createdTrip!.singleDestination, 'Kawasan Bahari Mandeh');
+      expect(createdTrip!.pricePerPerson, 150000);
     });
 
     testWidgets('7. Berbagi Trip Go menampilkan Poster Lokasi & Emas Minang seperti Beranda', (tester) async {
@@ -240,6 +333,87 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('WISGO TRIP GO'), findsOneWidget);
       expect(find.text('Biaya / Org'), findsOneWidget);
+    });
+
+    testWidgets('8. OpenTripCard mode penyelenggara menampilkan tombol Edit Open Trip dan Detail Sheet memberi akses host', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(430, 932));
+      ApiConfig.clearAuth();
+
+      final creatorTrip = testTrip.copyWith(isCreatedByCurrentUser: true);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: OpenTripCard(
+                trip: creatorTrip,
+                isOrganizerView: true,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Atur Rencana & Persiapan'), findsOneWidget);
+      expect(find.text('Edit Open Trip'), findsOneWidget);
+      expect(find.text('Chat Peserta'), findsOneWidget);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: OpenTripDetailSheet(trip: creatorTrip),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Edit Trip Go'), findsOneWidget);
+      expect(find.text('Hapus Trip'), findsOneWidget);
+    });
+
+    testWidgets('9. Peserta terdaftar & lunas melihat E-Tiket di Card & Detail serta Kanal Komunikasi langsung buka Chat', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(430, 932));
+      ApiConfig.clearAuth();
+
+      final joinedTrip = testTrip.copyWith(isCurrentUserJoined: true);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: OpenTripCard(trip: joinedTrip),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('E-Tiket'), findsOneWidget);
+      expect(find.text('Detail'), findsOneWidget);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: OpenTripDetailSheet(trip: joinedTrip),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('E-TIKET RESMI TRIP GO'), findsOneWidget);
+      expect(find.text('Lihat E-Tiket & QR Code'), findsOneWidget);
+      expect(find.text('Terdaftar & Lunas ✓ • Chat'), findsOneWidget);
+      expect(find.text('Daftar & Bayar Trip Go'), findsNothing);
+      expect(find.text('Ketuk untuk langsung buka Chat →'), findsOneWidget);
+
+      // Klik Kanal Komunikasi -> langsung membuka ruang chat
+      final kanalFinder = find.text('Kanal Komunikasi');
+      await tester.ensureVisible(kanalFinder);
+      await tester.pumpAndSettle();
+      await tester.tap(kanalFinder);
+      await tester.pumpAndSettle();
+      expect(find.byType(TripGroupChatSheet), findsOneWidget);
     });
   });
 }

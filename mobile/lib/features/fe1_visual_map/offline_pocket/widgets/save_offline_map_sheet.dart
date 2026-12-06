@@ -38,6 +38,22 @@ class _SaveOfflineMapSheet extends StatefulWidget {
 class _SaveOfflineMapSheetState extends State<_SaveOfflineMapSheet> {
   final OfflineMapTileService _service = OfflineMapTileService.instance;
   double _selectedRadiusKm = 15.0;
+  final Set<OfflineMapStyle> _selectedStyles = <OfflineMapStyle>{
+    OfflineMapStyle.medan,
+  };
+
+  void _toggleStyle(OfflineMapStyle style) {
+    if (_service.isDownloading) return;
+    setState(() {
+      if (_selectedStyles.contains(style)) {
+        if (_selectedStyles.length > 1) {
+          _selectedStyles.remove(style);
+        }
+      } else {
+        _selectedStyles.add(style);
+      }
+    });
+  }
 
   @override
   void initState() {
@@ -68,6 +84,7 @@ class _SaveOfflineMapSheetState extends State<_SaveOfflineMapSheet> {
     await _service.saveDestinationOffline(
       destination: widget.destination,
       radiusKm: _selectedRadiusKm,
+      styles: Set<OfflineMapStyle>.from(_selectedStyles),
     );
   }
 
@@ -80,6 +97,7 @@ class _SaveOfflineMapSheetState extends State<_SaveOfflineMapSheet> {
     final estimate = _service.estimateDownload(
       center: _destCenter,
       radiusKm: _selectedRadiusKm,
+      styles: _selectedStyles,
     );
 
     return Container(
@@ -188,9 +206,9 @@ class _SaveOfflineMapSheetState extends State<_SaveOfflineMapSheet> {
               ),
               const SizedBox(height: 16),
 
-              // Pilihan Jangkauan Radius (5 / 15 / 30 / 50 km)
+              // Pilihan Jangkauan Radius (5 / 15 / 30 / 50 / 100 km)
               const Text(
-                'Pilih Jangkauan Peta Offline (Mapbox):',
+                '1. Pilih Jangkauan Peta Offline:',
                 style: TextStyle(
                   fontSize: 12.5,
                   fontWeight: FontWeight.w800,
@@ -204,7 +222,7 @@ class _SaveOfflineMapSheetState extends State<_SaveOfflineMapSheet> {
                   final active = _selectedRadiusKm == km;
                   return Expanded(
                     child: Padding(
-                      padding: EdgeInsets.only(right: km == 50.0 ? 0 : 7),
+                      padding: EdgeInsets.only(right: km == 100.0 ? 0 : 6),
                       child: InkWell(
                         borderRadius: BorderRadius.circular(12),
                         onTap: _service.isDownloading
@@ -225,11 +243,103 @@ class _SaveOfflineMapSheetState extends State<_SaveOfflineMapSheet> {
                           alignment: Alignment.center,
                           child: Text(
                             '${km.toStringAsFixed(0)} km',
+                            maxLines: 1,
                             style: TextStyle(
-                              fontSize: 12,
+                              fontSize: 11.5,
                               fontWeight: FontWeight.w800,
                               color: active ? Colors.white : AppColors.ink,
                             ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                }).toList(),
+              ),
+              const SizedBox(height: 12),
+
+              // Pilihan Gaya Peta Offline (Default ringan: Medan; bisa pilih 1–3 gaya)
+              const Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '2. Gaya Peta Offline:',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.ink,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    'Pilih 1–3 gaya',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.muted,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 7),
+              Row(
+                children: OfflineMapStyle.values.map((style) {
+                  final active = _selectedStyles.contains(style);
+                  final isLast = style == OfflineMapStyle.values.last;
+                  return Expanded(
+                    child: Padding(
+                      padding: EdgeInsets.only(right: isLast ? 0 : 7),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: _service.isDownloading
+                            ? null
+                            : () => _toggleStyle(style),
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 160),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 9,
+                          ),
+                          decoration: BoxDecoration(
+                            color: active ? AppColors.sage : Colors.white,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: active
+                                  ? AppColors.forest
+                                  : AppColors.warmBorder,
+                              width: active ? 1.3 : 1.0,
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(
+                                active
+                                    ? Icons.check_circle_rounded
+                                    : style.icon,
+                                size: 14,
+                                color: active
+                                    ? AppColors.forest
+                                    : AppColors.muted,
+                              ),
+                              const SizedBox(width: 4),
+                              Flexible(
+                                child: Text(
+                                  style.label,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: active
+                                        ? AppColors.forest
+                                        : AppColors.ink,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ),

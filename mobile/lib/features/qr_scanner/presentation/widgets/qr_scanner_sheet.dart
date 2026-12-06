@@ -6,6 +6,9 @@ import 'package:latlong2/latlong.dart';
 import '../../../../core/config/mapbox_config.dart';
 import '../../../../core/services/network_gps_monitor_service.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../fair_price/data/models/fair_price_tariff_model.dart';
+import '../../../fe1_visual_map/destination_detail/destination_detail_screen.dart';
+import '../../../fe1_visual_map/models/destination_model.dart';
 import '../../../fe1_visual_map/offline_pocket/services/offline_map_tile_service.dart';
 import '../../../passport/presentation/widgets/digital_passport_sheet.dart';
 import '../../../gamification/services/gamification_service.dart';
@@ -292,18 +295,250 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
         );
       } else {
         final challenge = GamificationService.instance.primaryChallenge;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Check-in berhasil di ${_currentDestinationData['title']} (+50 XP • ${challenge.currentCheckpoints}/${challenge.targetCheckpoints} lokasi)',
-            ),
-            backgroundColor: AppColors.forest,
-            behavior: SnackBarBehavior.floating,
-            duration: const Duration(seconds: 3),
-          ),
+        _showPostCheckInReviewNotification(
+          destTitle: _currentDestinationData['title']!,
+          current: challenge.currentCheckpoints,
+          target: challenge.targetCheckpoints,
         );
       }
     });
+  }
+
+  SavedDestinationModel _resolveMatchedDestination() {
+    final targetTitle = _currentDestinationData['title']!.toLowerCase();
+    final firstWord = targetTitle.split(RegExp(r'[\s&]+')).firstWhere(
+          (w) => w.length >= 4,
+          orElse: () => targetTitle,
+        );
+    for (final item in kAllSumbarDestinations) {
+      final itemLower = item.title.toLowerCase();
+      if (itemLower.contains(firstWord) ||
+          targetTitle.contains(itemLower.split(' ').first)) {
+        return item;
+      }
+    }
+    return kAllSumbarDestinations.first;
+  }
+
+  void _openDestinationReviewScreen() {
+    final matched = _resolveMatchedDestination();
+    final pos = _destinationPoint;
+    final model = DestinationModel(
+      id: matched.id,
+      name: _currentDestinationData['title']!,
+      category: matched.categoryTag,
+      cityRegency: _currentDestinationData['region']!,
+      description: matched.terrainNote,
+      latitude: pos.latitude,
+      longitude: pos.longitude,
+      coverImage: matched.imageUrl,
+      crowdLevel: 'Sedang',
+      distanceKm: matched.distance,
+      travelTime: matched.duration,
+      entryFee: 'Rp ${matched.calcRates.tiket}',
+    );
+    if (!widget.embedded) Navigator.pop(context);
+    Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => DestinationDetailScreen(
+          destination: model,
+          fullData: matched,
+          initialSection: 1, // Langsung buka Tab Ulasan
+        ),
+      ),
+    );
+  }
+
+  void _showPostCheckInReviewNotification({
+    required String destTitle,
+    required int current,
+    required int target,
+  }) {
+    showDialog<void>(
+      context: context,
+      barrierColor: Colors.black.withValues(alpha: 0.45),
+      builder: (ctx) => Dialog(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 26),
+        child: Container(
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(color: AppColors.warmBorder),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Header Notifikasi Check-In Berhasil
+              Container(
+                padding: const EdgeInsets.fromLTRB(18, 16, 12, 14),
+                decoration: BoxDecoration(
+                  color: AppColors.sage.withValues(alpha: 0.6),
+                  border: const Border(
+                    bottom: BorderSide(color: AppColors.sageBorder, width: 1.0),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 38,
+                      height: 38,
+                      decoration: BoxDecoration(
+                        color: AppColors.forest,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      alignment: Alignment.center,
+                      child: const Icon(
+                        Icons.rate_review_rounded,
+                        color: Colors.white,
+                        size: 19,
+                      ),
+                    ),
+                    const SizedBox(width: 11),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Check-In Berhasil! (+50 XP)',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.ink,
+                              letterSpacing: -0.2,
+                            ),
+                          ),
+                          const SizedBox(height: 1.5),
+                          Text(
+                            'Progres Misi: $current dari $target lokasi',
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.forest,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(
+                        Icons.close_rounded,
+                        size: 19,
+                        color: AppColors.muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+
+              // Isi Ajakan Ulasan
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Row(
+                      children: [
+                        Icon(
+                          Icons.star_rounded,
+                          size: 18,
+                          color: Colors.amber,
+                        ),
+                        SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            'Silakan isi ulasan kunjunganmu!',
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.ink,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Kamu baru saja check-in di $destTitle. Bagikan cerita, foto, atau tips perjalananmu untuk membantu wisatawan lain.',
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        color: AppColors.muted,
+                        height: 1.45,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: () => Navigator.pop(ctx),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: AppColors.ink,
+                              side: const BorderSide(
+                                color: AppColors.warmBorder,
+                              ),
+                              padding: const EdgeInsets.symmetric(vertical: 11),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                            child: const Text(
+                              'Nanti Saja',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: ElevatedButton.icon(
+                            onPressed: () {
+                              Navigator.pop(ctx);
+                              _openDestinationReviewScreen();
+                            },
+                            icon: const Icon(
+                              Icons.edit_note_rounded,
+                              size: 17,
+                            ),
+                            label: const Text(
+                              'Isi Ulasan',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppColors.forest,
+                              foregroundColor: Colors.white,
+                              elevation: 0,
+                              padding: const EdgeInsets.symmetric(vertical: 11),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   void _openPassport() {
@@ -400,43 +635,72 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
               ),
             ),
             const SizedBox(width: 8),
-            // Pintasan Paspor Digital
-            Material(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(20),
-              child: InkWell(
-                onTap: _openPassport,
-                borderRadius: BorderRadius.circular(20),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 11,
-                    vertical: 6,
-                  ),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: AppColors.warmBorder),
-                  ),
-                  child: const Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.verified_rounded,
-                        size: 14,
-                        color: AppColors.goldMinang,
-                      ),
-                      SizedBox(width: 5),
-                      Text(
-                        'Paspor',
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.ink,
+            // Tombol Panduan Check-In + Pintasan Paspor Digital
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Tooltip(
+                  message: 'Panduan Check-In',
+                  child: Material(
+                    color: Colors.white,
+                    shape: const CircleBorder(),
+                    child: InkWell(
+                      onTap: _showCheckInGuideDialog,
+                      customBorder: const CircleBorder(),
+                      child: Container(
+                        width: 32,
+                        height: 32,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          border: Border.all(color: AppColors.warmBorder),
+                        ),
+                        alignment: Alignment.center,
+                        child: const Icon(
+                          Icons.help_outline_rounded,
+                          size: 16,
+                          color: AppColors.forest,
                         ),
                       ),
-                    ],
+                    ),
                   ),
                 ),
-              ),
+                const SizedBox(width: 6),
+                Material(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(20),
+                  child: InkWell(
+                    onTap: _openPassport,
+                    borderRadius: BorderRadius.circular(20),
+                    child: Container(
+                      height: 32,
+                      padding: const EdgeInsets.symmetric(horizontal: 11),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: AppColors.warmBorder),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.verified_rounded,
+                            size: 14,
+                            color: AppColors.goldMinang,
+                          ),
+                          SizedBox(width: 5),
+                          Text(
+                            'Paspor',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.ink,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ],
         ),
@@ -482,6 +746,245 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
                 ),
               ),
               const SizedBox(width: 38),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Dialog Panduan Cara Check-In Lokasi (header terpisah bersih, 4 langkah ringkas).
+  void _showCheckInGuideDialog() {
+    showDialog<void>(
+      context: context,
+      barrierColor: Colors.black.withValues(alpha: 0.45),
+      builder: (ctx) => Dialog(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 22),
+        child: Container(
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(color: AppColors.warmBorder),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // HEADER TERPISAH BERSIH
+              Container(
+                padding: const EdgeInsets.fromLTRB(18, 15, 12, 14),
+                decoration: BoxDecoration(
+                  color: AppColors.sage.withValues(alpha: 0.55),
+                  border: const Border(
+                    bottom: BorderSide(color: AppColors.sageBorder, width: 1),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 38,
+                      height: 38,
+                      decoration: BoxDecoration(
+                        color: AppColors.forest,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      alignment: Alignment.center,
+                      child: const Icon(
+                        Icons.where_to_vote_rounded,
+                        color: Colors.white,
+                        size: 20,
+                      ),
+                    ),
+                    const SizedBox(width: 11),
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Cara Check-In Lokasi',
+                            style: TextStyle(
+                              fontSize: 15.5,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.ink,
+                              letterSpacing: -0.2,
+                            ),
+                          ),
+                          SizedBox(height: 1.5),
+                          Text(
+                            'Panduan singkat verifikasi GPS WISGO',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.forest,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(
+                        Icons.close_rounded,
+                        size: 19,
+                        color: AppColors.muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+
+              // ISI PANDUAN 4 LANGKAH
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _buildGuideStepRow(
+                      step: '1',
+                      title: 'Pilih Destinasi Tujuan',
+                      desc:
+                          'Pilih nama wisata pada dropdown Lokasi Check-In untuk memantau titik lokasi di peta mini.',
+                    ),
+                    const Divider(height: 18, color: AppColors.warmBorder),
+                    _buildGuideStepRow(
+                      step: '2',
+                      title: 'Masuk Radius ≤ 100 Meter',
+                      desc:
+                          'Kunjungi lokasi secara langsung hingga titik biru GPS Anda masuk ke lingkaran hijau radius 100 m.',
+                    ),
+                    const Divider(height: 18, color: AppColors.warmBorder),
+                    _buildGuideStepRow(
+                      step: '3',
+                      title: 'Tekan Tombol Check-In',
+                      desc:
+                          'Dapatkan +50 XP serta stempel resmi destinasi di Paspor Digital WISGO secara otomatis.',
+                    ),
+                    const Divider(height: 18, color: AppColors.warmBorder),
+                    _buildGuideStepRow(
+                      step: '4',
+                      title: 'Beri Ulasan Terverifikasi',
+                      desc:
+                          'Setelah Check-In berhasil, akses menulis ulasan resmi untuk destinasi tersebut langsung terbuka.',
+                    ),
+                    const SizedBox(height: 14),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 11,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.creamSubtle,
+                        borderRadius: BorderRadius.circular(11),
+                        border: Border.all(color: AppColors.warmBorder),
+                      ),
+                      child: const Row(
+                        children: [
+                          Icon(
+                            Icons.gps_fixed_rounded,
+                            size: 15,
+                            color: AppColors.forest,
+                          ),
+                          SizedBox(width: 7),
+                          Expanded(
+                            child: Text(
+                              'Tips: Aktifkan GPS HP dengan akurasi tinggi agar jarak terdeteksi cepat dan akurat.',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.muted,
+                                height: 1.35,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    SizedBox(
+                      width: double.infinity,
+                      height: 42,
+                      child: ElevatedButton(
+                        onPressed: () => Navigator.pop(ctx),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppColors.forest,
+                          foregroundColor: Colors.white,
+                          elevation: 0,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        child: const Text(
+                          'Mengerti',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildGuideStepRow({
+    required String step,
+    required String title,
+    required String desc,
+  }) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          width: 24,
+          height: 24,
+          margin: const EdgeInsets.only(top: 1),
+          decoration: BoxDecoration(
+            color: AppColors.sage,
+            borderRadius: BorderRadius.circular(8),
+          ),
+          alignment: Alignment.center,
+          child: Text(
+            step,
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w900,
+              color: AppColors.forest,
+            ),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.ink,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                desc,
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  color: AppColors.muted,
+                  height: 1.4,
+                ),
+              ),
             ],
           ),
         ),
@@ -1089,6 +1592,32 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
 
                 if (_hasCheckedIn) ...[
                   const SizedBox(height: 10),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: _openDestinationReviewScreen,
+                      icon: const Icon(
+                        Icons.rate_review_rounded,
+                        size: 16,
+                        color: AppColors.forest,
+                      ),
+                      label: const Text(
+                        'Isi Ulasan Lokasi Ini',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.forest,
+                        ),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        backgroundColor: AppColors.sage.withValues(alpha: 0.45),
+                        side: const BorderSide(color: AppColors.sageBorder),
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        shape: const StadiumBorder(),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
                   Row(
                     children: [
                       Expanded(

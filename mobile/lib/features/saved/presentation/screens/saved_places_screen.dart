@@ -56,6 +56,8 @@ import '../../../gamification/services/gamification_service.dart';
 import '../../../trip_planner/models/travel_experience_model.dart';
 import '../../../trip_planner/presentation/widgets/travel_experience_sheet.dart';
 import '../../../trip_planner/presentation/widgets/travel_share_card_sheet.dart';
+import '../widgets/beranda_weather_bmkg_section.dart';
+import '../widgets/destination_filter_sort_sheets.dart';
 import '../widgets/newly_added_destinations_section.dart';
 import '../widgets/offline_banner.dart';
 import '../widgets/saved_empty_state.dart';
@@ -206,42 +208,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
     },
   ];
 
-  static const List<Map<String, String>> _exploreRegions = [
-    {
-      'key': 'ALL',
-      'title': 'Semua Daerah',
-      'sub': '8 Lokasi Lengkap',
-    },
-    {
-      'key': 'Padang',
-      'title': 'Padang',
-      'sub': 'Air Terjun & Gunung',
-    },
-    {
-      'key': 'Payakumbuh & 50 Kota',
-      'title': 'Payakumbuh & 50 Kota',
-      'sub': 'Lembah Harau & Kapalo Banda',
-    },
-    {
-      'key': 'Bukittinggi & Agam',
-      'title': 'Bukittinggi & Agam',
-      'sub': 'Ngarai Sianok & Puncak Lawang',
-    },
-    {
-      'key': 'Daerah Terpencil',
-      'title': 'Daerah Terpencil',
-      'sub': 'Nyarai, Pariangan, Mandeh',
-    },
-  ];
-
-  static const List<Map<String, String>> _exploreTypes = [
-    {'key': 'ALL', 'label': 'Semua Kategori'},
-    {'key': 'Alam & Geopark', 'label': 'Alam & Geopark'},
-    {'key': 'Budaya & Nagari', 'label': 'Budaya & Nagari'},
-    {'key': 'Hidden Gem', 'label': 'Hidden Gem'},
-    {'key': 'Religi', 'label': 'Religi'},
-    {'key': 'Kuliner', 'label': 'Kuliner'},
-  ];
+  // Wilayah & kategori terpadu dikelola di destination_filter_sort_sheets.dart
 
   // Notifikasi & Pengingat Festival Budaya
   final Set<String> _remindedFestivalIds = {'ev_harau'};
@@ -287,7 +254,8 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
   String _openTripFilterCategory = 'Semua';
   String _tripGoSearchQuery = '';
   List<OpenTripItem>? _customOpenTrips;
-  List<OpenTripItem> get _activeOpenTrips => _customOpenTrips ?? kMockOpenTrips;
+  List<OpenTripItem> get _activeOpenTrips =>
+      _customOpenTrips ??= List<OpenTripItem>.from(kMockOpenTrips);
 
 
 
@@ -1341,186 +1309,23 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
   // ===========================================================================
   // VIEW 0: JELAJAH DAERAH & ALAM SUMATERA BARAT
   // ===========================================================================
-  String get _activeSortLabel {
-    switch (_sortMode) {
-      case 'distance':
-        return AppLocale.tr('Terdekat', 'Nearest');
-      case 'rating':
-        return 'Top ★';
-      default:
-        return AppLocale.tr('Urutkan', 'Sort');
-    }
-  }
+  String get _activeSortLabel => wisgoSortButtonLabel(_sortMode);
 
-  IconData _getCategoryChipIcon(String key) {
-    switch (key) {
-      case 'Alam & Geopark':
-      case 'Gunung & Lembah':
-        return Icons.terrain_rounded;
-      case 'Budaya & Nagari':
-        return Icons.account_balance_rounded;
-      case 'Hidden Gem':
-        return Icons.diamond_outlined;
-      case 'Religi':
-        return Icons.mosque_rounded;
-      case 'Kuliner':
-        return Icons.restaurant_rounded;
-      case 'Air Terjun':
-        return Icons.water_drop_rounded;
-      case 'Pantai & Bahari':
-        return Icons.waves_rounded;
-      case 'Nagari & Hutan Terpencil':
-        return Icons.forest_rounded;
-      default:
-        return Icons.explore_rounded;
-    }
-  }
-
-  void _openSortBottomSheet() {
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) {
-        return Container(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 26),
-          decoration: const BoxDecoration(
-            color: AppColors.cream,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(
-                child: Container(
-                  width: 38,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: AppColors.warmBorder,
-                    borderRadius: BorderRadius.circular(99),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 14),
-              Text(
-                AppLocale.tr('Urutkan Destinasi', 'Sort Destinations'),
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.ink,
-                ),
-              ),
-              const SizedBox(height: 12),
-              _buildSortOptionTile(
-                ctx: ctx,
-                mode: 'default',
-                icon: Icons.auto_awesome_rounded,
-                title: AppLocale.tr('Rekomendasi Utama', 'Top Recommendations'),
-                subtitle: AppLocale.tr(
-                  'Urutan destinasi unggulan Sumatera Barat',
-                  'Curated highlights of West Sumatra',
-                ),
-              ),
-              const SizedBox(height: 8),
-              _buildSortOptionTile(
-                ctx: ctx,
-                mode: 'distance',
-                icon: Icons.near_me_rounded,
-                title: AppLocale.tr('Jarak Terdekat (GPS)', 'Nearest Distance (GPS)'),
-                subtitle: AppLocale.tr(
-                  'Menampilkan lokasi paling dekat dari posisimu',
-                  'Shows destinations closest to your location',
-                ),
-              ),
-              const SizedBox(height: 8),
-              _buildSortOptionTile(
-                ctx: ctx,
-                mode: 'rating',
-                icon: Icons.star_rounded,
-                title: AppLocale.tr('Rating Tertinggi', 'Highest Rated'),
-                subtitle: AppLocale.tr(
-                  'Berdasarkan ulasan wisatawan terverifikasi',
-                  'Based on verified traveler reviews',
-                ),
-              ),
-            ],
-          ),
-        );
-      },
+  Future<void> _openSortBottomSheet() async {
+    final picked = await showWisgoDestinationSortSheet(
+      context,
+      currentSortMode: _sortMode,
     );
-  }
-
-  Widget _buildSortOptionTile({
-    required BuildContext ctx,
-    required String mode,
-    required IconData icon,
-    required String title,
-    required String subtitle,
-  }) {
-    final selected = _sortMode == mode;
-    return Material(
-      color: selected ? AppColors.sage : Colors.white,
-      borderRadius: BorderRadius.circular(14),
-      child: InkWell(
-        onTap: () {
-          setState(() => _sortMode = mode);
-          Navigator.pop(ctx);
-          final scrollCtrl = _exploreScrollController;
-          if (scrollCtrl != null && scrollCtrl.hasClients) {
-            scrollCtrl.animateTo(
-              0,
-              duration: const Duration(milliseconds: 280),
-              curve: Curves.easeOutCubic,
-            );
-          }
-        },
-        borderRadius: BorderRadius.circular(14),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: selected ? AppColors.forest : AppColors.warmBorder,
-              width: selected ? 1.5 : 1,
-            ),
-          ),
-          child: Row(
-            children: [
-              Icon(icon, size: 20, color: AppColors.forest),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.ink,
-                      ),
-                    ),
-                    Text(
-                      subtitle,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: AppColors.muted,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              if (selected)
-                const Icon(
-                  Icons.check_circle_rounded,
-                  size: 20,
-                  color: AppColors.forest,
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
+    if (!mounted || picked == null) return;
+    setState(() => _sortMode = picked);
+    final scrollCtrl = _exploreScrollController;
+    if (scrollCtrl != null && scrollCtrl.hasClients) {
+      scrollCtrl.animateTo(
+        0,
+        duration: const Duration(milliseconds: 280),
+        curve: Curves.easeOutCubic,
+      );
+    }
   }
 
   Widget _buildHeroLandmarkSlider() {
@@ -2528,279 +2333,13 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
   }
 
   Widget _buildWeatherConditionCard() {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(20),
-      child: Container(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            colors: [
-              Color(0xFF173B30),
-              Color(0xFF1E4C3E),
-              Color(0xFF132D22),
-            ],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
-        ),
-        child: Stack(
-          children: [
-            // 1. Latar Atmosfer Cuaca Terkini (Cahaya Matahari Hangat + Awan Halus seperti Widget Cuaca HP)
-            Positioned(
-              top: -28,
-              right: -18,
-              child: Container(
-                width: 130,
-                height: 130,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: RadialGradient(
-                    colors: [
-                      const Color(0xFFFDE68A).withValues(alpha: 0.42),
-                      const Color(0xFFF59E0B).withValues(alpha: 0.14),
-                      Colors.transparent,
-                    ],
-                    stops: const [0.0, 0.45, 1.0],
-                  ),
-                ),
-              ),
-            ),
-            Positioned(
-              top: 6,
-              right: 22,
-              child: Container(
-                width: 34,
-                height: 34,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: const LinearGradient(
-                    colors: [Color(0xFFFEF08A), Color(0xFFF59E0B)],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: const Color(0xFFFDE68A).withValues(alpha: 0.45),
-                      blurRadius: 18,
-                      spreadRadius: 2,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            // Siluet Awan Lembut Berlapis di Belakang
-            Positioned(
-              top: 16,
-              right: -8,
-              child: Icon(
-                Icons.cloud_rounded,
-                size: 74,
-                color: Colors.white.withValues(alpha: 0.14),
-              ),
-            ),
-            Positioned(
-              top: 30,
-              right: 46,
-              child: Icon(
-                Icons.cloud_rounded,
-                size: 52,
-                color: Colors.white.withValues(alpha: 0.10),
-              ),
-            ),
-            Positioned(
-              bottom: -14,
-              left: -10,
-              child: Icon(
-                Icons.cloud_rounded,
-                size: 64,
-                color: Colors.white.withValues(alpha: 0.06),
-              ),
-            ),
-
-            // 2. Konten Utama Widget Cuaca
-            Padding(
-              padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
-              child: Column(
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Container(
-                                  width: 6,
-                                  height: 6,
-                                  decoration: const BoxDecoration(
-                                    color: Color(0xFF86EFAC),
-                                    shape: BoxShape.circle,
-                                  ),
-                                ),
-                                const SizedBox(width: 6),
-                                Flexible(
-                                  child: Text(
-                                    AppLocale.tr(
-                                      'CUACA TERKINI',
-                                      'LIVE WEATHER',
-                                    ),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w700,
-                                      letterSpacing: 1.0,
-                                      color: AppColors.cream.withValues(alpha: 0.80),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 5),
-                            Text(
-                              AppLocale.tr(
-                                'Kota Padang, Sumbar',
-                                'Padang City, West Sumatra',
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w700,
-                                color: Colors.white,
-                                letterSpacing: -0.2,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              AppLocale.tr(
-                                'Cerah Berawan • Nyaman untuk wisata',
-                                'Partly Cloudy • Great for travel',
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w500,
-                                color: Colors.white.withValues(alpha: 0.78),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      const Padding(
-                        padding: EdgeInsets.only(top: 10),
-                        child: Text(
-                          '28°C',
-                          style: TextStyle(
-                            fontSize: 28,
-                            fontWeight: FontWeight.w800,
-                            color: Colors.white,
-                            height: 1.0,
-                            letterSpacing: -0.8,
-                            fontFeatures: [FontFeature.tabularFigures()],
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  // Strip Metrik Transparan ala Widget Cuaca HP
-                  Container(
-                    padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 8),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.10),
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(
-                        color: Colors.white.withValues(alpha: 0.12),
-                      ),
-                    ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: _buildWeatherMiniStat(
-                            icon: Icons.water_drop_outlined,
-                            label: AppLocale.tr('Kelembaban', 'Humidity'),
-                            value: '82%',
-                          ),
-                        ),
-                        Container(
-                          width: 1,
-                          height: 24,
-                          color: Colors.white.withValues(alpha: 0.14),
-                        ),
-                        Expanded(
-                          child: _buildWeatherMiniStat(
-                            icon: Icons.air_rounded,
-                            label: AppLocale.tr('Angin', 'Wind'),
-                            value: AppLocale.tr('11 km/j', '11 km/h'),
-                          ),
-                        ),
-                        Container(
-                          width: 1,
-                          height: 24,
-                          color: Colors.white.withValues(alpha: 0.14),
-                        ),
-                        Expanded(
-                          child: _buildWeatherMiniStat(
-                            icon: Icons.visibility_outlined,
-                            label: AppLocale.tr('Pandangan', 'Visibility'),
-                            value: '10 km',
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildWeatherMiniStat({
-    required IconData icon,
-    required String label,
-    required String value,
-  }) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 12, color: const Color(0xFFFDE68A)),
-            const SizedBox(width: 4),
-            Text(
-              value,
-              style: const TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-                color: Colors.white,
-                fontFeatures: [FontFeature.tabularFigures()],
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 2),
-        Text(
-          label,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: 11,
-            fontWeight: FontWeight.w500,
-            color: Colors.white.withValues(alpha: 0.72),
-          ),
-        ),
-      ],
+    return BerandaWeatherBmkgSection(
+      onOpenSos: () {
+        Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => const HazardSosScreen()),
+        );
+      },
     );
   }
 
@@ -2864,30 +2403,9 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
   }
 
   Widget _buildExploreView() {
-    var filtered = kAllSumbarDestinations.where((item) {
-      final regMatch = _currentExploreRegion == 'ALL' ||
-          item.region == _currentExploreRegion;
-      final typeMatch = _currentExploreType == 'ALL' ||
-          item.natureType.toLowerCase().contains(_currentExploreType.toLowerCase()) ||
-          item.categoryTag.toLowerCase().contains(_currentExploreType.toLowerCase()) ||
-          (_currentExploreType == 'Alam & Geopark' &&
-              (item.natureType == 'Air Terjun' ||
-                  item.natureType == 'Gunung & Lembah' ||
-                  item.natureType == 'Pantai & Bahari' ||
-                  item.natureType.contains('Alam'))) ||
-          (_currentExploreType == 'Budaya & Nagari' &&
-              (item.natureType == 'Nagari & Hutan Terpencil' ||
-                  item.categoryTag.toLowerCase().contains('nagari') ||
-                  item.categoryTag.toLowerCase().contains('budaya'))) ||
-          (_currentExploreType == 'Hidden Gem' &&
-              (item.natureType == 'Air Terjun' ||
-                  item.title.toLowerCase().contains('tersembunyi') ||
-                  item.title.toLowerCase().contains('cindakir') ||
-                  item.title.toLowerCase().contains('taram'))) ||
-          (_currentExploreType == 'Religi' &&
-              (item.facilities.any((f) => f.toLowerCase().contains('musholla') || f.toLowerCase().contains('masjid')))) ||
-          (_currentExploreType == 'Kuliner' &&
-              (item.facilities.any((f) => f.toLowerCase().contains('makanan') || f.toLowerCase().contains('kuliner'))));
+    final filtered = kAllSumbarDestinations.where((item) {
+      final regMatch = matchesWisgoRegion(item, _currentExploreRegion);
+      final typeMatch = matchesWisgoCategory(item, _currentExploreType);
       var searchMatch = true;
       if (_searchQuery.isNotEmpty) {
         final query = _searchQuery.toLowerCase();
@@ -2900,17 +2418,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
       return regMatch && typeMatch && searchMatch;
     }).toList();
 
-    if (_sortMode == 'distance') {
-      filtered.sort((a, b) {
-        final cmp = a.distanceKm.compareTo(b.distanceKm);
-        return cmp != 0 ? cmp : b.rating.compareTo(a.rating);
-      });
-    } else if (_sortMode == 'rating') {
-      filtered.sort((a, b) {
-        final cmp = b.rating.compareTo(a.rating);
-        return cmp != 0 ? cmp : a.distanceKm.compareTo(b.distanceKm);
-      });
-    }
+    sortWisgoDestinations(filtered, _sortMode);
 
     final isExploreFiltering = _searchQuery.isNotEmpty ||
         _sortMode != 'default' ||
@@ -2927,6 +2435,9 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
     } else if (_sortMode == 'distance') {
       exploreListHeading =
           AppLocale.tr('Urutan Jarak Terdekat', 'Nearest Destinations');
+    } else if (_sortMode == 'name') {
+      exploreListHeading =
+          AppLocale.tr('Urutan Nama Destinasi (A–Z)', 'Alphabetical (A–Z)');
     }
 
     return Stack(
@@ -3250,7 +2761,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   Icon(
-                                    Icons.tune_rounded,
+                                    Icons.swap_vert_rounded,
                                     size: 16,
                                     color: _sortMode == 'default'
                                         ? AppColors.forest
@@ -3411,7 +2922,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                     child: Column(
                       children: [
                         Text(
-                          'Belum ada kategori "$_currentExploreType" di wilayah $_currentExploreRegion',
+                          'Belum ada destinasi untuk filter ${wisgoCategoryDisplayLabel(_currentExploreType)} di ${wisgoRegionDisplayLabel(_currentExploreRegion)}',
                           textAlign: TextAlign.center,
                           style: const TextStyle(
                             fontSize: 13.5,
@@ -3421,7 +2932,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                         ),
                         const SizedBox(height: 4),
                         const Text(
-                          'Silakan pilih "Semua Kategori" atau pindah ke daerah lain.',
+                          'Silakan pilih wilayah lain atau reset filter untuk melihat seluruh destinasi Sumbar.',
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             fontSize: 11.5,
@@ -3430,8 +2941,10 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                         ),
                         const SizedBox(height: 12),
                         ElevatedButton(
-                          onPressed: () =>
-                              setState(() => _currentExploreType = 'ALL'),
+                          onPressed: () => setState(() {
+                            _currentExploreRegion = 'ALL';
+                            _currentExploreType = 'ALL';
+                          }),
                           style: ElevatedButton.styleFrom(
                             backgroundColor: AppColors.forest,
                             foregroundColor: AppColors.cream,
@@ -3440,9 +2953,9 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
                               borderRadius: BorderRadius.circular(12),
                             ),
                           ),
-                          child: Text(
-                            'Tampilkan Semua Kategori di $_currentExploreRegion',
-                            style: const TextStyle(
+                          child: const Text(
+                            'Reset Filter Wilayah & Kategori',
+                            style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w700,
                             ),
@@ -3646,8 +3159,9 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
         allTrips: _activeOpenTrips,
         onTripCreated: (newTrip) {
           setState(() {
-            _customOpenTrips ??= List<OpenTripItem>.from(kMockOpenTrips);
-            _customOpenTrips!.insert(0, newTrip);
+            if (!_activeOpenTrips.any((t) => t.id == newTrip.id)) {
+              _activeOpenTrips.insert(0, newTrip);
+            }
           });
         },
         onTripsChanged: () => setState(() {}),
@@ -3664,11 +3178,13 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
         .any((t) => t.verificationStatus == TripVerificationStatus.pendingAdmin);
 
     final publicApprovedTrips = _activeOpenTrips
-        .where((t) => t.verificationStatus == TripVerificationStatus.approved)
+        .where((t) =>
+            !t.isCreatedByCurrentUser &&
+            t.verificationStatus == TripVerificationStatus.approved)
         .toList();
 
     final q = _tripGoSearchQuery.trim().toLowerCase();
-    final filteredTrips = publicApprovedTrips.where((t) {
+    bool matchesTripFilter(OpenTripItem t) {
       final catMatch = _openTripFilterCategory == 'Semua' ||
           t.category == _openTripFilterCategory;
       if (!catMatch) return false;
@@ -3677,296 +3193,390 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
           t.singleDestination.toLowerCase().contains(q) ||
           t.organizer.name.toLowerCase().contains(q) ||
           t.category.toLowerCase().contains(q);
-    }).toList();
+    }
+
+    final filteredMyTrips = myOrganizerTrips.where(matchesTripFilter).toList();
+    final filteredTrips = publicApprovedTrips.where(matchesTripFilter).toList();
 
     return Stack(
       children: [
-        Column(
+        // Scrollable Body: Header Trip Go ikut ter-scroll agar tagline tidak tetap & memotong card
+        ListView(
+          padding: const EdgeInsets.only(bottom: 116),
           children: [
-        // Top Sticky Header: Bersih, Judul "Trip Go" + Tagline + Panduan
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
-          decoration: const BoxDecoration(
-            color: AppColors.cream,
-            border: Border(
-              bottom: BorderSide(color: AppColors.warmBorder),
-            ),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+              decoration: const BoxDecoration(
+                color: AppColors.cream,
+                border: Border(
+                  bottom: BorderSide(color: AppColors.warmBorder),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Expanded(
-                    child: Text(
-                      'Trip Go',
-                      style: TextStyle(
-                        fontSize: 21,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.ink,
-                        letterSpacing: -0.4,
-                      ),
-                    ),
-                  ),
                   Row(
-                    mainAxisSize: MainAxisSize.min,
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Tooltip(
-                        message: 'Baca Panduan Trip Go (1–8)',
-                        child: InkWell(
-                          mouseCursor: SystemMouseCursors.click,
-                          onTap: _openTripGoGuideModal,
-                          borderRadius: BorderRadius.circular(20),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 6,
+                      const Expanded(
+                        child: Text(
+                          'Trip Go',
+                          style: TextStyle(
+                            fontSize: 21,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.ink,
+                            letterSpacing: -0.4,
+                          ),
+                        ),
+                      ),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Tooltip(
+                            message: 'Baca Panduan Trip Go (1–8)',
+                            child: InkWell(
+                              mouseCursor: SystemMouseCursors.click,
+                              onTap: _openTripGoGuideModal,
+                              borderRadius: BorderRadius.circular(20),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 6,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: AppColors.bgCard,
+                                  borderRadius: BorderRadius.circular(20),
+                                  border: Border.all(color: AppColors.sageBorder),
+                                ),
+                                child: const Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.menu_book_rounded,
+                                      size: 14,
+                                      color: AppColors.forest,
+                                    ),
+                                    SizedBox(width: 4),
+                                    Text(
+                                      'Panduan',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                        color: AppColors.forest,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
                             ),
+                          ),
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                             decoration: BoxDecoration(
-                              color: AppColors.bgCard,
+                              color: AppColors.sage,
                               borderRadius: BorderRadius.circular(20),
                               border: Border.all(color: AppColors.sageBorder),
                             ),
-                            child: const Row(
+                            child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Icon(
-                                  Icons.menu_book_rounded,
-                                  size: 14,
-                                  color: AppColors.forest,
-                                ),
-                                SizedBox(width: 4),
+                                const Icon(Icons.groups_rounded, size: 14, color: AppColors.forest),
+                                const SizedBox(width: 4),
                                 Text(
-                                  'Panduan',
-                                  style: TextStyle(
+                                  '${publicApprovedTrips.length} Aktif',
+                                  style: const TextStyle(
                                     fontSize: 11,
-                                    fontWeight: FontWeight.w700,
+                                    fontWeight: FontWeight.w800,
                                     color: AppColors.forest,
                                   ),
                                 ),
                               ],
                             ),
                           ),
-                        ),
+                          const SizedBox(width: 6),
+                          Tooltip(
+                            message: 'Atur & Kelola Open Trip',
+                            child: InkWell(
+                              mouseCursor: SystemMouseCursors.click,
+                              onTap: _openOrganizerHubModal,
+                              borderRadius: BorderRadius.circular(20),
+                              child: Container(
+                                width: 32,
+                                height: 32,
+                                decoration: BoxDecoration(
+                                  color: AppColors.forest,
+                                  shape: BoxShape.circle,
+                                  border: Border.all(color: AppColors.sageBorder),
+                                ),
+                                alignment: Alignment.center,
+                                child: const Icon(
+                                  Icons.manage_accounts_rounded,
+                                  size: 16,
+                                  color: AppColors.cream,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
-                      const SizedBox(width: 6),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                        decoration: BoxDecoration(
-                          color: AppColors.sage,
-                          borderRadius: BorderRadius.circular(20),
-                          border: Border.all(color: AppColors.sageBorder),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(Icons.groups_rounded, size: 14, color: AppColors.forest),
-                            const SizedBox(width: 4),
-                            Text(
-                              '${publicApprovedTrips.length} Aktif',
-                              style: const TextStyle(
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    'Jelajahi destinasi impian bareng teman baru & pemandu lokal berlisensi — aman, terarah, dan seru!',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                      color: AppColors.muted,
+                      height: 1.35,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // Pencarian Trip Go
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 12),
+                    decoration: BoxDecoration(
+                      color: AppColors.bgCard,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: AppColors.warmBorder),
+                    ),
+                    child: TextField(
+                      onChanged: (val) => setState(() => _tripGoSearchQuery = val),
+                      style: const TextStyle(fontSize: 13, color: AppColors.ink),
+                      decoration: InputDecoration(
+                        hintText: 'Cari Trip Go, destinasi, atau pemandu...',
+                        hintStyle: const TextStyle(fontSize: 12.5, color: AppColors.muted),
+                        prefixIcon: const Icon(Icons.search_rounded, size: 20, color: AppColors.forest),
+                        suffixIcon: _tripGoSearchQuery.isNotEmpty
+                            ? IconButton(
+                                icon: const Icon(Icons.close_rounded, size: 18, color: AppColors.muted),
+                                onPressed: () => setState(() => _tripGoSearchQuery = ''),
+                              )
+                            : null,
+                        border: InputBorder.none,
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                      ),
+                    ),
+                  ),
+
+                  // Filter Kategori Perjalanan Terstruktur (5 Kluster Utama)
+                  SizedBox(
+                    height: 36,
+                    child: ListView(
+                      scrollDirection: Axis.horizontal,
+                      children: [
+                        'Semua',
+                        'Alam & Geopark',
+                        'Budaya & Nagari',
+                        'Hidden Gem',
+                        'Religi',
+                        'Kuliner',
+                      ].map((category) {
+                        final isSelected = _openTripFilterCategory == category;
+                        return Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: FilterChip(
+                            selected: isSelected,
+                            label: Text(
+                              category,
+                              style: TextStyle(
                                 fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: isSelected ? Colors.white : AppColors.forest,
+                              ),
+                            ),
+                            backgroundColor: Colors.white,
+                            selectedColor: AppColors.forest,
+                            checkmarkColor: Colors.white,
+                            side: BorderSide(
+                              color: isSelected ? AppColors.forest : AppColors.sageBorder,
+                            ),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 0),
+                            onSelected: (val) {
+                              setState(() {
+                                _openTripFilterCategory = category;
+                              });
+                            },
+                          ),
+                        );
+                      }).toList(),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+
+                  // 1. Prioritas Penyelenggara: OPEN TRIP SAYA (Card sama + tombol Edit Open Trip)
+                  if (filteredMyTrips.isNotEmpty) ...[
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'OPEN TRIP SAYA (${filteredMyTrips.length})',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w900,
+                              color: AppColors.forest,
+                              letterSpacing: 0.2,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        InkWell(
+                          onTap: _openOrganizerHubModal,
+                          borderRadius: BorderRadius.circular(12),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 9,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.sage,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: AppColors.sageBorder),
+                            ),
+                            child: const Text(
+                              'Prioritas Penyelenggara',
+                              style: TextStyle(
+                                fontSize: 10.5,
                                 fontWeight: FontWeight.w800,
                                 color: AppColors.forest,
                               ),
                             ),
-                          ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    ...filteredMyTrips.map((trip) {
+                      return OpenTripCard(
+                        trip: trip,
+                        isOrganizerView: true,
+                        onTripEdited: (updated) {
+                          setState(() {
+                            final idx = _activeOpenTrips
+                                .indexWhere((t) => t.id == updated.id);
+                            if (idx != -1) {
+                              _activeOpenTrips[idx] = updated;
+                            }
+                          });
+                          _syncReadinessReminderNotifications();
+                        },
+                        onTripUpdated: _syncReadinessReminderNotifications,
+                        onTripDeleted: (deletedId) {
+                          setState(() {
+                            _activeOpenTrips.removeWhere((t) => t.id == deletedId);
+                          });
+                        },
+                        onSimulateAdminApprove: () {
+                          setState(() {
+                            trip.verificationStatus =
+                                TripVerificationStatus.approved;
+                          });
+                          OrganizerNotificationBridge.emit(
+                            tripId: trip.id,
+                            tripTitle: trip.title,
+                            approved: true,
+                          );
+                          _syncReadinessReminderNotifications();
+                        },
+                        onOpenDestination360: () {
+                          final matched =
+                              _findDestinationForTrip(trip.singleDestination);
+                          _open360AndDenahModal(matched);
+                        },
+                        onOpenDestinationReviews: () {
+                          final matched =
+                              _findDestinationForTrip(trip.singleDestination);
+                          _openDestinationDetailModal(matched, initialSection: 2);
+                        },
+                      );
+                    }),
+                    const SizedBox(height: 8),
+                  ],
+
+                  // 2. Daftar Kartu Open Trip Terbuka (Peserta / Wisatawan)
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Jadwal Trip Go Terbuka (${filteredTrips.length})',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.ink,
+                          ),
                         ),
                       ),
-                      const SizedBox(width: 6),
-                      Tooltip(
-                        message: 'Atur & Kelola Open Trip',
-                        child: InkWell(
-                          mouseCursor: SystemMouseCursors.click,
-                          onTap: _openOrganizerHubModal,
-                          borderRadius: BorderRadius.circular(20),
-                          child: Container(
-                            width: 32,
-                            height: 32,
-                            decoration: BoxDecoration(
-                              color: AppColors.forest,
-                              shape: BoxShape.circle,
-                              border: Border.all(color: AppColors.sageBorder),
-                            ),
-                            alignment: Alignment.center,
-                            child: const Icon(
-                              Icons.manage_accounts_rounded,
-                              size: 16,
-                              color: AppColors.cream,
-                            ),
-                          ),
+                      const SizedBox(width: 8),
+                      const Text(
+                        '1 Destinasi Tunggal',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.muted,
                         ),
                       ),
                     ],
                   ),
-                ],
-              ),
-              const SizedBox(height: 4),
-              const Text(
-                'Jelajahi destinasi impian bareng teman baru & pemandu lokal berlisensi — aman, terarah, dan seru!',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w500,
-                  color: AppColors.muted,
-                  height: 1.35,
-                ),
-              ),
-            ],
-          ),
-        ),
+                  const SizedBox(height: 10),
 
-        // Scrollable Body: Langsung Jadwal Trip Go Terbuka + Tombol Open Trip di bawah (seperti Usul Wisata di Beranda)
-        Expanded(
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 116),
-            children: [
-              // Pencarian Trip Go
-              Container(
-                margin: const EdgeInsets.only(bottom: 12),
-                decoration: BoxDecoration(
-                  color: AppColors.bgCard,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: AppColors.warmBorder),
-                ),
-                child: TextField(
-                  onChanged: (val) => setState(() => _tripGoSearchQuery = val),
-                  style: const TextStyle(fontSize: 13, color: AppColors.ink),
-                  decoration: InputDecoration(
-                    hintText: 'Cari Trip Go, destinasi, atau pemandu...',
-                    hintStyle: const TextStyle(fontSize: 12.5, color: AppColors.muted),
-                    prefixIcon: const Icon(Icons.search_rounded, size: 20, color: AppColors.forest),
-                    suffixIcon: _tripGoSearchQuery.isNotEmpty
-                        ? IconButton(
-                            icon: const Icon(Icons.close_rounded, size: 18, color: AppColors.muted),
-                            onPressed: () => setState(() => _tripGoSearchQuery = ''),
-                          )
-                        : null,
-                    border: InputBorder.none,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-                  ),
-                ),
-              ),
-
-              // Filter Kategori Perjalanan Terstruktur (5 Kluster Utama)
-              SizedBox(
-                height: 36,
-                child: ListView(
-                  scrollDirection: Axis.horizontal,
-                  children: [
-                    'Semua',
-                    'Alam & Geopark',
-                    'Budaya & Nagari',
-                    'Hidden Gem',
-                    'Religi',
-                    'Kuliner',
-                  ].map((category) {
-                    final isSelected = _openTripFilterCategory == category;
-                    return Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: FilterChip(
-                        selected: isSelected,
-                        label: Text(
-                          category,
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: isSelected ? Colors.white : AppColors.forest,
-                          ),
+                  if (filteredTrips.isEmpty)
+                    Container(
+                      padding: const EdgeInsets.all(24),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: AppColors.sageBorder),
+                      ),
+                      child: const Center(
+                        child: Text(
+                          'Belum ada Trip Go untuk pencarian atau kategori ini.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(fontSize: 12, color: AppColors.muted, height: 1.4),
                         ),
-                        backgroundColor: Colors.white,
-                        selectedColor: AppColors.forest,
-                        checkmarkColor: Colors.white,
-                        side: BorderSide(
-                          color: isSelected ? AppColors.forest : AppColors.sageBorder,
-                        ),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 0),
-                        onSelected: (val) {
+                      ),
+                    )
+                  else
+                    ...filteredTrips.map((trip) {
+                      return OpenTripCard(
+                        trip: trip,
+                        isOrganizerView: false,
+                        onTripUpdated: _syncReadinessReminderNotifications,
+                        onTripDeleted: (deletedId) {
                           setState(() {
-                            _openTripFilterCategory = category;
+                            _activeOpenTrips.removeWhere((t) => t.id == deletedId);
                           });
                         },
-                      ),
-                    );
-                  }).toList(),
-                ),
-              ),
-              const SizedBox(height: 14),
-
-              // Daftar Kartu Open Trip
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Jadwal Trip Go Terbuka (${filteredTrips.length})',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 14.5,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.ink,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  const Text(
-                    '1 Destinasi Tunggal',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.muted,
-                    ),
-                  ),
+                        onOpenDestination360: () {
+                          final matched = _findDestinationForTrip(trip.singleDestination);
+                          _open360AndDenahModal(matched);
+                        },
+                        onOpenDestinationReviews: () {
+                          final matched = _findDestinationForTrip(trip.singleDestination);
+                          _openDestinationDetailModal(matched, initialSection: 2);
+                        },
+                      );
+                    }),
                 ],
               ),
-              const SizedBox(height: 10),
-
-              if (filteredTrips.isEmpty)
-                Container(
-                  padding: const EdgeInsets.all(24),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: AppColors.sageBorder),
-                  ),
-                  child: const Center(
-                    child: Text(
-                      'Belum ada Trip Go untuk pencarian atau kategori ini.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 12, color: AppColors.muted, height: 1.4),
-                    ),
-                  ),
-                )
-              else
-                ...filteredTrips.map((trip) {
-                  return OpenTripCard(
-                    trip: trip,
-                    isOrganizerView: false,
-                    onTripUpdated: _syncReadinessReminderNotifications,
-                    onTripDeleted: (deletedId) {
-                      setState(() {
-                        _activeOpenTrips.removeWhere((t) => t.id == deletedId);
-                      });
-                    },
-                    onOpenDestination360: () {
-                      final matched = _findDestinationForTrip(trip.singleDestination);
-                      _open360AndDenahModal(matched);
-                    },
-                    onOpenDestinationReviews: () {
-                      final matched = _findDestinationForTrip(trip.singleDestination);
-                      _openDestinationDetailModal(matched, initialSection: 2);
-                    },
-                  );
-                }),
-
-            ],
-          ),
+            ),
+          ],
         ),
-      ],
-    ),
 
         // Floating Action Button "+ Open Trip" (seragam 1:1 dengan "+ Usul Wisata" di Beranda)
         Positioned(
@@ -5966,299 +5576,28 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen> {
   }
 
   Widget _buildExploreFilterBar() {
-    final activeCount = (_currentExploreRegion != 'ALL' ? 1 : 0) +
-        (_currentExploreType != 'ALL' ? 1 : 0);
-    final regionLabel = _currentExploreRegion == 'ALL'
-        ? AppLocale.tr('Semua Daerah', 'All Regions')
-        : _exploreRegions.firstWhere(
-            (r) => r['key'] == _currentExploreRegion,
-            orElse: () => {'title': _currentExploreRegion},
-          )['title']!;
-    final typeLabel = _currentExploreType == 'ALL'
-        ? AppLocale.tr('Semua Kategori', 'All Categories')
-        : _exploreTypes.firstWhere(
-            (t) => t['key'] == _currentExploreType,
-            orElse: () => {'label': _currentExploreType},
-          )['label']!;
-
-    return Row(
-      children: [
-        Material(
-          color: activeCount > 0 ? AppColors.forest : AppColors.bgCard,
-          borderRadius: BorderRadius.circular(12),
-          child: InkWell(
-            onTap: _openExploreFilterSheet,
-            borderRadius: BorderRadius.circular(12),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: activeCount > 0 ? AppColors.forest : AppColors.warmBorder,
-                ),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    Icons.tune_rounded,
-                    size: 15,
-                    color: activeCount > 0 ? AppColors.cream : AppColors.forest,
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    activeCount > 0
-                        ? '${AppLocale.tr('Filter', 'Filter')} ($activeCount)'
-                        : AppLocale.tr('Filter Daerah & Kategori', 'Filter Region & Category'),
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: activeCount > 0 ? AppColors.cream : AppColors.ink,
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                  Icon(
-                    Icons.keyboard_arrow_down_rounded,
-                    size: 16,
-                    color: activeCount > 0 ? AppColors.cream : AppColors.muted,
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-        if (activeCount > 0) ...[
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              '$regionLabel • $typeLabel',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: AppColors.muted,
-              ),
-            ),
-          ),
-        ],
-      ],
+    return WisgoQuickFilterStrip(
+      selectedRegion: _currentExploreRegion,
+      selectedCategory: _currentExploreType,
+      filterButtonIdleLabel: AppLocale.tr('Filter Daerah', 'Filter Region'),
+      onOpenFilterSheet: _openExploreFilterSheet,
+      onSelectCategory: (cat) => setState(() => _currentExploreType = cat),
+      onClearRegion: () => setState(() => _currentExploreRegion = 'ALL'),
     );
   }
 
-  void _openExploreFilterSheet() {
-    String tempRegion = _currentExploreRegion;
-    String tempType = _currentExploreType;
-
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => StatefulBuilder(
-        builder: (modalCtx, setModalState) {
-          return Container(
-            decoration: const BoxDecoration(
-              color: AppColors.cream,
-              borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-            ),
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
-            child: SafeArea(
-              top: false,
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Center(
-                      child: Container(
-                        width: 40,
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: AppColors.warmBorder,
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            AppLocale.tr('Filter Destinasi Wisata', 'Filter Destinations'),
-                            style: const TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.ink,
-                            ),
-                          ),
-                        ),
-                        IconButton(
-                          onPressed: () => Navigator.pop(ctx),
-                          icon: const Icon(Icons.close_rounded, color: AppColors.ink),
-                          constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      AppLocale.tr('Wilayah Daerah', 'Region'),
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.forest,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: _exploreRegions.map((reg) {
-                        final selected = tempRegion == reg['key'];
-                        final label = reg['key'] == 'ALL'
-                            ? AppLocale.tr('Semua Daerah', 'All Regions')
-                            : reg['title']!;
-                        return Material(
-                          color: selected ? AppColors.forest : AppColors.bgCard,
-                          borderRadius: BorderRadius.circular(20),
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(20),
-                            onTap: () => setModalState(() => tempRegion = reg['key']!),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(20),
-                                border: Border.all(
-                                  color: selected ? AppColors.forest : AppColors.warmBorder,
-                                ),
-                              ),
-                              child: Text(
-                                label,
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                  color: selected ? AppColors.cream : AppColors.ink,
-                                ),
-                              ),
-                            ),
-                          ),
-                        );
-                      }).toList(),
-                    ),
-                    const SizedBox(height: 18),
-                    Text(
-                      AppLocale.tr('Kategori Wisata', 'Category'),
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.forest,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: _exploreTypes.map((type) {
-                        final selected = tempType == type['key'];
-                        return Material(
-                          color: selected ? AppColors.sage : AppColors.bgCard,
-                          borderRadius: BorderRadius.circular(20),
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(20),
-                            onTap: () => setModalState(() => tempType = type['key']!),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(20),
-                                border: Border.all(
-                                  color: selected ? AppColors.forest : AppColors.warmBorder,
-                                ),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    _getCategoryChipIcon(type['key']!),
-                                    size: 14,
-                                    color: selected ? AppColors.forest : AppColors.muted,
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    type['label']!,
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w700,
-                                      color: selected ? AppColors.forest : AppColors.ink,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        );
-                      }).toList(),
-                    ),
-                    const SizedBox(height: 22),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton(
-                            onPressed: () {
-                              setState(() {
-                                _currentExploreRegion = 'ALL';
-                                _currentExploreType = 'ALL';
-                              });
-                              Navigator.pop(ctx);
-                            },
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: AppColors.forest,
-                              side: const BorderSide(color: AppColors.sageBorder),
-                              padding: const EdgeInsets.symmetric(vertical: 13),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(14),
-                              ),
-                            ),
-                            child: Text(
-                              AppLocale.tr('Reset', 'Reset'),
-                              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          flex: 2,
-                          child: ElevatedButton(
-                            onPressed: () {
-                              setState(() {
-                                _currentExploreRegion = tempRegion;
-                                _currentExploreType = tempType;
-                              });
-                              Navigator.pop(ctx);
-                            },
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: AppColors.forest,
-                              foregroundColor: AppColors.cream,
-                              elevation: 0,
-                              padding: const EdgeInsets.symmetric(vertical: 13),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(14),
-                              ),
-                            ),
-                            child: Text(
-                              AppLocale.tr('Terapkan Filter', 'Apply Filter'),
-                              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          );
-        },
-      ),
+  Future<void> _openExploreFilterSheet() async {
+    final result = await showWisgoDestinationFilterSheet(
+      context,
+      initialRegion: _currentExploreRegion,
+      initialCategory: _currentExploreType,
+      destinations: kAllSumbarDestinations,
     );
+    if (!mounted || result == null) return;
+    setState(() {
+      _currentExploreRegion = result.region;
+      _currentExploreType = result.category;
+    });
   }
 
   String _resolveMapDestinationImageUrl(SumbarMapDestination mapDest) {

@@ -318,9 +318,7 @@ class DownloadedOfflineMapsSection extends StatelessWidget {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        needsDownload
-                            ? '${area.regency} • Tersimpan di akun cloud'
-                            : '${area.regency} • ${area.tileCount} ubin peta tersimpan',
+                        '${area.regency} • ${area.stylesLabel} • ${area.tileCount} ubin',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(

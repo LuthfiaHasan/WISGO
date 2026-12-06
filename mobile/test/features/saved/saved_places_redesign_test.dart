@@ -26,10 +26,9 @@ void main() {
     expect(find.text('Rekomendasi Terdekat'), findsOneWidget);
     expect(find.textContaining('Tiket: Rp'), findsNothing);
 
-    // Scroll down to verify the destination cards & compact facility icons
+    // Scroll down to verify the destination cards
     await tester.drag(find.byType(CustomScrollView), const Offset(0, -1150));
     await tester.pumpAndSettle();
-    expect(find.byTooltip('Tempat Parkir Warga'), findsOneWidget);
     expect(find.text('Panorama 360°'), findsWidgets);
     expect(find.text('Detail'), findsWidgets);
 
@@ -65,16 +64,12 @@ void main() {
     await tester.tap(detailButtonFinder);
     await tester.pumpAndSettle();
 
-    // Verify we landed directly on clean tabbed full guide screen (no WA Vendor button)
+    // Verify we landed directly on clean 2-tab guide screen (no WA Vendor button)
     expect(find.text('Pesan via WhatsApp Vendor'), findsNothing);
     expect(find.text('Panduan'), findsOneWidget);
-    expect(find.text('Tarif & Fasilitas'), findsOneWidget);
+    expect(find.text('Tarif & Fasilitas'), findsNothing);
     expect(find.text('Kesiapan Medan Lapangan'), findsOneWidget);
-
-    // Switch to Tarif & Fasilitas tab
-    await tester.tap(find.text('Tarif & Fasilitas'));
-    await tester.pumpAndSettle();
-    expect(find.text('Rincian Biaya Resmi'), findsOneWidget);
+    expect(find.text('Fasilitas di Kawasan Wisata'), findsOneWidget);
 
     // Switch to Ulasan tab: verify locked before visit/Open Trip, then unlocked after Open Trip completion
     await tester.tap(find.textContaining('Ulasan ('));
@@ -130,7 +125,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('USUL DESTINASI WISATA BARU'), findsOneWidget);
-    expect(find.text('Isi Contoh Narasi'), findsOneWidget);
+    expect(find.text('Ajukan Destinasi'), findsOneWidget);
+    expect(find.text('Riwayat Usulan Saya'), findsOneWidget);
   });
 
   testWidgets('Guest mode triggers AuthGuard login popup on Usul Wisata', (tester) async {

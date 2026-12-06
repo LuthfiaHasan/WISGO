@@ -54,11 +54,8 @@ class NetworkGpsMonitorService extends ChangeNotifier {
       kIsWeb ? GpsFixStatus.simulated : GpsFixStatus.searching;
   double? _accuracyMeters;
   double? _headingDegrees;
-  double? _speedMps;
-  DateTime? _lastFixAt;
-  String _gpsNote = kIsWeb
-      ? 'Mode Simulasi (Padang) • Aktifkan GPS Browser'
-      : 'Mencari Sinyal Satelit GPS…';
+  final List<LatLng> _trailPoints = <LatLng>[];
+  String _gpsNote = 'GPS Siaga (Sumatera Barat)';
 
   StreamSubscription<List<ConnectivityResult>>? _connSub;
   StreamSubscription<Position>? _gpsSub;
@@ -79,55 +76,12 @@ class NetworkGpsMonitorService extends ChangeNotifier {
       _gpsStatus == GpsFixStatus.serviceDisabled;
   double? get accuracyMeters => _accuracyMeters;
   double? get headingDegrees => _headingDegrees;
-  double? get speedMps => _speedMps;
-  DateTime? get lastFixAt => _lastFixAt;
+  List<LatLng> get trailPoints => List.unmodifiable(_trailPoints);
   String get gpsNote => _gpsNote;
 
-  /// Jarak geodesik nyata (km) antara dua koordinat.
-  static double distanceKmBetween(LatLng a, LatLng b) {
-    final meters = _geoDistance.as(LengthUnit.Meter, a, b);
-    return meters / 1000.0;
-  }
-
-  /// Format jarak ramah pengguna (`450 m` atau `3.2 km`).
-  static String formatDistance(double distanceKm) {
-    if (distanceKm < 1.0) {
-      final meters = (distanceKm * 1000).round();
-      return '$meters m';
-    }
-    if (distanceKm < 10.0) {
-      return '${distanceKm.toStringAsFixed(1)} km';
-    }
-    return '${distanceKm.toStringAsFixed(0)} km';
-  }
-
-  /// Sudut arah kompas (bearing 0°–360°, 0° = Utara, 90° = Timur) dari `from` menuju `to`.
-  static double bearingDegrees(LatLng from, LatLng to) {
-    final lat1 = from.latitude * math.pi / 180.0;
-    final lat2 = to.latitude * math.pi / 180.0;
-    final dLng = (to.longitude - from.longitude) * math.pi / 180.0;
-
-    final y = math.sin(dLng) * math.cos(lat2);
-    final x = math.cos(lat1) * math.sin(lat2) -
-        math.sin(lat1) * math.cos(lat2) * math.cos(dLng);
-    final brng = math.atan2(y, x) * 180.0 / math.pi;
-    return (brng + 360.0) % 360.0;
-  }
-
-  /// Label arah mata angin Bahasa Indonesia dari sudut bearing (0°–360°).
-  static String compassDirectionId(double bearingDeg) {
-    const labels = [
-      'Utara',
-      'Timur Laut',
-      'Timur',
-      'Tenggara',
-      'Selatan',
-      'Barat Daya',
-      'Barat',
-      'Barat Laut',
-    ];
-    final idx = ((bearingDeg + 22.5) % 360.0 ~/ 45.0) % 8;
-    return labels[idx];
+  void clearTrail() {
+    _trailPoints.clear();
+    notifyListeners();
   }
 
   /// Memulai listener koneksi & GPS satelit secara aman (toleran lingkungan test/web).
@@ -316,15 +270,12 @@ class NetworkGpsMonitorService extends ChangeNotifier {
         } catch (_) {}
       }
 
-      // 2. Ambil posisi GPS satelit awal dengan cepat (fallback forceLocationManager di Android offline)
-      await _fetchSingleGpsFix();
-
-      // 3. Streaming posisi GPS satelit berkelanjutan (tetap jalan saat sinyal hilang)
+      // Streaming posisi GPS satelit berkelanjutan (tetap jalan saat sinyal hilang, sensitif 3 m)
       _gpsSub?.cancel();
       _gpsSub = Geolocator.getPositionStream(
-        locationSettings: _buildLocationSettings(
-          distanceFilter: 5,
-          forceAndroidGpsManager: false,
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          distanceFilter: 3,
         ),
       ).listen(
         _updateGpsPosition,
@@ -364,14 +315,29 @@ class NetworkGpsMonitorService extends ChangeNotifier {
   }
 
   void _updateGpsPosition(Position pos) {
-    _currentPosition = LatLng(pos.latitude, pos.longitude);
+    final nextPos = LatLng(pos.latitude, pos.longitude);
+    _currentPosition = nextPos;
     _isGpsLocked = true;
     _gpsStatus = GpsFixStatus.locked;
     _accuracyMeters = pos.accuracy;
-    _headingDegrees = pos.heading >= 0 ? pos.heading : _headingDegrees;
-    _speedMps = pos.speed >= 0 ? pos.speed : _speedMps;
-    _lastFixAt = pos.timestamp;
-    _refreshNoteForCurrentMode();
+    if (pos.heading >= 0 && pos.speed > 0.3) {
+      _headingDegrees = pos.heading;
+    }
+    if (_trailPoints.isEmpty) {
+      _trailPoints.add(nextPos);
+    } else {
+      final last = _trailPoints.last;
+      final movedMeters = const Distance().as(LengthUnit.Meter, last, nextPos);
+      if (movedMeters >= 5) {
+        _trailPoints.add(nextPos);
+        if (_trailPoints.length > 120) {
+          _trailPoints.removeAt(0);
+        }
+      }
+    }
+    _gpsNote = isOffline
+        ? 'GPS Satelit Aktif (Tanpa Internet • ±${pos.accuracy.round()}m)'
+        : 'GPS Aktif (±${pos.accuracy.round()}m)';
     notifyListeners();
   }
 
