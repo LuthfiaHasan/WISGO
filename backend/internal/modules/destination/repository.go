@@ -15,6 +15,7 @@ import (
 type Repository interface {
 	FindAllWithSpatial(params SpatialFilterParams) []models.Destination
 	FindByID(idOrSlugOrQR string, hasUserGPS bool, userLat, userLng float64) (*models.Destination, error)
+	FindByIDsLite(ids []string) []models.Destination
 	GetCategories() []models.Category
 	CreateCMS(input models.Destination) models.Destination
 	UpdateCMS(id string, payload models.Destination) (*models.Destination, error)
@@ -257,6 +258,36 @@ func (r *inMemoryRepository) SyncTariffsCMS(id string, tariffs []models.Official
 		}
 	}
 	return nil, fmt.Errorf("Destinasi '%s' tidak ditemukan", id)
+}
+
+func (r *inMemoryRepository) FindByIDsLite(ids []string) []models.Destination {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	if len(ids) == 0 {
+		return nil
+	}
+	lookup := make(map[string]models.Destination, len(r.destinations)*3)
+	for _, d := range r.destinations {
+		lookup[strings.ToLower(d.ID)] = d
+		if d.Slug != "" {
+			lookup[strings.ToLower(d.Slug)] = d
+		}
+		if d.QRPlacardCode != "" {
+			lookup[strings.ToLower(d.QRPlacardCode)] = d
+		}
+	}
+
+	results := make([]models.Destination, 0, len(ids))
+	seen := make(map[string]bool, len(ids))
+	for _, rawID := range ids {
+		key := strings.ToLower(strings.TrimSpace(rawID))
+		if d, ok := lookup[key]; ok && !seen[d.ID] {
+			seen[d.ID] = true
+			results = append(results, d)
+		}
+	}
+	return results
 }
 
 func (r *inMemoryRepository) FindPending() []models.Destination {

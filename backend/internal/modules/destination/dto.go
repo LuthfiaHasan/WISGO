@@ -47,6 +47,7 @@ type OfflineBundleResponse struct {
 	EmergencyContacts     []models.EmergencyContact     `json:"emergency_contacts"`
 	EmergencyCallProtocol *models.EmergencyCallProtocol `json:"emergency_call_protocol"`
 	MapPack               *OfflineMapPackMetadata       `json:"map_pack,omitempty"`
+	TrekkingTrail         *DestinationTrail             `json:"trekking_trail,omitempty"`
 }
 
 // TariffsResponse respon rincian tarif resmi Perda destinasi

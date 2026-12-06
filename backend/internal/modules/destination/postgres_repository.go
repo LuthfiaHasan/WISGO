@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lib/pq"
+
 	"github.com/LuthfiaHasan/WISGO/backend/internal/models"
 )
 
@@ -98,14 +100,13 @@ func (r *postgresRepository) FindAllWithSpatial(params SpatialFilterParams) []mo
 		// Fallback ke query tanpa kolom baru jika migrasi 000005 belum dijalankan
 		return r.fallback.FindAllWithSpatial(params)
 	}
-	defer rows.Close()
 
 	qCatID := strings.ToLower(strings.TrimSpace(params.CategoryID))
 	qCat := strings.ToLower(strings.TrimSpace(params.Category))
 	qSignal := strings.ToLower(strings.TrimSpace(params.Signal))
 	qVerStatus := strings.ToLower(strings.TrimSpace(params.VerificationStatus))
 
-	var results []models.Destination
+	var candidates []models.Destination
 	for rows.Next() {
 		var d models.Destination
 		if err := rows.Scan(
@@ -134,21 +135,34 @@ func (r *postgresRepository) FindAllWithSpatial(params SpatialFilterParams) []mo
 				continue
 			}
 
-			r.populateRelations(&d)
-
-			if qSignal != "" && d.MedanIndicator != nil {
-				if !strings.Contains(strings.ToLower(d.MedanIndicator.CellularSignal), qSignal) {
-					continue
-				}
-			}
-
-			if params.HasUserGPS {
-				d.DistanceKm = CalculateSpatialDistanceKm(params.UserLat, params.UserLng, d.Latitude, d.Longitude)
-				d.TravelTimeMin = EstimateSumbarTravelMinutes(d.DistanceKm)
-			}
-
-			results = append(results, d)
+			candidates = append(candidates, d)
 		}
+	}
+	// Tutup cursor induk SEBELUM menjalankan batch query relasi agar tidak menahan koneksi pool
+	_ = rows.Close()
+
+	if len(candidates) == 0 {
+		return []models.Destination{}
+	}
+
+	// Muat seluruh relasi (medan, tips, tarif, panorama, ulasan) dalam O(1) batch query (anti N+1)
+	r.populateRelationsBatch(candidates)
+
+	results := make([]models.Destination, 0, len(candidates))
+	for i := range candidates {
+		d := candidates[i]
+		if qSignal != "" && d.MedanIndicator != nil {
+			if !strings.Contains(strings.ToLower(d.MedanIndicator.CellularSignal), qSignal) {
+				continue
+			}
+		}
+
+		if params.HasUserGPS {
+			d.DistanceKm = CalculateSpatialDistanceKm(params.UserLat, params.UserLng, d.Latitude, d.Longitude)
+			d.TravelTimeMin = EstimateSumbarTravelMinutes(d.DistanceKm)
+		}
+
+		results = append(results, d)
 	}
 
 	if params.HasUserGPS {
@@ -157,6 +171,76 @@ func (r *postgresRepository) FindAllWithSpatial(params SpatialFilterParams) []mo
 		})
 	}
 
+	return results
+}
+
+// FindByIDsLite memuat banyak destinasi sekaligus dalam 1 SQL query ringan (tanpa relasi berat),
+// dipakai oleh optimasi TSP dan lookup koordinat massal agar bebas N+1.
+func (r *postgresRepository) FindByIDsLite(ids []string) []models.Destination {
+	if len(ids) == 0 {
+		return nil
+	}
+	lowerKeys := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if k := strings.ToLower(strings.TrimSpace(id)); k != "" {
+			lowerKeys = append(lowerKeys, k)
+		}
+	}
+	if len(lowerKeys) == 0 {
+		return nil
+	}
+
+	rows, err := r.db.Query(`
+		SELECT
+			d.id, d.slug, d.name, COALESCE(d.category_id, ''), d.category, d.city_regency, d.description,
+			d.latitude, d.longitude, d.elevation_m, d.cover_image, d.crowd_level,
+			d.distance_km, d.travel_time_min, d.estimated_cost, d.is_hidden_gem,
+			COALESCE(d.verification_status, 'verified'),
+			d.qr_placard_code, d.opening_hours, d.created_at, d.updated_at
+		FROM destinations d
+		WHERE LOWER(d.id) = ANY($1) OR LOWER(d.slug) = ANY($1) OR LOWER(d.qr_placard_code) = ANY($1);
+	`, pq.Array(lowerKeys))
+	if err != nil {
+		return r.fallback.FindByIDsLite(ids)
+	}
+	defer rows.Close()
+
+	lookup := make(map[string]models.Destination, len(lowerKeys)*2)
+	for rows.Next() {
+		var d models.Destination
+		if err := rows.Scan(
+			&d.ID, &d.Slug, &d.Name, &d.CategoryID, &d.Category, &d.CityRegency, &d.Description,
+			&d.Latitude, &d.Longitude, &d.ElevationM, &d.CoverImage, &d.CrowdLevel,
+			&d.DistanceKm, &d.TravelTimeMin, &d.EstimatedCost, &d.IsHiddenGem,
+			&d.VerificationStatus,
+			&d.QRPlacardCode, &d.OpeningHours, &d.CreatedAt, &d.UpdatedAt,
+		); err == nil {
+			if d.CategoryID == "" || !strings.HasPrefix(d.CategoryID, "cat-") {
+				d.CategoryID = mapCategoryNameToID(d.Category, d.Name, d.IsHiddenGem)
+			}
+			d.Category = mapCategoryIDToName(d.CategoryID)
+			lookup[strings.ToLower(d.ID)] = d
+			if d.Slug != "" {
+				lookup[strings.ToLower(d.Slug)] = d
+			}
+			if d.QRPlacardCode != "" {
+				lookup[strings.ToLower(d.QRPlacardCode)] = d
+			}
+		}
+	}
+
+	results := make([]models.Destination, 0, len(ids))
+	seen := make(map[string]bool, len(ids))
+	for _, rawID := range ids {
+		key := strings.ToLower(strings.TrimSpace(rawID))
+		if d, ok := lookup[key]; ok && !seen[d.ID] {
+			seen[d.ID] = true
+			results = append(results, d)
+		}
+	}
+	if len(results) == 0 {
+		return r.fallback.FindByIDsLite(ids)
+	}
 	return results
 }
 
@@ -550,17 +634,236 @@ func (r *postgresRepository) populateRelations(d *models.Destination) {
 	}
 }
 
+// populateRelationsBatch memuat seluruh relasi untuk banyak destinasi sekaligus dalam
+// tepat 5 batch SQL query tetap (O(1), anti N+1) + cuaca non-blocking.
+func (r *postgresRepository) populateRelationsBatch(dests []models.Destination) {
+	if len(dests) == 0 {
+		return
+	}
+
+	destIDs := make([]string, 0, len(dests))
+	for i := range dests {
+		destIDs = append(destIDs, dests[i].ID)
+	}
+	idArray := pq.Array(destIDs)
+
+	// 1. Batch Indikator Medan (1 query)
+	medanMap := make(map[string]*models.MedanIndicator, len(dests))
+	mRows, err := r.db.Query(`
+		SELECT id, destination_id, vehicle_access, trekking_level, cellular_signal, facilities, guide_need,
+		       COALESCE(terrain_note, ''), COALESCE(facilities_list, '[]'::jsonb)
+		FROM indikator_medan
+		WHERE destination_id = ANY($1);
+	`, idArray)
+	if err == nil {
+		for mRows.Next() {
+			var m models.MedanIndicator
+			var terrainNote sql.NullString
+			var facListJSON []byte
+			if scanErr := mRows.Scan(
+				&m.ID, &m.DestinationID, &m.VehicleAccess, &m.TrekkingLevel, &m.CellularSignal, &m.Facilities, &m.GuideNeed,
+				&terrainNote, &facListJSON,
+			); scanErr == nil && m.ID != "" {
+				if terrainNote.Valid {
+					m.TerrainNote = terrainNote.String
+				}
+				if parsed := ParseFacilitiesListJSON(facListJSON); len(parsed) > 0 {
+					m.FacilitiesList = parsed
+				}
+				mc := m
+				medanMap[m.DestinationID] = &mc
+			}
+		}
+		_ = mRows.Close()
+	} else {
+		mRowsFb, errFb := r.db.Query(`
+			SELECT id, destination_id, vehicle_access, trekking_level, cellular_signal, facilities, guide_need
+			FROM indikator_medan
+			WHERE destination_id = ANY($1);
+		`, idArray)
+		if errFb == nil {
+			for mRowsFb.Next() {
+				var m models.MedanIndicator
+				if scanErr := mRowsFb.Scan(
+					&m.ID, &m.DestinationID, &m.VehicleAccess, &m.TrekkingLevel, &m.CellularSignal, &m.Facilities, &m.GuideNeed,
+				); scanErr == nil && m.ID != "" {
+					mc := m
+					medanMap[m.DestinationID] = &mc
+				}
+			}
+			_ = mRowsFb.Close()
+		}
+	}
+
+	// 2. Batch Aturan Destinasi / Tips (1 query)
+	tipsMap := make(map[string][]models.LocalTip, len(dests))
+	tipRows, err := r.db.Query(`
+		SELECT id, destination_id, category_id, title, content
+		FROM aturan_destinasi
+		WHERE destination_id = ANY($1);
+	`, idArray)
+	if err != nil {
+		tipRows, err = r.db.Query(`
+			SELECT id, destination_id, category_id, title, aturan
+			FROM aturan_destinasi
+			WHERE destination_id = ANY($1);
+		`, idArray)
+	}
+	if err == nil {
+		for tipRows.Next() {
+			var t models.LocalTip
+			var catID sql.NullString
+			if scanErr := tipRows.Scan(&t.ID, &t.DestinationID, &catID, &t.Title, &t.Aturan); scanErr == nil {
+				if catID.Valid {
+					t.CategoryID = catID.String
+					t.Category = catID.String
+				}
+				t.Content = t.Aturan
+				t.IsImportant = true
+				tipsMap[t.DestinationID] = append(tipsMap[t.DestinationID], t)
+			}
+		}
+		_ = tipRows.Close()
+	}
+
+	// 3. Batch Official Tariffs (1 query)
+	tariffsMap := make(map[string][]models.OfficialTariff, len(dests))
+	trfRows, err := r.db.Query(`
+		SELECT id, destination_id, category_id, item_name, COALESCE(sub_note, ''), price,
+		       COALESCE(fair_max_price_idr, price), unit, COALESCE(tariff_type, 'Resmi Perda'), regulation_ref
+		FROM official_tariffs
+		WHERE destination_id = ANY($1);
+	`, idArray)
+	if err == nil {
+		for trfRows.Next() {
+			var trf models.OfficialTariff
+			var catID sql.NullString
+			if scanErr := trfRows.Scan(
+				&trf.ID, &trf.DestinationID, &catID, &trf.ItemName, &trf.SubNote, &trf.Price,
+				&trf.FairMaxPrice, &trf.Unit, &trf.TariffType, &trf.RegulationRef,
+			); scanErr == nil {
+				if catID.Valid {
+					trf.CategoryID = catID.String
+					trf.Category = catID.String
+				}
+				tariffsMap[trf.DestinationID] = append(tariffsMap[trf.DestinationID], trf)
+			}
+		}
+		_ = trfRows.Close()
+	} else {
+		trfRowsFb, errFb := r.db.Query(`
+			SELECT id, destination_id, category_id, item_name, price, unit, regulation_ref
+			FROM official_tariffs
+			WHERE destination_id = ANY($1);
+		`, idArray)
+		if errFb == nil {
+			for trfRowsFb.Next() {
+				var trf models.OfficialTariff
+				var catID sql.NullString
+				if scanErr := trfRowsFb.Scan(
+					&trf.ID, &trf.DestinationID, &catID, &trf.ItemName, &trf.Price, &trf.Unit, &trf.RegulationRef,
+				); scanErr == nil {
+					if catID.Valid {
+						trf.CategoryID = catID.String
+						trf.Category = catID.String
+					}
+					tariffsMap[trf.DestinationID] = append(tariffsMap[trf.DestinationID], trf)
+				}
+			}
+			_ = trfRowsFb.Close()
+		}
+	}
+
+	// 4. Batch Panorama Scenes 360° (1 query)
+	scenesMap := make(map[string][]models.Scene360, len(dests))
+	scRows, err := r.db.Query(`
+		SELECT id, destination_id, title, scene_type, panorama_url, upload_format, spatial_audio_url, initial_pitch, initial_yaw, is_default_scene
+		FROM panorama_scenes
+		WHERE destination_id = ANY($1)
+		ORDER BY is_default_scene DESC, id ASC;
+	`, idArray)
+	if err == nil {
+		for scRows.Next() {
+			var sc models.Scene360
+			if scanErr := scRows.Scan(
+				&sc.ID, &sc.DestinationID, &sc.Title, &sc.Type, &sc.PanoramaURL,
+				&sc.UploadFormat, &sc.SpatialAudioURL, &sc.InitialPitch, &sc.InitialYaw, &sc.IsDefaultScene,
+			); scanErr == nil {
+				scenesMap[sc.DestinationID] = append(scenesMap[sc.DestinationID], sc)
+			}
+		}
+		_ = scRows.Close()
+	}
+
+	// 5. Batch Destination Reviews (1 query)
+	reviewsMap := LoadDestinationReviewsBatch(r.db, destIDs)
+
+	// Gabungkan seluruh hasil batch di memori (0 query SQL tambahan)
+	for i := range dests {
+		d := &dests[i]
+		if m, ok := medanMap[d.ID]; ok {
+			d.MedanIndicator = m
+		}
+		if tips, ok := tipsMap[d.ID]; ok {
+			d.Tips = tips
+		}
+		if trfs, ok := tariffsMap[d.ID]; ok {
+			d.Tariffs = trfs
+		}
+		if scs, ok := scenesMap[d.ID]; ok {
+			d.Scenes360 = scs
+		}
+		if revs, ok := reviewsMap[d.ID]; ok && len(revs) > 0 {
+			d.Reviews = revs
+		} else {
+			d.Reviews = fallbackDestinationReviews(d.ID, d.Name, d.CityRegency)
+		}
+
+		// EnrichDestinationFullDetail tidak akan melakukan query DB lagi karena d.Reviews sudah terisi & userID == ""
+		EnrichDestinationFullDetail(d, "")
+
+		// Cuaca non-blocking (cache/fallback langsung + background warm)
+		if d.Weather == nil {
+			d.Weather = GetCachedOrFallbackWeather(d.Latitude, d.Longitude, d.CityRegency)
+			if d.Weather != nil {
+				d.WeatherStatus = d.Weather.WeatherStatus
+			}
+		}
+	}
+}
+
 func (r *postgresRepository) GetCategories() []models.Category {
 	categories := models.GetDefaultCategories()
-	allDests := r.FindAllWithSpatial(SpatialFilterParams{})
-	if len(allDests) > 0 {
-		counts := make(map[string]int)
-		for _, d := range allDests {
-			counts[d.CategoryID]++
+
+	rows, err := r.db.Query(`
+		SELECT COALESCE(category_id, ''), COALESCE(category, ''), COALESCE(name, ''), COALESCE(is_hidden_gem, FALSE)
+		FROM destinations
+		WHERE COALESCE(verification_status, 'verified') = 'verified' OR verification_status = '';
+	`)
+	if err != nil {
+		return r.fallback.GetCategories()
+	}
+	defer rows.Close()
+
+	counts := make(map[string]int)
+	total := 0
+	for rows.Next() {
+		var catID, catName, name string
+		var isHiddenGem bool
+		if err := rows.Scan(&catID, &catName, &name, &isHiddenGem); err == nil {
+			if catID == "" || !strings.HasPrefix(catID, "cat-") {
+				catID = mapCategoryNameToID(catName, name, isHiddenGem)
+			}
+			counts[catID]++
+			total++
 		}
-		for i := range categories {
-			categories[i].DestinationCount = counts[categories[i].ID]
-		}
+	}
+	if total == 0 {
+		return r.fallback.GetCategories()
+	}
+
+	for i := range categories {
+		categories[i].DestinationCount = counts[categories[i].ID]
 	}
 	return categories
 }

@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:path_provider/path_provider.dart';
+import '../../../../core/config/mapbox_config.dart';
 
 Directory? _cachedDir;
 final Map<String, Uint8List> _memHotCache = <String, Uint8List>{};

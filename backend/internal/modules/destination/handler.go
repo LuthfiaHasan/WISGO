@@ -54,9 +54,12 @@ func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	rg.GET("/destinations/:id/offline-bundle", h.GetOfflineBundle)
 	rg.GET("/offline-maps/regions", h.GetOfflineMapRegions)
 	rg.GET("/offline-maps/estimate", h.GetOfflineMapEstimate)
+	rg.GET("/offline-maps/trails", h.GetAllDestinationTrails)
 	rg.GET("/offline-maps/my-areas", h.GetUserOfflineMaps)
 	rg.POST("/offline-maps/my-areas", h.PostSaveUserOfflineMap)
 	rg.DELETE("/offline-maps/my-areas/:id", h.DeleteUserOfflineMap)
+	rg.GET("/destinations/:id/trail", h.GetDestinationTrail)
+	rg.POST("/destinations/:id/trail", h.PostUpsertDestinationTrail)
 	rg.GET("/destinations/:id/reviews", h.GetDestinationReviews)
 	rg.POST("/destinations/:id/reviews", h.PostDestinationReview)
 	rg.POST("/destinations/:id/reviews/unlock", h.PostUnlockDestinationReview)
@@ -260,12 +263,18 @@ func (h *Handler) GetOfflineBundle(c *gin.Context) {
 // GetOfflineMapRegions GET /api/v1/offline-maps/regions
 func (h *Handler) GetOfflineMapRegions(c *gin.Context) {
 	regions := h.service.GetOfflineMapRegions()
+	mapboxToken := ResolveMapboxPublicToken()
+	provider, tileURL := ResolveActiveOfflineTileConfig()
 	c.JSON(http.StatusOK, gin.H{
-		"status":             "ok",
-		"download_strategy":  "HYBRID_CLIENT_TILE_DOWNLOAD",
-		"supported_radii_km": SupportedOfflineRadiiKm,
-		"total_regions":      len(regions),
-		"regions":            regions,
+		"status":              "ok",
+		"download_strategy":   "HYBRID_CLIENT_TILE_DOWNLOAD",
+		"mapbox_enabled":      mapboxToken != "",
+		"mapbox_public_token": mapboxToken,
+		"active_provider":     provider,
+		"active_tile_url":     tileURL,
+		"supported_radii_km":  SupportedOfflineRadiiKm,
+		"total_regions":       len(regions),
+		"regions":             regions,
 	})
 }
 
@@ -329,6 +338,59 @@ func (h *Handler) DeleteUserOfflineMap(c *gin.Context) {
 		"status":  "deleted",
 		"id":      id,
 		"message": fmt.Sprintf("Area peta offline '%s' berhasil dihapus dari daftar cloud.", id),
+	})
+}
+
+// GetAllDestinationTrails GET /api/v1/offline-maps/trails
+func (h *Handler) GetAllDestinationTrails(c *gin.Context) {
+	trails := h.service.ListDestinationTrails()
+	c.JSON(http.StatusOK, gin.H{
+		"status":       "ok",
+		"table":        "destination_trails",
+		"total_trails": len(trails),
+		"trails":       trails,
+	})
+}
+
+// GetDestinationTrail GET /api/v1/destinations/:id/trail
+func (h *Handler) GetDestinationTrail(c *gin.Context) {
+	id := strings.TrimSpace(c.Param("id"))
+	trail, ok := h.service.GetDestinationTrail(id)
+	if !ok || trail == nil {
+		c.JSON(http.StatusNotFound, gin.H{
+			"status":  "not_found",
+			"message": "Belum ada jalur trekking kurasi untuk destinasi ini; gunakan mode routing jalan kaki otomatis.",
+		})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"status": "ok",
+		"table":  "destination_trails",
+		"trail":  trail,
+	})
+}
+
+// PostUpsertDestinationTrail POST /api/v1/destinations/:id/trail
+func (h *Handler) PostUpsertDestinationTrail(c *gin.Context) {
+	id := strings.TrimSpace(c.Param("id"))
+	var req UpsertDestinationTrailRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"status":  "error",
+			"message": "Payload jalur trekking tidak valid.",
+		})
+		return
+	}
+	saved, err := h.service.UpsertDestinationTrail(id, req)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusCreated, gin.H{
+		"status":  "saved",
+		"table":   "destination_trails",
+		"message": fmt.Sprintf("Jalur trekking '%s' (%.1f km, %d checkpoint) berhasil disimpan.", saved.TrailName, saved.DistanceKm, len(saved.Checkpoints)),
+		"trail":   saved,
 	})
 }
 
@@ -1222,14 +1284,20 @@ func (h *Handler) PostSubmitClosureReport(c *gin.Context) {
 		_ = c.Request.ParseMultipartForm(32 << 20)
 		req.DestinationID = strings.TrimSpace(c.PostForm("destination_id"))
 		req.DestinationName = strings.TrimSpace(c.PostForm("destination_name"))
+		req.DestinationTitle = strings.TrimSpace(c.PostForm("destination_title"))
 		req.CityRegency = strings.TrimSpace(c.PostForm("city_regency"))
+		req.Region = strings.TrimSpace(c.PostForm("region"))
 		req.UserID = strings.TrimSpace(c.PostForm("user_id"))
 		req.ReporterName = strings.TrimSpace(c.PostForm("reporter_name"))
 		req.ReporterPhone = strings.TrimSpace(c.PostForm("reporter_phone"))
+		req.ReporterContact = strings.TrimSpace(c.PostForm("reporter_contact"))
 		req.ClosureReason = strings.TrimSpace(c.PostForm("closure_reason"))
+		req.Category = strings.TrimSpace(c.PostForm("category"))
 		req.Description = strings.TrimSpace(c.PostForm("description"))
 		req.PhotoEvidenceURL = strings.TrimSpace(c.PostForm("photo_evidence_url"))
+		req.EvidencePhoto = strings.TrimSpace(c.PostForm("evidence_photo"))
 		req.VideoEvidenceURL = strings.TrimSpace(c.PostForm("video_evidence_url"))
+		req.EvidenceVideo = strings.TrimSpace(c.PostForm("evidence_video"))
 		req.IncidentDate = strings.TrimSpace(c.PostForm("incident_date"))
 		if v, err := strconv.ParseFloat(c.PostForm("latitude"), 64); err == nil {
 			req.Latitude = v

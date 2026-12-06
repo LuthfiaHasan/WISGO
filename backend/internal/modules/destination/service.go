@@ -23,6 +23,9 @@ type Service interface {
 	UpsertUserOfflineMap(req SaveUserOfflineMapRequest) (*UserOfflineMapArea, error)
 	ListUserOfflineMaps(userID string) *UserOfflineMapsSummaryResponse
 	DeleteUserOfflineMap(idOrAreaID, userID string) error
+	ListDestinationTrails() []DestinationTrail
+	GetDestinationTrail(idOrSlugOrName string) (*DestinationTrail, bool)
+	UpsertDestinationTrail(destID string, req UpsertDestinationTrailRequest) (*DestinationTrail, error)
 	CreateCMS(input models.Destination) (models.Destination, error)
 	CreateHiddenGem(input CreateHiddenGemInput) (models.Destination, error)
 	GetPendingSubmissions() []models.Destination
@@ -135,12 +138,16 @@ func (s *service) GetOfflineBundleWithRadius(idOrSlug string, radiusKm float64) 
 	contacts := models.GetDefaultEmergencyContacts()
 	callProtocol := models.GetDefaultEmergencyCallProtocol()
 	mapPack := ComputeOfflineMapPack(dest.Latitude, dest.Longitude, radiusKm)
+	trail, _ := s.GetDestinationTrail(dest.ID)
+	if trail == nil {
+		trail, _ = s.GetDestinationTrail(dest.Name)
+	}
 
 	resp := &OfflineBundleResponse{
 		BundleVersion:         OfflineMapBundleVersion,
 		GeneratedAt:           time.Now().Format(time.RFC3339),
 		LocalStorageSDK:       "Flutter OfflineTileStore + Hive / Sqflite Ready",
-		OfflineBanner:         "⚡ Mode offline aktif · Peta, Tempat & Nomor Darurat siap dibuka tanpa sinyal.",
+		OfflineBanner:         "⚡ Mode offline aktif · Peta, Jalur Trekking, Tempat & Nomor Darurat siap dibuka tanpa sinyal.",
 		Destination:           dest,
 		Scenes360:             dest.Scenes360,
 		MicroMap:              microMap,
@@ -148,6 +155,7 @@ func (s *service) GetOfflineBundleWithRadius(idOrSlug string, radiusKm float64) 
 		EmergencyContacts:     contacts,
 		EmergencyCallProtocol: &callProtocol,
 		MapPack:               mapPack,
+		TrekkingTrail:         trail,
 	}
 
 	if rawBytes, err := json.Marshal(resp); err == nil {

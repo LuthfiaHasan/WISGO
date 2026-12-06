@@ -141,6 +141,9 @@ func (h *Handler) PostReportCrime(c *gin.Context) {
 	if strings.HasPrefix(contentType, "multipart/form-data") {
 		_ = c.Request.ParseMultipartForm(32 << 20)
 		req.DestinationID = c.PostForm("destination_id")
+		req.DestinationName = c.PostForm("destination_name")
+		req.LocationName = c.PostForm("location_name")
+		req.Location = c.PostForm("location")
 		req.UserID = c.PostForm("user_id")
 		req.ReporterName = c.PostForm("reporter_name")
 		req.ReporterContact = c.PostForm("reporter_contact")
@@ -150,11 +153,22 @@ func (h *Handler) PostReportCrime(c *gin.Context) {
 		}
 		req.CrimeCategory = c.PostForm("crime_category")
 		req.IncidentCategory = c.PostForm("incident_category")
+		req.IncidentType = c.PostForm("incident_type")
+		req.ReportType = c.PostForm("report_type")
+		req.Tab = c.PostForm("tab")
+		req.FacilityType = c.PostForm("facility_type")
+		req.JenisFasilitas = c.PostForm("jenis_fasilitas")
 		req.Severity = c.PostForm("severity")
 		req.IncidentTime = c.PostForm("incident_time")
 		req.LocationDetail = c.PostForm("location_detail")
 		req.PhotoEvidence = c.PostForm("photo_evidence")
+		if strings.TrimSpace(req.PhotoEvidence) == "" {
+			req.PhotoEvidence = c.PostForm("photo_evidence_url")
+		}
 		req.VideoEvidence = c.PostForm("video_evidence")
+		if strings.TrimSpace(req.VideoEvidence) == "" {
+			req.VideoEvidence = c.PostForm("video_evidence_url")
+		}
 		req.Description = c.PostForm("description")
 		req.AssignedAuthority = c.PostForm("assigned_authority")
 
@@ -163,6 +177,12 @@ func (h *Handler) PostReportCrime(c *gin.Context) {
 		}
 		if v, err := strconv.ParseFloat(c.PostForm("charged_amount_idr"), 64); err == nil {
 			req.ChargedAmountIDR = v
+		}
+		if v, err := strconv.ParseFloat(c.PostForm("amount"), 64); err == nil {
+			req.Amount = v
+		}
+		if v, err := strconv.ParseFloat(c.PostForm("nominal_pungli"), 64); err == nil {
+			req.NominalPungli = v
 		}
 		if v, err := strconv.ParseFloat(c.PostForm("latitude"), 64); err == nil {
 			req.Latitude = v

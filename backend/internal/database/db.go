@@ -14,9 +14,12 @@ import (
 
 var (
 	// DB instance koneksi global ke PostgreSQL
-	DB          *sql.DB
-	isConnected bool
-	mu          sync.RWMutex
+	DB             *sql.DB
+	isConnected    bool
+	lastPingAt     time.Time
+	lastPingOK     bool
+	healthCheckTTL = 15 * time.Second
+	mu             sync.RWMutex
 )
 
 // InitDB menginisialisasi koneksi PostgreSQL + PostGIS ke Supabase
@@ -29,6 +32,7 @@ func InitDB(cfg *config.Config) (*sql.DB, error) {
 	db, err := sql.Open("postgres", cfg.DatabaseURL)
 	if err != nil {
 		isConnected = false
+		lastPingOK = false
 		log.Printf("[Database ERROR] Gagal membuka driver PostgreSQL: %v", err)
 		return nil, err
 	}
@@ -39,28 +43,47 @@ func InitDB(cfg *config.Config) (*sql.DB, error) {
 
 	if err := db.Ping(); err != nil {
 		isConnected = false
+		lastPingOK = false
 		log.Printf("[Database ERROR] Koneksi database GAGAL / Offline: %v", err)
 		return nil, fmt.Errorf("database offline: %w", err)
 	}
 
 	DB = db
 	isConnected = true
+	lastPingOK = true
+	lastPingAt = time.Now()
 	log.Println("[Database] KONEKSI SUKSES: Terhubung ke PostgreSQL (Supabase Cloud). Database terpusat AKTIF!")
 	return DB, nil
 }
 
-// IsConnected memeriksa apakah status koneksi database saat ini aktif
+// IsConnected memeriksa apakah status koneksi database saat ini aktif.
+// Hasil DB.Ping() di-cache selama healthCheckTTL (15 detik) agar tidak memicu
+// network round-trip berulang di dalam loop/request panas.
 func IsConnected() bool {
 	mu.RLock()
-	defer mu.RUnlock()
+	if !isConnected || DB == nil {
+		mu.RUnlock()
+		return false
+	}
+	if !lastPingAt.IsZero() && time.Since(lastPingAt) < healthCheckTTL {
+		ok := lastPingOK
+		mu.RUnlock()
+		return ok
+	}
+	mu.RUnlock()
+
+	mu.Lock()
+	defer mu.Unlock()
 	if !isConnected || DB == nil {
 		return false
 	}
-	// Ping ringan untuk memastikan koneksi fisik masih hidup
-	if err := DB.Ping(); err != nil {
-		return false
+	if !lastPingAt.IsZero() && time.Since(lastPingAt) < healthCheckTTL {
+		return lastPingOK
 	}
-	return true
+	err := DB.Ping()
+	lastPingAt = time.Now()
+	lastPingOK = err == nil
+	return lastPingOK
 }
 
 // GetDB mengembalikan instance *sql.DB yang aktif

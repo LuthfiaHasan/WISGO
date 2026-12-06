@@ -1,8 +1,30 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
+
+/// Status kunci sinyal satelit GPS yang jujur (tanpa menyamarkan fallback sebagai GPS asli).
+enum GpsFixStatus {
+  /// Sinyal satelit GPS aktif dan baru saja terkunci real-time.
+  locked,
+
+  /// Menggunakan posisi GPS terakhir yang tersimpan di perangkat sambil mencari satelit baru.
+  lastKnown,
+
+  /// Sedang mencari sinyal satelit GPS (belum ada koordinat fix).
+  searching,
+
+  /// Izin lokasi OS/Browser belum diberikan oleh pengguna.
+  permissionDenied,
+
+  /// Layanan GPS/Lokasi di pengaturan perangkat sedang dimatikan.
+  serviceDisabled,
+
+  /// Mode simulasi (Web / Emulator tanpa GPS aktif) memakai titik default Padang.
+  simulated,
+}
 
 /// Layanan Global Pemantau Koneksi Jaringan & GPS Satelit WISGO.
 ///
@@ -10,6 +32,8 @@ import 'package:latlong2/latlong.dart';
 ///   plus dukungan Mode Pesawat / simulasi offline manual.
 /// - Menjaga pelacakan GPS satelit (`geolocator`) tetap aktif meskipun internet
 ///   terputus (chip GPS HP tetap menerima sinyal satelit di area Blank Spot).
+/// - Menggunakan `getLastKnownPosition()` untuk warm-start instan di blank spot
+///   dan membedakan secara jujur antara GPS satelit terkunci vs pencarian vs simulasi.
 /// - Memberi sinyal event `wentOfflineTick` agar aplikasi dapat otomatis
 ///   mengalihkan (auto-redirect) ke Peta Offline saat sinyal hilang.
 class NetworkGpsMonitorService extends ChangeNotifier {
@@ -17,6 +41,7 @@ class NetworkGpsMonitorService extends ChangeNotifier {
   static final NetworkGpsMonitorService instance = NetworkGpsMonitorService._();
 
   static const LatLng kDefaultPadangPosition = LatLng(-0.9471, 100.4172);
+  static const Distance _geoDistance = Distance();
 
   bool _started = false;
   bool _isHardwareOffline = false;
@@ -25,6 +50,8 @@ class NetworkGpsMonitorService extends ChangeNotifier {
 
   LatLng _currentPosition = kDefaultPadangPosition;
   bool _isGpsLocked = false;
+  GpsFixStatus _gpsStatus =
+      kIsWeb ? GpsFixStatus.simulated : GpsFixStatus.searching;
   double? _accuracyMeters;
   double? _headingDegrees;
   final List<LatLng> _trailPoints = <LatLng>[];
@@ -40,6 +67,13 @@ class NetworkGpsMonitorService extends ChangeNotifier {
 
   LatLng get currentPosition => _currentPosition;
   bool get isGpsLocked => _isGpsLocked;
+  GpsFixStatus get gpsStatus => _gpsStatus;
+  bool get hasRealOrCachedFix =>
+      _gpsStatus == GpsFixStatus.locked || _gpsStatus == GpsFixStatus.lastKnown;
+  bool get isUsingFallbackPadang => !hasRealOrCachedFix;
+  bool get needsGpsAction =>
+      _gpsStatus == GpsFixStatus.permissionDenied ||
+      _gpsStatus == GpsFixStatus.serviceDisabled;
   double? get accuracyMeters => _accuracyMeters;
   double? get headingDegrees => _headingDegrees;
   List<LatLng> get trailPoints => List.unmodifiable(_trailPoints);
@@ -66,8 +100,8 @@ class NetworkGpsMonitorService extends ChangeNotifier {
   }
 
   /// Meminta persetujuan izin lokasi OS/Browser secara eksplisit (dipanggil saat
-  /// pengguna menekan tombol "Aktifkan Lokasi" di layar Izin Lokasi), lalu mulai
-  /// melacak GPS satelit sebelum masuk ke Beranda.
+  /// pengguna menekan tombol "Aktifkan Lokasi" di layar Izin Lokasi atau Peta Offline),
+  /// lalu mulai melacak GPS satelit.
   Future<LocationPermission> requestLocationPermissionAndStart() async {
     if (!_started) {
       _started = true;
@@ -76,7 +110,12 @@ class NetworkGpsMonitorService extends ChangeNotifier {
     try {
       final serviceEnabled = await Geolocator.isLocationServiceEnabled();
       if (!serviceEnabled) {
-        _gpsNote = 'GPS Perangkat Nonaktif (Pakai Titik Padang)';
+        _gpsStatus = kIsWeb
+            ? GpsFixStatus.simulated
+            : GpsFixStatus.serviceDisabled;
+        _gpsNote = kIsWeb
+            ? 'Mode Simulasi (Padang) • Layanan Lokasi Nonaktif'
+            : 'GPS Perangkat Nonaktif • Nyalakan Lokasi HP';
         notifyListeners();
         return LocationPermission.denied;
       }
@@ -91,13 +130,29 @@ class NetworkGpsMonitorService extends ChangeNotifier {
           _startSatelliteGpsTracking(requestPermissionIfDenied: false),
         );
       } else {
-        _gpsNote = 'Izin GPS Ditolak (Pakai Titik Padang)';
+        _gpsStatus = kIsWeb
+            ? GpsFixStatus.simulated
+            : GpsFixStatus.permissionDenied;
+        _gpsNote = kIsWeb
+            ? 'Mode Simulasi (Padang) • Izin GPS Ditolak'
+            : 'Izin GPS Ditolak • Ketuk untuk Aktifkan';
         notifyListeners();
       }
       return permission;
     } catch (_) {
       return LocationPermission.denied;
     }
+  }
+
+  /// Membuka pengaturan lokasi/aplikasi OS apabila GPS dimatikan atau izin ditolak permanen.
+  Future<void> openDeviceGpsSettings() async {
+    try {
+      if (_gpsStatus == GpsFixStatus.serviceDisabled) {
+        await Geolocator.openLocationSettings();
+      } else {
+        await Geolocator.openAppSettings();
+      }
+    } catch (_) {}
   }
 
   Future<void> _startConnectivityListener() async {
@@ -125,6 +180,7 @@ class NetworkGpsMonitorService extends ChangeNotifier {
     if (!wasOffline && isOffline && triggerRedirectEvent) {
       _wentOfflineTick++;
     }
+    _refreshNoteForCurrentMode();
     notifyListeners();
   }
 
@@ -135,7 +191,29 @@ class NetworkGpsMonitorService extends ChangeNotifier {
     if (!wasOffline && isOffline && triggerAutoRedirect) {
       _wentOfflineTick++;
     }
+    _refreshNoteForCurrentMode();
     notifyListeners();
+  }
+
+  LocationSettings _buildLocationSettings({
+    int distanceFilter = 5,
+    Duration? timeLimit,
+    bool forceAndroidGpsManager = false,
+  }) {
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      return AndroidSettings(
+        accuracy: LocationAccuracy.high,
+        distanceFilter: distanceFilter,
+        intervalDuration: const Duration(seconds: 3),
+        forceLocationManager: forceAndroidGpsManager,
+        timeLimit: timeLimit,
+      );
+    }
+    return LocationSettings(
+      accuracy: LocationAccuracy.high,
+      distanceFilter: distanceFilter,
+      timeLimit: timeLimit,
+    );
   }
 
   /// Menjalankan pelacakan koordinat satelit GPS (berfungsi 100% tanpa internet).
@@ -145,7 +223,12 @@ class NetworkGpsMonitorService extends ChangeNotifier {
     try {
       final serviceEnabled = await Geolocator.isLocationServiceEnabled();
       if (!serviceEnabled) {
-        _gpsNote = 'GPS Perangkat Nonaktif (Pakai Titik Padang)';
+        _gpsStatus = kIsWeb
+            ? GpsFixStatus.simulated
+            : GpsFixStatus.serviceDisabled;
+        _gpsNote = kIsWeb
+            ? 'Mode Simulasi (Padang) • GPS Browser Nonaktif'
+            : 'GPS Perangkat Nonaktif • Nyalakan Lokasi HP';
         notifyListeners();
         return;
       }
@@ -157,21 +240,35 @@ class NetworkGpsMonitorService extends ChangeNotifier {
       }
       if (permission == LocationPermission.denied ||
           permission == LocationPermission.deniedForever) {
-        _gpsNote = 'Izin GPS Belum Aktif (Pakai Titik Padang)';
+        _gpsStatus = kIsWeb
+            ? GpsFixStatus.simulated
+            : GpsFixStatus.permissionDenied;
+        _gpsNote = kIsWeb
+            ? 'Mode Simulasi (Padang) • Izin Lokasi Belum Aktif'
+            : 'Izin GPS Belum Aktif • Ketuk Aktifkan GPS';
         notifyListeners();
         return;
       }
 
-      // Ambil posisi awal dengan cepat
-      try {
-        final pos = await Geolocator.getCurrentPosition(
-          locationSettings: const LocationSettings(
-            accuracy: LocationAccuracy.high,
-            timeLimit: Duration(seconds: 6),
-          ),
-        );
-        _updateGpsPosition(pos);
-      } catch (_) {}
+      // 1. Warm-start instan dari posisi terakhir yang tersimpan di chip/OS (0ms di blank spot)
+      if (!kIsWeb && !_isGpsLocked) {
+        try {
+          final last = await Geolocator.getLastKnownPosition();
+          if (last != null && !_isGpsLocked) {
+            _currentPosition = LatLng(last.latitude, last.longitude);
+            _accuracyMeters = last.accuracy;
+            _lastFixAt = last.timestamp;
+            _gpsStatus = GpsFixStatus.lastKnown;
+            _gpsNote =
+                'Posisi Terakhir (±${last.accuracy.round()}m) • Mencari Satelit GPS…';
+            notifyListeners();
+          } else if (!_isGpsLocked) {
+            _gpsStatus = GpsFixStatus.searching;
+            _gpsNote = 'Mencari Sinyal Satelit GPS…';
+            notifyListeners();
+          }
+        } catch (_) {}
+      }
 
       // Streaming posisi GPS satelit berkelanjutan (tetap jalan saat sinyal hilang, sensitif 3 m)
       _gpsSub?.cancel();
@@ -189,10 +286,39 @@ class NetworkGpsMonitorService extends ChangeNotifier {
     }
   }
 
+  Future<bool> _fetchSingleGpsFix() async {
+    try {
+      final pos = await Geolocator.getCurrentPosition(
+        locationSettings: _buildLocationSettings(
+          timeLimit: const Duration(seconds: 7),
+          forceAndroidGpsManager: false,
+        ),
+      );
+      _updateGpsPosition(pos);
+      return true;
+    } catch (_) {
+      // Fallback khusus Android saat sinyal internet mati: paksa baca hardware GPS LocationManager
+      if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+        try {
+          final pos = await Geolocator.getCurrentPosition(
+            locationSettings: _buildLocationSettings(
+              timeLimit: const Duration(seconds: 10),
+              forceAndroidGpsManager: true,
+            ),
+          );
+          _updateGpsPosition(pos);
+          return true;
+        } catch (_) {}
+      }
+      return false;
+    }
+  }
+
   void _updateGpsPosition(Position pos) {
     final nextPos = LatLng(pos.latitude, pos.longitude);
     _currentPosition = nextPos;
     _isGpsLocked = true;
+    _gpsStatus = GpsFixStatus.locked;
     _accuracyMeters = pos.accuracy;
     if (pos.heading >= 0 && pos.speed > 0.3) {
       _headingDegrees = pos.heading;
@@ -215,19 +341,60 @@ class NetworkGpsMonitorService extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Meminta pembaruan posisi GPS satu kali (misal saat pengguna mengetuk tombol Pusatkan).
-  Future<LatLng> refreshLocationNow() async {
+  void _refreshNoteForCurrentMode() {
+    if (_gpsStatus == GpsFixStatus.locked) {
+      final acc = _accuracyMeters != null ? '±${_accuracyMeters!.round()}m' : '';
+      _gpsNote = isOffline
+          ? 'GPS Satelit Terkunci (Offline${acc.isNotEmpty ? ' • $acc' : ''})'
+          : 'GPS Satelit Aktif${acc.isNotEmpty ? ' ($acc)' : ''}';
+    } else if (_gpsStatus == GpsFixStatus.lastKnown) {
+      final acc = _accuracyMeters != null ? '±${_accuracyMeters!.round()}m' : '';
+      _gpsNote =
+          'Posisi Terakhir${acc.isNotEmpty ? ' ($acc)' : ''} • Mencari Satelit GPS…';
+    }
+  }
+
+  /// Meminta pembaruan posisi GPS satu kali (misal saat pengguna mengetuk tombol Lokasi Saya).
+  /// Jika `requestPermission: true` dan izin belum aktif, akan meminta izin OS terlebih dahulu.
+  Future<LatLng> refreshLocationNow({bool requestPermission = false}) async {
     try {
-      final permission = await Geolocator.checkPermission();
+      final serviceEnabled = await Geolocator.isLocationServiceEnabled();
+      if (!serviceEnabled) {
+        _gpsStatus = kIsWeb
+            ? GpsFixStatus.simulated
+            : GpsFixStatus.serviceDisabled;
+        _gpsNote = kIsWeb
+            ? 'Mode Simulasi (Padang) • GPS Nonaktif'
+            : 'GPS Perangkat Nonaktif • Nyalakan Lokasi HP';
+        notifyListeners();
+        return _currentPosition;
+      }
+
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied && requestPermission) {
+        permission = await Geolocator.requestPermission();
+      }
       if (permission == LocationPermission.always ||
           permission == LocationPermission.whileInUse) {
-        final pos = await Geolocator.getCurrentPosition(
-          locationSettings: const LocationSettings(
-            accuracy: LocationAccuracy.high,
-            timeLimit: Duration(seconds: 5),
-          ),
-        );
-        _updateGpsPosition(pos);
+        if (!_isGpsLocked && _gpsStatus != GpsFixStatus.lastKnown) {
+          _gpsStatus = GpsFixStatus.searching;
+          _gpsNote = 'Mencari Sinyal Satelit GPS…';
+          notifyListeners();
+        }
+        await _fetchSingleGpsFix();
+        if (_gpsSub == null) {
+          unawaited(
+            _startSatelliteGpsTracking(requestPermissionIfDenied: false),
+          );
+        }
+      } else {
+        _gpsStatus = kIsWeb
+            ? GpsFixStatus.simulated
+            : GpsFixStatus.permissionDenied;
+        _gpsNote = kIsWeb
+            ? 'Mode Simulasi (Padang) • Izin Lokasi Belum Aktif'
+            : 'Izin GPS Belum Aktif • Ketuk Aktifkan GPS';
+        notifyListeners();
       }
     } catch (_) {}
     return _currentPosition;
@@ -236,6 +403,7 @@ class NetworkGpsMonitorService extends ChangeNotifier {
   void disposeStreams() {
     _connSub?.cancel();
     _gpsSub?.cancel();
+    _gpsSub = null;
     _started = false;
   }
 }

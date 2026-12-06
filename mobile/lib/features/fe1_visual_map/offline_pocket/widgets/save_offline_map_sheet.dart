@@ -91,7 +91,9 @@ class _SaveOfflineMapSheetState extends State<_SaveOfflineMapSheet> {
   @override
   Widget build(BuildContext context) {
     final dest = widget.destination;
-    final savedArea = _service.findArea(dest.id, areaName: dest.name);
+    final foundArea = _service.findArea(dest.id, areaName: dest.name);
+    final savedArea =
+        (foundArea != null && !foundArea.needsLocalDownload) ? foundArea : null;
     final estimate = _service.estimateDownload(
       center: _destCenter,
       radiusKm: _selectedRadiusKm,
@@ -185,7 +187,7 @@ class _SaveOfflineMapSheetState extends State<_SaveOfflineMapSheet> {
                           ),
                         ),
                         Text(
-                          '${dest.cityRegency} • Peta + Info Wisata + Tarif',
+                          '${dest.cityRegency} • Peta + Rute OSRM + GPS Offline',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(

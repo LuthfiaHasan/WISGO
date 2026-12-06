@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+import '../../../../core/config/mapbox_config.dart';
 
 final Map<String, Uint8List> _webTileCache = <String, Uint8List>{};
 
