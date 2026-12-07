@@ -12232,18 +12232,6 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                                         );
                                         return;
                                       }
-                                      if (idx == 4 && !ApiConfig.isAuthenticated) {
-                                        final loggedIn = await Navigator.of(context).push<bool>(
-                                          MaterialPageRoute<bool>(
-                                            builder: (_) => const LoginScreen(),
-                                          ),
-                                        );
-                                        if (!mounted) return;
-                                        if (loggedIn == true || ApiConfig.isAuthenticated) {
-                                          setState(() => _activeTabIndex = 4);
-                                        }
-                                        return;
-                                      }
                                       final wasOtherTab = _activeTabIndex != 0;
                                       setState(() => _activeTabIndex = idx);
                                       if (idx == 0 && wasOtherTab) {
