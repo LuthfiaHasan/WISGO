@@ -10,11 +10,14 @@ export { parsePointGeog, formatPointGeog };
 // 0. KANONIK ENUM & KONSTANTA DOMAIN
 // ============================================================================
 export type MasterDestinationCategory =
-  | 'Alam & Geopark'
+  | 'Gunung & Alam'
+  | 'Pantai & Bahari'
+  | 'Air Terjun'
   | 'Budaya & Nagari'
   | 'Hidden Gem'
   | 'Religi'
-  | 'Kuliner';
+  | 'Kuliner'
+  | 'Alam & Geopark';
 
 export type DenahPointCategory =
   | 'PARKIR'
@@ -22,18 +25,56 @@ export type DenahPointCategory =
   | 'MUSHOLLA'
   | 'LOKET';
 
-export type TariffCategoryType =
-  | 'Tiket Masuk'
-  | 'Parkir Kendaraan'
-  | 'Sewa Perahu & Bendi'
-  | 'Jasa Pemandu Pokdarwis'
-  | string;
+export type TrailCheckpointType =
+  | 'trailhead'
+  | 'checkpoint'
+  | 'water'
+  | 'danger'
+  | 'destination';
 
-export type PungliStatus =
-  | 'Masuk'
-  | 'Diverifikasi'
-  | 'Ditindaklanjuti'
-  | 'Selesai';
+export interface TrailCheckpoint {
+  name: string;
+  type: TrailCheckpointType | string;
+  lat: number;
+  lng: number;
+  km_from_start: number;
+  note?: string;
+}
+
+export interface DestinationTrail {
+  id: string;
+  destination_id: string;
+  trail_name: string;
+  trailhead_name: string;
+  trailhead_lat: number;
+  trailhead_lng: number;
+  distance_km: number;
+  estimated_walk_minutes: number;
+  elevation_gain_m: number;
+  difficulty: string;
+  guide_required: boolean;
+  water_sources_note?: string;
+  safety_notes?: string;
+  waypoints: [number, number][];
+  checkpoints: TrailCheckpoint[];
+  updated_at?: string;
+}
+
+export interface UpsertDestinationTrailRequest {
+  trail_name: string;
+  trailhead_name: string;
+  trailhead_lat: number;
+  trailhead_lng: number;
+  distance_km: number;
+  estimated_walk_minutes: number;
+  elevation_gain_m: number;
+  difficulty: string;
+  guide_required: boolean;
+  water_sources_note: string;
+  safety_notes: string;
+  waypoints: [number, number][];
+  checkpoints: TrailCheckpoint[];
+}
 
 export type HazardSeverity =
   | 'Normal'
@@ -47,6 +88,7 @@ export type EmergencyAgencyType =
   | 'Damkar'
   | 'Basarnas'
   | 'Kepolisian'
+  | 'Satpol PP / Pengaduan'
   | 'Medis';
 
 export type SosStatus =
@@ -55,7 +97,7 @@ export type SosStatus =
   | 'Evakuasi Selesai'
   | string;
 
-export type JejakWisgoSource = 'GPS_CHECKIN' | 'TRIP_GO' | 'TICKET_SCAN';
+export type JejakWisgoSource = 'GPS_CHECKIN' | 'TRIP_GO';
 
 export type MinangPolitenessLevel =
   | 'Kato Mandaki'
@@ -70,9 +112,7 @@ export type MinangPhraseCategory =
   | 'Arah & Navigasi'
   | string;
 
-export type CrowdLevel = 'Sepi' | 'Sedang' | 'Ramai';
 export type CultureEventCategory = string;
-export type CultureEventStatus = 'Akan Datang' | 'Sedang Berlangsung' | 'Selesai' | string;
 export type OpenTripStatus = 'Terverifikasi' | 'Menunggu' | 'Ditangguhkan' | string;
 export type ChallengeCategoryType = string;
 export type ChallengeRewardType = string;
@@ -95,7 +135,7 @@ export interface Category {
   icon_url?: string;
   module_type:
     | 'destination'
-    | 'tariff'
+    | 'facility'
     | 'rule'
     | 'new_tour'
     | 'visit_point'
@@ -142,26 +182,7 @@ export type DestinationTip = AturanDestinasi;
 export type LocalTip = AturanDestinasi;
 
 // ============================================================================
-// 4. TARIF RESMI PERDA (official_tariffs)
-// ============================================================================
-export interface OfficialTariff {
-  id: string;
-  destination_id: string;
-  category_id?: string;
-  category?: TariffCategoryType;
-  item_name: string;
-  sub_note?: string;
-  price: number;
-  fair_price_min?: number;
-  fair_price_max?: number;
-  fair_max_price_idr?: number;
-  unit: string;
-  tariff_type?: 'Resmi Perda' | 'Karcis Resmi' | 'Batas Wajar' | string;
-  regulation_ref: string;
-}
-
-// ============================================================================
-// 5. SCENE PANORAMA 360° BERSIH (panorama_scenes — Pure Panorama View)
+// 4. SCENE PANORAMA 360° BERSIH (panorama_scenes — Pure Panorama View)
 // ============================================================================
 export interface PanoramaScene {
   id: string;
@@ -193,18 +214,8 @@ export interface DenahPoint {
 }
 
 // ============================================================================
-// 7. CHECK POINT LOKASI & CUACA DESTINASI
+// 6. CUACA DESTINASI (BMKG Nowcast RSS & Open-Meteo — Info Destinasi)
 // ============================================================================
-export interface DestinationCheckpoint {
-  id: string;
-  destination_id: string;
-  name: string;
-  latitude?: number;
-  longitude?: number;
-  is_mandatory_challenge?: boolean;
-  notes?: string;
-}
-
 export interface DestinationWeatherSnapshot {
   city_regency: string;
   temperature_c: number;
@@ -264,6 +275,8 @@ export interface DestinationClosureReport {
   description: string;
   photo_evidence?: string;
   photo_evidence_url?: string;
+  video_evidence_url?: string;
+  incident_date?: string;
   reporter_name: string;
   reporter_phone?: string;
   latitude?: number;
@@ -304,24 +317,18 @@ export interface Destination {
   submitted_by_user_id?: string;
   submitted_by_name?: string;
   contributors?: DestinationContributor[];
-  crowd_level: CrowdLevel;
-  distance_km: number;
-  travel_time_min: number;
-  estimated_cost: number;
-  ticket_price_summary?: string;
+  distance_km?: number;
   is_hidden_gem?: boolean;
-  qr_placard_code?: string;
   opening_hours?: string;
   difficulty?: DestinationDifficulty;
   checkin_points?: number;
+  checkin_radius_m?: number;
   icon_key?: string;
   icon_asset?: string;
   operational_status?: DestinationOperationalStatus;
   closure_reason?: string;
   closed_at?: string;
   sub_region?: string;
-  duration_text?: string;
-  perda_ref?: string;
   rating?: number;
   reviews_count?: number;
   is_new_highlight?: boolean;
@@ -337,79 +344,9 @@ export interface Destination {
   medan_indicator?: IndikatorMedan;
   aturan_destinasi?: AturanDestinasi[];
   tips?: AturanDestinasi[];
-  tariffs?: OfficialTariff[];
-  official_tariffs?: OfficialTariff[];
   scenes_360?: PanoramaScene[];
   denah_points?: DenahPoint[];
-  checkpoints?: DestinationCheckpoint[];
-}
-
-// ============================================================================
-// 9. GAODE BEHAVIOR RANKINGS (gaode_behavior_rankings)
-// ============================================================================
-export interface GaodeBehaviorRanking {
-  id: string;
-  destination_id: string;
-  category_id: string;
-  category: MasterDestinationCategory | string;
-  name: string;
-  destination_name?: string;
-  city_regency: string;
-  rank_position: number;
-  current_rank: number;
-  previous_rank: number;
-  gaode_authenticity_score: number;
-  calculated_gaode_score: number;
-  active_nav_count_30d: number;
-  weekly_visits: number;
-  avg_dwell_time_min: number;
-  avg_dwell_hours: number;
-  return_visit_rate_pct: number;
-  satisfaction_rate: number;
-  pungli_free_index: number;
-  medan_score: number;
-  anti_fake_review_verified: boolean;
-  trending_badge: string;
-  trend: 'up' | 'down' | 'same';
-  updated_at: string;
-}
-export type GaodeRankingItem = GaodeBehaviorRanking;
-
-export interface GaodeWeightConfig {
-  satisfaction_weight: number;
-  pungli_free_weight: number;
-  medan_access_weight: number;
-  visit_volume_weight: number;
-}
-
-// ============================================================================
-// 10. LAPORAN PUNGLI & FASILITAS RUSAK (pungli_reports)
-// ============================================================================
-export interface PungliReport {
-  id: string;
-  ticket_code: string;
-  user_id?: string;
-  destination_id: string;
-  destination_name: string;
-  kab_kota: string;
-  tariff_id?: string | null;
-  report_type?: 'pungli' | 'fasilitas';
-  incident_category: string;
-  charged_amount_idr: number;
-  official_perda_price_idr: number;
-  overcharge_amount_idr: number;
-  photo_evidence: string;
-  latitude: number;
-  longitude: number;
-  incident_geog?: string | null;
-  reporter_name: string;
-  reporter_phone?: string;
-  description: string;
-  status: PungliStatus;
-  verified_by_admin_id?: string | null;
-  admin_action_notes?: string | null;
-  created_at: string;
-  updated_at: string;
+  trekking_trail?: DestinationTrail;
 }
 
 // ============================================================================
@@ -582,35 +519,6 @@ export interface EmergencyContact {
 export type EmergencyContactNumber = EmergencyContact;
 
 // ============================================================================
-// 18. KALENDER EVENT & FESTIVAL BUDAYA MINANG (cultural_events)
-// ============================================================================
-export interface CulturalEvent {
-  id: string;
-  user_id?: string;
-  title: string;
-  event_type: string;
-  nagari_location: string;
-  city_regency: string;
-  schedule_rule: string;
-  next_event_date: string;
-  end_date?: string;
-  time?: string;
-  venue?: string;
-  latitude: number;
-  longitude: number;
-  geog?: string | null;
-  highlight_item: string;
-  cultural_etiquette: string;
-  tips?: string;
-  rundown?: string[];
-  poster_url?: string;
-  organizer?: string;
-  status: CultureEventStatus;
-  updated_at?: string;
-}
-export type CultureCalendarEvent = CulturalEvent;
-
-// ============================================================================
 // 19. TEMPAT TERSIMPAN & CHECK-IN STEMP VISIT
 // ============================================================================
 export interface SavedPlace {
@@ -653,8 +561,13 @@ export interface NewTour {
   longitude: number;
   tips_menjaga: string;
   facilities?: string[];
-  estimated_price?: string;
   photo_url?: string;
+  gallery_images?: string[];
+  photo_360_url?: string;
+  signal_level?: string;
+  vehicle_access?: string;
+  trail_level?: string;
+  guide_need?: string;
   is_sensitive: boolean;
   status: NewTourStatus;
   submitter_name: string;
@@ -667,7 +580,7 @@ export interface NewTour {
 export type TouristDestinationSubmission = NewTour;
 
 // ============================================================================
-// 21. TANTANGAN & KLAIM REWARD (challenges & user_challenge_rewards)
+// 21. TANTANGAN GPS LOKASI TERDEKAT & KLAIM REWARD
 // ============================================================================
 export interface Challenge {
   id: string;
@@ -677,12 +590,12 @@ export interface Challenge {
   category?: MasterDestinationCategory | string;
   description: string;
   target_destination_count: number;
+  gps_radius_m?: number;
   reward_title: string;
   reward_type: string;
   reward_points: number;
   duration_days?: number;
   target_destinations?: string[];
-  target_checkpoints?: string[];
   participant_count?: number;
   completed_count?: number;
   is_active: boolean;
@@ -712,7 +625,7 @@ export interface UserChallengeReward {
 export type TouristChecklistClaim = UserChallengeReward;
 
 // ============================================================================
-// 22. 5 LEVEL PETUALANG & JEJAK WISGO (Paspor & Kunjungan Destinasi)
+// 22. GRADING KONTRIBUTOR BINTANG (1–5 ★) & JEJAK WISGO
 // ============================================================================
 export type AdventurerLevelName =
   | 'Pemula'
@@ -723,10 +636,11 @@ export type AdventurerLevelName =
 
 export interface AdventurerLevelConfig {
   level: 1 | 2 | 3 | 4 | 5;
+  star_grade: 1 | 2 | 3 | 4 | 5;
   name: AdventurerLevelName;
   title: string;
+  min_contributions: number;
   min_trips: number;
-  min_checkpoints: number;
   min_xp: number;
   max_xp: number;
   badge_icon: string;
@@ -740,7 +654,6 @@ export interface JejakHistoryItem {
   destination_id?: string;
   destination_name: string;
   city_regency?: string;
-  checkpoint_name?: string;
   source: JejakWisgoSource;
   stamp_number: number;
   xp_earned: number;
@@ -758,24 +671,14 @@ export interface UserProfileExperience {
   google_avatar?: string;
   is_google_auth: boolean;
   current_level: 1 | 2 | 3 | 4 | 5;
+  star_grade?: 1 | 2 | 3 | 4 | 5;
   level_name: AdventurerLevelName;
   visited_count: number;
+  approved_proposals?: number;
   total_trips: number;
-  total_checkpoints: number;
   total_xp: number;
   last_active_at: string;
   experience_history: JejakHistoryItem[];
-}
-
-export interface PostingShareTemplate {
-  id: string;
-  template_name: string;
-  watermark_text: string;
-  qr_download_url: string;
-  qr_image_url: string;
-  background_banner_url: string;
-  badge_placeholder_text: string;
-  preview_mode: 'transparent_sticker' | 'full_card';
 }
 
 // ============================================================================
@@ -867,6 +770,7 @@ export interface OpenTrip {
   sop_rules?: string[];
   verification_status?: TripVerificationStatus;
   verification_rejection_reason?: string;
+  difficulty_level?: string;
   organizer_instagram?: string;
   is_hard_track?: boolean;
   organizer_ktp_uploaded?: boolean;
@@ -888,7 +792,6 @@ export interface OpenTrip {
   organizer?: OpenTripOrganizer;
   trip_planner: {
     checklist: string[];
-    jobdesk_assignments: { role: string; person_name: string }[];
     packing_checklist: string[];
     itinerary: { day: number; time: string; activity: string }[];
     messages?: TripChatMessageItem[];
@@ -1090,14 +993,15 @@ export interface ShunluPoiItem {
 }
 
 // ============================================================================
-// 28. BMKG NOWCAST LIVE RSS & JEJAK WISGO SHARE CARDS (PR #40 / Migrasi 000009)
+// 28. BMKG NOWCAST LIVE RSS, DARURAT BERANDA, OFFLINE MAPS & SHARE CARDS
 // ============================================================================
 export interface BMKGNowcastAlert {
   id: string;
   title: string;
   province: string;
   is_sumbar: boolean;
-  severity: 'Siaga' | 'Waspada' | 'Normal' | string;
+  severity: 'Darurat' | 'Siaga' | 'Waspada' | 'Normal' | string;
+  is_emergency?: boolean;
   description: string;
   affected_areas?: string;
   valid_until?: string;
@@ -1106,17 +1010,69 @@ export interface BMKGNowcastAlert {
   published_at: string;
 }
 
+export interface BMKGHomeEmergencyBanner {
+  visible: boolean;
+  level: 'DARURAT' | 'SIAGA' | 'WASPADA' | 'KONDUSIF' | string;
+  title: string;
+  summary: string;
+  affected_areas?: string;
+  valid_until?: string;
+  cta_label: string;
+  cta_route: string;
+  theme_color: string;
+  source: string;
+  is_admin_override: boolean;
+  is_simulated?: boolean;
+  cap_xml_url?: string;
+  updated_at: string;
+}
+
 export interface BMKGNowcastResponse {
   status: string;
   rss_feed: string;
   cache_ttl_minutes: number;
   scope: 'sumbar' | 'all' | string;
   has_active_sumbar_alert: boolean;
-  sumbar_status: 'SIAGA_BMKG' | 'WASPADA_BMKG' | 'KONDUSIF' | string;
+  sumbar_status: 'DARURAT_BMKG' | 'SIAGA_BMKG' | 'WASPADA_BMKG' | 'KONDUSIF' | string;
+  is_emergency?: boolean;
+  display_placement?: 'home_beranda' | 'hazard_sos' | string;
+  show_on_home?: boolean;
+  show_on_hazard_page?: boolean;
+  admin_override_active?: boolean;
+  home_emergency_banner?: BMKGHomeEmergencyBanner | null;
   sumbar_summary: string;
   total_national_alerts: number;
   total_returned: number;
+  synced_at?: string;
   alerts: BMKGNowcastAlert[];
+}
+
+export type OfflineMapRadiusKm = 5 | 15 | 30 | 50 | 100;
+
+export interface OfflineMapBBox {
+  north: number;
+  south: number;
+  west: number;
+  east: number;
+}
+
+export interface OfflineMapPackMetadata {
+  provider: string;
+  tile_url_template: string;
+  fallback_tile_url?: string;
+  street_fallback_url?: string;
+  center_lat: number;
+  center_lng: number;
+  radius_km: number;
+  supported_radii_km: number[];
+  scope_label: string;
+  min_zoom: number;
+  max_zoom: number;
+  estimated_tiles: number;
+  estimated_mb: number;
+  bounding_box: OfflineMapBBox;
+  download_strategy: string;
+  checksum_sha256?: string;
 }
 
 export interface UserShareCard {

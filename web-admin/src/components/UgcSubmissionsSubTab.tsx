@@ -14,17 +14,23 @@ import {
   RefreshCw,
   Search,
   Sparkles,
+  Star,
   Users,
   X,
   XCircle,
 } from 'lucide-react';
-import { MasterDestinationCategory, NewTour, NewTourStatus } from '../types/contract';
+import { Category, NewTour, NewTourStatus } from '../types/contract';
 import {
-  MASTER_DESTINATION_CATEGORIES,
   SUMBAR_REGENCIES,
   categoryNameToId,
+  normalizeDestinationCategory,
 } from '../data/mockDestinations';
-import { DestinationsRepo, NewTourRepo, NotifikasiRepo } from '../services/dbRepository';
+import {
+  CategoriesRepo,
+  DestinationsRepo,
+  NewTourRepo,
+  NotifikasiRepo,
+} from '../services/dbRepository';
 import { buildGoogleMapsUrl } from '../utils/formatters';
 import {
   approveNewTourWithBridge,
@@ -33,29 +39,20 @@ import {
   mergeNewToursWithBridge,
   rejectNewTourWithBridge,
 } from '../services/api';
-import { ImageDropzone } from './ImageDropzone';
+import { MultiImageGalleryUploader } from './MultiImageGalleryUploader';
 
 interface UgcSubmissionsSubTabProps {
   onRefreshDestinations: () => void;
   showToast: (message: string, type?: 'success' | 'info' | 'warning' | 'error') => void;
 }
 
-const FACILITY_CHIPS = [
-  'Area Parkir',
-  'Toilet / Kamar Mandi',
-  'Musholla',
-  'Warung Kuliner',
-  'Gazebo / Pondok',
-  'Spot Foto Alami',
-  'Jalur Trekking',
-  'Pemandu Lokal',
-] as const;
-
 export const UgcSubmissionsSubTab: React.FC<UgcSubmissionsSubTabProps> = ({
   onRefreshDestinations,
   showToast,
 }) => {
   const [submissions, setSubmissions] = useState<NewTour[]>(() => NewTourRepo.getAll());
+  const [masterCategories] = useState<Category[]>(() => CategoriesRepo.getByModule('destination'));
+  const [masterFacilities] = useState<Category[]>(() => CategoriesRepo.getByModule('facility'));
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | NewTourStatus>('ALL');
   const [regencyFilter, setRegencyFilter] = useState('Semua Kab/Kota');
@@ -96,14 +93,19 @@ export const UgcSubmissionsSubTab: React.FC<UgcSubmissionsSubTabProps> = ({
   const [formSubmitterName, setFormSubmitterName] = useState('');
   const [formSubmitterPhone, setFormSubmitterPhone] = useState('');
   const [formRegency, setFormRegency] = useState('Kab. Lima Puluh Kota');
-  const [formCategory, setFormCategory] = useState<MasterDestinationCategory>('Hidden Gem');
+  const [formCategory, setFormCategory] = useState<string>('Hidden Gem');
   const [formLat, setFormLat] = useState(-0.1023);
   const [formLng, setFormLng] = useState(100.6728);
   const [formDescription, setFormDescription] = useState('');
   const [formTips, setFormTips] = useState('');
   const [formFacilities, setFormFacilities] = useState<string[]>(['Jalur Trekking', 'Spot Foto Alami']);
   const [formPhotoUrl, setFormPhotoUrl] = useState('');
-  const [formPrice, setFormPrice] = useState('Rp 10.000 / orang');
+  const [formGalleryImages, setFormGalleryImages] = useState<string[]>([]);
+  const [formPhoto360Url, setFormPhoto360Url] = useState('');
+  const [formSignalLevel, setFormSignalLevel] = useState('Sinyal Lemah');
+  const [formVehicleAccess, setFormVehicleAccess] = useState('Mobil Pribadi');
+  const [formTrailLevel, setFormTrailLevel] = useState('Sedang');
+  const [formGuideNeed, setFormGuideNeed] = useState('Disarankan');
   const [formSensitive, setFormSensitive] = useState(false);
 
   // Merge Duplicate Submissions Modal
@@ -231,22 +233,33 @@ export const UgcSubmissionsSubTab: React.FC<UgcSubmissionsSubTabProps> = ({
       return;
     }
 
+    const matchedCat = masterCategories.find(
+      (c) => c.name.toLowerCase() === formCategory.toLowerCase()
+    );
+    const primaryPhoto =
+      formPhotoUrl ||
+      'https://images.unsplash.com/photo-1596401057633-54a8fe8ef647?auto=format&fit=crop&w=900&q=80';
+    const galleryClean = formGalleryImages.filter((u) => u && u !== primaryPhoto);
+
     const newItem: NewTour = {
       id: `nt-${Date.now().toString(36)}`,
       user_id: 'usr-tourist-01',
       name: formName.trim(),
-      category_id: categoryNameToId(formCategory),
-      category: formCategory,
+      category_id: matchedCat?.id || categoryNameToId(normalizeDestinationCategory(formCategory)),
+      category: matchedCat?.name || formCategory,
       city_regency: formRegency,
       description: formDescription.trim(),
       latitude: Number(formLat),
       longitude: Number(formLng),
       tips_menjaga: formTips.trim(),
       facilities: formFacilities,
-      estimated_price: formPrice.trim() || 'Gratis',
-      photo_url:
-        formPhotoUrl ||
-        'https://images.unsplash.com/photo-1596401057633-54a8fe8ef647?auto=format&fit=crop&w=900&q=80',
+      photo_url: primaryPhoto,
+      gallery_images: galleryClean,
+      photo_360_url: formPhoto360Url.trim() || undefined,
+      signal_level: formSignalLevel,
+      vehicle_access: formVehicleAccess.trim() || undefined,
+      trail_level: formTrailLevel,
+      guide_need: formGuideNeed,
       is_sensitive: formSensitive,
       status: 'pending',
       submitter_name: formSubmitterName.trim(),
@@ -259,9 +272,25 @@ export const UgcSubmissionsSubTab: React.FC<UgcSubmissionsSubTabProps> = ({
     if (syncedRemote) setBackendSynced(true);
     setIsAddModalOpen(false);
     showToast(
-      `Usulan destinasi "${newItem.name}" berhasil masuk antrean Meja Kurasi (new_tour).`,
+      `Usulan destinasi "${newItem.name}" berhasil masuk antrean Meja Kurasi.`,
       'success'
     );
+  };
+
+  const handleSelectInspectThumbnail = (tour: NewTour, chosenUrl: string) => {
+    const allPhotos = Array.from(
+      new Set([tour.photo_url, ...(tour.gallery_images || [])].filter((u): u is string => Boolean(u)))
+    );
+    const nextGallery = allPhotos.filter((u) => u !== chosenUrl);
+    const updatedTour: NewTour = {
+      ...tour,
+      photo_url: chosenUrl,
+      gallery_images: nextGallery,
+    };
+    const nextList = NewTourRepo.save(updatedTour);
+    setSubmissions(nextList);
+    setInspectingTour(updatedTour);
+    showToast('Thumbnail Utama usulan berhasil diperbarui.', 'success');
   };
 
   const filtered = submissions.filter((sub) => {
@@ -323,7 +352,7 @@ export const UgcSubmissionsSubTab: React.FC<UgcSubmissionsSubTabProps> = ({
             className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#F6F3EC] hover:bg-[#E4E9DA] border border-[#CFD8BE] text-[#234B24] text-xs font-bold inline-flex items-center gap-1.5 transition"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isSyncingBackend ? 'animate-spin' : ''}`} />
-            <span>Segarkan new_tour</span>
+            <span>Segarkan Usulan</span>
           </button>
         </div>
       </div>
@@ -465,10 +494,10 @@ export const UgcSubmissionsSubTab: React.FC<UgcSubmissionsSubTabProps> = ({
             onChange={(e) => setCategoryFilter(e.target.value)}
             className="min-h-[40px] px-3 py-1.5 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] text-xs font-bold text-[#1B1F1A]"
           >
-            <option value="ALL">5 Master Kategori (Semua)</option>
-            {MASTER_DESTINATION_CATEGORIES.map((cat) => (
-              <option key={cat} value={cat}>
-                {cat}
+            <option value="ALL">Semua Kategori ({masterCategories.length})</option>
+            {masterCategories.map((cat) => (
+              <option key={cat.id} value={cat.name}>
+                {cat.name}
               </option>
             ))}
           </select>
@@ -481,14 +510,14 @@ export const UgcSubmissionsSubTab: React.FC<UgcSubmissionsSubTabProps> = ({
             setFormSubmitterName('');
             setFormSubmitterPhone('');
             setFormRegency('Kab. Lima Puluh Kota');
-            setFormCategory('Hidden Gem');
+            setFormCategory(masterCategories.find((c) => c.name === 'Hidden Gem')?.name || masterCategories[0]?.name || 'Hidden Gem');
             setFormLat(-0.1023);
             setFormLng(100.6728);
             setFormDescription('');
             setFormTips('');
-            setFormFacilities(['Jalur Trekking', 'Spot Foto Alami']);
+            setFormFacilities(['Jalur Trekking', 'Spot Foto']);
             setFormPhotoUrl('');
-            setFormPrice('Rp 10.000 / orang');
+            setFormGalleryImages([]);
             setFormSensitive(false);
             setIsAddModalOpen(true);
           }}
@@ -526,7 +555,7 @@ export const UgcSubmissionsSubTab: React.FC<UgcSubmissionsSubTabProps> = ({
                     <tr key={sub.id} className="hover:bg-[#F6F3EC]/40 transition align-top">
                       <td className="py-3.5 px-4 max-w-xs">
                         <div className="flex items-start gap-3">
-                          <div className="w-14 h-12 rounded-lg overflow-hidden bg-gray-100 shrink-0 border border-black/5">
+                          <div className="relative w-14 h-12 rounded-lg overflow-hidden bg-gray-100 shrink-0 border border-black/5">
                             {sub.photo_url ? (
                               <img
                                 src={sub.photo_url}
@@ -537,6 +566,11 @@ export const UgcSubmissionsSubTab: React.FC<UgcSubmissionsSubTabProps> = ({
                               <div className="w-full h-full flex items-center justify-center text-gray-400">
                                 <ImageIcon className="w-4 h-4" />
                               </div>
+                            )}
+                            {(sub.gallery_images?.length || 0) > 0 && (
+                              <span className="absolute bottom-0.5 right-0.5 px-1 py-0.2 rounded bg-black/70 text-white text-[9px] font-bold">
+                                +{(sub.gallery_images || []).length}
+                              </span>
                             )}
                           </div>
                           <div>
@@ -552,11 +586,6 @@ export const UgcSubmissionsSubTab: React.FC<UgcSubmissionsSubTabProps> = ({
                             <div className="text-[11px] text-[#4A5248] line-clamp-2 mt-0.5">
                               {sub.description}
                             </div>
-                            {sub.estimated_price && (
-                              <div className="text-[10px] font-mono font-bold text-[#234B24] mt-1">
-                                Estimasi: {sub.estimated_price}
-                              </div>
-                            )}
                           </div>
                         </div>
                       </td>
@@ -770,8 +799,7 @@ export const UgcSubmissionsSubTab: React.FC<UgcSubmissionsSubTabProps> = ({
                           {sub.description}
                         </p>
                         <div className="mt-2 text-[10px] font-bold text-[#234B24]">
-                          Pengusul: {sub.submitter_name} · GPS {sub.latitude.toFixed(4)},{' '}
-                          {sub.longitude.toFixed(4)}
+                          Pengusul: {sub.submitter_name} · {sub.city_regency}
                         </div>
                       </button>
                     );
@@ -940,10 +968,10 @@ export const UgcSubmissionsSubTab: React.FC<UgcSubmissionsSubTabProps> = ({
                 </div>
                 <div>
                   <h3 className="text-base font-extrabold text-[#1B1F1A]">
-                    Formulir Usulan Destinasi (Sinkron usul_destinasi_sheet)
+                    Formulir Usulan Destinasi Baru
                   </h3>
                   <p className="text-[11px] text-[#4A5248]">
-                    5 Master Kategori · 8 Fasilitas · Tips Menjaga Wajib
+                    {masterCategories.length} Master Kategori · {masterFacilities.length} Master Fasilitas · Multi-Foto &amp; Tips Menjaga
                   </p>
                 </div>
               </div>
@@ -973,16 +1001,16 @@ export const UgcSubmissionsSubTab: React.FC<UgcSubmissionsSubTabProps> = ({
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-[#1B1F1A] mb-1">
-                    5 Master Kategori *
+                    Master Kategori *
                   </label>
                   <select
                     value={formCategory}
-                    onChange={(e) => setFormCategory(e.target.value as MasterDestinationCategory)}
+                    onChange={(e) => setFormCategory(e.target.value)}
                     className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] text-xs font-bold"
                   >
-                    {MASTER_DESTINATION_CATEGORIES.map((cat) => (
-                      <option key={cat} value={cat}>
-                        {cat}
+                    {masterCategories.map((cat) => (
+                      <option key={cat.id} value={cat.name}>
+                        {cat.name}
                       </option>
                     ))}
                   </select>
@@ -1028,7 +1056,7 @@ export const UgcSubmissionsSubTab: React.FC<UgcSubmissionsSubTabProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-[#1B1F1A] mb-1">
                     Nama Pengusul *
@@ -1052,38 +1080,34 @@ export const UgcSubmissionsSubTab: React.FC<UgcSubmissionsSubTabProps> = ({
                     className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] text-xs font-mono"
                   />
                 </div>
-                <div>
-                  <label className="block text-xs font-bold text-[#1B1F1A] mb-1">
-                    Estimasi Tarif
-                  </label>
-                  <input
-                    type="text"
-                    value={formPrice}
-                    onChange={(e) => setFormPrice(e.target.value)}
-                    className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] text-xs"
-                  />
-                </div>
               </div>
 
               <div>
                 <label className="block text-xs font-bold text-[#1B1F1A] mb-1.5">
-                  Fasilitas Terpantau di Lokasi (8 Opsi Mobile)
+                  Fasilitas Tersedia di Lokasi (Multi-Select Sinkron Mobile)
                 </label>
                 <div className="flex flex-wrap gap-1.5">
-                  {FACILITY_CHIPS.map((chip) => {
-                    const active = formFacilities.includes(chip);
+                  {masterFacilities.map((fac) => {
+                    const active = formFacilities.includes(fac.name);
                     return (
                       <button
-                        key={chip}
+                        key={fac.id}
                         type="button"
-                        onClick={() => toggleFacility(chip)}
-                        className={`px-3 py-1.5 rounded-full text-[11px] font-bold border transition ${
+                        onClick={() => toggleFacility(fac.name)}
+                        className={`px-3 py-1.5 rounded-full text-[11px] font-bold border transition inline-flex items-center gap-1.5 ${
                           active
                             ? 'bg-[#234B24] text-white border-[#234B24]'
-                            : 'bg-[#F6F3EC] text-[#4A5248] border-[#CFD8BE]'
+                            : 'bg-[#F6F3EC] text-[#4A5248] border-[#CFD8BE] hover:border-[#234B24]/40'
                         }`}
                       >
-                        {chip}
+                        {fac.icon_url && (
+                          <img
+                            src={fac.icon_url}
+                            alt=""
+                            className="w-3.5 h-3.5 object-contain shrink-0"
+                          />
+                        )}
+                        <span>{fac.name}</span>
                       </button>
                     );
                   })}
@@ -1128,12 +1152,87 @@ export const UgcSubmissionsSubTab: React.FC<UgcSubmissionsSubTabProps> = ({
                 </span>
               </label>
 
-              <ImageDropzone
-                label="Foto Dokumentasi Destinasi"
-                value={formPhotoUrl}
-                onChange={setFormPhotoUrl}
-                onClear={() => setFormPhotoUrl('')}
+              <MultiImageGalleryUploader
+                label="Galeri Multi-Foto & Thumbnail Utama Usulan"
+                helperText="Unggah beberapa foto sekaligus dan tetapkan 1 foto sebagai Thumbnail Utama."
+                coverImage={formPhotoUrl}
+                galleryImages={formGalleryImages}
+                onChange={(nextCover, nextGallery) => {
+                  setFormPhotoUrl(nextCover);
+                  setFormGalleryImages(nextGallery);
+                }}
               />
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                <div>
+                  <label className="block text-[11px] font-bold text-[#1B1F1A] mb-1">
+                    URL Foto Panorama 360° (Opsional · Rasio 2:1)
+                  </label>
+                  <input
+                    type="url"
+                    value={formPhoto360Url}
+                    onChange={(e) => setFormPhoto360Url(e.target.value)}
+                    placeholder="https://.../panorama-360.jpg (otomatis ke Studio 360°)"
+                    className="w-full h-10 px-3 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-[#1B1F1A] mb-1">
+                    Sinyal Seluler di Lokasi
+                  </label>
+                  <select
+                    value={formSignalLevel}
+                    onChange={(e) => setFormSignalLevel(e.target.value)}
+                    className="w-full h-10 px-3 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] text-xs font-semibold"
+                  >
+                    <option value="4G Kuat">4G Kuat</option>
+                    <option value="Sinyal Lemah">Sinyal Lemah</option>
+                    <option value="Blank Spot">Blank Spot</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-[#1B1F1A] mb-1">
+                    Akses Kendaraan
+                  </label>
+                  <input
+                    type="text"
+                    value={formVehicleAccess}
+                    onChange={(e) => setFormVehicleAccess(e.target.value)}
+                    placeholder="Motor, Mobil Pribadi, Jalan Kaki..."
+                    className="w-full h-10 px-3 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] text-xs"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#1B1F1A] mb-1">
+                      Level Jalur
+                    </label>
+                    <select
+                      value={formTrailLevel}
+                      onChange={(e) => setFormTrailLevel(e.target.value)}
+                      className="w-full h-10 px-2.5 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] text-xs font-semibold"
+                    >
+                      <option value="Datar / Mudah">Datar / Mudah</option>
+                      <option value="Sedang">Sedang</option>
+                      <option value="Curam / Ekstrem">Curam / Ekstrem</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#1B1F1A] mb-1">
+                      Pemandu
+                    </label>
+                    <select
+                      value={formGuideNeed}
+                      onChange={(e) => setFormGuideNeed(e.target.value)}
+                      className="w-full h-10 px-2.5 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] text-xs font-semibold"
+                    >
+                      <option value="Mandiri">Mandiri</option>
+                      <option value="Disarankan">Disarankan</option>
+                      <option value="Wajib Pemandu">Wajib Pemandu</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
 
               <div className="pt-3 flex items-center justify-end gap-2.5 border-t border-[#234B24]/10">
                 <button
@@ -1156,111 +1255,238 @@ export const UgcSubmissionsSubTab: React.FC<UgcSubmissionsSubTabProps> = ({
         </div>
       )}
 
-      {/* MODAL INSPEKSI DETAIL USULAN DESTINASI (new_tour) */}
-      {inspectingTour && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
-        >
-          <div className="bg-white rounded-[28px] w-full max-w-2xl shadow-2xl border border-[#234B24]/10 max-h-[92vh] flex flex-col overflow-hidden">
-            <div className="p-5 bg-[#234B24] text-[#F6F3EC] flex items-center justify-between shrink-0">
-              <div>
-                <span className="text-[10px] font-bold uppercase tracking-wider text-[#A7F3D0]">
-                  Inspeksi Kurasi Tabel new_tour · ID: {inspectingTour.id}
-                </span>
-                <h3 className="text-base font-extrabold">{inspectingTour.name}</h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setInspectingTour(null)}
-                className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="p-6 overflow-y-auto space-y-4 text-xs">
-              {inspectingTour.photo_url && (
-                <div className="aspect-[16/9] rounded-2xl overflow-hidden bg-gray-100 border border-[#CFD8BE]">
-                  <img
-                    src={inspectingTour.photo_url}
-                    alt={inspectingTour.name}
-                    className="w-full h-full object-cover"
-                  />
+      {/* MODAL INSPEKSI DETAIL USULAN DESTINASI (MULTI-FOTO & PILIH THUMBNAIL) */}
+      {inspectingTour && (() => {
+        const inspectPhotos = Array.from(
+          new Set(
+            [inspectingTour.photo_url, ...(inspectingTour.gallery_images || [])].filter(
+              (u): u is string => Boolean(u && u.trim())
+            )
+          )
+        );
+        return (
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
+          >
+            <div className="bg-white rounded-[28px] w-full max-w-2xl shadow-2xl border border-[#234B24]/10 max-h-[92vh] flex flex-col overflow-hidden">
+              <div className="p-5 bg-[#234B24] text-[#F6F3EC] flex items-center justify-between shrink-0">
+                <div>
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#A7F3D0]">
+                    Inspeksi Kurasi Usulan · {inspectPhotos.length} Foto Terlampir
+                  </span>
+                  <h3 className="text-base font-extrabold">{inspectingTour.name}</h3>
                 </div>
-              )}
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div className="p-3 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE]">
-                  <div className="text-[10px] font-bold text-[#767676] uppercase">Kategori Induk</div>
-                  <div className="font-extrabold text-[#234B24] mt-0.5">{inspectingTour.category}</div>
-                  <div className="text-[10px] font-mono text-[#4A5248]">{inspectingTour.category_id}</div>
-                </div>
-                <div className="p-3 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE]">
-                  <div className="text-[10px] font-bold text-[#767676] uppercase">Wilayah &amp; GPS</div>
-                  <div className="font-extrabold text-[#1B1F1A] mt-0.5">{inspectingTour.city_regency}</div>
-                  <div className="text-[10px] font-mono text-[#4A5248]">
-                    {inspectingTour.latitude.toFixed(4)}, {inspectingTour.longitude.toFixed(4)}
-                  </div>
-                </div>
-                <div className="p-3 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE]">
-                  <div className="text-[10px] font-bold text-[#767676] uppercase">Pengusul Komunitas</div>
-                  <div className="font-extrabold text-[#1B1F1A] mt-0.5">{inspectingTour.submitter_name}</div>
-                  <div className="text-[10px] font-mono text-[#4A5248]">{inspectingTour.submitter_phone}</div>
-                </div>
-              </div>
-
-              <div className="p-3.5 rounded-2xl bg-[#F6F3EC] border border-[#CFD8BE] space-y-1">
-                <div className="font-extrabold text-[#1B1F1A]">Deskripsi Lokasi Usulan</div>
-                <p className="text-[#4A5248] leading-relaxed">{inspectingTour.description}</p>
-              </div>
-
-              <div className="p-3.5 rounded-2xl bg-[#E4E9DA]/70 border border-[#234B24]/20 space-y-1">
-                <div className="font-extrabold text-[#234B24] flex items-center gap-1.5">
-                  <Sparkles className="w-4 h-4" />
-                  <span>Tips Menjaga Tempat Ini (Wajib Hidden Gem)</span>
-                </div>
-                <p className="text-[#1B1F1A] leading-relaxed">{inspectingTour.tips_menjaga}</p>
-              </div>
-
-              {inspectingTour.admin_notes && (
-                <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-900">
-                  <strong>Catatan Kurator Dispar:</strong> {inspectingTour.admin_notes}
-                </div>
-              )}
-
-              <div className="pt-3 flex items-center justify-end gap-2 border-t border-[#234B24]/10">
                 <button
                   type="button"
                   onClick={() => setInspectingTour(null)}
-                  className="min-h-[40px] px-4 py-2 rounded-xl font-bold text-[#4A5248] hover:bg-[#F6F3EC]"
+                  className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white"
                 >
-                  Tutup
+                  <X className="w-4 h-4" />
                 </button>
-                {inspectingTour.status !== 'rejected' && (
+              </div>
+
+              <div className="p-6 overflow-y-auto space-y-4 text-xs">
+                {inspectPhotos.length > 0 && (
+                  <div className="space-y-2.5">
+                    <div className="relative aspect-[16/9] rounded-2xl overflow-hidden bg-gray-100 border border-[#CFD8BE]">
+                      <img
+                        src={inspectPhotos[0]}
+                        alt={inspectingTour.name}
+                        className="w-full h-full object-cover"
+                      />
+                      <span className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-[#234B24] text-white text-[10px] font-extrabold inline-flex items-center gap-1 shadow-sm">
+                        <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
+                        Thumbnail Utama
+                      </span>
+                    </div>
+
+                    {inspectPhotos.length > 1 && (
+                      <div className="space-y-1.5">
+                        <div className="text-[11px] font-bold text-[#4A5248]">
+                          Galeri Foto Pengusul ({inspectPhotos.length} foto) — Klik foto untuk menjadikannya Thumbnail Utama:
+                        </div>
+                        <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
+                          {inspectPhotos.map((photoUrl, idx) => {
+                            const isThumb = idx === 0;
+                            return (
+                              <button
+                                key={`${photoUrl.slice(0, 48)}-${idx}`}
+                                type="button"
+                                onClick={() => {
+                                  if (!isThumb) {
+                                    handleSelectInspectThumbnail(inspectingTour, photoUrl);
+                                  }
+                                }}
+                                className={`group relative rounded-xl overflow-hidden border-2 text-left transition ${
+                                  isThumb
+                                    ? 'border-[#234B24] ring-2 ring-[#234B24]/20'
+                                    : 'border-[#CFD8BE] hover:border-[#234B24]'
+                                }`}
+                              >
+                                <div className="aspect-[4/3] bg-gray-100">
+                                  <img
+                                    src={photoUrl}
+                                    alt={`Foto ${idx + 1}`}
+                                    className="w-full h-full object-cover"
+                                  />
+                                </div>
+                                <div className="px-1.5 py-1 bg-white text-[10px] font-bold text-center truncate text-[#234B24]">
+                                  {isThumb ? '★ Thumbnail' : 'Jadikan Thumbnail'}
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {inspectingTour.photo_360_url && (
+                  <div className="p-3.5 rounded-2xl bg-[#E4E9DA]/60 border border-[#234B24]/20 flex flex-col sm:flex-row items-start sm:items-center gap-3">
+                    <img
+                      src={inspectingTour.photo_360_url}
+                      alt="Pratinjau Panorama 360°"
+                      className="w-28 h-14 rounded-xl object-cover border border-[#234B24]/20 shrink-0"
+                    />
+                    <div className="space-y-0.5">
+                      <div className="text-[11px] font-extrabold text-[#234B24]">
+                        Foto Panorama 360° Terlampir (dari Usul Destinasi Mobile)
+                      </div>
+                      <p className="text-[11px] text-[#4A5248]">
+                        Saat usulan disetujui, panorama ini otomatis masuk sebagai scene pembuka di menu <strong>Panorama 360°</strong>.
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                {(inspectingTour.signal_level ||
+                  inspectingTour.vehicle_access ||
+                  inspectingTour.trail_level ||
+                  inspectingTour.guide_need) && (
+                  <div className="flex flex-wrap gap-2">
+                    {inspectingTour.vehicle_access && (
+                      <span className="px-2.5 py-1 rounded-full bg-[#F6F3EC] border border-[#CFD8BE] text-[11px] font-bold text-[#1B1F1A]">
+                        Kendaraan: {inspectingTour.vehicle_access}
+                      </span>
+                    )}
+                    {inspectingTour.trail_level && (
+                      <span className="px-2.5 py-1 rounded-full bg-[#F6F3EC] border border-[#CFD8BE] text-[11px] font-bold text-[#1B1F1A]">
+                        Jalur: {inspectingTour.trail_level}
+                      </span>
+                    )}
+                    {inspectingTour.signal_level && (
+                      <span className="px-2.5 py-1 rounded-full bg-[#F6F3EC] border border-[#CFD8BE] text-[11px] font-bold text-[#1B1F1A]">
+                        Sinyal: {inspectingTour.signal_level}
+                      </span>
+                    )}
+                    {inspectingTour.guide_need && (
+                      <span className="px-2.5 py-1 rounded-full bg-[#F6F3EC] border border-[#CFD8BE] text-[11px] font-bold text-[#1B1F1A]">
+                        Pemandu: {inspectingTour.guide_need}
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="p-3 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE]">
+                    <div className="text-[10px] font-bold text-[#767676] uppercase">Kategori</div>
+                    <div className="font-extrabold text-[#234B24] mt-0.5">{inspectingTour.category}</div>
+                  </div>
+                  <div className="p-3 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE]">
+                    <div className="text-[10px] font-bold text-[#767676] uppercase">Wilayah &amp; Lokasi</div>
+                    <div className="font-extrabold text-[#1B1F1A] mt-0.5">{inspectingTour.city_regency}</div>
+                    {inspectingTour.is_sensitive ? (
+                      <div className="text-[10px] font-bold text-purple-800 mt-0.5 inline-flex items-center gap-1">
+                        <EyeOff className="w-3 h-3" /> GPS Terlindungi (Sensitif)
+                      </div>
+                    ) : (
+                      <a
+                        href={buildGoogleMapsUrl(inspectingTour.latitude, inspectingTour.longitude)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-[10px] font-bold text-[#234B24] hover:underline mt-0.5 inline-flex items-center gap-1"
+                      >
+                        <MapPin className="w-3 h-3 text-[#F26B4B]" /> Buka Google Maps ↗
+                      </a>
+                    )}
+                  </div>
+                  <div className="p-3 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE]">
+                    <div className="text-[10px] font-bold text-[#767676] uppercase">Pengusul Komunitas</div>
+                    <div className="font-extrabold text-[#1B1F1A] mt-0.5">{inspectingTour.submitter_name}</div>
+                    <div className="text-[10px] font-mono text-[#4A5248]">{inspectingTour.submitter_phone}</div>
+                  </div>
+                </div>
+
+                {inspectingTour.facilities && inspectingTour.facilities.length > 0 && (
+                  <div className="p-3.5 rounded-2xl bg-[#F6F3EC] border border-[#CFD8BE] space-y-2">
+                    <div className="font-extrabold text-[#1B1F1A]">Fasilitas Terpantau ({inspectingTour.facilities.length})</div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {inspectingTour.facilities.map((fac) => (
+                        <span
+                          key={fac}
+                          className="px-2.5 py-1 rounded-full bg-white border border-[#CFD8BE] text-[11px] font-semibold text-[#234B24]"
+                        >
+                          {fac}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className="p-3.5 rounded-2xl bg-[#F6F3EC] border border-[#CFD8BE] space-y-1">
+                  <div className="font-extrabold text-[#1B1F1A]">Deskripsi Lokasi Usulan</div>
+                  <p className="text-[#4A5248] leading-relaxed">{inspectingTour.description}</p>
+                </div>
+
+                <div className="p-3.5 rounded-2xl bg-[#E4E9DA]/70 border border-[#234B24]/20 space-y-1">
+                  <div className="font-extrabold text-[#234B24] flex items-center gap-1.5">
+                    <Sparkles className="w-4 h-4" />
+                    <span>Tips Menjaga Tempat Ini</span>
+                  </div>
+                  <p className="text-[#1B1F1A] leading-relaxed">{inspectingTour.tips_menjaga}</p>
+                </div>
+
+                {inspectingTour.admin_notes && (
+                  <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-900">
+                    <strong>Catatan Kurator:</strong> {inspectingTour.admin_notes}
+                  </div>
+                )}
+
+                <div className="pt-3 flex items-center justify-end gap-2 border-t border-[#234B24]/10">
                   <button
                     type="button"
-                    onClick={() => void handleRejectSubmission(inspectingTour)}
-                    className="min-h-[40px] px-4 py-2 rounded-xl bg-red-100 hover:bg-red-200 text-red-700 font-bold inline-flex items-center gap-1.5"
+                    onClick={() => setInspectingTour(null)}
+                    className="min-h-[40px] px-4 py-2 rounded-xl font-bold text-[#4A5248] hover:bg-[#F6F3EC]"
                   >
-                    <X className="w-4 h-4" /> Tolak Usulan
+                    Tutup
                   </button>
-                )}
-                {inspectingTour.status !== 'approved' && (
-                  <button
-                    type="button"
-                    onClick={() => void handleApproveSubmission(inspectingTour)}
-                    className="min-h-[40px] px-5 py-2 rounded-xl bg-[#234B24] hover:bg-[#1B3B1C] text-white font-bold inline-flex items-center gap-1.5 shadow-sm"
-                  >
-                    <Check className="w-4 h-4" /> Setujui &amp; Terbitkan ke Direktori
-                  </button>
-                )}
+                  {inspectingTour.status !== 'rejected' && (
+                    <button
+                      type="button"
+                      onClick={() => void handleRejectSubmission(inspectingTour)}
+                      className="min-h-[40px] px-4 py-2 rounded-xl bg-red-100 hover:bg-red-200 text-red-700 font-bold inline-flex items-center gap-1.5"
+                    >
+                      <X className="w-4 h-4" /> Tolak Usulan
+                    </button>
+                  )}
+                  {inspectingTour.status !== 'approved' && (
+                    <button
+                      type="button"
+                      onClick={() => void handleApproveSubmission(inspectingTour)}
+                      className="min-h-[40px] px-5 py-2 rounded-xl bg-[#234B24] hover:bg-[#1B3B1C] text-white font-bold inline-flex items-center gap-1.5 shadow-sm"
+                    >
+                      <Check className="w-4 h-4" /> Setujui &amp; Terbitkan ke Direktori
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 };

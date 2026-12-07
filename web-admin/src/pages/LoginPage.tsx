@@ -10,7 +10,7 @@ import {
   MapPin,
 } from 'lucide-react';
 import { AdminAuthResponse } from '../types/contract';
-import { loginAdminGoogle, loginAdminJWT } from '../services/api';
+import { loginAdminJWT } from '../services/api';
 
 interface LoginPageProps {
   onLoginSuccess: (session: AdminAuthResponse) => void;
@@ -56,8 +56,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   onBackToLanding,
   backendOnline,
 }) => {
-  const [email, setEmail] = useState('admin.komando@sumbarprov.go.id');
-  const [password, setPassword] = useState('KomandoWISGO2026');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [activeSlide, setActiveSlide] = useState(0);
 
@@ -113,19 +113,6 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       setFormError(
         err instanceof Error ? err.message : 'Gagal masuk ke Pusat Komando Terpadu.'
       );
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleGoogleLogin = async () => {
-    setSubmitting(true);
-    setFormError('');
-    try {
-      const googleSession = await loginAdminGoogle();
-      onLoginSuccess(googleSession);
-    } catch {
-      setFormError('Gagal mengotentikasi akun Google.');
     } finally {
       setSubmitting(false);
     }
@@ -237,7 +224,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               Pusat Komando Wisata Sumatera Barat
             </h1>
             <p className="text-xs sm:text-sm text-white/85 leading-relaxed max-w-md hidden sm:block">
-              Kelola destinasi 19 Kab/Kota, tarif resmi Perda, Panorama 360°, verifikasi Trip Go, dan Siaga SOS dalam satu ekosistem terpadu.
+              Kelola destinasi 19 Kab/Kota, Panorama 360°, Challenge GPS, verifikasi Trip Go, dan Komando SOS Direct Call dalam satu ekosistem terpadu.
             </p>
           </div>
 
@@ -285,22 +272,33 @@ export const LoginPage: React.FC<LoginPageProps> = ({
           )}
 
           <div className="mb-5">
-            <h2
-              id="login-heading"
-              className="text-xl font-extrabold text-[#1B1F1A] tracking-tight"
-            >
-              Masuk Portal Admin
-            </h2>
+            <div className="flex items-center justify-between gap-2">
+              <h2
+                id="login-heading"
+                className="text-xl font-extrabold text-[#1B1F1A] tracking-tight"
+              >
+                Masuk Portal Admin
+              </h2>
+              <span
+                className={`px-2.5 py-1 rounded-full text-[10px] font-bold border ${
+                  backendOnline
+                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                    : 'bg-amber-50 text-amber-800 border-amber-200'
+                }`}
+              >
+                {backendOnline ? 'Server Aktif' : 'Sesi Lokal'}
+              </span>
+            </div>
             <p className="text-xs text-[#5A655A] mt-1">
               Otentikasi akun resmi Dinas Pariwisata Sumatera Barat
             </p>
           </div>
 
-          {/* Akses Cepat Ringkas */}
+          {/* Akses Cepat Mode Pengujian */}
           <div className="mb-5 flex items-center justify-between px-3 py-2.5 rounded-xl bg-[#F6F3EC] border border-[#234B24]/10">
             <div className="flex items-center gap-2 text-xs font-medium text-[#4A5248]">
               <UserCheck className="w-4 h-4 text-[#234B24]" />
-              <span>Mode Pengujian</span>
+              <span>Akses Pengujian Cepat</span>
             </div>
             <button
               type="button"
@@ -308,7 +306,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               onClick={handleQuickAuthorityAccess}
               className="text-xs font-bold text-[#234B24] hover:underline hover:text-[#1B3B1C]"
             >
-              Masuk Cepat (Demo)
+              Isi &amp; Masuk Demo
             </button>
           </div>
 
@@ -451,33 +449,6 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               <span>
                 {submitting ? 'Mengotentikasi...' : 'Masuk sebagai Administrator'}
               </span>
-            </button>
-
-            {/* Pemisah Alternatif Login */}
-            <div className="relative my-2 flex items-center justify-center">
-              <div className="w-full border-t border-[#234B24]/10" />
-              <span className="absolute bg-white px-2.5 text-[10px] font-bold text-[#767676] uppercase">
-                atau
-              </span>
-            </div>
-
-            {/* Tombol Login Google */}
-            <button
-              type="button"
-              disabled={submitting}
-              onClick={handleGoogleLogin}
-              className="w-full h-11 rounded-xl bg-white hover:bg-[#F6F3EC] border border-[#234B24]/20 text-[#1B1F1A] font-bold text-xs flex items-center justify-center gap-2.5 shadow-sm transition"
-            >
-              <img
-                src="/assets/synced/google_logo.png"
-                alt="Google"
-                className="w-4 h-4 object-contain"
-                onError={(e) => {
-                  (e.target as HTMLImageElement).src =
-                    'https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg';
-                }}
-              />
-              <span>Masuk dengan Akun Google</span>
             </button>
           </form>
 

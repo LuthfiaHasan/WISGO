@@ -4,21 +4,20 @@
 // ============================================================================
 
 import {
-  CulturalEvent,
+  AdventurerLevelName,
   DenahPointCategory,
   Destination,
+  DestinationTrail,
   DestinationWeatherSnapshot,
   EmergencyAgencyType,
   EmergencyContact,
-  GaodeBehaviorRanking,
   HazardAlert,
   HazardSeverity,
   MasterDestinationCategory,
   MinangPhrase,
   Notifikasi,
+  OfflineMapRadiusKm,
   OpenTrip,
-  PungliReport,
-  PungliStatus,
   RegencyHeatmapData,
   SosSignal,
   SystemBenchmarkMetrics,
@@ -29,20 +28,17 @@ import {
 import {
   SEED_ATURAN_DESTINASI,
   SEED_CHALLENGES,
-  SEED_CULTURAL_EVENTS,
   SEED_DENAH_POINTS,
+  SEED_DESTINATION_TRAILS,
   SEED_DESTINATIONS,
   SEED_EMERGENCY_CONTACTS,
-  SEED_GAODE_RANKINGS,
   SEED_HAZARD_ALERTS,
   SEED_INDIKATOR_MEDAN,
   SEED_MINANG_PHRASES,
   SEED_NEW_TOURS,
   SEED_NOTIFIKASI,
-  SEED_OFFICIAL_TARIFFS,
   SEED_OPEN_TRIPS,
   SEED_PANORAMA_SCENES,
-  SEED_PUNGLI_REPORTS,
   SEED_REGENCY_HEATMAP,
   SEED_SOS_SIGNALS,
   SEED_WEATHER_MONITORING,
@@ -79,7 +75,9 @@ export const SUMBAR_REGENCIES = [
 ] as const;
 
 export const MASTER_DESTINATION_CATEGORIES: readonly MasterDestinationCategory[] = [
-  'Alam & Geopark',
+  'Gunung & Alam',
+  'Pantai & Bahari',
+  'Air Terjun',
   'Budaya & Nagari',
   'Hidden Gem',
   'Religi',
@@ -95,11 +93,23 @@ export const DENAH_POINT_CATEGORIES: readonly DenahPointCategory[] = [
   'LOKET',
 ] as const;
 
-export const TARIFF_CATEGORIES = [
-  'Tiket Masuk',
-  'Parkir Kendaraan',
-  'Sewa Perahu & Bendi',
-  'Jasa Pemandu Pokdarwis',
+export const DEFAULT_CHECKIN_RADIUS_M = 200;
+
+export const PRESET_FACILITY_ICONS: ReadonlyArray<{ label: string; url: string }> = [
+  { label: 'Area Parkir', url: '/assets/icons/ikon-fasilitas/fac_parkir.png' },
+  { label: 'Toilet Bersih', url: '/assets/icons/ikon-fasilitas/fac_toilet.png' },
+  { label: 'Musholla', url: '/assets/icons/ikon-fasilitas/fac_musholla.png' },
+  { label: 'Warung Kuliner', url: '/assets/icons/ikon-fasilitas/fac_kuliner.png' },
+  { label: 'Gazebo / Pondok', url: '/assets/icons/ikon-fasilitas/fac_gazebo.png' },
+  { label: 'Jalur Trekking', url: '/assets/icons/ikon-fasilitas/fac_trekking.png' },
+  { label: 'Pemandu Lokal', url: '/assets/icons/ikon-fasilitas/fac_pemandu.png' },
+  { label: 'Spot Foto Alami', url: '/assets/icons/ikon-fasilitas/fac_foto.png' },
+  { label: 'Sewa Baju Adat', url: '/assets/icons/ikon-fasilitas/fac_bajuadat.png' },
+  { label: 'Rakit Bambu / Sampan', url: '/assets/icons/ikon-fasilitas/fac_rakit.png' },
+  { label: 'Dermaga / Kapal', url: '/assets/icons/ikon-fasilitas/fac_kapal.png' },
+  { label: 'Pemandian Air Panas', url: '/assets/icons/ikon-fasilitas/fac_airpanas.png' },
+  { label: 'Rumah Gadang / Cagar', url: '/assets/icons/ikon-fasilitas/fac_rumahgadang.png' },
+  { label: 'Loket Resmi', url: '/assets/icons/ikon-fasilitas/fac_loket.png' },
 ] as const;
 
 export const HAZARD_SEVERITIES: readonly HazardSeverity[] = [
@@ -109,11 +119,16 @@ export const HAZARD_SEVERITIES: readonly HazardSeverity[] = [
   'Awas Tutup Total',
 ] as const;
 
-export const PUNGLI_STATUSES: readonly PungliStatus[] = [
-  'Masuk',
-  'Diverifikasi',
-  'Ditindaklanjuti',
-  'Selesai',
+export const OFFLINE_MAP_RADIUS_PRESETS: ReadonlyArray<{
+  km: OfflineMapRadiusKm;
+  label: string;
+  scope: string;
+}> = [
+  { km: 5, label: '5 km', scope: 'Sekitar Titik Wisata' },
+  { km: 15, label: '15 km', scope: 'Area Kecamatan & Akses Jalan (Standar)' },
+  { km: 30, label: '30 km', scope: 'Koridor Lintas Kecamatan' },
+  { km: 50, label: '50 km', scope: 'Cakupan Kabupaten / Kota' },
+  { km: 100, label: '100 km', scope: 'Lintas Kabupaten / Provinsi' },
 ] as const;
 
 export const EMERGENCY_AGENCY_TYPES: readonly EmergencyAgencyType[] = [
@@ -122,13 +137,14 @@ export const EMERGENCY_AGENCY_TYPES: readonly EmergencyAgencyType[] = [
   'Damkar',
   'Basarnas',
   'Kepolisian',
+  'Satpol PP / Pengaduan',
   'Medis',
 ] as const;
 
 export const TOLL_FREE_EMERGENCY_NUMBERS = [
   { number: '112', label: 'Darurat Terpadu Nasional', desc: 'Bebas pulsa, lintas operator' },
   { number: '115', label: 'Basarnas / SAR', desc: 'Evakuasi tebing, hutan & laut' },
-  { number: '110', label: 'Polri / Kepolisian', desc: 'Keamanan & Saber Pungli' },
+  { number: '110', label: 'Polri / Kepolisian', desc: 'Keamanan & Laporan Kejahatan' },
   { number: '118', label: 'Ambulans / Medis', desc: 'Gawat darurat kesehatan' },
 ] as const;
 
@@ -144,19 +160,25 @@ export function toDestinationSlug(name: string): string {
 }
 
 export function normalizeDestinationCategory(raw?: string | null): MasterDestinationCategory {
-  if (!raw) return 'Alam & Geopark';
+  if (!raw) return 'Gunung & Alam';
   const trimmed = raw.trim();
   if ((MASTER_DESTINATION_CATEGORIES as readonly string[]).includes(trimmed)) {
     return trimmed as MasterDestinationCategory;
   }
   const lower = trimmed.toLowerCase();
+  if (lower.includes('pantai') || lower.includes('bahari') || lower.includes('pulau') || lower.includes('mandeh')) {
+    return 'Pantai & Bahari';
+  }
+  if (lower.includes('air terjun') || lower.includes('sarasah') || lower.includes('nyarai') || lower.includes('lubuk')) {
+    return 'Air Terjun';
+  }
   if (lower.includes('religi') || lower.includes('masjid') || lower.includes('surau')) return 'Religi';
   if (lower.includes('kuliner') || lower.includes('agro') || lower.includes('kapau')) return 'Kuliner';
   if (lower.includes('hidden')) return 'Hidden Gem';
   if (lower.includes('budaya') || lower.includes('nagari') || lower.includes('sejarah') || lower.includes('warisan')) {
     return 'Budaya & Nagari';
   }
-  return 'Alam & Geopark';
+  return 'Gunung & Alam';
 }
 
 export const DEFAULT_LEVEL_STEP_POINT = 100;
@@ -228,30 +250,40 @@ export function calculateAdventurerLevel(
 export function getCategorySvgPath(category?: string | null): string {
   const normalized = normalizeDestinationCategory(category);
   switch (normalized) {
-    case 'Alam & Geopark':
-      return '/assets/synced/cat_alam_geopark.svg';
+    case 'Pantai & Bahari':
+      return '/assets/icons/ikon-peta/pin_pantai.png';
+    case 'Air Terjun':
+      return '/assets/icons/ikon-peta/pin_airterjun.png';
     case 'Budaya & Nagari':
-      return '/assets/synced/cat_budaya_nagari.svg';
+      return '/assets/icons/ikon-peta/pin_budaya.png';
     case 'Hidden Gem':
       return '/assets/synced/cat_hidden_gem.svg';
     case 'Religi':
-      return '/assets/synced/cat_religi.svg';
+      return '/assets/icons/ikon-peta/pin_religi.png';
     case 'Kuliner':
-      return '/assets/synced/cat_kuliner.svg';
+      return '/assets/icons/ikon-peta/pin_kuliner.png';
+    case 'Gunung & Alam':
+    case 'Alam & Geopark':
+    default:
+      return '/assets/icons/ikon-peta/pin_gunung.png';
   }
 }
 
-export function normalizePungliStatus(raw?: string | null): PungliStatus {
-  if (!raw) return 'Masuk';
-  const trimmed = raw.trim();
-  if ((PUNGLI_STATUSES as readonly string[]).includes(trimmed)) {
-    return trimmed as PungliStatus;
-  }
-  const lower = trimmed.toLowerCase();
-  if (lower.includes('selesai') || lower.includes('tuntas')) return 'Selesai';
-  if (lower.includes('tindak')) return 'Ditindaklanjuti';
-  if (lower.includes('verif')) return 'Diverifikasi';
-  return 'Masuk';
+export function calculateContributorStarGrade(contributions: number): {
+  stars: 1 | 2 | 3 | 4 | 5;
+  name: AdventurerLevelName;
+} {
+  if (contributions >= 15) return { stars: 5, name: 'Pengelana' };
+  if (contributions >= 10) return { stars: 4, name: 'Perintis' };
+  if (contributions >= 6) return { stars: 3, name: 'Petualang' };
+  if (contributions >= 3) return { stars: 2, name: 'Penjelajah' };
+  return { stars: 1, name: 'Pemula' };
+}
+
+export function summarizeFacilitiesList(list?: string[]): string {
+  if (!list || list.length === 0) return 'Belum Ada';
+  if (list.length >= 4) return 'Toilet, Musala & Parkir Lengkap';
+  return `Terbatas (${list.slice(0, 3).join(', ')})`;
 }
 
 export function normalizeHazardSeverity(raw?: string | null): HazardSeverity {
@@ -265,35 +297,6 @@ export function normalizeHazardSeverity(raw?: string | null): HazardSeverity {
   if (lower.includes('siaga') || lower.includes('ekstrem')) return 'Siaga';
   if (lower.includes('waspada') || lower.includes('kuning')) return 'Waspada';
   return 'Normal';
-}
-
-export function normalizeTariffCategory(raw?: string | null): string {
-  if (!raw) return 'Tiket Masuk';
-  const trimmed = raw.trim();
-  if ((TARIFF_CATEGORIES as readonly string[]).includes(trimmed)) return trimmed;
-  const lower = trimmed.toLowerCase();
-  if (lower.includes('parkir')) return 'Parkir Kendaraan';
-  if (lower.includes('perahu') || lower.includes('bendi') || lower.includes('sewa') || lower.includes('adat')) {
-    return 'Sewa Perahu & Bendi';
-  }
-  if (lower.includes('pemandu') || lower.includes('pokdarwis') || lower.includes('guide')) {
-    return 'Jasa Pemandu Pokdarwis';
-  }
-  return 'Tiket Masuk';
-}
-
-export function tariffCategoryToId(category: string): string {
-  switch (normalizeTariffCategory(category)) {
-    case 'Parkir Kendaraan':
-      return 'cat-trf-parkir';
-    case 'Sewa Perahu & Bendi':
-      return 'cat-trf-sewa';
-    case 'Jasa Pemandu Pokdarwis':
-      return 'cat-trf-pemandu';
-    case 'Tiket Masuk':
-    default:
-      return 'cat-trf-tiket';
-  }
 }
 
 export function buildWeatherSnapshot(cityRegency: string): DestinationWeatherSnapshot {
@@ -321,15 +324,12 @@ export function buildWeatherSnapshot(cityRegency: string): DestinationWeatherSna
 // ============================================================================
 export const MOCK_20_DESTINATIONS: Destination[] = SEED_DESTINATIONS.map((d) => {
   const rules = SEED_ATURAN_DESTINASI.filter((a) => a.destination_id === d.id);
-  const tariffs = SEED_OFFICIAL_TARIFFS.filter((t) => t.destination_id === d.id);
   const weather = buildWeatherSnapshot(d.city_regency);
   return {
     ...d,
     medan_indicator: SEED_INDIKATOR_MEDAN.find((m) => m.destination_id === d.id),
     aturan_destinasi: rules,
     tips: rules,
-    tariffs,
-    official_tariffs: tariffs,
     scenes_360: SEED_PANORAMA_SCENES.filter((s) => s.destination_id === d.id),
     denah_points: SEED_DENAH_POINTS.filter((p) => p.destination_id === d.id),
     weather,
@@ -337,13 +337,11 @@ export const MOCK_20_DESTINATIONS: Destination[] = SEED_DESTINATIONS.map((d) => 
   };
 });
 
-export const INITIAL_PUNGLI_REPORTS: PungliReport[] = SEED_PUNGLI_REPORTS;
+export const INITIAL_DESTINATION_TRAILS: DestinationTrail[] = SEED_DESTINATION_TRAILS;
 export const INITIAL_SOS_TICKETS: SosSignal[] = SEED_SOS_SIGNALS;
 export const INITIAL_HAZARD_ALERTS: HazardAlert[] = SEED_HAZARD_ALERTS;
 export const INITIAL_REGENCY_HEATMAP: RegencyHeatmapData[] = SEED_REGENCY_HEATMAP;
 export const INITIAL_MINANG_PHRASES: MinangPhrase[] = SEED_MINANG_PHRASES;
-export const INITIAL_CULTURE_EVENTS: CulturalEvent[] = SEED_CULTURAL_EVENTS;
-export const INITIAL_GAODE_RANKINGS: GaodeBehaviorRanking[] = SEED_GAODE_RANKINGS;
 export const INITIAL_OPEN_TRIPS: OpenTrip[] = SEED_OPEN_TRIPS;
 export const INITIAL_EMERGENCY_CONTACTS: EmergencyContact[] = SEED_EMERGENCY_CONTACTS;
 export const INITIAL_TOURIST_CHALLENGES: Challenge[] = SEED_CHALLENGES;

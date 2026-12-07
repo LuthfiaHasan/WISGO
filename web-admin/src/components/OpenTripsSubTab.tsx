@@ -12,7 +12,6 @@ import {
   Plus,
   Trash2,
   ListChecks,
-  Briefcase,
   Luggage,
   CreditCard,
   Receipt,
@@ -146,6 +145,7 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
   const [formLeaderName, setFormLeaderName] = useState('');
   const [formContactWa, setFormContactWa] = useState('62812');
   const [formStatus, setFormStatus] = useState<OpenTripStatus>('Terverifikasi');
+  const [formDifficultyLevel, setFormDifficultyLevel] = useState<string>('Sedang');
   const [formMeetingName, setFormMeetingName] = useState('');
   const [formMeetingAddress, setFormMeetingAddress] = useState('');
   const [formMeetingLat, setFormMeetingLat] = useState<number>(-0.9471);
@@ -157,7 +157,7 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
 
   // New Packing Template Item Form
   const [newTemplateCat, setNewTemplateCat] =
-    useState<MasterDestinationCategory>('Alam & Geopark');
+    useState<MasterDestinationCategory>('Gunung & Alam');
   const [newTemplateItem, setNewTemplateItem] = useState('');
   const [newTemplateMandatory, setNewTemplateMandatory] = useState(true);
   const [newTemplateNotes, setNewTemplateNotes] = useState('');
@@ -169,7 +169,7 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
   );
 
   const lockedTravelCategory: MasterDestinationCategory = useMemo(() => {
-    if (!selectedFormDestination) return 'Alam & Geopark';
+    if (!selectedFormDestination) return 'Gunung & Alam';
     return normalizeDestinationCategory(
       selectedFormDestination.category ||
       determineCategoryForDestination(selectedFormDestination.name)
@@ -187,12 +187,13 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
     setFormLeaderName('Uda Hendra (Pokdarwis)');
     setFormContactWa('6281266118899');
     setFormStatus('Terverifikasi');
+    setFormDifficultyLevel('Sedang');
     setFormMeetingName('Lapangan Imam Bonjol Padang');
     setFormMeetingAddress('Jl. Sudirman, Kec. Padang Barat, Kota Padang');
     setFormMeetingLat(defaultDest?.latitude ?? -0.9471);
     setFormMeetingLng(defaultDest?.longitude ?? 100.3543);
     setFormIncludesText(
-      'Transportasi PP ber-AC dari titik kumpul\nTiket masuk resmi Perda & asuransi\nPemandu lokal berlisensi & P3K\nMakan siang kuliner nagari'
+      'Transportasi PP ber-AC dari titik kumpul\nTiket / retribusi kawasan wisata & asuransi\nPemandu lokal berlisensi & P3K\nMakan siang kuliner nagari'
     );
     setFormExcludesText('Pengeluaran pribadi & oleh-oleh\nWahana tambahan di luar paket');
     setFormExternalTerms(
@@ -211,6 +212,7 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
     setFormLeaderName(trip.trip_leader_name);
     setFormContactWa(trip.contact_wa);
     setFormStatus(trip.status);
+    setFormDifficultyLevel(trip.difficulty_level || (trip.is_hard_track ? 'Menantang / Ekstrem' : 'Sedang'));
     setFormMeetingName(trip.meeting_point_name);
     setFormMeetingAddress(trip.meeting_point_address || '');
     setFormMeetingLat(trip.meeting_point_lat ?? -0.9471);
@@ -273,12 +275,14 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
       meeting_point_gmaps_url: `https://maps.google.com/?q=${lat},${lng}`,
       meeting_point_coords: `${lat.toFixed(4)}, ${lng.toFixed(4)}`,
       external_activity_terms: formExternalTerms.trim(),
-      includes: includes.length > 0 ? includes : ['Tiket masuk resmi Perda', 'Pemandu lokal berlisensi'],
+      includes: includes.length > 0 ? includes : ['Tiket / retribusi kawasan wisata', 'Pemandu lokal berlisensi'],
       excludes: excludes.length > 0 ? excludes : ['Pengeluaran pribadi'],
       sop_rules: sopRules.length > 0 ? sopRules : editingTrip?.sop_rules,
       verification_status:
         editingTrip?.verification_status ||
         (formStatus === 'Menunggu' ? 'pending_admin' : 'approved'),
+      difficulty_level: formDifficultyLevel,
+      is_hard_track: formDifficultyLevel.toLowerCase().includes('ekstrem') || formDifficultyLevel.toLowerCase().includes('menantang'),
       readiness_stage: editingTrip?.readiness_stage || 'jadwal',
       escrow_status: editingTrip?.escrow_status || 'DITAHAN_DI_ESCROW',
       escrow_amount_idr:
@@ -293,13 +297,9 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
       organizer: editingTrip?.organizer || organizers[0],
       trip_planner: editingTrip?.trip_planner || {
         checklist: [
-          'Konfirmasi kehadiran H-1 via Forum Chat Trip Go',
+          'Konfirmasi kehadiran H-1 via Grup Chat In-App Trip Go',
           'Briefing keselamatan di titik kumpul',
           'Pemeriksaan barang bawaan wajib sesuai kategori',
-        ],
-        jobdesk_assignments: [
-          { role: 'Trip Leader', person_name: formLeaderName.trim() },
-          { role: 'P3K & Dokumentasi', person_name: 'Kru Pokdarwis Nagari' },
         ],
         packing_checklist:
           categoryTemplates.length > 0
@@ -853,7 +853,7 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
                           {formatRupiah(trip.cost_per_person)}
                         </strong>
                         <span className="text-[11px] font-bold text-emerald-700">
-                          Sisa {trip.available_seats} kursi
+                          Sisa {trip.available_seats} kuota
                         </span>
                       </div>
                     </div>
@@ -1127,7 +1127,7 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
                     <th className="py-3.5 px-4">Kode Transaksi</th>
                     <th className="py-3.5 px-4 min-w-[200px]">Agenda Trip Go</th>
                     <th className="py-3.5 px-4">Nama Peserta</th>
-                    <th className="py-3.5 px-4 text-center">Kursi</th>
+                    <th className="py-3.5 px-4 text-center">Kuota</th>
                     <th className="py-3.5 px-4 text-right">Nominal (IDR)</th>
                     <th className="py-3.5 px-4">Kanal Pembayaran</th>
                     <th className="py-3.5 px-4">e-Tiket Boarding Pass</th>
@@ -1198,7 +1198,7 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
               Template Rekomendasi Checklist Barang Bawaan Trip Go
             </h3>
             <p className="text-xs text-[#4A5248] mt-0.5">
-              Kelola barang bawaan default per 5 kategori master WISGO untuk menyuplai fitur Smart Trip Planner di aplikasi mobile.
+              Kelola barang bawaan default per kategori destinasi WISGO untuk menyuplai tab Barang Bawaan di aplikasi mobile.
             </p>
           </div>
 
@@ -1443,7 +1443,20 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
                 </div>
 
                 <div>
-                  <label className="block font-bold text-[#1B1F1A] mb-1">Kuota Kursi Tersedia *</label>
+                  <label className="block font-bold text-[#1B1F1A] mb-1">Tingkat Kesulitan Trip</label>
+                  <select
+                    value={formDifficultyLevel}
+                    onChange={(e) => setFormDifficultyLevel(e.target.value)}
+                    className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] font-semibold"
+                  >
+                    <option value="Mudah / Santai">Mudah / Santai</option>
+                    <option value="Sedang">Sedang</option>
+                    <option value="Menantang / Ekstrem">Menantang / Ekstrem</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block font-bold text-[#1B1F1A] mb-1">Kuota Peserta Tersedia *</label>
                   <input
                     type="number"
                     min={1}
@@ -1614,7 +1627,7 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
             <div className="p-5 border-b border-[#234B24]/10 bg-[#F6F3EC] flex items-center justify-between">
               <div>
                 <span className="text-[10px] font-black uppercase tracking-wider text-[#234B24] px-2 py-0.5 rounded bg-white border border-[#234B24]/15">
-                  Smart Trip Planner &amp; Forum Chat Trip Go
+                  Rencana &amp; Persiapan Trip Go
                 </span>
                 <h3 className="text-base font-extrabold text-[#1B1F1A] mt-1">
                   {selectedPlannerTrip.title}
@@ -1751,47 +1764,32 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
                 </div>
               )}
 
-              {/* 1. Checklist */}
+              {/* 1. Jadwal & Rundown Perjalanan (Tab 1 Mobile) */}
               <div className="space-y-2.5">
                 <h4 className="text-xs font-black uppercase tracking-wider text-[#234B24] flex items-center gap-1.5">
-                  <ListChecks className="w-4 h-4 text-[#F26B4B]" />
-                  1. Checklist Tahapan Perjalanan
+                  <Clock className="w-4 h-4 text-[#1E9E5A]" />
+                  1. Jadwal &amp; Rundown Perjalanan
                 </h4>
-                <div className="space-y-1.5">
-                  {(selectedPlannerTrip.trip_planner?.checklist || []).map((chk, i) => (
-                    <div key={i} className="flex items-center gap-2 p-2.5 rounded-xl bg-[#F6F3EC]">
-                      <CheckCircle2 className="w-4 h-4 text-[#1E9E5A] shrink-0" />
-                      <span className="font-semibold text-[#1B1F1A]">{chk}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* 2. Jobdesk */}
-              <div className="space-y-2.5">
-                <h4 className="text-xs font-black uppercase tracking-wider text-[#234B24] flex items-center gap-1.5">
-                  <Briefcase className="w-4 h-4 text-[#3B82F6]" />
-                  2. Pembagian Tugas &amp; Jobdesk Tim
-                </h4>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {(selectedPlannerTrip.trip_planner?.jobdesk_assignments || []).map((job, i) => (
-                    <div key={i} className="p-3 rounded-xl bg-blue-50/60 border border-blue-200">
-                      <span className="text-[10px] font-bold text-blue-800 uppercase block">
-                        {job.role}
+                <div className="space-y-2">
+                  {(selectedPlannerTrip.trip_planner?.itinerary || []).map((iti, i) => (
+                    <div
+                      key={i}
+                      className="p-3 rounded-xl bg-gray-50 border border-gray-200 flex items-start gap-3"
+                    >
+                      <span className="px-2 py-0.5 rounded bg-gray-200 font-mono text-[10px] font-bold text-[#234B24] shrink-0">
+                        Hari {iti.day} · {iti.time}
                       </span>
-                      <strong className="text-xs text-[#1B1F1A] block mt-0.5">
-                        {job.person_name}
-                      </strong>
+                      <p className="text-xs font-semibold text-[#1B1F1A]">{iti.activity}</p>
                     </div>
                   ))}
                 </div>
               </div>
 
-              {/* 3. Packing List */}
+              {/* 2. Checklist Barang Bawaan Peserta (Tab 2 Mobile) */}
               <div className="space-y-2.5">
                 <h4 className="text-xs font-black uppercase tracking-wider text-[#234B24] flex items-center gap-1.5">
                   <Luggage className="w-4 h-4 text-amber-600" />
-                  3. Checklist Barang Bawaan Peserta
+                  2. Checklist Barang Bawaan Peserta
                 </h4>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                   {(selectedPlannerTrip.trip_planner?.packing_checklist || []).map((item, i) => (
@@ -1806,22 +1804,17 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
                 </div>
               </div>
 
-              {/* 4. Itinerary */}
+              {/* 3. Persiapan Penyelenggara (Tab 3 Mobile — Info-Only untuk Peserta) */}
               <div className="space-y-2.5">
                 <h4 className="text-xs font-black uppercase tracking-wider text-[#234B24] flex items-center gap-1.5">
-                  <Clock className="w-4 h-4 text-[#1E9E5A]" />
-                  4. Rundown &amp; Itinerary
+                  <ListChecks className="w-4 h-4 text-[#F26B4B]" />
+                  3. Persiapan Penyelenggara
                 </h4>
-                <div className="space-y-2">
-                  {(selectedPlannerTrip.trip_planner?.itinerary || []).map((iti, i) => (
-                    <div
-                      key={i}
-                      className="p-3 rounded-xl bg-gray-50 border border-gray-200 flex items-start gap-3"
-                    >
-                      <span className="px-2 py-0.5 rounded bg-gray-200 font-mono text-[10px] font-bold text-[#234B24] shrink-0">
-                        Hari {iti.day} · {iti.time}
-                      </span>
-                      <p className="text-xs font-semibold text-[#1B1F1A]">{iti.activity}</p>
+                <div className="space-y-1.5">
+                  {(selectedPlannerTrip.trip_planner?.checklist || []).map((chk, i) => (
+                    <div key={i} className="flex items-center gap-2 p-2.5 rounded-xl bg-[#F6F3EC]">
+                      <CheckCircle2 className="w-4 h-4 text-[#1E9E5A] shrink-0" />
+                      <span className="font-semibold text-[#1B1F1A]">{chk}</span>
                     </div>
                   ))}
                 </div>
@@ -1855,7 +1848,7 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
                               {tx.participant_name}
                             </div>
                             <div className="text-[10px] font-mono text-[#5A655A]">
-                              {tx.eticket_code || tx.transaction_code} · {tx.seats_booked} kursi
+                              {tx.eticket_code || tx.transaction_code} · {tx.seats_booked} kuota
                             </div>
                           </div>
                           <span className="px-2 py-0.5 rounded-full text-[9px] font-black bg-[#E4E9DA] text-[#234B24] shrink-0">

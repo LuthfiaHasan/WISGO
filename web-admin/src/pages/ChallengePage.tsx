@@ -1,18 +1,17 @@
 import React, { useMemo, useState } from 'react';
 import {
   Award,
-  CheckCheck,
   CheckCircle2,
   Edit3,
   FileCheck,
   MapPin,
   Plus,
+  Radar,
   Search,
-  Share2,
   Shield,
-  Sliders,
   Sparkles,
   Stamp,
+  Star,
   Trash2,
   Trophy,
   Users,
@@ -20,26 +19,26 @@ import {
 } from 'lucide-react';
 import {
   AdventurerLevelConfig,
+  Category,
   Challenge,
   Destination,
   JejakWisgoSource,
-  PostingShareTemplate,
   UserChallengeReward,
   UserProfileExperience,
 } from '../types/contract';
 import { TabCountBadge } from '../components/ui/StatusBadge';
 import {
   AdventurerLevelsRepo,
+  CategoriesRepo,
   ChallengesRepo,
   PassportSpotsRepo,
-  PostingTemplatesRepo,
   StempVisitsRepo,
   UserChallengeRewardsRepo,
   UserProfilesRepo,
 } from '../services/dbRepository';
 import {
-  MASTER_DESTINATION_CATEGORIES,
-  calculateAdventurerLevel,
+  DEFAULT_CHECKIN_RADIUS_M,
+  calculateContributorStarGrade,
 } from '../data/mockDestinations';
 
 interface ChallengePageProps {
@@ -48,19 +47,44 @@ interface ChallengePageProps {
 }
 
 const SOURCE_LABELS: Record<JejakWisgoSource, { label: string; color: string }> = {
-  GPS_CHECKIN: { label: 'Check-in GPS', color: 'bg-emerald-100 text-emerald-800' },
+  GPS_CHECKIN: { label: 'Check-in GPS Radius', color: 'bg-emerald-100 text-emerald-800' },
   TRIP_GO: { label: 'Trip Go', color: 'bg-blue-100 text-blue-800' },
-  TICKET_SCAN: { label: 'Scan Tiket QR', color: 'bg-amber-100 text-amber-800' },
+};
+
+const renderStarGrade = (stars: number, sizeClass = 'w-3.5 h-3.5') => {
+  const clamped = Math.max(1, Math.min(5, Math.round(stars || 1)));
+  return (
+    <span
+      className="inline-flex items-center gap-0.5"
+      aria-label={`Grading ${clamped} dari 5 bintang`}
+    >
+      {[1, 2, 3, 4, 5].map((i) => (
+        <Star
+          key={i}
+          className={`${sizeClass} ${
+            i <= clamped
+              ? 'fill-amber-400 text-amber-500'
+              : 'fill-slate-200 text-slate-300'
+          }`}
+        />
+      ))}
+    </span>
+  );
 };
 
 export const ChallengePage: React.FC<ChallengePageProps> = ({
   destinations,
   showToast,
 }) => {
-  const [activeTab, setActiveTab] = useState<'checkin' | 'levels' | 'profiles' | 'templates'>(
+  const [activeTab, setActiveTab] = useState<'checkin' | 'levels' | 'profiles'>(
     'checkin'
   );
   const [checkinSubView, setCheckinSubView] = useState<'challenges' | 'claims'>('challenges');
+
+  // Master Kategori dinamis dari repo
+  const [destCategories] = useState<Category[]>(() =>
+    CategoriesRepo.getByModule('destination')
+  );
 
   // Tab 1: Challenges & Claims (Unified V3 Repos)
   const [challenges, setChallenges] = useState<Challenge[]>(() => ChallengesRepo.getAll());
@@ -68,33 +92,14 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
     UserChallengeRewardsRepo.getAll()
   );
 
-  // Tab 2: 5 Levels (Single-Input Auto-Calculation) & 10-Spot Digital Passport
-  const [levelStepPoint, setLevelStepPoint] = useState<number>(() =>
-    AdventurerLevelsRepo.getStepPoint()
-  );
-  const [levelStepInput, setLevelStepInput] = useState<string>(() =>
-    String(AdventurerLevelsRepo.getStepPoint())
-  );
-  const [adventurerLevels, setAdventurerLevels] = useState<AdventurerLevelConfig[]>(() =>
+  // Tab 2: 5 Grading Kontributor (Bintang 1–5) & 10-Spot Digital Passport
+  const [adventurerLevels] = useState<AdventurerLevelConfig[]>(() =>
     AdventurerLevelsRepo.getAll()
   );
   const passportSpots = useMemo(() => PassportSpotsRepo.getAll(), []);
   const stempVisits = useMemo(() => StempVisitsRepo.getAll(), []);
 
-  const parsedPreviewStep = useMemo(() => {
-    const n = Math.round(Number(levelStepInput));
-    return Number.isFinite(n) && n >= 10 ? n : levelStepPoint;
-  }, [levelStepInput, levelStepPoint]);
-
-  const previewLevels = useMemo(() => {
-    return adventurerLevels.map((lvl) => ({
-      ...lvl,
-      min_xp: lvl.level === 1 ? 0 : (lvl.level - 1) * parsedPreviewStep + 1,
-      max_xp: lvl.level === 5 ? parsedPreviewStep * 5 : lvl.level * parsedPreviewStep,
-    }));
-  }, [adventurerLevels, parsedPreviewStep]);
-
-  // Tab 3: Jejak WISGO Profiles
+  // Tab 3: Jejak Kontributor WISGO Profiles
   const [userProfiles, setUserProfiles] = useState<UserProfileExperience[]>(() =>
     UserProfilesRepo.getAll()
   );
@@ -106,34 +111,20 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
   const [selectedUserForDetail, setSelectedUserForDetail] =
     useState<UserProfileExperience | null>(null);
 
-  // Tab 4: Jejak WISGO Share Templates
-  const [postingTemplates, setPostingTemplates] = useState<PostingShareTemplate[]>(() =>
-    PostingTemplatesRepo.getAll()
-  );
-  const [selectedTemplate, setSelectedTemplate] = useState<PostingShareTemplate>(
-    () => PostingTemplatesRepo.getAll()[0]
-  );
-  const [templateWatermark, setTemplateWatermark] = useState(
-    () => PostingTemplatesRepo.getAll()[0]?.watermark_text || ''
-  );
-  const [templateQrUrl, setTemplateQrUrl] = useState(
-    () => PostingTemplatesRepo.getAll()[0]?.qr_download_url || ''
-  );
-  const [previewUserId, setPreviewUserId] = useState<string>(
-    () => UserProfilesRepo.getAll()[0]?.id || 'uprof-001'
-  );
-
   // Challenge Modal Form
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingChallenge, setEditingChallenge] = useState<Challenge | null>(null);
   const [formTitle, setFormTitle] = useState('');
-  const [formTagline, setFormTagline] = useState('Kumpulkan Stempel Paspor Digital Minang!');
+  const [formTagline, setFormTagline] = useState('Check-in GPS di lokasi terdekat & kumpulkan stempel!');
   const [formDescription, setFormDescription] = useState('');
-  const [formCategory, setFormCategory] = useState<string>('Alam & Geopark');
-  const [formRewardType, setFormRewardType] = useState<string>('Sertifikat & XP');
+  const [formCategory, setFormCategory] = useState<string>(
+    () => CategoriesRepo.getByModule('destination')[0]?.name || 'Alam & Geopark'
+  );
+  const [formRewardType, setFormRewardType] = useState<string>('Sertifikat & Lencana');
   const [formReward, setFormReward] = useState('');
   const [formRewardPoints, setFormRewardPoints] = useState<number>(300);
   const [formTargetCount, setFormTargetCount] = useState<number>(5);
+  const [formGpsRadiusM, setFormGpsRadiusM] = useState<number>(DEFAULT_CHECKIN_RADIUS_M);
   const [formDuration, setFormDuration] = useState<number>(60);
   const [formSelectedDests, setFormSelectedDests] = useState<string[]>([]);
 
@@ -165,13 +156,14 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
   const handleOpenCreateModal = () => {
     setEditingChallenge(null);
     setFormTitle('');
-    setFormTagline('Kumpulkan Stempel Paspor Digital Minang!');
+    setFormTagline('Check-in GPS di lokasi terdekat & kumpulkan stempel!');
     setFormDescription('');
-    setFormCategory('Alam & Geopark');
-    setFormRewardType('Sertifikat & XP');
+    setFormCategory(destCategories[0]?.name || 'Alam & Geopark');
+    setFormRewardType('Sertifikat & Lencana');
     setFormReward('');
     setFormRewardPoints(350);
     setFormTargetCount(5);
+    setFormGpsRadiusM(DEFAULT_CHECKIN_RADIUS_M);
     setFormDuration(60);
     setFormSelectedDests([]);
     setIsModalOpen(true);
@@ -182,11 +174,12 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
     setFormTitle(ch.title);
     setFormTagline(ch.checkin_tagline || '');
     setFormDescription(ch.description);
-    setFormCategory(ch.category || 'Alam & Geopark');
-    setFormRewardType(ch.reward_type || 'Sertifikat & XP');
+    setFormCategory(ch.category || destCategories[0]?.name || 'Alam & Geopark');
+    setFormRewardType(ch.reward_type || 'Sertifikat & Lencana');
     setFormReward(ch.reward_title);
     setFormRewardPoints(ch.reward_points || 300);
     setFormTargetCount(ch.target_destination_count);
+    setFormGpsRadiusM(ch.gps_radius_m || DEFAULT_CHECKIN_RADIUS_M);
     setFormDuration(ch.duration_days || 60);
     setFormSelectedDests(ch.target_destinations || []);
     setIsModalOpen(true);
@@ -207,12 +200,12 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
       category: formCategory,
       description: formDescription.trim(),
       target_destination_count: Number(formTargetCount),
+      gps_radius_m: Math.min(1000, Math.max(50, Number(formGpsRadiusM) || DEFAULT_CHECKIN_RADIUS_M)),
       reward_title: formReward.trim(),
       reward_type: formRewardType,
       reward_points: Number(formRewardPoints),
       duration_days: Number(formDuration),
       target_destinations: formSelectedDests,
-      target_checkpoints: editingChallenge?.target_checkpoints || [],
       participant_count: editingChallenge?.participant_count ?? 0,
       completed_count: editingChallenge?.completed_count ?? 0,
       is_active: editingChallenge ? editingChallenge.is_active : true,
@@ -301,24 +294,6 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
     showToast(`E-Sertifikat Gubernur (${certCode}) diterbitkan untuk ${user.full_name}!`, 'success');
   };
 
-  const handleSaveLevelStepPoint = (e: React.FormEvent) => {
-    e.preventDefault();
-    const num = Math.round(Number(levelStepInput));
-    if (!Number.isFinite(num) || num < 10) {
-      showToast('Poin dasar per level minimal 10 poin.', 'warning');
-      return;
-    }
-    const { settings, levels } = AdventurerLevelsRepo.setStepPoint(num);
-    setLevelStepPoint(settings.level_step_point);
-    setLevelStepInput(String(settings.level_step_point));
-    setAdventurerLevels(levels);
-    setUserProfiles(UserProfilesRepo.getAll());
-    showToast(
-      `Konfigurasi Level diperbarui: Kelipatan ${settings.level_step_point} poin per level (5 level otomatis terhitung).`,
-      'success'
-    );
-  };
-
   const handleVerifyJejakItem = (profileId: string, itemIdx: number) => {
     const user = userProfiles.find((u) => u.id === profileId);
     if (!user) return;
@@ -327,15 +302,18 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
     );
     const target = user.experience_history[itemIdx];
     const nextXp = user.total_xp + (target?.xp_earned || 100);
-    const nextLevel = calculateAdventurerLevel(nextXp, levelStepPoint);
     const nextVisited = user.visited_count + 1;
+    const nextGrade = calculateContributorStarGrade(
+      nextVisited + (user.approved_proposals ?? 0)
+    );
 
     const updatedUser: UserProfileExperience = {
       ...user,
       total_xp: nextXp,
       visited_count: nextVisited,
-      current_level: nextLevel.level,
-      level_name: nextLevel.name,
+      star_grade: nextGrade.stars,
+      current_level: nextGrade.stars,
+      level_name: nextGrade.name,
       experience_history: history,
     };
 
@@ -343,26 +321,9 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
     setUserProfiles(all);
     setSelectedUserForDetail(all.find((u) => u.id === profileId) || updatedUser);
     showToast(
-      `Jejak "${target?.destination_name}" terverifikasi (+${target?.xp_earned || 100} XP · Level ${nextLevel.level} ${nextLevel.name}).`,
+      `Kunjungan GPS "${target?.destination_name}" terverifikasi (${nextGrade.stars}★ ${nextGrade.name}).`,
       'success'
     );
-  };
-
-  const handleSavePostingTemplate = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedTemplate) return;
-    const updatedTemplate: PostingShareTemplate = {
-      ...selectedTemplate,
-      watermark_text: templateWatermark.trim(),
-      qr_download_url: templateQrUrl.trim(),
-      qr_image_url: `https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=${encodeURIComponent(
-        templateQrUrl.trim()
-      )}`,
-    };
-    const updatedList = PostingTemplatesRepo.save(updatedTemplate);
-    setPostingTemplates(updatedList);
-    setSelectedTemplate(updatedTemplate);
-    showToast('Template Share Jejak WISGO & QR unduh berhasil disimpan.', 'success');
   };
 
   const totalActiveChallenges = challenges.filter((c) => c.is_active).length;
@@ -392,9 +353,6 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
     return matchesQuery && matchesSource;
   });
 
-  const previewUser =
-    userProfiles.find((u) => u.id === previewUserId) || userProfiles[0];
-
   const inspectedPassportUser =
     userProfiles.find((u) => u.user_id === selectedPassportUserId) || userProfiles[0];
   const inspectedUserStamps = useMemo(
@@ -412,10 +370,10 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
       <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-xl lg:text-2xl font-extrabold text-[#1B1F1A]">
-            Gamifikasi, Paspor Digital &amp; Jejak WISGO
+            Tantangan Lokasi Terdekat, Grading Kontributor &amp; Paspor
           </h1>
           <p className="text-xs text-[#4A5248] mt-0.5">
-            Tantangan check-in GPS, 5 Level Petualang, Paspor Digital 10 Spot Minang, Jejak WISGO, dan stiker share resmi.
+            Tantangan check-in GPS berbasis radius lokasi terdekat, Grading Bintang Kontributor (1–5 ★), Paspor Digital 10 Spot Minang, dan riwayat Jejak WISGO.
           </p>
         </div>
 
@@ -476,7 +434,7 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
         </div>
       </section>
 
-      {/* 4 Sub-Tab Bar */}
+      {/* 3 Sub-Tab Bar */}
       <nav
         aria-label="Tab Gamifikasi"
         className="flex overflow-x-auto no-scrollbar whitespace-nowrap shrink-0 gap-2 p-1.5 bg-white rounded-xl border border-[#234B24]/10 shadow-sm"
@@ -485,14 +443,13 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
           [
             {
               key: 'checkin',
-              label: 'Check-In & Tantangan',
+              label: 'Tantangan & Radius GPS',
               icon: <img src="/assets/icons/ikon-kategori/cat_checkin.png" alt="" className="w-4 h-4 object-contain shrink-0" />,
               count: totalReadyToClaim > 0 ? `${totalReadyToClaim} Klaim` : challenges.length,
               highlight: totalReadyToClaim > 0 ? ('warning' as const) : ('none' as const),
             },
-            { key: 'levels', label: '5 Level & Paspor Digital', icon: <img src="/assets/icons/ikon-kategori/cat_paspor.png" alt="" className="w-4 h-4 object-contain shrink-0" /> },
-            { key: 'profiles', label: 'Jejak WISGO & Riwayat', icon: <img src="/assets/icons/ikon-kategori/cat_peta.png" alt="" className="w-4 h-4 object-contain shrink-0" /> },
-            { key: 'templates', label: 'Branding Kartu Foto Share', icon: <Share2 className="w-3.5 h-3.5 text-[#F26B4B]" /> },
+            { key: 'levels', label: 'Grading Bintang (1–5 ★) & Paspor', icon: <img src="/assets/icons/ikon-kategori/cat_paspor.png" alt="" className="w-4 h-4 object-contain shrink-0" /> },
+            { key: 'profiles', label: 'Jejak Kontributor & Riwayat', icon: <img src="/assets/icons/ikon-kategori/cat_peta.png" alt="" className="w-4 h-4 object-contain shrink-0" /> },
           ] as const
         ).map((tab) => (
           <button
@@ -560,13 +517,19 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
                   className="p-5 rounded-2xl bg-[#F6F3EC]/70 border border-[#CFD8BE] flex flex-col justify-between space-y-4"
                 >
                   <div className="space-y-2.5">
-                    <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-start justify-between gap-2 flex-wrap">
                       <span className="px-2.5 py-1 rounded-md bg-[#234B24]/10 text-[#234B24] font-extrabold text-[10px] uppercase">
                         {ch.category || 'Alam & Geopark'}
                       </span>
-                      <span className="px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 font-bold text-[10px]">
-                        +{ch.reward_points} XP · {ch.reward_type}
-                      </span>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold text-[10px] inline-flex items-center gap-1">
+                          <Radar className="w-3 h-3" />
+                          Radius GPS ≤ {ch.gps_radius_m || DEFAULT_CHECKIN_RADIUS_M} m
+                        </span>
+                        <span className="px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 font-bold text-[10px]">
+                          {ch.reward_type || 'Sertifikat & Lencana'}
+                        </span>
+                      </div>
                     </div>
 
                     {ch.checkin_tagline && (
@@ -744,7 +707,7 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
       )}
 
       {/* ==================================================================== */}
-      {/* TAB 2: 5 LEVEL PETUALANG & PASPOR DIGITAL MINANG (10 SPOT)           */}
+      {/* TAB 2: GRADING KONTRIBUTOR BERBASIS BINTANG (1–5 ★) & PASPOR DIGITAL */}
       {/* ==================================================================== */}
       {activeTab === 'levels' && (
         <div className="space-y-6">
@@ -752,116 +715,79 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-[#234B24]/10">
               <div>
                 <h2 className="text-base font-extrabold text-[#1B1F1A] flex items-center gap-2">
-                  <Award className="w-5 h-5 text-[#F59E0B]" />
-                  <span>Pengaturan 5 Level Petualang (1-Input Otomatis)</span>
+                  <Star className="w-5 h-5 fill-amber-400 text-amber-500" />
+                  <span>Sistem Grading Kontributor Berbasis Bintang (1–5 ★)</span>
                 </h2>
                 <p className="text-xs text-[#4A5248] mt-0.5">
-                  Atur 1 angka kelipatan poin dasar. Seluruh ambang minimal 5 level dihitung otomatis dan tersimpan sebagai satu sumber kebenaran.
+                  Penilaian kontributor tampil secara visual menggunakan 1 hingga 5 bintang sesuai total kontribusi terverifikasi (Check-In GPS lokasi terdekat &amp; Usulan Destinasi disetujui), selaras dengan profil kontributor di aplikasi Mobile.
                 </p>
               </div>
-
-              <form
-                onSubmit={handleSaveLevelStepPoint}
-                className="flex flex-wrap items-end gap-2.5 shrink-0"
-              >
-                <div>
-                  <label
-                    htmlFor="level-step-point-input"
-                    className="block text-[11px] font-bold text-[#234B24] mb-1"
-                  >
-                    Batas Poin Level 1 (0 s/d ...)
-                  </label>
-                  <div className="flex items-center gap-1.5">
-                    <span className="h-10 px-2.5 rounded-xl bg-[#E4E9DA] text-xs font-mono font-extrabold text-[#234B24] inline-flex items-center">
-                      0 –
-                    </span>
-                    <input
-                      id="level-step-point-input"
-                      type="number"
-                      min={10}
-                      max={10000}
-                      step={10}
-                      value={levelStepInput}
-                      onChange={(e) => setLevelStepInput(e.target.value)}
-                      className="w-28 h-10 px-3 rounded-xl bg-[#F6F3EC] border border-[#234B24]/20 text-sm font-mono font-extrabold text-[#1B1F1A] focus:outline-none focus:ring-2 focus:ring-[#234B24]"
-                    />
-                    <span className="text-xs font-bold text-[#5A655A]">poin</span>
-                  </div>
-                </div>
-                <button
-                  type="submit"
-                  className="h-10 px-4 rounded-xl bg-[#234B24] hover:bg-[#1B3B1C] text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition"
-                >
-                  <Sliders className="w-3.5 h-3.5" />
-                  <span>Simpan Tier</span>
-                </button>
-              </form>
+              <span className="px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold inline-flex items-center gap-1.5 shrink-0">
+                <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+                <span>Sinkron Profil Mobile</span>
+              </span>
             </div>
 
-            {parsedPreviewStep !== levelStepPoint && (
-              <div className="px-3.5 py-2.5 rounded-xl bg-[#FEF3C7] border border-[#F59E0B]/40 text-xs font-semibold text-[#92400E] flex items-center justify-between gap-2">
-                <span>
-                  Pratinjau langsung aktif (kelipatan <strong>{parsedPreviewStep} poin</strong>). Klik <strong>Simpan Level</strong> untuk menerapkan ke sistem.
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setLevelStepInput(String(levelStepPoint))}
-                  className="text-[11px] font-bold underline shrink-0"
-                >
-                  Reset ({levelStepPoint})
-                </button>
-              </div>
-            )}
-
-            {/* Live Preview 5 Level Otomatis (Tanpa Card-in-Card) */}
+            {/* 5 Tier Grading Bintang Kontributor */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
-              {previewLevels.map((lvl) => (
-                <div
-                  key={lvl.level}
-                  className="p-4 rounded-2xl border border-[#234B24]/15 bg-[#F6F3EC]/60 flex flex-col justify-between gap-3"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span
-                      className="px-2.5 py-0.5 rounded-full text-[10px] font-black text-white"
-                      style={{ backgroundColor: lvl.badge_color }}
-                    >
-                      LEVEL {lvl.level}
-                    </span>
-                    <img
-                      src={getLevelBadgeSvg(lvl.level)}
-                      alt={lvl.name}
-                      className="w-9 h-10 object-contain"
-                    />
-                  </div>
-
-                  <div>
-                    <h3 className="text-sm font-extrabold text-[#1B1F1A]">{lvl.name}</h3>
-                    <div className="text-[11px] font-semibold text-[#5A655A]">{lvl.title}</div>
-                  </div>
-
-                  <div className="pt-2.5 border-t border-[#234B24]/10 space-y-1 text-xs">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[#5A655A]">Min. Poin</span>
-                      <strong className="font-mono font-extrabold text-[#234B24]">
-                        {lvl.min_xp.toLocaleString('id-ID')} poin
-                      </strong>
-                    </div>
-                    <div className="flex items-center justify-between text-[11px]">
-                      <span className="text-[#767676]">Rentang</span>
-                      <span className="font-mono font-bold text-[#4A5248]">
-                        {lvl.level === 5
-                          ? `${lvl.min_xp.toLocaleString('id-ID')}+ poin`
-                          : `${lvl.min_xp.toLocaleString('id-ID')} – ${lvl.max_xp.toLocaleString('id-ID')} poin`}
+              {adventurerLevels.map((lvl) => {
+                const stars = lvl.star_grade || lvl.level;
+                const minContrib =
+                  lvl.min_contributions ??
+                  (stars === 1 ? 0 : stars === 2 ? 3 : stars === 3 ? 6 : stars === 4 ? 10 : 15);
+                const rangeLabel =
+                  stars === 1
+                    ? '0 – 2 kontribusi'
+                    : stars === 2
+                      ? '3 – 5 kontribusi'
+                      : stars === 3
+                        ? '6 – 9 kontribusi'
+                        : stars === 4
+                          ? '10 – 14 kontribusi'
+                          : '≥ 15 kontribusi';
+                return (
+                  <div
+                    key={lvl.level}
+                    className="p-4 rounded-2xl border border-[#234B24]/15 bg-[#F6F3EC]/60 flex flex-col justify-between gap-3"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        className="px-2.5 py-0.5 rounded-full text-[10px] font-black text-white"
+                        style={{ backgroundColor: lvl.badge_color }}
+                      >
+                        {stars} BINTANG
                       </span>
+                      <img
+                        src={getLevelBadgeSvg(lvl.level)}
+                        alt={lvl.name}
+                        className="w-9 h-10 object-contain"
+                      />
                     </div>
-                    <div className="text-[10px] font-semibold text-[#767676] pt-1">
-                      {lvl.level === 1
-                        ? `Input dasar: 0 – ${parsedPreviewStep}`
-                        : `Otomatis +${parsedPreviewStep} dari Level ${lvl.level - 1}`}
+
+                    <div className="space-y-1">
+                      <div>{renderStarGrade(stars, 'w-4 h-4')}</div>
+                      <h3 className="text-sm font-extrabold text-[#1B1F1A]">{lvl.name}</h3>
+                      <div className="text-[11px] font-semibold text-[#5A655A]">{lvl.title}</div>
+                    </div>
+
+                    <div className="pt-2.5 border-t border-[#234B24]/10 space-y-1 text-xs">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[#5A655A]">Ambang</span>
+                        <strong className="font-extrabold text-[#234B24]">
+                          Min. {minContrib}
+                        </strong>
+                      </div>
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="text-[#767676]">Rentang</span>
+                        <span className="font-bold text-[#4A5248]">{rangeLabel}</span>
+                      </div>
+                      <p className="text-[10px] text-[#767676] pt-1 leading-snug">
+                        {lvl.perk_description}
+                      </p>
                     </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </section>
 
@@ -874,8 +800,8 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
                   <span>Paspor Digital Minang (10 Spot Stempel Resmi Gubernur)</span>
                 </h2>
                 <p className="text-xs text-[#4A5248] mt-0.5">
-                  Pantau capaian stempel GPS (&lt;500m) tiap wisatawan &amp; audit klaim E-Sertifikat Gubernur.
-                  Desain sertifikat dirender otomatis di aplikasi Mobile &amp; nomor resmi diterbitkan Backend saat 10/10 stempel.
+                  Pantau capaian stempel GPS (≤ 200 m) tiap wisatawan &amp; audit klaim E-Sertifikat Gubernur.
+                  Desain sertifikat dirender otomatis di aplikasi Mobile &amp; nomor resmi diterbitkan saat 10/10 stempel.
                 </p>
               </div>
 
@@ -976,7 +902,7 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
       )}
 
       {/* ==================================================================== */}
-      {/* TAB 3: JEJAK WISGO & RIWAYAT AKTIVITAS (NON-OLAHRAGA / ZERO KM)       */}
+      {/* TAB 3: JEJAK KONTRIBUTOR & RIWAYAT AKTIVITAS (BERBASIS BINTANG 1-5)  */}
       {/* ==================================================================== */}
       {activeTab === 'profiles' && (
         <section className="bg-white rounded-2xl p-6 border border-[#234B24]/8 shadow-sm space-y-6">
@@ -984,10 +910,10 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
             <div>
               <h2 className="text-base font-extrabold text-[#1B1F1A] flex items-center gap-2">
                 <Users className="w-5 h-5 text-[#3B82F6]" />
-                <span>Direktori Jejak WISGO &amp; Riwayat Aktivitas Wisatawan</span>
+                <span>Direktori Kontributor &amp; Riwayat Jejak WISGO</span>
               </h2>
               <p className="text-xs text-[#4A5248] mt-0.5">
-                Statistik eksplorasi destinasi murni (Check-in GPS, Trip Go, Scan Tiket QR) — tanpa metrik olahraga.
+                Peringkat kontributor berbasis Grading Bintang (1–5 ★) dari kunjungan Check-in GPS radius lokasi terdekat, usulan destinasi disetujui, dan partisipasi Trip Go.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -1007,317 +933,113 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
                 className="px-3 py-2 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] text-xs font-bold"
               >
                 <option value="ALL">Semua Sumber Aktivitas</option>
-                <option value="GPS_CHECKIN">Check-in GPS</option>
+                <option value="GPS_CHECKIN">Check-in GPS Radius</option>
                 <option value="TRIP_GO">Trip Go</option>
-                <option value="TICKET_SCAN">Scan Tiket QR</option>
               </select>
             </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-            {filteredProfiles.map((user) => (
-              <div
-                key={user.id}
-                className="p-5 rounded-3xl border border-[#CFD8BE] bg-[#F6F3EC]/50 flex flex-col justify-between space-y-4"
-              >
-                <div className="space-y-3.5">
-                  <div className="flex items-start gap-3">
-                    <img
-                      src={user.google_avatar}
-                      alt={user.full_name}
-                      className="w-12 h-12 rounded-2xl object-cover border-2 border-[#234B24]"
-                    />
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <h3 className="text-sm font-black truncate">{user.full_name}</h3>
-                        {user.is_google_auth && (
-                          <span className="px-1.5 py-0.5 rounded text-[9px] font-black bg-blue-100 text-blue-700 inline-flex items-center gap-0.5">
-                            <Shield className="w-2.5 h-2.5" /> Google Verified
-                          </span>
-                        )}
-                      </div>
-                      <span className="text-[11px] text-[#767676] block truncate">{user.email}</span>
-                      <div className="flex items-center gap-2 mt-1">
-                        <img src={getLevelBadgeSvg(user.current_level)} alt="" className="w-5 h-6" />
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-[#234B24]/10 text-[#234B24]">
-                          Level {user.current_level}: {user.level_name}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* 4 Metrik Murni Wisata Jejak WISGO (Nol km) */}
-                  <div className="grid grid-cols-2 gap-2 text-center">
-                    <div className="p-2 rounded-xl bg-white border border-[#234B24]/10">
-                      <span className="text-[10px] text-[#767676] block">Destinasi Dikunjungi</span>
-                      <strong className="text-sm font-black text-[#234B24]">
-                        {user.visited_count} / {destinations.length}
-                      </strong>
-                    </div>
-                    <div className="p-2 rounded-xl bg-white border border-[#234B24]/10">
-                      <span className="text-[10px] text-[#767676] block">Total Trip</span>
-                      <strong className="text-sm font-black text-[#1B1F1A]">{user.total_trips}</strong>
-                    </div>
-                    <div className="p-2 rounded-xl bg-white border border-[#234B24]/10">
-                      <span className="text-[10px] text-[#767676] block">Check Point GPS</span>
-                      <strong className="text-sm font-black text-[#1B1F1A]">
-                        {user.total_checkpoints}
-                      </strong>
-                    </div>
-                    <div className="p-2 rounded-xl bg-white border border-[#234B24]/10">
-                      <span className="text-[10px] text-[#767676] block">Total XP</span>
-                      <strong className="text-sm font-black text-[#F26B4B]">
-                        {user.total_xp} XP
-                      </strong>
-                    </div>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <span className="text-[10px] font-black uppercase text-[#4A5248] block">
-                      Jejak Terakhir:
-                    </span>
-                    {user.experience_history.slice(0, 2).map((exp, idx) => (
-                      <div
-                        key={idx}
-                        className="p-2.5 rounded-xl bg-white border border-[#234B24]/10 text-xs flex items-center justify-between gap-2"
-                      >
-                        <div className="min-w-0">
-                          <strong className="block truncate">{exp.destination_name}</strong>
-                          <div className="flex items-center gap-1.5 mt-0.5">
-                            <span
-                              className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${SOURCE_LABELS[exp.source]?.color || 'bg-gray-100'
-                                }`}
-                            >
-                              {SOURCE_LABELS[exp.source]?.label || exp.source}
-                            </span>
-                            <span className="text-[10px] text-[#767676]">
-                              Stempel #{exp.stamp_number}
-                            </span>
-                          </div>
-                        </div>
-                        <span className="font-extrabold text-[11px] text-[#234B24] shrink-0">
-                          +{exp.xp_earned} XP
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => setSelectedUserForDetail(user)}
-                  className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-[#234B24] text-white text-xs font-bold flex items-center justify-center gap-1.5"
-                >
-                  <FileCheck className="w-3.5 h-3.5" />
-                  <span>Lihat &amp; Validasi Jejak ({user.experience_history.length})</span>
-                </button>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {/* ==================================================================== */}
-      {/* TAB 4: TEMPLATE SHARE JEJAK WISGO (Stiker Transparan PNG & Kartu)    */}
-      {/* ==================================================================== */}
-      {activeTab === 'templates' && selectedTemplate && (
-        <section className="bg-white rounded-2xl p-6 border border-[#234B24]/8 shadow-sm space-y-6">
-          <div>
-            <h2 className="text-base font-extrabold text-[#1B1F1A] flex items-center gap-2">
-              <Share2 className="w-5 h-5 text-[#F26B4B]" />
-              <span>Branding Kartu Foto Share Mobile (Watermark &amp; Tautan QR Unduh)</span>
-            </h2>
-            <p className="text-xs text-[#4A5248] mt-0.5">
-              Selaras dengan 2 mode berbagi Jejak WISGO pada aplikasi mobile: Stiker Overlay 3-Blok Transparan &amp; Kartu Foto Penuh.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            <div className="lg:col-span-6 space-y-4">
-              <form
-                onSubmit={handleSavePostingTemplate}
-                className="space-y-4 p-5 rounded-2xl bg-[#F6F3EC] border border-[#CFD8BE]"
-              >
-                <div>
-                  <label className="block text-xs font-bold mb-1">Mode Template Share</label>
-                  <select
-                    value={selectedTemplate.id}
-                    onChange={(e) => {
-                      const found = postingTemplates.find((t) => t.id === e.target.value);
-                      if (found) {
-                        setSelectedTemplate(found);
-                        setTemplateWatermark(found.watermark_text);
-                        setTemplateQrUrl(found.qr_download_url);
-                      }
-                    }}
-                    className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-white border border-[#CFD8BE] text-xs font-bold"
-                  >
-                    {postingTemplates.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.template_name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold mb-1">
-                    Pilih Profil Wisatawan untuk Pratinjau Dinamis
-                  </label>
-                  <select
-                    value={previewUserId}
-                    onChange={(e) => setPreviewUserId(e.target.value)}
-                    className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-white border border-[#CFD8BE] text-xs font-bold"
-                  >
-                    {userProfiles.map((u) => (
-                      <option key={u.id} value={u.id}>
-                        {u.full_name} — Level {u.current_level} {u.level_name} ({u.total_xp} XP)
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold mb-1">Teks Watermark Resmi</label>
-                  <input
-                    type="text"
-                    value={templateWatermark}
-                    onChange={(e) => setTemplateWatermark(e.target.value)}
-                    className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-white border border-[#CFD8BE] text-xs font-bold"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold mb-1">URL Target QR Unduh Aplikasi</label>
-                  <input
-                    type="url"
-                    value={templateQrUrl}
-                    onChange={(e) => setTemplateQrUrl(e.target.value)}
-                    className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-white border border-[#CFD8BE] text-xs font-mono"
-                  />
-                </div>
-
-                <button
-                  type="submit"
-                  className="min-h-[44px] px-5 py-2 rounded-xl bg-[#234B24] hover:bg-[#1B3B1C] text-white text-xs font-bold flex items-center gap-2"
-                >
-                  <CheckCheck className="w-4 h-4" />
-                  <span>Simpan Pengaturan Template</span>
-                </button>
-              </form>
-            </div>
-
-            {/* Dynamic Live Preview: Transparent Sticker PNG vs Full Card */}
-            <div className="lg:col-span-6 flex justify-center">
-              {selectedTemplate.preview_mode === 'transparent_sticker' ? (
+            {filteredProfiles.map((user) => {
+              const computedGrade = calculateContributorStarGrade(
+                user.visited_count + (user.approved_proposals ?? 0)
+              );
+              const starCount = user.star_grade || computedGrade.stars;
+              const tierLabel = user.level_name || computedGrade.name;
+              return (
                 <div
-                  className="w-full max-w-sm rounded-[32px] p-6 border-2 border-dashed border-[#234B24]/40 shadow-xl space-y-5"
-                  style={{
-                    backgroundImage:
-                      'linear-gradient(45deg, #e5e7eb 25%, transparent 25%), linear-gradient(-45deg, #e5e7eb 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #e5e7eb 75%), linear-gradient(-45deg, transparent 75%, #e5e7eb 75%)',
-                    backgroundSize: '20px 20px',
-                    backgroundPosition: '0 0, 0 10px, 10px -10px, -10px 0px',
-                    backgroundColor: '#f8fafc',
-                  }}
+                  key={user.id}
+                  className="p-5 rounded-3xl border border-[#CFD8BE] bg-[#F6F3EC]/50 flex flex-col justify-between space-y-4"
                 >
-                  <div className="bg-[#234B24]/95 text-white rounded-2xl p-5 space-y-3 shadow-lg">
-                    <span className="text-[10px] font-black uppercase tracking-widest text-[#A7F3D0]">
-                      STIKER TRANSPARAN PNG · JEJAK WISGO
-                    </span>
-                    <div className="grid grid-cols-3 gap-2 text-center border-y border-white/15 py-3">
-                      <div>
-                        <div className="text-lg font-black text-[#F26B4B]">
-                          {previewUser?.visited_count ?? 6}/{destinations.length}
-                        </div>
-                        <div className="text-[9px] uppercase text-white/75">Destinasi</div>
-                      </div>
-                      <div>
-                        <div className="text-lg font-black text-white">
-                          Lv.{previewUser?.current_level ?? 3}
-                        </div>
-                        <div className="text-[9px] uppercase text-white/75">
-                          {previewUser?.level_name ?? 'Petualang'}
-                        </div>
-                      </div>
-                      <div>
-                        <div className="text-lg font-black text-[#A7F3D0]">
-                          {previewUser?.total_xp ?? 1050}
-                        </div>
-                        <div className="text-[9px] uppercase text-white/75">Total XP</div>
-                      </div>
-                    </div>
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="text-xs font-extrabold">{previewUser?.full_name}</div>
+                  <div className="space-y-3.5">
+                    <div className="flex items-start gap-3">
                       <img
-                        src={selectedTemplate.qr_image_url}
-                        alt="QR Unduh"
-                        className="w-12 h-12 rounded-lg bg-white p-0.5"
+                        src={user.google_avatar}
+                        alt={user.full_name}
+                        className="w-12 h-12 rounded-2xl object-cover border-2 border-[#234B24]"
                       />
-                    </div>
-                    <div className="text-[9px] font-mono text-white/75 text-center">
-                      {templateWatermark}
-                    </div>
-                  </div>
-                </div>
-              ) : (
-                <div className="w-full max-w-sm rounded-[32px] overflow-hidden border-4 border-[#234B24] shadow-2xl bg-[#1B3A1C] text-white p-6 space-y-5">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <div className="w-8 h-8 rounded-xl bg-[#F26B4B] flex items-center justify-center font-black text-sm">
-                        W
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <h3 className="text-sm font-black truncate">{user.full_name}</h3>
+                          {user.is_google_auth && (
+                            <span className="px-1.5 py-0.5 rounded text-[9px] font-black bg-blue-100 text-blue-700 inline-flex items-center gap-0.5">
+                              <Shield className="w-2.5 h-2.5" /> Google Verified
+                            </span>
+                          )}
+                        </div>
+                        <span className="text-[11px] text-[#767676] block truncate">{user.email}</span>
+                        <div className="flex items-center gap-2 mt-1.5 flex-wrap">
+                          <img src={getLevelBadgeSvg(starCount)} alt="" className="w-5 h-6" />
+                          {renderStarGrade(starCount)}
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-[#234B24]/10 text-[#234B24]">
+                            {tierLabel}
+                          </span>
+                        </div>
                       </div>
-                      <div>
-                        <h4 className="text-xs font-black tracking-wide">JEJAK WISGO SUMBAR</h4>
-                        <span className="text-[9px] text-[#CFD8BE]">Kartu Penuh Komunitas</span>
+                    </div>
+
+                    {/* 3 Metrik Kontribusi Nyata + Grading Bintang */}
+                    <div className="grid grid-cols-3 gap-2 text-center">
+                      <div className="p-2 rounded-xl bg-white border border-[#234B24]/10">
+                        <span className="text-[10px] text-[#767676] block">Dikunjungi</span>
+                        <strong className="text-sm font-black text-[#234B24]">
+                          {user.visited_count} / {destinations.length}
+                        </strong>
+                      </div>
+                      <div className="p-2 rounded-xl bg-white border border-[#234B24]/10">
+                        <span className="text-[10px] text-[#767676] block">Usulan Disetujui</span>
+                        <strong className="text-sm font-black text-[#1B1F1A]">
+                          {user.approved_proposals ?? 0}
+                        </strong>
+                      </div>
+                      <div className="p-2 rounded-xl bg-white border border-[#234B24]/10">
+                        <span className="text-[10px] text-[#767676] block">Trip Go</span>
+                        <strong className="text-sm font-black text-[#1B1F1A]">{user.total_trips}</strong>
                       </div>
                     </div>
-                    <span className="px-2 py-0.5 rounded-full text-[9px] font-black bg-white/20">
-                      TERVERIFIKASI
-                    </span>
-                  </div>
 
-                  <div className="relative rounded-2xl overflow-hidden aspect-[4/3] bg-black/40 border border-white/10 flex flex-col justify-end p-4">
-                    <img
-                      src={selectedTemplate.background_banner_url}
-                      alt="Preview"
-                      className="absolute inset-0 w-full h-full object-cover opacity-65"
-                    />
-                    <div className="relative z-10 space-y-1">
-                      <span className="px-2 py-0.5 rounded text-[9px] font-black bg-[#F59E0B] text-black inline-block">
-                        LEVEL {previewUser?.current_level ?? 3} · {(previewUser?.level_name || 'Petualang').toUpperCase()}
+                    <div className="space-y-1.5">
+                      <span className="text-[10px] font-black uppercase text-[#4A5248] block">
+                        Jejak GPS Terakhir:
                       </span>
-                      <h3 className="text-base font-black leading-tight text-white">
-                        {previewUser?.full_name} menjelajahi{' '}
-                        {previewUser?.experience_history[0]?.destination_name || 'Ranah Minang'}!
-                      </h3>
-                      <p className="text-[10px] text-white/90">
-                        {previewUser?.visited_count ?? 6} Destinasi · {previewUser?.total_checkpoints ?? 16} Check Point · {previewUser?.total_xp ?? 1050} XP
-                      </p>
+                      {user.experience_history.slice(0, 2).map((exp, idx) => (
+                        <div
+                          key={idx}
+                          className="p-2.5 rounded-xl bg-white border border-[#234B24]/10 text-xs flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <strong className="block truncate">{exp.destination_name}</strong>
+                            <div className="flex items-center gap-1.5 mt-0.5">
+                              <span
+                                className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${SOURCE_LABELS[exp.source]?.color || 'bg-gray-100'
+                                  }`}
+                              >
+                                {SOURCE_LABELS[exp.source]?.label || exp.source}
+                              </span>
+                              <span className="text-[10px] text-[#767676]">
+                                Stempel #{exp.stamp_number}
+                              </span>
+                            </div>
+                          </div>
+                          <span className="text-[10px] font-bold text-[#234B24] shrink-0">
+                            {exp.status === 'verified' ? 'Terverifikasi' : 'Menunggu'}
+                          </span>
+                        </div>
+                      ))}
                     </div>
                   </div>
 
-                  <div className="p-3.5 rounded-2xl bg-white/10 border border-white/15 flex items-center justify-between gap-3">
-                    <div>
-                      <span className="text-[10px] font-extrabold text-[#F26B4B] block uppercase">
-                        Unduh WISGO Sekarang
-                      </span>
-                      <p className="text-[9px] text-[#CFD8BE]">
-                        Pindai QR untuk kumpulkan Paspor Digital Minang!
-                      </p>
-                    </div>
-                    <img
-                      src={selectedTemplate.qr_image_url}
-                      alt="QR Code Unduh"
-                      className="w-16 h-16 rounded-xl bg-white p-1 shrink-0"
-                    />
-                  </div>
-
-                  <div className="text-center pt-2 border-t border-white/10 text-[10px] font-mono text-white/80">
-                    {templateWatermark}
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedUserForDetail(user)}
+                    className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-[#234B24] text-white text-xs font-bold flex items-center justify-center gap-1.5"
+                  >
+                    <FileCheck className="w-3.5 h-3.5" />
+                    <span>Lihat &amp; Validasi Jejak ({user.experience_history.length})</span>
+                  </button>
                 </div>
-              )}
-            </div>
+              );
+            })}
           </div>
         </section>
       )}
@@ -1328,7 +1050,7 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
           <div className="bg-white rounded-[28px] w-full max-w-xl p-6 shadow-2xl max-h-[90vh] flex flex-col overflow-hidden">
             <div className="flex items-center justify-between pb-3 border-b border-[#E4E9DA]">
               <h3 className="text-base font-extrabold">
-                {editingChallenge ? 'Edit Tantangan' : 'Buat Tantangan Wisata Baru'}
+                {editingChallenge ? 'Edit Tantangan' : 'Buat Tantangan GPS Lokasi Terdekat'}
               </h3>
               <button type="button" onClick={() => setIsModalOpen(false)} className="p-1.5">
                 <X className="w-5 h-5" />
@@ -1347,7 +1069,7 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold mb-1">Tagline Check-In</label>
+                <label className="block text-xs font-bold mb-1">Tagline Check-In GPS</label>
                 <input
                   type="text"
                   value={formTagline}
@@ -1357,15 +1079,15 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold mb-1">5 Master Kategori</label>
+                  <label className="block text-xs font-bold mb-1">Master Kategori</label>
                   <select
                     value={formCategory}
                     onChange={(e) => setFormCategory(e.target.value)}
                     className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] text-xs font-bold"
                   >
-                    {MASTER_DESTINATION_CATEGORIES.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
+                    {destCategories.map((c) => (
+                      <option key={c.id} value={c.name}>
+                        {c.name}
                       </option>
                     ))}
                   </select>
@@ -1377,10 +1099,9 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
                     onChange={(e) => setFormRewardType(e.target.value)}
                     className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] text-xs font-bold"
                   >
-                    <option value="Sertifikat & XP">E-Sertifikat Gubernur &amp; XP</option>
+                    <option value="Sertifikat & Lencana">E-Sertifikat Gubernur &amp; Lencana</option>
                     <option value="Badge Khusus">Lencana Khusus</option>
                     <option value="Voucher">Voucher Wisata Nagari</option>
-                    <option value="XP">XP Murni</option>
                   </select>
                 </div>
               </div>
@@ -1406,14 +1127,15 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold mb-1">Reward XP</label>
+                  <label className="block text-xs font-bold mb-1">Radius GPS (meter)</label>
                   <input
                     type="number"
                     min={50}
-                    step={50}
-                    value={formRewardPoints}
-                    onChange={(e) => setFormRewardPoints(Number(e.target.value))}
-                    className="w-full min-h-[40px] px-3 py-1.5 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] text-xs font-mono"
+                    max={1000}
+                    step={25}
+                    value={formGpsRadiusM}
+                    onChange={(e) => setFormGpsRadiusM(Number(e.target.value))}
+                    className="w-full min-h-[40px] px-3 py-1.5 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] text-xs font-mono font-bold text-[#234B24]"
                   />
                 </div>
                 <div>
@@ -1530,11 +1252,14 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
             <div className="flex items-center justify-between pb-3 border-b">
               <div>
                 <h3 className="text-base font-extrabold">{selectedUserForDetail.full_name}</h3>
-                <p className="text-xs text-[#4A5248]">
-                  Level {selectedUserForDetail.current_level} {selectedUserForDetail.level_name} ·{' '}
-                  {selectedUserForDetail.visited_count}/{destinations.length} Destinasi ·{' '}
-                  {selectedUserForDetail.total_xp} XP
-                </p>
+                <div className="flex items-center gap-2 mt-1 flex-wrap text-xs text-[#4A5248]">
+                  {renderStarGrade(selectedUserForDetail.star_grade || selectedUserForDetail.current_level)}
+                  <span className="font-bold text-[#234B24]">{selectedUserForDetail.level_name}</span>
+                  <span>
+                    · {selectedUserForDetail.visited_count}/{destinations.length} Destinasi ·{' '}
+                    {selectedUserForDetail.approved_proposals ?? 0} Usulan Disetujui
+                  </span>
+                </div>
               </div>
               <button type="button" onClick={() => setSelectedUserForDetail(null)}>
                 <X className="w-5 h-5" />
@@ -1564,10 +1289,9 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
                     {item.notes && <p className="text-[11px] text-[#4A5248]">{item.notes}</p>}
                   </div>
                   <div className="shrink-0 text-right">
-                    <div className="text-xs font-black text-[#234B24]">+{item.xp_earned} XP</div>
                     {item.status === 'verified' ? (
                       <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[#166534] mt-1">
-                        <CheckCircle2 className="w-3.5 h-3.5" /> Terverifikasi
+                        <CheckCircle2 className="w-3.5 h-3.5" /> Terverifikasi GPS
                       </span>
                     ) : (
                       <button
@@ -1575,7 +1299,7 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
                         onClick={() => handleVerifyJejakItem(selectedUserForDetail.id, idx)}
                         className="mt-1 px-2.5 py-1 rounded-lg bg-[#234B24] text-white text-[10px] font-bold"
                       >
-                        Verifikasi &amp; Beri XP
+                        Verifikasi Kunjungan
                       </button>
                     )}
                   </div>

@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   MapPin,
-  TrendingUp,
   Download,
   Printer,
   ShieldCheck,
@@ -10,8 +9,6 @@ import {
   Calendar,
   Flame,
   Activity,
-  Sparkles,
-  Star,
   FileText,
   Search,
   Users,
@@ -22,23 +19,21 @@ import {
 } from 'lucide-react';
 import {
   Destination,
+  DestinationClosureReport,
   RegencyHeatmapData,
-  GaodeBehaviorRanking,
   StempVisit,
   OpenTrip,
   ApiTelemetryLog,
-  PungliReport,
   SosSignal,
   HazardAlert,
 } from '../types/contract';
 import { fetchRegencyHeatmap } from '../services/api';
 import {
-  GaodeRankingsRepo,
   ApiTelemetryLogsRepo,
   StempVisitsRepo,
   OpenTripsRepo,
   CategoriesRepo,
-  PungliReportsRepo,
+  DestinationReportsRepo,
   SosSignalsRepo,
   HazardAlertsRepo,
   OpenTripTransactionsRepo,
@@ -49,7 +44,7 @@ import { SystemHealthBenchmarkSubTab } from '../components/SystemHealthBenchmark
 
 export type AnalyticsSubTab =
   | 'heatmap_prediction'
-  | 'trip_gaode'
+  | 'trip_escrow'
   | 'incident_recap'
   | 'export_report'
   | 'intel_heatmap'
@@ -318,8 +313,8 @@ export const ExecutiveAnalyticsPage: React.FC<ExecutiveAnalyticsPageProps> = ({
     groupVisitsCount,
     activeTripGoCount,
     scheduledTripGoPax,
-    avgGaodeScore,
-    avgDwellHours,
+    activeDestCount,
+    multiPhotoDestCount,
     apiSlaLatency,
     apiCacheHitRate,
     validPassportStamps,
@@ -374,32 +369,12 @@ export const ExecutiveAnalyticsPage: React.FC<ExecutiveAnalyticsPageProps> = ({
           0
         );
 
-    const allGaode: GaodeBehaviorRanking[] = GaodeRankingsRepo.getAll();
-    const filteredGaode = allGaode.filter((g) => {
-      if (
-        (selectedRegion !== 'all' || selectedCategory !== 'all') &&
-        !matchingDestIdSet.has(g.destination_id)
-      ) {
-        return false;
-      }
-      return true;
-    });
-
-    const avgScore =
-      filteredGaode.length > 0
-        ? (
-          filteredGaode.reduce((acc, g) => acc + Number(g.calculated_gaode_score || 90), 0) /
-          filteredGaode.length
-        ).toFixed(1)
-        : '-';
-
-    const avgDwell =
-      filteredGaode.length > 0
-        ? (
-          filteredGaode.reduce((acc, g) => acc + Number(g.avg_dwell_hours || 3.2), 0) /
-          filteredGaode.length
-        ).toFixed(1)
-        : '0.0';
+    const activeDests = matchingDestinations.filter(
+      (d) => (d.operational_status || 'active') === 'active'
+    ).length;
+    const multiPhotos = matchingDestinations.filter(
+      (d) => (d.gallery_images?.length || 0) > 0
+    ).length;
 
     const allTelemetry: ApiTelemetryLog[] = ApiTelemetryLogsRepo.getAll();
     const filteredTelemetry = allTelemetry.filter((t) =>
@@ -432,8 +407,8 @@ export const ExecutiveAnalyticsPage: React.FC<ExecutiveAnalyticsPageProps> = ({
       groupVisitsCount: group,
       activeTripGoCount: tripCount,
       scheduledTripGoPax: tripPax,
-      avgGaodeScore: avgScore,
-      avgDwellHours: avgDwell,
+      activeDestCount: activeDests,
+      multiPhotoDestCount: multiPhotos,
       apiSlaLatency: avgLatency,
       apiCacheHitRate: cacheHit,
       validPassportStamps: filteredStemps.length,
@@ -441,6 +416,7 @@ export const ExecutiveAnalyticsPage: React.FC<ExecutiveAnalyticsPageProps> = ({
     };
   }, [
     filteredRegencies,
+    matchingDestinations,
     matchingDestIdSet,
     selectedRegion,
     selectedCategory,
@@ -495,26 +471,14 @@ export const ExecutiveAnalyticsPage: React.FC<ExecutiveAnalyticsPageProps> = ({
   const activePredDay =
     reactivePredictionDays[selectedDayIndex] || reactivePredictionDays[0];
 
-  // Live Top 5 Gaode Rankings from GaodeRankingsRepo
-  const liveTop5Gaode = useMemo(() => {
-    const allGaode = GaodeRankingsRepo.getAll();
-    const filtered = allGaode.filter((g) => {
-      const matchReg =
-        selectedRegion === 'all' ||
-        g.city_regency.toLowerCase() === selectedRegion.toLowerCase();
-      const matchCat =
-        selectedCategory === 'all' ||
-        g.category_id === selectedCategory ||
-        g.category === selectedCategory ||
-        Boolean(selectedCategoryObj && g.category === selectedCategoryObj.name);
-      return matchReg && matchCat;
-    });
-    return [...filtered]
-      .sort((a, b) => b.calculated_gaode_score - a.calculated_gaode_score)
+  // Top 5 Wilayah Kunjungan Tertinggi untuk Dokumen Cetak Resmi
+  const top5RegenciesForPrint = useMemo(() => {
+    return [...filteredRegencies]
+      .sort((a, b) => (b.visitor_count_week || 0) - (a.visitor_count_week || 0))
       .slice(0, 5);
-  }, [selectedRegion, selectedCategory, selectedCategoryObj]);
+  }, [filteredRegencies]);
 
-  // Live Incident Composition, Resolution Rate, & Action Log from Pungli + Hazard + SOS Repos
+  // Live Incident Composition, Resolution Rate, & Action Log from Closure Reports + Hazard + SOS Repos
   const {
     reactiveIncidentCategories,
     totalIncidentsCount,
@@ -522,20 +486,18 @@ export const ExecutiveAnalyticsPage: React.FC<ExecutiveAnalyticsPageProps> = ({
     resolutionRatePct,
     liveIncidentActionLog,
   } = useMemo(() => {
-    const allPungli: PungliReport[] = PungliReportsRepo.getAll();
+    const allClosureReports: DestinationClosureReport[] = DestinationReportsRepo.getAll();
     const allHazards: HazardAlert[] = HazardAlertsRepo.getAll();
     const allSos: SosSignal[] = SosSignalsRepo.getAll();
 
-    const filteredPungli = allPungli.filter((p) => {
+    const filteredClosures = allClosureReports.filter((r) => {
       if (
         (selectedRegion !== 'all' || selectedCategory !== 'all') &&
-        !matchingDestIdSet.has(p.destination_id) &&
-        (selectedRegion === 'all' ||
-          (p.kab_kota || '').toLowerCase() !== selectedRegion.toLowerCase())
+        !matchingDestIdSet.has(r.destination_id)
       ) {
         return false;
       }
-      return isDateInRange(p.created_at, periodPreset, customStartDate, customEndDate);
+      return isDateInRange(r.created_at, periodPreset, customStartDate, customEndDate);
     });
 
     const filteredHazards = allHazards.filter((h) => {
@@ -558,13 +520,11 @@ export const ExecutiveAnalyticsPage: React.FC<ExecutiveAnalyticsPageProps> = ({
       return isDateInRange(s.created_at, periodPreset, customStartDate, customEndDate);
     });
 
-    const pungliOnly = filteredPungli.filter((p) => p.report_type !== 'fasilitas');
-    const fasilitasOnly = filteredPungli.filter((p) => p.report_type === 'fasilitas');
-
-    const total =
-      pungliOnly.length + fasilitasOnly.length + filteredHazards.length + filteredSos.length;
+    const total = filteredClosures.length + filteredHazards.length + filteredSos.length;
     const resolved =
-      filteredPungli.filter((p) => p.status === 'Selesai').length +
+      filteredClosures.filter(
+        (r) => r.status !== 'pending' && r.status !== 'PENDING_REVIEW'
+      ).length +
       filteredSos.filter((s) => s.status === 'Evakuasi Selesai').length;
     const rate = total > 0 ? Math.round((resolved / total) * 100) : 100;
 
@@ -572,20 +532,12 @@ export const ExecutiveAnalyticsPage: React.FC<ExecutiveAnalyticsPageProps> = ({
 
     const categories: IncidentCategoryItem[] = [
       {
-        name: 'Aduan Pungli & Tarif Perda',
-        count: pungliOnly.length,
-        percentage: calcPct(pungliOnly.length),
+        name: 'Laporan Penutupan / Bencana Lokasi',
+        count: filteredClosures.length,
+        percentage: calcPct(filteredClosures.length),
         color: '#F26B4B',
         badgeBg: 'bg-[#F26B4B]/15',
         badgeText: 'text-[#D95637]',
-      },
-      {
-        name: 'Fasilitas Wisata Rusak',
-        count: fasilitasOnly.length,
-        percentage: calcPct(fasilitasOnly.length),
-        color: '#3B82F6',
-        badgeBg: 'bg-[#3B82F6]/15',
-        badgeText: 'text-[#1D4ED8]',
       },
       {
         name: 'Jalur Ekstrem Siaga / Awas',
@@ -606,7 +558,7 @@ export const ExecutiveAnalyticsPage: React.FC<ExecutiveAnalyticsPageProps> = ({
     ];
 
     const actionRows: UnifiedIncidentActionRow[] = [
-      ...filteredPungli.map((r) => ({
+      ...filteredClosures.map((r) => ({
         id: r.id,
         time: new Date(r.updated_at || r.created_at).toLocaleString('id-ID', {
           day: '2-digit',
@@ -614,13 +566,18 @@ export const ExecutiveAnalyticsPage: React.FC<ExecutiveAnalyticsPageProps> = ({
           hour: '2-digit',
           minute: '2-digit',
         }),
-        destination: `${r.destination_name} (${r.kab_kota})`,
-        incidentType: `${r.incident_category} (${r.ticket_code})`,
-        officer: 'Satgas Saber Pungli Sumbar',
-        actionTaken:
-          r.admin_action_notes ||
-          `Pelaporan dari ${r.reporter_name} — selisih Rp ${r.overcharge_amount_idr.toLocaleString('id-ID')}.`,
-        status: r.status,
+        destination: `${r.destination_name} (${r.city_regency})`,
+        incidentType: `Laporan Tutup: ${r.report_category}`,
+        officer: 'Kurator & Admin WISGO',
+        actionTaken: r.admin_notes || r.description,
+        status:
+          r.status === 'pending' || r.status === 'PENDING_REVIEW'
+            ? 'Menunggu Review'
+            : r.status === 'resolved_temp_closed'
+              ? 'Tutup Sementara'
+              : r.status === 'resolved_closed'
+                ? 'Tutup Permanen'
+                : 'Selesai',
       })),
       ...filteredHazards.map((h) => ({
         id: h.id,
@@ -799,28 +756,32 @@ export const ExecutiveAnalyticsPage: React.FC<ExecutiveAnalyticsPageProps> = ({
 
         <div className="mb-6">
           <h3 className="text-xs font-bold uppercase mb-2">
-            1. Peringkat Kualitas Destinasi (Top 5 Gaode Ranking Live)
+            1. Ringkasan 5 Wilayah Kunjungan Tertinggi (Data Live)
           </h3>
           <table className="w-full text-xs border border-gray-300 border-collapse">
             <thead>
               <tr className="bg-gray-100 text-left">
-                <th className="border p-1.5 text-center">Rank</th>
-                <th className="border p-1.5">Destinasi</th>
-                <th className="border p-1.5">Wilayah</th>
-                <th className="border p-1.5 text-center">Skor Gaode</th>
-                <th className="border p-1.5 text-center">Bebas Pungli</th>
-                <th className="border p-1.5 text-center">Durasi Singgah</th>
+                <th className="border p-1.5 text-center">No</th>
+                <th className="border p-1.5">Kabupaten/Kota</th>
+                <th className="border p-1.5">Destinasi Utama</th>
+                <th className="border p-1.5 text-center">Kunjungan / Minggu</th>
+                <th className="border p-1.5 text-center">Domestik / Wisman</th>
+                <th className="border p-1.5 text-center">Status Kepadatan</th>
               </tr>
             </thead>
             <tbody>
-              {liveTop5Gaode.map((d, idx) => (
-                <tr key={d.id}>
+              {top5RegenciesForPrint.map((r, idx) => (
+                <tr key={r.id}>
                   <td className="border p-1.5 text-center font-bold">#{idx + 1}</td>
-                  <td className="border p-1.5 font-semibold">{d.name}</td>
-                  <td className="border p-1.5">{d.city_regency}</td>
-                  <td className="border p-1.5 text-center font-bold">{d.calculated_gaode_score}</td>
-                  <td className="border p-1.5 text-center">{d.pungli_free_index}%</td>
-                  <td className="border p-1.5 text-center">{d.avg_dwell_hours} Jam</td>
+                  <td className="border p-1.5 font-semibold">{r.name}</td>
+                  <td className="border p-1.5">{r.top_destination}</td>
+                  <td className="border p-1.5 text-center font-bold">
+                    {(r.visitor_count_week || 0).toLocaleString('id-ID')}
+                  </td>
+                  <td className="border p-1.5 text-center">
+                    {r.domestic_pct}% / {r.foreign_myr_pct}%
+                  </td>
+                  <td className="border p-1.5 text-center">{r.crowd_status}</td>
                 </tr>
               ))}
             </tbody>
@@ -853,7 +814,7 @@ export const ExecutiveAnalyticsPage: React.FC<ExecutiveAnalyticsPageProps> = ({
         <div>
           <h1 className="text-xl lg:text-2xl font-extrabold text-[#1B1F1A]">Analitik Eksekutif</h1>
           <p className="text-xs text-[#4A5248] mt-0.5">
-            Data live kunjungan, Escrow Trip Go, Top Gaode &amp; kepatuhan 19 Kab/Kota Sumbar.
+            Data live kunjungan, Escrow Trip Go, status destinasi &amp; tanggap darurat SOS 19 Kab/Kota Sumbar.
           </p>
         </div>
 
@@ -1013,14 +974,14 @@ export const ExecutiveAnalyticsPage: React.FC<ExecutiveAnalyticsPageProps> = ({
 
         <div className="bg-white rounded-2xl p-4 sm:p-5 border border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.05)] flex flex-col justify-between">
           <div className="flex items-center justify-between">
-            <span className="text-xs text-slate-500 font-semibold">Skor Keaslian Gaode</span>
-            <Sparkles className="w-4 h-4 text-[#234B24]/70" />
+            <span className="text-xs text-slate-500 font-semibold">Destinasi Aktif &amp; GPS</span>
+            <MapPin className="w-4 h-4 text-[#234B24]/70" />
           </div>
           <div className="my-2 text-2xl font-bold tracking-tight text-[#234B24]">
-            {avgGaodeScore}
+            {activeDestCount} / {matchingDestinations.length}
           </div>
           <p className="text-xs text-slate-500">
-            Dwell time {avgDwellHours} jam · {validPassportStamps} Stempel GPS
+            {validPassportStamps} Stempel GPS · {multiPhotoDestCount} Multi-Foto
           </p>
         </div>
 
@@ -1057,14 +1018,14 @@ export const ExecutiveAnalyticsPage: React.FC<ExecutiveAnalyticsPageProps> = ({
 
         <button
           type="button"
-          onClick={() => setActiveTab('trip_gaode')}
-          className={`h-9 px-3.5 rounded-lg text-xs font-bold transition flex items-center gap-2 ${activeTab === 'trip_gaode'
+          onClick={() => setActiveTab('trip_escrow')}
+          className={`h-9 px-3.5 rounded-lg text-xs font-bold transition flex items-center gap-2 ${activeTab === 'trip_escrow'
               ? 'bg-[#234B24] text-white shadow-sm'
               : 'text-[#4A5248] hover:text-[#234B24] hover:bg-[#234B24]/5'
             }`}
         >
           <CreditCard className="w-3.5 h-3.5" />
-          <span>Trip Go &amp; Gaode</span>
+          <span>Trip Go &amp; Escrow</span>
         </button>
 
         <button
@@ -1411,8 +1372,8 @@ export const ExecutiveAnalyticsPage: React.FC<ExecutiveAnalyticsPageProps> = ({
         </div>
       )}
 
-      {/* TAB 2: TRIP GO ESCROW & TOP 5 GAODE (100% LIVE) */}
-      {activeTab === 'trip_gaode' && (
+      {/* TAB 2: TRIP GO ESCROW (100% LIVE) */}
+      {activeTab === 'trip_escrow' && (
         <div className="space-y-6 no-print">
           {/* Rekap Transaksi Escrow Trip Go */}
           <section className="bg-white rounded-3xl p-6 lg:p-7 shadow-sm border border-[#234B24]/10 space-y-5">
@@ -1465,7 +1426,7 @@ export const ExecutiveAnalyticsPage: React.FC<ExecutiveAnalyticsPageProps> = ({
                   Kuota Trip Go Terjadwal
                 </span>
                 <span className="text-xl font-black text-[#92400E] mt-1 block font-mono">
-                  {scheduledTripGoPax} Kursi
+                  {scheduledTripGoPax} Kuota
                 </span>
               </div>
             </div>
@@ -1477,7 +1438,7 @@ export const ExecutiveAnalyticsPage: React.FC<ExecutiveAnalyticsPageProps> = ({
                     <th className="py-2.5 px-3">Kode</th>
                     <th className="py-2.5 px-3">Agenda Trip Go</th>
                     <th className="py-2.5 px-3">Peserta</th>
-                    <th className="py-2.5 px-3">Kursi</th>
+                    <th className="py-2.5 px-3">Kuota</th>
                     <th className="py-2.5 px-3">Nominal</th>
                     <th className="py-2.5 px-3">Kanal</th>
                     <th className="py-2.5 px-3 text-right">Status</th>
@@ -1493,7 +1454,7 @@ export const ExecutiveAnalyticsPage: React.FC<ExecutiveAnalyticsPageProps> = ({
                       <td className="py-2.5 px-3 font-medium text-[#1B1F1A]">
                         {tx.participant_name}
                       </td>
-                      <td className="py-2.5 px-3 text-[#4A5248]">{tx.seats_booked} Kursi</td>
+                      <td className="py-2.5 px-3 text-[#4A5248]">{tx.seats_booked} Orang</td>
                       <td className="py-2.5 px-3 font-mono font-bold text-[#1B1F1A]">
                         Rp {tx.amount_idr.toLocaleString('id-ID')}
                       </td>
@@ -1516,86 +1477,6 @@ export const ExecutiveAnalyticsPage: React.FC<ExecutiveAnalyticsPageProps> = ({
               </table>
             </div>
           </section>
-
-          {/* Top 5 Gaode Ranking Live */}
-          <section className="bg-white rounded-3xl p-6 lg:p-7 shadow-sm border border-[#234B24]/10 space-y-6">
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-[#234B24]/10 pb-5">
-              <div>
-                <h3 className="text-base lg:text-lg font-extrabold text-[#1B1F1A] flex items-center gap-2">
-                  <Star className="w-5 h-5 text-[#F59E0B] fill-[#F59E0B]" />
-                  <span>Top 5 Gaode Ranking Live — Destinasi Berperforma Tertinggi</span>
-                </h3>
-                <p className="text-xs text-[#4A5248] mt-0.5">
-                  Disinkronkan langsung dari bobot GaodeRankingsRepo (Kepuasan, Bebas Pungli, 4 Indikator Medan, Volume Kunjungan).
-                </p>
-              </div>
-            </div>
-
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="border-b border-[#234B24]/10 text-[#4A5248] font-bold">
-                    <th className="py-3 px-3">Rank</th>
-                    <th className="py-3 px-3">Destinasi &amp; Wilayah</th>
-                    <th className="py-3 px-3 text-center">Skor Gaode</th>
-                    <th className="py-3 px-3 text-center">Bebas Pungli</th>
-                    <th className="py-3 px-3 text-center">Durasi Singgah</th>
-                    <th className="py-3 px-3 text-center">Kunjungan / Minggu</th>
-                    <th className="py-3 px-3 text-center">Tren</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#E4E9DA]">
-                  {liveTop5Gaode.length === 0 ? (
-                    <tr>
-                      <td colSpan={7} className="py-8 text-center text-[#767676]">
-                        Tidak ada destinasi yang cocok dengan filter wilayah/kategori aktif.
-                      </td>
-                    </tr>
-                  ) : (
-                    liveTop5Gaode.map((d, idx) => (
-                      <tr key={d.id} className="hover:bg-[#F6F3EC]/50 transition">
-                        <td className="py-4 px-3 font-extrabold text-sm">#{idx + 1}</td>
-                        <td className="py-4 px-3">
-                          <strong className="text-sm font-extrabold text-[#1B1F1A] block">
-                            {d.name}
-                          </strong>
-                          <span className="text-xs text-[#4A5248]">
-                            {d.city_regency} · {d.category}
-                          </span>
-                        </td>
-                        <td className="py-4 px-3 text-center">
-                          <span className="px-3 py-1 rounded-xl bg-[#234B24] text-white font-extrabold text-sm">
-                            {d.calculated_gaode_score}
-                          </span>
-                        </td>
-                        <td className="py-4 px-3 text-center">
-                          <span className="font-bold text-[#1E9E5A] bg-[#1E9E5A]/15 px-2.5 py-1 rounded-full text-xs">
-                            {d.pungli_free_index}%
-                          </span>
-                        </td>
-                        <td className="py-4 px-3 text-center font-bold text-[#1B1F1A]">
-                          {d.avg_dwell_hours} Jam
-                        </td>
-                        <td className="py-4 px-3 text-center font-mono font-semibold text-[#234B24]">
-                          {(d.weekly_visits || 0).toLocaleString('id-ID')}
-                        </td>
-                        <td className="py-4 px-3 text-center">
-                          {d.trend === 'up' ? (
-                            <span className="text-xs font-bold text-[#1E9E5A] inline-flex items-center gap-0.5">
-                              <TrendingUp className="w-3.5 h-3.5" />
-                              <span>Naik</span>
-                            </span>
-                          ) : (
-                            <span className="text-xs font-bold text-[#767676]">Stabil</span>
-                          )}
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </section>
         </div>
       )}
 
@@ -1610,7 +1491,7 @@ export const ExecutiveAnalyticsPage: React.FC<ExecutiveAnalyticsPageProps> = ({
                   <span>Komposisi Laporan &amp; Alert Lapangan (Live)</span>
                 </h3>
                 <p className="text-xs text-[#4A5248] mt-0.5">
-                  Agregasi langsung dari PungliReportsRepo, HazardAlertsRepo, dan SosSignalsRepo.
+                  Agregasi langsung dari Laporan Penutupan Lokasi, Jalur Ekstrem, dan Sinyal Darurat SOS.
                 </p>
               </div>
 
@@ -1743,7 +1624,7 @@ export const ExecutiveAnalyticsPage: React.FC<ExecutiveAnalyticsPageProps> = ({
             <div className="flex items-center justify-between">
               <h4 className="text-sm lg:text-base font-extrabold text-[#1B1F1A] flex items-center gap-2">
                 <Clock className="w-4 h-4 text-[#234B24]" />
-                <span>Log Aksi Lapangan Live (Saber Pungli, Jalur Ekstrem &amp; SOS)</span>
+                <span>Log Aksi Lapangan Live (Penutupan Lokasi, Jalur Ekstrem &amp; SOS)</span>
               </h4>
               <span className="text-xs font-bold text-[#1E9E5A]">
                 {liveIncidentActionLog.length} Catatan Terbaru
@@ -1842,7 +1723,7 @@ export const ExecutiveAnalyticsPage: React.FC<ExecutiveAnalyticsPageProps> = ({
                     Laporan Eksekutif Resmi Dispar (PDF)
                   </h4>
                   <p className="text-xs text-[#4A5248]">
-                    Ber-Kop Surat resmi, rekap kunjungan, omset Escrow Trip Go, Top 5 Gaode live, serta pengesahan tertanggal {todayFormatted}.
+                    Ber-Kop Surat resmi, rekap kunjungan, omset Escrow Trip Go, sebaran wilayah utama, serta pengesahan tertanggal {todayFormatted}.
                   </p>
                 </div>
                 <button
