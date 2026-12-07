@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -24,28 +24,27 @@ import {
 import {
   HazardAlertsRepo,
   OpenTripsRepo,
-  PungliReportsRepo,
+  SosSignalsRepo,
 } from './services/dbRepository';
 import { MOCK_20_DESTINATIONS } from './data/mockDestinations';
 import { Sidebar, AdminMenuKey } from './components/Sidebar';
 import { LoginPage } from './pages/LoginPage';
 import { DestinationsPage } from './pages/DestinationsPage';
-import { TariffsAndQRPage } from './pages/TariffsAndQRPage';
 import { Studio360Page } from './pages/Studio360Page';
 import { ChallengePage } from './pages/ChallengePage';
 import { CommandCenterPage } from './pages/CommandCenterPage';
 import { TripGoPage } from './pages/TripGoPage';
-import { PublicSmartQRView } from './pages/PublicSmartQRView';
 import { PublicLandingPage } from './pages/PublicLandingPage';
-import { SmartQRPlacardModal } from './components/SmartQRPlacardModal';
 import { ExecutiveAnalyticsPage } from './pages/ExecutiveAnalyticsPage';
 
 function computeLiveEmergencyBadge(): number {
-  const openPungli = PungliReportsRepo.getAll().filter((r) => r.status !== 'Selesai').length;
+  const activeSos = SosSignalsRepo.getAll().filter(
+    (s) => s.status !== 'Evakuasi Selesai'
+  ).length;
   const activeHazards = HazardAlertsRepo.getAll().filter(
     (h) => h.severity === 'Siaga' || h.severity === 'Awas Tutup Total'
   ).length;
-  return openPungli + activeHazards;
+  return activeSos + activeHazards;
 }
 
 export const App: React.FC = () => {
@@ -55,24 +54,20 @@ export const App: React.FC = () => {
   const [activeMenu, setActiveMenu] = useState<AdminMenuKey>('destinations');
   const [backendOnline, setBackendOnline] = useState<boolean>(false);
   const [destinations, setDestinations] = useState<Destination[]>(MOCK_20_DESTINATIONS);
-  const [selectedTariffDestId, setSelectedTariffDestId] = useState<string>('dest-001');
-  const [smartQRModalDest, setSmartQRModalDest] = useState<Destination | null>(null);
 
   const [activeEmergencyCount, setActiveEmergencyCount] = useState<number>(() =>
     computeLiveEmergencyBadge()
   );
   const [tripGoCount, setTripGoCount] = useState<number>(() => OpenTripsRepo.getAll().length);
 
-  const [publicView, setPublicView] = useState<'landing' | 'login' | 'qr' | null>(() => {
+  const [publicView, setPublicView] = useState<'landing' | 'login' | null>(() => {
     const path = window.location.pathname;
     const hash = window.location.hash;
-    if (path.includes('/qr/') || hash.includes('/qr/')) return 'qr';
     if (path.includes('/login') || hash.includes('/login')) return 'login';
     if (path.includes('/admin') || hash.includes('/admin')) return null;
     const stored = getStoredAdminSession();
     return stored ? null : 'landing';
   });
-  const [publicPreviewDest, setPublicPreviewDest] = useState<Destination | null>(null);
 
   const [studioNavTarget] = useState<{
     destId?: string;
@@ -109,13 +104,14 @@ export const App: React.FC = () => {
           checkBackendHealth(),
           fetchDestinationsWithBridge(),
         ]);
-        setBackendOnline(health.online || destResult.online);
+        const isOnline = health.online || destResult.online;
+        setBackendOnline(isOnline);
         setDestinations(destResult.destinations);
         setActiveEmergencyCount(computeLiveEmergencyBadge());
         setTripGoCount(OpenTripsRepo.getAll().length);
         if (notify) {
           showToast(
-            health.online
+            isOnline
               ? 'Data berhasil disinkronkan dengan server utama WISGO.'
               : 'Data dimuat dari penyimpanan lokal (mode offline).',
             'info'
@@ -135,15 +131,10 @@ export const App: React.FC = () => {
   useEffect(() => {
     const path = window.location.pathname;
     const hash = window.location.hash;
-    if (path.includes('/qr/') || hash.includes('/qr/')) {
-      const slug = (path.split('/qr/')[1] || hash.split('/qr/')[1] || '').split('/')[0];
-      const match = destinations.find((d) => d.slug === slug || d.id === slug);
-      setPublicPreviewDest(match || destinations[0]);
-      setPublicView('qr');
-    } else if (path.includes('/login') || hash.includes('/login')) {
+    if (path.includes('/login') || hash.includes('/login')) {
       setPublicView('login');
     }
-  }, [destinations]);
+  }, []);
 
   const handleSaveDestination = async (
     updated: Destination,
@@ -152,7 +143,6 @@ export const App: React.FC = () => {
   ) => {
     const res = await saveDestinationWithBridge(updated, destinations, opts);
     setDestinations(res.updatedList);
-    setSelectedTariffDestId(updated.id);
     if (res.syncedRemote) {
       setBackendOnline(true);
       const pushSuffix =
@@ -176,9 +166,6 @@ export const App: React.FC = () => {
   const handleDeleteDestination = async (target: Destination, message: string) => {
     const res = await deleteDestinationWithBridge(target.id, destinations);
     setDestinations(res.updatedList);
-    if (selectedTariffDestId === target.id && res.updatedList[0]) {
-      setSelectedTariffDestId(res.updatedList[0].id);
-    }
     showToast(
       res.syncedRemote
         ? `${message} (Dihapus dari server)`
@@ -187,42 +174,16 @@ export const App: React.FC = () => {
     );
   };
 
-  const handleOpenTariffManager = (destId: string) => {
-    setSelectedTariffDestId(destId);
-    setActiveMenu('tariffs_qr');
-  };
-
   const handleLogout = () => {
     logoutAdminJWT();
     setSession(null);
   };
-
-  const totalTariffsCount = useMemo(
-    () => destinations.reduce((acc, item) => acc + (item.tariffs?.length || 0), 0),
-    [destinations]
-  );
 
   if (publicView === 'landing') {
     return (
       <PublicLandingPage
         destinations={destinations}
         onNavigateToLogin={() => setPublicView('login')}
-        onNavigateToQR={(dest) => {
-          if (dest) setPublicPreviewDest(dest);
-          setPublicView('qr');
-        }}
-      />
-    );
-  }
-
-  if (publicView === 'qr') {
-    const previewTarget = publicPreviewDest || destinations[0] || MOCK_20_DESTINATIONS[0];
-    return (
-      <PublicSmartQRView
-        destination={previewTarget}
-        allDestinations={destinations}
-        onBackToAdmin={() => setPublicView(session ? null : 'landing')}
-        showToast={showToast}
       />
     );
   }
@@ -275,20 +236,7 @@ export const App: React.FC = () => {
               onRefresh={() => loadSystemData(true)}
               onSaveDestination={handleSaveDestination}
               onDeleteDestination={handleDeleteDestination}
-              onOpenTariffManager={handleOpenTariffManager}
-              onOpenSmartQRModal={(dest) => setSmartQRModalDest(dest)}
               showToast={showToast}
-            />
-          </div>
-        );
-      case 'tariffs_qr':
-        return (
-          <div className="p-4 sm:p-6 lg:p-8">
-            <TariffsAndQRPage
-              destinations={destinations}
-              selectedDestinationId={selectedTariffDestId}
-              onSelectDestinationId={setSelectedTariffDestId}
-              onSaveDestination={handleSaveDestination}
             />
           </div>
         );
@@ -315,8 +263,8 @@ export const App: React.FC = () => {
           <div className="p-4 sm:p-6 lg:p-8">
             <CommandCenterPage
               showToast={showToast}
-              onUpdateBadgeCount={(openPungli, activeHazardCount) => {
-                setActiveEmergencyCount(openPungli + activeHazardCount);
+              onUpdateBadgeCount={(activeSos, activeHazardCount) => {
+                setActiveEmergencyCount(activeSos + activeHazardCount);
               }}
             />
           </div>
@@ -348,7 +296,6 @@ export const App: React.FC = () => {
 
   const activeLabelMap: Record<AdminMenuKey, string> = {
     destinations: 'Destinasi',
-    tariffs_qr: 'Tarif & QR',
     cms_360: 'Panorama 360°',
     challenges: 'Challenge',
     command_center: 'Komando SOS',
@@ -370,14 +317,9 @@ export const App: React.FC = () => {
         session={session}
         backendOnline={backendOnline}
         totalDestinations={destinations.length}
-        totalTariffs={totalTariffsCount}
         totalTrips={tripGoCount}
         activeEmergencyCount={activeEmergencyCount}
         onOpenLandingPage={() => setPublicView('landing')}
-        onOpenPublicQR={() => {
-          setPublicPreviewDest(destinations[0] || MOCK_20_DESTINATIONS[0]);
-          setPublicView('qr');
-        }}
         onLogout={handleLogout}
         isMobileOpen={mobileSidebarOpen}
         onCloseMobile={() => setMobileSidebarOpen(false)}
@@ -453,11 +395,6 @@ export const App: React.FC = () => {
         )}
 
         <div className="flex-1">{renderMainContent()}</div>
-
-        <SmartQRPlacardModal
-          destination={smartQRModalDest}
-          onClose={() => setSmartQRModalDest(null)}
-        />
       </main>
     </div>
   );
