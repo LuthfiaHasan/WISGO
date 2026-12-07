@@ -43,8 +43,36 @@ class UsulDestinasiSheet extends StatefulWidget {
     this.onProposalSubmitted,
   });
 
-  /// Kept as no-op for test compatibility; duplicate check is authoritative on backend.
-  static void clearSubmittedRegistryForTest() {}
+  /// Registry ringkas lokal untuk sinkronisasi real-time tab +Kontributor di Profil.
+  static final ValueNotifier<int> submittedRevision = ValueNotifier<int>(0);
+  static final List<Map<String, String>> _submittedSummaries =
+      <Map<String, String>>[];
+
+  static int get submittedCount => _submittedSummaries.length;
+
+  static List<Map<String, String>> get submittedSummaries =>
+      List<Map<String, String>>.unmodifiable(_submittedSummaries);
+
+  static void recordSubmittedSummary({
+    required String name,
+    required String region,
+    required String category,
+    String status = 'Menunggu Verifikasi',
+  }) {
+    _submittedSummaries.insert(0, {
+      'name': name,
+      'region': region,
+      'category': category,
+      'status': status,
+    });
+    submittedRevision.value++;
+  }
+
+  /// Kept for test compatibility; duplicate check is authoritative on backend.
+  static void clearSubmittedRegistryForTest() {
+    _submittedSummaries.clear();
+    submittedRevision.value++;
+  }
 
   @override
   State<UsulDestinasiSheet> createState() => _UsulDestinasiSheetState();
@@ -821,6 +849,11 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
     }
 
     await _loadMySubmissions();
+    UsulDestinasiSheet.recordSubmittedSummary(
+      name: name,
+      region: _selectedRegion,
+      category: _selectedCategory,
+    );
     if (!mounted) return;
 
     setState(() => _isSubmitting = false);
