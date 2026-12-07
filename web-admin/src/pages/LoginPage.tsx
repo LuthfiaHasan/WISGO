@@ -3,7 +3,6 @@ import {
   Eye,
   EyeOff,
   Lock,
-  UserCheck,
   AlertCircle,
   Building2,
   ArrowLeft,
@@ -89,33 +88,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 
   const validatePasswordField = (val: string): string => {
     if (!val) return 'Kata sandi wajib diisi.';
-    if (val.length < 6) return 'Kata sandi minimal terdiri dari 6 karakter.';
+    if (val.length < 8) return 'Kata sandi minimal terdiri dari 8 karakter.';
     return '';
-  };
-
-  const handleQuickAuthorityAccess = async () => {
-    const targetEmail = 'admin.komando@sumbarprov.go.id';
-    const targetPass = 'KomandoWISGO2026';
-    setEmail(targetEmail);
-    setPassword(targetPass);
-    setEmailError('');
-    setPasswordError('');
-    setFormError('');
-    setSubmitting(true);
-    try {
-      const session = await loginAdminJWT({
-        email: targetEmail,
-        password: targetPass,
-        role: 'admin_dispar',
-      });
-      onLoginSuccess(session);
-    } catch (err) {
-      setFormError(
-        err instanceof Error ? err.message : 'Gagal masuk ke Pusat Komando Terpadu.'
-      );
-    } finally {
-      setSubmitting(false);
-    }
   };
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -294,25 +268,9 @@ export const LoginPage: React.FC<LoginPageProps> = ({
             </p>
           </div>
 
-          {/* Akses Cepat Mode Pengujian */}
-          <div className="mb-5 flex items-center justify-between px-3 py-2.5 rounded-xl bg-[#F6F3EC] border border-[#234B24]/10">
-            <div className="flex items-center gap-2 text-xs font-medium text-[#4A5248]">
-              <UserCheck className="w-4 h-4 text-[#234B24]" />
-              <span>Akses Pengujian Cepat</span>
-            </div>
-            <button
-              type="button"
-              disabled={submitting}
-              onClick={handleQuickAuthorityAccess}
-              className="text-xs font-bold text-[#234B24] hover:underline hover:text-[#1B3B1C]"
-            >
-              Isi &amp; Masuk Demo
-            </button>
-          </div>
-
           <form
             method="post"
-            action="/api/v1/auth/admin-login"
+            action="/api/v1/auth/admin/login"
             aria-labelledby="login-heading"
             onSubmit={handleSubmit}
             noValidate

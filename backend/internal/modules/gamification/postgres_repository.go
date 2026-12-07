@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/LuthfiaHasan/WISGO/backend/internal/models"
+	"github.com/lib/pq"
 )
 
 type postgresRepository struct {
@@ -357,7 +358,16 @@ func (r *postgresRepository) SetIconicSpots(spots []AdminIconicSpotInput, update
 		return nil, fmt.Errorf("gagal mereset daftar destinasi ikonik: %w", err)
 	}
 
+	// 1. Normalisasi & deduplikasi ID terlebih dahulu
+	type normalizedSpot struct {
+		destID    string
+		rawID     string
+		badgeName string
+		sortOrder int
+	}
 	seen := make(map[string]struct{}, len(spots))
+	ordered := make([]normalizedSpot, 0, len(spots))
+	destIDs := make([]string, 0, len(spots))
 	for i, in := range spots {
 		destID := normalizeSpotLookupID(in.DestinationID)
 		if destID == "" {
@@ -367,22 +377,43 @@ func (r *postgresRepository) SetIconicSpots(spots []AdminIconicSpotInput, update
 			continue
 		}
 		seen[destID] = struct{}{}
-
-		var destName string
-		if err := tx.QueryRow(`SELECT name FROM destinations WHERE id = $1;`, destID).Scan(&destName); err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				return nil, fmt.Errorf("destinasi '%s' tidak ditemukan di tabel destinations", in.DestinationID)
-			}
-			return nil, fmt.Errorf("gagal memverifikasi destinasi '%s': %w", in.DestinationID, err)
-		}
-
-		badge := strings.TrimSpace(in.BadgeName)
-		if badge == "" {
-			badge = fmt.Sprintf("Lencana %s", destName)
-		}
 		sortOrder := in.SortOrder
 		if sortOrder <= 0 {
 			sortOrder = i + 1
+		}
+		ordered = append(ordered, normalizedSpot{
+			destID:    destID,
+			rawID:     in.DestinationID,
+			badgeName: strings.TrimSpace(in.BadgeName),
+			sortOrder: sortOrder,
+		})
+		destIDs = append(destIDs, destID)
+	}
+
+	// 2. Batch lookup nama destinasi dalam 1 query (Anti N+1)
+	destNameByID := make(map[string]string, len(destIDs))
+	if len(destIDs) > 0 {
+		dRows, err := tx.Query(`SELECT id, name FROM destinations WHERE id = ANY($1);`, pq.Array(destIDs))
+		if err != nil {
+			return nil, fmt.Errorf("gagal memverifikasi daftar destinasi ikonik: %w", err)
+		}
+		for dRows.Next() {
+			var id, name string
+			if scanErr := dRows.Scan(&id, &name); scanErr == nil {
+				destNameByID[id] = name
+			}
+		}
+		_ = dRows.Close()
+	}
+
+	for _, item := range ordered {
+		destName, exists := destNameByID[item.destID]
+		if !exists {
+			return nil, fmt.Errorf("destinasi '%s' tidak ditemukan di tabel destinations", item.rawID)
+		}
+		badge := item.badgeName
+		if badge == "" {
+			badge = fmt.Sprintf("Lencana %s", destName)
 		}
 
 		_, err := tx.Exec(`
@@ -394,9 +425,9 @@ func (r *postgresRepository) SetIconicSpots(spots []AdminIconicSpotInput, update
 				is_active = TRUE,
 				updated_by = EXCLUDED.updated_by,
 				updated_at = NOW();
-		`, destID, badge, sortOrder, actor)
+		`, item.destID, badge, item.sortOrder, actor)
 		if err != nil {
-			return nil, fmt.Errorf("gagal menyimpan destinasi ikonik '%s': %w", destID, err)
+			return nil, fmt.Errorf("gagal menyimpan destinasi ikonik '%s': %w", item.destID, err)
 		}
 	}
 

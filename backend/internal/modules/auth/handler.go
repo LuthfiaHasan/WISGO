@@ -2,18 +2,16 @@ package auth
 
 import (
 	"errors"
-	"log"
 	"net/http"
-	"strconv"
+	"os"
 	"strings"
-	"time"
 
-	"github.com/gin-gonic/gin"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/common"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/middleware"
+	"github.com/gin-gonic/gin"
 )
 
-// Handler menangani request HTTP untuk domain Autentikasi & Profil (Gin Framework)
+// Handler menangani request HTTP untuk domain Autentikasi, Sesi, & Profil (Gin Framework)
 type Handler struct {
 	service Service
 }
@@ -27,12 +25,41 @@ func NewHandler(service Service) *Handler {
 func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	rg.POST("/auth/request-otp", h.RequestOTP)
 	rg.POST("/auth/verify-otp", h.VerifyOTP)
+	rg.POST("/auth/admin/login", h.AdminLogin)
+	rg.POST("/auth/refresh", h.RefreshToken)
+	rg.POST("/auth/logout", h.Logout)
+	rg.POST("/auth/logout-all", middleware.RequireAuth(), h.LogoutAll)
+	rg.POST("/auth/forgot-password", h.ForgotPassword)
+	rg.POST("/auth/reset-password", h.ResetPassword)
+
 	rg.GET("/auth/me", h.GetCurrentUser)
 	rg.PUT("/auth/profile", h.UpdateProfile)
 	rg.PATCH("/auth/me", h.UpdateProfile)
 	rg.GET("/users/saved", h.GetSavedPlaces)
 	rg.POST("/users/saved", h.ToggleSavedPlace)
 	rg.POST("/users/saved/:destination_id", h.ToggleSavedPlace)
+}
+
+func isProductionEnv() bool {
+	return strings.EqualFold(strings.TrimSpace(os.Getenv("APP_ENV")), "production")
+}
+
+func setSessionCookies(c *gin.Context, accessToken, refreshToken string, accessMaxAgeSec int) {
+	secureCookie := isProductionEnv() || c.Request.TLS != nil || strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https")
+	c.SetSameSite(http.SameSiteStrictMode)
+	if accessToken != "" {
+		c.SetCookie(middleware.AdminSessionCookieName, accessToken, accessMaxAgeSec, "/", "", secureCookie, true)
+	}
+	if refreshToken != "" {
+		c.SetCookie(middleware.RefreshTokenCookieName, refreshToken, 7*24*3600, "/api/v1/auth", "", secureCookie, true)
+	}
+}
+
+func clearSessionCookies(c *gin.Context) {
+	secureCookie := isProductionEnv() || c.Request.TLS != nil || strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https")
+	c.SetSameSite(http.SameSiteStrictMode)
+	c.SetCookie(middleware.AdminSessionCookieName, "", -1, "/", "", secureCookie, true)
+	c.SetCookie(middleware.RefreshTokenCookieName, "", -1, "/api/v1/auth", "", secureCookie, true)
 }
 
 // RequestOTP menangani POST /api/v1/auth/request-otp
@@ -54,11 +81,16 @@ func (h *Handler) RequestOTP(c *gin.Context) {
 		normPhone = req.PhoneNumber
 	}
 
-	common.Success(c, http.StatusOK, "Kode OTP 4 digit telah dikirimkan via WhatsApp/SMS", map[string]interface{}{
+	payload := map[string]interface{}{
 		"phone_number": normPhone,
-		"otp_code_dev": otpCode,
 		"expires_in":   300,
-	})
+	}
+	// Jangan pernah bocorkan kode OTP dalam respons HTTP di environment production
+	if !isProductionEnv() {
+		payload["otp_code_dev"] = otpCode
+	}
+
+	common.Success(c, http.StatusOK, "Kode OTP 4 digit telah dikirimkan via WhatsApp/SMS", payload)
 }
 
 // VerifyOTP menangani POST /api/v1/auth/verify-otp
@@ -77,26 +109,22 @@ func (h *Handler) VerifyOTP(c *gin.Context) {
 		choice = "wisata"
 	}
 
-	user, fallbackToken, isNewUser, err := h.service.VerifyOTPSession(req.PhoneNumber, req.OTPCode, choice, req.FullName)
+	user, _, isNewUser, err := h.service.VerifyOTPSession(req.PhoneNumber, req.OTPCode, choice, req.FullName)
 	if err != nil {
 		common.Error(c, http.StatusUnauthorized, err.Error())
 		return
 	}
 
-	token := fallbackToken
-	now := time.Now()
-	if signed, signErr := middleware.SignHMACToken(map[string]interface{}{
-		"sub":  user.ID,
-		"name": user.FullName,
-		"role": user.Role,
-		"iat":  now.Unix(),
-		"exp":  now.Add(30 * 24 * time.Hour).Unix(),
-	}, ""); signErr == nil && signed != "" {
-		token = signed
+	accessToken, refreshToken, expiresIn, err := h.service.IssueSessionTokens(user, c.GetHeader("User-Agent"), c.ClientIP())
+	if err != nil {
+		common.LogAndRespondInternalError(c, "Gagal menerbitkan sesi autentikasi.", err)
+		return
 	}
 
 	common.Success(c, http.StatusOK, "Verifikasi OTP berhasil, selamat datang di Rancak.in!", AuthResponse{
-		Token:             token,
+		Token:             accessToken,
+		RefreshToken:      refreshToken,
+		ExpiresIn:         expiresIn,
 		User:              *user,
 		LoginChoice:       choice,
 		IsNewUser:         isNewUser,
@@ -104,54 +132,186 @@ func (h *Handler) VerifyOTP(c *gin.Context) {
 	})
 }
 
-func stripDynamicTokenTimestamp(userID string) (string, bool) {
-	lastDash := strings.LastIndex(userID, "-")
-	if lastDash <= 0 || lastDash >= len(userID)-1 {
-		return "", false
+// AdminLogin menangani POST /api/v1/auth/admin/login dengan verifikasi bcrypt + proteksi brute-force + HttpOnly cookie.
+func (h *Handler) AdminLogin(c *gin.Context) {
+	var req AdminLoginRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		common.Error(c, http.StatusBadRequest, "Email dan kata sandi wajib diisi dengan format valid.")
+		return
 	}
-	if _, err := strconv.ParseInt(userID[lastDash+1:], 10, 64); err != nil {
-		return "", false
+
+	resp, err := h.service.AdminLogin(req.Email, req.Password, c.GetHeader("User-Agent"), c.ClientIP())
+	if err != nil {
+		switch {
+		case errors.Is(err, ErrAccountLocked):
+			common.Error(c, http.StatusTooManyRequests, err.Error(), gin.H{"code": "ACCOUNT_LOCKED"})
+		case errors.Is(err, ErrAdminRoleRequired):
+			common.Error(c, http.StatusForbidden, err.Error(), gin.H{"code": "FORBIDDEN_ADMIN_ONLY"})
+		case errors.Is(err, ErrInvalidCredentials):
+			common.Error(c, http.StatusUnauthorized, err.Error(), gin.H{"code": "INVALID_CREDENTIALS"})
+		default:
+			common.LogAndRespondInternalError(c, "Gagal memproses login admin.", err)
+		}
+		return
 	}
-	return userID[:lastDash], true
+
+	setSessionCookies(c, resp.Token, resp.RefreshToken, int(resp.ExpiresIn))
+	common.Success(c, http.StatusOK, "Login Admin Dispar berhasil terverifikasi.", resp)
 }
 
-func resolveBearerUserID(authHeader string, mapTouristPreset bool) (string, string, bool) {
-	header := strings.TrimSpace(authHeader)
-	if !strings.HasPrefix(header, "Bearer ") {
-		return "", "", false
+// RefreshToken menangani POST /api/v1/auth/refresh dengan rotasi refresh token & deteksi reuse.
+func (h *Handler) RefreshToken(c *gin.Context) {
+	var req RefreshTokenRequest
+	_ = c.ShouldBindJSON(&req)
+
+	refreshToken := strings.TrimSpace(req.RefreshToken)
+	if refreshToken == "" {
+		if cookieVal, err := c.Cookie(middleware.RefreshTokenCookieName); err == nil {
+			refreshToken = strings.TrimSpace(cookieVal)
+		}
 	}
-	token := strings.TrimSpace(strings.TrimPrefix(header, "Bearer "))
-	if mapTouristPreset && token == middleware.TokenTourist {
-		return "usr-001", token, true
+	if refreshToken == "" {
+		common.Error(c, http.StatusUnauthorized, "Refresh token wajib disertakan.", gin.H{"code": "MISSING_REFRESH_TOKEN"})
+		return
 	}
-	_, rawUserID, valid := middleware.ResolveTokenRole(token)
+
+	resp, err := h.service.RefreshSession(refreshToken, c.GetHeader("User-Agent"), c.ClientIP())
+	if err != nil {
+		clearSessionCookies(c)
+		common.Error(c, http.StatusUnauthorized, "Sesi tidak valid atau telah kedaluwarsa. Silakan login kembali.", gin.H{"code": "INVALID_REFRESH_TOKEN"})
+		return
+	}
+
+	setSessionCookies(c, resp.Token, resp.RefreshToken, int(resp.ExpiresIn))
+	common.Success(c, http.StatusOK, "Sesi berhasil diperbarui.", resp)
+}
+
+// Logout menangani POST /api/v1/auth/logout (Server-Side Sign Out: cabut JTI & refresh token + hapus cookie).
+func (h *Handler) Logout(c *gin.Context) {
+	var req LogoutRequest
+	_ = c.ShouldBindJSON(&req)
+
+	token := middleware.ExtractBearerOrCookieToken(c)
+	_, _, jti, expUnix, _ := middleware.ResolveTokenClaims(token)
+
+	refreshToken := strings.TrimSpace(req.RefreshToken)
+	if refreshToken == "" {
+		if cookieVal, err := c.Cookie(middleware.RefreshTokenCookieName); err == nil {
+			refreshToken = strings.TrimSpace(cookieVal)
+		}
+	}
+
+	_ = h.service.Logout(jti, expUnix, refreshToken)
+	clearSessionCookies(c)
+	common.Success(c, http.StatusOK, "Logout berhasil. Sesi telah dicabut di server.", gin.H{
+		"signed_out": true,
+	})
+}
+
+// LogoutAll menangani POST /api/v1/auth/logout-all (cabut seluruh sesi aktif akun di semua perangkat).
+func (h *Handler) LogoutAll(c *gin.Context) {
+	userID := strings.TrimSpace(c.GetString("user_id"))
+	if userID == "" {
+		common.Error(c, http.StatusUnauthorized, "Autentikasi diperlukan.")
+		return
+	}
+
+	if err := h.service.LogoutAll(userID); err != nil {
+		common.LogAndRespondInternalError(c, "Gagal mencabut seluruh sesi pengguna.", err)
+		return
+	}
+	if jti := strings.TrimSpace(c.GetString("token_jti")); jti != "" {
+		expUnix, _ := c.Get("token_exp")
+		expVal, _ := expUnix.(int64)
+		middleware.RevokeTokenJTI(jti, expVal)
+	}
+	clearSessionCookies(c)
+	common.Success(c, http.StatusOK, "Seluruh sesi aktif pada semua perangkat berhasil diakhiri.", gin.H{
+		"signed_out_all": true,
+	})
+}
+
+// ForgotPassword menangani POST /api/v1/auth/forgot-password (anti-enumeration, single-use SHA-256 token).
+func (h *Handler) ForgotPassword(c *gin.Context) {
+	var req ForgotPasswordRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		common.Error(c, http.StatusBadRequest, "Alamat email yang valid wajib diisi.")
+		return
+	}
+
+	devToken, err := h.service.RequestPasswordReset(req.Email, c.ClientIP())
+	if err != nil {
+		if errors.Is(err, ErrProfileInvalidEmail) {
+			common.Error(c, http.StatusBadRequest, err.Error())
+			return
+		}
+		common.LogAndRespondInternalError(c, "Gagal memproses permintaan reset kata sandi.", err)
+		return
+	}
+
+	payload := gin.H{
+		"expires_in": 900,
+	}
+	if !isProductionEnv() && devToken != "" {
+		payload["reset_token_dev"] = devToken
+	}
+
+	common.Success(c, http.StatusOK, "Jika email terdaftar, tautan reset kata sandi telah dikirimkan dan berlaku 15 menit.", payload)
+}
+
+// ResetPassword menangani POST /api/v1/auth/reset-password.
+func (h *Handler) ResetPassword(c *gin.Context) {
+	var req ResetPasswordRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		common.Error(c, http.StatusBadRequest, "Token reset dan kata sandi baru wajib diisi.")
+		return
+	}
+
+	if err := h.service.ResetPassword(req.Token, req.NewPassword); err != nil {
+		switch {
+		case errors.Is(err, ErrWeakPassword), errors.Is(err, ErrResetTokenInvalid):
+			common.Error(c, http.StatusBadRequest, err.Error())
+		default:
+			common.LogAndRespondInternalError(c, "Gagal mengatur ulang kata sandi.", err)
+		}
+		return
+	}
+
+	clearSessionCookies(c)
+	common.Success(c, http.StatusOK, "Kata sandi berhasil diperbarui dan seluruh sesi lama telah dicabut. Silakan login kembali.", gin.H{
+		"password_reset": true,
+	})
+}
+
+func resolveAuthenticatedUserID(c *gin.Context, mapTouristPreset bool) (string, bool) {
+	token := middleware.ExtractBearerOrCookieToken(c)
+	if token == "" {
+		return "", false
+	}
+	_, rawUserID, _, _, valid := middleware.ResolveTokenClaims(token)
 	rawUserID = strings.TrimSpace(rawUserID)
 	if !valid || rawUserID == "" {
-		return "", token, false
+		return "", false
 	}
-	return rawUserID, token, true
+	if mapTouristPreset && rawUserID == "user-tourist-01" {
+		return "usr-001", true
+	}
+	return rawUserID, true
 }
 
 // GetCurrentUser menangani GET /api/v1/auth/me untuk memvalidasi token dan mengembalikan profil terbaru
 func (h *Handler) GetCurrentUser(c *gin.Context) {
-	rawUserID, token, ok := resolveBearerUserID(c.GetHeader("Authorization"), false)
+	rawUserID, ok := resolveAuthenticatedUserID(c, false)
 	if !ok {
-		authHeader := strings.TrimSpace(c.GetHeader("Authorization"))
-		if !strings.HasPrefix(authHeader, "Bearer ") {
+		if middleware.ExtractBearerOrCookieToken(c) == "" {
 			common.Error(c, http.StatusUnauthorized, "Header Authorization Bearer token wajib disertakan.")
 			return
 		}
-		common.Error(c, http.StatusUnauthorized, "Token tidak valid atau telah kedaluwarsa.")
+		common.Error(c, http.StatusUnauthorized, "Token tidak valid, kedaluwarsa, atau telah logout.")
 		return
 	}
 
 	user, err := h.service.GetCurrentUser(rawUserID)
-	if err != nil && strings.HasPrefix(token, "jwt-wisgo-") {
-		// Token sesi dinamis memakai suffix timestamp: jwt-wisgo-[role-]<userID>-<unix>
-		if stripped, ok := stripDynamicTokenTimestamp(rawUserID); ok {
-			user, err = h.service.GetCurrentUser(stripped)
-		}
-	}
 	if err != nil {
 		common.Error(c, http.StatusNotFound, "Profil pengguna tidak ditemukan.")
 		return
@@ -162,14 +322,13 @@ func (h *Handler) GetCurrentUser(c *gin.Context) {
 
 // UpdateProfile menangani PUT /api/v1/auth/profile dan PATCH /api/v1/auth/me untuk menyimpan profil wisatawan ke database
 func (h *Handler) UpdateProfile(c *gin.Context) {
-	rawUserID, token, ok := resolveBearerUserID(c.GetHeader("Authorization"), false)
+	rawUserID, ok := resolveAuthenticatedUserID(c, false)
 	if !ok {
-		authHeader := strings.TrimSpace(c.GetHeader("Authorization"))
-		if !strings.HasPrefix(authHeader, "Bearer ") {
+		if middleware.ExtractBearerOrCookieToken(c) == "" {
 			common.Error(c, http.StatusUnauthorized, "Header Authorization Bearer token wajib disertakan.")
 			return
 		}
-		common.Error(c, http.StatusUnauthorized, "Token tidak valid atau telah kedaluwarsa.")
+		common.Error(c, http.StatusUnauthorized, "Token tidak valid, kedaluwarsa, atau telah logout.")
 		return
 	}
 
@@ -180,11 +339,6 @@ func (h *Handler) UpdateProfile(c *gin.Context) {
 	}
 
 	user, err := h.service.UpdateProfile(rawUserID, req)
-	if errors.Is(err, ErrUserNotFound) && strings.HasPrefix(token, "jwt-wisgo-") {
-		if stripped, ok := stripDynamicTokenTimestamp(rawUserID); ok {
-			user, err = h.service.UpdateProfile(stripped, req)
-		}
-	}
 	if err != nil {
 		switch {
 		case errors.Is(err, ErrProfileNameRequired), errors.Is(err, ErrProfileInvalidEmail), errors.Is(err, ErrProfileUserIDMissing):
@@ -192,8 +346,7 @@ func (h *Handler) UpdateProfile(c *gin.Context) {
 		case errors.Is(err, ErrUserNotFound):
 			common.Error(c, http.StatusNotFound, "Profil pengguna tidak ditemukan.")
 		default:
-			log.Printf("[Auth ERROR] UpdateProfile(user_id=%s): %v", rawUserID, err)
-			common.Error(c, http.StatusInternalServerError, "Gagal memperbarui profil pengguna.")
+			common.LogAndRespondInternalError(c, "Gagal memperbarui profil pengguna.", err)
 		}
 		return
 	}
@@ -201,34 +354,46 @@ func (h *Handler) UpdateProfile(c *gin.Context) {
 	common.Success(c, http.StatusOK, "Profil pengguna berhasil diperbarui", *user)
 }
 
-// GetSavedPlaces menangani GET /api/v1/users/saved
+// GetSavedPlaces menangani GET /api/v1/users/saved dengan perlindungan Anti-IDOR
 func (h *Handler) GetSavedPlaces(c *gin.Context) {
-	userID := strings.TrimSpace(c.Query("user_id"))
-	if userID == "" {
-		if resolved, token, ok := resolveBearerUserID(c.GetHeader("Authorization"), true); ok {
-			if strings.HasPrefix(token, "jwt-wisgo-") {
-				if stripped, ok := stripDynamicTokenTimestamp(resolved); ok {
-					resolved = stripped
-				}
-			}
-			userID = resolved
+	queryUserID := strings.TrimSpace(c.Query("user_id"))
+	token := middleware.ExtractBearerOrCookieToken(c)
+	var userID string
+
+	if token != "" {
+		authUID, ok := resolveAuthenticatedUserID(c, true)
+		if !ok {
+			common.Error(c, http.StatusUnauthorized, "Token autentikasi tidak valid atau telah berakhir.")
+			return
 		}
-	}
-	if userID == "" {
-		userID = "usr-001"
+		if queryUserID != "" && queryUserID != authUID {
+			common.Error(c, http.StatusForbidden, "Akses ditolak: Anda tidak berhak melihat daftar simpan milik pengguna lain.", gin.H{
+				"code": "USER_ID_MISMATCH",
+			})
+			return
+		}
+		userID = authUID
+	} else {
+		if isProductionEnv() {
+			common.Error(c, http.StatusUnauthorized, "Autentikasi Bearer token wajib disertakan untuk mengakses tempat tersimpan.")
+			return
+		}
+		userID = queryUserID
+		if userID == "" {
+			userID = "usr-001"
+		}
 	}
 
 	list, err := h.service.GetSavedPlaces(userID)
 	if err != nil {
-		log.Printf("[Auth ERROR] GetSavedPlaces(user_id=%s): %v", userID, err)
-		common.Error(c, http.StatusInternalServerError, "Gagal memuat tempat tersimpan")
+		common.LogAndRespondInternalError(c, "Gagal memuat tempat tersimpan.", err)
 		return
 	}
 
 	common.Success(c, http.StatusOK, "Daftar tempat tersimpan berhasil dimuat", list)
 }
 
-// ToggleSavedPlace menangani POST /api/v1/users/saved dan POST /api/v1/users/saved/:destination_id
+// ToggleSavedPlace menangani POST /api/v1/users/saved dan POST /api/v1/users/saved/:destination_id (Anti-IDOR)
 func (h *Handler) ToggleSavedPlace(c *gin.Context) {
 	var req ToggleSavedRequest
 	_ = c.ShouldBindJSON(&req)
@@ -240,16 +405,23 @@ func (h *Handler) ToggleSavedPlace(c *gin.Context) {
 		req.UserID = c.Query("user_id")
 	}
 
-	// Resolve identity from Authorization Bearer token if user_id is still empty
-	if strings.TrimSpace(req.UserID) == "" {
-		if resolved, token, ok := resolveBearerUserID(c.GetHeader("Authorization"), true); ok {
-			if strings.HasPrefix(token, "jwt-wisgo-") {
-				if stripped, ok := stripDynamicTokenTimestamp(resolved); ok {
-					resolved = stripped
-				}
-			}
-			req.UserID = resolved
+	token := middleware.ExtractBearerOrCookieToken(c)
+	if token != "" {
+		authUID, ok := resolveAuthenticatedUserID(c, true)
+		if !ok {
+			common.Error(c, http.StatusUnauthorized, "Token autentikasi tidak valid atau telah berakhir.")
+			return
 		}
+		if strings.TrimSpace(req.UserID) != "" && strings.TrimSpace(req.UserID) != authUID {
+			common.Error(c, http.StatusForbidden, "Akses ditolak: Anda tidak berhak mengubah tempat favorit pengguna lain.", gin.H{
+				"code": "USER_ID_MISMATCH",
+			})
+			return
+		}
+		req.UserID = authUID
+	} else if isProductionEnv() {
+		common.Error(c, http.StatusUnauthorized, "Autentikasi Bearer token wajib disertakan untuk mengubah tempat tersimpan.")
+		return
 	}
 
 	if strings.TrimSpace(req.UserID) == "" {
@@ -268,7 +440,7 @@ func (h *Handler) ToggleSavedPlace(c *gin.Context) {
 
 	res, err := h.service.ToggleSavedPlace(req.UserID, req.DestinationID)
 	if err != nil {
-		common.Error(c, http.StatusInternalServerError, "Gagal mengubah status simpan tempat")
+		common.LogAndRespondInternalError(c, "Gagal mengubah status simpan tempat.", err)
 		return
 	}
 

@@ -49,11 +49,6 @@ func extractOptionalUserID(authHeader string) string {
 	if !valid || rawUserID == "" {
 		return ""
 	}
-	if strings.HasPrefix(token, "jwt-wisgo-") {
-		if lastDash := strings.LastIndex(rawUserID, "-"); lastDash > 0 && isAllDigits(rawUserID[lastDash+1:]) {
-			return rawUserID[:lastDash]
-		}
-	}
 	return rawUserID
 }
 

@@ -92,8 +92,9 @@ class _AddReviewModalState extends State<AddReviewModal> {
           ? await widget.onPickPhoto!(source)
           : await _imagePicker.pickImage(
               source: source,
-              maxWidth: 1024,
-              imageQuality: 75,
+              maxWidth: 1600,
+              maxHeight: 1600,
+              imageQuality: 88,
             );
       if (!mounted) return;
       if (file == null) {

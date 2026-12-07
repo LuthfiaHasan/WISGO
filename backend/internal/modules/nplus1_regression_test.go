@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/LuthfiaHasan/WISGO/backend/internal/modules/community"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/modules/destination"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/modules/itinerary"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/modules/scenes360"
@@ -454,5 +455,63 @@ func TestNoNPlus1_SpatialOptimizeTSP(t *testing.T) {
 	}
 	if got := st.count(); got != 1 {
 		t.Fatalf("N+1 terdeteksi! OptimizeTSP(K=%d) menjalankan %d query, diharapkan tepat 1 query", K, got)
+	}
+}
+
+func TestNoNPlus1_CommunityListAdminOpenTripsWithKYC(t *testing.T) {
+	const N = 6
+	now := time.Now()
+	db, st := openCountingDB(t, func(query string) stubResult {
+		q := strings.ToLower(query)
+		if strings.Contains(q, "from open_trips") {
+			rows := make([][]driver.Value, 0, N)
+			for i := 1; i <= N; i++ {
+				rows = append(rows, []driver.Value{
+					fmt.Sprintf("trip-%d", i), fmt.Sprintf("usr-host-%d", i), fmt.Sprintf("Open Trip %d", i),
+					"dest-001", "Alam", "Padang - Harau", now,
+					int64(8), float64(250000), "6281200000001",
+					"Padang", "Jl. Sudirman", -0.94, 100.41, "https://maps.google.com",
+					"1 Hari", "Medium", "https://img",
+					[]byte("[]"), []byte("[]"), []byte("[]"),
+					"PENDING_ADMIN", "",
+					fmt.Sprintf("Host %d", i), "@host", "3 tahun",
+					now,
+				})
+			}
+			return stubResult{cols: make([]string, 27), rows: rows}
+		}
+		if strings.Contains(q, "from open_trip_organizer_kyc") {
+			rows := make([][]driver.Value, 0, N)
+			for i := 1; i <= N; i++ {
+				rows = append(rows, []driver.Value{
+					fmt.Sprintf("usr-host-%d", i), fmt.Sprintf("Host %d", i), "6281200000001",
+					"@host", "3 tahun", "LIC-001", "/api/v1/admin/community/kyc-files/ktp.jpg",
+					"", "PENDING_ADMIN", "", "", nil, now, now,
+				})
+			}
+			return stubResult{cols: make([]string, 14), rows: rows}
+		}
+		t.Fatalf("query tak terduga pada ListAdminOpenTripsWithKYC: %s", query)
+		return stubResult{}
+	})
+
+	repo := community.NewPostgresRepository(db)
+	items, err := repo.ListAdminOpenTripsWithKYC("PENDING_ADMIN")
+	if err != nil {
+		t.Fatalf("ListAdminOpenTripsWithKYC error: %v", err)
+	}
+	if len(items) != N {
+		t.Fatalf("diharapkan %d trip moderasi, dapat %d", N, len(items))
+	}
+	for i, item := range items {
+		if item.KYC == nil || item.KYC.UserID != item.Trip.UserID {
+			t.Fatalf("item[%d] gagal mencocokkan KYC batch untuk host %s", i, item.Trip.UserID)
+		}
+	}
+	if got := st.count(); got != 2 {
+		t.Fatalf("N+1 terdeteksi! ListAdminOpenTripsWithKYC(N=%d) menjalankan %d query, diharapkan tepat 2 query (1 trips + 1 batch KYC)", N, got)
+	}
+	if maxC := st.maxConcurrentCursors(); maxC > 1 {
+		t.Fatalf("terdeteksi %d cursor terbuka bersamaan; diharapkan <= 1", maxC)
 	}
 }

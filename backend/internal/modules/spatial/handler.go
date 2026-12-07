@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/gin-gonic/gin"
+	"github.com/LuthfiaHasan/WISGO/backend/internal/common"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/middleware"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/models"
 )
@@ -89,7 +90,7 @@ func (h *Handler) GetShunluSearch(c *gin.Context) {
 	}
 	resp, err := h.service.SearchShunlu(req)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"status": "error", "message": err.Error()})
+		common.LogAndRespondInternalError(c, "Gagal memproses pencarian jalur spasial.", err)
 		return
 	}
 	c.JSON(http.StatusOK, resp)
@@ -102,7 +103,7 @@ func (h *Handler) PostShunluSearch(c *gin.Context) {
 
 	resp, err := h.service.SearchShunlu(req)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"status": "error", "message": err.Error()})
+		common.LogAndRespondInternalError(c, "Gagal memproses pencarian jalur spasial.", err)
 		return
 	}
 
@@ -203,7 +204,7 @@ func (h *Handler) GetLiveHazardAlerts(c *gin.Context) {
 
 	resp, err := h.service.GetLiveHazards(severity, corridor, hasGPS, lat, lng)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"status": "error", "message": err.Error()})
+		common.LogAndRespondInternalError(c, "Gagal memproses pencarian jalur spasial.", err)
 		return
 	}
 

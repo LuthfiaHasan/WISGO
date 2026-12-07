@@ -183,11 +183,6 @@ func resolveRequestUserID(c *gin.Context, candidate string) (string, error) {
 		return uid, nil
 	}
 
-	// Token OTP dinamis membawa akhiran -<timestamp>; potong bila formatnya numeric suffix
-	if strings.HasPrefix(token, "jwt-wisgo-") {
-		tokenUID = stripNumericTimestampSuffix(tokenUID)
-	}
-
 	if uid == "" {
 		return tokenUID, nil
 	}
@@ -228,6 +223,6 @@ func respondReviewError(c *gin.Context, err error) {
 		errors.Is(err, ErrModerationReasonRequired):
 		common.Error(c, http.StatusBadRequest, err.Error())
 	default:
-		common.Error(c, http.StatusInternalServerError, err.Error())
+		common.LogAndRespondInternalError(c, "Terjadi kesalahan internal saat memproses ulasan.", err)
 	}
 }
