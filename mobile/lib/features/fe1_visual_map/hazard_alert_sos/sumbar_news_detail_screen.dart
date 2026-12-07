@@ -251,15 +251,12 @@ class _SumbarNewsDetailScreenState extends State<SumbarNewsDetailScreen> {
 
   String _portalLabel(String portalDomain) {
     final low = portalDomain.toLowerCase();
-    if (low.contains('sumbarkita')) return 'sumbarkita.id';
     if (low.contains('antara')) return 'ANTARA Sumbar';
-    if (low.contains('bpbd')) return 'BPBD Sumbar';
-    return portalDomain.isNotEmpty ? portalDomain : 'WISGO Sumbar';
+    return 'Info Admin WISGO';
   }
 
   Color _portalColor(String portalDomain) {
     final low = portalDomain.toLowerCase();
-    if (low.contains('sumbarkita')) return const Color(0xFF064E3B);
     if (low.contains('antara')) return const Color(0xFF991B1B);
     return AppColors.forest;
   }
