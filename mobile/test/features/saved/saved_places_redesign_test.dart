@@ -92,6 +92,7 @@ void main() {
     AuthSession.instance.setAuthenticatedUser(
       name: 'Wisatawan Uji',
       phone: '081234567890',
+      isProfileComplete: true,
     );
     DestinationReviewStore.instance
         .unlockFromCompletedOpenTrip('Air Terjun Lubuk Hitam');
@@ -140,6 +141,7 @@ void main() {
         phoneNumber: '628127578953',
         fullName: 'Ahmad Fauzi',
         role: 'tourist',
+        isProfileComplete: true,
       ),
     );
 
@@ -222,7 +224,8 @@ void main() {
     await tester.tap(find.text('Usul Wisata'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Masuk Terlebih Dahulu'), findsOneWidget);
+    expect(find.text('Masuk untuk Usul Wisata'), findsOneWidget);
+    expect(find.text('Masuk / Daftar Akun WISGO'), findsOneWidget);
     expect(find.text('USUL DESTINASI WISATA BARU'), findsNothing);
 
     await tester.tap(find.byKey(const Key('btn_auth_guard_login')));
@@ -400,8 +403,8 @@ void main() {
     await tester.tap(find.text('Usul Wisata'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Masuk Terlebih Dahulu'), findsOneWidget);
-    expect(find.textContaining('Masuk untuk Usul Wisata'), findsOneWidget);
+    expect(find.text('Masuk untuk Usul Wisata'), findsOneWidget);
+    expect(find.text('Masuk / Daftar Akun WISGO'), findsOneWidget);
     expect(find.byKey(const Key('btn_auth_guard_login')), findsOneWidget);
   });
 }

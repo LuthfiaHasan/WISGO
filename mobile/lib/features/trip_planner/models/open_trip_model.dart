@@ -1158,8 +1158,99 @@ class OpenTripItem {
     final trimmedUid = (currentUserId ?? '').trim();
     final effectiveCreatedByMe = isCreatedByCurrentUser ??
         (trimmedUid.isNotEmpty && hostId.isNotEmpty && hostId == trimmedUid);
-    final cover = matchedDest?.imageUrl ??
-        'https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=800';
+    final rawCover = (json['cover_url'] ?? '').toString().trim();
+    final cover = rawCover.isNotEmpty
+        ? rawCover
+        : (matchedDest?.imageUrl ??
+            'https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=800');
+
+    final rawMeetingName = (json['meeting_point_name'] ?? '').toString().trim();
+    final rawMeetingAddr = (json['meeting_point_address'] ?? '').toString().trim();
+    final rawLat = json['meeting_point_lat'];
+    final parsedLat = rawLat is num
+        ? rawLat.toDouble()
+        : (double.tryParse('${rawLat ?? ''}') ?? 0.0);
+    final rawLng = json['meeting_point_lng'];
+    final parsedLng = rawLng is num
+        ? rawLng.toDouble()
+        : (double.tryParse('${rawLng ?? ''}') ?? 0.0);
+    final rawMapsUrl = (json['google_maps_url'] ?? '').toString().trim();
+    final rawDuration = (json['duration'] ?? '').toString().trim();
+    final rawDifficulty = (json['difficulty_level'] ?? '').toString().trim();
+
+    final rawVerification =
+        (json['verification_status'] ?? '').toString().trim().toUpperCase();
+    final TripVerificationStatus verificationStatus;
+    switch (rawVerification) {
+      case 'PENDING_ADMIN':
+        verificationStatus = TripVerificationStatus.pendingAdmin;
+        break;
+      case 'REJECTED':
+        verificationStatus = TripVerificationStatus.rejected;
+        break;
+      default:
+        verificationStatus = TripVerificationStatus.approved;
+    }
+    final rawRejectionReason =
+        (json['admin_rejection_reason'] ?? '').toString().trim();
+
+    List<String>? parsedIncludes;
+    if (json['includes'] is List) {
+      final list = (json['includes'] as List)
+          .map((e) => e.toString().trim())
+          .where((e) => e.isNotEmpty)
+          .toList();
+      if (list.isNotEmpty) parsedIncludes = list;
+    }
+
+    List<String>? parsedExcludes;
+    if (json['excludes'] is List) {
+      final list = (json['excludes'] as List)
+          .map((e) => e.toString().trim())
+          .where((e) => e.isNotEmpty)
+          .toList();
+      if (list.isNotEmpty) parsedExcludes = list;
+    }
+
+    List<OfflineTripRule> parsedOfflineRules = const [
+      OfflineTripRule(
+        title: 'Toleransi Waktu Titik Kumpul 15 Menit',
+        ruleDescription:
+            'Peserta wajib hadir di meeting point tepat waktu sesuai kesepakatan rombongan.',
+        iconCode: 'schedule',
+      ),
+      OfflineTripRule(
+        title: 'Transparansi & Keselamatan Perjalanan',
+        ruleDescription:
+            'Ikuti arahan pemandu lokal dan patuhi tarif resmi sesuai Perda setempat.',
+        iconCode: 'security',
+      ),
+    ];
+    if (json['offline_rules'] is List) {
+      final list = <OfflineTripRule>[];
+      for (final item in (json['offline_rules'] as List)) {
+        if (item is Map) {
+          final m = Map<String, dynamic>.from(item);
+          final title = (m['title'] ?? '').toString().trim();
+          final desc = (m['rule_description'] ?? '').toString().trim();
+          if (title.isNotEmpty || desc.isNotEmpty) {
+            list.add(OfflineTripRule(
+              title: title.isNotEmpty ? title : 'Aturan Perjalanan',
+              ruleDescription: desc,
+              iconCode: (m['icon_code'] ?? 'info').toString().trim(),
+            ));
+          }
+        }
+      }
+      if (list.isNotEmpty) parsedOfflineRules = list;
+    }
+
+    final hostName = (json['host_name'] ?? '').toString().trim();
+    final hostSocial = (json['host_social_media'] ?? '').toString().trim();
+    final hostExperience = (json['host_experience'] ?? '').toString().trim();
+    final isApprovedHost = verificationStatus == TripVerificationStatus.approved;
+    final meetingName =
+        rawMeetingName.isNotEmpty ? rawMeetingName : 'Titik Kumpul $singleDest';
 
     return OpenTripItem(
       id: tripId,
@@ -1177,35 +1268,43 @@ class OpenTripItem {
       departureDate: depLabel,
       returnDate: depLabel,
       departureTime: '06.30 WIB',
-      duration: '1 Hari (Day Trip)',
-      meetingPointName: 'Titik Kumpul $singleDest',
-      meetingPointAddress: matchedDest?.subRegion ?? 'Sumatera Barat',
-      meetingPointLat: -0.3055,
-      meetingPointLng: 100.3692,
-      googleMapsUrl: 'https://www.google.com/maps/search/?api=1&query=${Uri.encodeComponent(singleDest)}',
+      duration: rawDuration.isNotEmpty ? rawDuration : '1 Hari (Day Trip)',
+      meetingPointName: meetingName,
+      meetingPointAddress: rawMeetingAddr.isNotEmpty
+          ? rawMeetingAddr
+          : (matchedDest?.subRegion ?? 'Sumatera Barat'),
+      meetingPointLat: parsedLat != 0.0 ? parsedLat : -0.3055,
+      meetingPointLng: parsedLng != 0.0 ? parsedLng : 100.3692,
+      googleMapsUrl: rawMapsUrl.isNotEmpty
+          ? rawMapsUrl
+          : 'https://www.google.com/maps/search/?api=1&query=${Uri.encodeComponent(singleDest)}',
       pricePerPerson: price >= 0 ? price : 0,
+      includes: parsedIncludes,
+      excludes: parsedExcludes,
       quotaMax: safeSeats,
       quotaFilled: 0,
+      verificationStatus: verificationStatus,
+      difficultyLevel: rawDifficulty.isNotEmpty ? rawDifficulty : 'Medium',
+      adminRejectionReason:
+          rawRejectionReason.isNotEmpty ? rawRejectionReason : null,
       organizer: VerifiedOrganizer(
         id: hostId.isNotEmpty ? hostId : 'ORG-LIVE',
-        name: 'Host Komunitas WISGO',
+        name: hostName.isNotEmpty ? hostName : 'Host Komunitas WISGO',
+        isVerified: isApprovedHost,
         licenseNumber: 'WISGO-HOST-VERIFIED',
-        ktpStatus: 'Terverifikasi Akun WISGO',
+        ktpStatus: isApprovedHost
+            ? 'Terverifikasi Akun WISGO'
+            : (verificationStatus == TripVerificationStatus.rejected
+                ? 'Perlu Perbaikan Dokumen KYC'
+                : 'Menunggu Verifikasi Admin WISGO'),
         phone: contactWa.isNotEmpty ? contactWa : '0812-7578-953',
+        socialMedia: hostSocial.isNotEmpty ? hostSocial : '@wisgo_host',
+        experienceYears: hostExperience.isNotEmpty
+            ? hostExperience
+            : 'Pemandu Lokal Sumatera Barat',
         organizationName: 'Komunitas Wisatawan Sumbar',
       ),
-      offlineRules: const [
-        OfflineTripRule(
-          title: 'Toleransi Waktu Titik Kumpul 15 Menit',
-          ruleDescription: 'Peserta wajib hadir di meeting point tepat waktu sesuai kesepakatan rombongan.',
-          iconCode: 'schedule',
-        ),
-        OfflineTripRule(
-          title: 'Transparansi & Keselamatan Perjalanan',
-          ruleDescription: 'Ikuti arahan pemandu lokal dan patuhi tarif resmi sesuai Perda setempat.',
-          iconCode: 'security',
-        ),
-      ],
+      offlineRules: parsedOfflineRules,
       itinerary: [
         TripItineraryStep(
           time: '06.30 - 07.30 WIB',

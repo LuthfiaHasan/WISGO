@@ -426,9 +426,12 @@ class _FairPriceBarometerTableState extends State<FairPriceBarometerTable> {
     SavedDestinationModel dest,
   ) async {
     if (AuthSession.instance.isGuest) {
-      await showAuthGuardDialog(
+      AuthGuard.check(
         context,
         featureName: 'Laporkan Tarif',
+        actionTitle: 'Masuk untuk Laporkan Tarif',
+        actionDescription:
+            'Masuk ke akun WISGO agar laporan ketidaksesuaian tarif tercatat resmi dan dapat ditindaklanjuti petugas.',
         onAuthenticated: () => _showReportSheet(context, dest),
       );
       return;

@@ -286,12 +286,16 @@ Future<void> showNewDestinationPopupDialog(
                                       size: 14,
                                     ),
                                     const SizedBox(width: 4),
-                                    Text(
-                                      '${announcement.rating.toStringAsFixed(1)} • Tiket ${announcement.ticketLabel}',
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 11.8,
-                                        fontWeight: FontWeight.w700,
+                                    Expanded(
+                                      child: Text(
+                                        '${announcement.rating.toStringAsFixed(1)} • Tiket ${announcement.ticketLabel}',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 11.8,
+                                          fontWeight: FontWeight.w700,
+                                        ),
                                       ),
                                     ),
                                   ],

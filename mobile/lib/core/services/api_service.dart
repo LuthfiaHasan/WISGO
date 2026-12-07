@@ -486,7 +486,30 @@ class ApiService {
   // 10. KOMUNITAS & SHARED TRIPS (BE-2 · PILAR 6)
   // ============================================================================
 
-  /// Pasang ajakan tebengan / patungan sewa mobil (Board Cari Barengan)
+  /// Upload dokumen KYC Penyelenggara Open Trip (foto KTP atau Lisensi Pemandu)
+  /// ke backend (`POST /api/v1/community/open-trip/kyc/upload`) yang meneruskan ke Supabase Storage / private storage.
+  static Future<ApiResponse<dynamic>> uploadOpenTripKycDocument({
+    required List<int> bytes,
+    required String fileName,
+    required String docType, // "ktp" | "license"
+    String? userId,
+  }) async {
+    final uid = (userId != null && userId.isNotEmpty)
+        ? userId
+        : ApiConfig.currentUserId;
+    return await ApiClient.postMultipart(
+      '/community/open-trip/kyc/upload',
+      fileField: 'file',
+      fileBytes: bytes,
+      fileName: fileName,
+      fields: {
+        'doc_type': docType,
+        if (uid.isNotEmpty) 'user_id': uid,
+      },
+    );
+  }
+
+  /// Pasang ajakan tebengan / patungan sewa mobil (Board Cari Barengan / Open Trip)
   static Future<ApiResponse<dynamic>> createSharedTrip({
     required String title,
     required String destinationRoute,
@@ -497,6 +520,23 @@ class ApiService {
     String? destinationId,
     String? category,
     String? userId,
+    String? meetingPointName,
+    String? meetingPointAddress,
+    double? meetingPointLat,
+    double? meetingPointLng,
+    String? googleMapsUrl,
+    String? duration,
+    String? difficultyLevel,
+    String? coverUrl,
+    List<String>? includes,
+    List<String>? excludes,
+    List<Map<String, dynamic>>? offlineRules,
+    String? hostName,
+    String? hostSocialMedia,
+    String? hostExperience,
+    String? hostLicenseNumber,
+    String? ktpPhotoUrl,
+    String? licensePhotoUrl,
   }) async {
     final uid = (userId != null && userId.isNotEmpty)
         ? userId
@@ -512,6 +552,33 @@ class ApiService {
       'available_seats': availableSeats,
       'cost_per_person': costPerPerson,
       'contact_wa': contactWa,
+      if (meetingPointName != null && meetingPointName.isNotEmpty)
+        'meeting_point_name': meetingPointName,
+      if (meetingPointAddress != null && meetingPointAddress.isNotEmpty)
+        'meeting_point_address': meetingPointAddress,
+      if (meetingPointLat != null) 'meeting_point_lat': meetingPointLat,
+      if (meetingPointLng != null) 'meeting_point_lng': meetingPointLng,
+      if (googleMapsUrl != null && googleMapsUrl.isNotEmpty)
+        'google_maps_url': googleMapsUrl,
+      if (duration != null && duration.isNotEmpty) 'duration': duration,
+      if (difficultyLevel != null && difficultyLevel.isNotEmpty)
+        'difficulty_level': difficultyLevel,
+      if (coverUrl != null && coverUrl.isNotEmpty) 'cover_url': coverUrl,
+      if (includes != null && includes.isNotEmpty) 'includes': includes,
+      if (excludes != null && excludes.isNotEmpty) 'excludes': excludes,
+      if (offlineRules != null && offlineRules.isNotEmpty)
+        'offline_rules': offlineRules,
+      if (hostName != null && hostName.isNotEmpty) 'host_name': hostName,
+      if (hostSocialMedia != null && hostSocialMedia.isNotEmpty)
+        'host_social_media': hostSocialMedia,
+      if (hostExperience != null && hostExperience.isNotEmpty)
+        'host_experience': hostExperience,
+      if (hostLicenseNumber != null && hostLicenseNumber.isNotEmpty)
+        'host_license_number': hostLicenseNumber,
+      if (ktpPhotoUrl != null && ktpPhotoUrl.isNotEmpty)
+        'ktp_photo_url': ktpPhotoUrl,
+      if (licensePhotoUrl != null && licensePhotoUrl.isNotEmpty)
+        'license_photo_url': licensePhotoUrl,
     });
   }
 

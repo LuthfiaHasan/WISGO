@@ -93,7 +93,7 @@ void main() {
         expect(find.byType(LoginScreen), findsOneWidget);
 
         // 3. Kirim OTP -> masuk OtpVerificationScreen
-        await tester.tap(find.text('Kirim Kode OTP WhatsApp'));
+        await tester.tap(find.text('Kirim Kode OTP 4 Digit'));
         await tester.pumpAndSettle();
         expect(find.byType(OtpVerificationScreen), findsOneWidget);
 
@@ -134,7 +134,7 @@ void main() {
         expect(find.byType(LoginScreen), findsOneWidget);
 
         // Login ulang langsung dari LoginScreen yang terbuka setelah logout
-        await tester.tap(find.text('Kirim Kode OTP WhatsApp'));
+        await tester.tap(find.text('Kirim Kode OTP 4 Digit'));
         await tester.pumpAndSettle();
         final otpFields2 = find.byType(TextFormField);
         await tester.enterText(otpFields2.at(0), '2');
@@ -216,7 +216,7 @@ void main() {
 
         await tester.tap(find.text('Profil'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Kirim Kode OTP WhatsApp'));
+        await tester.tap(find.text('Kirim Kode OTP 4 Digit'));
         await tester.pumpAndSettle();
 
         final otpFields = find.byType(TextFormField);
@@ -245,7 +245,7 @@ void main() {
         expect(find.text('Kembali'), findsOneWidget);
 
         await tester.enterText(find.byType(TextField), '81234');
-        await tester.tap(find.text('Kirim Kode OTP WhatsApp'));
+        await tester.tap(find.text('Kirim Kode OTP 4 Digit'));
         await tester.pumpAndSettle();
 
         expect(find.textContaining('minimal 8 digit'), findsOneWidget);

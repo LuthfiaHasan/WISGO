@@ -444,7 +444,7 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                         ),
                         const SizedBox(width: 4),
                         Text(
-                          '${dest.category} â€¢ Resmi',
+                          '${dest.category} • Resmi',
                           style: const TextStyle(
                             color: Colors.white,
                             fontSize: 11,
@@ -660,7 +660,7 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      'Â© Hak Cipta Foto Terlindungi â€¢ Lokasi ${_matchedPlace.province}',
+                      '© Hak Cipta Foto Terlindungi • Lokasi ${_matchedPlace.province}',
                       style: const TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w600,
@@ -1846,6 +1846,8 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
     AuthGuard.check(
       context,
       featureName: title,
+      actionTitle: title,
+      actionDescription: description,
       onAuthenticated: onAllowed,
     );
   }
@@ -2013,7 +2015,7 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
   void _shareReview(UserReview rev) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('Membagikan ulasan dari ${rev.author}â€¦'),
+        content: Text('Membagikan ulasan dari ${rev.author}…'),
         duration: const Duration(seconds: 2),
         backgroundColor: AppColors.forest,
         behavior: SnackBarBehavior.floating,
@@ -2490,7 +2492,7 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                         SizedBox(width: 8),
                         Expanded(
                           child: Text(
-                            'Ulasan Terkunci â€” Selesaikan kunjungan (Check-In GPS) atau selesaikan Open Trip di destinasi ini terlebih dahulu untuk membuka akses tambah ulasan.',
+                            'Ulasan Terkunci — Selesaikan kunjungan (Check-In GPS) atau selesaikan Open Trip di destinasi ini terlebih dahulu untuk membuka akses tambah ulasan.',
                             style: TextStyle(
                               fontSize: 11.5,
                               fontWeight: FontWeight.w600,
@@ -2667,7 +2669,7 @@ class _ReviewCommentSheetState extends State<_ReviewCommentSheet> {
                   controller: _commentController,
                   style: const TextStyle(fontSize: 12.5),
                   decoration: InputDecoration(
-                    hintText: 'Tulis komentar balasanâ€¦',
+                    hintText: 'Tulis komentar balasan…',
                     hintStyle: const TextStyle(fontSize: 12, color: AppColors.muted),
                     filled: true,
                     fillColor: Colors.white,

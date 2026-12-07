@@ -150,11 +150,18 @@ class _LoginScreenState extends State<LoginScreen> {
       }
 
       final formattedPhone = '+62 ${_phoneController.text.trim()}';
+      final devOtp = response.data is Map
+          ? response.data['otp_code_dev']?.toString()
+          : null;
       final verified = await Navigator.of(context).push<bool>(
         PageRouteBuilder(
           transitionDuration: const Duration(milliseconds: 380),
           pageBuilder: (_, __, ___) => OtpVerificationScreen(
             phoneNumber: formattedPhone,
+            canonicalPhone: rawPhone,
+            devOtpCode: (devOtp != null && devOtp.trim().isNotEmpty)
+                ? devOtp.trim()
+                : null,
           ),
           transitionsBuilder: (_, animation, __, child) {
             return FadeTransition(opacity: animation, child: child);
@@ -751,57 +758,64 @@ class _LoginScreenState extends State<LoginScreen> {
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.start,
                   children: [
-                    // Tombol Kembali (Pill Glassmorphic Seragam)
-                    GestureDetector(
-                      onTap: () {
-                        if (Navigator.of(context).canPop()) {
-                          Navigator.of(context).pop();
-                        } else {
-                          AuthSession.instance.setGuestMode();
-                          Navigator.of(context).pushReplacement(
-                            MaterialPageRoute(
-                              builder: (_) => const SavedPlacesScreen(isGuest: true),
-                            ),
-                          );
-                        }
-                      },
-                      behavior: HitTestBehavior.opaque,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.85),
-                          borderRadius: BorderRadius.circular(20),
-                          border: Border.all(
-                            color: AppColors.sageBorder.withValues(alpha: 0.9),
-                            width: 1.0,
-                          ),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.08),
-                              blurRadius: 8,
-                              offset: const Offset(0, 2),
-                            ),
-                          ],
-                        ),
-                        child: const Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.arrow_back_ios_new_rounded,
-                              size: 13,
-                              color: AppColors.forest,
-                            ),
-                            SizedBox(width: 4),
-                            Text(
-                              'Kembali',
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.forest,
-                                letterSpacing: 0.2,
+                    // Tombol Kembali (Pill Glassmorphic Seragam FE)
+                    Material(
+                      color: Colors.transparent,
+                      borderRadius: BorderRadius.circular(20),
+                      child: InkWell(
+                        onTap: () {
+                          if (Navigator.of(context).canPop()) {
+                            Navigator.of(context).pop();
+                          } else {
+                            AuthSession.instance.setGuestMode();
+                            Navigator.of(context).pushAndRemoveUntil(
+                              MaterialPageRoute(
+                                builder: (_) => SavedPlacesScreen(
+                                  isGuest: AuthSession.instance.isGuest,
+                                ),
                               ),
+                              (route) => false,
+                            );
+                          }
+                        },
+                        borderRadius: BorderRadius.circular(20),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.85),
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(
+                              color: AppColors.sageBorder.withValues(alpha: 0.9),
+                              width: 1.0,
                             ),
-                          ],
+                            boxShadow: [
+                              BoxShadow(
+                                color: AppColors.ink.withValues(alpha: 0.08),
+                                blurRadius: 8,
+                                offset: const Offset(0, 2),
+                              ),
+                            ],
+                          ),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.arrow_back_ios_new_rounded,
+                                size: 13,
+                                color: AppColors.forest,
+                              ),
+                              SizedBox(width: 4),
+                              Text(
+                                'Kembali',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.forest,
+                                  letterSpacing: 0.2,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
@@ -855,33 +869,16 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                           const SizedBox(height: 10),
 
-                          // Judul & Subjudul (Hanya Login — tanpa Register)
-                          const Column(
-                            crossAxisAlignment: CrossAxisAlignment.center,
-                            children: [
-                              Text(
-                                'Masuk ke Akun',
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  fontSize: 28,
-                                  fontWeight: FontWeight.w900,
-                                  color: AppColors.forest,
-                                  letterSpacing: -0.4,
-                                  height: 1.20,
-                                ),
-                              ),
-                              SizedBox(height: 8),
-                              Text(
-                                'Masuk dengan nomor WhatsApp untuk mulai eksplorasi Sumatera Barat.',
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  fontSize: 13.5,
-                                  fontWeight: FontWeight.w400,
-                                  color: AppColors.muted,
-                                  height: 1.45,
-                                ),
-                              ),
-                            ],
+                          // Subjudul ringkas FE (tanpa judul besar agar card lebih pendek & elegan)
+                          const Text(
+                            'Masuk dengan nomor WhatsApp untuk mulai eksplorasi Sumatera Barat.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w500,
+                              color: AppColors.muted,
+                              height: 1.4,
+                            ),
                           ),
 
                           const SizedBox(height: 18),
@@ -1110,7 +1107,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                           ),
                                         )
                                       : const Text(
-                                          'Kirim Kode OTP WhatsApp',
+                                          'Kirim Kode OTP 4 Digit',
                                           style: TextStyle(
                                             fontSize: 16,
                                             fontWeight: FontWeight.w700,

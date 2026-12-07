@@ -175,6 +175,45 @@ class ApiClient {
     }
   }
 
+  /// Request HTTP POST Multipart (upload file biner seperti foto KTP/Lisensi KYC)
+  static Future<ApiResponse<dynamic>> postMultipart(
+    String path, {
+    required String fileField,
+    required List<int> fileBytes,
+    required String fileName,
+    Map<String, String>? fields,
+    Map<String, String>? headers,
+  }) async {
+    final client = testHttpClient ?? http.Client();
+    try {
+      final uri = _buildUri(path);
+      final request = http.MultipartRequest('POST', uri);
+      request.headers['Accept'] = 'application/json';
+      if (ApiConfig.authToken != null && ApiConfig.authToken!.isNotEmpty) {
+        request.headers['Authorization'] = 'Bearer ${ApiConfig.authToken}';
+      }
+      if (headers != null) {
+        request.headers.addAll(headers);
+      }
+      if (fields != null && fields.isNotEmpty) {
+        request.fields.addAll(fields);
+      }
+      request.files.add(
+        http.MultipartFile.fromBytes(fileField, fileBytes, filename: fileName),
+      );
+
+      final streamed = await client.send(request).timeout(ApiConfig.timeout);
+      final response = await http.Response.fromStream(streamed);
+      return _handleResponse(response);
+    } catch (e) {
+      return _handleError(e);
+    } finally {
+      if (testHttpClient == null) {
+        client.close();
+      }
+    }
+  }
+
   /// Mengurai respon JSON seragam dari backend WISGO
   static ApiResponse<dynamic> _handleResponse(http.Response response) {
     try {

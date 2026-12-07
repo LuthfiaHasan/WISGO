@@ -9,6 +9,7 @@ import 'package:rancakin_mobile/core/network/api_client.dart';
 import 'package:rancakin_mobile/core/network/api_config.dart';
 import 'package:rancakin_mobile/core/services/api_service.dart';
 import 'package:rancakin_mobile/features/auth/presentation/screens/complete_profile_screen.dart';
+import 'package:rancakin_mobile/features/auth/presentation/screens/edit_profile_screen.dart';
 import 'package:rancakin_mobile/features/auth/presentation/screens/login_screen.dart';
 import 'package:rancakin_mobile/features/auth/presentation/screens/otp_verification_screen.dart';
 import 'package:rancakin_mobile/features/auth/services/auth_session.dart';
@@ -493,6 +494,107 @@ void main() {
         expect(AuthSession.instance.userName, 'Siti Rahma');
         expect(AuthSession.instance.userOrigin, 'Agam, Sumatera Barat');
         expect(AuthSession.instance.emergencyContactName, 'Amak');
+      },
+    );
+
+    testWidgets(
+      'EditProfileScreen stays on screen on 400 error and persists via PUT /auth/profile on 200',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(430, 932));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        const initialUser = UserProfile(
+          id: 'usr-edit-01',
+          phoneNumber: '+62 812-7578-953',
+          fullName: 'Rina Lama',
+          role: 'tourist',
+          origin: 'Kota Padang, Sumatera Barat',
+          email: 'rina@wisgo.id',
+          isProfileComplete: true,
+        );
+        ApiConfig.setAuthSession(token: 'jwt-edit-01', user: initialUser);
+        AuthSession.instance.syncFromApiUser(initialUser, isProfileComplete: true);
+
+        Map<String, dynamic>? capturedBody;
+        int putCount = 0;
+        ApiClient.testHttpClient = MockClient((request) async {
+          if (request.method == 'PUT' && request.url.path == '/api/v1/auth/profile') {
+            putCount++;
+            capturedBody = jsonDecode(request.body) as Map<String, dynamic>;
+            if (putCount == 1) {
+              return http.Response(
+                jsonEncode({'status': 'error', 'message': 'Format email tidak valid'}),
+                400,
+              );
+            }
+            return http.Response(
+              jsonEncode({
+                'status': 'success',
+                'message': 'Profil diperbarui',
+                'data': {
+                  'id': 'usr-edit-01',
+                  'phone_number': '+62 812-7578-953',
+                  'full_name': 'Rina Baru',
+                  'role': 'tourist',
+                  'origin': capturedBody?['origin'] ?? 'Kota Padang, Sumatera Barat',
+                  'email': 'rina@wisgo.id',
+                  'is_profile_complete': true,
+                },
+              }),
+              200,
+            );
+          }
+          return http.Response(jsonEncode({'status': 'success', 'data': <String, dynamic>{}}), 200);
+        });
+
+        bool? editResult;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Builder(
+              builder: (context) => Scaffold(
+                body: ElevatedButton(
+                  onPressed: () async {
+                    editResult = await Navigator.of(context).push<bool>(
+                      MaterialPageRoute<bool>(
+                        builder: (_) => const EditProfileScreen(
+                          initialName: 'Rina Lama',
+                          initialPhone: '+62 812-7578-953',
+                        ),
+                      ),
+                    );
+                  },
+                  child: const Text('Buka Edit Profil'),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await tester.tap(find.text('Buka Edit Profil'));
+        await tester.pumpAndSettle();
+
+        await tester.enterText(find.byType(TextField).first, 'Rina Baru');
+        await tester.pump();
+
+        // Tap pertama -> 400 error -> tetap di layar, tampilkan pesan error, session tidak berubah
+        await tester.tap(find.text('Simpan'));
+        await tester.pumpAndSettle();
+
+        expect(putCount, 1);
+        expect(find.byType(EditProfileScreen), findsOneWidget);
+        expect(find.textContaining('Format email tidak valid'), findsOneWidget);
+        expect(AuthSession.instance.userName, 'Rina Lama');
+        expect(editResult, isNull);
+
+        // Tap kedua -> 200 OK -> simpan ke backend, update AuthSession, pop true
+        await tester.tap(find.text('Simpan'));
+        await tester.pumpAndSettle();
+
+        expect(putCount, 2);
+        expect(capturedBody?['full_name'], 'Rina Baru');
+        expect(capturedBody?['is_profile_complete'], isTrue);
+        expect(editResult, isTrue);
+        expect(AuthSession.instance.userName, 'Rina Baru');
       },
     );
   });

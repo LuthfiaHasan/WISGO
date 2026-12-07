@@ -93,7 +93,7 @@ void main() {
         //    dan SavedPlacesScreen tetap ter-mount di stack bawah
         expect(find.byType(Dialog), findsNothing);
         expect(find.byType(LoginScreen), findsOneWidget);
-        expect(find.text('Masuk ke Akun'), findsOneWidget);
+        expect(find.text('Kirim Kode OTP 4 Digit'), findsOneWidget);
         expect(
           find.byType(SavedPlacesScreen, skipOffstage: false),
           findsOneWidget,

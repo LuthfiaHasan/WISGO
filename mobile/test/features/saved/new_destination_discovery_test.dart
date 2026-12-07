@@ -91,17 +91,23 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // 1. In-App Discovery Pop-Up appears with CTA 'Jelajahi Lokasi' and 'Tutup'
-        expect(find.text('Jelajahi Lokasi'), findsOneWidget);
-        expect(find.text('Tutup'), findsOneWidget);
+        // 1. In-App Discovery Pop-Up (FE full-bleed poster) appears with CTA 'Lihat Lokasi Wisata Baru' and close button
+        expect(find.text('Lihat Lokasi Wisata Baru'), findsOneWidget);
+        expect(find.byIcon(Icons.close_rounded), findsOneWidget);
 
-        // Dismiss popup via 'Tutup'
-        await tester.tap(find.text('Tutup'));
+        // Dismiss popup via close icon
+        await tester.tap(find.byIcon(Icons.close_rounded));
         await tester.pumpAndSettle();
-        expect(find.text('Jelajahi Lokasi'), findsNothing);
+        expect(find.text('Lihat Lokasi Wisata Baru'), findsNothing);
 
-        // 2. Beranda displays showcase section, BARU badge, and destination name
-        expect(find.text('Baru Disetujui di Sekitarmu'), findsOneWidget);
+        // 2. Beranda displays unified FE NewlyAddedDestinationsSection with live BE-2 destination
+        await tester.scrollUntilVisible(
+          find.text('Baru Ditambahkan di Sekitarmu'),
+          300,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Baru Ditambahkan di Sekitarmu'), findsOneWidget);
         expect(find.text('BARU'), findsWidgets);
         expect(find.text('Puncak Awan Harau'), findsWidgets);
 
@@ -117,8 +123,14 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('Baru Disetujui di Sekitarmu'), findsOneWidget);
-        expect(find.text('Jelajahi Lokasi'), findsNothing);
+        expect(find.text('Lihat Lokasi Wisata Baru'), findsNothing);
+        await tester.scrollUntilVisible(
+          find.text('Baru Ditambahkan di Sekitarmu'),
+          300,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Baru Ditambahkan di Sekitarmu'), findsOneWidget);
       },
     );
 
@@ -165,7 +177,13 @@ void main() {
 
         // No GPS coords required; showcase still renders cleanly without error
         expect(tester.takeException(), isNull);
-        expect(find.text('Baru Disetujui di Sekitarmu'), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.text('Baru Ditambahkan di Sekitarmu'),
+          300,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Baru Ditambahkan di Sekitarmu'), findsOneWidget);
         expect(find.text('Puncak Awan Harau'), findsWidgets);
         final newlyQueries =
             capturedQueries.where((q) => q['newly_approved'] == 'true').toList();
@@ -472,8 +490,8 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('Baru Disetujui di Sekitarmu'), findsNothing);
-        expect(find.text('Jelajahi Lokasi'), findsNothing);
+        expect(find.text('Baru Ditambahkan di Sekitarmu'), findsNothing);
+        expect(find.text('Lihat Lokasi Wisata Baru'), findsNothing);
       },
     );
 
@@ -592,8 +610,8 @@ void main() {
 
         expect(find.text('Online • 2 Destinasi'), findsOneWidget);
         expect(find.text('Online • 10 Destinasi'), findsNothing);
-        expect(find.text('Baru Disetujui di Sekitarmu'), findsNothing);
-        expect(find.text('Jelajahi Lokasi'), findsNothing);
+        expect(find.text('Baru Ditambahkan di Sekitarmu'), findsNothing);
+        expect(find.text('Lihat Lokasi Wisata Baru'), findsNothing);
 
         includeNewDest = true;
         await tester.dragFrom(
@@ -603,13 +621,20 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Online • 3 Destinasi'), findsOneWidget);
-        expect(find.text('Baru Disetujui di Sekitarmu'), findsOneWidget);
-        expect(find.text('Air Terjun Nyata'), findsWidgets);
-        expect(find.text('Jelajahi Lokasi'), findsOneWidget);
+        expect(find.text('Lihat Lokasi Wisata Baru'), findsOneWidget);
 
-        await tester.tap(find.text('Tutup'));
+        await tester.tap(find.byIcon(Icons.close_rounded));
         await tester.pumpAndSettle();
-        expect(find.text('Jelajahi Lokasi'), findsNothing);
+        expect(find.text('Lihat Lokasi Wisata Baru'), findsNothing);
+
+        await tester.scrollUntilVisible(
+          find.text('Baru Ditambahkan di Sekitarmu'),
+          300,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Baru Ditambahkan di Sekitarmu'), findsOneWidget);
+        expect(find.text('Air Terjun Nyata'), findsWidgets);
       },
     );
 
@@ -672,11 +697,11 @@ void main() {
         await tester.pumpAndSettle();
 
         // First destination triggers popup once
-        expect(find.text('Jelajahi Lokasi'), findsOneWidget);
+        expect(find.text('Lihat Lokasi Wisata Baru'), findsOneWidget);
         expect(find.text('Air Terjun Pertama'), findsWidgets);
-        await tester.tap(find.text('Tutup'));
+        await tester.tap(find.byIcon(Icons.close_rounded));
         await tester.pumpAndSettle();
-        expect(find.text('Jelajahi Lokasi'), findsNothing);
+        expect(find.text('Lihat Lokasi Wisata Baru'), findsNothing);
 
         // Switch to Tab 1 ('Trip Go'), add second destination, return within 5s (debounced)
         await tester.tap(find.text('Trip Go').last);
@@ -687,7 +712,7 @@ void main() {
         await tester.tap(find.text('Beranda'));
         await tester.pumpAndSettle();
         expect(find.text('Puncak Kedua'), findsNothing);
-        expect(find.text('Jelajahi Lokasi'), findsNothing);
+        expect(find.text('Lihat Lokasi Wisata Baru'), findsNothing);
 
         // Switch to Tab 1 again, advance >= 15s, return to Tab 0 -> refresh runs + popup appears for dest-second
         await tester.tap(find.text('Trip Go').last);
@@ -697,12 +722,18 @@ void main() {
         await tester.tap(find.text('Beranda'));
         await tester.pumpAndSettle();
         expect(find.text('Puncak Kedua'), findsWidgets);
-        expect(find.text('Jelajahi Lokasi'), findsOneWidget);
+        expect(find.text('Lihat Lokasi Wisata Baru'), findsOneWidget);
 
-        await tester.tap(find.text('Tutup'));
+        await tester.tap(find.byIcon(Icons.close_rounded));
         await tester.pumpAndSettle();
-        expect(find.text('Jelajahi Lokasi'), findsNothing);
-        expect(find.text('Baru Disetujui di Sekitarmu'), findsOneWidget);
+        expect(find.text('Lihat Lokasi Wisata Baru'), findsNothing);
+        await tester.scrollUntilVisible(
+          find.text('Baru Ditambahkan di Sekitarmu'),
+          300,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Baru Ditambahkan di Sekitarmu'), findsOneWidget);
         expect(find.text('Puncak Kedua'), findsWidgets);
 
         // AppLifecycleState.resumed after >= 15s cooldown picks up third destination
@@ -712,10 +743,10 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Ngarai Ketiga'), findsWidgets);
-        expect(find.text('Jelajahi Lokasi'), findsOneWidget);
-        await tester.tap(find.text('Tutup'));
+        expect(find.text('Lihat Lokasi Wisata Baru'), findsOneWidget);
+        await tester.tap(find.byIcon(Icons.close_rounded));
         await tester.pumpAndSettle();
-        expect(find.text('Jelajahi Lokasi'), findsNothing);
+        expect(find.text('Lihat Lokasi Wisata Baru'), findsNothing);
       },
     );
 
@@ -878,8 +909,8 @@ void main() {
           isTrue,
         );
         // Even with GPS resolved, destination > 100km from Padang must NOT show in showcase/popup
-        expect(find.text('Baru Disetujui di Sekitarmu'), findsNothing);
-        expect(find.text('Jelajahi Lokasi'), findsNothing);
+        expect(find.text('Baru Ditambahkan di Sekitarmu'), findsNothing);
+        expect(find.text('Lihat Lokasi Wisata Baru'), findsNothing);
 
         // 2. Without GPS too, out-of-radius destination (distance_km: 258.9 > 100 km) must NEVER show in showcase or popup
         await tester.pumpWidget(
@@ -893,8 +924,8 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('Baru Disetujui di Sekitarmu'), findsNothing);
-        expect(find.text('Jelajahi Lokasi'), findsNothing);
+        expect(find.text('Baru Ditambahkan di Sekitarmu'), findsNothing);
+        expect(find.text('Lihat Lokasi Wisata Baru'), findsNothing);
       },
     );
   });

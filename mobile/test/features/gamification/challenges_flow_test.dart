@@ -914,7 +914,7 @@ void main() {
           find.byKey(const Key('qr_share_code_paint')),
         );
         expect(
-          (cardQrPaint.painter as WisgoQrCodePainter).qrData,
+          (cardQrPaint.painter as WisgoQrCodePainter).data,
           'https://wisgo.sumbarprov.go.id/card-2026',
         );
 
@@ -926,7 +926,7 @@ void main() {
           find.byKey(const Key('qr_share_code_paint')),
         );
         expect(
-          (stickerQrPaint.painter as WisgoQrCodePainter).qrData,
+          (stickerQrPaint.painter as WisgoQrCodePainter).data,
           'https://wisgo.sumbarprov.go.id/promo-2026',
         );
       },
