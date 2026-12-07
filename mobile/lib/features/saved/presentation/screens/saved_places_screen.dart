@@ -2937,6 +2937,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
         ),
         const SizedBox(height: 10),
         Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: List.generate(topTwo.length, (i) {
             final place = topTwo[i];
             final isBookmarked = _savedIds.contains(place.id);
@@ -3139,16 +3140,19 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Text(
-                                      place.title,
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w700,
-                                        color: isClosed ? const Color(0xFF555555) : AppColors.ink,
-                                        height: 1.25,
-                                        letterSpacing: -0.2,
+                                    SizedBox(
+                                      height: 34,
+                                      child: Text(
+                                        place.title,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w700,
+                                          color: isClosed ? const Color(0xFF555555) : AppColors.ink,
+                                          height: 1.25,
+                                          letterSpacing: -0.2,
+                                        ),
                                       ),
                                     ),
                                     const SizedBox(height: 8),
