@@ -45,6 +45,7 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
   bool _isFlashOn = false;
   bool _isProcessingScan = false;
   bool _showManualInput = false;
+  bool _cameraFailed = false;
   bool _hasCheckedIn = false;
   bool _isStatusError = false;
   bool _needsHybridFallback = false;
@@ -380,7 +381,7 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
   }
 
   Widget _buildScannerArea() {
-    if (!widget.enableLiveCamera || _scannerController == null) {
+    if (!widget.enableLiveCamera || _scannerController == null || _cameraFailed) {
       return _buildManualPlacardCard(cameraUnavailable: true);
     }
 
@@ -397,10 +398,14 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
               controller: _scannerController!,
               onDetect: _onBarcodeDetected,
               errorBuilder: (context, error) {
-                return SingleChildScrollView(
-                  padding: const EdgeInsets.all(12),
-                  child: _buildManualPlacardCard(cameraUnavailable: true),
-                );
+                if (!_cameraFailed) {
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (mounted && !_cameraFailed) {
+                      setState(() => _cameraFailed = true);
+                    }
+                  });
+                }
+                return const SizedBox.shrink();
               },
             ),
             // Overlay Bingkai Bidik QR
