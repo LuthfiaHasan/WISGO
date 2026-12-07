@@ -8946,7 +8946,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                           _buildProfileSubTabButton(
                             key: const Key('profile_tab_akun'),
                             index: 2,
-                            label: 'Tiket & Akun',
+                            label: 'e-Tiket',
                             icon: Icons.confirmation_number_rounded,
                           ),
                         ],
@@ -8961,7 +8961,43 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                       _buildProfileKontributorTab(profileDisplayName)
                     else
                       _buildProfileTiketAkunTab(profileDisplayName),
+
+                    // 4. Bantuan, Pengaturan & Akun (Selalu rapi di paling bawah)
+                    const SizedBox(height: 20),
+                    const Divider(height: 1, color: AppColors.warmBorder),
                     const SizedBox(height: 16),
+                    Padding(
+                      padding: const EdgeInsets.only(left: 2, bottom: 10),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 3,
+                            height: 14,
+                            decoration: BoxDecoration(
+                              color: AppColors.forest,
+                              borderRadius: BorderRadius.circular(2),
+                            ),
+                          ),
+                          const SizedBox(width: 7),
+                          Text(
+                            AppLocale.tr(
+                              'Bantuan & Pengaturan',
+                              'Help & Settings',
+                            ),
+                            style: const TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.ink,
+                              letterSpacing: -0.1,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    _buildProfileQuickShortcutsRow(),
+                    const SizedBox(height: 14),
+                    _buildProfileDeviceSettingsCard(),
+                    const SizedBox(height: 18),
                     AccountActionSection(
                   userName: profileDisplayName,
                   isDeletionScheduled: AuthSession.instance.isDeletionScheduled,
@@ -10983,13 +11019,6 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
             );
           },
         ),
-
-        _buildProfileQuickShortcutsRow(),
-        const SizedBox(height: 16),
-        _buildProfileDeviceSettingsCard(),
-        const SizedBox(height: 16),
-
-        
       ],
     );
   }
