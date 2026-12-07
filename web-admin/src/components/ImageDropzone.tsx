@@ -180,7 +180,9 @@ export const ImageDropzone: React.FC<ImageDropzoneProps> = ({
                 </>
               ) : (
                 <div className="text-[11px] text-[#4A5248]">
-                  Foto tersimpan dari penyimpanan lokal terkompresi.
+                  {value?.trim().toLowerCase().startsWith('data:')
+                    ? 'Foto tersimpan terkompresi (siap dikirim ke server).'
+                    : 'Menggunakan foto URL aktif dari server.'}
                 </div>
               )}
             </div>

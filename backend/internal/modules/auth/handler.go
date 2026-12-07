@@ -1,8 +1,12 @@
 package auth
 
 import (
+	"errors"
+	"log"
 	"net/http"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/common"
@@ -23,6 +27,9 @@ func NewHandler(service Service) *Handler {
 func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	rg.POST("/auth/request-otp", h.RequestOTP)
 	rg.POST("/auth/verify-otp", h.VerifyOTP)
+	rg.GET("/auth/me", h.GetCurrentUser)
+	rg.PUT("/auth/profile", h.UpdateProfile)
+	rg.PATCH("/auth/me", h.UpdateProfile)
 	rg.GET("/users/saved", h.GetSavedPlaces)
 	rg.POST("/users/saved", h.ToggleSavedPlace)
 	rg.POST("/users/saved/:destination_id", h.ToggleSavedPlace)
@@ -70,25 +77,150 @@ func (h *Handler) VerifyOTP(c *gin.Context) {
 		choice = "wisata"
 	}
 
-	user, token, err := h.service.VerifyOTP(req.PhoneNumber, req.OTPCode, choice, req.FullName)
+	user, fallbackToken, isNewUser, err := h.service.VerifyOTPSession(req.PhoneNumber, req.OTPCode, choice, req.FullName)
 	if err != nil {
 		common.Error(c, http.StatusUnauthorized, err.Error())
 		return
 	}
 
+	token := fallbackToken
+	now := time.Now()
+	if signed, signErr := middleware.SignHMACToken(map[string]interface{}{
+		"sub":  user.ID,
+		"name": user.FullName,
+		"role": user.Role,
+		"iat":  now.Unix(),
+		"exp":  now.Add(30 * 24 * time.Hour).Unix(),
+	}, ""); signErr == nil && signed != "" {
+		token = signed
+	}
+
 	common.Success(c, http.StatusOK, "Verifikasi OTP berhasil, selamat datang di Rancak.in!", AuthResponse{
-		Token:       token,
-		User:        *user,
-		LoginChoice: choice,
+		Token:             token,
+		User:              *user,
+		LoginChoice:       choice,
+		IsNewUser:         isNewUser,
+		IsProfileComplete: user.IsProfileComplete,
 	})
+}
+
+func stripDynamicTokenTimestamp(userID string) (string, bool) {
+	lastDash := strings.LastIndex(userID, "-")
+	if lastDash <= 0 || lastDash >= len(userID)-1 {
+		return "", false
+	}
+	if _, err := strconv.ParseInt(userID[lastDash+1:], 10, 64); err != nil {
+		return "", false
+	}
+	return userID[:lastDash], true
+}
+
+func resolveBearerUserID(authHeader string, mapTouristPreset bool) (string, string, bool) {
+	header := strings.TrimSpace(authHeader)
+	if !strings.HasPrefix(header, "Bearer ") {
+		return "", "", false
+	}
+	token := strings.TrimSpace(strings.TrimPrefix(header, "Bearer "))
+	if mapTouristPreset && token == middleware.TokenTourist {
+		return "usr-001", token, true
+	}
+	_, rawUserID, valid := middleware.ResolveTokenRole(token)
+	rawUserID = strings.TrimSpace(rawUserID)
+	if !valid || rawUserID == "" {
+		return "", token, false
+	}
+	return rawUserID, token, true
+}
+
+// GetCurrentUser menangani GET /api/v1/auth/me untuk memvalidasi token dan mengembalikan profil terbaru
+func (h *Handler) GetCurrentUser(c *gin.Context) {
+	rawUserID, token, ok := resolveBearerUserID(c.GetHeader("Authorization"), false)
+	if !ok {
+		authHeader := strings.TrimSpace(c.GetHeader("Authorization"))
+		if !strings.HasPrefix(authHeader, "Bearer ") {
+			common.Error(c, http.StatusUnauthorized, "Header Authorization Bearer token wajib disertakan.")
+			return
+		}
+		common.Error(c, http.StatusUnauthorized, "Token tidak valid atau telah kedaluwarsa.")
+		return
+	}
+
+	user, err := h.service.GetCurrentUser(rawUserID)
+	if err != nil && strings.HasPrefix(token, "jwt-wisgo-") {
+		// Token sesi dinamis memakai suffix timestamp: jwt-wisgo-[role-]<userID>-<unix>
+		if stripped, ok := stripDynamicTokenTimestamp(rawUserID); ok {
+			user, err = h.service.GetCurrentUser(stripped)
+		}
+	}
+	if err != nil {
+		common.Error(c, http.StatusNotFound, "Profil pengguna tidak ditemukan.")
+		return
+	}
+
+	common.Success(c, http.StatusOK, "Profil pengguna berhasil dimuat", *user)
+}
+
+// UpdateProfile menangani PUT /api/v1/auth/profile dan PATCH /api/v1/auth/me untuk menyimpan profil wisatawan ke database
+func (h *Handler) UpdateProfile(c *gin.Context) {
+	rawUserID, token, ok := resolveBearerUserID(c.GetHeader("Authorization"), false)
+	if !ok {
+		authHeader := strings.TrimSpace(c.GetHeader("Authorization"))
+		if !strings.HasPrefix(authHeader, "Bearer ") {
+			common.Error(c, http.StatusUnauthorized, "Header Authorization Bearer token wajib disertakan.")
+			return
+		}
+		common.Error(c, http.StatusUnauthorized, "Token tidak valid atau telah kedaluwarsa.")
+		return
+	}
+
+	var req UpdateProfileRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		common.Error(c, http.StatusBadRequest, "Payload pembaruan profil tidak valid.")
+		return
+	}
+
+	user, err := h.service.UpdateProfile(rawUserID, req)
+	if errors.Is(err, ErrUserNotFound) && strings.HasPrefix(token, "jwt-wisgo-") {
+		if stripped, ok := stripDynamicTokenTimestamp(rawUserID); ok {
+			user, err = h.service.UpdateProfile(stripped, req)
+		}
+	}
+	if err != nil {
+		switch {
+		case errors.Is(err, ErrProfileNameRequired), errors.Is(err, ErrProfileInvalidEmail), errors.Is(err, ErrProfileUserIDMissing):
+			common.Error(c, http.StatusBadRequest, err.Error())
+		case errors.Is(err, ErrUserNotFound):
+			common.Error(c, http.StatusNotFound, "Profil pengguna tidak ditemukan.")
+		default:
+			log.Printf("[Auth ERROR] UpdateProfile(user_id=%s): %v", rawUserID, err)
+			common.Error(c, http.StatusInternalServerError, "Gagal memperbarui profil pengguna.")
+		}
+		return
+	}
+
+	common.Success(c, http.StatusOK, "Profil pengguna berhasil diperbarui", *user)
 }
 
 // GetSavedPlaces menangani GET /api/v1/users/saved
 func (h *Handler) GetSavedPlaces(c *gin.Context) {
-	userID := c.DefaultQuery("user_id", "usr-001")
+	userID := strings.TrimSpace(c.Query("user_id"))
+	if userID == "" {
+		if resolved, token, ok := resolveBearerUserID(c.GetHeader("Authorization"), true); ok {
+			if strings.HasPrefix(token, "jwt-wisgo-") {
+				if stripped, ok := stripDynamicTokenTimestamp(resolved); ok {
+					resolved = stripped
+				}
+			}
+			userID = resolved
+		}
+	}
+	if userID == "" {
+		userID = "usr-001"
+	}
 
 	list, err := h.service.GetSavedPlaces(userID)
 	if err != nil {
+		log.Printf("[Auth ERROR] GetSavedPlaces(user_id=%s): %v", userID, err)
 		common.Error(c, http.StatusInternalServerError, "Gagal memuat tempat tersimpan")
 		return
 	}
@@ -109,13 +241,14 @@ func (h *Handler) ToggleSavedPlace(c *gin.Context) {
 	}
 
 	// Resolve identity from Authorization Bearer token if user_id is still empty
-	if req.UserID == "" {
-		authHeader := c.GetHeader("Authorization")
-		if authHeader != "" && strings.HasPrefix(authHeader, "Bearer ") {
-			token := strings.TrimSpace(strings.TrimPrefix(authHeader, "Bearer "))
-			if token == middleware.TokenTourist {
-				req.UserID = "usr-001"
+	if strings.TrimSpace(req.UserID) == "" {
+		if resolved, token, ok := resolveBearerUserID(c.GetHeader("Authorization"), true); ok {
+			if strings.HasPrefix(token, "jwt-wisgo-") {
+				if stripped, ok := stripDynamicTokenTimestamp(resolved); ok {
+					resolved = stripped
+				}
 			}
+			req.UserID = resolved
 		}
 	}
 

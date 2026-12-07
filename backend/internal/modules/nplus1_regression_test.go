@@ -156,6 +156,21 @@ func TestNoNPlus1_DestinationFindAllWithSpatial(t *testing.T) {
 		q := strings.ToLower(query)
 		switch {
 		case strings.Contains(q, "from destinations"):
+			if strings.Contains(q, "verified_at") {
+				rows := make([][]driver.Value, 0, N)
+				for i := 1; i <= N; i++ {
+					id := fmt.Sprintf("dest-%03d", i)
+					rows = append(rows, []driver.Value{
+						id, fmt.Sprintf("slug-%d", i), fmt.Sprintf("Wisata %d", i),
+						"cat-alam-geopark", "Alam & Geopark", "Kab. Lima Puluh Kota", "Deskripsi",
+						-0.10 - float64(i)*0.01, 100.67 + float64(i)*0.01, int64(500), "https://img", "Lancar",
+						float64(10 + i), int64(25), int64(10000), false, "verified",
+						now, nil, "", "", "",
+						fmt.Sprintf("QR-%03d", i), "08:00-17:00", now, now,
+					})
+				}
+				return stubResult{cols: make([]string, 26), rows: rows}
+			}
 			rows := make([][]driver.Value, 0, N)
 			for i := 1; i <= N; i++ {
 				id := fmt.Sprintf("dest-%03d", i)

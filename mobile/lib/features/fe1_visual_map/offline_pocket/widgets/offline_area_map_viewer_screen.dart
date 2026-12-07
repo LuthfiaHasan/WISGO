@@ -48,6 +48,19 @@ class _OfflineAreaMapViewerScreenState
   bool _autoFollowGps = false;
   bool _refreshingGps = false;
   bool _isCardExpanded = true;
+  bool _followUser = false;
+  bool _autoFollowGps = false;
+  bool _showRouteSteps = false;
+  bool _isTrekkingMode = false;
+  bool _isCardExpanded = true;
+  bool _isRecordingBreadcrumb = false;
+  final List<LatLng> _breadcrumbPoints = <LatLng>[];
+  double _breadcrumbDistanceKm = 0.0;
+  OfflineTrailCheckpoint? _selectedCheckpoint;
+
+  CachedTrekkingTrail? get _effectiveTrail =>
+      _area.trekkingTrail ??
+      OfflineMapTileService.fallbackCuratedTrail(_area.id, _area.name);
 
   double get _initialZoomForRadius {
     final r = _area.radiusKm;
@@ -104,6 +117,7 @@ class _OfflineAreaMapViewerScreenState
     _area = widget.area;
     _activeStyle = widget.area.effectiveStyles.first;
     _autoFollowGps = _isUserCurrentlyInsideRadius;
+    _isTrekkingMode = _effectiveTrail != null || _area.walkingRoute != null;
     _monitor.addListener(_onMonitorChanged);
     _tileService.addListener(_onTileServiceChanged);
     _monitor.ensureStarted();
@@ -167,11 +181,78 @@ class _OfflineAreaMapViewerScreenState
     setState(() {
       _refreshingGps = true;
       _autoFollowGps = true;
+      _autoFollowGps = !_autoFollowGps;
     });
     final pos = await _monitor.refreshLocationNow(requestPermission: true);
     if (!mounted) return;
     setState(() => _refreshingGps = false);
     _moveTo(pos, 14.8);
+
+    if (_monitor.hasRealOrCachedFix ||
+        _monitor.gpsStatus == GpsFixStatus.simulated) {
+      _moveTo(pos, 14.2);
+    }
+
+    ScaffoldMessenger.of(context).clearSnackBars();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        duration: const Duration(seconds: 2),
+        backgroundColor:
+            _autoFollowGps ? const Color(0xFF2563EB) : AppColors.ink,
+        behavior: SnackBarBehavior.floating,
+        content: Text(
+          _autoFollowGps
+              ? 'Peta mengikuti lokasi Anda secara otomatis.'
+              : 'Mode ikuti lokasi dimatikan.',
+          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _toggleStartWalkingSession() async {
+    final willRecord = !_isRecordingBreadcrumb;
+    setState(() {
+      _isRecordingBreadcrumb = willRecord;
+      if (willRecord) {
+        _autoFollowGps = true;
+        final pos = _monitor.currentPosition;
+        if (_breadcrumbPoints.isEmpty &&
+            (_monitor.hasRealOrCachedFix ||
+                _monitor.gpsStatus == GpsFixStatus.simulated)) {
+          _breadcrumbPoints.add(pos);
+        }
+      }
+    });
+
+    if (willRecord && _monitor.needsGpsAction) {
+      await _monitor.requestLocationPermissionAndStart();
+    }
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context).clearSnackBars();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        duration: const Duration(seconds: 3),
+        backgroundColor:
+            willRecord ? const Color(0xFF7E22CE) : AppColors.ink,
+        behavior: SnackBarBehavior.floating,
+        content: Text(
+          willRecord
+              ? 'Rekam Jejak Jalan Kaki aktif — garis ungu akan membantu Anda pulang lewat jalur yang sama.'
+              : 'Rekam jejak dihentikan (${NetworkGpsMonitorService.formatDistance(_breadcrumbDistanceKm)} tercatat).',
+          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+        ),
+      ),
+    );
+  }
+
+  void _clearBreadcrumb() {
+    setState(() {
+      _isRecordingBreadcrumb = false;
+      _breadcrumbPoints.clear();
+      _breadcrumbDistanceKm = 0.0;
+    });
   }
 
   void _copyCurrentCoords() {
@@ -1105,6 +1186,150 @@ class _OfflineAreaMapViewerScreenState
                 _buildUnifiedStatusPill(),
                 const SizedBox(height: 6),
                 _buildStyleSwitcherPill(area),
+                if (isOffTrail) ...[
+                  const SizedBox(height: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.danger,
+                      borderRadius: BorderRadius.circular(12),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.22),
+                          blurRadius: 6,
+                        ),
+                      ],
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.warning_rounded,
+                          color: Colors.white,
+                          size: 14,
+                        ),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            'Anda keluar jalur ${trailDeviation.distanceMeters.round()} m • Kembali ke arah $offTrailReturnDir',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+                if (_isRecordingBreadcrumb) ...[
+                  const SizedBox(height: 6),
+                  GestureDetector(
+                    onTap: _clearBreadcrumb,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF7E22CE),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.fiber_manual_record_rounded,
+                            color: Colors.white,
+                            size: 11,
+                          ),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              'Jejak ${_breadcrumbDistanceKm.toStringAsFixed(2)} km • Ketuk reset',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 8),
+                // Switcher Gaya Peta Offline (Jalan / Medan / Satelit)
+                Container(
+                  padding: const EdgeInsets.all(3),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.94),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: AppColors.warmBorder),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.12),
+                        blurRadius: 8,
+                        offset: const Offset(0, 2),
+                      ),
+                    ],
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: OfflineMapStyle.values.map((style) {
+                      final selected = _activeStyle == style;
+                      final downloaded = area.effectiveStyles.contains(style);
+                      return InkWell(
+                        borderRadius: BorderRadius.circular(999),
+                        onTap: () => setState(() => _activeStyle = style),
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 160),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 9,
+                            vertical: 4.5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: selected
+                                ? AppColors.forest
+                                : Colors.transparent,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (downloaded) ...[
+                                Icon(
+                                  Icons.offline_pin_rounded,
+                                  size: 11,
+                                  color: selected
+                                      ? AppColors.goldSoft
+                                      : AppColors.success,
+                                ),
+                                const SizedBox(width: 3),
+                              ],
+                              Text(
+                                style.label,
+                                style: TextStyle(
+                                  fontSize: 10.8,
+                                  fontWeight: FontWeight.w700,
+                                  color:
+                                      selected ? Colors.white : AppColors.ink,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                ),
               ],
             ),
           ),

@@ -4,11 +4,17 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net/url"
 	"strings"
 	"time"
 
 	"github.com/LuthfiaHasan/WISGO/backend/internal/common"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/models"
+)
+
+const (
+	CheckInXPBonus     = 50
+	CheckInPointsBonus = 100
 )
 
 // GPSCheckInError error saat jarak GPS melampaui batas maksimal radius validasi 200m
@@ -31,11 +37,42 @@ func (e *IneligibleCertificateError) Error() string {
 	return fmt.Sprintf("Sertifikat belum dapat diterbitkan. Anda baru mengumpulkan %d dari %d stempel titik ikonik Minangkabau.", e.Collected, e.Required)
 }
 
-// Service antarmuka logika bisnis Paspor Digital Minang, Anti-Fake GPS, dan Sertifikat Gubernur
+// ChallengeValidationError error validasi payload tantangan admin (400 Bad Request)
+type ChallengeValidationError struct {
+	Msg string
+}
+
+func (e *ChallengeValidationError) Error() string {
+	return e.Msg
+}
+
+// Service antarmuka logika bisnis Paspor Digital Minang, Anti-Fake GPS, Sertifikat Gubernur, dan Tantangan
 type Service interface {
+	GetIconicSpots() []models.IconicSpotItem
+	UpdateIconicSpots(req UpdateIconicSpotsRequest) ([]models.IconicSpotItem, error)
 	ValidateGPSCheckIn(req CheckInRequest) (*CheckInResponse, error)
 	GetDigitalPassport(userID string) (*PassportSummaryResponse, error)
 	GenerateGovernorCertificate(req CertificateRequest) (*CertificateResponse, bool, error) // bool isAlreadyIssued
+	GetIssuedCertificate(userID string) (*CertificateResponse, bool)
+	GetLeaderboard(limit int) ([]LeaderboardEntry, error)
+
+	// Tab 1: Challenges CRUD, Progres & Klaim 2-Tahap
+	GetChallengesForUser(userID string) ([]UserChallengeView, error)
+	ListAdminChallenges() ([]ChallengeItem, error)
+	CreateChallenge(adminID string, req UpsertChallengeRequest) (*ChallengeItem, error)
+	UpdateChallenge(id string, req UpsertChallengeRequest) (*ChallengeItem, error)
+	DeleteChallenge(id string) error
+	ClaimChallenge(challengeID, userID string) (*UserChallengeRewardItem, bool, error)
+	ListChallengeClaims() ([]UserChallengeRewardItem, error)
+	ApproveChallengeClaim(claimID string, req ApproveClaimRequest) (*UserChallengeRewardItem, bool, error)
+
+	// Tab 2, 3, 4: Adventurer Levels, Jejak Profiles + Verify XP, & Share Templates
+	GetAdventurerLevels() ([]AdventurerLevelItem, error)
+	UpdateAdventurerLevel(level int, req UpdateAdventurerLevelRequest) (*AdventurerLevelItem, error)
+	ListAdminProfiles() ([]AdminUserProfileItem, error)
+	VerifyUserXP(userID, verifiedBy string, req VerifyUserXPRequest) (*AdminUserProfileItem, error)
+	ListShareTemplates() ([]PostingShareTemplateItem, error)
+	UpdateShareTemplate(id string, req UpdateShareTemplateRequest) (*PostingShareTemplateItem, error)
 }
 
 type service struct {
@@ -47,9 +84,25 @@ func NewService(repo Repository) Service {
 	return &service{repo: repo}
 }
 
+func (s *service) GetIconicSpots() []models.IconicSpotItem {
+	return s.repo.GetIconicSpots()
+}
+
+func (s *service) UpdateIconicSpots(req UpdateIconicSpotsRequest) ([]models.IconicSpotItem, error) {
+	if len(req.Spots) == 0 {
+		return nil, errors.New("daftar destinasi ikonik tidak boleh kosong")
+	}
+	return s.repo.SetIconicSpots(req.Spots, req.UpdatedBy)
+}
+
 func (s *service) ValidateGPSCheckIn(req CheckInRequest) (*CheckInResponse, error) {
-	if req.UserID == "" || req.DestinationID == "" {
-		return nil, errors.New("user_id dan destination_id wajib diisi")
+	userID := strings.TrimSpace(req.UserID)
+	destID := strings.TrimSpace(req.DestinationID)
+	if destID == "" {
+		destID = strings.TrimSpace(req.QRPlacardCode)
+	}
+	if userID == "" || destID == "" {
+		return nil, errors.New("user_id dan destination_id atau qr_placard_code wajib diisi")
 	}
 
 	// Normalisasi koordinat jika dikirim sebagai user_latitude / user_longitude
@@ -64,9 +117,9 @@ func (s *service) ValidateGPSCheckIn(req CheckInRequest) (*CheckInResponse, erro
 		return nil, errors.New("koordinat GPS (latitude dan longitude) wajib disertakan")
 	}
 
-	targetSpot, exists := s.repo.GetSpotByID(req.DestinationID)
+	targetSpot, exists := s.repo.GetSpotByID(destID)
 	if !exists {
-		return nil, fmt.Errorf("titik destinasi '%s' tidak ditemukan dalam daftar Paspor Digital Minang", req.DestinationID)
+		return nil, fmt.Errorf("titik destinasi '%s' tidak ditemukan dalam daftar Paspor Digital Minang", destID)
 	}
 
 	// Hitung jarak Haversine dalam meter
@@ -81,42 +134,72 @@ func (s *service) ValidateGPSCheckIn(req CheckInRequest) (*CheckInResponse, erro
 	}
 
 	now := time.Now()
-	s.repo.AddPassportStamp(req.UserID, targetSpot.ID, now)
-	userStamps := s.repo.GetUserPassportStamps(req.UserID)
+	isNew, err := s.repo.AddPassportStamp(userID, targetSpot.ID, now)
+	if err != nil {
+		return nil, err
+	}
+
+	userStamps := s.repo.GetUserPassportStamps(userID)
 	allSpots := s.repo.GetIconicSpots()
+	activeStampCount := countActiveStamps(allSpots, userStamps)
+
+	xpEarned := 0
+	pointsEarned := 0
+	checkedInAt := now
+	if isNew {
+		xpEarned = CheckInXPBonus
+		pointsEarned = CheckInPointsBonus
+	} else if existingTime, ok := userStamps[targetSpot.ID]; ok {
+		checkedInAt = existingTime
+	}
 
 	return &CheckInResponse{
-		DestinationID:   targetSpot.ID,
-		DestinationName: targetSpot.Name,
-		DistanceMeters:  math.Round(distance*10) / 10,
-		IsWithinRadius:  true,
-		CheckedInAt:     now,
-		BadgeEarned:     targetSpot.BadgeName,
-		TotalStamps:     len(userStamps),
-		MaxStamps:       len(allSpots),
+		DestinationID:    targetSpot.ID,
+		DestinationName:  targetSpot.Name,
+		DistanceMeters:   math.Round(distance*10) / 10,
+		IsWithinRadius:   true,
+		AlreadyCheckedIn: !isNew,
+		XPEarned:         xpEarned,
+		PointsEarned:     pointsEarned,
+		CheckedInAt:      checkedInAt,
+		BadgeEarned:      targetSpot.BadgeName,
+		TotalStamps:      activeStampCount,
+		MaxStamps:        len(allSpots),
 	}, nil
 }
 
+func countActiveStamps(allSpots []models.IconicSpotItem, userStamps map[string]time.Time) int {
+	count := 0
+	for _, spot := range allSpots {
+		if _, ok := userStamps[spot.ID]; ok {
+			count++
+		}
+	}
+	return count
+}
+
 func (s *service) GetDigitalPassport(userID string) (*PassportSummaryResponse, error) {
-	if userID == "" {
-		userID = "usr-001"
+	uid := strings.TrimSpace(userID)
+	if uid == "" {
+		return nil, errors.New("user_id wajib disertakan untuk memuat Paspor Digital")
 	}
 
 	allSpots := s.repo.GetIconicSpots()
-	userStamps := s.repo.GetUserPassportStamps(userID)
-	totalStamps := len(userStamps)
+	userStamps := s.repo.GetUserPassportStamps(uid)
 	totalRequired := len(allSpots)
 	if totalRequired == 0 {
 		totalRequired = 10
 	}
 
 	spots := make([]models.IconicSpotItem, len(allSpots))
+	totalStamps := 0
 	for i, spot := range allSpots {
 		item := spot
 		if stampTime, ok := userStamps[spot.ID]; ok {
 			item.IsCompleted = true
 			t := stampTime
 			item.CompletedAt = &t
+			totalStamps++
 		} else {
 			item.IsCompleted = false
 			item.CompletedAt = nil
@@ -129,20 +212,46 @@ func (s *service) GetDigitalPassport(userID string) (*PassportSummaryResponse, e
 		percent = 100.0
 	}
 
+	levels, err := s.repo.GetAdventurerLevels()
+	if err != nil {
+		return nil, err
+	}
+	if levels == nil {
+		levels = []AdventurerLevelItem{}
+	}
+
+	approvedChallengeXP, manualBonusXP, err := s.repo.GetUserXPExtras(uid)
+	if err != nil {
+		return nil, err
+	}
+
+	stampXP := len(userStamps) * CheckInXPBonus
+	stampPoints := len(userStamps) * CheckInPointsBonus
+	totalXP := stampXP + approvedChallengeXP + manualBonusXP
+	totalPoints := stampPoints + approvedChallengeXP
+	currentLevel, levelName := computeAdventurerLevel(totalXP, levels)
+
 	return &PassportSummaryResponse{
-		UserID:                   userID,
+		UserID:                   uid,
 		TotalStamps:              totalStamps,
 		RequiredStamps:           totalRequired,
 		CompletionPercentage:     math.Round(percent*10) / 10,
 		IsEligibleForCertificate: totalStamps >= totalRequired,
+		TotalXP:                  totalXP,
+		TotalPoints:              totalPoints,
+		ApprovedChallengeXP:      approvedChallengeXP,
+		ManualBonusXP:            manualBonusXP,
+		CurrentLevel:             currentLevel,
+		LevelName:                levelName,
+		Levels:                   levels,
 		Spots:                    spots,
 	}, nil
 }
 
 func (s *service) GenerateGovernorCertificate(req CertificateRequest) (*CertificateResponse, bool, error) {
-	userID := req.UserID
+	userID := strings.TrimSpace(req.UserID)
 	if userID == "" {
-		userID = "usr-001"
+		return nil, false, errors.New("user_id wajib disertakan untuk menerbitkan sertifikat")
 	}
 
 	fullName := strings.TrimSpace(req.FullName)
@@ -156,14 +265,14 @@ func (s *service) GenerateGovernorCertificate(req CertificateRequest) (*Certific
 	}
 
 	userStamps := s.repo.GetUserPassportStamps(userID)
-	totalStamps := len(userStamps)
 	allSpots := s.repo.GetIconicSpots()
+	totalStamps := countActiveStamps(allSpots, userStamps)
 	requiredStamps := len(allSpots)
 	if requiredStamps == 0 {
 		requiredStamps = 10
 	}
 
-	// Validasi kelayakan: harus sudah mengumpulkan seluruh 10 stempel
+	// Validasi kelayakan: harus sudah mengumpulkan seluruh titik ikonik aktif
 	if totalStamps < requiredStamps {
 		return nil, false, &IneligibleCertificateError{
 			Collected: totalStamps,
@@ -183,10 +292,390 @@ func (s *service) GenerateGovernorCertificate(req CertificateRequest) (*Certific
 		SignatoryName:     "H. Mahyeldi Ansharullah, S.P. (Gubernur Sumbar)",
 		VerificationURL:   fmt.Sprintf("https://wisgo.sumbarprov.go.id/verify/cert/%s", certID),
 		QRCodeURL:         fmt.Sprintf("https://api.wisgo.sumbarprov.go.id/api/v1/certificates/verify-qr?id=%s", certID),
-		PDFDownloadURL:    fmt.Sprintf("https://api.wisgo.sumbarprov.go.id/api/v1/certificates/download-pdf?id=%s", certID),
+		PDFDownloadURL:    fmt.Sprintf("/api/v1/gamification/certificate/download?user_id=%s", userID),
 	}
 
-	s.repo.SaveCertificate(userID, cert)
+	if err := s.repo.SaveCertificate(userID, cert); err != nil {
+		return nil, false, err
+	}
 	return &cert, false, nil
 }
 
+func (s *service) GetIssuedCertificate(userID string) (*CertificateResponse, bool) {
+	uid := strings.TrimSpace(userID)
+	if uid == "" {
+		return nil, false
+	}
+	return s.repo.GetCertificate(uid)
+}
+
+func (s *service) GetLeaderboard(limit int) ([]LeaderboardEntry, error) {
+	if limit <= 0 {
+		limit = 20
+	}
+	if limit > 50 {
+		limit = 50
+	}
+	return s.repo.GetLeaderboard(limit)
+}
+
+func computeChallengeProgress(targetIDs []string, userStamps map[string]time.Time) []string {
+	matched := make([]string, 0, len(targetIDs))
+	seen := make(map[string]struct{}, len(targetIDs))
+	for _, id := range targetIDs {
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		seen[id] = struct{}{}
+		if _, ok := userStamps[id]; ok {
+			matched = append(matched, id)
+		}
+	}
+	return matched
+}
+
+func (s *service) resolveChallengeTargets(req UpsertChallengeRequest) ([]string, []string, error) {
+	activeSpots := s.repo.GetIconicSpots()
+	byID := make(map[string]models.IconicSpotItem, len(activeSpots))
+	byName := make(map[string]models.IconicSpotItem, len(activeSpots))
+	for _, spot := range activeSpots {
+		byID[strings.ToLower(strings.TrimSpace(spot.ID))] = spot
+		byName[strings.ToLower(strings.TrimSpace(spot.Name))] = spot
+	}
+
+	resolvedIDs := make([]string, 0, len(req.TargetDestinationIDs)+len(req.TargetDestinations))
+	resolvedNames := make([]string, 0, len(req.TargetDestinationIDs)+len(req.TargetDestinations))
+	seen := make(map[string]struct{})
+
+	appendCandidate := func(raw string) error {
+		trimmed := strings.TrimSpace(raw)
+		if trimmed == "" {
+			return nil
+		}
+		key := strings.ToLower(trimmed)
+		spot, ok := byID[key]
+		if !ok {
+			spot, ok = byName[key]
+		}
+		if !ok {
+			return &ChallengeValidationError{
+				Msg: fmt.Sprintf("destinasi '%s' tidak termasuk dalam daftar aktif Paspor Digital", trimmed),
+			}
+		}
+		if _, dup := seen[spot.ID]; dup {
+			return nil
+		}
+		seen[spot.ID] = struct{}{}
+		resolvedIDs = append(resolvedIDs, spot.ID)
+		resolvedNames = append(resolvedNames, spot.Name)
+		return nil
+	}
+
+	for _, id := range req.TargetDestinationIDs {
+		if err := appendCandidate(id); err != nil {
+			return nil, nil, err
+		}
+	}
+	for _, name := range req.TargetDestinations {
+		if err := appendCandidate(name); err != nil {
+			return nil, nil, err
+		}
+	}
+
+	if len(resolvedIDs) == 0 {
+		return nil, nil, &ChallengeValidationError{
+			Msg: "minimal 1 destinasi target dari spot paspor aktif wajib dipilih",
+		}
+	}
+	return resolvedIDs, resolvedNames, nil
+}
+
+func (s *service) buildValidatedChallenge(req UpsertChallengeRequest, adminID string, existing *ChallengeItem) (*ChallengeItem, error) {
+	title := strings.TrimSpace(req.Title)
+	if title == "" {
+		return nil, &ChallengeValidationError{Msg: "judul tantangan (title) wajib diisi"}
+	}
+	rewardTitle := strings.TrimSpace(req.RewardTitle)
+	if rewardTitle == "" {
+		return nil, &ChallengeValidationError{Msg: "deskripsi hadiah (reward_title) wajib diisi"}
+	}
+	if req.RewardPoints < 0 {
+		return nil, &ChallengeValidationError{Msg: "reward_points tidak boleh negatif"}
+	}
+	if req.DurationDays < 0 {
+		return nil, &ChallengeValidationError{Msg: "duration_days tidak boleh negatif"}
+	}
+
+	resolvedIDs, resolvedNames, err := s.resolveChallengeTargets(req)
+	if err != nil {
+		return nil, err
+	}
+
+	targetCount := req.TargetDestinationCount
+	if targetCount <= 0 {
+		targetCount = len(resolvedIDs)
+	}
+	if targetCount > len(resolvedIDs) {
+		return nil, &ChallengeValidationError{
+			Msg: fmt.Sprintf("target_destination_count (%d) tidak boleh melebihi jumlah destinasi target aktif (%d)", targetCount, len(resolvedIDs)),
+		}
+	}
+
+	category := strings.TrimSpace(req.Category)
+	if category == "" {
+		category = "Alam & Geopark"
+	}
+	rewardType := strings.TrimSpace(req.RewardType)
+	if rewardType == "" {
+		rewardType = "Sertifikat & XP"
+	}
+
+	now := time.Now().UTC()
+	createdAt := now
+	challengeID := generateChallengeID(now)
+	createdBy := strings.TrimSpace(adminID)
+	if createdBy == "" {
+		createdBy = "usr-admin-01"
+	}
+	isActive := true
+
+	if existing != nil {
+		challengeID = existing.ID
+		createdBy = existing.CreatedByAdminID
+		createdAt = existing.CreatedAt
+		isActive = existing.IsActive
+	}
+	if req.IsActive != nil {
+		isActive = *req.IsActive
+	}
+
+	var expiresAt *time.Time
+	if req.DurationDays > 0 {
+		exp := createdAt.Add(time.Duration(req.DurationDays) * 24 * time.Hour)
+		expiresAt = &exp
+	}
+
+	return &ChallengeItem{
+		ID:                     challengeID,
+		CreatedByAdminID:       createdBy,
+		Title:                  title,
+		CheckinTagline:         strings.TrimSpace(req.CheckinTagline),
+		Category:               category,
+		Description:            strings.TrimSpace(req.Description),
+		TargetDestinationCount: targetCount,
+		TargetDestinationIDs:   resolvedIDs,
+		TargetDestinations:     resolvedNames,
+		RewardTitle:            rewardTitle,
+		RewardType:             rewardType,
+		RewardPoints:           req.RewardPoints,
+		DurationDays:           req.DurationDays,
+		IsActive:               isActive,
+		CreatedAt:              createdAt,
+		ExpiresAt:              expiresAt,
+	}, nil
+}
+
+func (s *service) GetChallengesForUser(userID string) ([]UserChallengeView, error) {
+	challenges, err := s.repo.ListChallenges(false)
+	if err != nil {
+		return nil, err
+	}
+
+	uid := strings.TrimSpace(userID)
+	var userStamps map[string]time.Time
+	var rewardsByChallenge map[string]UserChallengeRewardItem
+	if uid != "" {
+		userStamps = s.repo.GetUserPassportStamps(uid)
+		rewardsByChallenge, err = s.repo.GetUserChallengeRewards(uid)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	views := make([]UserChallengeView, 0, len(challenges))
+	for _, ch := range challenges {
+		matched := make([]string, 0)
+		if uid != "" {
+			matched = computeChallengeProgress(ch.TargetDestinationIDs, userStamps)
+		}
+		view := UserChallengeView{
+			ChallengeItem:         ch,
+			ProgressCount:         len(matched),
+			MatchedDestinationIDs: matched,
+			ClaimStatus:           ClaimStatusInProgress,
+		}
+		if rw, ok := rewardsByChallenge[ch.ID]; ok {
+			view.ClaimStatus = rw.Status
+			view.CertificateCode = rw.CertificateCode
+			view.CertificateURL = rw.CertificateURL
+			view.RewardNotes = rw.RewardNotes
+			view.ClaimedAt = cloneTimePtr(rw.ClaimedAt)
+			view.ApprovedAt = cloneTimePtr(rw.ApprovedAt)
+		}
+		views = append(views, view)
+	}
+	return views, nil
+}
+
+func (s *service) ListAdminChallenges() ([]ChallengeItem, error) {
+	return s.repo.ListChallenges(true)
+}
+
+func (s *service) CreateChallenge(adminID string, req UpsertChallengeRequest) (*ChallengeItem, error) {
+	item, err := s.buildValidatedChallenge(req, adminID, nil)
+	if err != nil {
+		return nil, err
+	}
+	return s.repo.CreateChallenge(*item)
+}
+
+func (s *service) UpdateChallenge(id string, req UpsertChallengeRequest) (*ChallengeItem, error) {
+	cid := strings.TrimSpace(id)
+	if cid == "" {
+		return nil, ErrChallengeNotFound
+	}
+	existing, found, err := s.repo.GetChallengeByID(cid)
+	if err != nil {
+		return nil, err
+	}
+	if !found || existing == nil {
+		return nil, ErrChallengeNotFound
+	}
+
+	item, err := s.buildValidatedChallenge(req, existing.CreatedByAdminID, existing)
+	if err != nil {
+		return nil, err
+	}
+	return s.repo.UpdateChallenge(cid, *item)
+}
+
+func (s *service) DeleteChallenge(id string) error {
+	cid := strings.TrimSpace(id)
+	if cid == "" {
+		return ErrChallengeNotFound
+	}
+	return s.repo.DeleteChallenge(cid)
+}
+
+func (s *service) ClaimChallenge(challengeID, userID string) (*UserChallengeRewardItem, bool, error) {
+	cid := strings.TrimSpace(challengeID)
+	if cid == "" {
+		return nil, false, ErrChallengeNotFound
+	}
+	uid := strings.TrimSpace(userID)
+	if uid == "" {
+		return nil, false, &ChallengeValidationError{Msg: "user_id wajib disertakan"}
+	}
+
+	ch, found, err := s.repo.GetChallengeByID(cid)
+	if err != nil {
+		return nil, false, err
+	}
+	if !found || ch == nil {
+		return nil, false, ErrChallengeNotFound
+	}
+
+	if !ch.IsActive || (ch.ExpiresAt != nil && ch.ExpiresAt.Before(time.Now().UTC())) {
+		return nil, false, ErrChallengeInactive
+	}
+
+	stamps := s.repo.GetUserPassportStamps(uid)
+	matched := computeChallengeProgress(ch.TargetDestinationIDs, stamps)
+	return s.repo.SubmitChallengeClaim(*ch, uid, len(matched))
+}
+
+func (s *service) ListChallengeClaims() ([]UserChallengeRewardItem, error) {
+	return s.repo.ListChallengeClaims()
+}
+
+func (s *service) ApproveChallengeClaim(claimID string, req ApproveClaimRequest) (*UserChallengeRewardItem, bool, error) {
+	id := strings.TrimSpace(claimID)
+	if id == "" {
+		return nil, false, ErrClaimNotFound
+	}
+	return s.repo.ApproveChallengeClaim(id, req.RewardNotes)
+}
+
+func (s *service) GetAdventurerLevels() ([]AdventurerLevelItem, error) {
+	levels, err := s.repo.GetAdventurerLevels()
+	if err != nil {
+		return nil, err
+	}
+	if levels == nil {
+		return []AdventurerLevelItem{}, nil
+	}
+	return levels, nil
+}
+
+func (s *service) UpdateAdventurerLevel(level int, req UpdateAdventurerLevelRequest) (*AdventurerLevelItem, error) {
+	if level < 1 || level > 5 {
+		return nil, &ChallengeValidationError{Msg: "level petualang harus berada di antara 1 sampai 5"}
+	}
+	if req.MinXP < 0 || req.MaxXP < 0 || req.MinTrips < 0 || req.MinCheckpoints < 0 {
+		return nil, &ChallengeValidationError{Msg: "min_xp, max_xp, min_trips, dan min_checkpoints tidak boleh negatif"}
+	}
+	if level < 5 && req.MaxXP <= req.MinXP {
+		return nil, &ChallengeValidationError{Msg: "untuk level 1 sampai 4, max_xp harus lebih besar dari min_xp"}
+	}
+	return s.repo.UpdateAdventurerLevel(level, req)
+}
+
+func (s *service) ListAdminProfiles() ([]AdminUserProfileItem, error) {
+	profiles, err := s.repo.ListAdminProfiles()
+	if err != nil {
+		return nil, err
+	}
+	if profiles == nil {
+		return []AdminUserProfileItem{}, nil
+	}
+	return profiles, nil
+}
+
+func (s *service) VerifyUserXP(userID, verifiedBy string, req VerifyUserXPRequest) (*AdminUserProfileItem, error) {
+	uid := strings.TrimSpace(userID)
+	if uid == "" {
+		return nil, &ChallengeValidationError{Msg: "user_id wajib disertakan"}
+	}
+	if req.XPDelta <= 0 || req.XPDelta > 10000 {
+		return nil, &ChallengeValidationError{Msg: "xp_delta harus bernilai antara 1 hingga 10000"}
+	}
+	if strings.TrimSpace(req.DestinationName) == "" {
+		req.DestinationName = "Verifikasi Jejak Manual Admin"
+	}
+	return s.repo.VerifyUserXP(uid, verifiedBy, req)
+}
+
+func (s *service) ListShareTemplates() ([]PostingShareTemplateItem, error) {
+	templates, err := s.repo.ListShareTemplates()
+	if err != nil {
+		return nil, err
+	}
+	if templates == nil {
+		return []PostingShareTemplateItem{}, nil
+	}
+	return templates, nil
+}
+
+func isValidHTTPURL(raw string) bool {
+	trimmed := strings.TrimSpace(raw)
+	lower := strings.ToLower(trimmed)
+	if !strings.HasPrefix(lower, "http://") && !strings.HasPrefix(lower, "https://") {
+		return false
+	}
+	parsed, err := url.Parse(trimmed)
+	return err == nil && parsed != nil && parsed.Host != ""
+}
+
+func (s *service) UpdateShareTemplate(id string, req UpdateShareTemplateRequest) (*PostingShareTemplateItem, error) {
+	tid := strings.TrimSpace(id)
+	if tid == "" {
+		return nil, ErrShareTemplateNotFound
+	}
+	if strings.TrimSpace(req.WatermarkText) == "" {
+		return nil, &ChallengeValidationError{Msg: "watermark_text wajib diisi"}
+	}
+	if !isValidHTTPURL(req.QRDownloadURL) {
+		return nil, &ChallengeValidationError{Msg: "qr_download_url wajib berupa URL http:// atau https:// yang valid"}
+	}
+	return s.repo.UpdateShareTemplate(tid, req)
+}

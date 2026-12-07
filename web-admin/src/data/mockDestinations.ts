@@ -23,7 +23,6 @@ import {
   SosSignal,
   SystemBenchmarkMetrics,
   Challenge,
-  NewTour,
 } from '../types/contract';
 
 import {
@@ -37,7 +36,6 @@ import {
   SEED_HAZARD_ALERTS,
   SEED_INDIKATOR_MEDAN,
   SEED_MINANG_PHRASES,
-  SEED_NEW_TOURS,
   SEED_NOTIFIKASI,
   SEED_OFFICIAL_TARIFFS,
   SEED_OPEN_TRIPS,
@@ -348,7 +346,6 @@ export const INITIAL_OPEN_TRIPS: OpenTrip[] = SEED_OPEN_TRIPS;
 export const INITIAL_EMERGENCY_CONTACTS: EmergencyContact[] = SEED_EMERGENCY_CONTACTS;
 export const INITIAL_TOURIST_CHALLENGES: Challenge[] = SEED_CHALLENGES;
 export const INITIAL_SYSTEM_NOTIFICATIONS: Notifikasi[] = SEED_NOTIFIKASI;
-export const INITIAL_NEW_TOURS: NewTour[] = SEED_NEW_TOURS;
 
 // ============================================================================
 // 4. TELEMETRI BENCHMARK SISTEM (Komplet Nol Undefined)

@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import '../../../core/network/api_config.dart';
 import '../../auth/services/auth_session.dart';
 import '../../fair_price/data/models/fair_price_tariff_model.dart';
 import '../../gamification/services/gamification_service.dart';
@@ -47,7 +48,7 @@ class DestinationReviewStore extends ChangeNotifier {
   /// True hanya jika pengguna sudah menyelesaikan kunjungan (Check-In GPS)
   /// ATAU sudah menyelesaikan Open Trip pada destinasi ini.
   bool canWriteReviewForDestination(SavedDestinationModel place) {
-    if (AuthSession.instance.isGuest) return false;
+    if (AuthSession.instance.isGuest && !ApiConfig.isAuthenticated) return false;
 
     // 1. Cek riwayat kunjungan / Check-In GPS selesai
     final visited = GamificationService.instance.activityHistory.any(

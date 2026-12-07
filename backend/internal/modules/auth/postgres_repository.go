@@ -2,7 +2,10 @@ package auth
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
+	"log"
+	"strings"
 	"sync"
 	"time"
 
@@ -21,8 +24,39 @@ func NewPostgresRepository(db *sql.DB) Repository {
 		db:       db,
 		otpStore: make(map[string]OTPEntry),
 	}
+	repo.ensureUserProfileColumns()
 	go repo.startCleanupTicker(5 * time.Minute)
 	return repo
+}
+
+func (r *postgresRepository) ensureUserProfileColumns() {
+	if r.db == nil {
+		return
+	}
+	stmts := []string{
+		`ALTER TABLE IF EXISTS users
+			ADD COLUMN IF NOT EXISTS origin VARCHAR(255) NOT NULL DEFAULT '',
+			ADD COLUMN IF NOT EXISTS email VARCHAR(255) NOT NULL DEFAULT '',
+			ADD COLUMN IF NOT EXISTS emergency_contact_name VARCHAR(150) NOT NULL DEFAULT '',
+			ADD COLUMN IF NOT EXISTS emergency_contact_phone VARCHAR(50) NOT NULL DEFAULT '',
+			ADD COLUMN IF NOT EXISTS avatar_url TEXT NOT NULL DEFAULT '',
+			ADD COLUMN IF NOT EXISTS is_profile_complete BOOLEAN NOT NULL DEFAULT FALSE;`,
+		`UPDATE users
+		 SET is_profile_complete = TRUE
+		 WHERE is_profile_complete = FALSE
+		   AND TRIM(COALESCE(full_name, '')) <> ''
+		   AND LOWER(TRIM(full_name)) NOT IN (
+		       'wisatawan',
+		       'wisatawan wisgo',
+		       'wisatawan ranah minang',
+		       'vendor event ranah minang'
+		   );`,
+	}
+	for _, stmt := range stmts {
+		if _, err := r.db.Exec(stmt); err != nil {
+			log.Printf("[Auth WARN] Gagal memastikan kolom profil tabel users: %v", err)
+		}
+	}
 }
 
 func (r *postgresRepository) SaveOTP(phone string, code string, ttl time.Duration) error {
@@ -71,38 +105,115 @@ func (r *postgresRepository) startCleanupTicker(interval time.Duration) {
 	}
 }
 
-func (r *postgresRepository) FindUserByPhone(phone string) (*models.User, bool) {
-	query := `SELECT id, phone_number, full_name, role, created_at FROM users WHERE phone_number = $1;`
+const userSelectColumns = `
+	id, phone_number, full_name, role,
+	COALESCE(origin, ''), COALESCE(email, ''),
+	COALESCE(emergency_contact_name, ''), COALESCE(emergency_contact_phone, ''),
+	COALESCE(avatar_url, ''), COALESCE(is_profile_complete, FALSE),
+	created_at
+`
+
+func scanUserRow(row *sql.Row) (*models.User, error) {
 	var u models.User
-	err := r.db.QueryRow(query, phone).Scan(&u.ID, &u.PhoneNumber, &u.FullName, &u.Role, &u.CreatedAt)
+	err := row.Scan(
+		&u.ID, &u.PhoneNumber, &u.FullName, &u.Role,
+		&u.Origin, &u.Email,
+		&u.EmergencyContactName, &u.EmergencyContactPhone,
+		&u.AvatarURL, &u.IsProfileComplete,
+		&u.CreatedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	return &u, nil
+}
+
+func (r *postgresRepository) FindUserByPhone(phone string) (*models.User, bool) {
+	u, err := scanUserRow(r.db.QueryRow(`SELECT `+userSelectColumns+` FROM users WHERE phone_number = $1;`, phone))
 	if err != nil {
 		return nil, false
 	}
-	return &u, true
+	return u, true
 }
 
 func (r *postgresRepository) FindUserByID(id string) (*models.User, bool) {
-	query := `SELECT id, phone_number, full_name, role, created_at FROM users WHERE id = $1;`
-	var u models.User
-	err := r.db.QueryRow(query, id).Scan(&u.ID, &u.PhoneNumber, &u.FullName, &u.Role, &u.CreatedAt)
+	u, err := scanUserRow(r.db.QueryRow(`SELECT `+userSelectColumns+` FROM users WHERE id = $1;`, id))
 	if err != nil {
 		return nil, false
 	}
-	return &u, true
+	return u, true
 }
 
 func (r *postgresRepository) CreateUser(user models.User) error {
 	query := `
-		INSERT INTO users (id, phone_number, full_name, role, created_at)
-		VALUES ($1, $2, $3, $4, $5)
-		ON CONFLICT (id) DO UPDATE SET full_name = EXCLUDED.full_name;
+		INSERT INTO users (
+			id, phone_number, full_name, role,
+			origin, email, emergency_contact_name, emergency_contact_phone,
+			avatar_url, is_profile_complete, created_at
+		)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+		ON CONFLICT (id) DO UPDATE SET
+			full_name = EXCLUDED.full_name,
+			role = EXCLUDED.role,
+			is_profile_complete = users.is_profile_complete OR EXCLUDED.is_profile_complete;
 	`
 	now := time.Now()
 	if user.CreatedAt.IsZero() {
 		user.CreatedAt = now
 	}
-	_, err := r.db.Exec(query, user.ID, user.PhoneNumber, user.FullName, user.Role, user.CreatedAt)
+	_, err := r.db.Exec(
+		query,
+		user.ID, user.PhoneNumber, user.FullName, user.Role,
+		user.Origin, user.Email, user.EmergencyContactName, user.EmergencyContactPhone,
+		user.AvatarURL, user.IsProfileComplete, user.CreatedAt,
+	)
 	return err
+}
+
+func trimmedPtr(p *string) sql.NullString {
+	if p == nil {
+		return sql.NullString{}
+	}
+	return sql.NullString{String: strings.TrimSpace(*p), Valid: true}
+}
+
+func (r *postgresRepository) UpdateUserProfile(userID string, req UpdateProfileRequest) (*models.User, error) {
+	var completeArg sql.NullBool
+	if req.IsProfileComplete != nil {
+		completeArg = sql.NullBool{Bool: *req.IsProfileComplete, Valid: true}
+	}
+
+	u, err := scanUserRow(r.db.QueryRow(`
+		UPDATE users
+		SET full_name = COALESCE(NULLIF($2, ''), full_name),
+		    origin = COALESCE($3, origin),
+		    email = COALESCE($4, email),
+		    emergency_contact_name = COALESCE($5, emergency_contact_name),
+		    emergency_contact_phone = COALESCE($6, emergency_contact_phone),
+		    avatar_url = COALESCE($7, avatar_url),
+		    is_profile_complete = CASE
+		        WHEN $8::boolean IS NOT NULL THEN $8::boolean
+		        ELSE (is_profile_complete OR NULLIF($2, '') IS NOT NULL)
+		    END
+		WHERE id = $1
+		RETURNING `+userSelectColumns+`;
+	`,
+		userID,
+		strings.TrimSpace(req.FullName),
+		trimmedPtr(req.Origin),
+		trimmedPtr(req.Email),
+		trimmedPtr(req.EmergencyContactName),
+		trimmedPtr(req.EmergencyContactPhone),
+		trimmedPtr(req.AvatarURL),
+		completeArg,
+	))
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrUserNotFound
+		}
+		return nil, err
+	}
+	return u, nil
 }
 
 func (r *postgresRepository) GetSavedPlaces(userID string) ([]models.SavedPlace, error) {
@@ -118,7 +229,7 @@ func (r *postgresRepository) GetSavedPlaces(userID string) ([]models.SavedPlace,
 	}
 	defer rows.Close()
 
-	var results []models.SavedPlace
+	results := make([]models.SavedPlace, 0)
 	for rows.Next() {
 		var sp models.SavedPlace
 		if err := rows.Scan(&sp.ID, &sp.UserID, &sp.DestinationID, &sp.CreatedAt); err == nil {

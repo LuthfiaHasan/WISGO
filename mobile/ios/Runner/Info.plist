@@ -26,6 +26,10 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>WISGO membutuhkan akses kamera untuk memindai QR plakat resmi destinasi wisata Paspor Digital Minang.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>WISGO membutuhkan akses lokasi GPS untuk memverifikasi kehadiran Anda dalam radius 200 meter dari destinasi wisata saat Check-In.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

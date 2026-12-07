@@ -3,7 +3,6 @@ import 'package:flutter/services.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/auth_guard_dialog.dart';
 import '../../../../core/widgets/wisgo_destination_image.dart';
-import '../../../auth/presentation/screens/login_screen.dart';
 import '../../../auth/services/auth_session.dart';
 import '../../data/models/fair_price_tariff_model.dart';
 
@@ -427,20 +426,14 @@ class _FairPriceBarometerTableState extends State<FairPriceBarometerTable> {
     SavedDestinationModel dest,
   ) async {
     if (AuthSession.instance.isGuest) {
-      final wantsLogin = await AuthGuard.check(
-        context: context,
+      AuthGuard.check(
+        context,
+        featureName: 'Laporkan Tarif',
         actionTitle: 'Masuk untuk Laporkan Tarif',
         actionDescription:
             'Masuk ke akun WISGO agar laporan ketidaksesuaian tarif tercatat resmi dan dapat ditindaklanjuti petugas.',
-        isAuthenticated: false,
+        onAuthenticated: () => _showReportSheet(context, dest),
       );
-      if (!context.mounted) return;
-      if (wantsLogin) {
-        Navigator.push(
-          context,
-          MaterialPageRoute(builder: (_) => const LoginScreen()),
-        );
-      }
       return;
     }
 
