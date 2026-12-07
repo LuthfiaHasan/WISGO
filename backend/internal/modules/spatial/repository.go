@@ -466,25 +466,22 @@ func (r *inMemoryRepository) UpsertSosNews(item models.SosNewsItem) models.SosNe
 		item.Region = "Sumatera Barat"
 	}
 	if strings.TrimSpace(item.Source) == "" {
-		item.Source = "Sumbarkita.id • Redaksi Kebencanaan Sumbar"
+		item.Source = "Admin WISGO"
+	}
+	if strings.TrimSpace(item.Author) == "" {
+		item.Author = "Admin WISGO"
 	}
 	if strings.TrimSpace(item.PortalDomain) == "" {
 		srcLow := strings.ToLower(item.Source + " " + item.SourceURL)
 		switch {
-		case strings.Contains(srcLow, "sumbarkita"):
-			item.PortalDomain = "sumbarkita.id"
 		case strings.Contains(srcLow, "antara"):
 			item.PortalDomain = "sumbar.antaranews.com"
 		default:
-			item.PortalDomain = "dispar.sumbarprov.go.id"
+			item.PortalDomain = "admin.wisgo.id"
 		}
 	}
-	if strings.TrimSpace(item.SourceURL) == "" {
-		if item.PortalDomain == "sumbarkita.id" {
-			item.SourceURL = "https://sumbarkita.id/"
-		} else if item.PortalDomain == "sumbar.antaranews.com" {
-			item.SourceURL = "https://sumbar.antaranews.com/"
-		}
+	if strings.TrimSpace(item.SourceURL) == "" && item.PortalDomain == "sumbar.antaranews.com" {
+		item.SourceURL = "https://sumbar.antaranews.com/"
 	}
 	if strings.TrimSpace(item.PublishedAt) == "" {
 		item.PublishedAt = time.Now().Format(time.RFC3339)
@@ -519,9 +516,16 @@ func (r *inMemoryRepository) SyncLivePortalNews() ([]models.SosNewsItem, int) {
 	defer r.mu.Unlock()
 
 	r.newsLastSyncedAt = time.Now()
-	// Saat online & RSS pariwisata.xml berhasil ditarik: 100% tampilkan berita asli dari rss/pariwisata.xml
+	// Saat online & RSS pariwisata.xml berhasil ditarik: pertahankan berita inputan Admin
+	// di urutan atas, lalu gabungkan dengan berita live asli ANTARA Sumbar.
 	if len(liveItems) > 0 {
-		r.sosNews = liveItems
+		var adminItems []models.SosNewsItem
+		for _, n := range r.sosNews {
+			if !strings.HasPrefix(n.ID, "rss-") && !strings.HasPrefix(n.ID, "fallback-") {
+				adminItems = append(adminItems, n)
+			}
+		}
+		r.sosNews = append(adminItems, liveItems...)
 		r.hasLiveRSSNews = true
 	}
 

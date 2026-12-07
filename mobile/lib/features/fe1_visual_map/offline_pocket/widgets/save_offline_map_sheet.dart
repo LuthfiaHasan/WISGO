@@ -187,7 +187,7 @@ class _SaveOfflineMapSheetState extends State<_SaveOfflineMapSheet> {
                           ),
                         ),
                         Text(
-                          '${dest.cityRegency} • Peta + Rute OSRM + GPS Offline',
+                          '${dest.cityRegency} • Peta Area Radius + Posisi GPS Offline',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(

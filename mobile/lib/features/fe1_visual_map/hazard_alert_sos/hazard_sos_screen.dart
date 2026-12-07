@@ -32,7 +32,6 @@ class _HazardSosScreenState extends State<HazardSosScreen>
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
   bool _isLoading = true;
-  List<HazardAlertModel> _corridors = [];
   List<EmergencyContactModel> _officialContacts = [];
   List<SumbarNewsModel> _portalNews = [];
   BMKGNowcastStatusModel? _bmkgStatus;
@@ -130,17 +129,15 @@ class _HazardSosScreenState extends State<HazardSosScreen>
   Future<void> _loadHazards() async {
     setState(() => _isLoading = true);
     final results = await Future.wait([
-      _repository.getHazardAlerts(),
       _repository.getEmergencyContacts(),
       _repository.getSumbarDisasterNews(),
       _repository.getBMKGNowcastAlerts(),
     ]);
     if (!mounted) return;
     setState(() {
-      _corridors = results[0] as List<HazardAlertModel>;
-      _officialContacts = results[1] as List<EmergencyContactModel>;
-      _portalNews = results[2] as List<SumbarNewsModel>;
-      _bmkgStatus = results[3] as BMKGNowcastStatusModel;
+      _officialContacts = results[0] as List<EmergencyContactModel>;
+      _portalNews = results[1] as List<SumbarNewsModel>;
+      _bmkgStatus = results[2] as BMKGNowcastStatusModel;
       _bmkgLastSyncedAt = DateTime.now();
       _isLoading = false;
     });
@@ -178,21 +175,6 @@ class _HazardSosScreenState extends State<HazardSosScreen>
         backgroundColor: AppColors.green800,
       ),
     );
-  }
-
-  Color _severityColor(String severity) {
-    switch (severity.toLowerCase()) {
-      case 'awas tutup total':
-      case 'awas':
-        return Colors.red.shade700;
-      case 'siaga':
-        return AppColors.coral500;
-      case 'waspada':
-        return const Color(0xFFE89F3C);
-      case 'normal':
-      default:
-        return const Color(0xFF1E9E5A);
-    }
   }
 
   void _syncOfflineQueue() {
@@ -1542,29 +1524,9 @@ class _HazardSosScreenState extends State<HazardSosScreen>
   }
 
   List<Map<String, dynamic>> get _wisataDisasterNews {
-    final liveAlerts = _corridors.map((c) {
-      final cleanDetour = c.detourRoute.replaceFirst(
-        RegExp(r'^Alternatif:\s*', caseSensitive: false),
-        '',
-      );
-      return <String, dynamic>{
-        'category': c.severity.toLowerCase() == 'normal' ? 'Akses Wisata' : 'Info Jalur & Bencana',
-        'severity': c.severity.toUpperCase(),
-        'title': 'Kondisi Terkini ${c.location}',
-        'region': c.cityRegency.isNotEmpty ? c.cityRegency : 'Sumatera Barat',
-        'time': c.weatherStatus.isNotEmpty ? c.weatherStatus : 'Diperbarui hari ini',
-        'summary': c.message,
-        'advice': cleanDetour.isNotEmpty
-            ? 'Rute alternatif disarankan: $cleanDetour'
-            : 'Pantau terus perkembangan cuaca sebelum berangkat.',
-        'source': 'BPBD & Dispar Sumbar',
-        'portal_domain': 'bpbd.sumbarprov.go.id',
-        'source_url': 'https://bpbd.sumbarprov.go.id/',
-        'color': _severityColor(c.severity),
-      };
-    }).toList();
-
-    final portalArticles = _portalNews.map((n) {
+    // Murni Live RSS ANTARA Sumbar + Berita/Info Resmi Inputan Admin WISGO (tabel sos_news Supabase).
+    // 4 koridor hazard_alerts tetap khusus untuk Pantauan Jalur SOS, tidak dicampur sebagai dummy BPBD di Berita.
+    return _portalNews.map((n) {
       return <String, dynamic>{
         'category': n.category,
         'severity': n.severity,
@@ -1580,8 +1542,6 @@ class _HazardSosScreenState extends State<HazardSosScreen>
         'color': _newsSeverityColor(n.severity),
       };
     }).toList();
-
-    return <Map<String, dynamic>>[...portalArticles, ...liveAlerts];
   }
 
   SumbarNewsModel _mapToNewsModel(Map<String, dynamic> news, int index) {
@@ -1634,7 +1594,7 @@ class _HazardSosScreenState extends State<HazardSosScreen>
   Widget _buildPortalBadge(String portalDomain) {
     final isAntara = portalDomain.toLowerCase().contains('antara');
     final Color bg = isAntara ? const Color(0xFF991B1B) : AppColors.green800;
-    final String label = isAntara ? 'ANTARA Sumbar' : 'BPBD Sumbar';
+    final String label = isAntara ? 'ANTARA Sumbar' : 'Info Admin WISGO';
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),

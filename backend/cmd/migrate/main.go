@@ -109,6 +109,7 @@ func main() {
 		"migrations/000011_offline_maps_hybrid.sql",
 		"migrations/000012_challenges_system.sql",
 		"migrations/000012_destination_trails.sql",
+		"migrations/000013_sos_news.sql",
 		"migrations/000013_device_tokens_and_discovery_push.sql",
 		"migrations/000014_destination_submission_metadata.sql",
 		"migrations/000015_discovery_radius_setting.sql",

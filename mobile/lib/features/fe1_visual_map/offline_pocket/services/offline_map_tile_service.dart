@@ -16,6 +16,375 @@ import '../../map_explore_shunlu/services/osrm_route_service.dart';
 import '../../models/destination_model.dart';
 import 'offline_tile_store.dart';
 
+/// Satu langkah panduan arah belokan (Turn-by-Turn) yang disimpan permanen untuk Mode Offline.
+class CachedOfflineRouteStep {
+  final String instructionId;
+  final String instructionEn;
+  final String roadName;
+  final double distanceMeters;
+
+  const CachedOfflineRouteStep({
+    required this.instructionId,
+    required this.instructionEn,
+    required this.roadName,
+    required this.distanceMeters,
+  });
+
+  String get instruction => AppLocale.isEn ? instructionEn : instructionId;
+
+  String get formattedDistance {
+    if (distanceMeters >= 1000) {
+      return '${(distanceMeters / 1000).toStringAsFixed(1)} km';
+    }
+    return '${distanceMeters.round()} m';
+  }
+
+  Map<String, dynamic> toJson() => {
+        'instruction_id': instructionId,
+        'instruction_en': instructionEn,
+        'road_name': roadName,
+        'distance_meters': distanceMeters,
+      };
+
+  factory CachedOfflineRouteStep.fromJson(Map<String, dynamic> json) {
+    return CachedOfflineRouteStep(
+      instructionId: json['instruction_id'] as String? ?? 'Lanjutkan perjalanan',
+      instructionEn: json['instruction_en'] as String? ?? 'Continue',
+      roadName: json['road_name'] as String? ?? '',
+      distanceMeters: (json['distance_meters'] as num?)?.toDouble() ?? 0.0,
+    );
+  }
+}
+
+/// Rute jalan raya OSRM yang diunduh saat online dan disimpan permanen agar tetap terlihat saat offline.
+class CachedOfflineRoute {
+  final LatLng origin;
+  final LatLng destination;
+  final List<LatLng> points;
+  final double distanceKm;
+  final int durationMinutes;
+  final List<CachedOfflineRouteStep> steps;
+  final DateTime cachedAt;
+
+  const CachedOfflineRoute({
+    required this.origin,
+    required this.destination,
+    required this.points,
+    required this.distanceKm,
+    required this.durationMinutes,
+    required this.steps,
+    required this.cachedAt,
+  });
+
+  String get formattedDistance => '${distanceKm.toStringAsFixed(1)} km';
+
+  String get formattedDuration {
+    if (durationMinutes >= 60) {
+      final h = durationMinutes ~/ 60;
+      final m = durationMinutes % 60;
+      return m > 0 ? '$h jam $m mnt' : '$h jam';
+    }
+    return '$durationMinutes mnt';
+  }
+
+  static List<LatLng> _downsamplePoints(List<LatLng> raw, {int maxPoints = 220}) {
+    if (raw.length <= maxPoints) return raw;
+    final out = <LatLng>[raw.first];
+    final step = (raw.length - 1) / (maxPoints - 1);
+    for (int i = 1; i < maxPoints - 1; i++) {
+      final idx = (i * step).round().clamp(1, raw.length - 2);
+      out.add(raw[idx]);
+    }
+    out.add(raw.last);
+    return out;
+  }
+
+  static double _round5(double v) => (v * 100000).round() / 100000.0;
+
+  factory CachedOfflineRoute.fromRoadRouteOption({
+    required LatLng origin,
+    required LatLng destination,
+    required RoadRouteOption option,
+  }) {
+    final compactPoints = _downsamplePoints(option.points);
+    return CachedOfflineRoute(
+      origin: origin,
+      destination: destination,
+      points: compactPoints,
+      distanceKm: option.distanceKm,
+      durationMinutes: option.durationMinutes,
+      steps: option.steps
+          .take(25)
+          .map(
+            (s) => CachedOfflineRouteStep(
+              instructionId: s.instructionId,
+              instructionEn: s.instructionEn,
+              roadName: s.roadName,
+              distanceMeters: s.distanceMeters,
+            ),
+          )
+          .toList(),
+      cachedAt: DateTime.now(),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'origin': [_round5(origin.latitude), _round5(origin.longitude)],
+        'destination': [
+          _round5(destination.latitude),
+          _round5(destination.longitude),
+        ],
+        'points': points
+            .map((p) => [_round5(p.latitude), _round5(p.longitude)])
+            .toList(),
+        'distance_km': distanceKm,
+        'duration_minutes': durationMinutes,
+        'steps': steps.map((s) => s.toJson()).toList(),
+        'cached_at': cachedAt.toIso8601String(),
+      };
+
+  factory CachedOfflineRoute.fromJson(Map<String, dynamic> json) {
+    LatLng parsePair(dynamic raw, LatLng fallback) {
+      if (raw is List && raw.length >= 2) {
+        return LatLng(
+          (raw[0] as num).toDouble(),
+          (raw[1] as num).toDouble(),
+        );
+      }
+      return fallback;
+    }
+
+    final rawPoints = (json['points'] as List<dynamic>? ?? const []);
+    final parsedPoints = <LatLng>[];
+    for (final p in rawPoints) {
+      if (p is List && p.length >= 2) {
+        parsedPoints.add(
+          LatLng((p[0] as num).toDouble(), (p[1] as num).toDouble()),
+        );
+      }
+    }
+    final rawSteps = (json['steps'] as List<dynamic>? ?? const []);
+    return CachedOfflineRoute(
+      origin: parsePair(
+        json['origin'],
+        NetworkGpsMonitorService.kDefaultPadangPosition,
+      ),
+      destination: parsePair(
+        json['destination'],
+        NetworkGpsMonitorService.kDefaultPadangPosition,
+      ),
+      points: parsedPoints,
+      distanceKm: (json['distance_km'] as num?)?.toDouble() ?? 0.0,
+      durationMinutes: (json['duration_minutes'] as num?)?.toInt() ?? 0,
+      steps: rawSteps
+          .whereType<Map<String, dynamic>>()
+          .map(CachedOfflineRouteStep.fromJson)
+          .toList(),
+      cachedAt: DateTime.tryParse(json['cached_at'] as String? ?? '') ??
+          DateTime.now(),
+    );
+  }
+}
+
+/// Satu Pos / Checkpoint penting di sepanjang jalur jalan kaki / trekking wisata terpencil.
+class OfflineTrailCheckpoint {
+  final String name;
+  final String type; // trailhead | checkpoint | water | danger | destination
+  final LatLng point;
+  final double kmFromStart;
+  final String note;
+
+  const OfflineTrailCheckpoint({
+    required this.name,
+    required this.type,
+    required this.point,
+    required this.kmFromStart,
+    this.note = '',
+  });
+
+  Map<String, dynamic> toJson() => {
+        'name': name,
+        'type': type,
+        'lat': point.latitude,
+        'lng': point.longitude,
+        'km_from_start': kmFromStart,
+        'note': note,
+      };
+
+  factory OfflineTrailCheckpoint.fromJson(Map<String, dynamic> json) {
+    return OfflineTrailCheckpoint(
+      name: json['name'] as String? ?? 'Pos Trekking',
+      type: json['type'] as String? ?? 'checkpoint',
+      point: LatLng(
+        (json['lat'] as num?)?.toDouble() ?? -0.55,
+        (json['lng'] as num?)?.toDouble() ?? 100.45,
+      ),
+      kmFromStart: (json['km_from_start'] as num?)?.toDouble() ?? 0.0,
+      note: json['note'] as String? ?? '',
+    );
+  }
+}
+
+/// Jalur Trekking Kurasi (Tahap 2: Jalan Kaki dari Posko / Parkiran Terakhir menuju Destinasi).
+/// Tersimpan 100% permanen di HP untuk navigasi hutan/lembah tanpa sinyal + Off-Trail Alert.
+class CachedTrekkingTrail {
+  final String id;
+  final String destinationId;
+  final String trailName;
+  final String trailheadName;
+  final LatLng trailhead;
+  final double distanceKm;
+  final int estimatedWalkMinutes;
+  final int elevationGainM;
+  final String difficulty;
+  final bool guideRequired;
+  final String waterSourcesNote;
+  final String safetyNotes;
+  final List<LatLng> waypoints;
+  final List<OfflineTrailCheckpoint> checkpoints;
+
+  const CachedTrekkingTrail({
+    required this.id,
+    required this.destinationId,
+    required this.trailName,
+    required this.trailheadName,
+    required this.trailhead,
+    required this.distanceKm,
+    required this.estimatedWalkMinutes,
+    this.elevationGainM = 0,
+    this.difficulty = 'Sedang',
+    this.guideRequired = false,
+    this.waterSourcesNote = '',
+    this.safetyNotes = '',
+    required this.waypoints,
+    required this.checkpoints,
+  });
+
+  String get formattedDuration {
+    if (estimatedWalkMinutes >= 60) {
+      final h = estimatedWalkMinutes ~/ 60;
+      final m = estimatedWalkMinutes % 60;
+      return m > 0 ? '$h jam $m mnt jalan kaki' : '$h jam jalan kaki';
+    }
+    return '$estimatedWalkMinutes mnt jalan kaki';
+  }
+
+  /// Menghitung titik terdekat di sepanjang segmen jalur setapak & jarak deviasi (meter)
+  /// untuk memicu **Off-Trail Alert** bila wisatawan melenceng > 60 meter dari jalur.
+  ({LatLng nearestPoint, double distanceMeters}) nearestPointAndDistanceMeters(
+    LatLng pos,
+  ) {
+    if (waypoints.isEmpty) {
+      return (
+        nearestPoint: trailhead,
+        distanceMeters:
+            NetworkGpsMonitorService.distanceKmBetween(pos, trailhead) * 1000.0,
+      );
+    }
+    if (waypoints.length == 1) {
+      return (
+        nearestPoint: waypoints.first,
+        distanceMeters:
+            NetworkGpsMonitorService.distanceKmBetween(pos, waypoints.first) *
+                1000.0,
+      );
+    }
+
+    LatLng bestPoint = waypoints.first;
+    double bestDistM = double.infinity;
+    final cosLat = math.cos(pos.latitude * math.pi / 180.0).abs().clamp(0.2, 1.0);
+
+    for (int i = 0; i < waypoints.length - 1; i++) {
+      final a = waypoints[i];
+      final b = waypoints[i + 1];
+
+      // Proyeksi lokal Euclidean berbobot cos(lat) (akurat hingga <1m di skala <50km)
+      final ax = a.longitude * cosLat;
+      final ay = a.latitude;
+      final bx = b.longitude * cosLat;
+      final by = b.latitude;
+      final px = pos.longitude * cosLat;
+      final py = pos.latitude;
+
+      final dx = bx - ax;
+      final dy = by - ay;
+      final lenSq = dx * dx + dy * dy;
+      final t = lenSq == 0
+          ? 0.0
+          : (((px - ax) * dx + (py - ay) * dy) / lenSq).clamp(0.0, 1.0);
+
+      final proj = LatLng(
+        a.latitude + t * (b.latitude - a.latitude),
+        a.longitude + t * (b.longitude - a.longitude),
+      );
+      final distM =
+          NetworkGpsMonitorService.distanceKmBetween(pos, proj) * 1000.0;
+      if (distM < bestDistM) {
+        bestDistM = distM;
+        bestPoint = proj;
+      }
+    }
+    return (nearestPoint: bestPoint, distanceMeters: bestDistM);
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'destination_id': destinationId,
+        'trail_name': trailName,
+        'trailhead_name': trailheadName,
+        'trailhead_lat': trailhead.latitude,
+        'trailhead_lng': trailhead.longitude,
+        'distance_km': distanceKm,
+        'estimated_walk_minutes': estimatedWalkMinutes,
+        'elevation_gain_m': elevationGainM,
+        'difficulty': difficulty,
+        'guide_required': guideRequired,
+        'water_sources_note': waterSourcesNote,
+        'safety_notes': safetyNotes,
+        'waypoints': waypoints.map((p) => [p.latitude, p.longitude]).toList(),
+        'checkpoints': checkpoints.map((c) => c.toJson()).toList(),
+      };
+
+  factory CachedTrekkingTrail.fromJson(Map<String, dynamic> json) {
+    final rawWp = json['waypoints'] as List<dynamic>? ?? const [];
+    final parsedWp = <LatLng>[];
+    for (final p in rawWp) {
+      if (p is List && p.length >= 2) {
+        parsedWp.add(
+          LatLng((p[0] as num).toDouble(), (p[1] as num).toDouble()),
+        );
+      }
+    }
+    final rawCp = json['checkpoints'] as List<dynamic>? ?? const [];
+    final parsedCp = rawCp
+        .whereType<Map<String, dynamic>>()
+        .map(OfflineTrailCheckpoint.fromJson)
+        .toList();
+    final thLat = (json['trailhead_lat'] as num?)?.toDouble() ??
+        (parsedWp.isNotEmpty ? parsedWp.first.latitude : -0.55);
+    final thLng = (json['trailhead_lng'] as num?)?.toDouble() ??
+        (parsedWp.isNotEmpty ? parsedWp.first.longitude : 100.45);
+    return CachedTrekkingTrail(
+      id: json['id'] as String? ?? 'trail-curated',
+      destinationId: json['destination_id'] as String? ?? '',
+      trailName: json['trail_name'] as String? ?? 'Jalur Trekking Wisata',
+      trailheadName:
+          json['trailhead_name'] as String? ?? 'Posko / Parkiran Terakhir',
+      trailhead: LatLng(thLat, thLng),
+      distanceKm: (json['distance_km'] as num?)?.toDouble() ?? 1.5,
+      estimatedWalkMinutes:
+          (json['estimated_walk_minutes'] as num?)?.toInt() ?? 35,
+      elevationGainM: (json['elevation_gain_m'] as num?)?.toInt() ?? 0,
+      difficulty: json['difficulty'] as String? ?? 'Sedang',
+      guideRequired: json['guide_required'] as bool? ?? false,
+      waterSourcesNote: json['water_sources_note'] as String? ?? '',
+      safetyNotes: json['safety_notes'] as String? ?? '',
+      waypoints: parsedWp,
+      checkpoints: parsedCp,
+    );
+  }
+}
+
 /// 3 pilihan gaya peta Mapbox yang dapat diunduh & dipakai saat offline.
 /// Default ringan: `medan` (kontur wisata alam & jalan). Pengguna dapat memilih
 /// 1 gaya (hemat memori) atau kombinasi 2–3 gaya sekaligus.
@@ -66,6 +435,46 @@ enum OfflineMapStyle {
         return MapboxConfig.satelliteStreetsTileUrl;
     }
   }
+
+  static OfflineMapStyle fromKey(String raw) {
+    final k = raw.trim().toLowerCase();
+    for (final s in OfflineMapStyle.values) {
+      if (s.key == k) return s;
+    }
+    return OfflineMapStyle.medan;
+  }
+}
+
+/// Katalog wilayah siap unduh dari Backend Hybrid (`GET /api/v1/offline-maps/regions`).
+class OfflineRegionPreset {
+  final String id;
+  final String name;
+  final String regency;
+  final String category;
+  final String description;
+  final String imageUrl;
+  final String entryFee;
+  final LatLng center;
+  final double defaultRadiusKm;
+  final bool isCurrentLocationPreset;
+  final bool isBlankSpotZone;
+  final String signalStatus;
+
+  const OfflineRegionPreset({
+    required this.id,
+    required this.name,
+    required this.regency,
+    this.category = 'Alam & Geopark',
+    this.description =
+        'Peta offline & informasi lengkap destinasi siap diakses 100% tanpa sinyal.',
+    required this.imageUrl,
+    this.entryFee = 'Gratis',
+    required this.center,
+    this.defaultRadiusKm = 15.0,
+    this.isCurrentLocationPreset = false,
+    this.isBlankSpotZone = false,
+    this.signalStatus = '4G Normal',
+  });
 }
 
 /// Satu langkah panduan arah belokan (Turn-by-Turn) yang disimpan permanen untuk Mode Offline.
@@ -471,7 +880,8 @@ class OfflineRegionPreset {
 
 
 /// Data lengkap 1 lokasi/kawasan peta yang sudah disimpan untuk Mode Offline.
-/// Menyimpan koordinat, radius cakupan (5–100 km), gaya peta tersimpan, info wisata, jumlah tile, & ukuran byte.
+/// Menyimpan koordinat, radius cakupan (5–100 km), info wisata, rute OSRM offline,
+/// status sinkronisasi Backend Hybrid, jumlah tile, & ukuran byte.
 class DownloadedMapArea {
   final String id;
   final String name;
@@ -554,6 +964,7 @@ class DownloadedMapArea {
     int? tileCount,
     int? sizeBytes,
     DateTime? downloadedAt,
+    List<OfflineMapStyle>? downloadedStyles,
     bool? needsLocalDownload,
     bool? syncedToBackend,
     CachedOfflineRoute? cachedRoute,
@@ -576,6 +987,7 @@ class DownloadedMapArea {
       tileCount: tileCount ?? this.tileCount,
       sizeBytes: sizeBytes ?? this.sizeBytes,
       downloadedAt: downloadedAt ?? this.downloadedAt,
+      downloadedStyles: downloadedStyles ?? this.downloadedStyles,
       needsLocalDownload: needsLocalDownload ?? this.needsLocalDownload,
       syncedToBackend: syncedToBackend ?? this.syncedToBackend,
       cachedRoute: cachedRoute ?? this.cachedRoute,
@@ -601,6 +1013,7 @@ class DownloadedMapArea {
         'tile_count': tileCount,
         'size_bytes': sizeBytes,
         'downloaded_at': downloadedAt.toIso8601String(),
+        'downloaded_styles': effectiveStyles.map((s) => s.key).toList(),
         'needs_local_download': needsLocalDownload,
         'synced_to_backend': syncedToBackend,
         if (cachedRoute != null) 'cached_route': cachedRoute!.toJson(),
@@ -613,6 +1026,13 @@ class DownloadedMapArea {
     final routeRaw = json['cached_route'];
     final walkRaw = json['walking_route'];
     final trailRaw = json['trekking_trail'];
+    final rawStyles = json['downloaded_styles'];
+    final parsedStyles = rawStyles is List
+        ? rawStyles
+            .map((e) => OfflineMapStyle.fromKey(e.toString()))
+            .toSet()
+            .toList()
+        : const [OfflineMapStyle.medan];
     return DownloadedMapArea(
       id: json['id'] as String? ?? json['area_id'] as String? ?? 'area-unknown',
       name: json['name'] as String? ??
@@ -637,6 +1057,8 @@ class DownloadedMapArea {
       downloadedAt:
           DateTime.tryParse(json['downloaded_at'] as String? ?? '') ??
               DateTime.now(),
+      downloadedStyles:
+          parsedStyles.isEmpty ? const [OfflineMapStyle.medan] : parsedStyles,
       needsLocalDownload: json['needs_local_download'] as bool? ?? false,
       syncedToBackend: json['synced_to_backend'] as bool? ?? false,
       cachedRoute: routeRaw is Map<String, dynamic>
@@ -1469,121 +1891,6 @@ class OfflineMapTileService extends ChangeNotifier {
     return null;
   }
 
-  Future<
-      ({
-        String? description,
-        String? emergencyTips,
-        CachedTrekkingTrail? trekkingTrail,
-      })> _fetchDestinationOfflineBundleInfo(
-    String areaId,
-    String areaName,
-    double radiusKm,
-  ) async {
-    final fallbackTrail = fallbackCuratedTrail(areaId, areaName);
-    if (NetworkGpsMonitorService.instance.isOffline ||
-        areaId == 'gps-current' ||
-        areaId.trim().isEmpty) {
-      return (
-        description: null,
-        emergencyTips: null,
-        trekkingTrail: fallbackTrail,
-      );
-    }
-    try {
-      final encodedId = Uri.encodeComponent(areaId);
-      final uri = Uri.parse(
-        '${ApiConfig.baseUrl}/destinations/$encodedId/offline-bundle?radius_km=${radiusKm.toStringAsFixed(0)}',
-      );
-      final resp = await http
-          .get(uri, headers: _apiHeaders())
-          .timeout(const Duration(seconds: 4));
-      if (resp.statusCode == 200) {
-        final decoded = jsonDecode(utf8.decode(resp.bodyBytes));
-        if (decoded is Map<String, dynamic>) {
-          final dest = decoded['destination'] as Map<String, dynamic>?;
-          final desc = dest?['description'] as String?;
-          final rawTips = decoded['safety_tips'] ?? decoded['emergency_tips'];
-          String? tips;
-          if (rawTips is List && rawTips.isNotEmpty) {
-            tips = rawTips.take(2).map((e) => e.toString()).join(' • ');
-          } else if (rawTips is String && rawTips.isNotEmpty) {
-            tips = rawTips;
-          }
-          final rawTrail = decoded['trekking_trail'];
-          final parsedTrail = rawTrail is Map<String, dynamic>
-              ? CachedTrekkingTrail.fromJson(rawTrail)
-              : fallbackTrail;
-          return (
-            description: desc,
-            emergencyTips: tips,
-            trekkingTrail: parsedTrail,
-          );
-        }
-      }
-
-      // Coba endpoint langsung /destinations/:id/trail jika bundle belum ketemu
-      final trailUri =
-          Uri.parse('${ApiConfig.baseUrl}/destinations/$encodedId/trail');
-      final trailResp = await http
-          .get(trailUri, headers: _apiHeaders())
-          .timeout(const Duration(seconds: 4));
-      if (trailResp.statusCode == 200) {
-        final decoded = jsonDecode(utf8.decode(trailResp.bodyBytes));
-        if (decoded is Map<String, dynamic> &&
-            decoded['trail'] is Map<String, dynamic>) {
-          return (
-            description: null,
-            emergencyTips: null,
-            trekkingTrail: CachedTrekkingTrail.fromJson(
-              decoded['trail'] as Map<String, dynamic>,
-            ),
-          );
-        }
-      }
-    } catch (_) {}
-    return (
-      description: null,
-      emergencyTips: null,
-      trekkingTrail: fallbackTrail,
-    );
-  }
-
-  /// Mengambil & menyimpan rute jalan raya (`driving`) atau rute jalan kaki (`walking`)
-  /// saat pengguna mengunduh peta ketika masih online.
-  Future<CachedOfflineRoute?> _fetchAndCacheOfflineRoute({
-    required String areaId,
-    required LatLng destination,
-    String profile = 'driving',
-  }) async {
-    if (NetworkGpsMonitorService.instance.isOffline ||
-        areaId == 'gps-current') {
-      return null;
-    }
-    final monitor = NetworkGpsMonitorService.instance;
-    final origin = monitor.currentPosition;
-    final straightDistKm =
-        NetworkGpsMonitorService.distanceKmBetween(origin, destination);
-    final maxDistKm = profile == 'walking' ? 25.0 : 400.0;
-    if (straightDistKm < 0.15 || straightDistKm > maxDistKm) {
-      return null;
-    }
-    try {
-      final routes = await OsrmRouteService.fetchRoutes(
-        origin: origin,
-        destination: destination,
-        profile: profile,
-      ).timeout(const Duration(seconds: 7));
-      if (routes != null && routes.isNotEmpty) {
-        return CachedOfflineRoute.fromRoadRouteOption(
-          origin: origin,
-          destination: destination,
-          option: routes.first,
-        );
-      }
-    } catch (_) {}
-    return null;
-  }
-
   /// Cek apakah sebuah destinasi/area sudah siap offline (tile sudah terunduh di HP ini).
   bool isAreaDownloaded(String areaId, {String? areaName}) {
     final normId = areaId.trim().toLowerCase();
@@ -1764,8 +2071,95 @@ class OfflineMapTileService extends ChangeNotifier {
     return tiles;
   }
 
+  /// Menghitung daftar ubin Base Overview Sumatera Barat (`z7–z9`, ~33 tile / ~0,5 MB)
+  /// yang diunduh sekali dan dipakai bersama semua peta offline agar saat zoom out
+  /// lintas kota (misal Padang ↔ Lembah Harau) layar tidak pernah polos.
+  List<({int z, int x, int y})> computeSumbarOverviewTiles() {
+    const north = 0.7;
+    const south = -2.2;
+    const west = 99.4;
+    const east = 101.8;
+    final tiles = <({int z, int x, int y})>[];
+    for (int z = 7; z <= 9; z++) {
+      final topLeft = _latLngToTile(north, west, z);
+      final bottomRight = _latLngToTile(south, east, z);
+      final minX = math.min(topLeft.x, bottomRight.x);
+      final maxX = math.max(topLeft.x, bottomRight.x);
+      final minY = math.min(topLeft.y, bottomRight.y);
+      final maxY = math.max(topLeft.y, bottomRight.y);
+      for (int x = minX; x <= maxX; x++) {
+        for (int y = minY; y <= maxY; y++) {
+          tiles.add((z: z, x: x, y: y));
+        }
+      }
+    }
+    return tiles;
+  }
+
+  /// Menghitung ubin tajam zoom tinggi (`z15`) KHUSUS di sepanjang koridor jalur setapak trekking
+  /// (+1 ubin bantalan di sekitar titik jalur, dibatasi maksimal 45 ubin ≈ 0,4–0,7 MB)
+  /// agar kontur bukit, sungai, dan jalur hutan Mapbox Outdoors tampil sangat jelas.
+  List<({int z, int x, int y})> computeTrailCorridorTiles(
+    List<LatLng> waypoints, {
+    int zoom = 15,
+    int maxTiles = 45,
+  }) {
+    if (waypoints.length < 2) return const [];
+    final seen = <String>{};
+    final out = <({int z, int x, int y})>[];
+    final maxIdx = math.pow(2.0, zoom).toInt() - 1;
+
+    void addAround(LatLng pt) {
+      final c = _latLngToTile(pt.latitude, pt.longitude, zoom);
+      for (int dx = -1; dx <= 1; dx++) {
+        for (int dy = -1; dy <= 1; dy++) {
+          if (out.length >= maxTiles) return;
+          final tx = (c.x + dx).clamp(0, maxIdx);
+          final ty = (c.y + dy).clamp(0, maxIdx);
+          final key = '$zoom/$tx/$ty';
+          if (seen.add(key)) {
+            out.add((z: zoom, x: tx, y: ty));
+          }
+        }
+      }
+    }
+
+    for (int i = 0; i < waypoints.length; i++) {
+      addAround(waypoints[i]);
+      if (i + 1 < waypoints.length) {
+        final mid = LatLng(
+          (waypoints[i].latitude + waypoints[i + 1].latitude) / 2.0,
+          (waypoints[i].longitude + waypoints[i + 1].longitude) / 2.0,
+        );
+        addAround(mid);
+      }
+      if (out.length >= maxTiles) break;
+    }
+    return out;
+  }
+
+  /// Menggabungkan daftar tile area + Base Overview Sumbar (`z7–z9`) + opsional koridor jalur z15.
+  List<({int z, int x, int y})> _mergeWithSumbarOverview(
+    List<({int z, int x, int y})> areaTiles, {
+    List<({int z, int x, int y})> extraTiles = const [],
+  }) {
+    final seen = <String>{};
+    final merged = <({int z, int x, int y})>[];
+    for (final t in [
+      ...computeSumbarOverviewTiles(),
+      ...areaTiles,
+      ...extraTiles,
+    ]) {
+      final k = '${t.z}/${t.x}/${t.y}';
+      if (seen.add(k)) {
+        merged.add(t);
+      }
+    }
+    return merged;
+  }
+
   /// Estimasi cepat jumlah tile & MB untuk radius 5 / 15 / 30 / 50 / 100 km
-  /// dan 1–3 pilihan gaya peta (Jalan / Medan / Satelit).
+  /// dan 1–3 pilihan gaya peta (Jalan / Medan / Satelit), sudah termasuk Base Overview Sumbar z7–z9.
   ({int tileCount, double estimatedMb, int minZoom, int maxZoom})
       estimateDownload({
     required LatLng center,
@@ -1774,26 +2168,28 @@ class OfflineMapTileService extends ChangeNotifier {
   }) {
     final effective = styles.isEmpty ? const {OfflineMapStyle.medan} : styles;
     final range = zoomRangeForRadius(radiusKm);
-    final baseList = computeTilesForRadius(
+    final areaList = computeTilesForRadius(
       center: center,
       radiusKm: radiusKm,
       minZoom: range.minZoom,
       maxZoom: range.maxZoom,
     );
+    final merged = _mergeWithSumbarOverview(areaList);
     final totalKb = effective.fold<double>(
       0.0,
-      (sum, style) => sum + (baseList.length * style.avgTileKb),
+      (sum, style) => sum + (merged.length * style.avgTileKb),
     );
     return (
-      tileCount: baseList.length * effective.length,
+      tileCount: merged.length * effective.length,
       estimatedMb: totalKb / 1024.0,
-      minZoom: range.minZoom,
+      minZoom: math.min(7, range.minZoom),
       maxZoom: range.maxZoom,
     );
   }
 
-  /// Mengunduh ubin peta Mapbox/Voyager untuk area, radius, & 1–3 gaya peta pilihan,
-  /// lalu menyimpannya ke daftar "Peta Lokasi Offline Saya".
+  /// Mengunduh murni ubin peta area dalam radius pilihan (1–3 gaya: Jalan / Medan / Satelit)
+  /// beserta Base Overview Sumbar (`z7–z9`), persist ke SharedPreferences, lalu menyinkronkan ke cloud.
+  /// Fokus murni pada Peta Area Offline + Posisi GPS Satelit (tanpa direction/rute OSRM).
   Future<int> downloadRegionTiles({
     required String areaId,
     required String areaName,
@@ -1806,7 +2202,7 @@ class OfflineMapTileService extends ChangeNotifier {
         'assets/images/gambar_asli/03_lembah_harau_sarasah_bunta.jpg',
     String entryFee = 'Rp 10.000',
     String description =
-        'Peta offline & informasi lengkap destinasi siap diakses 100% tanpa sinyal.',
+        'Peta area offline dalam radius pilihan siap dibuka tanpa sinyal untuk memantau posisi GPS Anda.',
     void Function(double progress, int done, int total)? onProgress,
   }) async {
     if (_isDownloading) return 0;
@@ -1815,28 +2211,32 @@ class OfflineMapTileService extends ChangeNotifier {
             ? const [OfflineMapStyle.medan]
             : OfflineMapStyle.values.where(styles.contains).toList())
         .toList();
-
-    final range = zoomRangeForRadius(radiusKm);
-    final baseTiles = computeTilesForRadius(
-      center: center,
-      radiusKm: radiusKm,
-      minZoom: range.minZoom,
-      maxZoom: range.maxZoom,
-    );
-    final jobs = <({OfflineMapStyle style, int z, int x, int y})>[
-      for (final style in selectedStyles)
-        for (final t in baseTiles)
-          (style: style, z: t.z, x: t.x, y: t.y),
-    ];
+    final styleNames = selectedStyles.map((s) => s.label).join('+');
 
     _isDownloading = true;
     _cancelRequested = false;
     _downloadProgress = 0.0;
     _downloadedInSession = 0;
-    _totalInSession = jobs.length;
-    final styleNames = selectedStyles.map((s) => s.label).join('+');
+    _totalInSession = 1;
     _activeDownloadLabel =
         '$areaName (${radiusKm.toStringAsFixed(0)} km • $styleNames)';
+    notifyListeners();
+
+    // Hitung gabungan tile: Base Overview Sumbar z7–z9 + Area Radius pilihan
+    final range = zoomRangeForRadius(radiusKm);
+    final areaTiles = computeTilesForRadius(
+      center: center,
+      radiusKm: radiusKm,
+      minZoom: range.minZoom,
+      maxZoom: range.maxZoom,
+    );
+    final baseTiles = _mergeWithSumbarOverview(areaTiles);
+    final jobs = <({OfflineMapStyle style, int z, int x, int y})>[
+      for (final style in selectedStyles)
+        for (final t in baseTiles)
+          (style: style, z: t.z, x: t.x, y: t.y),
+    ];
+    _totalInSession = jobs.length;
     notifyListeners();
 
     // 2. Ambil info bundle & jalur trekking destinasi dari Backend Hybrid (atau kurasi lokal)
@@ -1938,6 +2338,10 @@ class OfflineMapTileService extends ChangeNotifier {
           category: category,
           imageUrl: imageUrl,
           entryFee: entryFee,
+          description: description,
+          center: center,
+          radiusKm: radiusKm,
+          minZoom: math.min(7, range.minZoom),
           description: resolvedDescription,
           center: center,
           radiusKm: radiusKm,
@@ -1985,6 +2389,7 @@ class OfflineMapTileService extends ChangeNotifier {
   /// Mengunduh ulang ubin lokal untuk area yang dipulihkan dari cloud (perangkat lain).
   Future<int> downloadTilesForCloudArea(
     DownloadedMapArea area, {
+    Set<OfflineMapStyle>? styles,
     void Function(double progress, int done, int total)? onProgress,
   }) {
     return downloadRegionTiles(
@@ -1997,6 +2402,7 @@ class OfflineMapTileService extends ChangeNotifier {
       description: area.description,
       center: area.center,
       radiusKm: area.radiusKm,
+      styles: styles ?? area.effectiveStyles.toSet(),
       onProgress: onProgress,
     );
   }
@@ -2147,8 +2553,13 @@ class _WisgoCachedTileImageProvider
       return decode(buffer);
     }
 
-    // 2. Jika perangkat offline, langsung gunakan ubin krem halus tanpa hang jaringan
+    // 2. Jika perangkat offline: potong & perbesar ubin induk terdekat (z-1..z7) agar tidak pernah polos
     if (NetworkGpsMonitorService.instance.isOffline) {
+      final overzoomBytes = await _tryBuildOverzoomTileFromParent();
+      if (overzoomBytes != null && overzoomBytes.isNotEmpty) {
+        final buffer = await ui.ImmutableBuffer.fromUint8List(overzoomBytes);
+        return decode(buffer);
+      }
       final buffer = await ui.ImmutableBuffer.fromUint8List(fallbackBytes);
       return decode(buffer);
     }
@@ -2177,11 +2588,94 @@ class _WisgoCachedTileImageProvider
         return await decode(buffer);
       }
     } catch (_) {
-      // Fallback mulus bila jaringan putus mendadak saat memuat tile
+      // Fallback ke ubin induk bila jaringan putus mendadak saat memuat tile
     }
 
+    final overzoomBytes = await _tryBuildOverzoomTileFromParent();
+    if (overzoomBytes != null && overzoomBytes.isNotEmpty) {
+      final buffer = await ui.ImmutableBuffer.fromUint8List(overzoomBytes);
+      return decode(buffer);
+    }
     final buffer = await ui.ImmutableBuffer.fromUint8List(fallbackBytes);
     return decode(buffer);
+  }
+
+  /// Memotong & memperbesar bagian yang tepat dari ubin induk terdekat (z-1 .. z7)
+  /// agar saat zoom sangat dekat atau di pinggir area offline peta tidak pernah polos abu-abu.
+  Future<Uint8List?> _tryBuildOverzoomTileFromParent() async {
+    // Jika sedang di gaya lain yang belum diunduh saat offline, cek dulu ubin exact di 'medan'
+    if (styleKey != 'medan') {
+      final medanExact = await OfflineTileStore.readTile(
+        z,
+        x,
+        y,
+        styleKey: 'medan',
+      );
+      if (medanExact != null && medanExact.isNotEmpty) {
+        return medanExact;
+      }
+    }
+
+    for (int parentZ = z - 1; parentZ >= 7; parentZ--) {
+      final dz = z - parentZ;
+      if (dz > 6) break;
+      final px = x >> dz;
+      final py = y >> dz;
+      Uint8List? parentBytes = await OfflineTileStore.readTile(
+        parentZ,
+        px,
+        py,
+        styleKey: styleKey,
+      );
+      if ((parentBytes == null || parentBytes.isEmpty) && styleKey != 'medan') {
+        parentBytes = await OfflineTileStore.readTile(
+          parentZ,
+          px,
+          py,
+          styleKey: 'medan',
+        );
+      }
+      if (parentBytes == null || parentBytes.isEmpty) continue;
+
+      ui.Codec? parentCodec;
+      ui.Image? parentImg;
+      ui.Image? croppedImg;
+      try {
+        parentCodec = await ui.instantiateImageCodec(parentBytes);
+        final frame = await parentCodec.getNextFrame();
+        parentImg = frame.image;
+
+        final scale = 1 << dz;
+        final subX = x - (px * scale);
+        final subY = y - (py * scale);
+        final srcW = parentImg.width / scale;
+        final srcH = parentImg.height / scale;
+        final srcRect = Rect.fromLTWH(subX * srcW, subY * srcH, srcW, srcH);
+        const outSize = 256.0;
+        const dstRect = Rect.fromLTWH(0, 0, outSize, outSize);
+
+        final recorder = ui.PictureRecorder();
+        final canvas = ui.Canvas(recorder, dstRect);
+        final paint = ui.Paint()..filterQuality = ui.FilterQuality.medium;
+        canvas.drawImageRect(parentImg, srcRect, dstRect, paint);
+        final picture = recorder.endRecording();
+        croppedImg = await picture.toImage(outSize.toInt(), outSize.toInt());
+        picture.dispose();
+        final byteData = await croppedImg.toByteData(
+          format: ui.ImageByteFormat.png,
+        );
+        if (byteData != null) {
+          return byteData.buffer.asUint8List();
+        }
+      } catch (_) {
+        // Coba parent zoom lebih rendah bila decode gagal
+      } finally {
+        croppedImg?.dispose();
+        parentImg?.dispose();
+        parentCodec?.dispose();
+      }
+    }
+    return null;
   }
 
   @override
