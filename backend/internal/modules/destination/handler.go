@@ -63,6 +63,14 @@ func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	rg.GET("/destinations/:id", h.GetDestinationByID)
 	rg.GET("/destinations/:id/tariffs", h.GetDestinationTariffs)
 	rg.GET("/destinations/:id/offline-bundle", h.GetOfflineBundle)
+	rg.GET("/offline-maps/regions", h.GetOfflineMapRegions)
+	rg.GET("/offline-maps/estimate", h.GetOfflineMapEstimate)
+	rg.GET("/offline-maps/trails", h.GetAllDestinationTrails)
+	rg.GET("/offline-maps/my-areas", h.GetUserOfflineMaps)
+	rg.POST("/offline-maps/my-areas", h.PostSaveUserOfflineMap)
+	rg.DELETE("/offline-maps/my-areas/:id", h.DeleteUserOfflineMap)
+	rg.GET("/destinations/:id/trail", h.GetDestinationTrail)
+	rg.POST("/destinations/:id/trail", h.PostUpsertDestinationTrail)
 	if !h.skipReviewRoutes {
 		rg.GET("/destinations/:id/reviews", h.GetDestinationReviews)
 		rg.POST("/destinations/:id/reviews", h.PostDestinationReview)
@@ -275,6 +283,7 @@ func (h *Handler) GetDestinationTariffs(c *gin.Context) {
 }
 
 // GetOfflineBundle menangani GET /api/v1/destinations/:id/offline-bundle & GET /api/v1/destinations/offline-bundle
+// Mendukung ?radius_km=5|15|30|50|100 untuk menghitung map_pack (bbox, zoom adaptif, estimasi ubin/MB, & tile URL)
 func (h *Handler) GetOfflineBundle(c *gin.Context) {
 	id := strings.TrimSpace(c.Param("id"))
 	if id == "" {
@@ -283,7 +292,13 @@ func (h *Handler) GetOfflineBundle(c *gin.Context) {
 	if id == "" {
 		id = "dest-001"
 	}
-	res, err := h.service.GetOfflineBundle(id)
+	radiusKm := 15.0
+	if rStr := strings.TrimSpace(c.Query("radius_km")); rStr != "" {
+		if parsed, err := strconv.ParseFloat(rStr, 64); err == nil && parsed > 0 {
+			radiusKm = parsed
+		}
+	}
+	res, err := h.service.GetOfflineBundleWithRadius(id, radiusKm)
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{
 			"status":  "error",
@@ -292,6 +307,140 @@ func (h *Handler) GetOfflineBundle(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, res)
+}
+
+// GetOfflineMapRegions GET /api/v1/offline-maps/regions
+func (h *Handler) GetOfflineMapRegions(c *gin.Context) {
+	regions := h.service.GetOfflineMapRegions()
+	mapboxToken := ResolveMapboxPublicToken()
+	provider, tileURL := ResolveActiveOfflineTileConfig()
+	c.JSON(http.StatusOK, gin.H{
+		"status":              "ok",
+		"download_strategy":   "HYBRID_CLIENT_TILE_DOWNLOAD",
+		"mapbox_enabled":      mapboxToken != "",
+		"mapbox_public_token": mapboxToken,
+		"active_provider":     provider,
+		"active_tile_url":     tileURL,
+		"supported_radii_km":  SupportedOfflineRadiiKm,
+		"total_regions":       len(regions),
+		"regions":             regions,
+	})
+}
+
+// GetOfflineMapEstimate GET /api/v1/offline-maps/estimate?destination_id=...&lat=...&lng=...&radius_km=30
+func (h *Handler) GetOfflineMapEstimate(c *gin.Context) {
+	destID := strings.TrimSpace(c.Query("destination_id"))
+	_, lat, lng := parseGPS(c)
+	radiusKm := 15.0
+	if rStr := strings.TrimSpace(c.Query("radius_km")); rStr != "" {
+		if parsed, err := strconv.ParseFloat(rStr, 64); err == nil && parsed > 0 {
+			radiusKm = parsed
+		}
+	}
+	pack, label := h.service.EstimateOfflineMapArea(destID, lat, lng, radiusKm)
+	c.JSON(http.StatusOK, gin.H{
+		"status":   "ok",
+		"label":    label,
+		"map_pack": pack,
+	})
+}
+
+// GetUserOfflineMaps GET /api/v1/offline-maps/my-areas?user_id=...
+func (h *Handler) GetUserOfflineMaps(c *gin.Context) {
+	userID := strings.TrimSpace(c.Query("user_id"))
+	summary := h.service.ListUserOfflineMaps(userID)
+	c.JSON(http.StatusOK, summary)
+}
+
+// PostSaveUserOfflineMap POST /api/v1/offline-maps/my-areas
+func (h *Handler) PostSaveUserOfflineMap(c *gin.Context) {
+	var req SaveUserOfflineMapRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"status":  "error",
+			"message": "Payload tidak valid: sertakan minimal 'area_id' dan 'area_name'.",
+		})
+		return
+	}
+	saved, err := h.service.UpsertUserOfflineMap(req)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusCreated, gin.H{
+		"status":  "saved",
+		"table":   "user_offline_maps",
+		"message": fmt.Sprintf("Peta offline '%s' (Radius %.0f km, %d ubin) berhasil disinkronkan ke cloud.", saved.AreaName, saved.RadiusKm, saved.TileCount),
+		"area":    saved,
+	})
+}
+
+// DeleteUserOfflineMap DELETE /api/v1/offline-maps/my-areas/:id?user_id=...
+func (h *Handler) DeleteUserOfflineMap(c *gin.Context) {
+	id := strings.TrimSpace(c.Param("id"))
+	userID := strings.TrimSpace(c.Query("user_id"))
+	if err := h.service.DeleteUserOfflineMap(id, userID); err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"status": "error", "message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"status":  "deleted",
+		"id":      id,
+		"message": fmt.Sprintf("Area peta offline '%s' berhasil dihapus dari daftar cloud.", id),
+	})
+}
+
+// GetAllDestinationTrails GET /api/v1/offline-maps/trails
+func (h *Handler) GetAllDestinationTrails(c *gin.Context) {
+	trails := h.service.ListDestinationTrails()
+	c.JSON(http.StatusOK, gin.H{
+		"status":       "ok",
+		"table":        "destination_trails",
+		"total_trails": len(trails),
+		"trails":       trails,
+	})
+}
+
+// GetDestinationTrail GET /api/v1/destinations/:id/trail
+func (h *Handler) GetDestinationTrail(c *gin.Context) {
+	id := strings.TrimSpace(c.Param("id"))
+	trail, ok := h.service.GetDestinationTrail(id)
+	if !ok || trail == nil {
+		c.JSON(http.StatusNotFound, gin.H{
+			"status":  "not_found",
+			"message": "Belum ada jalur trekking kurasi untuk destinasi ini; gunakan mode routing jalan kaki otomatis.",
+		})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"status": "ok",
+		"table":  "destination_trails",
+		"trail":  trail,
+	})
+}
+
+// PostUpsertDestinationTrail POST /api/v1/destinations/:id/trail
+func (h *Handler) PostUpsertDestinationTrail(c *gin.Context) {
+	id := strings.TrimSpace(c.Param("id"))
+	var req UpsertDestinationTrailRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"status":  "error",
+			"message": "Payload jalur trekking tidak valid.",
+		})
+		return
+	}
+	saved, err := h.service.UpsertDestinationTrail(id, req)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusCreated, gin.H{
+		"status":  "saved",
+		"table":   "destination_trails",
+		"message": fmt.Sprintf("Jalur trekking '%s' (%.1f km, %d checkpoint) berhasil disimpan.", saved.TrailName, saved.DistanceKm, len(saved.Checkpoints)),
+		"trail":   saved,
+	})
 }
 
 // CreateHiddenGemTourist menangani POST /api/v1/destinations/hidden-gem oleh Wisatawan (Role: tourist / publik)
@@ -1317,16 +1466,81 @@ func (h *Handler) GetExplorerFootprintShareCardPNG(c *gin.Context) {
 }
 
 // PostSubmitClosureReport POST /api/v1/destinations/:id/report-closed & POST /api/v1/destinations/closure-reports
+// Mendukung JSON maupun multipart/form-data (upload file foto & video bukti lapangan nyata dari Mobile)
 func (h *Handler) PostSubmitClosureReport(c *gin.Context) {
 	destID := strings.TrimSpace(c.Param("id"))
 	var req CreateClosureReportRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{
-			"status":  "error",
-			"code":    "INVALID_CLOSURE_REPORT_PAYLOAD",
-			"message": "Payload laporan tidak valid: wajib menyertakan alasan penutupan (misal: GALODO / BANJIR) dan deskripsi kondisi lokasi.",
-		})
-		return
+	contentType := strings.ToLower(c.GetHeader("Content-Type"))
+
+	if strings.HasPrefix(contentType, "multipart/form-data") {
+		_ = c.Request.ParseMultipartForm(32 << 20)
+		req.DestinationID = strings.TrimSpace(c.PostForm("destination_id"))
+		req.DestinationName = strings.TrimSpace(c.PostForm("destination_name"))
+		req.DestinationTitle = strings.TrimSpace(c.PostForm("destination_title"))
+		req.CityRegency = strings.TrimSpace(c.PostForm("city_regency"))
+		req.Region = strings.TrimSpace(c.PostForm("region"))
+		req.UserID = strings.TrimSpace(c.PostForm("user_id"))
+		req.ReporterName = strings.TrimSpace(c.PostForm("reporter_name"))
+		req.ReporterPhone = strings.TrimSpace(c.PostForm("reporter_phone"))
+		req.ReporterContact = strings.TrimSpace(c.PostForm("reporter_contact"))
+		req.ClosureReason = strings.TrimSpace(c.PostForm("closure_reason"))
+		req.Category = strings.TrimSpace(c.PostForm("category"))
+		req.Description = strings.TrimSpace(c.PostForm("description"))
+		req.PhotoEvidenceURL = strings.TrimSpace(c.PostForm("photo_evidence_url"))
+		req.EvidencePhoto = strings.TrimSpace(c.PostForm("evidence_photo"))
+		req.VideoEvidenceURL = strings.TrimSpace(c.PostForm("video_evidence_url"))
+		req.EvidenceVideo = strings.TrimSpace(c.PostForm("evidence_video"))
+		req.IncidentDate = strings.TrimSpace(c.PostForm("incident_date"))
+		if v, err := strconv.ParseFloat(c.PostForm("latitude"), 64); err == nil {
+			req.Latitude = v
+		}
+		if v, err := strconv.ParseFloat(c.PostForm("longitude"), 64); err == nil {
+			req.Longitude = v
+		}
+		if p := parseOptionalBoolQuery(c.PostForm("is_permanent")); p != nil {
+			req.IsPermanent = p
+		}
+
+		// Simpan file bukti foto asli bila dikirim lewat multipart 'photo'
+		if photoHeader, err := c.FormFile("photo"); err == nil && photoHeader != nil {
+			if f, openErr := photoHeader.Open(); openErr == nil {
+				rawBytes, readErr := io.ReadAll(io.LimitReader(f, (10<<20)+1))
+				_ = f.Close()
+				if readErr == nil && len(rawBytes) > 0 {
+					savedURL, saveErr := SaveClosureEvidenceFile(rawBytes, photoHeader.Filename, photoHeader.Header.Get("Content-Type"), false)
+					if saveErr != nil {
+						c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": saveErr.Error()})
+						return
+					}
+					req.PhotoEvidenceURL = savedURL
+				}
+			}
+		}
+
+		// Simpan file bukti video asli bila dikirim lewat multipart 'video'
+		if videoHeader, err := c.FormFile("video"); err == nil && videoHeader != nil {
+			if f, openErr := videoHeader.Open(); openErr == nil {
+				rawBytes, readErr := io.ReadAll(io.LimitReader(f, (25<<20)+1))
+				_ = f.Close()
+				if readErr == nil && len(rawBytes) > 0 {
+					savedURL, saveErr := SaveClosureEvidenceFile(rawBytes, videoHeader.Filename, videoHeader.Header.Get("Content-Type"), true)
+					if saveErr != nil {
+						c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": saveErr.Error()})
+						return
+					}
+					req.VideoEvidenceURL = savedURL
+				}
+			}
+		}
+	} else {
+		if err := c.ShouldBindJSON(&req); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{
+				"status":  "error",
+				"code":    "INVALID_CLOSURE_REPORT_PAYLOAD",
+				"message": "Payload laporan tidak valid: wajib menyertakan alasan penutupan (misal: GALODO / BANJIR) dan deskripsi kondisi lokasi.",
+			})
+			return
+		}
 	}
 
 	report, err := h.service.SubmitClosureReport(destID, req)
@@ -1418,9 +1632,16 @@ func (h *Handler) ReopenClosedDestinationAdmin(c *gin.Context) {
 		h.cache.FlushAll()
 	}
 
+	destName := id
+	if dest != nil && strings.TrimSpace(dest.Name) != "" {
+		destName = dest.Name
+	} else if report != nil && strings.TrimSpace(report.DestinationName) != "" {
+		destName = report.DestinationName
+	}
+
 	c.JSON(http.StatusOK, gin.H{
 		"status":               "reopened",
-		"message":              fmt.Sprintf("Lokasi '%s' telah dibuka kembali (REOPENED) dan tampil kembali di katalog publik WISGO.", dest.Name),
+		"message":              fmt.Sprintf("Lokasi '%s' telah dibuka kembali (REOPENED) dan tampil kembali di katalog publik WISGO.", destName),
 		"reopened_destination": dest,
 		"closure_report":       report,
 	})

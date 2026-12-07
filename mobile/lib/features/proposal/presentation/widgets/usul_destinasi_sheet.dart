@@ -1,10 +1,11 @@
-﻿import 'dart:convert';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../core/network/api_config.dart';
 import '../../../../core/services/api_service.dart';
@@ -164,6 +165,8 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
   String? _duplicateError;
   String? _formError;
   String? _gpsError;
+  String? _gpsStatusMessage;
+  bool _gpsStatusIsError = false;
   String? _photoError;
 
   bool _isLoadingHistory = false;
@@ -295,6 +298,140 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
       setState(() {
         _isLoadingHistory = false;
         _historyError = 'Gagal memuat riwayat usulan destinasi.';
+      });
+    }
+  }
+
+  ({double lat, double lng})? _extractGoogleMapsCoordinates(String raw) {
+    final decoded = Uri.decodeFull(raw.trim());
+    if (decoded.isEmpty) return null;
+
+    final patterns = <RegExp>[
+      // !3d-0.3051!4d100.3692 (Google Maps place URL)
+      RegExp(r'!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)'),
+      // @-0.3051,100.3692,17z or q=-0.3051,100.3692 or geo:-0.3051,100.3692
+      RegExp(
+        r'(?:@|[?&](?:q|query|ll|center)=|geo:)(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)',
+      ),
+      // Plain coordinates: -0.3051, 100.3692 or -0.3051 100.3692
+      RegExp(r'(-?\d+\.\d+)\s*[,\s]\s*(-?\d+\.\d+)'),
+    ];
+
+    for (final regex in patterns) {
+      final match = regex.firstMatch(decoded);
+      if (match == null) continue;
+      final lat = double.tryParse(match.group(1)!);
+      final lng = double.tryParse(match.group(2)!);
+      if (lat != null &&
+          lng != null &&
+          lat >= -90 &&
+          lat <= 90 &&
+          lng >= -180 &&
+          lng <= 180) {
+        return (lat: lat, lng: lng);
+      }
+    }
+    return null;
+  }
+
+  void _applyGoogleMapsInput(String raw, {bool fromPasteAction = false}) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) {
+      setState(() {
+        _gpsStatusMessage = fromPasteAction
+            ? 'Clipboard kosong — salin koordinat atau tautan pin dari Google Maps dulu.'
+            : null;
+        _gpsStatusIsError = fromPasteAction;
+      });
+      return;
+    }
+
+    final coords = _extractGoogleMapsCoordinates(trimmed);
+    if (coords != null) {
+      final formatted =
+          '${coords.lat.toStringAsFixed(6)}, ${coords.lng.toStringAsFixed(6)}';
+      final isUrlOrPaste = fromPasteAction ||
+          trimmed.contains('http') ||
+          trimmed.contains('@') ||
+          trimmed.contains('geo:') ||
+          trimmed.contains('!3d');
+      setState(() {
+        if (isUrlOrPaste && _gpsController.text != formatted) {
+          _gpsController.value = TextEditingValue(
+            text: formatted,
+            selection: TextSelection.collapsed(offset: formatted.length),
+          );
+        }
+        _gpsStatusMessage = isUrlOrPaste
+            ? 'Koordinat berhasil disalin dari Google Maps ✓'
+            : 'Koordinat GPS valid & siap dipakai Detail Destinasi ✓';
+        _gpsStatusIsError = false;
+        _gpsError = null;
+        _formError = null;
+      });
+      return;
+    }
+
+    if (trimmed.contains('goo.gl') || trimmed.contains('maps.app')) {
+      setState(() {
+        _gpsStatusMessage =
+            'Link pendek Google Maps belum memuat angka koordinat — buka pinnya di Google Maps lalu salin angkanya (contoh: -0.305500, 100.369200).';
+        _gpsStatusIsError = true;
+      });
+      return;
+    }
+
+    if (fromPasteAction) {
+      setState(() {
+        _gpsStatusMessage =
+            'Teks clipboard belum berisi koordinat Google Maps yang valid.';
+        _gpsStatusIsError = true;
+      });
+    } else {
+      setState(() {
+        _gpsStatusMessage =
+            'Masukkan koordinat (-0.305500, 100.369200) atau tempel tautan dari Google Maps.';
+        _gpsStatusIsError = false;
+      });
+    }
+  }
+
+  Future<void> _pasteFromGoogleMapsClipboard() async {
+    try {
+      final data = await Clipboard.getData(Clipboard.kTextPlain);
+      if (!mounted) return;
+      _applyGoogleMapsInput(data?.text ?? '', fromPasteAction: true);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _gpsStatusMessage = 'Gagal membaca clipboard perangkat.';
+        _gpsStatusIsError = true;
+      });
+    }
+  }
+
+  Future<void> _openGoogleMapsPicker() async {
+    final coords = _extractGoogleMapsCoordinates(_gpsController.text);
+    final typedName = _nameController.text.trim();
+    final query = typedName.isNotEmpty
+        ? Uri.encodeComponent('$typedName, $_selectedRegion, Sumatera Barat')
+        : (coords != null
+            ? '${coords.lat.toStringAsFixed(6)},${coords.lng.toStringAsFixed(6)}'
+            : Uri.encodeComponent('$_selectedRegion, Sumatera Barat'));
+
+    final uri = Uri.parse('https://www.google.com/maps/search/?api=1&query=$query');
+    bool launched = false;
+    try {
+      launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } catch (_) {
+      launched = false;
+    }
+    if (!mounted) return;
+    if (!launched) {
+      setState(() {
+        _gpsStatusMessage =
+            'Buka Google Maps di perangkat, tahan titik lokasi baru, lalu salin koordinat/link ke kolom ini.';
+        _gpsStatusIsError = false;
       });
     }
   }
@@ -1106,7 +1243,7 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
                           Text(
                             _isDetectingGps
                                 ? 'Mendeteksi...'
-                                : 'Deteksi GPS Saat Ini',
+                                : 'Lokasi Sekarang',
                             style: const TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.w800,
@@ -1121,20 +1258,140 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
               ),
               const SizedBox(height: 3),
               const Text(
-                'Format Latitude, Longitude wilayah Indonesia (Lat -11..6, Lng 95..141).',
+                'Buka Google Maps, salin koordinat atau tautan lokasi wisata baru, lalu tempel di sini.',
                 style: TextStyle(fontSize: 11, color: AppColors.muted),
               ),
               const SizedBox(height: 6),
               TextField(
-                key: const Key('field_gps_coords'),
+                key: const Key('usul_gps_input_field'),
                 controller: _gpsController,
-                decoration: _inputDecoration('Contoh: -0.305500, 100.369200'),
+                onChanged: (val) => _applyGoogleMapsInput(val),
+                decoration: _inputDecoration(
+                  'Tempel koordinat (-0.305500, 100.369200) atau link Google Maps',
+                ).copyWith(
+                  prefixIcon: const Icon(
+                    Icons.location_on_rounded,
+                    size: 18,
+                    color: AppColors.danger,
+                  ),
+                  suffixIcon: _gpsController.text.isNotEmpty
+                      ? IconButton(
+                          tooltip: 'Hapus koordinat',
+                          icon: const Icon(
+                            Icons.close_rounded,
+                            size: 17,
+                            color: AppColors.muted,
+                          ),
+                          onPressed: () {
+                            setState(() {
+                              _gpsController.clear();
+                              _gpsStatusMessage = null;
+                              _gpsStatusIsError = false;
+                              _gpsError = null;
+                            });
+                          },
+                        )
+                      : null,
+                ),
                 style: const TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
                   fontFamily: 'monospace',
                 ),
               ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      key: const Key('usul_open_gmaps_btn'),
+                      onPressed: _openGoogleMapsPicker,
+                      icon: const Icon(Icons.map_rounded, size: 15),
+                      label: const Text(
+                        'Buka Google Maps ↗',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppColors.forest,
+                        backgroundColor: Colors.white,
+                        side: const BorderSide(color: AppColors.sageBorder),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 9,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      key: const Key('usul_paste_gmaps_btn'),
+                      onPressed: _pasteFromGoogleMapsClipboard,
+                      icon: const Icon(Icons.content_paste_rounded, size: 15),
+                      label: const Text(
+                        'Tempel dari Google',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppColors.forest,
+                        backgroundColor: AppColors.creamSubtle,
+                        side: const BorderSide(color: AppColors.sageBorder),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 9,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              if (_gpsStatusMessage != null) ...[
+                const SizedBox(height: 7),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 7,
+                  ),
+                  decoration: BoxDecoration(
+                    color: _gpsStatusIsError
+                        ? AppColors.dangerBg
+                        : AppColors.creamSubtle,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: _gpsStatusIsError
+                          ? AppColors.danger.withValues(alpha: 0.35)
+                          : AppColors.sageBorder,
+                    ),
+                  ),
+                  child: Text(
+                    _gpsStatusMessage!,
+                    style: TextStyle(
+                      fontSize: 10.8,
+                      fontWeight: FontWeight.w600,
+                      color: _gpsStatusIsError
+                          ? AppColors.danger
+                          : AppColors.success,
+                    ),
+                  ),
+                ),
+              ],
               if (_gpsError != null) ...[
                 const SizedBox(height: 6),
                 Text(

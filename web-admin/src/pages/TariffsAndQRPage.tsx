@@ -174,7 +174,7 @@ export const TariffsAndQRPage: React.FC<TariffsAndQRPageProps> = ({
   const slug = activeDestination.slug || toDestinationSlug(activeDestination.name);
 
   return (
-    <div className="p-6 lg:p-8 space-y-8">
+    <div className="space-y-6">
       <header className="no-print flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-xl lg:text-2xl font-extrabold text-[#1B1F1A]">
@@ -227,7 +227,7 @@ export const TariffsAndQRPage: React.FC<TariffsAndQRPageProps> = ({
           </select>
         </div>
 
-        <div className="lg:col-span-6 flex flex-wrap items-center justify-between gap-4 p-4 rounded-2xl bg-[#F6F3EC] border border-[#CFD8BE]">
+        <div className="lg:col-span-6 flex flex-wrap items-center justify-between gap-4 pt-4 lg:pt-0 lg:pl-6 border-t lg:border-t-0 lg:border-l border-[#234B24]/10">
           <div className="flex items-center gap-3">
             <img
               src={activeDestination.cover_image}

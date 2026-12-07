@@ -564,6 +564,15 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
             ),
             const SizedBox(width: 8),
             _buildFrostedCircleButton(
+              onTap: _showCheckInGuideDialog,
+              child: const Icon(
+                Icons.help_outline_rounded,
+                size: 18,
+                color: AppColors.forest,
+              ),
+            ),
+            const SizedBox(width: 8),
+            _buildFrostedCircleButton(
               onTap: _toggleFlash,
               fillColor: _isFlashOn
                   ? AppColors.warningBg.withValues(alpha: 0.92)
@@ -621,6 +630,15 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
                 ),
               ),
               _buildFrostedCircleButton(
+                onTap: _showCheckInGuideDialog,
+                child: const Icon(
+                  Icons.help_outline_rounded,
+                  size: 17,
+                  color: AppColors.forest,
+                ),
+              ),
+              const SizedBox(width: 6),
+              _buildFrostedCircleButton(
                 onTap: _toggleFlash,
                 fillColor: _isFlashOn
                     ? AppColors.warningBg.withValues(alpha: 0.9)
@@ -632,6 +650,208 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
                   _isFlashOn ? Icons.flash_on_rounded : Icons.flash_off_rounded,
                   size: 17,
                   color: _isFlashOn ? AppColors.warningDark : AppColors.ink,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Dialog Panduan Cara Check-In Lokasi (header terpisah bersih, 4 langkah ringkas).
+  void _showCheckInGuideDialog() {
+    showDialog<void>(
+      context: context,
+      barrierColor: Colors.black.withValues(alpha: 0.45),
+      builder: (ctx) => Dialog(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 22),
+        child: Container(
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(color: AppColors.warmBorder),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(
+                padding: const EdgeInsets.fromLTRB(18, 15, 12, 14),
+                decoration: BoxDecoration(
+                  color: AppColors.sage.withValues(alpha: 0.55),
+                  border: const Border(
+                    bottom: BorderSide(color: AppColors.sageBorder, width: 1),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 38,
+                      height: 38,
+                      decoration: BoxDecoration(
+                        color: AppColors.forest,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      alignment: Alignment.center,
+                      child: const Icon(
+                        Icons.where_to_vote_rounded,
+                        color: Colors.white,
+                        size: 20,
+                      ),
+                    ),
+                    const SizedBox(width: 11),
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Cara Check-In Lokasi',
+                            style: TextStyle(
+                              fontSize: 15.5,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.ink,
+                              letterSpacing: -0.2,
+                            ),
+                          ),
+                          SizedBox(height: 1.5),
+                          Text(
+                            'Panduan singkat verifikasi QR & GPS WISGO',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.forest,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(
+                        Icons.close_rounded,
+                        size: 19,
+                        color: AppColors.muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _buildGuideStepRow(
+                      step: '1',
+                      title: 'Pindai QR Plakat atau Ketik Kode',
+                      desc:
+                          'Arahkan kamera ke plakat QR resmi WISGO di lokasi wisata, atau ketik kode plakat secara manual.',
+                    ),
+                    const Divider(height: 18, color: AppColors.warmBorder),
+                    _buildGuideStepRow(
+                      step: '2',
+                      title: 'Masuk Radius ≤ 100 Meter',
+                      desc:
+                          'Pastikan GPS aktif saat berada di lokasi wisata agar sistem memverifikasi jarak secara akurat.',
+                    ),
+                    const Divider(height: 18, color: AppColors.warmBorder),
+                    _buildGuideStepRow(
+                      step: '3',
+                      title: 'Klaim +50 XP & Stempel Paspor',
+                      desc:
+                          'Setelah verifikasi berhasil, stempel resmi otomatis tercatat di Paspor Digital WISGO.',
+                    ),
+                    const Divider(height: 18, color: AppColors.warmBorder),
+                    _buildGuideStepRow(
+                      step: '4',
+                      title: 'Beri Ulasan Terverifikasi',
+                      desc:
+                          'Bagikan pengalaman kunjungan Anda untuk membantu wisatawan lain di Ranah Minang.',
+                    ),
+                    const SizedBox(height: 14),
+                    SizedBox(
+                      width: double.infinity,
+                      height: 42,
+                      child: ElevatedButton(
+                        onPressed: () => Navigator.pop(ctx),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppColors.forest,
+                          foregroundColor: Colors.white,
+                          elevation: 0,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        child: const Text(
+                          'Mengerti',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildGuideStepRow({
+    required String step,
+    required String title,
+    required String desc,
+  }) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          width: 24,
+          height: 24,
+          margin: const EdgeInsets.only(top: 1),
+          decoration: BoxDecoration(
+            color: AppColors.sage,
+            borderRadius: BorderRadius.circular(8),
+          ),
+          alignment: Alignment.center,
+          child: Text(
+            step,
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w900,
+              color: AppColors.forest,
+            ),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.ink,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                desc,
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  color: AppColors.muted,
+                  height: 1.4,
                 ),
               ),
             ],

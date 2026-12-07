@@ -299,9 +299,9 @@ void main() {
         await tester.tap(find.text('Lengkapi Persiapan'));
         await tester.pumpAndSettle();
 
-        await tester.tap(find.text('Lanjut Persiapan →'));
-        await tester.pumpAndSettle();
         await tester.tap(find.text('Lanjut Barang →'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Lanjut Persiapan →'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Konfirmasi Kesiapan'));
         await tester.pumpAndSettle();

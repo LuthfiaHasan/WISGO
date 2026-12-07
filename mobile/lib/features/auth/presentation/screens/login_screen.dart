@@ -75,11 +75,6 @@ class _LoginScreenState extends State<LoginScreen> {
     setState(() => _showError = false);
   }
 
-  void _fillDemoPhone() {
-    _phoneController.text = '812-7578-953';
-    setState(() => _showError = false);
-  }
-
   void _clearPhoneInput() {
     _phoneController.clear();
     _phoneFocus.requestFocus();
@@ -984,60 +979,42 @@ class _LoginScreenState extends State<LoginScreen> {
                             ),
                           ),
 
-                          // Baris Opsi Tambahan (Isi Contoh & Ingat Saya)
+                          // Opsi Ingat Saya
                           const SizedBox(height: 10),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              InkWell(
-                                borderRadius: BorderRadius.circular(8),
-                                onTap: () {
-                                  setState(() => _rememberMe = !_rememberMe);
-                                },
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(vertical: 4),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(
-                                        _rememberMe
-                                            ? Icons.check_circle_rounded
-                                            : Icons.circle_outlined,
-                                        size: 18,
-                                        color: _rememberMe
-                                            ? AppColors.forest
-                                            : AppColors.muted,
-                                      ),
-                                      const SizedBox(width: 6),
-                                      const Text(
-                                        'Ingat saya',
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w600,
-                                          color: AppColors.forest,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                              InkWell(
-                                borderRadius: BorderRadius.circular(8),
-                                onTap: _fillDemoPhone,
-                                child: const Padding(
-                                  padding: EdgeInsets.symmetric(vertical: 4),
-                                  child: Text(
-                                    'Isi Nomor Contoh',
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w700,
-                                      color: AppColors.brush,
-                                      decoration: TextDecoration.underline,
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(8),
+                              onTap: () {
+                                setState(() => _rememberMe = !_rememberMe);
+                              },
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(vertical: 4),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      _rememberMe
+                                          ? Icons.check_circle_rounded
+                                          : Icons.circle_outlined,
+                                      size: 18,
+                                      color: _rememberMe
+                                          ? AppColors.forest
+                                          : AppColors.muted,
                                     ),
-                                  ),
+                                    const SizedBox(width: 6),
+                                    const Text(
+                                      'Ingat saya',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        color: AppColors.forest,
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
-                            ],
+                            ),
                           ),
 
                           if (_showError) ...[
@@ -1064,7 +1041,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
                           const SizedBox(height: 22),
 
-                          // 5. Tombol Aksi Utama (HIJAU RESMI WISGO, BENTUK PILL SAMA PERSIS)
+                          // 5. Tombol Aksi Utama (Selaras dengan Card Putih & Gradasi Hijau WISGO)
                           GestureDetector(
                             onTapDown: (_) =>
                                 setState(() => _isButtonPressed = true),
@@ -1073,54 +1050,73 @@ class _LoginScreenState extends State<LoginScreen> {
                             onTapCancel: () =>
                                 setState(() => _isButtonPressed = false),
                             child: AnimatedScale(
-                              scale: _isButtonPressed ? 0.96 : 1.0,
+                              scale: _isButtonPressed ? 0.97 : 1.0,
                               duration: const Duration(milliseconds: 120),
                               curve: Curves.easeInOut,
-                              child: SizedBox(
-                                height: 54,
-                                child: ElevatedButton(
-                                  onPressed:
-                                      _isLoading ? null : _submitAuthAndSendOtp,
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: AppColors.forest,
-                                    disabledBackgroundColor:
-                                        AppColors.forest.withValues(alpha: 0.65),
-                                    foregroundColor: AppColors.cream,
-                                    elevation: _isLoading ? 0 : 3,
-                                    shadowColor:
-                                        AppColors.ink.withValues(alpha: 0.35),
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(28),
-                                      side: BorderSide(
-                                        color: Colors.white.withValues(alpha: 0.20),
-                                        width: 1.2,
-                                      ),
+                              child: Container(
+                                height: 52,
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(16),
+                                  gradient: LinearGradient(
+                                    colors: _isLoading
+                                        ? [
+                                            AppColors.brush
+                                                .withValues(alpha: 0.65),
+                                            AppColors.forest
+                                                .withValues(alpha: 0.65),
+                                          ]
+                                        : const [
+                                            AppColors.brush,
+                                            AppColors.forest,
+                                          ],
+                                    begin: Alignment.topLeft,
+                                    end: Alignment.bottomRight,
+                                  ),
+                                  boxShadow: _isLoading
+                                      ? null
+                                      : [
+                                          BoxShadow(
+                                            color: AppColors.forest
+                                                .withValues(alpha: 0.22),
+                                            blurRadius: 14,
+                                            offset: const Offset(0, 5),
+                                          ),
+                                        ],
+                                ),
+                                child: Material(
+                                  color: Colors.transparent,
+                                  child: InkWell(
+                                    onTap: _isLoading
+                                        ? null
+                                        : _submitAuthAndSendOtp,
+                                    borderRadius: BorderRadius.circular(16),
+                                    child: Center(
+                                      child: _isLoading
+                                          ? const SizedBox(
+                                              width: 22,
+                                              height: 22,
+                                              child: CircularProgressIndicator(
+                                                strokeWidth: 2.2,
+                                                color: Colors.white,
+                                              ),
+                                            )
+                                          : const Text(
+                                              'Kirim Kode OTP 4 Digit',
+                                              style: TextStyle(
+                                                fontSize: 15.5,
+                                                fontWeight: FontWeight.w700,
+                                                color: Colors.white,
+                                                letterSpacing: 0.2,
+                                              ),
+                                            ),
                                     ),
                                   ),
-                                  child: _isLoading
-                                      ? const SizedBox(
-                                          width: 22,
-                                          height: 22,
-                                          child: CircularProgressIndicator(
-                                            strokeWidth: 2.2,
-                                            color: Colors.white,
-                                          ),
-                                        )
-                                      : const Text(
-                                          'Kirim Kode OTP 4 Digit',
-                                          style: TextStyle(
-                                            fontSize: 16,
-                                            fontWeight: FontWeight.w700,
-                                            color: Colors.white,
-                                            letterSpacing: 0.3,
-                                          ),
-                                        ),
                                 ),
                               ),
                             ),
                           ),
 
-                          const SizedBox(height: 18),
+                          const SizedBox(height: 16),
 
                           // Pembatas Atau
                           Row(
@@ -1136,7 +1132,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                 child: Text(
                                   'atau',
                                   style: TextStyle(
-                                    fontSize: 13,
+                                    fontSize: 12.5,
                                     fontWeight: FontWeight.w600,
                                     color: AppColors.muted,
                                   ),
@@ -1151,9 +1147,76 @@ class _LoginScreenState extends State<LoginScreen> {
                             ],
                           ),
 
-                          const SizedBox(height: 18),
+                          const SizedBox(height: 16),
 
-                          // Tombol Masuk / Daftar dengan Google (Pill Seragam & Modern)
+                          // Tombol Masuk dengan Apple (Seragam Putih Bersih Mengikuti Card Login)
+                          GestureDetector(
+                            onTapDown: (_) =>
+                                setState(() => _isAppleButtonPressed = true),
+                            onTapUp: (_) =>
+                                setState(() => _isAppleButtonPressed = false),
+                            onTapCancel: () =>
+                                setState(() => _isAppleButtonPressed = false),
+                            child: AnimatedScale(
+                              scale: _isAppleButtonPressed ? 0.97 : 1.0,
+                              duration: const Duration(milliseconds: 120),
+                              curve: Curves.easeInOut,
+                              child: SizedBox(
+                                height: 50,
+                                child: OutlinedButton(
+                                  onPressed: _handleAppleSignIn,
+                                  style: OutlinedButton.styleFrom(
+                                    backgroundColor:
+                                        Colors.white.withValues(alpha: 0.96),
+                                    foregroundColor: AppColors.ink,
+                                    elevation: 0,
+                                    side: BorderSide(
+                                      color: AppColors.sageBorder
+                                          .withValues(alpha: 0.95),
+                                      width: 1.2,
+                                    ),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(16),
+                                    ),
+                                  ),
+                                  child: _isAppleLoading
+                                      ? const SizedBox(
+                                          width: 20,
+                                          height: 20,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2.2,
+                                            color: AppColors.forest,
+                                          ),
+                                        )
+                                      : const Row(
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.center,
+                                          children: [
+                                            Icon(
+                                              Icons.apple,
+                                              size: 21,
+                                              color: AppColors.ink,
+                                            ),
+                                            SizedBox(width: 10),
+                                            Text(
+                                              'Lanjutkan dengan Apple',
+                                              style: TextStyle(
+                                                fontSize: 14.5,
+                                                fontWeight: FontWeight.w700,
+                                                color: AppColors.ink,
+                                                letterSpacing: 0.1,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                ),
+                              ),
+                            ),
+                          ),
+
+                          const SizedBox(height: 10),
+
+                          // Tombol Masuk / Daftar dengan Google (Identik 100% dengan Tombol Apple)
                           GestureDetector(
                             onTapDown: (_) =>
                                 setState(() => _isGoogleButtonPressed = true),
@@ -1162,27 +1225,25 @@ class _LoginScreenState extends State<LoginScreen> {
                             onTapCancel: () =>
                                 setState(() => _isGoogleButtonPressed = false),
                             child: AnimatedScale(
-                              scale: _isGoogleButtonPressed ? 0.96 : 1.0,
+                              scale: _isGoogleButtonPressed ? 0.97 : 1.0,
                               duration: const Duration(milliseconds: 120),
                               curve: Curves.easeInOut,
                               child: SizedBox(
-                                height: 52,
+                                height: 50,
                                 child: OutlinedButton(
                                   onPressed: _handleGoogleSignIn,
                                   style: OutlinedButton.styleFrom(
                                     backgroundColor:
-                                        Colors.white.withValues(alpha: 0.95),
-                                    foregroundColor: AppColors.forest,
-                                    elevation: 1,
-                                    shadowColor:
-                                        AppColors.ink.withValues(alpha: 0.06),
+                                        Colors.white.withValues(alpha: 0.96),
+                                    foregroundColor: AppColors.ink,
+                                    elevation: 0,
                                     side: BorderSide(
                                       color: AppColors.sageBorder
-                                          .withValues(alpha: 0.9),
+                                          .withValues(alpha: 0.95),
                                       width: 1.2,
                                     ),
                                     shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(28),
+                                      borderRadius: BorderRadius.circular(16),
                                     ),
                                   ),
                                   child: _isGoogleLoading
@@ -1200,85 +1261,18 @@ class _LoginScreenState extends State<LoginScreen> {
                                           children: [
                                             Image.asset(
                                               'assets/images/google_logo.png',
-                                              width: 20,
-                                              height: 20,
+                                              width: 19,
+                                              height: 19,
                                               fit: BoxFit.contain,
                                             ),
-                                            const SizedBox(width: 12),
+                                            const SizedBox(width: 10),
                                             const Text(
                                               'Lanjutkan dengan Google',
                                               style: TextStyle(
-                                                fontSize: 15,
+                                                fontSize: 14.5,
                                                 fontWeight: FontWeight.w700,
-                                                color: AppColors.forest,
-                                                letterSpacing: 0.2,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                ),
-                              ),
-                            ),
-                          ),
-
-                          const SizedBox(height: 10),
-
-                          // Tombol Masuk dengan Apple (Wajib Setara dengan Login Google)
-                          GestureDetector(
-                            onTapDown: (_) =>
-                                setState(() => _isAppleButtonPressed = true),
-                            onTapUp: (_) =>
-                                setState(() => _isAppleButtonPressed = false),
-                            onTapCancel: () =>
-                                setState(() => _isAppleButtonPressed = false),
-                            child: AnimatedScale(
-                              scale: _isAppleButtonPressed ? 0.96 : 1.0,
-                              duration: const Duration(milliseconds: 120),
-                              curve: Curves.easeInOut,
-                              child: SizedBox(
-                                height: 52,
-                                child: ElevatedButton(
-                                  onPressed: _handleAppleSignIn,
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: const Color(0xFF1D1D1F),
-                                    foregroundColor: Colors.white,
-                                    elevation: 1,
-                                    shadowColor: const Color(0xFF1D1D1F)
-                                        .withValues(alpha: 0.22),
-                                    side: const BorderSide(
-                                      color: Color(0xFF3A3A3C),
-                                      width: 0.9,
-                                    ),
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(28),
-                                    ),
-                                  ),
-                                  child: _isAppleLoading
-                                      ? const SizedBox(
-                                          width: 20,
-                                          height: 20,
-                                          child: CircularProgressIndicator(
-                                            strokeWidth: 2.2,
-                                            color: Colors.white,
-                                          ),
-                                        )
-                                      : const Row(
-                                          mainAxisAlignment:
-                                              MainAxisAlignment.center,
-                                          children: [
-                                            Icon(
-                                              Icons.apple,
-                                              size: 22,
-                                              color: Colors.white,
-                                            ),
-                                            SizedBox(width: 10),
-                                            Text(
-                                              'Lanjutkan dengan Apple',
-                                              style: TextStyle(
-                                                fontSize: 15,
-                                                fontWeight: FontWeight.w700,
-                                                color: Colors.white,
-                                                letterSpacing: 0.2,
+                                                color: AppColors.ink,
+                                                letterSpacing: 0.1,
                                               ),
                                             ),
                                           ],
@@ -1316,41 +1310,6 @@ class _LoginScreenState extends State<LoginScreen> {
                                   color: AppColors.muted,
                                 ),
                               ),
-                            ),
-                          ),
-
-                          const SizedBox(height: 8),
-
-                          // 8. Info Keamanan WhatsApp Resmi
-                          Container(
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                              color: AppColors.sage.withValues(alpha: 0.65),
-                              borderRadius: BorderRadius.circular(14),
-                              border: Border.all(
-                                color: AppColors.sageBorder.withValues(alpha: 0.8),
-                              ),
-                            ),
-                            child: const Row(
-                              children: [
-                                Icon(
-                                  Icons.verified_user_outlined,
-                                  size: 16,
-                                  color: AppColors.forest,
-                                ),
-                                SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    'Kode verifikasi 4 digit dikirimkan langsung melalui WhatsApp resmi WISGO.',
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: AppColors.forest,
-                                      height: 1.35,
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                ),
-                              ],
                             ),
                           ),
                         ],

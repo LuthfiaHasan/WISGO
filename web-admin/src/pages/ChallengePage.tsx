@@ -35,6 +35,7 @@ import {
   UserChallengeReward,
   UserProfileExperience,
 } from '../types/contract';
+import { TabCountBadge } from '../components/ui/StatusBadge';
 import {
   approveChallengeClaim,
   createChallenge,
@@ -946,7 +947,7 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
             {totalParticipants.toLocaleString('id-ID')}
           </div>
           <p className="text-xs text-slate-500">
-            {totalVerifiedGpsStamps} stempel GPS terverifikasi · {userProfiles.length} profil
+            {totalVerifiedGpsStamps} stempel GPS terverifikasi Â· {userProfiles.length} profil
           </p>
         </div>
 
@@ -980,7 +981,13 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
       >
         {(
           [
-            { key: 'checkin', label: 'Check-In & Tantangan', icon: <img src="/assets/icons/ikon-kategori/cat_checkin.png" alt="" className="w-4 h-4 object-contain shrink-0" /> },
+            {
+              key: 'checkin',
+              label: 'Check-In & Tantangan',
+              icon: <img src="/assets/icons/ikon-kategori/cat_checkin.png" alt="" className="w-4 h-4 object-contain shrink-0" />,
+              count: totalReadyToClaim > 0 ? `${totalReadyToClaim} Klaim` : challenges.length,
+              highlight: totalReadyToClaim > 0 ? ('warning' as const) : ('none' as const),
+            },
             { key: 'levels', label: '5 Level & Paspor Digital', icon: <img src="/assets/icons/ikon-kategori/cat_paspor.png" alt="" className="w-4 h-4 object-contain shrink-0" /> },
             { key: 'profiles', label: 'Jejak WISGO & Riwayat', icon: <img src="/assets/icons/ikon-kategori/cat_peta.png" alt="" className="w-4 h-4 object-contain shrink-0" /> },
             { key: 'templates', label: 'Branding Kartu Foto Share', icon: <Share2 className="w-3.5 h-3.5 text-[#F26B4B]" /> },
@@ -990,13 +997,20 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
             key={tab.key}
             type="button"
             onClick={() => setActiveTab(tab.key)}
-            className={`h-9 px-3.5 rounded-lg text-xs font-bold transition flex items-center gap-2 ${activeTab === tab.key
+            className={`h-9 px-3.5 rounded-lg text-xs font-bold transition flex items-center gap-2 shrink-0 ${activeTab === tab.key
                 ? 'bg-[#234B24] text-white shadow-sm'
                 : 'text-[#4A5248] hover:text-[#234B24] hover:bg-[#234B24]/5'
             }`}
           >
             {tab.icon}
             <span>{tab.label}</span>
+            {'count' in tab && (
+              <TabCountBadge
+                count={tab.count}
+                active={activeTab === tab.key}
+                highlight={'highlight' in tab ? tab.highlight : 'none'}
+              />
+            )}
           </button>
         ))}
       </nav>
@@ -1074,7 +1088,7 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
                                   {ch.category || 'Alam & Geopark'}
                                 </span>
                                 <span className="px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 font-bold text-[10px]">
-                                  +{ch.reward_points} XP · {ch.reward_type}
+                                  +{ch.reward_points} XP Â· {ch.reward_type}
                                 </span>
                               </div>
 
@@ -1106,8 +1120,8 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
                                   Hadiah: {ch.reward_title}
                                 </span>
                                 <span className="text-[11px] text-[#C2410C] mt-0.5 block">
-                                  Target: {ch.target_destination_count} Destinasi · Durasi:{' '}
-                                  {ch.duration_days ?? 60} Hari · Peserta:{' '}
+                                  Target: {ch.target_destination_count} Destinasi Â· Durasi:{' '}
+                                  {ch.duration_days ?? 60} Hari Â· Peserta:{' '}
                                   {ch.participant_count ?? 0}
                                 </span>
                               </div>
@@ -1321,13 +1335,13 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
                           <div className="flex justify-between">
                             <span className="text-[#767676]">Ambang XP:</span>
                             <strong className="font-mono text-[#234B24]">
-                              {lvl.min_xp} – {lvl.level === 5 ? `${lvl.min_xp}+` : lvl.max_xp} XP
+                              {lvl.min_xp} â€“ {lvl.level === 5 ? `${lvl.min_xp}+` : lvl.max_xp} XP
                             </strong>
                           </div>
                           <div className="flex justify-between">
                             <span className="text-[#767676]">Min. Trip / Check-in:</span>
                             <strong className="font-mono">
-                              {lvl.min_trips} Trip · {lvl.min_checkpoints} Titik
+                              {lvl.min_trips} Trip Â· {lvl.min_checkpoints} Titik
                             </strong>
                           </div>
                         </div>
@@ -1412,7 +1426,7 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
                         <div>
                           <div className="flex items-center justify-between gap-1">
                             <span className="font-mono text-[10px] font-black px-2 py-0.5 rounded bg-[#234B24] text-white">
-                              #{idx + 1} · {getSpotCode(spot)}
+                              #{idx + 1} Â· {getSpotCode(spot)}
                             </span>
                             {hasStamp ? (
                               <CheckCircle2 className="w-4 h-4 text-[#1E9E5A]" />
@@ -1713,7 +1727,7 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
                           ) : (
                             userProfiles.map((u) => (
                               <option key={u.id || u.user_id} value={u.id}>
-                                {u.full_name} — Level {u.current_level} {u.level_name} (
+                                {u.full_name} â€” Level {u.current_level} {u.level_name} (
                                 {u.total_xp} XP)
                               </option>
                             ))
@@ -1802,7 +1816,7 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
                       >
                         <div className="bg-[#234B24]/95 text-white rounded-2xl p-5 space-y-3 shadow-lg">
                           <span className="text-[10px] font-black uppercase tracking-widest text-[#A7F3D0]">
-                            {templateBadgePlaceholder || 'STIKER TRANSPARAN PNG · JEJAK WISGO'}
+                            {templateBadgePlaceholder || 'STIKER TRANSPARAN PNG Â· JEJAK WISGO'}
                           </span>
                           <div className="grid grid-cols-3 gap-2 text-center border-y border-white/15 py-3">
                             <div>
@@ -1873,7 +1887,7 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
                           )}
                           <div className="relative z-10 space-y-1">
                             <span className="px-2 py-0.5 rounded text-[9px] font-black bg-[#F59E0B] text-black inline-block">
-                              LEVEL {previewUser?.current_level ?? 1} ·{' '}
+                              LEVEL {previewUser?.current_level ?? 1} Â·{' '}
                               {(previewUser?.level_name || 'Beginner').toUpperCase()}
                             </span>
                             <h3 className="text-base font-black leading-tight text-white">
@@ -1883,8 +1897,8 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
                               !
                             </h3>
                             <p className="text-[10px] text-white/90">
-                              {previewUser?.visited_count ?? 0} Destinasi ·{' '}
-                              {previewUser?.total_checkpoints ?? 0} Check Point ·{' '}
+                              {previewUser?.visited_count ?? 0} Destinasi Â·{' '}
+                              {previewUser?.total_checkpoints ?? 0} Check Point Â·{' '}
                               {previewUser?.total_xp ?? 0} XP
                             </p>
                           </div>
@@ -2094,7 +2108,7 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
                               </span>
                             </div>
                             <div className="text-[10px] text-[#4A5248]">
-                              {getSpotRegion(spot)} · {spot.badge_name}
+                              {getSpotRegion(spot)} Â· {spot.badge_name}
                             </div>
                           </div>
                         </label>
@@ -2142,7 +2156,7 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
                   : 'Konfirmasi Hadiah Lencana & XP'}
             </h3>
             <p className="text-xs text-[#4A5248]">
-              Penerima: <strong>{selectedClaimForReward.tourist_name}</strong> ·{' '}
+              Penerima: <strong>{selectedClaimForReward.tourist_name}</strong> Â·{' '}
               {selectedClaimForReward.reward}
             </p>
             {claimModalError && (
@@ -2366,7 +2380,7 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
             <div className="p-3 rounded-2xl bg-[#F6F3EC] border border-[#CFD8BE] text-xs space-y-1">
               <div className="font-extrabold text-[#1B1F1A]">{getSpotName(editingSpot)}</div>
               <div className="text-[#4A5248]">
-                {getSpotRegion(editingSpot)} · Kode QR:{' '}
+                {getSpotRegion(editingSpot)} Â· Kode QR:{' '}
                 <span className="font-mono font-bold">
                   {editingSpot.qr_placard_code || getSpotCode(editingSpot)}
                 </span>
@@ -2392,7 +2406,7 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
               </div>
               <div>
                 <label className="block font-bold mb-1">
-                  Urutan Stempel (1 – {passportSpots.length})
+                  Urutan Stempel (1 â€“ {passportSpots.length})
                 </label>
                 <input
                   type="number"
@@ -2439,10 +2453,10 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
               <div>
                 <h3 className="text-base font-extrabold">{selectedUserForDetail.full_name}</h3>
                 <p className="text-xs text-[#4A5248]">
-                  ID: <span className="font-mono">{selectedUserForDetail.user_id}</span> · Level{' '}
-                  {selectedUserForDetail.current_level} {selectedUserForDetail.level_name} ·{' '}
+                  ID: <span className="font-mono">{selectedUserForDetail.user_id}</span> Â· Level{' '}
+                  {selectedUserForDetail.current_level} {selectedUserForDetail.level_name} Â·{' '}
                   {selectedUserForDetail.visited_count}/{passportSpots.length || destinations.length}{' '}
-                  Destinasi · <strong>{selectedUserForDetail.total_xp} XP</strong>
+                  Destinasi Â· <strong>{selectedUserForDetail.total_xp} XP</strong>
                 </p>
               </div>
               <button type="button" onClick={() => setSelectedUserForDetail(null)}>
@@ -2518,7 +2532,7 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
                 </div>
 
                 <div>
-                  <label className="block font-bold mb-1">Tambah XP (1–10.000) *</label>
+                  <label className="block font-bold mb-1">Tambah XP (1â€“10.000) *</label>
                   <input
                     type="number"
                     min={1}
@@ -2610,7 +2624,7 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
                         </span>
                         {item.badge_title && (
                           <span className="text-[10px] font-semibold text-[#C2410C]">
-                            · {item.badge_title}
+                            Â· {item.badge_title}
                           </span>
                         )}
                         <span className="text-[10px] text-[#767676]">{item.date}</span>

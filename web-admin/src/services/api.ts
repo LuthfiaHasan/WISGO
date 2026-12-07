@@ -9,6 +9,7 @@ import {
   AdminIconicSpotInput,
   AdventurerLevelConfig,
   BenchmarkRunResult,
+  BMKGNowcastResponse,
   Challenge,
   CulturalEvent,
   DenahPoint,
@@ -40,6 +41,7 @@ import {
   UpsertChallengePayload,
   UserChallengeReward,
   UserProfileExperience,
+  UserShareCard,
   VerifyUserXPPayload,
 } from '../types/contract';
 import { toDestinationSlug } from '../data/mockDestinations';
@@ -1806,4 +1808,84 @@ export async function reopenClosedDestinationWithBridge(
     updated_at: new Date().toISOString(),
   });
   return { syncedRemote };
+}
+
+// ============================================================================
+// BMKG NOWCAST LIVE RSS, REAL QR ENDPOINT & JEJAK WISGO SHARE CARDS (PR #40)
+// ============================================================================
+export async function fetchBMKGNowcastAlertsWithBridge(
+  scope: 'sumbar' | 'all' = 'sumbar'
+): Promise<{ data: BMKGNowcastResponse; online: boolean }> {
+  try {
+    const res = await apiClient.get('/spatial/bmkg-alerts', { params: { scope } });
+    if (res.status >= 200 && res.status < 300 && res.data) {
+      return {
+        data: {
+          status: String(res.data.status || 'ok'),
+          rss_feed: String(res.data.rss_feed || 'https://www.bmkg.go.id/alerts/nowcast/id/rss.xml'),
+          cache_ttl_minutes: Number(res.data.cache_ttl_minutes ?? 5),
+          scope: String(res.data.scope || scope),
+          has_active_sumbar_alert: Boolean(res.data.has_active_sumbar_alert),
+          sumbar_status: String(res.data.sumbar_status || 'KONDUSIF'),
+          sumbar_summary: String(
+            res.data.sumbar_summary || 'Belum ada peringatan dini cuaca ekstrem BMKG untuk Sumatera Barat.'
+          ),
+          total_national_alerts: Number(res.data.total_national_alerts ?? 0),
+          total_returned: Number(res.data.total_returned ?? 0),
+          alerts: Array.isArray(res.data.alerts) ? res.data.alerts : [],
+        },
+        online: true,
+      };
+    }
+  } catch {
+    // Fallback offline saat endpoint BMKG backend tidak terjangkau
+  }
+
+  return {
+    data: {
+      status: 'offline_fallback',
+      rss_feed: 'https://www.bmkg.go.id/alerts/nowcast/id/rss.xml',
+      cache_ttl_minutes: 5,
+      scope,
+      has_active_sumbar_alert: false,
+      sumbar_status: 'KONDUSIF',
+      sumbar_summary: 'Mode lokal aktif — nyalakan Backend Go (dev terbaru) untuk menarik BMKG Nowcast RSS live.',
+      total_national_alerts: 0,
+      total_returned: 0,
+      alerts: [],
+    },
+    online: false,
+  };
+}
+
+export function getBackendDestinationQRUrl(
+  destinationId: string,
+  format: 'png' | 'svg' = 'png',
+  size = 320
+): string {
+  const base = (import.meta.env.VITE_API_BASE_URL || '/api/v1').replace(/\/$/, '');
+  return `${base}/destinations/${encodeURIComponent(destinationId)}/qr.${format}?size=${size}`;
+}
+
+export async function fetchShareCardHistoryWithBridge(
+  destinationId?: string
+): Promise<{ cards: UserShareCard[]; online: boolean }> {
+  try {
+    const res = await apiClient.get('/destinations/share-cards/history', {
+      params: destinationId ? { destination_id: destinationId } : undefined,
+    });
+    const list = Array.isArray(res.data?.cards)
+      ? res.data.cards
+      : Array.isArray(res.data?.data)
+        ? res.data.data
+        : Array.isArray(res.data)
+          ? res.data
+          : null;
+    if (res.status >= 200 && res.status < 300 && list) {
+      return { cards: list as UserShareCard[], online: true };
+    }
+  } catch {
+    // Fallback offline
+  }
+  return { cards: [], online: false };
 }

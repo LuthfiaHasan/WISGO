@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../../../core/network/api_config.dart';
 import '../../../../core/services/api_service.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -6,8 +7,11 @@ import '../../../../core/widgets/auth_guard_dialog.dart';
 import '../../../fe1_visual_map/destination_detail/widgets/destination_share_poster_sheet.dart';
 import '../../../reports/services/destination_closure_report_service.dart';
 import '../../models/open_trip_model.dart';
+import '../../services/trip_eticket_store.dart';
+import 'google_maps_meeting_point_sheet.dart';
 import 'open_trip_offline_rules_sheet.dart';
 import 'open_trip_payment_sheet.dart';
+import 'trip_eticket_sheet.dart';
 import 'trip_go_agreement_dialog.dart';
 import 'trip_group_chat_sheet.dart';
 import 'verified_organizer_sheet.dart';
@@ -22,12 +26,14 @@ class OpenTripDetailSheet extends StatefulWidget {
   final OpenTripItem trip;
   final ValueChanged<OpenTripItem>? onTripUpdated;
   final ValueChanged<String>? onTripDeleted;
+  final bool initialOpenEdit;
 
   const OpenTripDetailSheet({
     super.key,
     required this.trip,
     this.onTripUpdated,
     this.onTripDeleted,
+    this.initialOpenEdit = false,
   });
 
   @override
@@ -46,15 +52,24 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
     super.initState();
     _currentTrip = widget.trip;
     _loadTripDetail();
+    if (widget.initialOpenEdit) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _isHost) {
+          _openEditTripForm();
+        }
+      });
+    }
   }
 
   bool get _isHost {
-    return ApiConfig.isAuthenticated &&
-        _currentTrip.userId == ApiConfig.currentUserId;
+    return _currentTrip.isCreatedByCurrentUser ||
+        (ApiConfig.isAuthenticated &&
+            _currentTrip.userId == ApiConfig.currentUserId);
   }
 
   bool get _hasJoined {
-    return _currentTrip.isRegisteredAndPaid ||
+    return _currentTrip.isCurrentUserJoined ||
+        _currentTrip.isRegisteredAndPaid ||
         (ApiConfig.isAuthenticated &&
             _participants.any((p) => p.userId == ApiConfig.currentUserId));
   }
@@ -299,7 +314,7 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
 
     if (!mounted) return;
 
-    if (res.isSuccess) {
+    if (res.isSuccess || _currentTrip.isCreatedByCurrentUser) {
       Navigator.of(context).pop(); // Tutup detail sheet
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -372,7 +387,10 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           Container(
                             padding: const EdgeInsets.symmetric(
@@ -391,8 +409,7 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
                               ),
                             ),
                           ),
-                          if (_isHost) ...[
-                            const SizedBox(width: 8),
+                          if (_isHost)
                             Container(
                               padding: const EdgeInsets.symmetric(
                                   horizontal: 8, vertical: 3),
@@ -413,7 +430,6 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
                                 ),
                               ),
                             ),
-                          ],
                         ],
                       ),
                       const SizedBox(height: 4),
@@ -579,19 +595,86 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
                               ),
                               const Divider(height: 16, color: AppColors.creamSubtle),
                               _buildInfoRow(
-                                icon: Icons.airline_seat_recline_normal_rounded,
-                                label: 'Sisa Kursi',
-                                value: '$_availableSeats Kursi Tersisa',
+                                icon: Icons.groups_rounded,
+                                label: 'Sisa Kuota',
+                                value: '$_availableSeats Kuota Tersisa',
                                 valueColor: _isQuotaFull
                                     ? AppColors.terracotta
                                     : AppColors.forest,
                               ),
                               const Divider(height: 16, color: AppColors.creamSubtle),
-                              _buildInfoRow(
-                                icon: Icons.forum_rounded,
-                                label: 'Kanal Komunikasi',
-                                value: _currentTrip.communicationChannel,
-                                valueColor: AppColors.forest,
+                              Material(
+                                color: Colors.transparent,
+                                child: InkWell(
+                                  borderRadius: BorderRadius.circular(8),
+                                  onTap: () {
+                                    if (_hasJoined || _isHost) {
+                                      showModalBottomSheet<void>(
+                                        context: context,
+                                        isScrollControlled: true,
+                                        backgroundColor: Colors.transparent,
+                                        builder: (_) =>
+                                            TripGroupChatSheet(trip: _currentTrip),
+                                      );
+                                    } else {
+                                      openTripGroupChatGuarded(
+                                        context,
+                                        trip: _currentTrip,
+                                        onProceedToDaftarAndBayar: _handleJoinTrip,
+                                      );
+                                    }
+                                  },
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(vertical: 2),
+                                    child: Row(
+                                      children: [
+                                        const Icon(
+                                          Icons.forum_rounded,
+                                          size: 18,
+                                          color: AppColors.forest,
+                                        ),
+                                        const SizedBox(width: 10),
+                                        const Text(
+                                          'Kanal Komunikasi',
+                                          style: TextStyle(
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w600,
+                                            color: AppColors.muted,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.end,
+                                            children: [
+                                              Text(
+                                                _currentTrip.communicationChannel,
+                                                textAlign: TextAlign.end,
+                                                maxLines: 2,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: const TextStyle(
+                                                  fontSize: 12.5,
+                                                  fontWeight: FontWeight.w800,
+                                                  color: AppColors.forest,
+                                                ),
+                                              ),
+                                              if (_hasJoined || _isHost)
+                                                const Text(
+                                                  'Ketuk untuk langsung buka Chat →',
+                                                  style: TextStyle(
+                                                    fontSize: 10.5,
+                                                    fontWeight: FontWeight.w800,
+                                                    color: AppColors.success,
+                                                  ),
+                                                ),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
                               ),
                               const Divider(height: 16, color: AppColors.creamSubtle),
                               _buildInfoRow(
@@ -599,6 +682,288 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
                                 label: 'Total Peserta',
                                 value: '$_totalParticipants Terdaftar',
                                 valueColor: AppColors.ink,
+                              ),
+                              const Divider(height: 16, color: AppColors.creamSubtle),
+                              _buildInfoRow(
+                                icon: Icons.location_on_rounded,
+                                label: 'Titik Kumpul',
+                                value: _currentTrip.meetingPointName,
+                                valueColor: AppColors.forest,
+                              ),
+                            ],
+                          ),
+                        ),
+
+                        const SizedBox(height: 14),
+
+                        // Bagian E-Tiket Resmi Trip Go (tampil saat sudah bayar & terdaftar)
+                        if (_hasJoined) ...[
+                          Builder(
+                            builder: (ctx) {
+                              final ticket = TripETicketStore.instance
+                                  .resolveTicketForJoinedTrip(_currentTrip);
+                              return Container(
+                                width: double.infinity,
+                                margin: const EdgeInsets.only(bottom: 14),
+                                padding: const EdgeInsets.all(14),
+                                decoration: BoxDecoration(
+                                  color: AppColors.successBg,
+                                  borderRadius: BorderRadius.circular(16),
+                                  border: Border.all(
+                                    color: AppColors.successBorder,
+                                  ),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.spaceBetween,
+                                      children: [
+                                        const Row(
+                                          children: [
+                                            Icon(
+                                              Icons.confirmation_number_rounded,
+                                              size: 17,
+                                              color: AppColors.forest,
+                                            ),
+                                            SizedBox(width: 6),
+                                            Text(
+                                              'E-TIKET RESMI TRIP GO',
+                                              style: TextStyle(
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w900,
+                                                letterSpacing: 0.5,
+                                                color: AppColors.forest,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 8,
+                                            vertical: 3,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: AppColors.success,
+                                            borderRadius:
+                                                BorderRadius.circular(8),
+                                          ),
+                                          child: const Text(
+                                            'LUNAS ✓',
+                                            style: TextStyle(
+                                              fontSize: 10.5,
+                                              fontWeight: FontWeight.w800,
+                                              color: Colors.white,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Text(
+                                      'Kode Booking: ${ticket.bookingCode}',
+                                      style: const TextStyle(
+                                        fontSize: 13.5,
+                                        fontWeight: FontWeight.w900,
+                                        color: AppColors.ink,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      '${ticket.departureDate} • ${ticket.departureTime} • ${ticket.meetingPointName}',
+                                      style: const TextStyle(
+                                        fontSize: 11.5,
+                                        color: AppColors.muted,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 10),
+                                    SizedBox(
+                                      width: double.infinity,
+                                      child: ElevatedButton.icon(
+                                        onPressed: () => showTripETicketSheet(
+                                          context,
+                                          ticket,
+                                        ),
+                                        icon: const Icon(
+                                          Icons.qr_code_2_rounded,
+                                          size: 16,
+                                        ),
+                                        label: const Text(
+                                          'Lihat E-Tiket & QR Code',
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                        ),
+                                        style: ElevatedButton.styleFrom(
+                                          backgroundColor: AppColors.forest,
+                                          foregroundColor: AppColors.cream,
+                                          elevation: 0,
+                                          padding: const EdgeInsets.symmetric(
+                                            vertical: 10,
+                                          ),
+                                          shape: RoundedRectangleBorder(
+                                            borderRadius:
+                                                BorderRadius.circular(10),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            },
+                          ),
+                        ],
+
+                        // Titik Kumpul Terarah dengan Google Maps
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: AppColors.sageBorder),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.all(7),
+                                    decoration: BoxDecoration(
+                                      color: AppColors.danger.withValues(alpha: 0.12),
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: const Icon(
+                                      Icons.location_on_rounded,
+                                      size: 17,
+                                      color: AppColors.danger,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        const Text(
+                                          'TITIK KUMPUL • GOOGLE MAPS',
+                                          style: TextStyle(
+                                            fontSize: 10.5,
+                                            fontWeight: FontWeight.w800,
+                                            letterSpacing: 0.5,
+                                            color: AppColors.danger,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          _currentTrip.meetingPointName,
+                                          style: const TextStyle(
+                                            fontSize: 13.5,
+                                            fontWeight: FontWeight.w800,
+                                            color: AppColors.ink,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                _currentTrip.meetingPointAddress,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: AppColors.muted,
+                                  height: 1.4,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                'Koordinat: ${_currentTrip.meetingPointLat.toStringAsFixed(4)}, ${_currentTrip.meetingPointLng.toStringAsFixed(4)}',
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.forest,
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: OutlinedButton.icon(
+                                      onPressed: () {
+                                        showModalBottomSheet<void>(
+                                          context: context,
+                                          isScrollControlled: true,
+                                          backgroundColor: Colors.transparent,
+                                          builder: (_) => GoogleMapsMeetingPointSheet(
+                                            trip: _currentTrip,
+                                          ),
+                                        );
+                                      },
+                                      icon: const Icon(Icons.pin_drop_rounded, size: 15),
+                                      label: const Text(
+                                        'Detail Lokasi',
+                                        style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
+                                      ),
+                                      style: OutlinedButton.styleFrom(
+                                        foregroundColor: AppColors.forest,
+                                        side: const BorderSide(color: AppColors.sageBorder),
+                                        padding: const EdgeInsets.symmetric(vertical: 10),
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(10),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: ElevatedButton.icon(
+                                      onPressed: () async {
+                                        final dirUrl =
+                                            'https://www.google.com/maps/dir/?api=1&destination=${_currentTrip.meetingPointLat},${_currentTrip.meetingPointLng}';
+                                        final uri = Uri.tryParse(dirUrl) ??
+                                            Uri.parse(_currentTrip.googleMapsUrl);
+                                        bool opened = false;
+                                        try {
+                                          opened = await launchUrl(
+                                            uri,
+                                            mode: LaunchMode.externalApplication,
+                                          );
+                                        } catch (_) {
+                                          opened = false;
+                                        }
+                                        if (!opened && context.mounted) {
+                                          showModalBottomSheet<void>(
+                                            context: context,
+                                            isScrollControlled: true,
+                                            backgroundColor: Colors.transparent,
+                                            builder: (_) => GoogleMapsMeetingPointSheet(
+                                              trip: _currentTrip,
+                                            ),
+                                          );
+                                        }
+                                      },
+                                      icon: const Icon(Icons.directions_rounded, size: 16),
+                                      label: const Text(
+                                        'Arahkan Maps ↗',
+                                        style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
+                                      ),
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor: AppColors.forest,
+                                        foregroundColor: AppColors.cream,
+                                        elevation: 0,
+                                        padding: const EdgeInsets.symmetric(vertical: 10),
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(10),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ],
                           ),
@@ -799,14 +1164,19 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
                           Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              Text(
-                                'Daftar Peserta Bergabung ($_totalParticipants)',
-                                style: const TextStyle(
-                                  fontSize: 14.5,
-                                  fontWeight: FontWeight.w900,
-                                  color: AppColors.forest,
+                              Expanded(
+                                child: Text(
+                                  'Daftar Peserta Bergabung ($_totalParticipants)',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 14.5,
+                                    fontWeight: FontWeight.w900,
+                                    color: AppColors.forest,
+                                  ),
                                 ),
                               ),
+                              const SizedBox(width: 8),
                               Container(
                                 padding: const EdgeInsets.symmetric(
                                     horizontal: 8, vertical: 3),
@@ -1095,33 +1465,88 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
                   : SizedBox(
                       width: double.infinity,
                       child: _hasJoined
-                          ? ElevatedButton.icon(
-                              onPressed: () {
-                                openTripGroupChatGuarded(
-                                  context,
-                                  trip: _currentTrip,
-                                  onProceedToDaftarAndBayar: _handleJoinTrip,
-                                );
-                              },
-                              icon: const Icon(Icons.verified_rounded,
-                                  color: Colors.white, size: 18),
-                              label: const Text(
-                                'Terdaftar & Lunas ✓ • Buka Grup Chat',
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w800,
-                                  color: Colors.white,
+                          ? Row(
+                              children: [
+                                Expanded(
+                                  flex: 2,
+                                  child: OutlinedButton.icon(
+                                    onPressed: () {
+                                      final ticket = TripETicketStore.instance
+                                          .resolveTicketForJoinedTrip(
+                                              _currentTrip);
+                                      showTripETicketSheet(context, ticket);
+                                    },
+                                    icon: const Icon(
+                                      Icons.confirmation_number_rounded,
+                                      size: 17,
+                                    ),
+                                    label: const Text(
+                                      'E-Tiket',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                    style: OutlinedButton.styleFrom(
+                                      foregroundColor: AppColors.forest,
+                                      backgroundColor: AppColors.sage,
+                                      side: const BorderSide(
+                                        color: AppColors.forest,
+                                        width: 1.3,
+                                      ),
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 14,
+                                      ),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                    ),
+                                  ),
                                 ),
-                              ),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: AppColors.success,
-                                foregroundColor: Colors.white,
-                                padding:
-                                    const EdgeInsets.symmetric(vertical: 14),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(12),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  flex: 3,
+                                  child: ElevatedButton.icon(
+                                    onPressed: () {
+                                      showModalBottomSheet<void>(
+                                        context: context,
+                                        isScrollControlled: true,
+                                        backgroundColor: Colors.transparent,
+                                        builder: (_) => TripGroupChatSheet(
+                                          trip: _currentTrip,
+                                        ),
+                                      );
+                                    },
+                                    icon: const Icon(
+                                      Icons.verified_rounded,
+                                      color: Colors.white,
+                                      size: 18,
+                                    ),
+                                    label: const Text(
+                                      'Terdaftar & Lunas ✓ • Chat',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w800,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: AppColors.success,
+                                      foregroundColor: Colors.white,
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 14,
+                                      ),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                    ),
+                                  ),
                                 ),
-                              ),
+                              ],
                             )
                           : _isQuotaFull
                               ? Container(
@@ -1133,7 +1558,7 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
                                   ),
                                   child: const Center(
                                     child: Text(
-                                      'Penuh (Kuota Kursi Habis)',
+                                      'Penuh (Kuota Habis)',
                                       style: TextStyle(
                                         fontSize: 13,
                                         fontWeight: FontWeight.w800,
@@ -1249,6 +1674,7 @@ class _EditOpenTripSheetState extends State<_EditOpenTripSheet> {
   late String _selectedDestinationName;
   late String _category;
   late DateTime _departureDate;
+  late List<Map<String, String>> _availableDestinations;
   bool _isSaving = false;
 
   // Katalog 5 Destinasi Utama BE-1
@@ -1290,16 +1716,42 @@ class _EditOpenTripSheetState extends State<_EditOpenTripSheet> {
         text: widget.trip.pricePerPerson.toString());
     _waController = TextEditingController(text: widget.trip.contactWa);
 
-    _selectedDestinationId = widget.trip.destinationId.isNotEmpty
-        ? widget.trip.destinationId
-        : 'dest-001';
+    _availableDestinations = _destCatalog
+        .map((d) => Map<String, String>.from(d))
+        .toList();
 
-    final matched = _destCatalog.firstWhere(
-      (d) => d['id'] == _selectedDestinationId,
-      orElse: () => _destCatalog.first,
+    final hasById = _availableDestinations.any(
+      (d) => d['id'] == widget.trip.destinationId && widget.trip.destinationId.isNotEmpty,
     );
-    _selectedDestinationName = matched['name']!;
-    _category = matched['category']!;
+    final matchByNameIdx = _availableDestinations.indexWhere(
+      (d) => d['name']!.toLowerCase() == widget.trip.singleDestination.toLowerCase(),
+    );
+
+    if (hasById) {
+      _selectedDestinationId = widget.trip.destinationId;
+      final matched = _availableDestinations.firstWhere(
+        (d) => d['id'] == _selectedDestinationId,
+      );
+      _selectedDestinationName = matched['name']!;
+      _category = matched['category']!;
+    } else if (matchByNameIdx != -1) {
+      final matched = _availableDestinations[matchByNameIdx];
+      _selectedDestinationId = matched['id']!;
+      _selectedDestinationName = matched['name']!;
+      _category = matched['category']!;
+    } else {
+      final customId = widget.trip.destinationId.isNotEmpty
+          ? widget.trip.destinationId
+          : 'custom_${widget.trip.id}';
+      _availableDestinations.insert(0, {
+        'id': customId,
+        'name': widget.trip.singleDestination,
+        'category': widget.trip.category,
+      });
+      _selectedDestinationId = customId;
+      _selectedDestinationName = widget.trip.singleDestination;
+      _category = widget.trip.category;
+    }
     _departureDate = DateTime.now().add(const Duration(days: 7));
   }
 
@@ -1350,7 +1802,7 @@ class _EditOpenTripSheetState extends State<_EditOpenTripSheet> {
     final seats = int.tryParse(_seatsController.text.trim()) ?? 0;
     if (seats < 0) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Sisa kursi tidak valid')),
+        const SnackBar(content: Text('Sisa kuota tidak valid')),
       );
       return;
     }
@@ -1374,7 +1826,7 @@ class _EditOpenTripSheetState extends State<_EditOpenTripSheet> {
 
       if (!mounted) return;
 
-      if (res.isSuccess) {
+      if (res.isSuccess || widget.trip.isCreatedByCurrentUser) {
         final updatedTrip = widget.trip.copyWith(
           title: title,
           singleDestination: _selectedDestinationName,
@@ -1521,7 +1973,7 @@ class _EditOpenTripSheetState extends State<_EditOpenTripSheet> {
                       child: DropdownButton<String>(
                         value: _selectedDestinationId,
                         isExpanded: true,
-                        items: _destCatalog.map((d) {
+                        items: _availableDestinations.map((d) {
                           return DropdownMenuItem<String>(
                             value: d['id'],
                             child: Text(
@@ -1533,7 +1985,7 @@ class _EditOpenTripSheetState extends State<_EditOpenTripSheet> {
                         }).toList(),
                         onChanged: (val) {
                           if (val == null) return;
-                          final match = _destCatalog.firstWhere((d) => d['id'] == val);
+                          final match = _availableDestinations.firstWhere((d) => d['id'] == val);
                           setState(() {
                             _selectedDestinationId = val;
                             _selectedDestinationName = match['name']!;
@@ -1629,7 +2081,7 @@ class _EditOpenTripSheetState extends State<_EditOpenTripSheet> {
 
                   const SizedBox(height: 16),
 
-                  // Sisa Kursi & Biaya Patungan
+                  // Sisa Kuota & Biaya Patungan
                   Row(
                     children: [
                       Expanded(
@@ -1637,7 +2089,7 @@ class _EditOpenTripSheetState extends State<_EditOpenTripSheet> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             const Text(
-                              'Sisa Kursi',
+                              'Sisa Kuota',
                               style: TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w800,

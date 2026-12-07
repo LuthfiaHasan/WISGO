@@ -11,7 +11,6 @@ import '../../../reports/services/destination_closure_report_service.dart';
 import '../../models/destination_model.dart';
 import '../../offline_pocket/offline_pocket_screen.dart';
 import '../../offline_pocket/services/offline_map_tile_service.dart';
-import '../../offline_pocket/widgets/offline_area_map_viewer_screen.dart';
 
 /// Gaya peta real (tanpa perlu API Key berbayar)
 enum SumbarMapLayer {
@@ -877,11 +876,52 @@ class _SumbarRealMapWidgetState extends State<SumbarRealMapWidget> {
     }
   }
 
-  final WisgoOfflineFirstTileProvider _offlineTileProvider =
-      WisgoOfflineFirstTileProvider(cacheFetchedTiles: true);
+  final Map<SumbarMapLayer, WisgoOfflineFirstTileProvider> _layerTileProviders =
+      {
+    SumbarMapLayer.jalan: WisgoOfflineFirstTileProvider(
+      cacheFetchedTiles: true,
+      styleKey: OfflineMapStyle.jalan.key,
+    ),
+    SumbarMapLayer.satelit: WisgoOfflineFirstTileProvider(
+      cacheFetchedTiles: true,
+      styleKey: OfflineMapStyle.satelit.key,
+    ),
+    SumbarMapLayer.medan: WisgoOfflineFirstTileProvider(
+      cacheFetchedTiles: true,
+      styleKey: OfflineMapStyle.medan.key,
+    ),
+  };
+
+  bool _followUser = false;
 
   void _onNetworkOrTilesChanged() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    setState(() {});
+    if (_followUser) {
+      try {
+        _mapController.move(
+          NetworkGpsMonitorService.instance.currentPosition,
+          _currentZoom < 14.0 ? 15.6 : _currentZoom,
+        );
+      } catch (_) {}
+    }
+  }
+
+  Future<void> _locateMyPosition() async {
+    final monitor = NetworkGpsMonitorService.instance;
+    if (!monitor.isGpsLocked) {
+      await monitor.requestLocationPermissionAndStart();
+    }
+    final pos = await monitor.refreshLocationNow();
+    if (!mounted) return;
+    setState(() {
+      _selectedId = null;
+      _followUser = true;
+      _currentZoom = 15.6;
+    });
+    try {
+      _mapController.move(pos, _currentZoom);
+    } catch (_) {}
   }
 
   @override
@@ -941,6 +981,7 @@ class _SumbarRealMapWidgetState extends State<SumbarRealMapWidget> {
   }
 
   void _focusDestination(SumbarMapDestination dest) {
+    _followUser = false;
     _currentZoom = 11.5;
     try {
       _mapController.move(dest.position, _currentZoom);
@@ -950,6 +991,7 @@ class _SumbarRealMapWidgetState extends State<SumbarRealMapWidget> {
   void _resetOverview() {
     setState(() {
       _selectedId = null;
+      _followUser = false;
     });
     _currentZoom = 8.4;
     try {
@@ -1012,34 +1054,64 @@ class _SumbarRealMapWidgetState extends State<SumbarRealMapWidget> {
                         InteractiveFlag.doubleTapZoom |
                         InteractiveFlag.scrollWheelZoom,
                   ),
-                  onPositionChanged: (pos, _) {
+                  onPositionChanged: (pos, hasGesture) {
                     _currentZoom = pos.zoom;
+                    if (hasGesture && _followUser) {
+                      setState(() => _followUser = false);
+                    }
                   },
                 ),
               children: [
                 TileLayer(
-                  urlTemplate: NetworkGpsMonitorService.instance.isOffline
-                      ? OfflineMapTileService.activeTileUrlTemplate
-                      : _activeLayer.tileUrl,
-                  tileProvider: _offlineTileProvider,
+                  urlTemplate: _activeLayer.tileUrl,
+                  tileProvider: _layerTileProviders[_activeLayer]!,
                   userAgentPackageName: 'com.wisgo.rancakin',
+                  maxNativeZoom: 15,
                   maxZoom: 18,
                 ),
-                if (OfflineMapTileService.instance.downloadedAreas.isNotEmpty)
+                if (OfflineMapTileService.instance.downloadedAreas.isNotEmpty ||
+                    (NetworkGpsMonitorService.instance.isGpsLocked &&
+                        NetworkGpsMonitorService.instance.accuracyMeters != null))
                   CircleLayer(
-                    circles: OfflineMapTileService.instance.downloadedAreas
-                        .map(
-                          (area) => CircleMarker(
-                            point: area.center,
-                            radius: area.radiusKm * 1000,
-                            useRadiusInMeter: true,
-                            color: AppColors.forest.withValues(alpha: 0.08),
-                            borderColor:
-                                AppColors.forest.withValues(alpha: 0.55),
-                            borderStrokeWidth: 1.6,
-                          ),
-                        )
-                        .toList(),
+                    circles: [
+                      ...OfflineMapTileService.instance.downloadedAreas.map(
+                        (area) => CircleMarker(
+                          point: area.center,
+                          radius: area.radiusKm * 1000,
+                          useRadiusInMeter: true,
+                          color: AppColors.forest.withValues(alpha: 0.08),
+                          borderColor:
+                              AppColors.forest.withValues(alpha: 0.55),
+                          borderStrokeWidth: 1.6,
+                        ),
+                      ),
+                      if (NetworkGpsMonitorService.instance.isGpsLocked &&
+                          NetworkGpsMonitorService.instance.accuracyMeters !=
+                              null)
+                        CircleMarker(
+                          point:
+                              NetworkGpsMonitorService.instance.currentPosition,
+                          radius: NetworkGpsMonitorService
+                              .instance.accuracyMeters!
+                              .clamp(8.0, 120.0),
+                          useRadiusInMeter: true,
+                          color: AppColors.pinNavigasiBiru
+                              .withValues(alpha: 0.14),
+                          borderColor: AppColors.pinNavigasiBiru
+                              .withValues(alpha: 0.45),
+                          borderStrokeWidth: 1.2,
+                        ),
+                    ],
+                  ),
+                if (NetworkGpsMonitorService.instance.trailPoints.length >= 2)
+                  PolylineLayer(
+                    polylines: [
+                      Polyline(
+                        points: NetworkGpsMonitorService.instance.trailPoints,
+                        strokeWidth: 3.0,
+                        color: AppColors.pinNavigasiBiru.withValues(alpha: 0.72),
+                      ),
+                    ],
                   ),
                 if (_activeLayer.labelOverlayUrl != null &&
                     !NetworkGpsMonitorService.instance.isOffline)
@@ -1275,87 +1347,6 @@ class _SumbarRealMapWidgetState extends State<SumbarRealMapWidget> {
               ),
             ),
 
-            // 1C. CHIP PINTASAN LOKASI OFFLINE TERSIMPAN (1 Tap Langsung Fokus / Buka Peta Offline)
-            if (OfflineMapTileService.instance.downloadedAreas.isNotEmpty)
-              Positioned(
-                top: 48,
-                left: 12,
-                right: 12,
-                child: SizedBox(
-                  height: 30,
-                  child: ListView.separated(
-                    scrollDirection: Axis.horizontal,
-                    itemCount:
-                        OfflineMapTileService.instance.downloadedAreas.length,
-                    separatorBuilder: (_, __) => const SizedBox(width: 6),
-                    itemBuilder: (ctx, i) {
-                      final area =
-                          OfflineMapTileService.instance.downloadedAreas[i];
-                      return Material(
-                        color: Colors.transparent,
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(999),
-                          onTap: () {
-                            try {
-                              _mapController.move(
-                                area.center,
-                                area.radiusKm <= 15 ? 11.5 : 10.2,
-                              );
-                            } catch (_) {}
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute<void>(
-                                builder: (_) =>
-                                    OfflineAreaMapViewerScreen(area: area),
-                              ),
-                            );
-                          },
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 4,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppColors.forest.withValues(alpha: 0.92),
-                              borderRadius: BorderRadius.circular(999),
-                              border: Border.all(
-                                color: Colors.white.withValues(alpha: 0.3),
-                              ),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: Colors.black.withValues(alpha: 0.16),
-                                  blurRadius: 6,
-                                  offset: const Offset(0, 2),
-                                ),
-                              ],
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Icon(
-                                  Icons.offline_pin_rounded,
-                                  size: 13,
-                                  color: AppColors.goldSoft,
-                                ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  '${_shortPinLabel(area.name)} (${area.radiusKm.toStringAsFixed(0)} km)',
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-              ),
-
             // 2. TOP RIGHT: Minimalist Map Layer Switcher (Jalan / Satelit / Medan)
             Positioned(
               top: 12,
@@ -1454,9 +1445,26 @@ class _SumbarRealMapWidgetState extends State<SumbarRealMapWidget> {
                   const SizedBox(height: 8),
                   _MapControlBtn(
                     icon: Icons.my_location_rounded,
-                    tooltip: AppLocale.tr('Lihat Semua Sumbar', 'Reset Overview'),
-                    onTap: _resetOverview,
+                    tooltip: AppLocale.tr(
+                      'Lokasi Saya (GPS Live)',
+                      'My Live GPS Location',
+                    ),
+                    iconColor: _followUser
+                        ? AppColors.pinNavigasiBiru
+                        : AppColors.ink,
+                    onTap: _locateMyPosition,
                   ),
+                  if (_currentZoom > 9.5 || _selectedId != null) ...[
+                    const SizedBox(height: 6),
+                    _MapControlBtn(
+                      icon: Icons.public_rounded,
+                      tooltip: AppLocale.tr(
+                        'Lihat Semua Sumbar',
+                        'Reset Overview',
+                      ),
+                      onTap: _resetOverview,
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -1681,11 +1689,13 @@ class _MapControlBtn extends StatelessWidget {
     required this.icon,
     required this.tooltip,
     required this.onTap,
+    this.iconColor,
   });
 
   final IconData icon;
   final String tooltip;
   final VoidCallback onTap;
+  final Color? iconColor;
 
   @override
   Widget build(BuildContext context) {
@@ -1701,7 +1711,7 @@ class _MapControlBtn extends StatelessWidget {
           child: SizedBox(
             width: 32,
             height: 32,
-            child: Icon(icon, size: 17, color: AppColors.forest),
+            child: Icon(icon, size: 17, color: iconColor ?? AppColors.forest),
           ),
         ),
       ),

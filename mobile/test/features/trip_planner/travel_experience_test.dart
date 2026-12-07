@@ -305,5 +305,48 @@ void main() {
       expect(summary.checkedRequired, 2);
       expect(summary.status, 'CONFIRMED');
     });
+
+    testWidgets('8. TripPlannerDetailSheet puts Barang Bawaan in middle and Persiapan last (info-only for participant)', (tester) async {
+      tester.view.physicalSize = const Size(1080, 2400);
+      tester.view.devicePixelRatio = 2.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      final trip = kMockOpenTrips.first;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: TripPlannerDetailSheet(
+              trip: trip,
+              isOrganizerMode: false,
+              isJoinedParticipant: true,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Verifikasi urutan tab: Jadwal (0), Barang Bawaan (1/tengah), Persiapan (2/terakhir)
+      final tabTexts = tester
+          .widgetList<Tab>(find.byType(Tab))
+          .map((t) => t.text ?? '')
+          .toList();
+      expect(tabTexts.length, 3);
+      expect(tabTexts[0].startsWith('Jadwal'), isTrue);
+      expect(tabTexts[1].startsWith('Barang Bawaan'), isTrue);
+      expect(tabTexts[2].startsWith('Persiapan'), isTrue);
+
+      // Buka tab terakhir (Persiapan) sebagai peserta -> hanya tampilan informasi, tanpa Checkbox
+      await tester.tap(find.text(tabTexts[2]));
+      await tester.pumpAndSettle();
+
+      expect(find.text('PERSIAPAN PENYELENGGARA'), findsOneWidget);
+      expect(
+        find.text('Bagian persiapan disusun oleh penyelenggara sebagai tampilan informasi untuk peserta Trip Go.'),
+        findsOneWidget,
+      );
+      expect(find.text('Tambah Item'), findsNothing);
+      expect(find.byType(CheckboxListTile), findsNothing);
+    });
   });
 }

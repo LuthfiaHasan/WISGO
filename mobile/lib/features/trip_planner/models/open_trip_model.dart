@@ -1418,12 +1418,16 @@ class OpenTripItem {
     List<TripChatMessage>? messages,
     String? communicationChannel,
     String? whatsappGroupLink,
+    TripVerificationStatus? verificationStatus,
+    String? difficultyLevel,
+    String? adminRejectionReason,
     bool? isCreatedByCurrentUser,
     bool? isCurrentUserJoined,
     bool? isScheduleReviewed,
     bool? isReadinessFinalized,
     bool? isTripCompleted,
     bool? hasReviewedOrganizer,
+    List<OpenTripParticipant>? participants,
   }) {
     return OpenTripItem(
       id: id ?? this.id,
@@ -1467,6 +1471,9 @@ class OpenTripItem {
       messages: messages ?? this.messages,
       communicationChannel: communicationChannel ?? this.communicationChannel,
       whatsappGroupLink: whatsappGroupLink ?? this.whatsappGroupLink,
+      verificationStatus: verificationStatus ?? this.verificationStatus,
+      difficultyLevel: difficultyLevel ?? this.difficultyLevel,
+      adminRejectionReason: adminRejectionReason ?? this.adminRejectionReason,
       isCreatedByCurrentUser:
           isCreatedByCurrentUser ?? this.isCreatedByCurrentUser,
       isCurrentUserJoined: isCurrentUserJoined ?? this.isCurrentUserJoined,
@@ -1474,6 +1481,7 @@ class OpenTripItem {
       isReadinessFinalized: isReadinessFinalized ?? this.isReadinessFinalized,
       isTripCompleted: isTripCompleted ?? this.isTripCompleted,
       hasReviewedOrganizer: hasReviewedOrganizer ?? this.hasReviewedOrganizer,
+      participants: participants ?? this.participants,
     );
   }
 }

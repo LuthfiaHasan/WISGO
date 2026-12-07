@@ -425,7 +425,7 @@ class _OpenTripPaymentSheetState extends State<OpenTripPaymentSheet> {
                                 ),
                               ),
                               Text(
-                                'Tersedia $_availableSlots kursi • Rp ${_formatRupiah(widget.trip.pricePerPerson)}/orang',
+                                'Tersedia $_availableSlots kuota • Rp ${_formatRupiah(widget.trip.pricePerPerson)}/orang',
                                 style: const TextStyle(
                                   fontSize: 11,
                                   color: AppColors.muted,

@@ -31,6 +31,9 @@ CREATE TABLE IF NOT EXISTS destination_closure_reports (
     reviewed_at TIMESTAMPTZ
 );
 
+ALTER TABLE destination_closure_reports ADD COLUMN IF NOT EXISTS video_evidence_url TEXT NOT NULL DEFAULT '';
+ALTER TABLE destination_closure_reports ADD COLUMN IF NOT EXISTS incident_date VARCHAR(40) NOT NULL DEFAULT '';
+
 CREATE INDEX IF NOT EXISTS idx_dest_closure_reports_status
     ON destination_closure_reports (status, created_at DESC);
 

@@ -1148,3 +1148,52 @@ export interface ShunluPoiItem {
   address: string;
   is_active: boolean;
 }
+
+// ============================================================================
+// 28. BMKG NOWCAST LIVE RSS & JEJAK WISGO SHARE CARDS (PR #40 / Migrasi 000009)
+// ============================================================================
+export interface BMKGNowcastAlert {
+  id: string;
+  title: string;
+  province: string;
+  is_sumbar: boolean;
+  severity: 'Siaga' | 'Waspada' | 'Normal' | string;
+  description: string;
+  affected_areas?: string;
+  valid_until?: string;
+  cap_xml_url?: string;
+  author?: string;
+  published_at: string;
+}
+
+export interface BMKGNowcastResponse {
+  status: string;
+  rss_feed: string;
+  cache_ttl_minutes: number;
+  scope: 'sumbar' | 'all' | string;
+  has_active_sumbar_alert: boolean;
+  sumbar_status: 'SIAGA_BMKG' | 'WASPADA_BMKG' | 'KONDUSIF' | string;
+  sumbar_summary: string;
+  total_national_alerts: number;
+  total_returned: number;
+  alerts: BMKGNowcastAlert[];
+}
+
+export interface UserShareCard {
+  id: string;
+  user_id: string;
+  trip_id?: string;
+  destination_id?: string;
+  destination_name?: string;
+  location_region?: string;
+  category_badge?: string;
+  mode: 'transparent_sticker' | 'full_card' | 'explorer_footprint_card' | string;
+  show_qr_code: boolean;
+  custom_photo_url?: string;
+  proposer_name?: string;
+  caption?: string;
+  tagline?: string;
+  svg_url?: string;
+  png_url?: string;
+  created_at: string;
+}

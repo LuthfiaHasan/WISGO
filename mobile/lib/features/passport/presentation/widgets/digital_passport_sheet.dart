@@ -784,7 +784,7 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 14.5,
+                          fontSize: 15,
                           fontWeight: FontWeight.w800,
                           color: AppColors.ink,
                         ),
@@ -805,85 +805,185 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
             child: ListView(
               padding: const EdgeInsets.all(18),
               children: [
-                // Passport Cover Card with Challenge Progress
+                // Passport Cover Card with Authentic Tourism Passport Styling
                 Container(
-                  padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
                     gradient: const LinearGradient(
-                      colors: [AppColors.forest, AppColors.ink],
+                      colors: [Color(0xFF184932), Color(0xFF0E2C1E)],
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
                     ),
-                    borderRadius: BorderRadius.circular(20),
+                    borderRadius: BorderRadius.circular(22),
+                    border: Border.all(
+                      color: AppColors.goldMinang.withValues(alpha: 0.48),
+                      width: 1.3,
+                    ),
                     boxShadow: [
                       BoxShadow(
-                        color: AppColors.forest.withValues(alpha: 0.25),
-                        blurRadius: 14,
-                        offset: const Offset(0, 5),
+                        color: AppColors.forest.withValues(alpha: 0.28),
+                        blurRadius: 16,
+                        offset: const Offset(0, 6),
                       ),
                     ],
                   ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                  clipBehavior: Clip.antiAlias,
+                  child: Stack(
                     children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Flexible(
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                              decoration: BoxDecoration(
-                                color: AppColors.sage.withValues(alpha: 0.25),
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: const Text(
-                                'PASPOR DIGITAL WISATAWAN',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: AppColors.cream, letterSpacing: 1.2),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                            decoration: BoxDecoration(
-                              color: _isChallengeCompleted ? AppColors.goldMinang : Colors.white24,
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Text(
-                              '$_unlockedCount / $_requiredCount Ditaklukkan',
-                              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.white),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 14),
-                      const Text(
-                        'PENGEMBARA RANAH MINANG',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w900,
-                          color: AppColors.cream,
-                          letterSpacing: 0.8,
+                      // Subtle Compass Emblem Watermark
+                      Positioned(
+                        right: -24,
+                        top: -20,
+                        child: Icon(
+                          Icons.explore_outlined,
+                          size: 132,
+                          color: Colors.white.withValues(alpha: 0.06),
                         ),
                       ),
-                      const SizedBox(height: 4),
-                      const Text(
-                        'Selesaikan tantangan dari Admin dengan tiba di lokasi wisata dan melakukan scan check-in GPS. Penuhi 10/10 stempel untuk membuka Sertifikat Digital & Reward Resmi Dispar!',
-                        style: TextStyle(fontSize: 11, color: AppColors.sage, height: 1.3),
-                      ),
-                      const SizedBox(height: 12),
-                      // Progress bar
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(99),
-                        child: LinearProgressIndicator(
-                          value: _requiredCount > 0 ? (_unlockedCount / _requiredCount) : 0.0,
-                          backgroundColor: Colors.white24,
-                          valueColor: AlwaysStoppedAnimation<Color>(
-                            _isChallengeCompleted ? AppColors.goldSoft : AppColors.sage,
-                          ),
-                          minHeight: 7,
+                      Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 3.5,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white.withValues(alpha: 0.14),
+                                    borderRadius: BorderRadius.circular(7),
+                                    border: Border.all(
+                                      color: Colors.white.withValues(alpha: 0.18),
+                                    ),
+                                  ),
+                                  child: const Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        Icons.menu_book_rounded,
+                                        size: 12,
+                                        color: AppColors.goldSoft,
+                                      ),
+                                      SizedBox(width: 5),
+                                      Flexible(
+                                        child: Text(
+                                          'PASPOR DIGITAL WISATAWAN',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.w800,
+                                            color: AppColors.cream,
+                                            letterSpacing: 0.7,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 9,
+                                    vertical: 3.5,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: _isChallengeCompleted
+                                        ? AppColors.goldMinang
+                                        : Colors.white.withValues(alpha: 0.18),
+                                    borderRadius: BorderRadius.circular(99),
+                                  ),
+                                  child: Text(
+                                    '$_unlockedCount / $_requiredCount Ditaklukkan',
+                                    style: const TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w800,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 12),
+                            Text(
+                              'DINAS PARIWISATA PROVINSI SUMATERA BARAT',
+                              style: TextStyle(
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 1.3,
+                                color: AppColors.goldSoft.withValues(alpha: 0.92),
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            const Text(
+                              'PENGEMBARA RANAH MINANG',
+                              style: TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w900,
+                                color: AppColors.cream,
+                                letterSpacing: 0.7,
+                              ),
+                            ),
+                            const SizedBox(height: 5),
+                            Text(
+                              'Selesaikan tantangan resmi dengan tiba di dalam radius lokasi wisata (<100m) dan lakukan check-in GPS. Penuhi $_requiredCount/$_requiredCount stempel untuk membuka Sertifikat Digital & Reward Resmi Dispar.',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: Colors.white.withValues(alpha: 0.8),
+                                height: 1.35,
+                              ),
+                            ),
+                            const SizedBox(height: 13),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text(
+                                  '${_requiredCount > 0 ? ((_unlockedCount / _requiredCount) * 100).clamp(0, 100).round() : 0}% Tuntas',
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.goldSoft,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Flexible(
+                                  child: Text(
+                                    _isChallengeCompleted
+                                        ? 'Sertifikat & Reward Siap Diklaim'
+                                        : '${(_requiredCount - _unlockedCount).clamp(0, _requiredCount)} stempel lagi menuju Sertifikat',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    textAlign: TextAlign.end,
+                                    style: TextStyle(
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: Colors.white.withValues(alpha: 0.78),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(99),
+                              child: LinearProgressIndicator(
+                                value: _requiredCount > 0
+                                    ? (_unlockedCount / _requiredCount).clamp(0.0, 1.0)
+                                    : 0.0,
+                                backgroundColor: Colors.white24,
+                                valueColor: AlwaysStoppedAnimation<Color>(
+                                  _isChallengeCompleted
+                                      ? AppColors.goldSoft
+                                      : const Color(0xFF6EE7B7),
+                                ),
+                                minHeight: 7,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ],
@@ -898,15 +998,17 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                     Expanded(
                       child: OutlinedButton.icon(
                         onPressed: _openGeodeRankingModal,
-                        icon: const Icon(Icons.leaderboard_rounded, size: 16, color: AppColors.goldMinang),
+                        icon: const Icon(Icons.leaderboard_rounded, size: 15, color: AppColors.goldMinang),
                         label: const Text(
                           'Geode Ranking',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: AppColors.goldMinang),
                         ),
                         style: OutlinedButton.styleFrom(
                           side: const BorderSide(color: AppColors.goldMinang, width: 1.5),
                           backgroundColor: AppColors.creamSubtle,
-                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                         ),
                       ),
@@ -924,12 +1026,14 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                         icon: const Icon(Icons.pin_drop_rounded, size: 16),
                         label: Text(
                           _isChallengeCompleted ? 'Semua Tuntas (10/10)' : 'Check-in Lokasi Tiba',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
                         ),
                         style: ElevatedButton.styleFrom(
                           backgroundColor: AppColors.forest,
                           foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                         ),
                       ),
@@ -1006,104 +1110,662 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                   const SizedBox(height: 16),
                 ],
 
-                const Text(
-                  'KOLEKSI 10 STEMPEL & LENCANA RESMI DISPAR',
-                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 1.2, color: AppColors.muted),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'KOLEKSI 10 STEMPEL & LENCANA RESMI DISPAR',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.9,
+                          color: AppColors.muted,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      'Ketuk stempel',
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.forest.withValues(alpha: 0.8),
+                      ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 10),
 
-                // Grid of Stamps (All 10 Destinations)
+                // Grid of Realistic Passport Stamps (All 10 Destinations)
                 GridView.builder(
+                  padding: EdgeInsets.zero,
                   shrinkWrap: true,
                   physics: const NeverScrollableScrollPhysics(),
                   gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                     crossAxisCount: 2,
-                    crossAxisSpacing: 10,
-                    mainAxisSpacing: 10,
-                    childAspectRatio: 0.86,
+                    crossAxisSpacing: 11,
+                    mainAxisSpacing: 11,
+                    mainAxisExtent: 214,
                   ),
                   itemCount: _spots.length,
-                  itemBuilder: (ctx, idx) {
-                    final spot = _spots[idx];
-                    final unlocked = spot.isCompleted;
-                    return InkWell(
-                      borderRadius: BorderRadius.circular(16),
-                      onTap: () => AuthGuard.check(
-                        context,
-                        featureName: 'Klaim Stempel GPS Paspor Minang',
-                        onAuthenticated: () => _verifyGpsCheckIn(initialSpot: spot),
-                      ),
-                      child: Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(
-                            color: unlocked ? AppColors.forest : AppColors.sageBorder,
-                            width: unlocked ? 2 : 1,
-                          ),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.04),
-                              blurRadius: 6,
-                              offset: const Offset(0, 2),
-                            ),
-                          ],
-                        ),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Container(
-                              width: 52,
-                              height: 52,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: unlocked ? AppColors.sage : AppColors.creamSubtle,
-                                border: Border.all(
-                                  color: unlocked ? AppColors.terracotta : AppColors.muted,
-                                  width: 2,
-                                ),
-                              ),
-                              child: Icon(
-                                unlocked ? Icons.verified_rounded : Icons.lock_outline_rounded,
-                                size: 24,
-                                color: unlocked ? AppColors.terracotta : AppColors.muted,
-                              ),
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              spot.name,
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w800,
-                                color: unlocked ? AppColors.ink : AppColors.muted,
-                              ),
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              unlocked ? spot.badgeName : spot.regency,
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                color: unlocked ? AppColors.forest : AppColors.muted,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              textAlign: TextAlign.center,
-                            ),
-                          ],
-                        ),
-                      ),
-                    );
-                  },
+                  itemBuilder: (ctx, idx) =>
+                      _buildPassportStampCard(_spots[idx], idx + 1),
                 ),
               ],
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  static const List<String> _fallbackStampAssets = <String>[
+    'assets/images/gambar_asli/01_air_terjun_lubuk_hitam.jpg',
+    'assets/images/gambar_asli/03_lembah_harau_sarasah_bunta.jpg',
+    'assets/images/gambar_asli/09_istano_basa_pagaruyung.jpg',
+    'assets/images/gambar_asli/05_jam_gadang_ngarai_sianok.jpg',
+    'assets/images/gambar_asli/04_kapalo_banda_taram.jpg',
+    'assets/images/gambar_asli/10_danau_maninjau_kelok_44.jpg',
+    'assets/images/gambar_asli/15_pantai_air_manis.jpg',
+    'assets/images/gambar_asli/08_kawasan_mandeh.jpg',
+    'assets/images/gambar_asli/06_air_terjun_nyarai.jpg',
+    'assets/images/gambar_asli/07_nagari_tuo_pariangan.jpg',
+  ];
+
+  String _resolveSpotAsset(PassportSpotItem spot, int number) {
+    final lower = spot.name.toLowerCase();
+    if (lower.contains('lubuk hitam') || lower.contains('cindakir')) {
+      return _fallbackStampAssets[0];
+    }
+    if (lower.contains('harau') || lower.contains('sarasah')) {
+      return _fallbackStampAssets[1];
+    }
+    if (lower.contains('pagaruyung')) return _fallbackStampAssets[2];
+    if (lower.contains('jam gadang') || lower.contains('sianok')) {
+      return _fallbackStampAssets[3];
+    }
+    if (lower.contains('singkarak') || lower.contains('taram')) {
+      return _fallbackStampAssets[4];
+    }
+    if (lower.contains('maninjau') || lower.contains('lawang')) {
+      return _fallbackStampAssets[5];
+    }
+    if (lower.contains('air manis') || lower.contains('malin')) {
+      return _fallbackStampAssets[6];
+    }
+    if (lower.contains('mandeh')) return _fallbackStampAssets[7];
+    if (lower.contains('anai') || lower.contains('nyarai')) {
+      return _fallbackStampAssets[8];
+    }
+    if (lower.contains('pariangan')) return _fallbackStampAssets[9];
+    return _fallbackStampAssets[(number - 1) % _fallbackStampAssets.length];
+  }
+
+  String _formatCompletedAt(DateTime? dt) {
+    if (dt == null) return 'Terverifikasi GPS';
+    final local = dt.toLocal();
+    final dd = local.day.toString().padLeft(2, '0');
+    final mm = local.month.toString().padLeft(2, '0');
+    final hh = local.hour.toString().padLeft(2, '0');
+    final min = local.minute.toString().padLeft(2, '0');
+    return '$dd/$mm/${local.year} • $hh:$min';
+  }
+
+  Widget _buildPassportStampCard(PassportSpotItem spot, int number) {
+    final serialLabel = '#${number.toString().padLeft(2, '0')}';
+    final unlocked = spot.isCompleted;
+    final imageAsset = _resolveSpotAsset(spot, number);
+    final distanceMeters = spot.distanceMeters;
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: () => _showStampDetailDialog(spot, number),
+        child: Container(
+          decoration: BoxDecoration(
+            color: unlocked ? const Color(0xFFFFFDF8) : const Color(0xFFF4F2EC),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: unlocked
+                  ? AppColors.forest.withValues(alpha: 0.35)
+                  : AppColors.warmBorder,
+              width: unlocked ? 1.3 : 1.0,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: AppColors.ink.withValues(alpha: unlocked ? 0.06 : 0.03),
+                blurRadius: 10,
+                offset: const Offset(0, 3),
+              ),
+            ],
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Foto Destinasi + Stempel Tinta Paspor Nyata
+              SizedBox(
+                height: 98,
+                width: double.infinity,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    ColorFiltered(
+                      colorFilter: unlocked
+                          ? const ColorFilter.mode(
+                              Colors.transparent,
+                              BlendMode.multiply,
+                            )
+                          : const ColorFilter.matrix(<double>[
+                              0.2126, 0.7152, 0.0722, 0, 0,
+                              0.2126, 0.7152, 0.0722, 0, 0,
+                              0.2126, 0.7152, 0.0722, 0, 0,
+                              0, 0, 0, 1, 0,
+                            ]),
+                      child: Image.asset(
+                        imageAsset,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => Container(
+                          color: AppColors.sage,
+                          alignment: Alignment.center,
+                          child: const Icon(
+                            Icons.landscape_rounded,
+                            color: AppColors.forest,
+                            size: 28,
+                          ),
+                        ),
+                      ),
+                    ),
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            Colors.black.withValues(alpha: unlocked ? 0.22 : 0.42),
+                            Colors.black.withValues(alpha: unlocked ? 0.45 : 0.62),
+                          ],
+                        ),
+                      ),
+                    ),
+
+                    // Nomor Seri Stempel
+                    Positioned(
+                      top: 7,
+                      left: 7,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6.5,
+                          vertical: 2.5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.52),
+                          borderRadius: BorderRadius.circular(7),
+                        ),
+                        child: Text(
+                          serialLabel,
+                          style: const TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w800,
+                            color: Colors.white,
+                            letterSpacing: 0.4,
+                          ),
+                        ),
+                      ),
+                    ),
+
+                    // Stempel Tinta Paspor (Jika Terbuka) / Gembok (Jika Terkunci)
+                    if (unlocked)
+                      Positioned(
+                        right: 6,
+                        bottom: 5,
+                        child: _buildRealisticInkSeal(size: 50),
+                      )
+                    else
+                      Center(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 9,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.62),
+                            borderRadius: BorderRadius.circular(99),
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.35),
+                            ),
+                          ),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.lock_rounded,
+                                size: 12,
+                                color: Colors.white,
+                              ),
+                              SizedBox(width: 4),
+                              Text(
+                                'Terkunci',
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+
+              // Info Destinasi & Status Verifikasi
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(10, 9, 10, 9),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        spot.name,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11.8,
+                          fontWeight: FontWeight.w800,
+                          height: 1.2,
+                          color: unlocked ? AppColors.ink : AppColors.muted,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.location_on_outlined,
+                            size: 11.5,
+                            color: unlocked
+                                ? AppColors.terracotta
+                                : AppColors.muted,
+                          ),
+                          const SizedBox(width: 3),
+                          Expanded(
+                            child: Text(
+                              spot.regency,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.muted,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const Spacer(),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 4.5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: unlocked
+                              ? AppColors.sage.withValues(alpha: 0.72)
+                              : AppColors.warningBg,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              unlocked
+                                  ? Icons.verified_rounded
+                                  : Icons.my_location_rounded,
+                              size: 11.5,
+                              color: unlocked
+                                  ? AppColors.forest
+                                  : AppColors.warningDark,
+                            ),
+                            const SizedBox(width: 4),
+                            Expanded(
+                              child: Text(
+                                unlocked
+                                    ? _formatCompletedAt(spot.completedAt)
+                                    : (distanceMeters != null
+                                        ? '${(distanceMeters / 1000).toStringAsFixed(1)} km • Radius GPS'
+                                        : 'Ketuk untuk Check-in GPS'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 9.8,
+                                  fontWeight: FontWeight.w800,
+                                  color: unlocked
+                                      ? AppColors.forest
+                                      : AppColors.warningDark,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRealisticInkSeal({double size = 50}) {
+    return Transform.rotate(
+      angle: -0.22,
+      child: Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: const Color(0xFFFFF8EE).withValues(alpha: 0.92),
+          border: Border.all(
+            color: AppColors.terracotta,
+            width: 2.0,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.25),
+              blurRadius: 6,
+              offset: const Offset(0, 2),
+            ),
+          ],
+        ),
+        padding: const EdgeInsets.all(2.5),
+        child: Container(
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            border: Border.all(
+              color: AppColors.terracotta.withValues(alpha: 0.75),
+              width: 1.0,
+            ),
+          ),
+          alignment: Alignment.center,
+          padding: const EdgeInsets.all(3),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(
+                  'DISPAR',
+                  style: TextStyle(
+                    fontSize: size * 0.14,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 0.6,
+                    color: AppColors.terracotta,
+                    height: 1.0,
+                  ),
+                ),
+                Icon(
+                  Icons.verified_rounded,
+                  size: size * 0.34,
+                  color: AppColors.terracotta,
+                ),
+                Text(
+                  'SAH',
+                  style: TextStyle(
+                    fontSize: size * 0.13,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 0.8,
+                    color: AppColors.forest,
+                    height: 1.0,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showStampDetailDialog(PassportSpotItem spot, int number) {
+    final unlocked = spot.isCompleted;
+    final imageAsset = _resolveSpotAsset(spot, number);
+    final badgeCode = spot.badgeName.trim().isNotEmpty
+        ? spot.badgeName.trim().toUpperCase()
+        : (spot.qrPlacardCode.trim().isNotEmpty
+            ? spot.qrPlacardCode.trim().toUpperCase()
+            : 'PASPOR MINANG');
+    showDialog(
+      context: context,
+      builder: (ctx) => Dialog(
+        backgroundColor: Colors.transparent,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 24),
+        child: Container(
+          decoration: BoxDecoration(
+            color: const Color(0xFFFFFDF8),
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(
+              color: unlocked ? AppColors.goldMinang : AppColors.warmBorder,
+              width: 1.6,
+            ),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                height: 150,
+                width: double.infinity,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Image.asset(
+                      imageAsset,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => Container(
+                        color: AppColors.forest,
+                      ),
+                    ),
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            Colors.black.withValues(alpha: 0.25),
+                            Colors.black.withValues(alpha: 0.72),
+                          ],
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      top: 10,
+                      left: 12,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 9,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.55),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          'STEMPEL #${number.toString().padLeft(2, '0')} • $badgeCode',
+                          style: const TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w800,
+                            color: Colors.white,
+                            letterSpacing: 0.6,
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (unlocked)
+                      Positioned(
+                        right: 12,
+                        bottom: 10,
+                        child: _buildRealisticInkSeal(size: 62),
+                      ),
+                    Positioned(
+                      left: 14,
+                      right: 84,
+                      bottom: 12,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            spot.name,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 15.5,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white,
+                              height: 1.2,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            spot.regency,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.white.withValues(alpha: 0.88),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(11),
+                      decoration: BoxDecoration(
+                        color: AppColors.creamSubtle,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: AppColors.warmBorder),
+                      ),
+                      child: Text(
+                        spot.badgeName.trim().isNotEmpty
+                            ? 'Lencana Resmi: "${spot.badgeName.trim()}"'
+                            : 'Kunjungi lokasi dan verifikasi GPS untuk mengoleksi stempel resmi Dispar Sumbar.',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontStyle: FontStyle.italic,
+                          color: AppColors.ink,
+                          height: 1.4,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Icon(
+                          unlocked
+                              ? Icons.verified_rounded
+                              : Icons.lock_clock_rounded,
+                          size: 16,
+                          color: unlocked
+                              ? AppColors.forest
+                              : AppColors.terracotta,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            unlocked
+                                ? 'Terverifikasi GPS • ${_formatCompletedAt(spot.completedAt)}'
+                                : (spot.distanceMeters != null
+                                    ? 'Belum ditaklukkan (${(spot.distanceMeters! / 1000).toStringAsFixed(1)} km dari posisi Anda)'
+                                    : 'Belum ditaklukkan • Lakukan check-in GPS di lokasi'),
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: unlocked
+                                  ? AppColors.forest
+                                  : AppColors.terracotta,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    if (!unlocked) ...[
+                      SizedBox(
+                        width: double.infinity,
+                        child: ElevatedButton.icon(
+                          onPressed: () {
+                            Navigator.pop(ctx);
+                            AuthGuard.check(
+                              context,
+                              featureName: 'Klaim Stempel GPS Paspor Minang',
+                              onAuthenticated: () =>
+                                  _verifyGpsCheckIn(initialSpot: spot),
+                            );
+                          },
+                          icon: const Icon(Icons.pin_drop_rounded, size: 16),
+                          label: const Text(
+                            'Check-in GPS Lokasi Ini',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.terracotta,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(vertical: 11),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                    ],
+                    SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton(
+                        onPressed: () => Navigator.pop(ctx),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppColors.forest,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 11),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        child: const Text(
+                          'Tutup Stempel',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
