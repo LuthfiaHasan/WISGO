@@ -45,74 +45,9 @@ String resolveSumbarNewsImage({
   return 'assets/images/gambar_asli/03_lembah_harau_sarasah_bunta.jpg';
 }
 
-/// Daftar artikel kurasi awal Sumatera Barat (digunakan bersama di Beranda,
-/// halaman Semua Berita, dan fallback luring).
-const List<SumbarNewsModel> kDefaultSumbarNewsArticles = [
-  SumbarNewsModel(
-    id: 'beranda-news-1',
-    title:
-        'Kabut Tebal dan Hujan Guyur Tanjakan Ekstrem Sitinjau Lauik Padang–Solok, Pengendara Diminta Jaga Jarak',
-    summary:
-        'Pantauan Sumbarkita.id di koridor Panorama 1 dan Panorama 2 Sitinjau Lauik menunjukkan jarak pandang berkurang hingga 30 meter saat hujan sore. Posko PKJR bersama TRC BPBD tetap bersiaga mengatur kelancaran kendaraan wisata menuju Danau Kembar dan Alahan Panjang.',
-    category: 'Info Jalur & Bencana',
-    severity: 'WASPADA',
-    region: 'Kota Padang & Kab. Solok',
-    source: 'Sumbarkita.id • Info Lintas Sumbar',
-    portalDomain: 'sumbarkita.id',
-    sourceUrl: 'https://sumbarkita.id/tag/sitinjau-lauik/',
-    publishedAt: '3 jam lalu',
-    advice:
-        'Pastikan pengereman kendaraan prima, nyalakan lampu kabut, dan jaga jarak aman minimal 25 meter di belakang truk bermuatan.',
-  ),
-  SumbarNewsModel(
-    id: 'beranda-news-2',
-    title:
-        'Lembah Anai Lancar Terkendali, Petugas Siaga Pantau Debit Air Terjun Saat Hujan Pegunungan',
-    summary:
-        'Arus wisata Padang–Bukittinggi melalui koridor cagar alam Lembah Anai terpantau lancar. Pengendara dan wisatawan diimbau tidak memarkirkan kendaraan tepat di bawah tebing curam saat hujan deras mengguyur wilayah Padang Panjang.',
-    category: 'Info Jalur & Bencana',
-    severity: 'SIAGA',
-    region: 'Kab. Tanah Datar & Padang Pariaman',
-    source: 'ANTARA Sumbar',
-    portalDomain: 'sumbar.antaranews.com',
-    sourceUrl: 'https://sumbar.antaranews.com/',
-    publishedAt: '5 jam lalu',
-    advice:
-        'Gunakan jalur alternatif Malalak bila terjadi kepadatan atau hujan lebat berkepanjangan di kawasan Lembah Anai.',
-  ),
-  SumbarNewsModel(
-    id: 'beranda-news-3',
-    title:
-        'Kunjungan Wisata Geopark Lembah Harau & Kawasan Mandeh Meningkat Jelang Akhir Pekan',
-    summary:
-        'Pengelola destinasi unggulan Sumatera Barat memastikan kesiapan fasilitas parkir resmi, papan tarif transparan sesuai Perda, serta layanan pemandu lokal bersertifikat untuk kenyamanan wisatawan nusantara dan mancanegara.',
-    category: 'Info Wisata',
-    severity: 'NORMAL',
-    region: 'Lima Puluh Kota & Pesisir Selatan',
-    source: 'Sumbarkita.id • Pariwisata',
-    portalDomain: 'sumbarkita.id',
-    sourceUrl: 'https://sumbarkita.id/kategori/wisata/',
-    publishedAt: 'Hari ini',
-    advice:
-        'Unduh peta offline area tujuan di WISGO sebelum berangkat agar navigasi tetap akurat meski melewati area blank spot.',
-  ),
-  SumbarNewsModel(
-    id: 'beranda-news-4',
-    title:
-        'Festival Budaya Minangkabau & Pacu Jawi Tanah Datar Siap Sambut Wisatawan Akhir Tahun',
-    summary:
-        'Agenda budaya nagari di Luhak Nan Tuo kembali digelar dengan sajian kuliner otentik, atraksi tradisi Pacu Jawi, serta pasar kreatif UMKM nagari.',
-    category: 'Info Wisata',
-    severity: 'INFO WISATA',
-    region: 'Kab. Tanah Datar',
-    source: 'ANTARA Sumbar',
-    portalDomain: 'sumbar.antaranews.com',
-    sourceUrl: 'https://sumbar.antaranews.com/wisata',
-    publishedAt: '1 hari lalu',
-    advice:
-        'Datang lebih awal untuk mendapatkan posisi pandang terbaik dan ikuti arahan petugas nagari setempat.',
-  ),
-];
+/// Daftar berita awal sengaja kosong (bebas dummy) agar hanya menampilkan
+/// berita live RSS ANTARA Sumbar dan berita/info resmi yang benar-benar diinput Admin WISGO.
+const List<SumbarNewsModel> kDefaultSumbarNewsArticles = <SumbarNewsModel>[];
 
 /// Seksi **Berita & Info Terkini Sumbar** yang dipasang di bagian bawah Beranda
 /// (tepat di bawah Destinasi Wisata Pilihan) dan terhubung ke data berita lokal
@@ -171,14 +106,14 @@ class _SumbarNewsSectionState extends State<SumbarNewsSection> {
   }
 
   List<SumbarNewsModel> get _filteredArticles {
-    if (_selectedPortal == 'sumbarkita.id') {
-      return _articles
-          .where((a) => a.portalDomain.toLowerCase().contains('sumbarkita'))
-          .toList();
-    }
-    if (_selectedPortal == 'Antara Sumbar') {
+    if (_selectedPortal == 'ANTARA Sumbar') {
       return _articles
           .where((a) => a.portalDomain.toLowerCase().contains('antara'))
+          .toList();
+    }
+    if (_selectedPortal == 'Info Admin WISGO') {
+      return _articles
+          .where((a) => !a.portalDomain.toLowerCase().contains('antara'))
           .toList();
     }
     if (_selectedPortal == 'Info Wisata') {
@@ -224,15 +159,12 @@ class _SumbarNewsSectionState extends State<SumbarNewsSection> {
   }
 
   void _openAllNewsScreen(BuildContext context) {
-    final mappedFilter = _selectedPortal == 'Antara Sumbar'
-        ? 'ANTARA Sumbar'
-        : _selectedPortal;
     Navigator.push(
       context,
       MaterialPageRoute<void>(
         builder: (_) => AllSumbarNewsScreen(
           initialArticles: _articles,
-          initialFilter: mappedFilter,
+          initialFilter: _selectedPortal,
         ),
       ),
     );
@@ -242,7 +174,7 @@ class _SumbarNewsSectionState extends State<SumbarNewsSection> {
   Widget build(BuildContext context) {
     final filtered = _filteredArticles;
     final visible = filtered.take(3).toList();
-    const filters = ['Semua', 'sumbarkita.id', 'Antara Sumbar', 'Info Wisata'];
+    const filters = ['Semua', 'ANTARA Sumbar', 'Info Admin WISGO', 'Info Wisata'];
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -280,8 +212,8 @@ class _SumbarNewsSectionState extends State<SumbarNewsSection> {
                   const SizedBox(height: 1),
                   Text(
                     AppLocale.tr(
-                      'Pembaruan resmi sumbarkita.id & ANTARA Sumbar',
-                      'Latest updates from sumbarkita.id & ANTARA Sumbar',
+                      'Live RSS ANTARA Sumbar & Info Resmi Admin WISGO',
+                      'Live ANTARA Sumbar RSS & Official WISGO Admin Updates',
                     ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -406,10 +338,14 @@ class _SumbarNewsSectionState extends State<SumbarNewsSection> {
               borderRadius: BorderRadius.circular(16),
               border: Border.all(color: AppColors.warmBorder),
             ),
-            child: const Text(
-              'Belum ada berita untuk filter ini.',
+            child: Text(
+              _selectedPortal == 'Info Admin WISGO'
+                  ? 'Belum ada info atau pengumuman dari Admin WISGO.'
+                  : (_isSyncing
+                      ? 'Memuat berita terkini ANTARA Sumbar…'
+                      : 'Belum ada berita untuk filter ini.'),
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 12, color: AppColors.muted),
+              style: const TextStyle(fontSize: 12, color: AppColors.muted),
             ),
           )
         else
@@ -452,18 +388,9 @@ class _SumbarNewsSectionState extends State<SumbarNewsSection> {
   }
 
   Widget _buildPortalBadge(String portalDomain) {
-    final isSumbarkita = portalDomain.toLowerCase().contains('sumbarkita');
     final isAntara = portalDomain.toLowerCase().contains('antara');
-    final Color bg = isSumbarkita
-        ? const Color(0xFF064E3B)
-        : isAntara
-            ? const Color(0xFF991B1B)
-            : AppColors.forest;
-    final String label = isSumbarkita
-        ? 'sumbarkita.id'
-        : isAntara
-            ? 'sumbar.antaranews.com'
-            : 'BPBD Sumbar';
+    final Color bg = isAntara ? const Color(0xFF991B1B) : AppColors.forest;
+    final String label = isAntara ? 'ANTARA Sumbar' : 'Info Admin WISGO';
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),

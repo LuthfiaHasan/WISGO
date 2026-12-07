@@ -276,9 +276,7 @@ class DownloadedOfflineMapsSection extends StatelessWidget {
                                 Text(
                                   needsDownload
                                       ? 'Perlu Unduh Tile'
-                                      : (area.hasOfflineRoute
-                                          ? 'Offline + Rute'
-                                          : 'Siap Offline'),
+                                      : 'Siap Offline',
                                   style: TextStyle(
                                     fontSize: 10,
                                     fontWeight: FontWeight.w800,

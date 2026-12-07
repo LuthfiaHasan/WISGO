@@ -100,6 +100,7 @@ func main() {
 		"migrations/000010_crime_reports_alignment.sql",
 		"migrations/000011_offline_maps_hybrid.sql",
 		"migrations/000012_destination_trails.sql",
+		"migrations/000013_sos_news.sql",
 	}
 
 	for _, fileRel := range migrationFiles {

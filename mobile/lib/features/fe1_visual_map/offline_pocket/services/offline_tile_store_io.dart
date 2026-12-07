@@ -1,7 +1,6 @@
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:path_provider/path_provider.dart';
-import '../../../../core/config/mapbox_config.dart';
 
 Directory? _cachedDir;
 final Map<String, Uint8List> _memHotCache = <String, Uint8List>{};
@@ -68,15 +67,23 @@ Future<Uint8List?> readTileImpl(
       }
     }
     if (styleKey == 'medan') {
-      final legacyFile =
-          File('${dir.path}${Platform.pathSeparator}${_legacyKey(z, x, y)}');
-      if (await legacyFile.exists()) {
-        final bytes = await legacyFile.readAsBytes();
-        if (bytes.isNotEmpty) {
-          if (_memHotCache.length < 300) {
-            _memHotCache[k] = bytes;
+      // Kompatibilitas mundur: baca ubin dari format cache versi sebelumnya
+      final legacyCandidates = <String>[
+        'mapbox_outdoors_v12_${z}_${x}_$y.png',
+        'esri_topo_${z}_${x}_$y.png',
+        _legacyKey(z, x, y),
+      ];
+      for (final legacyName in legacyCandidates) {
+        final legacyFile =
+            File('${dir.path}${Platform.pathSeparator}$legacyName');
+        if (await legacyFile.exists()) {
+          final bytes = await legacyFile.readAsBytes();
+          if (bytes.isNotEmpty) {
+            if (_memHotCache.length < 300) {
+              _memHotCache[k] = bytes;
+            }
+            return bytes;
           }
-          return bytes;
         }
       }
     }
@@ -99,9 +106,17 @@ Future<bool> hasTileImpl(
       return true;
     }
     if (styleKey == 'medan') {
-      return await File(
-        '${dir.path}${Platform.pathSeparator}${_legacyKey(z, x, y)}',
-      ).exists();
+      final legacyCandidates = <String>[
+        'mapbox_outdoors_v12_${z}_${x}_$y.png',
+        'esri_topo_${z}_${x}_$y.png',
+        _legacyKey(z, x, y),
+      ];
+      for (final legacyName in legacyCandidates) {
+        if (await File('${dir.path}${Platform.pathSeparator}$legacyName')
+            .exists()) {
+          return true;
+        }
+      }
     }
     return false;
   } catch (_) {

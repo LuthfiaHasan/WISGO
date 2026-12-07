@@ -1,7 +1,8 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
-import 'package:latlong2/latlong.dart';
+import 'package:latlong2/latlong.dart' hide Path;
 import '../../../../core/config/mapbox_config.dart';
 import '../../../../core/services/network_gps_monitor_service.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -9,16 +10,16 @@ import '../../../../core/widgets/wisgo_destination_image.dart';
 import '../../destination_detail/destination_detail_screen.dart';
 import '../services/offline_map_tile_service.dart';
 
-/// Layar 3 — Peta Offline Ramah Wisatawan (Bebas Jargon Teknis + Panduan 2 Tahap).
+/// Layar Peta Area Offline (Fokus Radius + Posisi GPS Satelit Live, Tanpa Direction).
 ///
-/// - **Tahap 1 (`1. Ke Parkiran`)**: jarak & arah dari posisi GPS pengguna ke
-///   Posko/Parkiran terakhir + panduan belokan jalan raya tersimpan.
-/// - **Tahap 2 (`2. Jalan Kaki`)**: jalur setapak kurasi dengan label nama langsung
-///   di setiap pin (`Parkiran`, `Pos 1`, `Tujuan`), daftar pos yang bisa diketuk,
-///   peringatan keluar jalur (*Off-Trail Alert* >60m), dan tombol jelas **`Mulai Jalan`**
-///   untuk mengaktifkan Auto-Follow GPS + Rekam Jejak Pulang (*Breadcrumb*).
-/// - Detail teknis (`z7–z15`, jumlah ubin, koordinat darurat SOS, & tombol perbarui peta)
-///   dirapikan di modal **Info Peta (`i`)** di AppBar.
+/// Dirancang agar wisatawan selalu mengetahui posisi dirinya di dalam radius peta
+/// yang telah diunduh meskipun jaringan seluler/internet terputus total:
+/// - Lingkaran batas cakupan radius yang diunduh (`area.radiusKm` dalam meter nyata)
+/// - Titik biru posisi GPS satelit live + kerucut arah hadap (kompas) + halo akurasi
+/// - Status posisi jelas: **"Anda berada di dalam area peta"** vs **"Di luar area • X km"**
+/// - Kamera cerdas: jika GPS sudah di dalam radius langsung zoom & ikuti posisi Anda;
+///   jika di luar radius menampilkan seluruh lingkaran area
+/// - Switcher 3 gaya peta offline (`Jalan` / `Medan` / `Satelit`)
 class OfflineAreaMapViewerScreen extends StatefulWidget {
   final DownloadedMapArea area;
 
@@ -40,8 +41,13 @@ class _OfflineAreaMapViewerScreenState
       style: WisgoOfflineFirstTileProvider(styleKey: style.key),
   };
   final NetworkGpsMonitorService _monitor = NetworkGpsMonitorService.instance;
+  final OfflineMapTileService _tileService = OfflineMapTileService.instance;
+
+  late DownloadedMapArea _area;
   late OfflineMapStyle _activeStyle;
-  bool _followUser = false;
+  bool _autoFollowGps = false;
+  bool _refreshingGps = false;
+  bool _isCardExpanded = true;
 
   double get _initialZoomForRadius {
     final r = _area.radiusKm;
@@ -69,18 +75,25 @@ class _OfflineAreaMapViewerScreenState
     );
   }
 
+  bool get _isUserCurrentlyInsideRadius {
+    if (!_monitor.hasRealOrCachedFix) return false;
+    final distKm = NetworkGpsMonitorService.distanceKmBetween(
+      _monitor.currentPosition,
+      _area.center,
+    );
+    return distKm <= _area.radiusKm;
+  }
+
   LatLng get _initialMapCenter {
-    final trail = _effectiveTrail;
-    if (_isTrekkingMode && trail != null && trail.waypoints.isNotEmpty) {
-      final mid = trail.waypoints[trail.waypoints.length ~/ 2];
-      return LatLng(mid.latitude - 0.0035, mid.longitude);
+    if (_isUserCurrentlyInsideRadius) {
+      return _monitor.currentPosition;
     }
     return _visuallyBalancedCenter;
   }
 
   double get _initialMapZoom {
-    if (_isTrekkingMode && _effectiveTrail != null) {
-      return 14.0;
+    if (_isUserCurrentlyInsideRadius) {
+      return 14.5;
     }
     return _initialZoomForRadius;
   }
@@ -88,8 +101,11 @@ class _OfflineAreaMapViewerScreenState
   @override
   void initState() {
     super.initState();
+    _area = widget.area;
     _activeStyle = widget.area.effectiveStyles.first;
+    _autoFollowGps = _isUserCurrentlyInsideRadius;
     _monitor.addListener(_onMonitorChanged);
+    _tileService.addListener(_onTileServiceChanged);
     _monitor.ensureStarted();
   }
 
@@ -112,20 +128,14 @@ class _OfflineAreaMapViewerScreenState
 
   void _onMonitorChanged() {
     if (!mounted) return;
+    if (_autoFollowGps && _monitor.hasRealOrCachedFix) {
+      double currentZoom = 14.5;
+      try {
+        currentZoom = _mapController.camera.zoom.clamp(12.5, 16.0);
+      } catch (_) {}
+      _moveTo(_monitor.currentPosition, currentZoom);
+    }
     setState(() {});
-    if (_followUser) {
-      _moveTo(_monitor.currentPosition, 15.0);
-    }
-  }
-
-  Future<void> _locateMeOffline() async {
-    if (!_monitor.isGpsLocked) {
-      await _monitor.requestLocationPermissionAndStart();
-    }
-    final pos = await _monitor.refreshLocationNow();
-    if (!mounted) return;
-    setState(() => _followUser = true);
-    _moveTo(pos, 15.2);
   }
 
   void _moveTo(LatLng target, double zoom) {
@@ -134,111 +144,34 @@ class _OfflineAreaMapViewerScreenState
     } catch (_) {}
   }
 
-  void _focusTrekkingTrail() {
-    final trail = _effectiveTrail;
-    if (trail != null && trail.waypoints.isNotEmpty) {
-      final mid = trail.waypoints[trail.waypoints.length ~/ 2];
-      setState(() => _autoFollowGps = false);
-      _moveTo(LatLng(mid.latitude - 0.0035, mid.longitude), 14.0);
-    } else {
-      _moveTo(_visuallyBalancedCenter, _initialZoomForRadius);
-    }
-  }
-
-  void _focusSmartView() {
+  void _focusAreaRadius() {
     setState(() => _autoFollowGps = false);
-    if (_isTrekkingMode && _effectiveTrail != null) {
-      _focusTrekkingTrail();
-    } else {
-      _moveTo(_visuallyBalancedCenter, _initialZoomForRadius);
-    }
+    _moveTo(_visuallyBalancedCenter, _initialZoomForRadius);
   }
 
-  Future<void> _handleGpsButtonTap() async {
+  Future<void> _activateOrFollowMyPosition({bool toggleOffIfActive = true}) async {
     if (_monitor.needsGpsAction) {
       if (_monitor.gpsStatus == GpsFixStatus.serviceDisabled) {
         await _monitor.openDeviceGpsSettings();
       } else {
         await _monitor.requestLocationPermissionAndStart();
       }
-      if (mounted) setState(() {});
+      return;
+    }
+
+    if (toggleOffIfActive && _autoFollowGps) {
+      setState(() => _autoFollowGps = false);
       return;
     }
 
     setState(() {
-      _autoFollowGps = !_autoFollowGps;
       _refreshingGps = true;
+      _autoFollowGps = true;
     });
-
     final pos = await _monitor.refreshLocationNow(requestPermission: true);
     if (!mounted) return;
     setState(() => _refreshingGps = false);
-
-    if (_monitor.hasRealOrCachedFix ||
-        _monitor.gpsStatus == GpsFixStatus.simulated) {
-      _moveTo(pos, 14.2);
-    }
-
-    ScaffoldMessenger.of(context).clearSnackBars();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        duration: const Duration(seconds: 2),
-        backgroundColor:
-            _autoFollowGps ? const Color(0xFF2563EB) : AppColors.ink,
-        behavior: SnackBarBehavior.floating,
-        content: Text(
-          _autoFollowGps
-              ? 'Peta mengikuti lokasi Anda secara otomatis.'
-              : 'Mode ikuti lokasi dimatikan.',
-          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
-        ),
-      ),
-    );
-  }
-
-  Future<void> _toggleStartWalkingSession() async {
-    final willRecord = !_isRecordingBreadcrumb;
-    setState(() {
-      _isRecordingBreadcrumb = willRecord;
-      if (willRecord) {
-        _autoFollowGps = true;
-        final pos = _monitor.currentPosition;
-        if (_breadcrumbPoints.isEmpty &&
-            (_monitor.hasRealOrCachedFix ||
-                _monitor.gpsStatus == GpsFixStatus.simulated)) {
-          _breadcrumbPoints.add(pos);
-        }
-      }
-    });
-
-    if (willRecord && _monitor.needsGpsAction) {
-      await _monitor.requestLocationPermissionAndStart();
-    }
-    if (!mounted) return;
-
-    ScaffoldMessenger.of(context).clearSnackBars();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        duration: const Duration(seconds: 3),
-        backgroundColor:
-            willRecord ? const Color(0xFF7E22CE) : AppColors.ink,
-        behavior: SnackBarBehavior.floating,
-        content: Text(
-          willRecord
-              ? 'Rekam Jejak Jalan Kaki aktif — garis ungu akan membantu Anda pulang lewat jalur yang sama.'
-              : 'Rekam jejak dihentikan (${NetworkGpsMonitorService.formatDistance(_breadcrumbDistanceKm)} tercatat).',
-          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
-        ),
-      ),
-    );
-  }
-
-  void _clearBreadcrumb() {
-    setState(() {
-      _isRecordingBreadcrumb = false;
-      _breadcrumbPoints.clear();
-      _breadcrumbDistanceKm = 0.0;
-    });
+    _moveTo(pos, 14.8);
   }
 
   void _copyCurrentCoords() {
@@ -246,21 +179,19 @@ class _OfflineAreaMapViewerScreenState
     final text =
         '${pos.latitude.toStringAsFixed(5)}, ${pos.longitude.toStringAsFixed(5)}';
     Clipboard.setData(ClipboardData(text: text));
-    ScaffoldMessenger.of(context).clearSnackBars();
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        duration: const Duration(seconds: 2),
         backgroundColor: AppColors.forest,
         behavior: SnackBarBehavior.floating,
         content: Text(
-          'Koordinat GPS ($text) berhasil disalin untuk keperluan darurat.',
+          'Koordinat GPS disalin: $text',
           style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
         ),
       ),
     );
   }
 
-  /// Modal Info Peta, Koordinat Darurat (SOS), & Tombol Perbarui Kualitas Peta.
+  /// Modal Info Peta & Koordinat Darurat (di ikon `i` AppBar).
   void _showMapInfoAndSosSheet() {
     showModalBottomSheet<void>(
       context: context,
@@ -269,20 +200,19 @@ class _OfflineAreaMapViewerScreenState
       builder: (ctx) {
         return ListenableBuilder(
           listenable: Listenable.merge([_monitor, _tileService]),
-          builder: (sheetCtx, _) {
+          builder: (ctx, _) {
             final pos = _monitor.currentPosition;
             final isOffline = _monitor.isOffline;
             final isDownloading = _tileService.isDownloading;
-
             return Container(
               decoration: const BoxDecoration(
                 color: AppColors.cream,
-                borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+                borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
               ),
               child: SafeArea(
                 top: false,
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 22),
+                  padding: const EdgeInsets.fromLTRB(18, 10, 18, 20),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -293,7 +223,7 @@ class _OfflineAreaMapViewerScreenState
                           height: 4,
                           decoration: BoxDecoration(
                             color: AppColors.warmBorder,
-                            borderRadius: BorderRadius.circular(999),
+                            borderRadius: BorderRadius.circular(99),
                           ),
                         ),
                       ),
@@ -417,6 +347,7 @@ class _OfflineAreaMapViewerScreenState
                             const SizedBox(height: 6),
                             Text(
                               '• Sumber: ${MapboxConfig.activeProviderLabel}\n'
+                              '• Gaya Peta: ${_area.stylesLabel}\n'
                               '• Cakupan: Radius ${_area.radiusKm.toStringAsFixed(0)} km (Zoom z${_area.minZoom}–z${_area.maxZoom})\n'
                               '• Ukuran di HP: ${_area.tileCount} ubin (${_area.sizeMb.toStringAsFixed(1)} MB)',
                               style: const TextStyle(
@@ -434,7 +365,8 @@ class _OfflineAreaMapViewerScreenState
                           ClipRRect(
                             borderRadius: BorderRadius.circular(99),
                             child: LinearProgressIndicator(
-                              value: _tileService.downloadProgress.clamp(0.0, 1.0),
+                              value:
+                                  _tileService.downloadProgress.clamp(0.0, 1.0),
                               minHeight: 8,
                               backgroundColor: AppColors.sage,
                               color: AppColors.forest,
@@ -464,7 +396,7 @@ class _OfflineAreaMapViewerScreenState
                                     backgroundColor: AppColors.forest,
                                     behavior: SnackBarBehavior.floating,
                                     content: Text(
-                                      'Peta offline berhasil diperbarui dengan kualitas tajam!',
+                                      'Peta area offline berhasil diperbarui!',
                                       style: TextStyle(
                                         fontSize: 12,
                                         fontWeight: FontWeight.w700,
@@ -475,7 +407,7 @@ class _OfflineAreaMapViewerScreenState
                               },
                               icon: const Icon(Icons.refresh_rounded, size: 17),
                               label: const Text(
-                                'Perbarui Kualitas Peta (Zoom Tajam)',
+                                'Perbarui Peta Area',
                                 style: TextStyle(
                                   fontSize: 12.5,
                                   fontWeight: FontWeight.w800,
@@ -503,54 +435,46 @@ class _OfflineAreaMapViewerScreenState
     );
   }
 
-  /// Label singkat ramah wisatawan untuk pin checkpoint di atas peta.
-  String _shortPinLabel(OfflineTrailCheckpoint cp, int index) {
-    if (cp.type == 'trailhead') return 'Parkiran';
-    if (cp.type == 'water') return 'Pos Sungai';
-    final name = cp.name.trim();
-    if (name.length <= 16) return name;
-    if (name.toLowerCase().startsWith('pos ')) {
-      return name.split('—').first.trim();
-    }
-    return 'Pos $index';
-  }
-
-  /// Satu pill status ringkas di kiri atas (bebas tumpukan pill yang bikin bingung).
+  /// 1 Pill Status GPS & Mode Offline yang jujur dan mudah dipahami.
   Widget _buildUnifiedStatusPill() {
     final isOffline = _monitor.isOffline;
     final status = _monitor.gpsStatus;
 
-    late Color bgColor;
-    late IconData icon;
-    late String label;
-    VoidCallback? onTap;
+    Color bgColor;
+    IconData icon;
+    String label;
 
-    if (_monitor.needsGpsAction) {
+    if (status == GpsFixStatus.permissionDenied ||
+        status == GpsFixStatus.serviceDisabled) {
       bgColor = AppColors.danger;
-      icon = Icons.location_off_rounded;
+      icon = Icons.location_disabled_rounded;
       label = status == GpsFixStatus.serviceDisabled
-          ? 'GPS Mati • Ketuk Nyalakan'
-          : 'Izin GPS Mati • Ketuk Aktifkan';
-      onTap = _handleGpsButtonTap;
-    } else if (status == GpsFixStatus.searching) {
-      bgColor = const Color(0xFF475569);
-      icon = Icons.gps_not_fixed_rounded;
-      label = isOffline
-          ? 'Mode Offline • Mencari GPS…'
-          : 'Mencari Lokasi GPS…';
-      onTap = _handleGpsButtonTap;
-    } else if (status == GpsFixStatus.simulated) {
+          ? 'Nyalakan GPS HP'
+          : 'Aktifkan Izin GPS';
+    } else if (status == GpsFixStatus.locked) {
       bgColor = isOffline ? AppColors.terracotta : AppColors.forest;
-      icon = isOffline ? Icons.offline_pin_rounded : Icons.explore_outlined;
-      label = isOffline ? 'Mode Offline • Simulasi' : 'Siap Offline • Simulasi';
+      icon = isOffline
+          ? Icons.airplanemode_active_rounded
+          : Icons.satellite_alt_rounded;
+      label = isOffline
+          ? 'Mode Offline • GPS Satelit Aktif'
+          : 'Siap Offline • GPS Aktif';
+    } else if (status == GpsFixStatus.lastKnown) {
+      bgColor = const Color(0xFFB45309);
+      icon = Icons.gps_not_fixed_rounded;
+      label = 'Posisi Terakhir • Mencari Satelit…';
+    } else if (status == GpsFixStatus.searching) {
+      bgColor = const Color(0xFF1D4ED8);
+      icon = Icons.satellite_alt_rounded;
+      label = 'Mencari Sinyal Satelit GPS…';
     } else {
       bgColor = isOffline ? AppColors.terracotta : AppColors.forest;
-      icon = isOffline ? Icons.offline_pin_rounded : Icons.check_circle_rounded;
-      label = isOffline ? 'Mode Offline • GPS Aktif' : 'Siap Offline • GPS Aktif';
+      icon = isOffline ? Icons.cloud_off_rounded : Icons.offline_pin_rounded;
+      label = isOffline ? 'Mode Offline • Simulasi' : 'Siap Offline';
     }
 
     return GestureDetector(
-      onTap: onTap,
+      onTap: () => _activateOrFollowMyPosition(toggleOffIfActive: false),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6.5),
         decoration: BoxDecoration(
@@ -569,12 +493,16 @@ class _OfflineAreaMapViewerScreenState
           children: [
             Icon(icon, color: Colors.white, size: 14),
             const SizedBox(width: 6),
-            Text(
-              label,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 11,
-                fontWeight: FontWeight.w800,
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w800,
+                ),
               ),
             ),
           ],
@@ -583,27 +511,81 @@ class _OfflineAreaMapViewerScreenState
     );
   }
 
-  Widget _buildLabeledPin({
-    required Color color,
-    required IconData icon,
-    required String label,
-    required bool isSelected,
-    bool isPrimary = false,
-  }) {
-    final circleSize = isPrimary ? 36.0 : (isSelected ? 34.0 : 28.0);
+  /// Switcher 3 gaya peta offline (Jalan / Medan / Satelit) dengan tanda centang
+  /// pada gaya yang sudah tersimpan di HP.
+  Widget _buildStyleSwitcherPill(DownloadedMapArea area) {
+    return Container(
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.94),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: AppColors.warmBorder),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.12),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: OfflineMapStyle.values.map((style) {
+          final selected = _activeStyle == style;
+          final downloaded = area.effectiveStyles.contains(style);
+          return InkWell(
+            borderRadius: BorderRadius.circular(999),
+            onTap: () => setState(() => _activeStyle = style),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 160),
+              padding: const EdgeInsets.symmetric(
+                horizontal: 9,
+                vertical: 4.5,
+              ),
+              decoration: BoxDecoration(
+                color: selected ? AppColors.forest : Colors.transparent,
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (downloaded) ...[
+                    Icon(
+                      Icons.offline_pin_rounded,
+                      size: 11,
+                      color: selected ? AppColors.goldSoft : AppColors.success,
+                    ),
+                    const SizedBox(width: 3),
+                  ],
+                  Text(
+                    style.label,
+                    style: TextStyle(
+                      fontSize: 10.8,
+                      fontWeight: FontWeight.w700,
+                      color: selected ? Colors.white : AppColors.ink,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }).toList(),
+      ),
+    );
+  }
+
+  /// Pin pusat area/destinasi yang bersih dan mudah dibaca.
+  Widget _buildCenterPin(String label) {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         Container(
-          width: circleSize,
-          height: circleSize,
+          width: 36,
+          height: 36,
           decoration: BoxDecoration(
-            color: color,
+            color: AppColors.terracotta,
             shape: BoxShape.circle,
-            border: Border.all(
-              color: Colors.white,
-              width: isSelected || isPrimary ? 2.8 : 2.0,
-            ),
+            border: Border.all(color: Colors.white, width: 2.8),
             boxShadow: [
               BoxShadow(
                 color: Colors.black.withValues(alpha: 0.28),
@@ -612,25 +594,19 @@ class _OfflineAreaMapViewerScreenState
               ),
             ],
           ),
-          child: Icon(
-            icon,
+          child: const Icon(
+            Icons.location_on_rounded,
             color: Colors.white,
-            size: isPrimary ? 20 : (isSelected ? 17 : 14),
+            size: 20,
           ),
         ),
         const SizedBox(height: 2),
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
           decoration: BoxDecoration(
-            color: isSelected || isPrimary
-                ? AppColors.ink
-                : Colors.white.withValues(alpha: 0.94),
+            color: AppColors.ink,
             borderRadius: BorderRadius.circular(6),
-            border: Border.all(
-              color: isSelected || isPrimary
-                  ? Colors.white.withValues(alpha: 0.4)
-                  : AppColors.warmBorder,
-            ),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.4)),
             boxShadow: [
               BoxShadow(
                 color: Colors.black.withValues(alpha: 0.14),
@@ -642,14 +618,304 @@ class _OfflineAreaMapViewerScreenState
             label,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: TextStyle(
+            style: const TextStyle(
               fontSize: 9.5,
               fontWeight: FontWeight.w800,
-              color: isSelected || isPrimary ? Colors.white : AppColors.ink,
+              color: Colors.white,
             ),
           ),
         ),
       ],
+    );
+  }
+
+  /// Marker Posisi Pengguna Real-Time: titik biru GPS + kerucut arah hadap + label.
+  Widget _buildUserPositionMarker({
+    required Color dotColor,
+    required GpsFixStatus gpsStatus,
+    required double? headingDegrees,
+  }) {
+    final hasHeading = headingDegrees != null && gpsStatus == GpsFixStatus.locked;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SizedBox(
+          width: 44,
+          height: 44,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              if (hasHeading)
+                Transform.rotate(
+                  angle: headingDegrees * math.pi / 180.0,
+                  child: Align(
+                    alignment: Alignment.topCenter,
+                    child: CustomPaint(
+                      size: const Size(22, 22),
+                      painter: _HeadingBeamPainter(color: dotColor),
+                    ),
+                  ),
+                ),
+              Container(
+                width: 28,
+                height: 28,
+                decoration: BoxDecoration(
+                  color: dotColor.withValues(alpha: 0.24),
+                  shape: BoxShape.circle,
+                ),
+                alignment: Alignment.center,
+                child: Container(
+                  width: 15,
+                  height: 15,
+                  decoration: BoxDecoration(
+                    color: dotColor,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: Colors.white, width: 2.6),
+                    boxShadow: [
+                      BoxShadow(
+                        color: dotColor.withValues(alpha: 0.4),
+                        blurRadius: 6,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+          decoration: BoxDecoration(
+            color: dotColor,
+            borderRadius: BorderRadius.circular(6),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.18),
+                blurRadius: 4,
+              ),
+            ],
+          ),
+          child: Text(
+            gpsStatus == GpsFixStatus.simulated ? 'Simulasi' : 'Posisi Anda',
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 8.5,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Kotak status posisi pengguna di dalam atau di luar radius area peta.
+  Widget _buildPositionStatusCard({
+    required DownloadedMapArea area,
+    required bool hasFix,
+    required GpsFixStatus gpsStatus,
+    required double distanceToCenterKm,
+    required double bearingDeg,
+    required String compassDir,
+  }) {
+    final isInsideRadius = hasFix && distanceToCenterKm <= area.radiusKm;
+    final distFromEdgeKm = math.max(0.0, distanceToCenterKm - area.radiusKm);
+    final accText = _monitor.accuracyMeters != null
+        ? 'Akurasi ±${_monitor.accuracyMeters!.round()} m'
+        : null;
+    final headingText = (_monitor.headingDegrees != null &&
+            gpsStatus == GpsFixStatus.locked)
+        ? 'Menghadap ${NetworkGpsMonitorService.compassDirectionId(_monitor.headingDegrees!)}'
+        : null;
+
+    if (_monitor.needsGpsAction) {
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: const Color(0xFFFEF2F2),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: const Color(0xFFFECACA)),
+        ),
+        child: Row(
+          children: [
+            const Icon(
+              Icons.location_disabled_rounded,
+              color: AppColors.danger,
+              size: 20,
+            ),
+            const SizedBox(width: 9),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'GPS Perangkat Belum Aktif',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.danger,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'Aktifkan GPS satelit agar titik posisi Anda muncul di dalam radius ${area.radiusKm.toStringAsFixed(0)} km walau tanpa internet.',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: AppColors.ink,
+                      height: 1.3,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (isInsideRadius) {
+      final metaParts = <String>[
+        '${NetworkGpsMonitorService.formatDistance(distanceToCenterKm)} dari pusat area',
+        if (accText != null) accText,
+        if (headingText != null) headingText,
+      ];
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(10.5),
+        decoration: BoxDecoration(
+          color: const Color(0xFFECFDF5),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: const Color(0xFFA7F3D0)),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Padding(
+              padding: EdgeInsets.only(top: 1),
+              child: Icon(
+                Icons.verified_rounded,
+                size: 18,
+                color: Color(0xFF047857),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Anda berada di dalam area peta (Radius ${area.radiusKm.toStringAsFixed(0)} km)',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                      color: Color(0xFF065F46),
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    metaParts.join(' • '),
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF047857),
+                      height: 1.3,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (hasFix) {
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(10.5),
+        decoration: BoxDecoration(
+          color: const Color(0xFFFFF7ED),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: const Color(0xFFFED7AA)),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Padding(
+              padding: EdgeInsets.only(top: 1),
+              child: Icon(
+                Icons.explore_rounded,
+                size: 18,
+                color: Color(0xFFC2410C),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Anda di luar radius peta • ${NetworkGpsMonitorService.formatDistance(distFromEdgeKm)} dari batas area',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                      color: Color(0xFF9A3412),
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    'Jarak ke pusat area ${NetworkGpsMonitorService.formatDistance(distanceToCenterKm)} (Arah $compassDir ${bearingDeg.round()}°)${accText != null ? ' • $accText' : ''}',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFFC2410C),
+                      height: 1.3,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    // Sedang mencari satelit GPS / Mode Simulasi
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(10.5),
+      decoration: BoxDecoration(
+        color: const Color(0xFFEFF6FF),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFBFDBFE)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Padding(
+            padding: EdgeInsets.only(top: 1),
+            child: Icon(
+              Icons.satellite_alt_rounded,
+              size: 17,
+              color: Color(0xFF1D4ED8),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              gpsStatus == GpsFixStatus.simulated
+                  ? 'Mode Simulasi Web • Di HP Android/iOS, titik biru posisi Anda tampil real-time lewat satelit GPS meski tanpa sinyal.'
+                  : 'Mencari sinyal satelit GPS… Posisi Anda di dalam radius ${area.radiusKm.toStringAsFixed(0)} km akan tampil otomatis meski tanpa internet.',
+              style: const TextStyle(
+                fontSize: 11.2,
+                fontWeight: FontWeight.w600,
+                color: Color(0xFF1E40AF),
+                height: 1.35,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -661,34 +927,13 @@ class _OfflineAreaMapViewerScreenState
     final hasFix = _monitor.hasRealOrCachedFix;
     final showUserDot = hasFix || gpsStatus == GpsFixStatus.simulated;
     final gpsPos = _monitor.currentPosition;
-    final trail = _effectiveTrail;
-    final cachedRoute = area.cachedRoute;
-    final walkingRoute = area.walkingRoute;
 
-    final driveTarget = trail != null ? trail.trailhead : area.center;
-    final distanceToTargetKm =
-        NetworkGpsMonitorService.distanceKmBetween(gpsPos, driveTarget);
+    final distanceToCenterKm =
+        NetworkGpsMonitorService.distanceKmBetween(gpsPos, area.center);
     final bearingDeg =
-        NetworkGpsMonitorService.bearingDegrees(gpsPos, driveTarget);
+        NetworkGpsMonitorService.bearingDegrees(gpsPos, area.center);
     final compassDir =
         NetworkGpsMonitorService.compassDirectionId(bearingDeg);
-
-    // Deteksi Off-Trail Alert (>60 meter dari jalur setapak, dalam radius 5 km)
-    final trailDeviation = (trail != null && hasFix)
-        ? trail.nearestPointAndDistanceMeters(gpsPos)
-        : null;
-    final isOffTrail = _isTrekkingMode &&
-        trailDeviation != null &&
-        trailDeviation.distanceMeters > 60.0 &&
-        trailDeviation.distanceMeters < 5000.0;
-    final offTrailReturnDir = isOffTrail
-        ? NetworkGpsMonitorService.compassDirectionId(
-            NetworkGpsMonitorService.bearingDegrees(
-              gpsPos,
-              trailDeviation.nearestPoint,
-            ),
-          )
-        : '';
 
     final Color userDotColor = gpsStatus == GpsFixStatus.locked
         ? const Color(0xFF2563EB)
@@ -697,6 +942,11 @@ class _OfflineAreaMapViewerScreenState
             : const Color(0xFF6B7280);
 
     final shortDestLabel = area.name.split('&').first.split('—').first.trim();
+    // Kunci maxNativeZoom sesuai zoom asli paket radius agar overzoom tetap tajam (tidak polos)
+    final expectedMaxZoom =
+        OfflineMapTileService.zoomRangeForRadius(area.radiusKm).maxZoom;
+    final safeMaxNativeZoom =
+        math.min(area.maxZoom, expectedMaxZoom).clamp(11, 14);
 
     return Scaffold(
       backgroundColor: AppColors.cream,
@@ -731,7 +981,7 @@ class _OfflineAreaMapViewerScreenState
             Text(
               isOffline
                   ? 'Mode Tanpa Sinyal • Radius ${area.radiusKm.toStringAsFixed(0)} km'
-                  : 'Peta Offline • Radius ${area.radiusKm.toStringAsFixed(0)} km',
+                  : 'Peta Area Offline • Radius ${area.radiusKm.toStringAsFixed(0)} km',
               style: TextStyle(
                 fontSize: 11,
                 color: Colors.white.withValues(alpha: 0.9),
@@ -742,8 +992,8 @@ class _OfflineAreaMapViewerScreenState
         ),
         actions: [
           IconButton(
-            tooltip: 'Pusatkan Peta',
-            onPressed: _focusSmartView,
+            tooltip: 'Lihat Seluruh Radius Area',
+            onPressed: _focusAreaRadius,
             icon: const Icon(
               Icons.center_focus_strong_rounded,
               color: Colors.white,
@@ -761,7 +1011,7 @@ class _OfflineAreaMapViewerScreenState
       ),
       body: Stack(
         children: [
-              // 1. Peta Mapbox Offline-First + Lingkaran Batas Area + GPS Satelit Live
+          // 1. PETA AREA OFFLINE MURNI (RADIUS + POSISI GPS SATELIT LIVE)
           FlutterMap(
             mapController: _mapController,
             options: MapOptions(
@@ -769,9 +1019,12 @@ class _OfflineAreaMapViewerScreenState
               initialZoom: _initialMapZoom,
               minZoom: 7.0,
               maxZoom: 16.5,
+              interactionOptions: const InteractionOptions(
+                flags: InteractiveFlag.all & ~InteractiveFlag.rotate,
+              ),
               onPositionChanged: (_, hasGesture) {
-                if (hasGesture && _followUser) {
-                  setState(() => _followUser = false);
+                if (hasGesture && _autoFollowGps && mounted) {
+                  setState(() => _autoFollowGps = false);
                 }
               },
             ),
@@ -780,352 +1033,132 @@ class _OfflineAreaMapViewerScreenState
                 urlTemplate: _activeStyle.tileUrlTemplate,
                 tileProvider: _tileProviders[_activeStyle]!,
                 userAgentPackageName: 'com.wisgo.rancakin',
-                maxNativeZoom: 15,
-                maxZoom: 16,
+                minNativeZoom: 7,
+                maxNativeZoom: safeMaxNativeZoom,
+                maxZoom: 16.5,
+                panBuffer: 1,
               ),
-              // Lingkaran Batas Cakupan Radius Offline + Halo Akurasi GPS Live
+              // Lingkaran Batas Radius Unduhan + Halo Akurasi GPS Live
               CircleLayer(
                 circles: [
                   CircleMarker(
                     point: area.center,
                     radius: area.radiusKm * 1000,
                     useRadiusInMeter: true,
-                    color: AppColors.forest.withValues(alpha: 0.11),
-                    borderColor: AppColors.forest.withValues(alpha: 0.72),
+                    color: AppColors.forest.withValues(alpha: 0.08),
+                    borderColor: AppColors.forest.withValues(alpha: 0.65),
                     borderStrokeWidth: 2.0,
                   ),
-                  if (_monitor.isGpsLocked && _monitor.accuracyMeters != null)
+                  if (hasFix && (_monitor.accuracyMeters ?? 0) > 0)
                     CircleMarker(
                       point: gpsPos,
-                      radius: _monitor.accuracyMeters!.clamp(8.0, 120.0),
+                      radius: (_monitor.accuracyMeters ?? 25.0)
+                          .clamp(12.0, 250.0),
                       useRadiusInMeter: true,
-                      color: const Color(0xFF2563EB).withValues(alpha: 0.14),
-                      borderColor:
-                          const Color(0xFF2563EB).withValues(alpha: 0.45),
-                      borderStrokeWidth: 1.2,
+                      color: userDotColor.withValues(alpha: 0.16),
+                      borderColor: userDotColor.withValues(alpha: 0.55),
+                      borderStrokeWidth: 1.4,
                     ),
                 ],
               ),
-              // Jejak langkah perjalanan GPS live (breadcrumb) saat bergerak offline/online
-              if (_monitor.trailPoints.length >= 2)
-                PolylineLayer(
-                  polylines: [
-                    Polyline(
-                      points: _monitor.trailPoints,
-                      strokeWidth: 3.2,
-                      color: const Color(0xFF2563EB).withValues(alpha: 0.78),
-                    ),
-                  ],
-                ),
-              // Pin Lokasi Tujuan & Titik Biru GPS Satelit Pengguna
+              // Pin Pusat Area & Marker Posisi Pengguna Real-Time
               MarkerLayer(
                 markers: [
-                  if (trail != null)
-                    ...trail.checkpoints
-                        .asMap()
-                        .entries
-                        .where((entry) => entry.value.type != 'destination')
-                        .map((entry) {
-                      final cp = entry.value;
-                      final isTrailhead = cp.type == 'trailhead';
-                      final isWater = cp.type == 'water';
-                      final selected = _selectedCheckpoint?.name == cp.name;
-                      final pinColor = isTrailhead
-                          ? const Color(0xFF1D4ED8)
-                          : isWater
-                              ? const Color(0xFF0284C7)
-                              : const Color(0xFF059669);
-                      return Marker(
-                        point: cp.point,
-                        width: 108,
-                        height: 62,
-                        alignment: Alignment.center,
-                        child: GestureDetector(
-                          onTap: () {
-                            setState(() {
-                              _selectedCheckpoint = cp;
-                              _isTrekkingMode = true;
-                              _isCardExpanded = true;
-                            });
-                            _moveTo(
-                              LatLng(cp.point.latitude - 0.002, cp.point.longitude),
-                              14.6,
-                            );
-                          },
-                          child: _buildLabeledPin(
-                            color: pinColor,
-                            icon: isTrailhead
-                                ? Icons.local_parking_rounded
-                                : isWater
-                                    ? Icons.water_drop_rounded
-                                    : Icons.flag_rounded,
-                            label: _shortPinLabel(cp, entry.key),
-                            isSelected: selected,
-                          ),
-                        ),
-                      );
-                    }),
-                  if (_breadcrumbPoints.isNotEmpty)
-                    Marker(
-                      point: _breadcrumbPoints.first,
-                      width: 78,
-                      height: 52,
-                      child: _buildLabeledPin(
-                        color: const Color(0xFF7E22CE),
-                        icon: Icons.play_arrow_rounded,
-                        label: 'Awal Jalan',
-                        isSelected: false,
-                      ),
+                  Marker(
+                    point: area.center,
+                    width: 132,
+                    height: 66,
+                    alignment: Alignment.center,
+                    rotate: true,
+                    child: _buildCenterPin(
+                      shortDestLabel.length > 18
+                          ? '${shortDestLabel.substring(0, 17)}…'
+                          : shortDestLabel,
                     ),
+                  ),
                   if (showUserDot)
                     Marker(
                       point: gpsPos,
-                      width: 72,
-                      height: 48,
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Container(
-                            width: 26,
-                            height: 26,
-                            decoration: BoxDecoration(
-                              color: userDotColor.withValues(alpha: 0.24),
-                              shape: BoxShape.circle,
-                            ),
-                            alignment: Alignment.center,
-                            child: Container(
-                              width: 14,
-                              height: 14,
-                              decoration: BoxDecoration(
-                                color: userDotColor,
-                                shape: BoxShape.circle,
-                                border: Border.all(
-                                  color: Colors.white,
-                                  width: 2.5,
-                                ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 1),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 5,
-                              vertical: 1,
-                            ),
-                            decoration: BoxDecoration(
-                              color: userDotColor,
-                              borderRadius: BorderRadius.circular(5),
-                            ),
-                            child: Text(
-                              gpsStatus == GpsFixStatus.simulated
-                                  ? 'Simulasi'
-                                  : 'Anda',
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 8.5,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                          ),
-                        ],
+                      width: 84,
+                      height: 64,
+                      alignment: Alignment.center,
+                      rotate: true,
+                      child: _buildUserPositionMarker(
+                        dotColor: userDotColor,
+                        gpsStatus: gpsStatus,
+                        headingDegrees: _monitor.headingDegrees,
                       ),
                     ),
-                  Marker(
-                    point: area.center,
-                    width: 126,
-                    height: 66,
-                    alignment: Alignment.center,
-                    child: _buildLabeledPin(
-                      color: AppColors.terracotta,
-                      icon: Icons.location_on_rounded,
-                      label: shortDestLabel.length > 18
-                          ? '${shortDestLabel.substring(0, 17)}…'
-                          : shortDestLabel,
-                      isSelected: false,
-                      isPrimary: true,
-                    ),
-                  ),
                 ],
               ),
             ],
           ),
 
-          // 2. Status Pill + Pemilih Gaya Peta Offline (Jalan / Medan / Satelit)
+          // 2. ATAS KIRI: 1 PILL STATUS GPS + SWITCHER 3 GAYA PETA (Jalan/Medan/Satelit)
           Positioned(
             top: 12,
             left: 12,
-            right: 60,
+            right: 68,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 _buildUnifiedStatusPill(),
-                if (isOffTrail) ...[
-                  const SizedBox(height: 6),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 6,
-                    ),
-                    decoration: BoxDecoration(
-                      color: AppColors.danger,
-                      borderRadius: BorderRadius.circular(12),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.22),
-                          blurRadius: 6,
-                        ),
-                      ],
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(
-                          Icons.warning_rounded,
-                          color: Colors.white,
-                          size: 14,
-                        ),
-                        const SizedBox(width: 6),
-                        Flexible(
-                          child: Text(
-                            'Anda keluar jalur ${trailDeviation.distanceMeters.round()} m • Kembali ke arah $offTrailReturnDir',
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-                if (_isRecordingBreadcrumb) ...[
-                  const SizedBox(height: 6),
-                  GestureDetector(
-                    onTap: _clearBreadcrumb,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF7E22CE),
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      const SizedBox(width: 6),
-                      Flexible(
-                        child: Text(
-                          isOffline
-                              ? 'Mode Offline • GPS Satelit Aktif'
-                              : 'Area Tersimpan • ${area.radiusKm.toStringAsFixed(0)} km',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                // Switcher Gaya Peta Offline (Jalan / Medan / Satelit)
-                Container(
-                  padding: const EdgeInsets.all(3),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.94),
-                    borderRadius: BorderRadius.circular(999),
-                    border: Border.all(color: AppColors.warmBorder),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.12),
-                        blurRadius: 8,
-                        offset: const Offset(0, 2),
-                      ),
-                    ],
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: OfflineMapStyle.values.map((style) {
-                      final selected = _activeStyle == style;
-                      final downloaded = area.effectiveStyles.contains(style);
-                      return InkWell(
-                        borderRadius: BorderRadius.circular(999),
-                        onTap: () => setState(() => _activeStyle = style),
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 160),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 9,
-                            vertical: 4.5,
-                          ),
-                          decoration: BoxDecoration(
-                            color: selected
-                                ? AppColors.forest
-                                : Colors.transparent,
-                            borderRadius: BorderRadius.circular(999),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (downloaded) ...[
-                                Icon(
-                                  Icons.offline_pin_rounded,
-                                  size: 11,
-                                  color: selected
-                                      ? AppColors.goldSoft
-                                      : AppColors.success,
-                                ),
-                                const SizedBox(width: 3),
-                              ],
-                              Text(
-                                style.label,
-                                style: TextStyle(
-                                  fontSize: 10.8,
-                                  fontWeight: FontWeight.w700,
-                                  color:
-                                      selected ? Colors.white : AppColors.ink,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      );
-                    }).toList(),
-                  ),
-                ),
+                const SizedBox(height: 6),
+                _buildStyleSwitcherPill(area),
               ],
             ),
           ),
 
-          // 3. Tombol GPS Live Saya di Kanan Atas (Zoom + Mode Ikuti Saya)
+          // 3. KANAN ATAS: TOMBOL LOKASI SAYA / IKUTI POSISI LIVE
           Positioned(
             top: 12,
             right: 12,
             child: Material(
-              color: _followUser ? const Color(0xFF2563EB) : Colors.white,
+              color: _autoFollowGps ? const Color(0xFF2563EB) : Colors.white,
               shape: const CircleBorder(),
               elevation: 4,
               child: InkWell(
                 customBorder: const CircleBorder(),
-                onTap: _locateMeOffline,
-                child: SizedBox(
-                  width: 40,
-                  height: 40,
-                  child: Icon(
-                    Icons.my_location_rounded,
-                    color: _followUser
-                        ? Colors.white
-                        : const Color(0xFF2563EB),
-                    size: 20,
+                onTap: () => _activateOrFollowMyPosition(
+                  toggleOffIfActive: true,
+                ),
+                child: Tooltip(
+                  message: _autoFollowGps
+                      ? 'Mengikuti Posisi Anda'
+                      : 'Pusatkan & Ikuti Posisi Saya',
+                  child: SizedBox(
+                    width: 44,
+                    height: 44,
+                    child: _refreshingGps
+                        ? Padding(
+                            padding: const EdgeInsets.all(11),
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: _autoFollowGps
+                                  ? Colors.white
+                                  : const Color(0xFF2563EB),
+                            ),
+                          )
+                        : Icon(
+                            _monitor.needsGpsAction
+                                ? Icons.location_disabled_rounded
+                                : (_autoFollowGps
+                                    ? Icons.gps_fixed_rounded
+                                    : Icons.my_location_rounded),
+                            color: _monitor.needsGpsAction
+                                ? AppColors.danger
+                                : (_autoFollowGps
+                                    ? Colors.white
+                                    : const Color(0xFF2563EB)),
+                            size: 21,
+                          ),
                   ),
                 ),
               ),
             ),
           ),
 
-          // 4. KARTU BAWAH RINGKAS, BAHASA MANUSIA, & BISA DICIUTKAN
+          // 4. KARTU BAWAH RINGKAS: STATUS POSISI DALAM RADIUS + TOMBOL IKUTI SAYA
           Positioned(
             left: 12,
             right: 12,
@@ -1151,7 +1184,7 @@ class _OfflineAreaMapViewerScreenState
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Header + Tombol Ciutkan / Luaskan Kartu
+                    // Header Area + Tombol Ciutkan
                     InkWell(
                       onTap: () =>
                           setState(() => _isCardExpanded = !_isCardExpanded),
@@ -1188,11 +1221,11 @@ class _OfflineAreaMapViewerScreenState
                                 ),
                                 const SizedBox(height: 2),
                                 Text(
-                                  '${area.regency} • Tiket ${area.entryFee}',
+                                  '${area.regency} • Radius ${area.radiusKm.toStringAsFixed(0)} km • ${area.stylesLabel}',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
-                                    fontSize: 11.5,
+                                    fontSize: 11.2,
                                     color: AppColors.muted,
                                     fontWeight: FontWeight.w600,
                                   ),
@@ -1218,409 +1251,71 @@ class _OfflineAreaMapViewerScreenState
                         ],
                       ),
                     ),
-
                     if (_isCardExpanded) ...[
                       const SizedBox(height: 10),
-
-                      // Tab Berurutan: 1. Ke Parkiran | 2. Jalan Kaki
-                      if (trail != null || walkingRoute != null) ...[
-                        Row(
-                          children: [
-                            Expanded(
-                              child: _buildModeTabButton(
-                                active: !_isTrekkingMode,
-                                activeColor: const Color(0xFF1D4ED8),
-                                icon: Icons.directions_car_rounded,
-                                label: trail != null
-                                    ? '1. Ke Parkiran'
-                                    : '1. Kendaraan',
-                                onTap: () {
-                                  setState(() {
-                                    _isTrekkingMode = false;
-                                    _selectedCheckpoint = null;
-                                  });
-                                  _moveTo(
-                                    _visuallyBalancedCenter,
-                                    _initialZoomForRadius,
-                                  );
-                                },
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: _buildModeTabButton(
-                                active: _isTrekkingMode,
-                                activeColor: const Color(0xFF059669),
-                                icon: Icons.hiking_rounded,
-                                label: '2. Jalan Kaki',
-                                onTap: () {
-                                  setState(() => _isTrekkingMode = true);
-                                  _focusTrekkingTrail();
-                                },
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 10),
-                      ],
-
-                      // Isi Tab 2: JALAN KAKI (Bersih, tanpa campur jarak kota 97 km)
-                      if (_isTrekkingMode && trail != null) ...[
-                        Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFECFDF5),
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(
-                              color: const Color(0xFFA7F3D0),
-                            ),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  const Icon(
-                                    Icons.hiking_rounded,
-                                    size: 16,
-                                    color: Color(0xFF047857),
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Expanded(
-                                    child: Text(
-                                      '${trail.distanceKm.toStringAsFixed(1)} km • ±${trail.estimatedWalkMinutes} menit • ${trail.difficulty}',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w800,
-                                        color: Color(0xFF065F46),
-                                      ),
-                                    ),
-                                  ),
-                                  if (trail.guideRequired)
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 6,
-                                        vertical: 2,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: const Color(0xFFFEF3C7),
-                                        borderRadius: BorderRadius.circular(6),
-                                      ),
-                                      child: const Text(
-                                        'Wajib Guide',
-                                        style: TextStyle(
-                                          fontSize: 9.5,
-                                          fontWeight: FontWeight.w800,
-                                          color: Color(0xFFB45309),
-                                        ),
-                                      ),
-                                    ),
-                                ],
-                              ),
-                              const SizedBox(height: 7),
-                              // Daftar Pos Horizontal yang Bisa Diketuk
-                              SingleChildScrollView(
-                                scrollDirection: Axis.horizontal,
-                                child: Row(
-                                  children: trail.checkpoints
-                                      .asMap()
-                                      .entries
-                                      .map((entry) {
-                                    final idx = entry.key;
-                                    final cp = entry.value;
-                                    final isSelected =
-                                        _selectedCheckpoint?.name == cp.name;
-                                    final chipTitle = cp.type == 'destination'
-                                        ? 'Tujuan'
-                                        : _shortPinLabel(cp, idx);
-                                    return Padding(
-                                      padding: EdgeInsets.only(
-                                        right: idx ==
-                                                trail.checkpoints.length - 1
-                                            ? 0
-                                            : 6,
-                                      ),
-                                      child: InkWell(
-                                        onTap: () {
-                                          setState(
-                                            () => _selectedCheckpoint = cp,
-                                          );
-                                          _moveTo(
-                                            LatLng(
-                                              cp.point.latitude - 0.002,
-                                              cp.point.longitude,
-                                            ),
-                                            14.6,
-                                          );
-                                        },
-                                        borderRadius: BorderRadius.circular(999),
-                                        child: Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 9,
-                                            vertical: 4.5,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: isSelected
-                                                ? const Color(0xFF059669)
-                                                : Colors.white,
-                                            borderRadius:
-                                                BorderRadius.circular(999),
-                                            border: Border.all(
-                                              color: const Color(0xFF6EE7B7),
-                                            ),
-                                          ),
-                                          child: Text(
-                                            '${idx + 1}. $chipTitle',
-                                            style: TextStyle(
-                                              fontSize: 10.5,
-                                              fontWeight: FontWeight.w800,
-                                              color: isSelected
-                                                  ? Colors.white
-                                                  : const Color(0xFF065F46),
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    );
-                                  }).toList(),
-                                ),
-                              ),
-                              const SizedBox(height: 6),
-                              Text(
-                                _selectedCheckpoint != null
-                                    ? '${_selectedCheckpoint!.name}: ${_selectedCheckpoint!.note}'
-                                    : 'Ketuk salah satu pos di atas untuk melihat titik jalurnya di peta.',
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 11,
-                                  color: AppColors.ink,
-                                  height: 1.35,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ] else ...[
-                        // Isi Tab 1: KE PARKIRAN / KENDARAAN (Ramah & Tanpa Koordinat Mentah)
-                        Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            color: AppColors.creamSubtle,
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: AppColors.warmBorder),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  const Icon(
-                                    Icons.navigation_rounded,
-                                    size: 16,
-                                    color: Color(0xFF1D4ED8),
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Expanded(
-                                    child: Text(
-                                      showUserDot
-                                          ? '${NetworkGpsMonitorService.formatDistance(distanceToTargetKm)} dari posisi Anda • Arah $compassDir'
-                                          : 'Menunggu lokasi GPS Anda…',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w800,
-                                        color: AppColors.ink,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              if (trail != null) ...[
-                                const SizedBox(height: 3),
-                                Text(
-                                  'Tujuan kendaraan: ${trail.trailheadName}',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontSize: 11,
-                                    color: AppColors.muted,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ],
-                              if (cachedRoute != null) ...[
-                                const SizedBox(height: 6),
-                                GestureDetector(
-                                  onTap: () => setState(
-                                    () => _showRouteSteps = !_showRouteSteps,
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      const Icon(
-                                        Icons.alt_route_rounded,
-                                        size: 14,
-                                        color: Color(0xFF1D4ED8),
-                                      ),
-                                      const SizedBox(width: 5),
-                                      Text(
-                                        'Rute tersimpan: ${cachedRoute.formattedDistance} (${cachedRoute.formattedDuration})',
-                                        style: const TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w800,
-                                          color: Color(0xFF1D4ED8),
-                                        ),
-                                      ),
-                                      const Spacer(),
-                                      Text(
-                                        _showRouteSteps
-                                            ? 'Tutup'
-                                            : 'Lihat Belokan',
-                                        style: const TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w800,
-                                          color: Color(0xFF1D4ED8),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                if (_showRouteSteps &&
-                                    cachedRoute.steps.isNotEmpty) ...[
-                                  const Divider(height: 12),
-                                  ConstrainedBox(
-                                    constraints:
-                                        const BoxConstraints(maxHeight: 110),
-                                    child: ListView.separated(
-                                      shrinkWrap: true,
-                                      padding: EdgeInsets.zero,
-                                      itemCount: cachedRoute.steps.length,
-                                      separatorBuilder: (_, __) =>
-                                          const SizedBox(height: 4),
-                                      itemBuilder: (_, i) {
-                                        final step = cachedRoute.steps[i];
-                                        return Row(
-                                          children: [
-                                            Text(
-                                              '${i + 1}.',
-                                              style: const TextStyle(
-                                                fontSize: 10.5,
-                                                fontWeight: FontWeight.w800,
-                                                color: AppColors.forest,
-                                              ),
-                                            ),
-                                            const SizedBox(width: 6),
-                                            Expanded(
-                                              child: Text(
-                                                step.roadName.isNotEmpty
-                                                    ? '${step.instruction} (${step.roadName})'
-                                                    : step.instruction,
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: const TextStyle(
-                                                  fontSize: 11,
-                                                  color: AppColors.ink,
-                                                ),
-                                              ),
-                                            ),
-                                            const SizedBox(width: 6),
-                                            Text(
-                                              step.formattedDistance,
-                                              style: const TextStyle(
-                                                fontSize: 10,
-                                                fontWeight: FontWeight.w700,
-                                                color: AppColors.muted,
-                                              ),
-                                            ),
-                                          ],
-                                        );
-                                      },
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            ],
-                          ),
-                        ),
-                      ],
-
+                      _buildPositionStatusCard(
+                        area: area,
+                        hasFix: hasFix,
+                        gpsStatus: gpsStatus,
+                        distanceToCenterKm: distanceToCenterKm,
+                        bearingDeg: bearingDeg,
+                        compassDir: compassDir,
+                      ),
                       const SizedBox(height: 10),
-                      // 2 Tombol Aksi Utama yang Jelas
                       Row(
                         children: [
                           Expanded(
                             child: SizedBox(
                               height: 42,
-                              child: _isTrekkingMode
-                                  ? ElevatedButton.icon(
-                                      onPressed: _toggleStartWalkingSession,
-                                      icon: Icon(
-                                        _isRecordingBreadcrumb
-                                            ? Icons.stop_circle_outlined
-                                            : Icons.play_arrow_rounded,
-                                        size: 18,
-                                      ),
-                                      label: Text(
-                                        _isRecordingBreadcrumb
-                                            ? 'Stop Jejak'
-                                            : 'Mulai Jalan',
-                                        style: const TextStyle(
-                                          fontSize: 12.5,
-                                          fontWeight: FontWeight.w800,
-                                        ),
-                                      ),
-                                      style: ElevatedButton.styleFrom(
-                                        backgroundColor: _isRecordingBreadcrumb
-                                            ? const Color(0xFF7E22CE)
-                                            : const Color(0xFF059669),
-                                        foregroundColor: Colors.white,
-                                        elevation: 0,
-                                        shape: RoundedRectangleBorder(
-                                          borderRadius:
-                                              BorderRadius.circular(12),
-                                        ),
-                                      ),
-                                    )
-                                  : OutlinedButton.icon(
-                                      onPressed: _focusSmartView,
-                                      icon: const Icon(
-                                        Icons.pin_drop_rounded,
-                                        size: 16,
-                                      ),
-                                      label: const Text(
-                                        'Fokus Peta',
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w700,
-                                        ),
-                                      ),
-                                      style: OutlinedButton.styleFrom(
-                                        foregroundColor: AppColors.forest,
-                                        side: const BorderSide(
-                                          color: AppColors.sageBorder,
-                                        ),
-                                        shape: RoundedRectangleBorder(
-                                          borderRadius:
-                                              BorderRadius.circular(12),
-                                        ),
-                                      ),
-                                    ),
+                              child: ElevatedButton.icon(
+                                onPressed: () => _activateOrFollowMyPosition(
+                                  toggleOffIfActive: true,
+                                ),
+                                icon: Icon(
+                                  _monitor.needsGpsAction
+                                      ? Icons.location_searching_rounded
+                                      : (_autoFollowGps
+                                          ? Icons.gps_fixed_rounded
+                                          : Icons.my_location_rounded),
+                                  size: 17,
+                                ),
+                                label: Text(
+                                  _monitor.needsGpsAction
+                                      ? 'Aktifkan GPS'
+                                      : (_autoFollowGps
+                                          ? 'Mengikuti Posisi'
+                                          : 'Ikuti Posisi Saya'),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 12.2,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: _monitor.needsGpsAction
+                                      ? AppColors.danger
+                                      : (_autoFollowGps
+                                          ? const Color(0xFF1D4ED8)
+                                          : AppColors.forest),
+                                  foregroundColor: Colors.white,
+                                  elevation: 0,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                ),
+                              ),
                             ),
                           ),
                           const SizedBox(width: 8),
                           Expanded(
                             child: SizedBox(
                               height: 42,
-                              child: ElevatedButton.icon(
+                              child: OutlinedButton.icon(
                                 onPressed: () {
                                   Navigator.push(
                                     context,
-                                    MaterialPageRoute<void>(
+                                    MaterialPageRoute(
                                       builder: (_) => DestinationDetailScreen(
                                         destination: area.toDestinationModel(),
                                       ),
@@ -1634,14 +1329,15 @@ class _OfflineAreaMapViewerScreenState
                                 label: const Text(
                                   'Detail Wisata',
                                   style: TextStyle(
-                                    fontSize: 12.5,
+                                    fontSize: 12.2,
                                     fontWeight: FontWeight.w800,
                                   ),
                                 ),
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: AppColors.forest,
-                                  foregroundColor: Colors.white,
-                                  elevation: 0,
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: AppColors.forest,
+                                  side: const BorderSide(
+                                    color: AppColors.warmBorder,
+                                  ),
                                   shape: RoundedRectangleBorder(
                                     borderRadius: BorderRadius.circular(12),
                                   ),
@@ -1661,50 +1357,36 @@ class _OfflineAreaMapViewerScreenState
       ),
     );
   }
+}
 
-  Widget _buildModeTabButton({
-    required bool active,
-    required Color activeColor,
-    required IconData icon,
-    required String label,
-    required VoidCallback onTap,
-  }) {
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 160),
-        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 10),
-        decoration: BoxDecoration(
-          color: active ? activeColor : AppColors.creamSubtle,
-          borderRadius: BorderRadius.circular(11),
-          border: Border.all(
-            color: active ? activeColor : AppColors.warmBorder,
-          ),
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              icon,
-              size: 15,
-              color: active ? Colors.white : activeColor,
-            ),
-            const SizedBox(width: 5),
-            Flexible(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w800,
-                  color: active ? Colors.white : AppColors.ink,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
+/// Menggambar kerucut arah hadap (heading beam) halus di atas titik biru GPS.
+class _HeadingBeamPainter extends CustomPainter {
+  const _HeadingBeamPainter({required this.color});
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final path = Path()
+      ..moveTo(size.width / 2, size.height)
+      ..lineTo(size.width * 0.12, 0)
+      ..quadraticBezierTo(size.width / 2, -3, size.width * 0.88, 0)
+      ..close();
+
+    final paint = Paint()
+      ..shader = LinearGradient(
+        begin: Alignment.bottomCenter,
+        end: Alignment.topCenter,
+        colors: [
+          color.withValues(alpha: 0.55),
+          color.withValues(alpha: 0.05),
+        ],
+      ).createShader(Rect.fromLTWH(0, 0, size.width, size.height));
+
+    canvas.drawPath(path, paint);
   }
+
+  @override
+  bool shouldRepaint(covariant _HeadingBeamPainter oldDelegate) =>
+      oldDelegate.color != color;
 }
