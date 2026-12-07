@@ -73,8 +73,25 @@ class UsulDestinasiSheet extends StatefulWidget {
 
   /// Registry lokal lokasi yang sudah pernah diajukan (1 lokasi hanya boleh disubmit 1 kali)
   static final List<_SubmittedLocationRecord> _submittedLocations = [];
+  static final ValueNotifier<int> submittedRevision = ValueNotifier<int>(0);
 
-  static void clearSubmittedRegistryForTest() => _submittedLocations.clear();
+  static int get submittedCount => _submittedLocations.length;
+
+  static List<Map<String, String>> get submittedSummaries => _submittedLocations
+      .map(
+        (r) => {
+          'name': r.displayName,
+          'region': r.region,
+          'category': r.category,
+          'submittedAt': r.submittedAt,
+        },
+      )
+      .toList();
+
+  static void clearSubmittedRegistryForTest() {
+    _submittedLocations.clear();
+    submittedRevision.value++;
+  }
 
   @override
   State<UsulDestinasiSheet> createState() => _UsulDestinasiSheetState();
@@ -733,6 +750,7 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
         submittedAt: 'Baru saja',
       ),
     );
+    UsulDestinasiSheet.submittedRevision.value++;
 
     Navigator.pop(context);
     if (widget.onProposalSubmitted != null) {
