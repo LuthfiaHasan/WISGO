@@ -12223,15 +12223,6 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                                   child: GestureDetector(
                                     behavior: HitTestBehavior.opaque,
                                     onTap: () async {
-                                      if (idx == 2) {
-                                        _runWithAuthGuard(
-                                          title: 'Masuk untuk Check-In GPS',
-                                          description:
-                                              'Masuk ke akun WISGO untuk mencatat stempel kunjungan, XP petualang, dan Challenge 10 Destinasi.',
-                                          onAllowed: _openQrScannerModal,
-                                        );
-                                        return;
-                                      }
                                       final wasOtherTab = _activeTabIndex != 0;
                                       setState(() => _activeTabIndex = idx);
                                       if (idx == 0 && wasOtherTab) {
