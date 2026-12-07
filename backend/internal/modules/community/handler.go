@@ -147,6 +147,14 @@ func (h *Handler) CreateSharedTrip(c *gin.Context) {
 		return
 	}
 
+	if tokenUID := extractUserIDFromBearer(c.GetHeader("Authorization")); tokenUID != "" {
+		if strings.TrimSpace(req.UserID) != "" && strings.TrimSpace(req.UserID) != tokenUID {
+			common.Error(c, http.StatusForbidden, "User ID pada payload tidak cocok dengan sesi token aktif.")
+			return
+		}
+		req.UserID = tokenUID
+	}
+
 	trip, err := h.service.CreateSharedTrip(req)
 	if err != nil {
 		common.Error(c, http.StatusBadRequest, err.Error())

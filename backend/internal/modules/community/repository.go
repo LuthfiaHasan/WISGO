@@ -331,12 +331,28 @@ func (r *inMemoryRepository) SaveSharedTrip(trip models.SharedTrip) error {
 	return nil
 }
 
+func (r *inMemoryRepository) copySortedRundownsLocked(tripID string) []models.OpenTripRundown {
+	src := r.rundowns[tripID]
+	if len(src) == 0 {
+		return nil
+	}
+	out := make([]models.OpenTripRundown, len(src))
+	copy(out, src)
+	sort.SliceStable(out, func(i, j int) bool {
+		return out[i].SortOrder < out[j].SortOrder
+	})
+	return out
+}
+
 func (r *inMemoryRepository) GetSharedTrips() []models.SharedTrip {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
 	result := make([]models.SharedTrip, len(r.sharedTrips))
-	copy(result, r.sharedTrips)
+	for i := range r.sharedTrips {
+		result[i] = r.sharedTrips[i]
+		result[i].Rundown = r.copySortedRundownsLocked(result[i].ID)
+	}
 	return result
 }
 
@@ -1096,6 +1112,7 @@ func (r *inMemoryRepository) GetSharedTripByID(id string) (*models.SharedTrip, [
 	for i := range r.sharedTrips {
 		if r.sharedTrips[i].ID == id {
 			tripCopy := r.sharedTrips[i]
+			tripCopy.Rundown = r.copySortedRundownsLocked(id)
 			parts := make([]models.OpenTripParticipant, len(r.participants[id]))
 			copy(parts, r.participants[id])
 			return &tripCopy, parts, nil
@@ -1538,6 +1555,15 @@ func (r *inMemoryRepository) UpsertOrganizerKYC(kyc models.OpenTripOrganizerKYC)
 		}
 		if kyc.LicensePhotoURL == "" {
 			kyc.LicensePhotoURL = existing.LicensePhotoURL
+		}
+		if existing.KYCStatus == VerificationStatusApproved {
+			kyc.KYCStatus = VerificationStatusApproved
+			if kyc.VerifiedBy == "" {
+				kyc.VerifiedBy = existing.VerifiedBy
+			}
+			if kyc.VerifiedAt == nil {
+				kyc.VerifiedAt = existing.VerifiedAt
+			}
 		}
 		kyc.CreatedAt = existing.CreatedAt
 	} else if kyc.CreatedAt.IsZero() {

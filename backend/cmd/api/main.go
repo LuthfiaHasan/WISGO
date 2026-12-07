@@ -3,6 +3,8 @@ package main
 import (
 	"log"
 	"net/http"
+	"os"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -33,7 +35,12 @@ func setupRouter(cfg *config.Config) *gin.Engine {
 	r := gin.Default()
 	r.Use(middleware.CORSMiddleware())
 	r.Use(middleware.SecurityHeadersAndGuardMiddleware())
-	r.Static("/uploads", "./uploads")
+	uploadDir := strings.TrimSpace(os.Getenv("PUBLIC_UPLOAD_DIR"))
+	if uploadDir == "" {
+		uploadDir = "./uploads"
+	}
+	r.Static("/uploads", uploadDir)
+	r.Static("/api/v1/uploads", uploadDir)
 
 	db := database.GetDB()
 	r.Use(middleware.TelemetryAuditMiddleware(db))

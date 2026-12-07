@@ -186,3 +186,139 @@ func TestOpenTripKYCUploadCreatePendingAndAdminVerify(t *testing.T) {
 		t.Fatalf("Expected both trip and KYC APPROVED, got trip=%s kyc=%+v", appResp.Data.Trip.VerificationStatus, appResp.Data.KYC)
 	}
 }
+
+func TestVerifiedHostSecondTripPreservesApprovedKYCAndKTPURL(t *testing.T) {
+	repo := NewRepository()
+	svc := NewService(repo)
+
+	trip1, err := svc.CreateSharedTrip(CreateSharedTripRequest{
+		UserID:           "usr-host-verified",
+		Title:            "Trip Pertama Harau",
+		DestinationRoute: "Lembah Harau",
+		AvailableSeats:   6,
+		CostPerPerson:    150000,
+		ContactWA:        "6281200001111",
+		HostName:         "Budi Host",
+		KTPPhotoURL:      "/uploads/kyc/ktp-budi.jpg",
+	})
+	if err != nil {
+		t.Fatalf("CreateSharedTrip #1 failed: %v", err)
+	}
+
+	_, kycAfterApprove, err := svc.VerifyOpenTrip(trip1.ID, VerifyOpenTripRequest{
+		Action:  "approve",
+		AdminID: "adm-01",
+	})
+	if err != nil || kycAfterApprove == nil || kycAfterApprove.KYCStatus != VerificationStatusApproved {
+		t.Fatalf("Expected KYC APPROVED after #1 approve, got err=%v kyc=%+v", err, kycAfterApprove)
+	}
+
+	// Host terverifikasi membuat trip ke-2 tanpa upload KTP ulang
+	trip2, err := svc.CreateSharedTrip(CreateSharedTripRequest{
+		UserID:           "usr-host-verified",
+		Title:            "Trip Kedua Mandeh",
+		DestinationRoute: "Kawasan Bahari Mandeh",
+		AvailableSeats:   8,
+		CostPerPerson:    200000,
+		ContactWA:        "6281200001111",
+		HostName:         "Budi Host",
+	})
+	if err != nil {
+		t.Fatalf("CreateSharedTrip #2 failed: %v", err)
+	}
+	if trip2.VerificationStatus != VerificationStatusPendingAdmin {
+		t.Fatalf("Expected trip #2 to remain PENDING_ADMIN, got %s", trip2.VerificationStatus)
+	}
+
+	kycAfterSecond, err := repo.GetOrganizerKYC("usr-host-verified")
+	if err != nil || kycAfterSecond == nil {
+		t.Fatalf("GetOrganizerKYC failed: err=%v kyc=%+v", err, kycAfterSecond)
+	}
+	if kycAfterSecond.KYCStatus != VerificationStatusApproved {
+		t.Fatalf("Expected verified host KYC status to remain APPROVED, got %s", kycAfterSecond.KYCStatus)
+	}
+	if kycAfterSecond.KTPPhotoURL != "/uploads/kyc/ktp-budi.jpg" {
+		t.Fatalf("Expected KTPPhotoURL preserved, got %q", kycAfterSecond.KTPPhotoURL)
+	}
+}
+
+func TestCreateSharedTripEnforcesBearerUserID(t *testing.T) {
+	r, _ := setupTestRouter()
+
+	// 1. Spoof user_id berbeda dengan Bearer token harus ditolak 403
+	spoofBody := `{"user_id":"usr-victim","title":"Trip Spoof","destination_route":"Harau","available_seats":4,"cost_per_person":100000,"host_name":"Penipu"}`
+	reqSpoof := httptest.NewRequest(http.MethodPost, "/api/v1/community/shared-trips", strings.NewReader(spoofBody))
+	reqSpoof.Header.Set("Content-Type", "application/json")
+	reqSpoof.Header.Set("Authorization", "Bearer jwt-wisgo-usr-attacker-1700000000")
+	wSpoof := httptest.NewRecorder()
+	r.ServeHTTP(wSpoof, reqSpoof)
+	if wSpoof.Code != http.StatusForbidden {
+		t.Fatalf("Expected 403 on mismatched Bearer vs body user_id, got %d: %s", wSpoof.Code, wSpoof.Body.String())
+	}
+
+	// 2. Payload tanpa user_id otomatis memakai user_id dari Bearer token
+	cleanBody := `{"title":"Trip Asli","destination_route":"Harau","available_seats":4,"cost_per_person":100000,"host_name":"Host Sah"}`
+	reqClean := httptest.NewRequest(http.MethodPost, "/api/v1/community/shared-trips", strings.NewReader(cleanBody))
+	reqClean.Header.Set("Content-Type", "application/json")
+	reqClean.Header.Set("Authorization", "Bearer jwt-wisgo-usr-realhost-1700000000")
+	wClean := httptest.NewRecorder()
+	r.ServeHTTP(wClean, reqClean)
+	if wClean.Code != http.StatusCreated {
+		t.Fatalf("Expected 201 for valid Bearer create, got %d: %s", wClean.Code, wClean.Body.String())
+	}
+	var resp struct {
+		Data struct {
+			Trip models.SharedTrip `json:"trip"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(wClean.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("Failed to parse create response: %v", err)
+	}
+	if resp.Data.Trip.UserID != "usr-realhost" {
+		t.Fatalf("Expected trip user_id 'usr-realhost' from Bearer token, got %q", resp.Data.Trip.UserID)
+	}
+}
+
+func TestGetSharedTripsIncludesSavedRundown(t *testing.T) {
+	repo := NewRepository()
+	svc := NewService(repo)
+
+	trip, err := svc.CreateSharedTrip(CreateSharedTripRequest{
+		UserID:           "usr-rd-host",
+		Title:            "Trip Rundown Test",
+		DestinationRoute: "Lembah Harau",
+		AvailableSeats:   4,
+		CostPerPerson:    100000,
+	})
+	if err != nil {
+		t.Fatalf("CreateSharedTrip failed: %v", err)
+	}
+	_, err = svc.UpdateSharedTripRundown(trip.ID, UpdateRundownRequest{
+		UserID: "usr-rd-host",
+		Rundown: []RundownItemInput{
+			{Time: "07.00 - 08.30 WIB", Activity: "Kumpul Pagi", Location: "Simpang Harau"},
+			{Time: "09.00 - 11.00 WIB", Activity: "Trekking Lembah", Location: "Harau"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("UpdateSharedTripRundown failed: %v", err)
+	}
+
+	trips, err := svc.GetSharedTrips()
+	if err != nil {
+		t.Fatalf("GetSharedTrips failed: %v", err)
+	}
+	var found *models.SharedTrip
+	for i := range trips {
+		if trips[i].ID == trip.ID {
+			found = &trips[i]
+			break
+		}
+	}
+	if found == nil || len(found.Rundown) != 2 {
+		t.Fatalf("Expected 2 rundown items embedded in GetSharedTrips, got %+v", found)
+	}
+	if found.Rundown[0].Activity != "Kumpul Pagi" || found.Rundown[1].Activity != "Trekking Lembah" {
+		t.Fatalf("Expected rundown sorted by sort_order, got %+v", found.Rundown)
+	}
+}

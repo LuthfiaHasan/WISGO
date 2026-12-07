@@ -280,6 +280,13 @@ func (s *service) CreateCMSWithNotify(input models.Destination, notifyNearby boo
 	if err := common.ValidatePhotoURL(coverImage, common.DefaultMaxPhotoDataURILen, true); err != nil {
 		return models.Destination{}, fmt.Errorf("%w: Foto cover tidak valid: %v", ErrInvalidCMSPayload, err)
 	}
+	if coverImage != "" {
+		extURL, err := common.ExternalizePhotoDataURI("destinations", coverImage)
+		if err != nil {
+			return models.Destination{}, fmt.Errorf("%w: Gagal menyimpan foto cover: %v", ErrInvalidCMSPayload, err)
+		}
+		coverImage = extURL
+	}
 	input.CoverImage = coverImage
 	if input.VerificationStatus == "" {
 		input.VerificationStatus = "verified"
@@ -296,7 +303,11 @@ func (s *service) UpdateCMS(id string, payload models.Destination) (*models.Dest
 		if err := common.ValidatePhotoURL(coverImage, common.DefaultMaxPhotoDataURILen, false); err != nil {
 			return nil, fmt.Errorf("%w: Foto cover tidak valid: %v", ErrInvalidCMSPayload, err)
 		}
-		payload.CoverImage = coverImage
+		extURL, err := common.ExternalizePhotoDataURI("destinations", coverImage)
+		if err != nil {
+			return nil, fmt.Errorf("%w: Gagal menyimpan foto cover: %v", ErrInvalidCMSPayload, err)
+		}
+		payload.CoverImage = extURL
 	}
 	if payload.Latitude != 0 || payload.Longitude != 0 {
 		if math.IsNaN(payload.Latitude) || math.IsInf(payload.Latitude, 0) ||
@@ -375,6 +386,11 @@ func (s *service) CreateHiddenGem(input CreateHiddenGemInput) (models.Destinatio
 	if err := common.ValidatePhotoURL(coverImage, common.DefaultMaxPhotoDataURILen, false); err != nil {
 		return models.Destination{}, fmt.Errorf("Foto cover tidak valid: %w", err)
 	}
+	extCover, err := common.ExternalizePhotoDataURI("destinations", coverImage)
+	if err != nil {
+		return models.Destination{}, fmt.Errorf("Gagal menyimpan file foto cover: %w", err)
+	}
+	coverImage = extCover
 
 	if math.IsNaN(input.EstimatedCost) || math.IsInf(input.EstimatedCost, 0) || input.EstimatedCost < 0 {
 		return models.Destination{}, errors.New("Estimasi biaya tidak boleh bernilai negatif.")

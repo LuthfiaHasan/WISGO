@@ -4,10 +4,12 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"log"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/LuthfiaHasan/WISGO/backend/internal/common"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/models"
 	"github.com/lib/pq"
 )
@@ -210,8 +212,55 @@ func NewPostgresRepository(db *sql.DB) Repository {
 			);
 		`)
 		_, _ = db.Exec(`CREATE INDEX IF NOT EXISTS idx_open_trip_packing_confirmations_trip ON open_trip_packing_confirmations (trip_id);`)
+		migrateLegacyBase64TripCovers(db)
 	}
 	return &postgresRepository{db: db}
+}
+
+func migrateLegacyBase64TripCovers(db *sql.DB) {
+	if db == nil {
+		return
+	}
+	rows, err := db.Query(`SELECT id, COALESCE(destination_id, ''), cover_url FROM open_trips WHERE cover_url LIKE 'data:image/%' LIMIT 100;`)
+	if err != nil {
+		return
+	}
+	type legacyTripCover struct {
+		id     string
+		destID string
+		raw    string
+	}
+	var pending []legacyTripCover
+	for rows.Next() {
+		var id, destID, raw string
+		if scanErr := rows.Scan(&id, &destID, &raw); scanErr == nil {
+			pending = append(pending, legacyTripCover{id: id, destID: strings.TrimSpace(destID), raw: raw})
+		}
+	}
+	rows.Close()
+
+	for _, item := range pending {
+		var targetURL string
+		if item.destID != "" {
+			var destCover string
+			if qErr := db.QueryRow(`SELECT COALESCE(cover_image, '') FROM destinations WHERE id = $1 LIMIT 1;`, item.destID).Scan(&destCover); qErr == nil {
+				destCover = strings.TrimSpace(destCover)
+				if destCover != "" && !strings.HasPrefix(strings.ToLower(destCover), "data:image/") {
+					targetURL = destCover
+				}
+			}
+		}
+		if targetURL == "" {
+			extURL, convErr := common.ExternalizePhotoDataURI("open-trips", item.raw)
+			if convErr != nil || extURL == "" || extURL == item.raw {
+				continue
+			}
+			targetURL = extURL
+		}
+		if _, upErr := db.Exec(`UPDATE open_trips SET cover_url = $1 WHERE id = $2;`, targetURL, item.id); upErr == nil {
+			log.Printf("[community] Migrated legacy base64 cover_url for open_trip %s -> %s", item.id, targetURL)
+		}
+	}
 }
 
 func (r *postgresRepository) SaveCommunityPlace(p models.CommunityPlace) error {
@@ -433,6 +482,39 @@ func (r *postgresRepository) GetSharedTrips() []models.SharedTrip {
 	for rows.Next() {
 		if t, scanErr := scanSharedTrip(rows); scanErr == nil {
 			results = append(results, t)
+		}
+	}
+	if len(results) == 0 {
+		return results
+	}
+
+	tripIDs := make([]string, len(results))
+	for i := range results {
+		tripIDs[i] = results[i].ID
+	}
+	rRows, rErr := r.db.Query(`
+		SELECT id, trip_id, sort_order, time_slot, activity, COALESCE(location, ''), COALESCE(notes, ''),
+		       COALESCE(status, 'Akan Datang'), created_at, updated_at
+		FROM open_trip_rundowns
+		WHERE trip_id = ANY($1)
+		ORDER BY sort_order ASC, created_at ASC;
+	`, pq.Array(tripIDs))
+	if rErr == nil {
+		defer rRows.Close()
+		byTrip := make(map[string][]models.OpenTripRundown, len(results))
+		for rRows.Next() {
+			var item models.OpenTripRundown
+			if scanErr := rRows.Scan(
+				&item.ID, &item.TripID, &item.SortOrder, &item.TimeSlot, &item.Activity,
+				&item.Location, &item.Notes, &item.Status, &item.CreatedAt, &item.UpdatedAt,
+			); scanErr == nil {
+				byTrip[item.TripID] = append(byTrip[item.TripID], item)
+			}
+		}
+		for i := range results {
+			if list := byTrip[results[i].ID]; len(list) > 0 {
+				results[i].Rundown = list
+			}
 		}
 	}
 	return results
@@ -913,6 +995,10 @@ func (r *postgresRepository) GetSharedTripByID(id string) (*models.SharedTrip, [
 				participants = append(participants, p)
 			}
 		}
+	}
+
+	if rundowns, rErr := r.queryRundowns(r.db, id); rErr == nil && len(rundowns) > 0 {
+		t.Rundown = rundowns
 	}
 
 	return &t, participants, nil
@@ -2659,7 +2745,7 @@ func (r *postgresRepository) UpsertOrganizerKYC(kyc models.OpenTripOrganizerKYC)
 			license_number = CASE WHEN EXCLUDED.license_number <> '' THEN EXCLUDED.license_number ELSE open_trip_organizer_kyc.license_number END,
 			ktp_photo_url = CASE WHEN EXCLUDED.ktp_photo_url <> '' THEN EXCLUDED.ktp_photo_url ELSE open_trip_organizer_kyc.ktp_photo_url END,
 			license_photo_url = CASE WHEN EXCLUDED.license_photo_url <> '' THEN EXCLUDED.license_photo_url ELSE open_trip_organizer_kyc.license_photo_url END,
-			kyc_status = EXCLUDED.kyc_status,
+			kyc_status = CASE WHEN open_trip_organizer_kyc.kyc_status = 'APPROVED' THEN 'APPROVED' ELSE EXCLUDED.kyc_status END,
 			rejection_reason = '',
 			updated_at = EXCLUDED.updated_at;
 	`,

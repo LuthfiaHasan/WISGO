@@ -203,6 +203,15 @@ func (s *service) CreateSharedTrip(req CreateSharedTripRequest) (*models.SharedT
 		diffLevel = "Medium"
 	}
 
+	coverURL := strings.TrimSpace(req.CoverURL)
+	if coverURL != "" {
+		extCover, err := common.ExternalizePhotoDataURI("open-trips", coverURL)
+		if err != nil {
+			return nil, fmt.Errorf("cover_url tidak valid: %w", err)
+		}
+		coverURL = extCover
+	}
+
 	newTrip := models.SharedTrip{
 		ID:                  generateID("st"),
 		UserID:              userID,
@@ -221,7 +230,7 @@ func (s *service) CreateSharedTrip(req CreateSharedTripRequest) (*models.SharedT
 		GoogleMapsURL:       strings.TrimSpace(req.GoogleMapsURL),
 		Duration:            duration,
 		DifficultyLevel:     diffLevel,
-		CoverURL:            strings.TrimSpace(req.CoverURL),
+		CoverURL:            coverURL,
 		Includes:            req.Includes,
 		Excludes:            req.Excludes,
 		OfflineRules:        req.OfflineRules,
@@ -242,7 +251,7 @@ func (s *service) CreateSharedTrip(req CreateSharedTripRequest) (*models.SharedT
 		strings.TrimSpace(req.LicensePhotoURL) != "" ||
 		strings.TrimSpace(req.HostLicenseNumber) != "" ||
 		strings.TrimSpace(req.HostSocialMedia) != "" {
-		_, _ = s.repo.UpsertOrganizerKYC(models.OpenTripOrganizerKYC{
+		if _, err := s.repo.UpsertOrganizerKYC(models.OpenTripOrganizerKYC{
 			UserID:          userID,
 			FullName:        strings.TrimSpace(req.HostName),
 			PhoneWA:         strings.TrimSpace(req.ContactWA),
@@ -252,7 +261,9 @@ func (s *service) CreateSharedTrip(req CreateSharedTripRequest) (*models.SharedT
 			KTPPhotoURL:     strings.TrimSpace(req.KTPPhotoURL),
 			LicensePhotoURL: strings.TrimSpace(req.LicensePhotoURL),
 			KYCStatus:       VerificationStatusPendingAdmin,
-		})
+		}); err != nil {
+			return nil, fmt.Errorf("gagal menyimpan data penyelenggara KYC: %w", err)
+		}
 	}
 
 	return &newTrip, nil

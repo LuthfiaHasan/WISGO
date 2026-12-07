@@ -761,6 +761,7 @@ type SharedTrip struct {
 	Includes             []string          `json:"includes,omitempty"`
 	Excludes             []string          `json:"excludes,omitempty"`
 	OfflineRules         []OfflineTripRule `json:"offline_rules,omitempty"`
+	Rundown              []OpenTripRundown `json:"rundown,omitempty"`
 	VerificationStatus   string            `json:"verification_status,omitempty"` // PENDING_ADMIN | APPROVED | REJECTED
 	AdminRejectionReason string            `json:"admin_rejection_reason,omitempty"`
 	HostName             string            `json:"host_name,omitempty"`

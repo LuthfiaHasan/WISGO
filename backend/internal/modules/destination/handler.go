@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/LuthfiaHasan/WISGO/backend/internal/common"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/middleware"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/models"
 	"github.com/gin-gonic/gin"
@@ -97,7 +98,8 @@ func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	rg.GET("/gamification/qr.png", h.GetExplorerQRPNG)
 	rg.GET("/gamification/qr.svg", h.GetExplorerQRSVG)
 
-	// Wisatawan (Role: tourist): Input Wisata Hidden Gem (BE-1 Pilar 2 & 6 — Dilindungi Rate Limiter)
+	// Wisatawan (Role: tourist): Input Wisata Hidden Gem & Upload Foto Destinasi (Dilindungi Rate Limiter)
+	rg.POST("/destinations/upload-photo", h.protectRateLimit("ugc_hidden_gem"), h.UploadDestinationPhoto)
 	rg.POST("/destinations/hidden-gem", h.protectRateLimit("ugc_hidden_gem"), h.CreateHiddenGemTourist)
 
 	// CMS Admin (Diproteksi Middleware JWT RBAC)
@@ -1028,6 +1030,67 @@ func (h *Handler) GetShareCardPhotoPresets(c *gin.Context) {
 		"destination_id": destID,
 		"total":          len(presets),
 		"presets":        presets,
+	})
+}
+
+// UploadDestinationPhoto menangani POST /api/v1/destinations/upload-photo (multipart/form-data)
+// Menyimpan file foto destinasi ke storage publik (Supabase Storage / ./uploads/destinations)
+// dan mengembalikan URL pendek untuk disimpan di kolom cover_image DB.
+func (h *Handler) UploadDestinationPhoto(c *gin.Context) {
+	fileHeader, err := c.FormFile("file")
+	if err != nil {
+		fileHeader, err = c.FormFile("photo")
+	}
+	if err != nil || fileHeader == nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"status":  "error",
+			"message": "Sertakan file foto pada field multipart 'file' atau 'photo'.",
+		})
+		return
+	}
+	f, err := fileHeader.Open()
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"status":  "error",
+			"message": "Gagal membuka file foto destinasi.",
+		})
+		return
+	}
+	defer f.Close()
+
+	rawBytes, err := io.ReadAll(io.LimitReader(f, common.MaxPublicPhotoBytes+1))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"status":  "error",
+			"message": "Gagal membaca isi file foto destinasi.",
+		})
+		return
+	}
+
+	photoURL, storage, err := common.StorePublicPhoto("destinations", rawBytes)
+	if err != nil {
+		status := http.StatusInternalServerError
+		if errors.Is(err, common.ErrPhotoEmpty) ||
+			errors.Is(err, common.ErrPhotoInvalidFormat) ||
+			errors.Is(err, common.ErrPhotoTooLarge) {
+			status = http.StatusBadRequest
+		}
+		c.JSON(status, gin.H{
+			"status":  "error",
+			"message": err.Error(),
+		})
+		return
+	}
+
+	c.JSON(http.StatusCreated, gin.H{
+		"status":  "success",
+		"message": "Foto destinasi berhasil diunggah.",
+		"data": gin.H{
+			"url":         photoURL,
+			"storage":     storage,
+			"size_bytes":  len(rawBytes),
+			"uploaded_at": time.Now().UTC().Format(time.RFC3339),
+		},
 	})
 }
 
