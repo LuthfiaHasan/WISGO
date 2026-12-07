@@ -49,10 +49,8 @@ class _OfflineAreaMapViewerScreenState
   bool _refreshingGps = false;
   bool _isCardExpanded = true;
   bool _followUser = false;
-  bool _autoFollowGps = false;
   bool _showRouteSteps = false;
   bool _isTrekkingMode = false;
-  bool _isCardExpanded = true;
   bool _isRecordingBreadcrumb = false;
   final List<LatLng> _breadcrumbPoints = <LatLng>[];
   double _breadcrumbDistanceKm = 0.0;
@@ -1015,6 +1013,23 @@ class _OfflineAreaMapViewerScreenState
         NetworkGpsMonitorService.bearingDegrees(gpsPos, area.center);
     final compassDir =
         NetworkGpsMonitorService.compassDirectionId(bearingDeg);
+
+    final trail = _effectiveTrail;
+    final trailDeviation = (trail != null && hasFix)
+        ? trail.nearestPointAndDistanceMeters(gpsPos)
+        : null;
+    final isOffTrail = _isTrekkingMode &&
+        trailDeviation != null &&
+        trailDeviation.distanceMeters > 60.0 &&
+        trailDeviation.distanceMeters < 5000.0;
+    final offTrailReturnDir = isOffTrail
+        ? NetworkGpsMonitorService.compassDirectionId(
+            NetworkGpsMonitorService.bearingDegrees(
+              gpsPos,
+              trailDeviation.nearestPoint,
+            ),
+          )
+        : '';
 
     final Color userDotColor = gpsStatus == GpsFixStatus.locked
         ? const Color(0xFF2563EB)
