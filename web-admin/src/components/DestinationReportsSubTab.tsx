@@ -2,11 +2,14 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Archive,
+  Calendar,
   CheckCircle2,
   Clock,
+  ExternalLink,
   MapPin,
   RotateCcw,
   ShieldAlert,
+  Video,
   XCircle,
 } from 'lucide-react';
 import {
@@ -20,6 +23,8 @@ import {
   reopenClosedDestinationWithBridge,
   resolveClosureReportWithBridge,
 } from '../services/api';
+import { StatusBadge } from './ui/StatusBadge';
+import { buildGoogleMapsUrl, formatDateIndo } from '../utils/formatters';
 
 interface DestinationReportsSubTabProps {
   destinations: Destination[];
@@ -221,7 +226,7 @@ export const DestinationReportsSubTab: React.FC<DestinationReportsSubTabProps> =
         ) : (
           filteredReports.map((rep) => {
             const catMeta = CATEGORY_LABELS[rep.report_category] || CATEGORY_LABELS.rusak_berat;
-            const isPending = rep.status === 'pending';
+            const isPending = isPendingReport(rep);
 
             return (
               <div
@@ -239,11 +244,34 @@ export const DestinationReportsSubTab: React.FC<DestinationReportsSubTabProps> =
                       <h3 className="text-base font-extrabold text-[#1B1F1A] mt-1.5">
                         {rep.destination_name}
                       </h3>
-                      <p className="text-xs text-[#5A655A] flex items-center gap-1.5 mt-0.5">
-                        <MapPin className="w-3.5 h-3.5 text-[#F26B4B]" />
+                      <p className="text-xs text-[#5A655A] flex flex-wrap items-center gap-x-1.5 gap-y-1 mt-0.5">
+                        <MapPin className="w-3.5 h-3.5 text-[#F26B4B] shrink-0" />
                         <span>{rep.city_regency}</span>
                         <span>·</span>
                         <span>Pelapor: {rep.reporter_name}</span>
+                        {rep.incident_date && (
+                          <>
+                            <span>·</span>
+                            <span className="inline-flex items-center gap-1 font-semibold text-[#1B1F1A]">
+                              <Calendar className="w-3 h-3 text-[#234B24]" />
+                              Kejadian: {formatDateIndo(rep.incident_date)}
+                            </span>
+                          </>
+                        )}
+                        {typeof rep.latitude === 'number' && typeof rep.longitude === 'number' && (
+                          <>
+                            <span>·</span>
+                            <a
+                              href={buildGoogleMapsUrl(rep.latitude, rep.longitude)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-0.5 text-[#234B24] font-bold hover:underline"
+                            >
+                              <span>Buka Maps</span>
+                              <ExternalLink className="w-3 h-3" />
+                            </a>
+                          </>
+                        )}
                       </p>
                     </div>
                     <span
@@ -265,12 +293,27 @@ export const DestinationReportsSubTab: React.FC<DestinationReportsSubTabProps> =
                     </span>
                   </div>
 
-                  {rep.photo_evidence && (
+                  {(rep.photo_evidence || rep.photo_evidence_url) && (
                     <img
-                      src={rep.photo_evidence}
+                      src={rep.photo_evidence_url || rep.photo_evidence}
                       alt={`Bukti kondisi ${rep.destination_name}`}
                       className="w-full h-36 object-cover rounded-xl border border-[#234B24]/10"
                     />
+                  )}
+
+                  {rep.video_evidence_url && (
+                    <div className="space-y-1.5">
+                      <StatusBadge tone="info">
+                        <Video className="w-3 h-3" /> Bukti Video Lapangan
+                      </StatusBadge>
+                      <div className="rounded-xl overflow-hidden border border-[#234B24]/15 bg-black">
+                        <video
+                          src={rep.video_evidence_url}
+                          controls
+                          className="w-full max-h-48"
+                        />
+                      </div>
+                    </div>
                   )}
 
                   <p className="text-xs text-[#1B1F1A] leading-relaxed bg-[#F6F3EC] p-3 rounded-xl border border-[#234B24]/10">
@@ -379,7 +422,7 @@ export const DestinationReportsSubTab: React.FC<DestinationReportsSubTabProps> =
       <div className="p-3.5 rounded-2xl bg-[#E4E9DA]/60 border border-[#CFD8BE] text-xs text-[#234B24] flex items-center gap-2">
         <CheckCircle2 className="w-4 h-4 shrink-0" />
         <span>
-          Penutupan lokasi menggunakan <strong>soft-hide (`operational_status`)</strong> sehingga lokasi hilang dari Beranda mobile tanpa merusak riwayat Check-In atau stempel Paspor Digital pengguna lama.
+          Penutupan lokasi menyembunyikan destinasi dari Beranda aplikasi tanpa menghapus riwayat Check-In atau stempel Paspor Digital pengguna lama.
         </span>
       </div>
     </div>

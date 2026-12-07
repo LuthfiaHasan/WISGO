@@ -500,11 +500,6 @@ export const UgcSubmissionsSubTab: React.FC<UgcSubmissionsSubTabProps> = ({
                     (dest.tips && dest.tips.length > 0
                       ? dest.tips
                       : dest.aturan_destinasi) || [];
-                  const estimatedCost = Number(dest.estimated_cost ?? 0);
-                  const costLabel =
-                    estimatedCost > 0
-                      ? `Rp ${estimatedCost.toLocaleString('id-ID')}`
-                      : 'Gratis / Rp 0';
                   const contributorLabel =
                     dest.contributor_name || dest.submitted_by_user_id || '-';
                   const isBusy = processingId === dest.id;
@@ -554,7 +549,10 @@ export const UgcSubmissionsSubTab: React.FC<UgcSubmissionsSubTabProps> = ({
                           {Number(dest.longitude ?? 0).toFixed(4)}
                         </div>
                         <div className="mt-1.5 text-[11px] font-bold text-[#1B1F1A]">
-                          Tiket: <span className="text-[#234B24]">{costLabel}</span>
+                          Radius Check-In:{' '}
+                          <span className="text-[#234B24]">
+                            {dest.checkin_radius_m || 200} m
+                          </span>
                         </div>
                       </td>
 

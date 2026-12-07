@@ -198,7 +198,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               Pusat Komando Wisata Sumatera Barat
             </h1>
             <p className="text-xs sm:text-sm text-white/85 leading-relaxed max-w-md hidden sm:block">
-              Kelola destinasi 19 Kab/Kota, tarif resmi Perda, Panorama 360°, verifikasi Trip Go, dan Siaga SOS dalam satu ekosistem terpadu.
+              Kelola destinasi 19 Kab/Kota, Panorama 360°, Challenge GPS, verifikasi Trip Go, dan Komando SOS Direct Call dalam satu ekosistem terpadu.
             </p>
           </div>
 
@@ -246,12 +246,23 @@ export const LoginPage: React.FC<LoginPageProps> = ({
           )}
 
           <div className="mb-5">
-            <h2
-              id="login-heading"
-              className="text-xl font-extrabold text-[#1B1F1A] tracking-tight"
-            >
-              Masuk Portal Admin
-            </h2>
+            <div className="flex items-center justify-between gap-2">
+              <h2
+                id="login-heading"
+                className="text-xl font-extrabold text-[#1B1F1A] tracking-tight"
+              >
+                Masuk Portal Admin
+              </h2>
+              <span
+                className={`px-2.5 py-1 rounded-full text-[10px] font-bold border ${
+                  backendOnline
+                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                    : 'bg-amber-50 text-amber-800 border-amber-200'
+                }`}
+              >
+                {backendOnline ? 'Server Aktif' : 'Sesi Lokal'}
+              </span>
+            </div>
             <p className="text-xs text-[#5A655A] mt-1">
               Otentikasi akun resmi Dinas Pariwisata Sumatera Barat
             </p>
