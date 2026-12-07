@@ -2,6 +2,7 @@ package auth
 
 import (
 	"errors"
+	"io"
 	"log"
 	"net/http"
 	"strconv"
@@ -30,6 +31,9 @@ func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	rg.GET("/auth/me", h.GetCurrentUser)
 	rg.PUT("/auth/profile", h.UpdateProfile)
 	rg.PATCH("/auth/me", h.UpdateProfile)
+	rg.POST("/auth/profile/avatar", h.UploadProfileAvatar)
+	rg.GET("/regions/provinces", h.GetRegionProvinces)
+	rg.GET("/regions/cities", h.GetRegionCities)
 	rg.GET("/users/saved", h.GetSavedPlaces)
 	rg.POST("/users/saved", h.ToggleSavedPlace)
 	rg.POST("/users/saved/:destination_id", h.ToggleSavedPlace)
@@ -199,6 +203,77 @@ func (h *Handler) UpdateProfile(c *gin.Context) {
 	}
 
 	common.Success(c, http.StatusOK, "Profil pengguna berhasil diperbarui", *user)
+}
+
+// UploadProfileAvatar menangani POST /api/v1/auth/profile/avatar (multipart field "avatar")
+// untuk mengunggah foto profil wisatawan dan menyimpannya ke kolom users.avatar_url.
+func (h *Handler) UploadProfileAvatar(c *gin.Context) {
+	rawUserID, token, ok := resolveBearerUserID(c.GetHeader("Authorization"), false)
+	if !ok {
+		authHeader := strings.TrimSpace(c.GetHeader("Authorization"))
+		if !strings.HasPrefix(authHeader, "Bearer ") {
+			common.Error(c, http.StatusUnauthorized, "Header Authorization Bearer token wajib disertakan.")
+			return
+		}
+		common.Error(c, http.StatusUnauthorized, "Token tidak valid atau telah kedaluwarsa.")
+		return
+	}
+
+	fileHeader, err := c.FormFile("avatar")
+	if err != nil {
+		fileHeader, err = c.FormFile("file")
+		if err != nil {
+			common.Error(c, http.StatusBadRequest, "File foto profil (field 'avatar') wajib disertakan.")
+			return
+		}
+	}
+
+	f, err := fileHeader.Open()
+	if err != nil {
+		common.Error(c, http.StatusBadRequest, "Gagal membaca file foto profil.")
+		return
+	}
+	defer f.Close()
+
+	data, err := io.ReadAll(io.LimitReader(f, maxAvatarUploadBytes+1))
+	if err != nil {
+		common.Error(c, http.StatusBadRequest, "Gagal membaca isi file foto profil.")
+		return
+	}
+
+	avatarURL, err := storeProfileAvatar(rawUserID, data)
+	if err != nil {
+		switch {
+		case errors.Is(err, ErrAvatarFileTooLarge), errors.Is(err, ErrAvatarInvalidImage):
+			common.Error(c, http.StatusBadRequest, err.Error())
+		default:
+			log.Printf("[Auth ERROR] UploadProfileAvatar(user_id=%s): %v", rawUserID, err)
+			common.Error(c, http.StatusInternalServerError, "Gagal menyimpan foto profil.")
+		}
+		return
+	}
+
+	req := UpdateProfileRequest{AvatarURL: &avatarURL}
+	user, err := h.service.UpdateProfile(rawUserID, req)
+	if errors.Is(err, ErrUserNotFound) && strings.HasPrefix(token, "jwt-wisgo-") {
+		if stripped, ok := stripDynamicTokenTimestamp(rawUserID); ok {
+			user, err = h.service.UpdateProfile(stripped, req)
+		}
+	}
+	if err != nil {
+		if errors.Is(err, ErrUserNotFound) {
+			common.Error(c, http.StatusNotFound, "Profil pengguna tidak ditemukan.")
+			return
+		}
+		log.Printf("[Auth ERROR] UploadProfileAvatar UpdateProfile(user_id=%s): %v", rawUserID, err)
+		common.Error(c, http.StatusInternalServerError, "Foto tersimpan, namun gagal memperbarui profil pengguna.")
+		return
+	}
+
+	common.Success(c, http.StatusOK, "Foto profil berhasil diunggah", map[string]interface{}{
+		"avatar_url": avatarURL,
+		"user":       *user,
+	})
 }
 
 // GetSavedPlaces menangani GET /api/v1/users/saved

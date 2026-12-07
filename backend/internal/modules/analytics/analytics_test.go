@@ -65,3 +65,37 @@ func TestGetDisparAnalyticsSummary_19RegenciesAndEconomicMetrics(t *testing.T) {
 	}
 }
 
+func TestGetVisitorOrigins_Contract(t *testing.T) {
+	r, _ := setupTestRouter()
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/analytics/dispar/visitor-origins", nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("Expected 200 OK for visitor-origins, got %d: %s", w.Code, w.Body.String())
+	}
+
+	var resp common.ResponseStandar
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("Failed to decode response: %v", err)
+	}
+	data, ok := resp.Data.(map[string]interface{})
+	if !ok {
+		t.Fatalf("Expected object data, got %T", resp.Data)
+	}
+	for _, key := range []string{
+		"total_registered_users",
+		"total_with_origin",
+		"unspecified_count",
+		"sumbar_count",
+		"outside_sumbar_count",
+		"by_province",
+		"by_city",
+	} {
+		if _, exists := data[key]; !exists {
+			t.Fatalf("Expected key %q in visitor-origins response, got: %v", key, data)
+		}
+	}
+}
+

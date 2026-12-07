@@ -31,6 +31,10 @@ type AuthResponse struct {
 type UpdateProfileRequest struct {
 	FullName              string  `json:"full_name"`
 	Origin                *string `json:"origin,omitempty"`
+	OriginProvinceID      *string `json:"origin_province_id,omitempty"`
+	OriginProvinceName    *string `json:"origin_province_name,omitempty"`
+	OriginCityID          *string `json:"origin_city_id,omitempty"`
+	OriginCityName        *string `json:"origin_city_name,omitempty"`
 	Email                 *string `json:"email,omitempty"`
 	EmergencyContactName  *string `json:"emergency_contact_name,omitempty"`
 	EmergencyContactPhone *string `json:"emergency_contact_phone,omitempty"`

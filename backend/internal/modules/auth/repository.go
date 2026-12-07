@@ -169,6 +169,18 @@ func (r *inMemoryRepository) UpdateUserProfile(userID string, req UpdateProfileR
 	if req.Origin != nil {
 		user.Origin = strings.TrimSpace(*req.Origin)
 	}
+	if req.OriginProvinceID != nil {
+		user.OriginProvinceID = strings.TrimSpace(*req.OriginProvinceID)
+	}
+	if req.OriginProvinceName != nil {
+		user.OriginProvinceName = strings.TrimSpace(*req.OriginProvinceName)
+	}
+	if req.OriginCityID != nil {
+		user.OriginCityID = strings.TrimSpace(*req.OriginCityID)
+	}
+	if req.OriginCityName != nil {
+		user.OriginCityName = strings.TrimSpace(*req.OriginCityName)
+	}
 	if req.Email != nil {
 		user.Email = strings.TrimSpace(*req.Email)
 	}

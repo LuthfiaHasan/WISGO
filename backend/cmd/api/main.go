@@ -195,7 +195,12 @@ func setupRouter(cfg *config.Config) *gin.Engine {
 	gamificationHandler.RegisterRoutes(v1)
 
 	// Modul B8: Executive Dashboard Dispar Sumbar (Pilar 8)
-	analyticsRepo := analytics.NewRepository()
+	var analyticsRepo analytics.Repository
+	if db != nil && database.IsConnected() {
+		analyticsRepo = analytics.NewPostgresRepository(db)
+	} else {
+		analyticsRepo = analytics.NewRepository()
+	}
 	analyticsService := analytics.NewService(analyticsRepo)
 	analyticsHandler := analytics.NewHandler(analyticsService)
 	analyticsHandler.RegisterRoutes(v1)

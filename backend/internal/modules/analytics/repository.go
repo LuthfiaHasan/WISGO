@@ -9,6 +9,7 @@ import (
 // Repository antarmuka penyimpanan data dan agregasi analitik Dispar Sumbar
 type Repository interface {
 	GetSummary() (models.DisparAnalyticsSummary, error)
+	GetVisitorOrigins() (models.VisitorOriginsSummary, error)
 }
 
 type inMemoryRepository struct {
@@ -76,5 +77,20 @@ func (r *inMemoryRepository) GetSummary() (models.DisparAnalyticsSummary, error)
 	}
 
 	return summary, nil
+}
+
+func (r *inMemoryRepository) GetVisitorOrigins() (models.VisitorOriginsSummary, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	return models.VisitorOriginsSummary{
+		TotalRegisteredUsers: 0,
+		TotalWithOrigin:      0,
+		UnspecifiedCount:     0,
+		SumbarCount:          0,
+		OutsideSumbarCount:   0,
+		ByProvince:           []models.VisitorOriginBucket{},
+		ByCity:               []models.VisitorOriginBucket{},
+	}, nil
 }
 

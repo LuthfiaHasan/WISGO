@@ -2366,6 +2366,255 @@
 					]
 				}
 			]
+		},
+		{
+			"name": "07.8 Profil, Avatar, Master Wilayah & Analitik Asal Wisatawan",
+			"item": [
+				{
+					"name": "1. Login OTP (Ambil Token JWT)",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test('Status 200 OK', function () { pm.response.to.have.status(200); });",
+									"const json = pm.response.json();",
+									"if (json.data && json.data.token) {",
+									"  pm.collectionVariables.set('jwtToken', json.data.token);",
+									"}"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [{"key": "Content-Type", "value": "application/json"}],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"phone_number\": \"08123456789\",\n  \"otp_code\": \"1234\",\n  \"full_name\": \"Budi Uji Postman\"\n}"
+						},
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/auth/verify-otp",
+							"host": ["{{baseUrl}}"],
+							"path": ["api", "v1", "auth", "verify-otp"]
+						}
+					}
+				},
+				{
+					"name": "2. Master 38 Provinsi Indonesia",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test('Status 200 OK', function () { pm.response.to.have.status(200); });",
+									"const json = pm.response.json();",
+									"pm.test('38 Provinsi & Sumbar teratas', function () {",
+									"  pm.expect(json.data.length).to.eql(38);",
+									"  pm.expect(json.data[0].id).to.eql('13');",
+									"});"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/regions/provinces",
+							"host": ["{{baseUrl}}"],
+							"path": ["api", "v1", "regions", "provinces"]
+						}
+					}
+				},
+				{
+					"name": "3. Master 19 Kab/Kota Sumatera Barat",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test('Status 200 OK', function () { pm.response.to.have.status(200); });",
+									"const json = pm.response.json();",
+									"pm.test('19 Kab/Kota Sumbar', function () {",
+									"  pm.expect(json.data.length).to.eql(19);",
+									"});"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/regions/cities?province_id=13",
+							"host": ["{{baseUrl}}"],
+							"path": ["api", "v1", "regions", "cities"],
+							"query": [{"key": "province_id", "value": "13"}]
+						}
+					}
+				},
+				{
+					"name": "4a. Update Profil Wilayah Terstruktur (Kode Kemendagri)",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test('Status 200 OK', function () { pm.response.to.have.status(200); });",
+									"const json = pm.response.json();",
+									"pm.test('Auto-resolve Kota Bandung, Jawa Barat', function () {",
+									"  pm.expect(json.data.origin).to.eql('Kota Bandung, Jawa Barat');",
+									"  pm.expect(json.data.origin_province_id).to.eql('32');",
+									"  pm.expect(json.data.origin_city_id).to.eql('3273');",
+									"});"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "PUT",
+						"header": [
+							{"key": "Content-Type", "value": "application/json"},
+							{"key": "Authorization", "value": "Bearer {{jwtToken}}"}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"full_name\": \"Budi Uji Postman\",\n  \"origin_province_id\": \"32\",\n  \"origin_city_id\": \"3273\",\n  \"email\": \"budi@wisgo.id\"\n}"
+						},
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/auth/profile",
+							"host": ["{{baseUrl}}"],
+							"path": ["api", "v1", "auth", "profile"]
+						}
+					}
+				},
+				{
+					"name": "4b. Update Profil Legacy Origin String (Backward-Compat)",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test('Status 200 OK', function () { pm.response.to.have.status(200); });",
+									"const json = pm.response.json();",
+									"pm.test('Auto-map Bukittinggi ke 13/1375', function () {",
+									"  pm.expect(json.data.origin_province_id).to.eql('13');",
+									"  pm.expect(json.data.origin_city_id).to.eql('1375');",
+									"});"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "PUT",
+						"header": [
+							{"key": "Content-Type", "value": "application/json"},
+							{"key": "Authorization", "value": "Bearer {{jwtToken}}"}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"full_name\": \"Budi Uji Postman\",\n  \"origin\": \"Bukittinggi, Sumatera Barat\"\n}"
+						},
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/auth/profile",
+							"host": ["{{baseUrl}}"],
+							"path": ["api", "v1", "auth", "profile"]
+						}
+					}
+				},
+				{
+					"name": "5. Upload Foto Profil Avatar (Multipart)",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test('Status 200 OK', function () { pm.response.to.have.status(200); });",
+									"const json = pm.response.json();",
+									"pm.test('avatar_url dikembalikan', function () {",
+									"  pm.expect(json.data.avatar_url).to.be.a('string').and.not.empty;",
+									"});"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [{"key": "Authorization", "value": "Bearer {{jwtToken}}"}],
+						"body": {
+							"mode": "formdata",
+							"formdata": [
+								{"key": "avatar", "type": "file", "src": ""}
+							]
+						},
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/auth/profile/avatar",
+							"host": ["{{baseUrl}}"],
+							"path": ["api", "v1", "auth", "profile", "avatar"]
+						}
+					}
+				},
+				{
+					"name": "6. Cek Profil Aktif (GET /auth/me)",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test('Status 200 OK', function () { pm.response.to.have.status(200); });"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "GET",
+						"header": [{"key": "Authorization", "value": "Bearer {{jwtToken}}"}],
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/auth/me",
+							"host": ["{{baseUrl}}"],
+							"path": ["api", "v1", "auth", "me"]
+						}
+					}
+				},
+				{
+					"name": "7. Dashboard Analitik Asal Wisatawan Dispar",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test('Status 200 OK', function () { pm.response.to.have.status(200); });",
+									"const json = pm.response.json();",
+									"pm.test('Struktur agregasi lengkap', function () {",
+									"  pm.expect(json.data).to.have.property('by_province');",
+									"  pm.expect(json.data).to.have.property('by_city');",
+									"  pm.expect(json.data).to.have.property('sumbar_count');",
+									"  pm.expect(json.data).to.have.property('outside_sumbar_count');",
+									"});"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/analytics/dispar/visitor-origins",
+							"host": ["{{baseUrl}}"],
+							"path": ["api", "v1", "analytics", "dispar", "visitor-origins"]
+						}
+					}
+				}
+			]
 		}
 	]
 }

@@ -244,6 +244,7 @@ func (s *authService) UpdateProfile(userID string, req UpdateProfileRequest) (*m
 		}
 	}
 
+	normalizeOriginFields(&req)
 	return s.repo.UpdateUserProfile(id, req)
 }
 

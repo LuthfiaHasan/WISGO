@@ -601,12 +601,36 @@ type User struct {
 	FullName              string    `json:"full_name"`
 	Role                  string    `json:"role"` // tourist, partner, admin_dispar, satgas_pungli
 	Origin                string    `json:"origin,omitempty"`
+	OriginProvinceID      string    `json:"origin_province_id,omitempty"`
+	OriginProvinceName    string    `json:"origin_province_name,omitempty"`
+	OriginCityID          string    `json:"origin_city_id,omitempty"`
+	OriginCityName        string    `json:"origin_city_name,omitempty"`
 	Email                 string    `json:"email,omitempty"`
 	EmergencyContactName  string    `json:"emergency_contact_name,omitempty"`
 	EmergencyContactPhone string    `json:"emergency_contact_phone,omitempty"`
 	AvatarURL             string    `json:"avatar_url,omitempty"`
 	IsProfileComplete     bool      `json:"is_profile_complete"`
 	CreatedAt             time.Time `json:"created_at"`
+}
+
+// VisitorOriginBucket agregasi jumlah wisatawan per provinsi atau kab/kota untuk Dashboard Dispar
+type VisitorOriginBucket struct {
+	ID           string `json:"id,omitempty"`
+	Name         string `json:"name"`
+	ProvinceID   string `json:"province_id,omitempty"`
+	ProvinceName string `json:"province_name,omitempty"`
+	TotalUsers   int    `json:"total_users"`
+}
+
+// VisitorOriginsSummary ringkasan asal wisatawan untuk Dashboard Analitik Dispar Sumbar
+type VisitorOriginsSummary struct {
+	TotalRegisteredUsers int                   `json:"total_registered_users"`
+	TotalWithOrigin      int                   `json:"total_with_origin"`
+	UnspecifiedCount     int                   `json:"unspecified_count"`
+	SumbarCount          int                   `json:"sumbar_count"`
+	OutsideSumbarCount   int                   `json:"outside_sumbar_count"`
+	ByProvince           []VisitorOriginBucket `json:"by_province"`
+	ByCity               []VisitorOriginBucket `json:"by_city"`
 }
 
 // SavedPlace bookmark tempat favorit wisatawan (Pilar 3 & Layar 04)

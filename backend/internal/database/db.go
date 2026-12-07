@@ -1,6 +1,7 @@
 package database
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"log"
@@ -21,6 +22,8 @@ var (
 	lastPingAt     time.Time
 	lastPingOK     bool
 	healthCheckTTL = 15 * time.Second
+	failedCheckTTL = 2 * time.Second
+	pingTimeout    = 4 * time.Second
 	mu             sync.RWMutex
 )
 
@@ -97,15 +100,20 @@ func InitDB(cfg *config.Config) (*sql.DB, error) {
 }
 
 // IsConnected memeriksa apakah status koneksi database saat ini aktif.
-// Hasil DB.Ping() di-cache selama healthCheckTTL (15 detik) agar tidak memicu
-// network round-trip berulang di dalam loop/request panas.
+// Status sehat di-cache selama healthCheckTTL (15 detik), sedangkan status gagal
+// hanya di-cache selama failedCheckTTL (2 detik) dan diberi 1x retry agar stale
+// idle connection dari PgBouncer Supabase otomatis pulih tanpa melempar HTTP 503.
 func IsConnected() bool {
 	mu.RLock()
 	if !isConnected || DB == nil {
 		mu.RUnlock()
 		return false
 	}
-	if !lastPingAt.IsZero() && time.Since(lastPingAt) < healthCheckTTL {
+	ttl := healthCheckTTL
+	if !lastPingOK {
+		ttl = failedCheckTTL
+	}
+	if !lastPingAt.IsZero() && time.Since(lastPingAt) < ttl {
 		ok := lastPingOK
 		mu.RUnlock()
 		return ok
@@ -117,13 +125,35 @@ func IsConnected() bool {
 	if !isConnected || DB == nil {
 		return false
 	}
-	if !lastPingAt.IsZero() && time.Since(lastPingAt) < healthCheckTTL {
+	ttl = healthCheckTTL
+	if !lastPingOK {
+		ttl = failedCheckTTL
+	}
+	if !lastPingAt.IsZero() && time.Since(lastPingAt) < ttl {
 		return lastPingOK
 	}
-	err := DB.Ping()
+
+	err := pingWithRetry(DB)
+	if err != nil {
+		log.Printf("[Database WARN] Ping database gagal setelah retry: %v", err)
+	}
 	lastPingAt = time.Now()
 	lastPingOK = err == nil
 	return lastPingOK
+}
+
+func pingWithRetry(db *sql.DB) error {
+	ctx1, cancel1 := context.WithTimeout(context.Background(), pingTimeout)
+	err := db.PingContext(ctx1)
+	cancel1()
+	if err == nil {
+		return nil
+	}
+
+	ctx2, cancel2 := context.WithTimeout(context.Background(), pingTimeout)
+	err2 := db.PingContext(ctx2)
+	cancel2()
+	return err2
 }
 
 // GetDB mengembalikan instance *sql.DB yang aktif
