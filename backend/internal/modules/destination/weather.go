@@ -13,7 +13,9 @@ import (
 	"github.com/LuthfiaHasan/WISGO/backend/internal/models"
 )
 
-const defaultWeatherAPIKey = "c7bf87c35fa6413784872827262511"
+func getWeatherAPIKey() string {
+	return strings.TrimSpace(os.Getenv("WEATHER_API_KEY"))
+}
 
 type weatherAPIResponse struct {
 	Location struct {
@@ -74,13 +76,6 @@ const (
 	weatherCacheTTL    = 10 * time.Minute
 	weatherFallbackTTL = 2 * time.Minute
 )
-
-func getWeatherAPIKey() string {
-	if key := strings.TrimSpace(os.Getenv("WEATHER_API_KEY")); key != "" {
-		return key
-	}
-	return defaultWeatherAPIKey
-}
 
 // GetCoordsForCity memetakan koordinat acuan kota/kabupaten di Sumatera Barat
 func GetCoordsForCity(cityRegency string) (float64, float64) {
@@ -223,51 +218,53 @@ func triggerWeatherWarmAsync(lat, lng float64, cityRegency, cacheKey string) {
 
 func fetchAndCacheWeather(lat, lng float64, cityRegency, cacheKey string) *models.WeatherInfo {
 	apiKey := getWeatherAPIKey()
-	apiURL := fmt.Sprintf(
-		"https://api.weatherapi.com/v1/forecast.json?key=%s&q=%.4f,%.4f&days=1&aqi=no&alerts=no",
-		apiKey, lat, lng,
-	)
+	if apiKey != "" {
+		apiURL := fmt.Sprintf(
+			"https://api.weatherapi.com/v1/forecast.json?key=%s&q=%.4f,%.4f&days=1&aqi=no&alerts=no",
+			apiKey, lat, lng,
+		)
 
-	resp, err := weatherHTTPClient.Get(apiURL)
-	if err == nil && resp.StatusCode == http.StatusOK {
-		defer resp.Body.Close()
-		var wResp weatherAPIResponse
-		if jsonErr := json.NewDecoder(resp.Body).Decode(&wResp); jsonErr == nil {
-			cond, wStatus, alert := MapWeatherAPICodeToCondition(wResp.Current.Condition.Code)
-			temp := int(math.Round(wResp.Current.TempC))
-			wind := int(math.Round(wResp.Current.WindKph))
-			rainProb := 20
-			if len(wResp.Forecast.Forecastday) > 0 {
-				rainProb = wResp.Forecast.Forecastday[0].Day.DailyChanceOfRain
+		resp, err := weatherHTTPClient.Get(apiURL)
+		if err == nil && resp.StatusCode == http.StatusOK {
+			defer resp.Body.Close()
+			var wResp weatherAPIResponse
+			if jsonErr := json.NewDecoder(resp.Body).Decode(&wResp); jsonErr == nil {
+				cond, wStatus, alert := MapWeatherAPICodeToCondition(wResp.Current.Condition.Code)
+				temp := int(math.Round(wResp.Current.TempC))
+				wind := int(math.Round(wResp.Current.WindKph))
+				rainProb := 20
+				if len(wResp.Forecast.Forecastday) > 0 {
+					rainProb = wResp.Forecast.Forecastday[0].Day.DailyChanceOfRain
+				}
+
+				forecastStr := fmt.Sprintf("Suhu aktual %.1f°C dengan kondisi %s. Kecepatan angin %d km/j.", wResp.Current.TempC, cond, wind)
+				now := time.Now()
+				nowStr := now.Format("15:04 WIB, 02 Jan 2006")
+
+				info := &models.WeatherInfo{
+					CityRegency:     cityRegency,
+					TemperatureC:    temp,
+					Condition:       cond,
+					WeatherStatus:   wStatus,
+					HumidityPercent: wResp.Current.Humidity,
+					WindSpeedKmh:    wind,
+					RainProbability: rainProb,
+					Forecast:        forecastStr,
+					AlertNote:       alert,
+					Source:          "WeatherAPI Live API",
+					LastUpdated:     nowStr,
+				}
+
+				weatherCacheMu.Lock()
+				weatherCache[cacheKey] = weatherCacheItem{
+					info:      info,
+					timestamp: now,
+					expiresAt: now.Add(weatherCacheTTL),
+				}
+				weatherCacheMu.Unlock()
+
+				return info
 			}
-
-			forecastStr := fmt.Sprintf("Suhu aktual %.1f°C dengan kondisi %s. Kecepatan angin %d km/j.", wResp.Current.TempC, cond, wind)
-			now := time.Now()
-			nowStr := now.Format("15:04 WIB, 02 Jan 2006")
-
-			info := &models.WeatherInfo{
-				CityRegency:     cityRegency,
-				TemperatureC:    temp,
-				Condition:       cond,
-				WeatherStatus:   wStatus,
-				HumidityPercent: wResp.Current.Humidity,
-				WindSpeedKmh:    wind,
-				RainProbability: rainProb,
-				Forecast:        forecastStr,
-				AlertNote:       alert,
-				Source:          "WeatherAPI Live API",
-				LastUpdated:     nowStr,
-			}
-
-			weatherCacheMu.Lock()
-			weatherCache[cacheKey] = weatherCacheItem{
-				info:      info,
-				timestamp: now,
-				expiresAt: now.Add(weatherCacheTTL),
-			}
-			weatherCacheMu.Unlock()
-
-			return info
 		}
 	}
 

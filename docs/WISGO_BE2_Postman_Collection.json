@@ -2606,7 +2606,7 @@
 					],
 					"request": {
 						"method": "GET",
-						"header": [],
+						"header": [{"key": "Authorization", "value": "Bearer {{adminJwtToken}}"}],
 						"url": {
 							"raw": "{{baseUrl}}/api/v1/analytics/dispar/visitor-origins",
 							"host": ["{{baseUrl}}"],

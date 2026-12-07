@@ -665,5 +665,97 @@ void main() {
         );
       },
     );
+
+    testWidgets(
+      'CompleteProfileScreen region picker selects Province & City at 360px and persists origin',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(360, 780));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        Map<String, dynamic>? capturedBody;
+        ApiClient.testHttpClient = MockClient((request) async {
+          if (request.method == 'PUT' && request.url.path == '/api/v1/auth/profile') {
+            capturedBody = jsonDecode(request.body) as Map<String, dynamic>;
+            return http.Response(
+              jsonEncode({
+                'status': 'success',
+                'data': {
+                  'id': 'u-region-1',
+                  'phone_number': '+628127578953',
+                  'full_name': capturedBody?['full_name'],
+                  'origin': capturedBody?['origin'],
+                  'is_profile_complete': true,
+                },
+              }),
+              200,
+            );
+          }
+          return http.Response(jsonEncode({'status': 'success', 'data': <String, dynamic>{}}), 200);
+        });
+
+        bool? result;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Builder(
+              builder: (context) => Scaffold(
+                body: ElevatedButton(
+                  onPressed: () async {
+                    result = await Navigator.of(context).push<bool>(
+                      MaterialPageRoute(
+                        builder: (_) => const CompleteProfileScreen(
+                          phoneNumber: '+62 812-7578-953',
+                          returnResultOnFinish: true,
+                        ),
+                      ),
+                    );
+                  },
+                  child: const Text('Buka Lengkapi'),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await tester.tap(find.text('Buka Lengkapi'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Wilayah Asal'), findsOneWidget);
+        expect(find.text('Sumatera Barat'), findsOneWidget);
+        expect(find.text('Kota Padang'), findsOneWidget);
+
+        // Pilih Kota Bukittinggi di Sumatera Barat
+        await tester.tap(find.text('Kota Padang'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Pilih Kota / Kabupaten'), findsOneWidget);
+        await tester.tap(find.text('Kota Bukittinggi'));
+        await tester.pumpAndSettle();
+        expect(find.text('Kota Bukittinggi'), findsOneWidget);
+
+        // Ganti Provinsi ke Riau -> daftar kota otomatis ikut berubah
+        await tester.tap(find.text('Sumatera Barat'));
+        await tester.pumpAndSettle();
+        expect(find.text('Pilih Provinsi'), findsOneWidget);
+        await tester.enterText(find.byType(TextField).last, 'Riau');
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Riau').last);
+        await tester.pumpAndSettle();
+
+        expect(find.text('Riau'), findsOneWidget);
+        expect(find.text('Kota Bukittinggi'), findsNothing);
+
+        // Isi nama lalu simpan
+        await tester.enterText(find.byType(TextField).first, 'Tifa Wisatawan');
+        await tester.pump();
+        final saveBtn = find.text('Simpan & Mulai Jelajah');
+        await tester.ensureVisible(saveBtn);
+        await tester.tap(saveBtn);
+        await tester.pumpAndSettle();
+
+        expect(result, isTrue);
+        expect(capturedBody?['full_name'], 'Tifa Wisatawan');
+        expect((capturedBody?['origin'] as String), endsWith(', Riau'));
+        expect(AuthSession.instance.provinceName, 'Riau');
+      },
+    );
   });
 }

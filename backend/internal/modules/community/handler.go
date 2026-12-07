@@ -71,7 +71,7 @@ func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 func (h *Handler) GetCommunityPlaces(c *gin.Context) {
 	list, err := h.service.GetCommunityPlaces()
 	if err != nil {
-		common.Error(c, http.StatusInternalServerError, err.Error())
+		common.LogAndRespondInternalError(c, "Terjadi kesalahan internal saat memproses data komunitas.", err)
 		return
 	}
 
@@ -110,7 +110,7 @@ func (h *Handler) CreateCommunityPlace(c *gin.Context) {
 func (h *Handler) GetSharedTrips(c *gin.Context) {
 	list, err := h.service.GetSharedTrips()
 	if err != nil {
-		common.Error(c, http.StatusInternalServerError, err.Error())
+		common.LogAndRespondInternalError(c, "Terjadi kesalahan internal saat memproses data komunitas.", err)
 		return
 	}
 
@@ -123,7 +123,7 @@ func (h *Handler) GetSharedTrips(c *gin.Context) {
 	if userID != "" {
 		joinedTripIDs, activePayments, err := h.service.GetUserOpenTripParticipation(userID)
 		if err != nil {
-			common.Error(c, http.StatusInternalServerError, err.Error())
+			common.LogAndRespondInternalError(c, "Terjadi kesalahan internal saat memproses data komunitas.", err)
 			return
 		}
 		if joinedTripIDs == nil {
@@ -201,7 +201,7 @@ func (h *Handler) JoinSharedTrip(c *gin.Context) {
 			errors.Is(err, ErrJoinUserIDRequired):
 			common.Error(c, http.StatusBadRequest, err.Error())
 		default:
-			common.Error(c, http.StatusInternalServerError, err.Error())
+			common.LogAndRespondInternalError(c, "Terjadi kesalahan internal saat memproses data komunitas.", err)
 		}
 		return
 	}
@@ -235,7 +235,7 @@ func (h *Handler) DeleteSharedTrip(c *gin.Context) {
 		case errors.Is(err, ErrDeleteUserIDRequired):
 			common.Error(c, http.StatusBadRequest, err.Error())
 		default:
-			common.Error(c, http.StatusInternalServerError, err.Error())
+			common.LogAndRespondInternalError(c, "Terjadi kesalahan internal saat memproses data komunitas.", err)
 		}
 		return
 	}
@@ -255,7 +255,7 @@ func (h *Handler) GetSharedTripRundown(c *gin.Context) {
 			common.Error(c, http.StatusNotFound, err.Error())
 			return
 		}
-		common.Error(c, http.StatusInternalServerError, err.Error())
+		common.LogAndRespondInternalError(c, "Terjadi kesalahan internal saat memproses data komunitas.", err)
 		return
 	}
 
@@ -283,7 +283,7 @@ func (h *Handler) UpdateSharedTripRundown(c *gin.Context) {
 			errors.Is(err, ErrRundownActivityRequired):
 			common.Error(c, http.StatusBadRequest, err.Error())
 		default:
-			common.Error(c, http.StatusInternalServerError, err.Error())
+			common.LogAndRespondInternalError(c, "Terjadi kesalahan internal saat memproses data komunitas.", err)
 		}
 		return
 	}
@@ -314,7 +314,7 @@ func (h *Handler) CreateRundownProposal(c *gin.Context) {
 			errors.Is(err, ErrHostCannotProposeRundown):
 			common.Error(c, http.StatusBadRequest, err.Error())
 		default:
-			common.Error(c, http.StatusInternalServerError, err.Error())
+			common.LogAndRespondInternalError(c, "Terjadi kesalahan internal saat memproses data komunitas.", err)
 		}
 		return
 	}
@@ -347,7 +347,7 @@ func (h *Handler) ReviewRundownProposal(c *gin.Context) {
 			errors.Is(err, ErrProposalAlreadyReviewed):
 			common.Error(c, http.StatusBadRequest, err.Error())
 		default:
-			common.Error(c, http.StatusInternalServerError, err.Error())
+			common.LogAndRespondInternalError(c, "Terjadi kesalahan internal saat memproses data komunitas.", err)
 		}
 		return
 	}
@@ -372,7 +372,7 @@ func (h *Handler) GetSharedTripDetail(c *gin.Context) {
 			common.Error(c, http.StatusNotFound, err.Error())
 			return
 		}
-		common.Error(c, http.StatusInternalServerError, err.Error())
+		common.LogAndRespondInternalError(c, "Terjadi kesalahan internal saat memproses data komunitas.", err)
 		return
 	}
 
@@ -400,7 +400,7 @@ func (h *Handler) UpdateSharedTrip(c *gin.Context) {
 			errors.Is(err, ErrInvalidUpdatePayload):
 			common.Error(c, http.StatusBadRequest, err.Error())
 		default:
-			common.Error(c, http.StatusInternalServerError, err.Error())
+			common.LogAndRespondInternalError(c, "Terjadi kesalahan internal saat memproses data komunitas.", err)
 		}
 		return
 	}
@@ -433,7 +433,7 @@ func (h *Handler) CreateOpenTripPayment(c *gin.Context) {
 			errors.Is(err, ErrAlreadyJoined):
 			common.Error(c, http.StatusBadRequest, err.Error())
 		default:
-			common.Error(c, http.StatusInternalServerError, err.Error())
+			common.LogAndRespondInternalError(c, "Terjadi kesalahan internal saat memproses data komunitas.", err)
 		}
 		return
 	}
@@ -468,7 +468,7 @@ func (h *Handler) ConfirmOpenTripPayment(c *gin.Context) {
 			errors.Is(err, ErrSharedTripFull):
 			common.Error(c, http.StatusBadRequest, err.Error())
 		default:
-			common.Error(c, http.StatusInternalServerError, err.Error())
+			common.LogAndRespondInternalError(c, "Terjadi kesalahan internal saat memproses data komunitas.", err)
 		}
 		return
 	}
@@ -500,7 +500,7 @@ func (h *Handler) RedeemOpenTripEscrow(c *gin.Context) {
 			errors.Is(err, ErrInvalidQRTicketCode):
 			common.Error(c, http.StatusBadRequest, err.Error())
 		default:
-			common.Error(c, http.StatusInternalServerError, err.Error())
+			common.LogAndRespondInternalError(c, "Terjadi kesalahan internal saat memproses data komunitas.", err)
 		}
 		return
 	}
@@ -533,7 +533,7 @@ func (h *Handler) RefundOpenTripPayment(c *gin.Context) {
 			errors.Is(err, ErrPaymentCannotRefund):
 			common.Error(c, http.StatusBadRequest, err.Error())
 		default:
-			common.Error(c, http.StatusInternalServerError, err.Error())
+			common.LogAndRespondInternalError(c, "Terjadi kesalahan internal saat memproses data komunitas.", err)
 		}
 		return
 	}
@@ -555,7 +555,7 @@ func (h *Handler) ListOpenTripPayments(c *gin.Context) {
 			common.Error(c, http.StatusNotFound, err.Error())
 			return
 		}
-		common.Error(c, http.StatusInternalServerError, err.Error())
+		common.LogAndRespondInternalError(c, "Terjadi kesalahan internal saat memproses data komunitas.", err)
 		return
 	}
 
@@ -593,7 +593,7 @@ func (h *Handler) SubmitHostArrival(c *gin.Context) {
 			errors.Is(err, ErrArrivalAlreadyReleased):
 			common.Error(c, http.StatusBadRequest, err.Error())
 		default:
-			common.Error(c, http.StatusInternalServerError, err.Error())
+			common.LogAndRespondInternalError(c, "Terjadi kesalahan internal saat memproses data komunitas.", err)
 		}
 		return
 	}
@@ -627,7 +627,7 @@ func (h *Handler) ConfirmHostArrival(c *gin.Context) {
 			errors.Is(err, ErrHostArrivalAlreadyConfirmed):
 			common.Error(c, http.StatusBadRequest, err.Error())
 		default:
-			common.Error(c, http.StatusInternalServerError, err.Error())
+			common.LogAndRespondInternalError(c, "Terjadi kesalahan internal saat memproses data komunitas.", err)
 		}
 		return
 	}
@@ -645,7 +645,7 @@ func (h *Handler) GetHostArrivalStatus(c *gin.Context) {
 			common.Error(c, http.StatusNotFound, err.Error())
 			return
 		}
-		common.Error(c, http.StatusInternalServerError, err.Error())
+		common.LogAndRespondInternalError(c, "Terjadi kesalahan internal saat memproses data komunitas.", err)
 		return
 	}
 
@@ -679,7 +679,7 @@ func respondCategoryError(c *gin.Context, err error) {
 	case errors.Is(err, ErrCategoryDuplicate):
 		common.Error(c, http.StatusConflict, err.Error())
 	default:
-		common.Error(c, http.StatusInternalServerError, err.Error())
+		common.LogAndRespondInternalError(c, "Terjadi kesalahan internal saat memproses data komunitas.", err)
 	}
 }
 
@@ -762,46 +762,27 @@ func (h *Handler) GetSharedTripReadiness(c *gin.Context) {
 			common.Error(c, http.StatusNotFound, err.Error())
 			return
 		}
-		common.Error(c, http.StatusInternalServerError, err.Error())
+		common.LogAndRespondInternalError(c, "Terjadi kesalahan internal saat memproses data komunitas.", err)
 		return
 	}
 
 	common.Success(c, http.StatusOK, "Data kesiapan Open Trip berhasil dimuat", res)
 }
 
-// extractUserIDFromBearer mengekstrak user_id dari header Authorization Bearer format token WISGO
+// extractUserIDFromBearer mengekstrak user_id dari header Authorization Bearer JWT HS256 yang terverifikasi.
 func extractUserIDFromBearer(authHeader string) string {
 	h := strings.TrimSpace(authHeader)
 	if !strings.HasPrefix(h, "Bearer ") {
 		return ""
 	}
 	token := strings.TrimSpace(strings.TrimPrefix(h, "Bearer "))
-	var rest string
-	switch {
-	case strings.HasPrefix(token, "jwt-wisgo-vendor-"):
-		rest = strings.TrimPrefix(token, "jwt-wisgo-vendor-")
-	case strings.HasPrefix(token, "jwt-wisgo-"):
-		rest = strings.TrimPrefix(token, "jwt-wisgo-")
-	default:
-		if token == middleware.TokenTourist || token == middleware.TokenVendor || token == middleware.TokenPokdarwis || token == middleware.TokenAdminDispar {
-			return ""
-		}
-		if _, uid, ok := middleware.ResolveTokenRole(token); ok {
-			return strings.TrimSpace(uid)
-		}
+	if token == middleware.TokenTourist || token == middleware.TokenVendor || token == middleware.TokenPokdarwis || token == middleware.TokenAdminDispar {
 		return ""
 	}
-	lastDash := strings.LastIndex(rest, "-")
-	if lastDash <= 0 || lastDash >= len(rest)-1 {
-		return ""
+	if _, uid, ok := middleware.ResolveTokenRole(token); ok {
+		return strings.TrimSpace(uid)
 	}
-	suffix := rest[lastDash+1:]
-	for _, r := range suffix {
-		if r < '0' || r > '9' {
-			return ""
-		}
-	}
-	return strings.TrimSpace(rest[:lastDash])
+	return ""
 }
 
 // UpdateSharedTripReadiness menangani PUT /api/v1/community/shared-trips/:id/readiness (Khusus Host)
@@ -836,7 +817,7 @@ func (h *Handler) UpdateSharedTripReadiness(c *gin.Context) {
 			errors.Is(err, ErrReadinessTitleRequired):
 			common.Error(c, http.StatusBadRequest, err.Error())
 		default:
-			common.Error(c, http.StatusInternalServerError, err.Error())
+			common.LogAndRespondInternalError(c, "Terjadi kesalahan internal saat memproses data komunitas.", err)
 		}
 		return
 	}
@@ -855,7 +836,7 @@ func (h *Handler) GetSharedTripPacking(c *gin.Context) {
 			common.Error(c, http.StatusNotFound, err.Error())
 			return
 		}
-		common.Error(c, http.StatusInternalServerError, err.Error())
+		common.LogAndRespondInternalError(c, "Terjadi kesalahan internal saat memproses data komunitas.", err)
 		return
 	}
 
@@ -886,7 +867,7 @@ func (h *Handler) UpdateSharedTripPacking(c *gin.Context) {
 			errors.Is(err, ErrPackingItemNameRequired):
 			common.Error(c, http.StatusBadRequest, err.Error())
 		default:
-			common.Error(c, http.StatusInternalServerError, err.Error())
+			common.LogAndRespondInternalError(c, "Terjadi kesalahan internal saat memproses data komunitas.", err)
 		}
 		return
 	}
@@ -917,7 +898,7 @@ func (h *Handler) TogglePackingCheck(c *gin.Context) {
 		case errors.Is(err, ErrPackingUserIDRequired), errors.Is(err, ErrHostCannotCheckPacking):
 			common.Error(c, http.StatusBadRequest, err.Error())
 		default:
-			common.Error(c, http.StatusInternalServerError, err.Error())
+			common.LogAndRespondInternalError(c, "Terjadi kesalahan internal saat memproses data komunitas.", err)
 		}
 		return
 	}
@@ -954,7 +935,7 @@ func (h *Handler) ConfirmPacking(c *gin.Context) {
 			errors.Is(err, ErrPackingIncompleteRequired):
 			common.Error(c, http.StatusBadRequest, err.Error())
 		default:
-			common.Error(c, http.StatusInternalServerError, err.Error())
+			common.LogAndRespondInternalError(c, "Terjadi kesalahan internal saat memproses data komunitas.", err)
 		}
 		return
 	}
@@ -1011,7 +992,7 @@ func (h *Handler) UploadOpenTripKYCDocument(c *gin.Context) {
 			errors.Is(err, ErrKYCDocTypeInvalid):
 			common.Error(c, http.StatusBadRequest, err.Error())
 		default:
-			common.Error(c, http.StatusInternalServerError, err.Error())
+			common.LogAndRespondInternalError(c, "Terjadi kesalahan internal saat memproses data komunitas.", err)
 		}
 		return
 	}
@@ -1024,7 +1005,7 @@ func (h *Handler) ListAdminSharedTrips(c *gin.Context) {
 	statusFilter := strings.TrimSpace(c.Query("status"))
 	items, err := h.service.ListAdminOpenTripsWithKYC(statusFilter)
 	if err != nil {
-		common.Error(c, http.StatusInternalServerError, err.Error())
+		common.LogAndRespondInternalError(c, "Terjadi kesalahan internal saat memproses data komunitas.", err)
 		return
 	}
 
@@ -1057,7 +1038,7 @@ func (h *Handler) VerifySharedTrip(c *gin.Context) {
 			errors.Is(err, ErrRejectionReasonRequired):
 			common.Error(c, http.StatusBadRequest, err.Error())
 		default:
-			common.Error(c, http.StatusInternalServerError, err.Error())
+			common.LogAndRespondInternalError(c, "Terjadi kesalahan internal saat memproses data komunitas.", err)
 		}
 		return
 	}

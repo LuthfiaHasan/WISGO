@@ -1,10 +1,11 @@
-﻿package community
+package community
 
 import (
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"log"
+	"os"
 	"sort"
 	"strings"
 	"time"
@@ -20,7 +21,9 @@ type postgresRepository struct {
 
 // NewPostgresRepository membuat instance repository komunitas berbasis PostgreSQL (Supabase)
 func NewPostgresRepository(db *sql.DB) Repository {
-	if db != nil {
+	// Runtime DDL hanya dieksekusi bila ALLOW_RUNTIME_DDL=true (dev legacy);
+	// di produksi skema dikelola via cmd/migrate agar role DB least-privilege bekerja aman.
+	if db != nil && strings.EqualFold(strings.TrimSpace(os.Getenv("ALLOW_RUNTIME_DDL")), "true") {
 		_, _ = db.Exec(`ALTER TABLE open_trips ADD COLUMN IF NOT EXISTS destination_id VARCHAR(100) DEFAULT '';`)
 		_, _ = db.Exec(`ALTER TABLE open_trips ADD COLUMN IF NOT EXISTS category VARCHAR(100) DEFAULT '';`)
 		_, _ = db.Exec(`ALTER TABLE open_trips ADD COLUMN IF NOT EXISTS meeting_point_name VARCHAR(200) NOT NULL DEFAULT '';`)
@@ -2807,18 +2810,62 @@ func (r *postgresRepository) ListAdminOpenTripsWithKYC(statusFilter string) ([]A
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 
-	items := make([]AdminOpenTripModerationItem, 0)
+	trips := make([]models.SharedTrip, 0)
+	userIDSet := make(map[string]struct{})
+	userIDs := make([]string, 0)
 	for rows.Next() {
 		trip, scanErr := scanSharedTrip(rows)
 		if scanErr != nil {
 			continue
 		}
-		kyc, _ := r.GetOrganizerKYC(trip.UserID)
+		trips = append(trips, trip)
+		uid := strings.TrimSpace(trip.UserID)
+		if uid != "" {
+			if _, seen := userIDSet[uid]; !seen {
+				userIDSet[uid] = struct{}{}
+				userIDs = append(userIDs, uid)
+			}
+		}
+	}
+	_ = rows.Close()
+
+	// Batch load seluruh KYC organizer dalam 1 query (Anti N+1 & menghindari deadlock cursor)
+	kycByUser := make(map[string]*models.OpenTripOrganizerKYC, len(userIDs))
+	if len(userIDs) > 0 {
+		kRows, kErr := r.db.Query(`
+			SELECT user_id, full_name, phone_wa, social_media, experience_years, license_number,
+				ktp_photo_url, license_photo_url, kyc_status, rejection_reason, verified_by,
+				verified_at, created_at, updated_at
+			FROM open_trip_organizer_kyc
+			WHERE user_id = ANY($1);
+		`, pq.Array(userIDs))
+		if kErr == nil {
+			for kRows.Next() {
+				var k models.OpenTripOrganizerKYC
+				var verifiedAt sql.NullTime
+				if sErr := kRows.Scan(
+					&k.UserID, &k.FullName, &k.PhoneWA, &k.SocialMedia, &k.ExperienceYears, &k.LicenseNumber,
+					&k.KTPPhotoURL, &k.LicensePhotoURL, &k.KYCStatus, &k.RejectionReason, &k.VerifiedBy,
+					&verifiedAt, &k.CreatedAt, &k.UpdatedAt,
+				); sErr == nil {
+					if verifiedAt.Valid {
+						t := verifiedAt.Time
+						k.VerifiedAt = &t
+					}
+					cp := k
+					kycByUser[k.UserID] = &cp
+				}
+			}
+			_ = kRows.Close()
+		}
+	}
+
+	items := make([]AdminOpenTripModerationItem, 0, len(trips))
+	for _, trip := range trips {
 		items = append(items, AdminOpenTripModerationItem{
 			Trip: trip,
-			KYC:  kyc,
+			KYC:  kycByUser[trip.UserID],
 		})
 	}
 	return items, nil

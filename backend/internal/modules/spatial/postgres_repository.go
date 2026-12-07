@@ -2,6 +2,7 @@ package spatial
 
 import (
 	"database/sql"
+	"encoding/json"
 	"sort"
 	"strings"
 	"time"
@@ -294,19 +295,120 @@ func (r *postgresRepository) DeleteEmergencyContact(id string) error {
 }
 
 func (r *postgresRepository) ListSosNews(portalFilter, categoryFilter string, onlyPublished bool) []models.SosNewsItem {
-	return r.fallback.ListSosNews(portalFilter, categoryFilter, onlyPublished)
+	qPortal := strings.ToLower(strings.TrimSpace(portalFilter))
+	qCat := strings.ToLower(strings.TrimSpace(categoryFilter))
+
+	var adminList []models.SosNewsItem
+	seenIDs := make(map[string]bool)
+
+	rows, err := r.db.Query(`
+		SELECT id, category, severity, title, region, summary, advice,
+		       source, portal_domain, source_url, image_url, author,
+		       COALESCE(tags, '[]'::jsonb), is_published, published_at
+		FROM sos_news
+		ORDER BY published_at DESC;
+	`)
+	if err == nil {
+		for rows.Next() {
+			var n models.SosNewsItem
+			var tagsJSON []byte
+			var pubAt time.Time
+			if scanErr := rows.Scan(
+				&n.ID, &n.Category, &n.Severity, &n.Title, &n.Region, &n.Summary, &n.Advice,
+				&n.Source, &n.PortalDomain, &n.SourceURL, &n.ImageURL, &n.Author,
+				&tagsJSON, &n.IsPublished, &pubAt,
+			); scanErr == nil {
+				_ = json.Unmarshal(tagsJSON, &n.Tags)
+				n.PublishedAt = pubAt.Format(time.RFC3339)
+				seenIDs[strings.ToLower(n.ID)] = true
+
+				if onlyPublished && !n.IsPublished {
+					continue
+				}
+				if qPortal != "" && qPortal != "all" {
+					if !strings.Contains(strings.ToLower(n.PortalDomain), qPortal) &&
+						!strings.Contains(strings.ToLower(n.Source), qPortal) {
+						continue
+					}
+				}
+				if qCat != "" && qCat != "all" && !strings.Contains(strings.ToLower(n.Category), qCat) {
+					continue
+				}
+				adminList = append(adminList, n)
+			}
+		}
+		_ = rows.Close()
+	}
+
+	// Gabungkan dengan Live RSS ANTARA Sumbar (tanpa menduplikasi item Admin yang sudah ada di DB)
+	rssList := r.fallback.ListSosNews(portalFilter, categoryFilter, onlyPublished)
+	merged := make([]models.SosNewsItem, 0, len(adminList)+len(rssList))
+	merged = append(merged, adminList...)
+	for _, item := range rssList {
+		if seenIDs[strings.ToLower(item.ID)] {
+			continue
+		}
+		merged = append(merged, item)
+	}
+	return merged
 }
 
 func (r *postgresRepository) UpsertSosNews(item models.SosNewsItem) models.SosNewsItem {
-	return r.fallback.UpsertSosNews(item)
+	saved := r.fallback.UpsertSosNews(item)
+	tagsJSON, _ := json.Marshal(saved.Tags)
+	if len(tagsJSON) == 0 || string(tagsJSON) == "null" {
+		tagsJSON = []byte("[]")
+	}
+	pubAt, err := time.Parse(time.RFC3339, saved.PublishedAt)
+	if err != nil {
+		pubAt = time.Now()
+	}
+
+	_, _ = r.db.Exec(`
+		INSERT INTO sos_news (
+			id, category, severity, title, region, summary, advice,
+			source, portal_domain, source_url, image_url, author,
+			tags, is_published, published_at, created_at, updated_at
+		) VALUES (
+			$1, $2, $3, $4, $5, $6, $7,
+			$8, $9, $10, $11, $12,
+			$13::jsonb, $14, $15, NOW(), NOW()
+		) ON CONFLICT (id) DO UPDATE SET
+			category = EXCLUDED.category,
+			severity = EXCLUDED.severity,
+			title = EXCLUDED.title,
+			region = EXCLUDED.region,
+			summary = EXCLUDED.summary,
+			advice = EXCLUDED.advice,
+			source = EXCLUDED.source,
+			portal_domain = EXCLUDED.portal_domain,
+			source_url = EXCLUDED.source_url,
+			image_url = EXCLUDED.image_url,
+			author = EXCLUDED.author,
+			tags = EXCLUDED.tags,
+			is_published = EXCLUDED.is_published,
+			published_at = EXCLUDED.published_at,
+			updated_at = NOW();
+	`, saved.ID, saved.Category, saved.Severity, saved.Title, saved.Region, saved.Summary, saved.Advice,
+		saved.Source, saved.PortalDomain, saved.SourceURL, saved.ImageURL, saved.Author,
+		string(tagsJSON), saved.IsPublished, pubAt)
+	return saved
 }
 
 func (r *postgresRepository) DeleteSosNews(id string) error {
-	return r.fallback.DeleteSosNews(id)
+	res, dbErr := r.db.Exec(`DELETE FROM sos_news WHERE LOWER(id) = LOWER($1);`, strings.TrimSpace(id))
+	fbErr := r.fallback.DeleteSosNews(id)
+	if dbErr == nil {
+		if n, _ := res.RowsAffected(); n > 0 {
+			return nil
+		}
+	}
+	return fbErr
 }
 
 func (r *postgresRepository) SyncLivePortalNews() ([]models.SosNewsItem, int) {
-	return r.fallback.SyncLivePortalNews()
+	_, syncedCount := r.fallback.SyncLivePortalNews()
+	return r.ListSosNews("", "", false), syncedCount
 }
 
 

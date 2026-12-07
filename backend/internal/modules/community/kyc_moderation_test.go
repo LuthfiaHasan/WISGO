@@ -3,11 +3,15 @@ package community
 import (
 	"bytes"
 	"encoding/json"
+	"image"
+	"image/color"
+	"image/jpeg"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/LuthfiaHasan/WISGO/backend/internal/middleware"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/models"
@@ -37,8 +41,12 @@ func TestOpenTripKYCUploadCreatePendingAndAdminVerify(t *testing.T) {
 		t.Fatalf("Expected 400 for non-image KYC file, got %d: %s", wBad.Code, wBad.Body.String())
 	}
 
-	// 2. Upload JPEG minimal valid (magic bytes JPEG)
-	validJPEG := []byte{0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 'J', 'F', 'I', 'F', 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0xFF, 0xD9}
+	// 2. Upload JPEG valid asli (terdekode & terkompresi ulang aman tanpa EXIF)
+	img := image.NewRGBA(image.Rect(0, 0, 16, 16))
+	img.SetRGBA(0, 0, color.RGBA{30, 64, 175, 255})
+	var jpegBuf bytes.Buffer
+	_ = jpeg.Encode(&jpegBuf, img, &jpeg.Options{Quality: 85})
+	validJPEG := jpegBuf.Bytes()
 	var goodBuf bytes.Buffer
 	goodW := multipart.NewWriter(&goodBuf)
 	_ = goodW.WriteField("doc_type", "ktp")
@@ -151,8 +159,8 @@ func TestOpenTripKYCUploadCreatePendingAndAdminVerify(t *testing.T) {
 	reqFile.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
 	wFile := httptest.NewRecorder()
 	r.ServeHTTP(wFile, reqFile)
-	if wFile.Code != http.StatusOK || !bytes.Equal(wFile.Body.Bytes(), validJPEG) {
-		t.Fatalf("Expected 200 and matching JPEG bytes on admin KYC file download, got %d (%d bytes)", wFile.Code, wFile.Body.Len())
+	if wFile.Code != http.StatusOK || http.DetectContentType(wFile.Body.Bytes()) != "image/jpeg" {
+		t.Fatalf("Expected 200 and valid re-encoded JPEG bytes on admin KYC file download, got %d (%d bytes, mime=%s)", wFile.Code, wFile.Body.Len(), http.DetectContentType(wFile.Body.Bytes()))
 	}
 
 	// 7. Reject tanpa alasan -> 400; Approve oleh Admin -> 200 APPROVED
@@ -245,11 +253,31 @@ func TestVerifiedHostSecondTripPreservesApprovedKYCAndKTPURL(t *testing.T) {
 func TestCreateSharedTripEnforcesBearerUserID(t *testing.T) {
 	r, _ := setupTestRouter()
 
+	exp := time.Now().Add(time.Hour).Unix()
+	attackerTok, err := middleware.SignHMACToken(map[string]interface{}{
+		"sub":     "usr-attacker",
+		"user_id": "usr-attacker",
+		"role":    "tourist",
+		"exp":     exp,
+	}, "")
+	if err != nil {
+		t.Fatalf("SignHMACToken attacker failed: %v", err)
+	}
+	realHostTok, err := middleware.SignHMACToken(map[string]interface{}{
+		"sub":     "usr-realhost",
+		"user_id": "usr-realhost",
+		"role":    "tourist",
+		"exp":     exp,
+	}, "")
+	if err != nil {
+		t.Fatalf("SignHMACToken realhost failed: %v", err)
+	}
+
 	// 1. Spoof user_id berbeda dengan Bearer token harus ditolak 403
 	spoofBody := `{"user_id":"usr-victim","title":"Trip Spoof","destination_route":"Harau","available_seats":4,"cost_per_person":100000,"host_name":"Penipu"}`
 	reqSpoof := httptest.NewRequest(http.MethodPost, "/api/v1/community/shared-trips", strings.NewReader(spoofBody))
 	reqSpoof.Header.Set("Content-Type", "application/json")
-	reqSpoof.Header.Set("Authorization", "Bearer jwt-wisgo-usr-attacker-1700000000")
+	reqSpoof.Header.Set("Authorization", "Bearer "+attackerTok)
 	wSpoof := httptest.NewRecorder()
 	r.ServeHTTP(wSpoof, reqSpoof)
 	if wSpoof.Code != http.StatusForbidden {
@@ -260,7 +288,7 @@ func TestCreateSharedTripEnforcesBearerUserID(t *testing.T) {
 	cleanBody := `{"title":"Trip Asli","destination_route":"Harau","available_seats":4,"cost_per_person":100000,"host_name":"Host Sah"}`
 	reqClean := httptest.NewRequest(http.MethodPost, "/api/v1/community/shared-trips", strings.NewReader(cleanBody))
 	reqClean.Header.Set("Content-Type", "application/json")
-	reqClean.Header.Set("Authorization", "Bearer jwt-wisgo-usr-realhost-1700000000")
+	reqClean.Header.Set("Authorization", "Bearer "+realHostTok)
 	wClean := httptest.NewRecorder()
 	r.ServeHTTP(wClean, reqClean)
 	if wClean.Code != http.StatusCreated {

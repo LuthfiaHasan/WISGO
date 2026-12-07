@@ -24,13 +24,13 @@ func NewHandler(service Service) *Handler {
 
 // RegisterRoutes mendaftarkan seluruh endpoint system_core ke router group
 func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
-	// Publik: Katalog Kontrak 24 Endpoint, Telemetri SLA & Sistem Notifikasi In-App (Tabel notifikasi & api_telemetry_logs BE-1)
+	// Publik: Katalog Kontrak & Notifikasi Publik; Endpoint sensitif dilindungi RBAC Admin Dispar
 	rg.GET("/system/contracts", h.GetSystemContractsCatalog)
-	rg.GET("/system/benchmark", h.GetSystemBenchmarkAdmin)
-	rg.POST("/system/benchmark/run", h.GetSystemBenchmarkAdmin)
-	rg.GET("/system/telemetry-logs", h.GetTelemetryLogs)
+	rg.GET("/system/benchmark", middleware.RequireRoles("admin_dispar", "pokdarwis"), h.GetSystemBenchmarkAdmin)
+	rg.POST("/system/benchmark/run", middleware.RequireRoles("admin_dispar", "pokdarwis"), h.GetSystemBenchmarkAdmin)
+	rg.GET("/system/telemetry-logs", middleware.RequireRoles("admin_dispar", "pokdarwis"), h.GetTelemetryLogs)
 	rg.GET("/notifications", h.GetSystemNotifications)
-	rg.POST("/notifications/broadcast", h.PostBroadcastNotification)
+	rg.POST("/notifications/broadcast", middleware.RequireRoles("admin_dispar", "pokdarwis"), h.PostBroadcastNotification)
 	rg.GET("/settings/discovery-radius", h.GetDiscoveryRadius)
 
 	// Grup Chat Trip Go (Tabel trip_chat_messages — Auto-Delete > 90 Hari, Sinkron Tabel notifikasi, & Proteksi Peserta Lunas)
@@ -41,7 +41,7 @@ func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	rg.GET("/community/shared-trips/:id/chat", h.GetTripChatMessages)
 	rg.POST("/community/shared-trips/:id/chat", h.PostTripChatMessage)
 	rg.POST("/community/shared-trips/:id/pay-and-join", h.PostPayAndJoinTrip)
-	rg.DELETE("/trips/chat/purge-expired", h.DeleteExpiredTripChats)
+	rg.DELETE("/trips/chat/purge-expired", middleware.RequireRoles("admin_dispar"), h.DeleteExpiredTripChats)
 
 	// Admin: Proteksi RBAC JWT (admin_dispar, admin_utama & pokdarwis)
 	admin := rg.Group("/admin")

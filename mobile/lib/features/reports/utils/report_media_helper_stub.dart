@@ -20,7 +20,8 @@ Future<PickedReportMedia> pickReportEvidencePhoto() async {
     final picked = await _picker.pickImage(
       source: ImageSource.gallery,
       maxWidth: 1600,
-      imageQuality: 85,
+      maxHeight: 1600,
+      imageQuality: 88,
     );
     if (picked == null) {
       return const PickedReportMedia(cancelled: true, isVideo: false);

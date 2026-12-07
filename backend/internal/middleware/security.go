@@ -4,6 +4,8 @@ import (
 	"database/sql"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -12,7 +14,10 @@ import (
 	"github.com/LuthfiaHasan/WISGO/backend/internal/models"
 )
 
-const MaxRequestBodyBytes = 5 << 20 // 5 MB batas aman payload anti-memory exhaustion
+const (
+	MaxRequestBodyBytes = 5 << 20  // 5 MB batas aman payload JSON/standar anti-memory exhaustion
+	MaxVideoUploadBytes = 25 << 20 // 25 MB batas khusus endpoint upload bukti video multipart
+)
 
 var maliciousPatterns = []string{
 	"<script",
@@ -27,8 +32,24 @@ var maliciousPatterns = []string{
 	"\" or \"1\"=\"1",
 }
 
-// SecurityHeadersAndGuardMiddleware menyuntikkan OWASP HTTP Security Headers,
-// membatasi ukuran body request (Anti-Payload Flood 5MB), dan menyaring parameter URL dari XSS / SQL Injection.
+func maxBodyBytesForRequest(req *http.Request) int64 {
+	if req == nil || req.URL == nil {
+		return MaxRequestBodyBytes
+	}
+	ct := strings.ToLower(req.Header.Get("Content-Type"))
+	if strings.HasPrefix(ct, "multipart/form-data") {
+		p := strings.ToLower(req.URL.Path)
+		if strings.Contains(p, "/closure-reports") ||
+			strings.Contains(p, "/crime-reports") ||
+			strings.Contains(p, "/pungli/report") {
+			return MaxVideoUploadBytes
+		}
+	}
+	return MaxRequestBodyBytes
+}
+
+// SecurityHeadersAndGuardMiddleware menyuntikkan OWASP HTTP Security Headers (termasuk CSP & HSTS),
+// membatasi ukuran body request (5MB JSON / 25MB video upload), dan menyaring parameter URL dari XSS / SQL Injection.
 func SecurityHeadersAndGuardMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		// 1. OWASP HTTP Security Headers
@@ -38,6 +59,22 @@ func SecurityHeadersAndGuardMiddleware() gin.HandlerFunc {
 		c.Header("Referrer-Policy", "strict-origin-when-cross-origin")
 		c.Header("Permissions-Policy", "geolocation=(self), camera=(self), microphone=(self)")
 
+		// Content-Security-Policy (Anti-XSS & Clickjacking)
+		path := ""
+		if c.Request != nil && c.Request.URL != nil {
+			path = c.Request.URL.Path
+		}
+		if strings.HasPrefix(path, "/share/") || strings.Contains(path, "/certificate/download") {
+			c.Header("Content-Security-Policy", "default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'self'")
+		} else {
+			c.Header("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; base-uri 'none'")
+		}
+
+		if strings.EqualFold(strings.TrimSpace(os.Getenv("APP_ENV")), "production") ||
+			(c.Request != nil && (c.Request.TLS != nil || strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https"))) {
+			c.Header("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+		}
+
 		reqID := strings.TrimSpace(c.GetHeader("X-Request-ID"))
 		if reqID == "" {
 			reqID = fmt.Sprintf("wisgo-req-%d", time.Now().UnixNano())
@@ -45,17 +82,18 @@ func SecurityHeadersAndGuardMiddleware() gin.HandlerFunc {
 		c.Header("X-Request-ID", reqID)
 		c.Set("request_id", reqID)
 
-		// 2. Pembatas ukuran body request (5 MB Max)
+		// 2. Pembatas ukuran body request (5 MB standar / 25 MB upload video multipart)
+		maxBytes := maxBodyBytesForRequest(c.Request)
 		if c.Request != nil && c.Request.Body != nil {
-			if c.Request.ContentLength > MaxRequestBodyBytes {
+			if c.Request.ContentLength > maxBytes {
 				c.AbortWithStatusJSON(http.StatusRequestEntityTooLarge, gin.H{
 					"status":  "error",
 					"code":    "PAYLOAD_TOO_LARGE",
-					"message": "Ukuran payload melebihi batas keamanan maksimum 5 MB.",
+					"message": fmt.Sprintf("Ukuran payload melebihi batas keamanan maksimum %d MB.", maxBytes>>20),
 				})
 				return
 			}
-			c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, MaxRequestBodyBytes)
+			c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxBytes)
 		}
 
 		// 3. Sanitasi Query Parameter URL (Anti-XSS & Anti-SQLi Guard)
@@ -78,6 +116,32 @@ func SecurityHeadersAndGuardMiddleware() gin.HandlerFunc {
 			}
 		}
 
+		c.Next()
+	}
+}
+
+// UploadsSandboxMiddleware membungkus folder statis /uploads agar tidak pernah mengeksekusi
+// file HTML/SVG/JS berbahaya (Anti Stored-XSS) serta menolak path traversal.
+func UploadsSandboxMiddleware() gin.HandlerFunc {
+	blockedExts := map[string]bool{
+		".html": true, ".htm": true, ".svg": true, ".xhtml": true,
+		".js": true, ".mjs": true, ".php": true, ".xml": true,
+	}
+	return func(c *gin.Context) {
+		if c.Request != nil && c.Request.URL != nil {
+			ext := strings.ToLower(filepath.Ext(c.Request.URL.Path))
+			if blockedExts[ext] {
+				c.AbortWithStatusJSON(http.StatusForbidden, gin.H{
+					"status":  "error",
+					"code":    "FORBIDDEN_FILE_TYPE",
+					"message": "Jenis file tidak diizinkan diakses dari direktori media publik.",
+				})
+				return
+			}
+		}
+		c.Header("X-Content-Type-Options", "nosniff")
+		c.Header("Content-Security-Policy", "default-src 'none'; sandbox")
+		c.Header("Cache-Control", "public, max-age=86400")
 		c.Next()
 	}
 }

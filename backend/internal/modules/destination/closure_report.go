@@ -4,13 +4,13 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/LuthfiaHasan/WISGO/backend/internal/common"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/database"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/models"
 )
@@ -72,45 +72,24 @@ func normalizeClosureReason(raw string) string {
 	}
 }
 
-// SaveClosureEvidenceFile menyimpan bukti foto (<=10MB) atau video (<=25MB) ke ./uploads/closure-evidence/
+// SaveClosureEvidenceFile memvalidasi magic bytes, mengompresi foto tajam (anti-burik, hapus EXIF & polyglot)
+// atau memvalidasi video (<=25MB), lalu menyimpannya ke ./uploads/closure-evidence/
 func SaveClosureEvidenceFile(rawBytes []byte, originalName, contentType string, isVideo bool) (string, error) {
-	maxSize := 10 << 20
+	var (
+		finalBytes []byte
+		ext        string
+		err        error
+	)
 	if isVideo {
-		maxSize = 25 << 20
-	}
-	if len(rawBytes) == 0 {
-		return "", fmt.Errorf("file bukti kosong")
-	}
-	if len(rawBytes) > maxSize {
-		return "", fmt.Errorf("ukuran file bukti melebihi batas maksimal (%d MB)", maxSize>>20)
-	}
-
-	mimeType := strings.ToLower(strings.TrimSpace(contentType))
-	if mimeType == "" || mimeType == "application/octet-stream" {
-		mimeType = strings.ToLower(http.DetectContentType(rawBytes))
-	}
-	lowerName := strings.ToLower(originalName)
-
-	ext := ".jpg"
-	if isVideo {
-		switch {
-		case strings.Contains(mimeType, "webm") || strings.HasSuffix(lowerName, ".webm"):
-			ext = ".webm"
-		case strings.Contains(mimeType, "quicktime") || strings.HasSuffix(lowerName, ".mov"):
-			ext = ".mov"
-		case strings.Contains(mimeType, "mp4") || strings.HasSuffix(lowerName, ".mp4"):
-			ext = ".mp4"
-		default:
-			ext = ".mp4"
+		_, ext, err = common.ValidateVideoUpload(rawBytes, common.DefaultMaxVideoBytes)
+		if err != nil {
+			return "", err
 		}
+		finalBytes = rawBytes
 	} else {
-		switch {
-		case strings.Contains(mimeType, "png") || strings.HasSuffix(lowerName, ".png"):
-			ext = ".png"
-		case strings.Contains(mimeType, "webp") || strings.HasSuffix(lowerName, ".webp"):
-			ext = ".webp"
-		default:
-			ext = ".jpg"
+		finalBytes, _, ext, _, _, err = common.ValidateAndCompressPhoto(rawBytes, common.DefaultMaxPhotoBytes, common.DefaultMaxPhotoEdgePx, common.DefaultPhotoJPEGQuality)
+		if err != nil {
+			return "", err
 		}
 	}
 
@@ -125,7 +104,7 @@ func SaveClosureEvidenceFile(rawBytes []byte, originalName, contentType string, 
 	if err := os.MkdirAll(uploadDir, 0o755); err != nil {
 		return "", fmt.Errorf("gagal menyiapkan folder bukti penutupan: %w", err)
 	}
-	if err := os.WriteFile(filepath.Join(uploadDir, fileName), rawBytes, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(uploadDir, fileName), finalBytes, 0o644); err != nil {
 		return "", fmt.Errorf("gagal menyimpan file bukti: %w", err)
 	}
 	return "/uploads/closure-evidence/" + fileName, nil

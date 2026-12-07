@@ -1,4 +1,4 @@
-import React, { useId, useState } from 'react';
+import React, { useEffect, useId, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -7,6 +7,7 @@ import {
   Flame,
   LifeBuoy,
   MapPin,
+  MessageCircle,
   Phone,
   Plus,
   Search,
@@ -17,6 +18,11 @@ import {
 import { EmergencyAgencyType, EmergencyContact } from '../types/contract';
 import { EMERGENCY_AGENCY_TYPES, SUMBAR_REGENCIES } from '../data/mockDestinations';
 import { EmergencyContactsRepo } from '../services/dbRepository';
+import {
+  deleteEmergencyContact,
+  fetchEmergencyContacts,
+  saveEmergencyContact,
+} from '../services/api';
 
 interface EmergencyContactsManagerProps {
   showToast?: (message: string, type?: 'success' | 'info' | 'warning' | 'error') => void;
@@ -31,6 +37,16 @@ export const EmergencyContactsManager: React.FC<EmergencyContactsManagerProps> =
   const [searchQuery, setSearchQuery] = useState('');
   const [agencyFilter, setAgencyFilter] = useState<string>('all');
   const [regencyFilter, setRegencyFilter] = useState<string>('all');
+
+  useEffect(() => {
+    let active = true;
+    void fetchEmergencyContacts().then((list) => {
+      if (active) setContacts(list);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingContact, setEditingContact] = useState<EmergencyContact | null>(null);
@@ -88,14 +104,14 @@ export const EmergencyContactsManager: React.FC<EmergencyContactsManagerProps> =
     setIsModalOpen(true);
   };
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!formAgencyName.trim() || !formPhone.trim()) {
       showToast?.('Nama instansi dan nomor darurat wajib diisi.', 'warning');
       return;
     }
 
-    const updated = EmergencyContactsRepo.save({
+    const updated = await saveEmergencyContact({
       id: editingContact ? editingContact.id : `emg-${Date.now().toString(36)}`,
       agency_name: formAgencyName.trim(),
       agency_type: formAgencyType,
@@ -118,17 +134,18 @@ export const EmergencyContactsManager: React.FC<EmergencyContactsManagerProps> =
     );
   };
 
-  const handleDelete = (contact: EmergencyContact) => {
+  const handleDelete = async (contact: EmergencyContact) => {
     if (!window.confirm(`Hapus kontak darurat "${contact.agency_name}"?`)) return;
-    setContacts(EmergencyContactsRepo.delete(contact.id));
+    const updated = await deleteEmergencyContact(contact.id);
+    setContacts(updated);
     showToast?.(`Kontak "${contact.agency_name}" dihapus.`, 'info');
   };
 
-  const handleToggleActive = (contact: EmergencyContact) => {
-    const updated = EmergencyContactsRepo.save({ ...contact, is_active: !contact.is_active });
+  const handleToggleActive = async (contact: EmergencyContact) => {
+    const updated = await saveEmergencyContact({ ...contact, is_active: !contact.is_active });
     setContacts(updated);
     showToast?.(
-      `Siaran ${contact.agency_name} ${!contact.is_active ? 'diaktifkan' : 'dinonaktifkan'}.`,
+      `Kontak ${contact.agency_name} ${!contact.is_active ? 'diaktifkan' : 'dinonaktifkan'}.`,
       'info'
     );
   };
@@ -144,6 +161,8 @@ export const EmergencyContactsManager: React.FC<EmergencyContactsManagerProps> =
         return { bg: 'bg-red-100 text-red-900 border-red-300', icon: Flame };
       case 'Kepolisian':
         return { bg: 'bg-blue-100 text-blue-900 border-blue-300', icon: ShieldCheck };
+      case 'Satpol PP / Pengaduan':
+        return { bg: 'bg-purple-100 text-purple-900 border-purple-300', icon: ShieldCheck };
       case 'Basarnas':
       default:
         return { bg: 'bg-[#F26B4B]/15 text-[#D95637] border-[#F26B4B]/40', icon: LifeBuoy };
@@ -157,10 +176,10 @@ export const EmergencyContactsManager: React.FC<EmergencyContactsManagerProps> =
           <div>
             <h3 className="text-base font-extrabold text-[#1B1F1A] flex items-center gap-2">
               <Phone className="w-5 h-5 text-[#234B24]" />
-              <span>Direktori Kontak Darurat Resmi Sumbar ({contacts.length} Instansi Real)</span>
+              <span>Direktori Kontak Darurat &amp; Pengaduan Hal Negatif ({contacts.length} Instansi)</span>
             </h3>
             <p className="text-xs text-[#4A5248] mt-0.5">
-              Sinkron migrasi database 000004 — tampil pada halaman SOS aplikasi mobile dan Plang Smart QR.
+              Tampil pada menu Pencarian (Search) SOS aplikasi Mobile. Saat ditekan wisatawan, langsung menelepon instansi berwenang (Direct Call) tanpa antrean tiket Admin.
             </p>
           </div>
 
@@ -177,7 +196,7 @@ export const EmergencyContactsManager: React.FC<EmergencyContactsManagerProps> =
         <div className="pt-3 border-t border-[#234B24]/10 flex flex-col md:flex-row gap-3">
           <div className="relative flex-1">
             <label htmlFor={searchInputId} className="sr-only">
-              Cari kontak darurat
+              Cari kontak darurat atau layanan pengaduan
             </label>
             <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[#767676]" />
             <input
@@ -185,7 +204,7 @@ export const EmergencyContactsManager: React.FC<EmergencyContactsManagerProps> =
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Cari BPBD, PMI, Damkar, nomor telepon, atau wilayah..."
+              placeholder="Cari Polisi, Satpol PP, BPBD, PMI, Damkar, layanan pengaduan, wilayah, atau nomor..."
               className="w-full min-h-[40px] pl-10 pr-4 py-2 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] text-xs"
             />
           </div>
@@ -257,16 +276,29 @@ export const EmergencyContactsManager: React.FC<EmergencyContactsManagerProps> =
                   {contact.agency_name}
                 </h4>
 
-                <div className="mt-2 flex items-center justify-between p-2.5 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE]">
-                  <span className="font-mono text-sm font-extrabold text-[#234B24]">
+                <div className="mt-2 flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE]">
+                  <span className="font-mono text-sm font-extrabold text-[#234B24] truncate">
                     {contact.phone_number}
                   </span>
-                  <a
-                    href={`tel:${cleanTel}`}
-                    className="px-2.5 py-1 rounded-lg bg-[#234B24] text-white text-[11px] font-bold inline-flex items-center gap-1"
-                  >
-                    <Phone className="w-3 h-3" /> Panggil
-                  </a>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {contact.whatsapp_number && (
+                      <a
+                        href={`https://wa.me/${contact.whatsapp_number.replace(/[^\d]/g, '')}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title={`WhatsApp ${contact.whatsapp_number}`}
+                        className="px-2 py-1 rounded-lg bg-[#1E9E5A] hover:bg-[#167A45] text-white text-[11px] font-bold inline-flex items-center gap-1 transition"
+                      >
+                        <MessageCircle className="w-3 h-3" /> WA
+                      </a>
+                    )}
+                    <a
+                      href={`tel:${cleanTel}`}
+                      className="px-2.5 py-1 rounded-lg bg-[#234B24] hover:bg-[#1B3B1C] text-white text-[11px] font-bold inline-flex items-center gap-1 transition"
+                    >
+                      <Phone className="w-3 h-3" /> Panggil
+                    </a>
+                  </div>
                 </div>
 
                 <div className="mt-2 text-xs text-[#4A5248] space-y-1">
@@ -411,7 +443,7 @@ export const EmergencyContactsManager: React.FC<EmergencyContactsManagerProps> =
                     checked={formIsActive}
                     onChange={(e) => setFormIsActive(e.target.checked)}
                   />
-                  <span>Aktif Disiarkan</span>
+                  <span>Aktif Tampil di Mobile</span>
                 </label>
               </div>
             </div>

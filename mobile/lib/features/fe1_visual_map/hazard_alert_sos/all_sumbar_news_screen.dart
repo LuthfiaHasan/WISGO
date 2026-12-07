@@ -43,19 +43,16 @@ class _AllSumbarNewsScreenState extends State<AllSumbarNewsScreen> {
 
   static const List<String> _filters = [
     'Semua',
-    'Jalur & Bencana',
     'Info Wisata',
+    'Jalur & Bencana',
     'ANTARA Sumbar',
-    'sumbarkita.id',
-    'BPBD Sumbar',
+    'Info Admin WISGO',
   ];
 
   @override
   void initState() {
     super.initState();
-    _articles = widget.initialArticles.isNotEmpty
-        ? List<SumbarNewsModel>.from(widget.initialArticles)
-        : List<SumbarNewsModel>.from(kDefaultSumbarNewsArticles);
+    _articles = List<SumbarNewsModel>.from(widget.initialArticles);
     _selectedFilter = _filters.contains(widget.initialFilter)
         ? widget.initialFilter
         : 'Semua';
@@ -109,11 +106,8 @@ class _AllSumbarNewsScreenState extends State<AllSumbarNewsScreen> {
         filterOk = a.category.toLowerCase().contains('wisata');
       } else if (_selectedFilter == 'ANTARA Sumbar') {
         filterOk = a.portalDomain.toLowerCase().contains('antara');
-      } else if (_selectedFilter == 'sumbarkita.id') {
-        filterOk = a.portalDomain.toLowerCase().contains('sumbarkita');
-      } else if (_selectedFilter == 'BPBD Sumbar') {
-        filterOk = a.portalDomain.toLowerCase().contains('bpbd') ||
-            a.source.toLowerCase().contains('bpbd');
+      } else if (_selectedFilter == 'Info Admin WISGO') {
+        filterOk = !a.portalDomain.toLowerCase().contains('antara');
       }
 
       final queryOk = q.isEmpty ||
@@ -147,15 +141,12 @@ class _AllSumbarNewsScreenState extends State<AllSumbarNewsScreen> {
 
   String _portalLabel(String portalDomain) {
     final low = portalDomain.toLowerCase();
-    if (low.contains('sumbarkita')) return 'sumbarkita.id';
     if (low.contains('antara')) return 'ANTARA Sumbar';
-    if (low.contains('bpbd')) return 'BPBD Sumbar';
-    return portalDomain.isNotEmpty ? portalDomain : 'WISGO Sumbar';
+    return 'Info Admin WISGO';
   }
 
   Color _portalColor(String portalDomain) {
     final low = portalDomain.toLowerCase();
-    if (low.contains('sumbarkita')) return const Color(0xFF064E3B);
     if (low.contains('antara')) return const Color(0xFF991B1B);
     return AppColors.forest;
   }
@@ -404,19 +395,23 @@ class _AllSumbarNewsScreenState extends State<AllSumbarNewsScreen> {
                             color: AppColors.muted,
                           ),
                           const SizedBox(height: 10),
-                          const Text(
-                            'Berita tidak ditemukan',
-                            style: TextStyle(
+                          Text(
+                            _selectedFilter == 'Info Admin WISGO'
+                                ? 'Belum ada info dari Admin WISGO'
+                                : 'Berita tidak ditemukan',
+                            style: const TextStyle(
                               fontSize: 15,
                               fontWeight: FontWeight.w800,
                               color: AppColors.ink,
                             ),
                           ),
                           const SizedBox(height: 4),
-                          const Text(
-                            'Coba ubah kata kunci pencarian atau pilih kategori Semua.',
+                          Text(
+                            _selectedFilter == 'Info Admin WISGO'
+                                ? 'Pengumuman atau info jalur resmi dari Admin WISGO akan tampil di sini setelah diinput.'
+                                : 'Coba ubah kata kunci pencarian atau pilih kategori Semua.',
                             textAlign: TextAlign.center,
-                            style: TextStyle(
+                            style: const TextStyle(
                               fontSize: 12,
                               color: AppColors.muted,
                             ),

@@ -54,9 +54,12 @@ class NetworkGpsMonitorService extends ChangeNotifier {
       kIsWeb ? GpsFixStatus.simulated : GpsFixStatus.searching;
   double? _accuracyMeters;
   double? _headingDegrees;
+  double? _speedMps;
   DateTime? _lastFixAt;
   final List<LatLng> _trailPoints = <LatLng>[];
-  String _gpsNote = 'GPS Siaga (Sumatera Barat)';
+  String _gpsNote = kIsWeb
+      ? 'Mode Simulasi (Padang) • Aktifkan GPS Browser'
+      : 'Mencari Sinyal Satelit GPS…';
 
   StreamSubscription<List<ConnectivityResult>>? _connSub;
   StreamSubscription<Position>? _gpsSub;
@@ -77,6 +80,7 @@ class NetworkGpsMonitorService extends ChangeNotifier {
       _gpsStatus == GpsFixStatus.serviceDisabled;
   double? get accuracyMeters => _accuracyMeters;
   double? get headingDegrees => _headingDegrees;
+  double? get speedMps => _speedMps;
   DateTime? get lastFixAt => _lastFixAt;
   List<LatLng> get trailPoints => List.unmodifiable(_trailPoints);
   String get gpsNote => _gpsNote;
@@ -319,12 +323,15 @@ class NetworkGpsMonitorService extends ChangeNotifier {
         } catch (_) {}
       }
 
-      // Streaming posisi GPS satelit berkelanjutan (tetap jalan saat sinyal hilang, sensitif 3 m)
+      // 2. Ambil posisi GPS satelit awal dengan cepat (fallback forceLocationManager di Android offline)
+      await _fetchSingleGpsFix();
+
+      // 3. Streaming posisi GPS satelit berkelanjutan (tetap jalan saat sinyal hilang, sensitif 3 m)
       _gpsSub?.cancel();
       _gpsSub = Geolocator.getPositionStream(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.high,
+        locationSettings: _buildLocationSettings(
           distanceFilter: 3,
+          forceAndroidGpsManager: false,
         ),
       ).listen(
         _updateGpsPosition,
@@ -371,12 +378,16 @@ class NetworkGpsMonitorService extends ChangeNotifier {
     _accuracyMeters = pos.accuracy;
     if (pos.heading >= 0 && pos.speed > 0.3) {
       _headingDegrees = pos.heading;
+    } else if (pos.heading >= 0 && _headingDegrees == null) {
+      _headingDegrees = pos.heading;
     }
+    _speedMps = pos.speed >= 0 ? pos.speed : _speedMps;
+    _lastFixAt = pos.timestamp;
     if (_trailPoints.isEmpty) {
       _trailPoints.add(nextPos);
     } else {
       final last = _trailPoints.last;
-      final movedMeters = const Distance().as(LengthUnit.Meter, last, nextPos);
+      final movedMeters = _geoDistance.as(LengthUnit.Meter, last, nextPos);
       if (movedMeters >= 5) {
         _trailPoints.add(nextPos);
         if (_trailPoints.length > 120) {
@@ -384,9 +395,7 @@ class NetworkGpsMonitorService extends ChangeNotifier {
         }
       }
     }
-    _gpsNote = isOffline
-        ? 'GPS Satelit Aktif (Tanpa Internet • ±${pos.accuracy.round()}m)'
-        : 'GPS Aktif (±${pos.accuracy.round()}m)';
+    _refreshNoteForCurrentMode();
     notifyListeners();
   }
 

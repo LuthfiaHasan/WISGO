@@ -85,7 +85,7 @@ func TestSecurityHeadersAndGuardMiddleware(t *testing.T) {
 			"sub":  "usr-admin-hmac-01",
 			"role": "admin_dispar",
 			"exp":  float64(time.Now().Add(1 * time.Hour).Unix()),
-		}, DefaultJWTSecret)
+		}, "")
 		if err != nil {
 			t.Fatalf("failed to sign HMAC token: %v", err)
 		}
@@ -100,7 +100,7 @@ func TestSecurityHeadersAndGuardMiddleware(t *testing.T) {
 			"sub":  "usr-admin-hmac-01",
 			"role": "admin_dispar",
 			"exp":  float64(time.Now().Add(-10 * time.Minute).Unix()),
-		}, DefaultJWTSecret)
+		}, "")
 
 		_, _, expOk := ResolveTokenRole(expiredToken)
 		if expOk {

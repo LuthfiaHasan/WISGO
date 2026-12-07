@@ -129,11 +129,9 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
     );
 
     if (!mounted) return;
-    final savedArea = _tileService.findArea(area.id, areaName: resolvedName);
-    final routeHint =
-        (savedArea?.hasOfflineRoute ?? false) ? ' + rute jalan OSRM' : '';
+    final styleText = _selectedStyles.map((s) => s.label).join(' + ');
     final msg = savedCount > 0
-        ? 'Peta "$resolvedName" (${_selectedRadiusKm.toStringAsFixed(0)} km, $savedCount ubin$routeHint) tersimpan permanen di HP!'
+        ? 'Peta area "$resolvedName" (Radius ${_selectedRadiusKm.toStringAsFixed(0)} km • $styleText • $savedCount ubin) siap digunakan offline!'
         : 'Unduhan peta dihentikan.';
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -1265,7 +1263,7 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
                                     Text(
                                       area.needsLocalDownload
                                           ? 'Radius ${area.radiusKm.toStringAsFixed(0)} km • Belum diunduh di HP ini'
-                                          : 'Radius ${area.radiusKm.toStringAsFixed(0)} km • ${area.tileCount} tile • ${area.sizeMb.toStringAsFixed(1)} MB${area.hasTrekkingTrail ? ' • +Jalur Trekking' : (area.hasOfflineRoute ? ' • +Rute OSRM' : '')}',
+                                          : 'Radius ${area.radiusKm.toStringAsFixed(0)} km • ${area.stylesLabel} • ${area.sizeMb.toStringAsFixed(1)} MB',
                                       style: TextStyle(
                                         fontSize: 11,
                                         fontWeight: FontWeight.w700,

@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/LuthfiaHasan/WISGO/backend/internal/common"
+	"github.com/LuthfiaHasan/WISGO/backend/internal/middleware"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/models"
 )
 
@@ -17,13 +19,35 @@ var (
 	ErrProfileNameRequired  = errors.New("nama lengkap wajib diisi")
 	ErrProfileInvalidEmail  = errors.New("format email tidak valid")
 	ErrProfileUserIDMissing = errors.New("user_id wajib diisi")
+	ErrInvalidCredentials   = errors.New("email atau kata sandi salah")
+	ErrAccountLocked        = errors.New("akun sementara dikunci karena terlalu banyak percobaan gagal. Coba lagi nanti")
+	ErrAdminRoleRequired    = errors.New("akses ditolak: akun ini tidak memiliki hak akses panel admin")
+	ErrRefreshTokenInvalid  = errors.New("refresh token tidak valid atau sesi telah berakhir")
 )
 
-// Service antarmuka logika bisnis murni untuk Autentikasi & Profil (tanpa Gin Context)
+const (
+	maxAdminFailedAttempts = 5
+	adminLockoutDuration   = 15 * time.Minute
+	defaultAccessTokenTTL  = 30 * time.Minute
+	defaultRefreshTokenTTL = 7 * 24 * time.Hour
+	passwordResetTokenTTL  = 15 * time.Minute
+)
+
+// Service antarmuka logika bisnis murni untuk Autentikasi, Sesi, & Profil
 type Service interface {
 	RequestOTP(phone string) (string, error)
 	VerifyOTP(phone, code string, options ...string) (*models.User, string, error)
 	VerifyOTPSession(phone, code string, options ...string) (*models.User, string, bool, error)
+	IssueSessionTokens(user *models.User, userAgent, ipAddr string) (accessToken string, refreshToken string, expiresIn int64, err error)
+	AdminLogin(email, password, userAgent, ipAddr string) (*AuthResponse, error)
+	RefreshSession(refreshToken, userAgent, ipAddr string) (*AuthResponse, error)
+	Logout(jti string, expUnix int64, refreshToken string) error
+	LogoutAll(userID string) error
+	RequestPasswordReset(email, ipAddr string) (devToken string, err error)
+	ResetPassword(rawToken, newPassword string) error
+	EnsureBootstrapAdmin(email, password string) error
+	IsTokenJTIRevoked(jti string) bool
+
 	GetCurrentUser(userID string) (*models.User, error)
 	UpdateProfile(userID string, req UpdateProfileRequest) (*models.User, error)
 	GetSavedPlaces(userID string) ([]models.SavedPlace, error)
@@ -31,9 +55,11 @@ type Service interface {
 }
 
 type authService struct {
-	repo           Repository
-	allowDevBypass bool
-	whitelistedDev map[string]struct{}
+	repo            Repository
+	allowDevBypass  bool
+	whitelistedDev  map[string]struct{}
+	accessTokenTTL  time.Duration
+	refreshTokenTTL time.Duration
 }
 
 // NewService membuat instance baru dari AuthService dengan opsi pembatasan bypass dev
@@ -44,23 +70,25 @@ func NewService(repo Repository, allowDevBypass ...bool) Service {
 	}
 
 	whitelist := map[string]struct{}{
-		"628127578953":    {}, // Nomor demo resmi rancak.in
-		"6281211112222":   {}, // Nomor demo pengujian otomatis
-		"628123456789":    {}, // Nomor demo tambahan
-		"6281275789530":   {},
+		"628127578953":  {}, // Nomor demo resmi rancak.in
+		"6281211112222": {}, // Nomor demo pengujian otomatis
+		"628123456789":  {}, // Nomor demo tambahan
+		"6281275789530": {},
 	}
 
 	return &authService{
-		repo:           repo,
-		allowDevBypass: bypass,
-		whitelistedDev: whitelist,
+		repo:            repo,
+		allowDevBypass:  bypass,
+		whitelistedDev:  whitelist,
+		accessTokenTTL:  defaultAccessTokenTTL,
+		refreshTokenTTL: defaultRefreshTokenTTL,
 	}
 }
 
 func generateSecureOTP() string {
 	n, err := rand.Int(rand.Reader, big.NewInt(9000))
 	if err != nil {
-		return "1234" // Fallback aman
+		return "4829"
 	}
 	return fmt.Sprintf("%04d", n.Int64()+1000)
 }
@@ -75,22 +103,21 @@ func (s *authService) RequestOTP(phone string) (string, error) {
 		return "", err
 	}
 
-	// Buat kode OTP 4 digit aman
 	otpCode := generateSecureOTP()
 
-	// Cetak banner visual ke konsol terminal backend
-	log.Printf("\n" +
-		"======================================================================\n" +
-		"[AUTH OTP] KODE VERIFIKASI WHATSAPP RESMI RANCAK.IN\n" +
-		"  Target Nomor : %s\n" +
-		"  KODE OTP     : >>> %s <<<\n" +
-		"  Masa Berlaku : 300 Detik (5 Menit)\n" +
-		"  Bypass QA    : 1234 / 2486 (Toleransi Khusus Whitelist Development)\n" +
-		"======================================================================\n",
-		normalizedPhone, otpCode,
-	)
+	// Hanya cetak banner OTP di mode development; di produksi tidak boleh membocorkan OTP ke log konsol
+	if s.allowDevBypass {
+		log.Printf("\n"+
+			"======================================================================\n"+
+			"[AUTH OTP DEV] KODE VERIFIKASI WHATSAPP RANCAK.IN\n"+
+			"  Target Nomor : %s\n"+
+			"  KODE OTP     : >>> %s <<<\n"+
+			"  Masa Berlaku : 300 Detik (5 Menit)\n"+
+			"======================================================================\n",
+			common.RedactSensitive(normalizedPhone), otpCode,
+		)
+	}
 
-	// Simpan OTP dengan batas kedaluwarsa 300 detik (5 menit)
 	if err := s.repo.SaveOTP(normalizedPhone, otpCode, 300*time.Second); err != nil {
 		return "", err
 	}
@@ -112,6 +139,50 @@ func (s *authService) VerifyOTP(phone, code string, options ...string) (*models.
 	return user, token, err
 }
 
+func (s *authService) IssueSessionTokens(user *models.User, userAgent, ipAddr string) (string, string, int64, error) {
+	if user == nil || strings.TrimSpace(user.ID) == "" {
+		return "", "", 0, ErrUserNotFound
+	}
+	now := time.Now()
+	jti := middleware.GenerateTokenJTI()
+	accessExp := now.Add(s.accessTokenTTL)
+	refreshExp := now.Add(s.refreshTokenTTL)
+
+	accessToken, err := middleware.SignHMACToken(map[string]interface{}{
+		"sub":  user.ID,
+		"name": user.FullName,
+		"role": user.Role,
+		"jti":  jti,
+		"iat":  now.Unix(),
+		"exp":  accessExp.Unix(),
+	}, "")
+	if err != nil {
+		return "", "", 0, err
+	}
+
+	refreshToken, err := GenerateOpaqueToken(32)
+	if err != nil {
+		return "", "", 0, err
+	}
+
+	sessID, _ := GenerateOpaqueToken(16)
+	sess := UserSessionRecord{
+		ID:               "sess-" + sessID[:24],
+		UserID:           user.ID,
+		TokenJTI:         jti,
+		RefreshTokenHash: HashTokenSHA256(refreshToken),
+		UserAgent:        strings.TrimSpace(userAgent),
+		IPAddress:        strings.TrimSpace(ipAddr),
+		ExpiresAt:        refreshExp,
+		CreatedAt:        now,
+	}
+	if err := s.repo.CreateSession(sess); err != nil {
+		return "", "", 0, err
+	}
+
+	return accessToken, refreshToken, int64(s.accessTokenTTL.Seconds()), nil
+}
+
 func (s *authService) VerifyOTPSession(phone, code string, options ...string) (*models.User, string, bool, error) {
 	if phone == "" || code == "" {
 		return nil, "", false, errors.New("Nomor handphone dan kode OTP wajib diisi")
@@ -125,7 +196,7 @@ func (s *authService) VerifyOTPSession(phone, code string, options ...string) (*
 	isBypassCode := (code == "1234" || code == "2486")
 	_, isWhitelisted := s.whitelistedDev[normalizedPhone]
 	if isBypassCode && s.allowDevBypass && isWhitelisted {
-		// Bypass QA development hanya berlaku untuk nomor whitelist resmi
+		// Bypass QA development hanya berlaku untuk nomor whitelist resmi di luar production
 	} else {
 		storedCode, exists := s.repo.GetOTP(normalizedPhone)
 		if !exists || storedCode != code {
@@ -134,7 +205,6 @@ func (s *authService) VerifyOTPSession(phone, code string, options ...string) (*
 			}
 			return nil, "", false, errors.New("Kode OTP salah atau telah kadaluarsa")
 		}
-		// Invalidate OTP seketika setelah verifikasi berhasil untuk mencegah Replay Attack
 		_ = s.repo.DeleteOTP(normalizedPhone)
 	}
 
@@ -158,12 +228,11 @@ func (s *authService) VerifyOTPSession(phone, code string, options ...string) (*
 		finalName = customName
 	}
 
-	// Cari atau buat pengguna baru otomatis jika belum terdaftar
 	user, userExists := s.repo.FindUserByPhone(normalizedPhone)
 	isNewUser := !userExists
 	if !userExists {
 		newUser := models.User{
-			ID:                fmt.Sprintf("usr-%d", time.Now().UnixNano()%100000),
+			ID:                fmt.Sprintf("usr-%d", time.Now().UnixNano()%1000000),
 			PhoneNumber:       normalizedPhone,
 			FullName:          finalName,
 			Role:              role,
@@ -187,7 +256,7 @@ func (s *authService) VerifyOTPSession(phone, code string, options ...string) (*
 			}
 			updated = true
 		}
-		if (choice == "event" || choice == "vendor") && user.Role != "vendor" {
+		if (choice == "event" || choice == "vendor") && user.Role != "vendor" && user.Role != "admin_dispar" {
 			user.Role = "vendor"
 			updated = true
 		}
@@ -196,15 +265,235 @@ func (s *authService) VerifyOTPSession(phone, code string, options ...string) (*
 		}
 	}
 
-	// Generate fallback token internal (lapisan HTTP handler akan menandatangani HS256 JWT penuh)
-	var token string
-	if user.Role == "vendor" {
-		token = fmt.Sprintf("jwt-wisgo-vendor-%s-%d", user.ID, time.Now().Unix())
-	} else {
-		token = fmt.Sprintf("jwt-wisgo-%s-%d", user.ID, time.Now().Unix())
+	accessToken, _, _, err := s.IssueSessionTokens(user, "wisgo-mobile", "")
+	if err != nil {
+		return nil, "", false, err
+	}
+	return user, accessToken, isNewUser, nil
+}
+
+func (s *authService) AdminLogin(email, password, userAgent, ipAddr string) (*AuthResponse, error) {
+	trimmedEmail := strings.ToLower(strings.TrimSpace(email))
+	if trimmedEmail == "" || password == "" {
+		return nil, ErrInvalidCredentials
 	}
 
-	return user, token, isNewUser, nil
+	cred, found := s.repo.FindUserCredentialsByEmail(trimmedEmail)
+	if !found || cred == nil {
+		// Eksekusi verifikasi dummy singkat agar timing tidak terlalu jauh berbeda (anti timing enumeration)
+		_ = VerifyPassword("$2a$12$invalidhashplaceholderpadding000000000000000000000000000", password)
+		return nil, ErrInvalidCredentials
+	}
+
+	// Cek apakah akun sedang terkunci akibat brute-force
+	if cred.LockedUntil != nil && time.Now().Before(*cred.LockedUntil) {
+		return nil, ErrAccountLocked
+	}
+
+	// Pastikan role berhak mengakses panel admin
+	role := strings.ToLower(strings.TrimSpace(cred.User.Role))
+	if role != "admin_dispar" && role != "admin_utama" && role != "pokdarwis" {
+		return nil, ErrAdminRoleRequired
+	}
+
+	if !VerifyPassword(cred.PasswordHash, password) {
+		_, lockedUntil, _ := s.repo.RecordFailedLogin(cred.User.ID, maxAdminFailedAttempts, adminLockoutDuration)
+		if lockedUntil != nil && time.Now().Before(*lockedUntil) {
+			return nil, ErrAccountLocked
+		}
+		return nil, ErrInvalidCredentials
+	}
+
+	_ = s.repo.ResetFailedLogins(cred.User.ID)
+
+	accessToken, refreshToken, expiresIn, err := s.IssueSessionTokens(&cred.User, userAgent, ipAddr)
+	if err != nil {
+		return nil, err
+	}
+
+	return &AuthResponse{
+		Token:             accessToken,
+		RefreshToken:      refreshToken,
+		ExpiresIn:         expiresIn,
+		User:              cred.User,
+		IsNewUser:         false,
+		IsProfileComplete: true,
+	}, nil
+}
+
+func (s *authService) RefreshSession(refreshToken, userAgent, ipAddr string) (*AuthResponse, error) {
+	raw := strings.TrimSpace(refreshToken)
+	if raw == "" {
+		return nil, ErrRefreshTokenInvalid
+	}
+
+	refHash := HashTokenSHA256(raw)
+	sess, found := s.repo.FindSessionByRefreshHash(refHash)
+	if !found || sess == nil {
+		return nil, ErrRefreshTokenInvalid
+	}
+
+	// Reuse detection: jika refresh token yang sudah dicabut dipakai lagi, cabut SEMUA sesi user!
+	if sess.RevokedAt != nil {
+		_ = s.LogoutAll(sess.UserID)
+		return nil, ErrRefreshTokenInvalid
+	}
+
+	if time.Now().After(sess.ExpiresAt) {
+		_ = s.repo.RevokeSessionByRefreshHash(refHash)
+		middleware.RevokeTokenJTI(sess.TokenJTI, sess.ExpiresAt.Unix())
+		return nil, ErrRefreshTokenInvalid
+	}
+
+	// Rotasi: cabut sesi lama sebelum menerbitkan pasangan token baru
+	_ = s.repo.RevokeSessionByRefreshHash(refHash)
+	middleware.RevokeTokenJTI(sess.TokenJTI, sess.ExpiresAt.Unix())
+
+	user, ok := s.repo.FindUserByID(sess.UserID)
+	if !ok || user == nil {
+		return nil, ErrUserNotFound
+	}
+
+	newAccess, newRefresh, expiresIn, err := s.IssueSessionTokens(user, userAgent, ipAddr)
+	if err != nil {
+		return nil, err
+	}
+
+	return &AuthResponse{
+		Token:             newAccess,
+		RefreshToken:      newRefresh,
+		ExpiresIn:         expiresIn,
+		User:              *user,
+		IsNewUser:         false,
+		IsProfileComplete: user.IsProfileComplete,
+	}, nil
+}
+
+func (s *authService) Logout(jti string, expUnix int64, refreshToken string) error {
+	if trimmedJTI := strings.TrimSpace(jti); trimmedJTI != "" {
+		middleware.RevokeTokenJTI(trimmedJTI, expUnix)
+		_ = s.repo.RevokeSessionByJTI(trimmedJTI)
+	}
+	if trimmedRefresh := strings.TrimSpace(refreshToken); trimmedRefresh != "" {
+		_ = s.repo.RevokeSessionByRefreshHash(HashTokenSHA256(trimmedRefresh))
+	}
+	return nil
+}
+
+func (s *authService) LogoutAll(userID string) error {
+	id := strings.TrimSpace(userID)
+	if id == "" {
+		return ErrProfileUserIDMissing
+	}
+	revokedJTIs, err := s.repo.RevokeAllUserSessions(id)
+	if err != nil {
+		return err
+	}
+	expFallback := time.Now().Add(s.refreshTokenTTL).Unix()
+	for _, jti := range revokedJTIs {
+		middleware.RevokeTokenJTI(jti, expFallback)
+	}
+	return nil
+}
+
+func (s *authService) RequestPasswordReset(email, ipAddr string) (string, error) {
+	trimmedEmail := strings.ToLower(strings.TrimSpace(email))
+	if trimmedEmail == "" {
+		return "", ErrProfileInvalidEmail
+	}
+	if parsed, err := mail.ParseAddress(trimmedEmail); err != nil || !strings.EqualFold(parsed.Address, trimmedEmail) {
+		return "", ErrProfileInvalidEmail
+	}
+
+	// Anti-enumeration: jika email tidak terdaftar, tetap kembalikan sukses kosong tanpa bocoran
+	cred, found := s.repo.FindUserCredentialsByEmail(trimmedEmail)
+	if !found || cred == nil {
+		return "", nil
+	}
+
+	rawToken, err := GenerateOpaqueToken(32)
+	if err != nil {
+		return "", err
+	}
+	recID, _ := GenerateOpaqueToken(12)
+	now := time.Now()
+	rec := PasswordResetTokenRecord{
+		ID:          "prt-" + recID,
+		UserID:      cred.User.ID,
+		TokenHash:   HashTokenSHA256(rawToken),
+		ExpiresAt:   now.Add(passwordResetTokenTTL),
+		RequestedIP: strings.TrimSpace(ipAddr),
+		CreatedAt:   now,
+	}
+	if err := s.repo.CreatePasswordResetToken(rec); err != nil {
+		return "", err
+	}
+
+	if s.allowDevBypass {
+		return rawToken, nil
+	}
+	return "", nil
+}
+
+func (s *authService) ResetPassword(rawToken, newPassword string) error {
+	trimmed := strings.TrimSpace(rawToken)
+	if trimmed == "" {
+		return ErrResetTokenInvalid
+	}
+	if err := ValidatePasswordStrength(newPassword); err != nil {
+		return err
+	}
+
+	rec, err := s.repo.ConsumePasswordResetToken(HashTokenSHA256(trimmed))
+	if err != nil || rec == nil {
+		return ErrResetTokenInvalid
+	}
+
+	hashed, err := HashPassword(newPassword)
+	if err != nil {
+		return err
+	}
+	if err := s.repo.SetUserPasswordHash(rec.UserID, hashed); err != nil {
+		return err
+	}
+
+	// Cabut seluruh sesi lama pengguna segera setelah password diubah
+	_ = s.LogoutAll(rec.UserID)
+	return nil
+}
+
+func (s *authService) EnsureBootstrapAdmin(email, password string) error {
+	trimmedEmail := strings.ToLower(strings.TrimSpace(email))
+	if trimmedEmail == "" || strings.TrimSpace(password) == "" {
+		return nil
+	}
+	hashed, err := HashPassword(password)
+	if err != nil {
+		return err
+	}
+	if existing, found := s.repo.FindUserCredentialsByEmail(trimmedEmail); found && existing != nil {
+		if existing.PasswordHash == "" {
+			return s.repo.SetUserPasswordHash(existing.User.ID, hashed)
+		}
+		return nil
+	}
+	adminUser := models.User{
+		ID:                "user-admin-dispar-01",
+		PhoneNumber:       "628110000001",
+		FullName:          "Admin Dispar Sumbar (Komando)",
+		Role:              "admin_dispar",
+		Email:             trimmedEmail,
+		IsProfileComplete: true,
+		CreatedAt:         time.Now(),
+	}
+	if err := s.repo.CreateUser(adminUser); err != nil {
+		return err
+	}
+	return s.repo.SetUserPasswordHash(adminUser.ID, hashed)
+}
+
+func (s *authService) IsTokenJTIRevoked(jti string) bool {
+	return s.repo.IsSessionJTIRevoked(jti)
 }
 
 func (s *authService) GetCurrentUser(userID string) (*models.User, error) {
@@ -250,7 +539,7 @@ func (s *authService) UpdateProfile(userID string, req UpdateProfileRequest) (*m
 
 func (s *authService) GetSavedPlaces(userID string) ([]models.SavedPlace, error) {
 	if userID == "" {
-		userID = "usr-001" // fallback default
+		return nil, ErrProfileUserIDMissing
 	}
 	return s.repo.GetSavedPlaces(userID)
 }

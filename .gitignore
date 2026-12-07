@@ -16,10 +16,24 @@ tools/
 *.sln
 *.sw?
 
-# Environment Variables
+# Environment Variables & Secrets (Jangan pernah commit ke Git)
 .env
+*.env
+.env.*
+!.env.example
+!backend/.env.example
 .env.local
 .env.*.local
+*.pem
+*.key
+*.p12
+*.jks
+*.keystore
+service-account*.json
+firebase-adminsdk*.json
+private_uploads/
+backend/private_uploads/
+backend/logs/
 
 # Backend (Go)
 backend/bin/
