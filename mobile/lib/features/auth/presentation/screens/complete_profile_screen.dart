@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../../../../core/models/user_profile.dart';
+import '../../../../core/services/api_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/wisgo_logo.dart';
 import '../../../saved/presentation/screens/saved_places_screen.dart';
@@ -12,9 +14,11 @@ class CompleteProfileScreen extends StatefulWidget {
   const CompleteProfileScreen({
     super.key,
     required this.phoneNumber,
+    this.returnResultOnFinish = false,
   });
 
   final String phoneNumber;
+  final bool returnResultOnFinish;
 
   @override
   State<CompleteProfileScreen> createState() => _CompleteProfileScreenState();
@@ -30,9 +34,27 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
   final TextEditingController _emergencyPhoneDigitsController =
       TextEditingController();
 
-  String _selectedRole = kWisgoTravelerRoles.first;
-  String _selectedEmergencyRelation = kWisgoEmergencyRelations.first;
   String? _errorText;
+  bool _isSaving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final session = AuthSession.instance;
+    if (session.userOrigin.trim().isNotEmpty) {
+      _originController.text = session.userOrigin.trim();
+    }
+    if (session.userEmail.trim().isNotEmpty) {
+      _emailController.text = session.userEmail.trim();
+    }
+    if (session.emergencyContactName.trim().isNotEmpty) {
+      _emergencyNameController.text = session.emergencyContactName.trim();
+    }
+    if (session.emergencyContactPhone.trim().isNotEmpty) {
+      _emergencyPhoneDigitsController.text =
+          extractIndonesianLocalDigits(session.emergencyContactPhone);
+    }
+  }
 
   @override
   void dispose() {
@@ -44,43 +66,100 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
     super.dispose();
   }
 
-  void _saveAndContinue() {
+  Future<void> _saveAndContinue() async {
+    if (_isSaving) return;
     final name = _nameController.text.trim();
     if (name.isEmpty) {
       setState(() => _errorText = 'Nama lengkap wajib diisi agar tampil di Profil & Trip Go.');
       return;
     }
 
+    final resolvedOrigin = _originController.text.trim().isEmpty
+        ? 'Padang, Sumatera Barat'
+        : _originController.text.trim();
+    final resolvedEmail = _emailController.text.trim();
+    final resolvedEmergencyName = _emergencyNameController.text.trim();
     final formattedEmergencyPhone = formatIndonesianPhone(
       _emergencyPhoneDigitsController.text.trim(),
       allowEmpty: true,
     );
 
-    AuthSession.instance.updateProfile(
-      name: name,
-      phone: widget.phoneNumber,
-      origin: _originController.text.trim().isEmpty
-          ? 'Padang, Sumatera Barat'
-          : _originController.text.trim(),
-      email: _emailController.text.trim(),
-      role: _selectedRole,
-      emergencyContactName: _emergencyNameController.text.trim(),
+    setState(() {
+      _isSaving = true;
+      _errorText = null;
+    });
+
+    final response = await ApiService.updateProfile(
+      fullName: name,
+      origin: resolvedOrigin,
+      email: resolvedEmail,
+      emergencyContactName: resolvedEmergencyName,
       emergencyContactPhone: formattedEmergencyPhone,
-      emergencyContactRelation: _selectedEmergencyRelation,
       isProfileComplete: true,
     );
 
-    _goToHome();
+    if (!mounted) return;
+    if (!response.isSuccess) {
+      setState(() {
+        _isSaving = false;
+        _errorText = response.message.trim().isNotEmpty
+            ? response.message.trim()
+            : 'Gagal menyimpan profil ke server. Coba lagi.';
+      });
+      return;
+    }
+
+    UserProfile? serverUser;
+    if (response.data is Map<String, dynamic>) {
+      final rawMap = response.data as Map<String, dynamic>;
+      if (rawMap.containsKey('id') || rawMap.containsKey('full_name')) {
+        serverUser = UserProfile.fromJson(rawMap);
+      }
+    }
+
+    AuthSession.instance.updateProfile(
+      name: (serverUser?.fullName.trim().isNotEmpty ?? false)
+          ? serverUser!.fullName.trim()
+          : name,
+      phone: (serverUser?.phoneNumber.trim().isNotEmpty ?? false)
+          ? serverUser!.phoneNumber.trim()
+          : widget.phoneNumber,
+      origin: (serverUser?.origin.trim().isNotEmpty ?? false)
+          ? serverUser!.origin.trim()
+          : resolvedOrigin,
+      email: (serverUser?.email.trim().isNotEmpty ?? false)
+          ? serverUser!.email.trim()
+          : resolvedEmail,
+      emergencyContactName:
+          (serverUser?.emergencyContactName.trim().isNotEmpty ?? false)
+              ? serverUser!.emergencyContactName.trim()
+              : resolvedEmergencyName,
+      emergencyContactPhone:
+          (serverUser?.emergencyContactPhone.trim().isNotEmpty ?? false)
+              ? serverUser!.emergencyContactPhone.trim()
+              : formattedEmergencyPhone,
+      isProfileComplete: true,
+    );
+
+    setState(() => _isSaving = false);
+    _goToHome(saved: true);
   }
 
   void _skipForNow() {
-    _goToHome();
+    _goToHome(saved: false);
   }
 
-  void _goToHome() {
+  void _goToHome({bool saved = true}) {
+    if (widget.returnResultOnFinish) {
+      Navigator.of(context).pop(saved);
+      return;
+    }
     Navigator.of(context).pushAndRemoveUntil(
       MaterialPageRoute(
-        builder: (_) => const SavedPlacesScreen(isGuest: false),
+        builder: (_) => const SavedPlacesScreen(
+          isGuest: false,
+          initialOfflineMode: false,
+        ),
       ),
       (route) => false,
     );
@@ -106,7 +185,7 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
                 children: [
                   const WisgoLogo(width: 72),
                   TextButton(
-                    onPressed: _skipForNow,
+                    onPressed: _isSaving ? null : _skipForNow,
                     child: const Text(
                       'Lewati dulu',
                       style: TextStyle(
@@ -265,14 +344,6 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
                       icon: Icons.mail_outline_rounded,
                       keyboardType: TextInputType.emailAddress,
                     ),
-                    const SizedBox(height: 14),
-
-                    _buildLabel('Kategori Wisatawan'),
-                    const SizedBox(height: 8),
-                    TravelerRoleSelector(
-                      selectedRole: _selectedRole,
-                      onSelected: (role) => setState(() => _selectedRole = role),
-                    ),
                   ],
                 ),
               ),
@@ -283,9 +354,6 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
               EmergencyContactCard(
                 nameController: _emergencyNameController,
                 phoneDigitsController: _emergencyPhoneDigitsController,
-                selectedRelation: _selectedEmergencyRelation,
-                onRelationChanged: (rel) =>
-                    setState(() => _selectedEmergencyRelation = rel),
                 onInfoTap: () => showEmergencyContactInfoDialog(context),
               ),
 
@@ -342,18 +410,27 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
                 child: Material(
                   color: Colors.transparent,
                   child: InkWell(
-                    onTap: _saveAndContinue,
+                    onTap: _isSaving ? null : _saveAndContinue,
                     borderRadius: BorderRadius.circular(999),
-                    child: const Center(
-                      child: Text(
-                        'Simpan & Mulai Jelajah',
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.cream,
-                          letterSpacing: 0.2,
-                        ),
-                      ),
+                    child: Center(
+                      child: _isSaving
+                          ? const SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2.2,
+                                color: AppColors.cream,
+                              ),
+                            )
+                          : const Text(
+                              'Simpan & Mulai Jelajah',
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.cream,
+                                letterSpacing: 0.2,
+                              ),
+                            ),
                     ),
                   ),
                 ),

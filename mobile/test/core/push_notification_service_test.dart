@@ -1,0 +1,678 @@
+import 'dart:convert';
+import 'dart:typed_data';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:rancakin_mobile/core/models/user_profile.dart';
+import 'package:rancakin_mobile/core/network/api_client.dart';
+import 'package:rancakin_mobile/core/network/api_config.dart';
+import 'package:rancakin_mobile/core/services/api_service.dart';
+import 'package:rancakin_mobile/core/services/push_notification_service.dart';
+import 'package:rancakin_mobile/features/fair_price/data/models/fair_price_tariff_model.dart';
+import 'package:rancakin_mobile/features/proposal/presentation/widgets/usul_destinasi_sheet.dart';
+import 'package:rancakin_mobile/features/saved/presentation/widgets/review_photo_helper.dart';
+
+void main() {
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    ApiConfig.useLocalhost();
+    ApiConfig.clearAuth();
+    ApiClient.testHttpClient = null;
+    UsulDestinasiSheet.clearSubmittedRegistryForTest();
+  });
+
+  tearDown(() {
+    ApiClient.testHttpClient = null;
+    ApiConfig.clearAuth();
+    UsulDestinasiSheet.clearSubmittedRegistryForTest();
+  });
+
+  group('PushNotificationService', () {
+    test('Non-Android platforms skip Firebase initialization cleanly without throwing', () async {
+      final service = PushNotificationService(isAndroidOverride: false);
+      String? openedId;
+
+      await service.initialize(
+        onOpenDestination: (id) => openedId = id,
+      );
+
+      expect(service.isPushActive, isFalse);
+      expect(openedId, isNull);
+    });
+
+    test('markNewDestinationSeen persists seen IDs and suppresses duplicate In-App popups', () async {
+      SharedPreferences.setMockInitialValues({});
+      final service = PushNotificationService(isAndroidOverride: false);
+
+      expect(await service.hasSeenNewDestination('dest-999'), isFalse);
+
+      await service.markNewDestinationSeen('dest-999');
+      expect(await service.hasSeenNewDestination('dest-999'), isTrue);
+
+      // Marking again stays idempotent and persists across service instances
+      await service.markNewDestinationSeen('dest-999');
+      final freshInstance = PushNotificationService(isAndroidOverride: false);
+      expect(await freshInstance.hasSeenNewDestination('dest-999'), isTrue);
+      expect(await freshInstance.hasSeenNewDestination('dest-888'), isFalse);
+    });
+  });
+
+  group('ApiService Push & Discovery Endpoints', () {
+    test(
+      'ApiService.registerDevice, submitHiddenGem, getNotifications, and getDestinations serialize expected backend payloads and query params',
+      () async {
+        final capturedRequests = <http.Request>[];
+
+        ApiClient.testHttpClient = MockClient((request) async {
+          capturedRequests.add(request);
+          return http.Response(
+            jsonEncode({
+              'status': 'success',
+              'message': 'OK',
+              'data': {'ok': true},
+            }),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        });
+
+        // 1. registerDevice
+        final regResp = await ApiService.registerDevice(
+          deviceId: 'dev-android-001',
+          fcmToken: 'fcm-token-xyz',
+          platform: 'android',
+          latitude: -0.9471,
+          longitude: 100.4172,
+          notificationsEnabled: true,
+        );
+        expect(regResp.isSuccess, isTrue);
+
+        // 2. submitHiddenGem
+        final hiddenResp = await ApiService.submitHiddenGem(
+          name: 'Air Terjun Sarasah Murai',
+          cityRegency: 'Kab. Lima Puluh Kota',
+          description: 'Air terjun tujuh tingkat tersembunyi di Harau.',
+          latitude: -0.098412,
+          longitude: 100.672195,
+          facilities: 'Area Parkir, Toilet Bersih',
+          tipsMenjaga: 'Bawa pulang sampah.',
+          tipsAdat: 'Berpakaian sopan.',
+          coverImage: 'https://example.com/sarasah.jpg',
+          contributor: 'Ahmad Fauzi',
+          userId: 'usr-fauzi-99',
+        );
+        expect(hiddenResp.isSuccess, isTrue);
+
+        // 3. getNotifications
+        final notifResp = await ApiService.getNotifications(
+          userId: 'usr-fauzi-99',
+          lat: -0.9471,
+          lng: 100.4172,
+          radiusKm: 200,
+        );
+        expect(notifResp.isSuccess, isTrue);
+
+        // 4. getDestinations with newlyApproved + location filter
+        final destResp = await ApiService.getDestinations(
+          newlyApproved: true,
+          recentDays: 14,
+          lat: -0.9471,
+          lng: 100.4172,
+          radiusKm: 200,
+        );
+        expect(destResp.isSuccess, isTrue);
+
+        expect(capturedRequests.length, equals(4));
+
+        // Verify registerDevice request
+        final regReq = capturedRequests[0];
+        expect(regReq.method, equals('POST'));
+        expect(regReq.url.path, equals('/api/v1/devices/register'));
+        final regBody = jsonDecode(regReq.body) as Map<String, dynamic>;
+        expect(regBody['device_id'], equals('dev-android-001'));
+        expect(regBody['fcm_token'], equals('fcm-token-xyz'));
+        expect(regBody['platform'], equals('android'));
+        expect(regBody['latitude'], equals(-0.9471));
+        expect(regBody['longitude'], equals(100.4172));
+        expect(regBody['notifications_enabled'], isTrue);
+
+        // Verify submitHiddenGem request
+        final hiddenReq = capturedRequests[1];
+        expect(hiddenReq.method, equals('POST'));
+        expect(hiddenReq.url.path, equals('/api/v1/destinations/hidden-gem'));
+        final hiddenBody = jsonDecode(hiddenReq.body) as Map<String, dynamic>;
+        expect(hiddenBody['user_id'], equals('usr-fauzi-99'));
+        expect(hiddenBody['name'], equals('Air Terjun Sarasah Murai'));
+        expect(hiddenBody['city_regency'], equals('Kab. Lima Puluh Kota'));
+        expect(hiddenBody['description'], equals('Air terjun tujuh tingkat tersembunyi di Harau.'));
+        expect(hiddenBody['latitude'], equals(-0.098412));
+        expect(hiddenBody['longitude'], equals(100.672195));
+        expect(hiddenBody['facilities'], equals('Area Parkir, Toilet Bersih'));
+        expect(hiddenBody['tips_menjaga'], equals('Bawa pulang sampah.'));
+        expect(hiddenBody['tips_adat'], equals('Berpakaian sopan.'));
+        expect(hiddenBody['cover_image'], equals('https://example.com/sarasah.jpg'));
+        expect(hiddenBody['contributor'], equals('Ahmad Fauzi'));
+
+        // Verify getNotifications request
+        final notifReq = capturedRequests[2];
+        expect(notifReq.method, equals('GET'));
+        expect(notifReq.url.path, equals('/api/v1/notifications'));
+        expect(notifReq.url.queryParameters['user_id'], equals('usr-fauzi-99'));
+        expect(notifReq.url.queryParameters['lat'], equals('-0.9471'));
+        expect(notifReq.url.queryParameters['lng'], equals('100.4172'));
+        expect(notifReq.url.queryParameters['radius_km'], equals('200.0'));
+
+        // Verify getDestinations request
+        final destReq = capturedRequests[3];
+        expect(destReq.method, equals('GET'));
+        expect(destReq.url.path, equals('/api/v1/destinations'));
+        expect(destReq.url.queryParameters['newly_approved'], equals('true'));
+        expect(destReq.url.queryParameters['recent_days'], equals('14'));
+        expect(destReq.url.queryParameters['lat'], equals('-0.9471'));
+        expect(destReq.url.queryParameters['lng'], equals('100.4172'));
+        expect(destReq.url.queryParameters['radius_km'], equals('200.0'));
+      },
+    );
+  });
+
+  group('SavedDestinationModel new discovery metadata', () {
+    test('SavedDestinationModel.fromBackendJson parses verified_at and is_new', () {
+      final json = <String, dynamic>{
+        'id': 'dest-new-01',
+        'slug': 'sarasah-murai-baru',
+        'name': 'Air Terjun Sarasah Murai Baru',
+        'category': 'Hidden Gem',
+        'city_regency': 'Kab. Lima Puluh Kota',
+        'description': 'Destinasi baru terverifikasi.',
+        'verified_at': '2026-11-29T10:30:00Z',
+        'is_new': true,
+      };
+
+      final parsed = SavedDestinationModel.fromBackendJson(json);
+      expect(parsed.isNew, isTrue);
+      expect(parsed.verifiedAt, equals(DateTime.parse('2026-11-29T10:30:00Z')));
+
+      final older = SavedDestinationModel.fromBackendJson(<String, dynamic>{
+        'id': 'dest-old-01',
+        'name': 'Destinasi Lama',
+        'city_regency': 'Kota Padang',
+      });
+      expect(older.isNew, isFalse);
+      expect(older.verifiedAt, isNull);
+    });
+  });
+
+  group('UsulDestinasiSheet Backend Wiring', () {
+    final validPngBytes = Uint8List.fromList([
+      0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+      0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
+    ]);
+
+    Future<void> fillValidProposalForm(WidgetTester tester) async {
+      await tester.enterText(
+        find.byKey(const Key('field_dest_name')),
+        'Air Terjun Talang Asri',
+      );
+      await tester.enterText(
+        find.byKey(const Key('field_dest_desc')),
+        'Air terjun alami tiga tingkat yang asri di perbukitan Padang.',
+      );
+
+      final gpsBtn = find.byKey(const Key('btn_detect_gps'));
+      await tester.ensureVisible(gpsBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(gpsBtn);
+      await tester.pumpAndSettle();
+
+      final photoBtn = find.byKey(const Key('btn_pick_cover_gallery'));
+      await tester.ensureVisible(photoBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(photoBtn);
+      await tester.pumpAndSettle();
+
+      final tipsMenjagaField = find.byKey(const Key('field_tips_menjaga'));
+      await tester.ensureVisible(tipsMenjagaField);
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        tipsMenjagaField,
+        'Bawa pulang sampah dan jangan merusak ekosistem air terjun.',
+      );
+      await tester.enterText(
+        find.byKey(const Key('field_tips_adat')),
+        'Berpakaian sopan dan minta izin warga sekitar.',
+      );
+    }
+
+    testWidgets('sends POST /destinations/hidden-gem and pops on success', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(800, 1600));
+      const user = UserProfile(
+        id: 'usr-fauzi-99',
+        phoneNumber: '+62 811-2233-4455',
+        fullName: 'Ahmad Fauzi',
+        role: 'tourist',
+      );
+      ApiConfig.setAuthSession(token: 'mock-jwt', user: user);
+
+      http.Request? capturedPost;
+      ApiClient.testHttpClient = MockClient((request) async {
+        if (request.method == 'POST') {
+          capturedPost = request;
+          return http.Response(
+            jsonEncode({
+              'status': 'success',
+              'message': 'Wisata Hidden Gem berhasil diajukan',
+              'data': {'id': 'dest-hg-1'},
+            }),
+            201,
+            headers: {'content-type': 'application/json'},
+          );
+        }
+        return http.Response(
+          jsonEncode({'status': 'success', 'total': 0, 'destinations': []}),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      });
+
+      String? submittedName;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => ElevatedButton(
+                onPressed: () {
+                  showModalBottomSheet(
+                    context: context,
+                    isScrollControlled: true,
+                    builder: (_) => UsulDestinasiSheet(
+                      onSubmitSuccess: (name) => submittedName = name,
+                      onDetectGps: () async => (lat: -0.3055, lng: 100.3692),
+                      onPickCoverImageBytes: (_) async => validPngBytes,
+                    ),
+                  );
+                },
+                child: const Text('Buka Sheet'),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Buka Sheet'));
+      await tester.pumpAndSettle();
+
+      await fillValidProposalForm(tester);
+
+      // Pilih kategori, estimasi biaya, & indikator medan
+      final catChip = find.text('Alam & Geopark');
+      await tester.ensureVisible(catChip);
+      await tester.pumpAndSettle();
+      await tester.tap(catChip);
+      await tester.pumpAndSettle();
+
+      final costField = find.byKey(const Key('field_estimated_cost'));
+      await tester.ensureVisible(costField);
+      await tester.pumpAndSettle();
+      await tester.enterText(costField, '15000');
+
+      for (final chipLabel in [
+        'Mobil & Bus Pariwisata OK',
+        'Curam / Ekstrem',
+        'Blank Spot',
+        'Wajib Pemandu',
+      ]) {
+        final finder = find.text(chipLabel);
+        await tester.ensureVisible(finder);
+        await tester.pumpAndSettle();
+        await tester.tap(finder);
+        await tester.pumpAndSettle();
+      }
+
+      final submitButton = find.byKey(const Key('btn_submit_proposal'));
+      await tester.ensureVisible(submitButton);
+      await tester.pumpAndSettle();
+
+      await tester.tap(submitButton);
+      await tester.pumpAndSettle();
+
+      expect(capturedPost, isNotNull);
+      expect(capturedPost!.method, equals('POST'));
+      expect(capturedPost!.url.path, equals('/api/v1/destinations/hidden-gem'));
+      final payload = jsonDecode(capturedPost!.body) as Map<String, dynamic>;
+      expect(payload['name'], equals('Air Terjun Talang Asri'));
+      expect(payload['latitude'], closeTo(-0.3055, 0.0001));
+      expect(payload['longitude'], closeTo(100.3692, 0.0001));
+      expect(payload['cover_image'].toString(), startsWith('data:image/png;base64,'));
+      expect(payload['category'], equals('Alam & Geopark'));
+      expect(payload['estimated_cost'], equals(15000));
+      expect(
+        payload['tips_menjaga'],
+        equals('Bawa pulang sampah dan jangan merusak ekosistem air terjun.'),
+      );
+      expect(
+        payload['tips_adat'],
+        equals('Berpakaian sopan dan minta izin warga sekitar.'),
+      );
+      expect(payload['vehicle_access'], equals('Mobil & Bus Pariwisata OK'));
+      expect(payload['trekking_level'], equals('Curam / Ekstrem'));
+      expect(payload['cellular_signal'], equals('Blank Spot'));
+      expect(payload['guide_need'], equals('Wajib Pemandu'));
+      expect(submittedName, contains('Air Terjun Talang Asri'));
+      expect(find.byType(UsulDestinasiSheet), findsNothing);
+    });
+
+    testWidgets('shows error SnackBar and keeps sheet open when backend fails', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(800, 1600));
+      const user = UserProfile(
+        id: 'usr-fauzi-99',
+        phoneNumber: '+62 811-2233-4455',
+        fullName: 'Ahmad Fauzi',
+        role: 'tourist',
+      );
+      ApiConfig.setAuthSession(token: 'mock-jwt', user: user);
+
+      ApiClient.testHttpClient = MockClient((request) async {
+        return http.Response(
+          jsonEncode({
+            'status': 'error',
+            'message': 'Server sedang sibuk',
+          }),
+          500,
+          headers: {'content-type': 'application/json'},
+        );
+      });
+
+      String? submittedName;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: UsulDestinasiSheet(
+              onSubmitSuccess: (name) => submittedName = name,
+              onDetectGps: () async => (lat: -0.3055, lng: 100.3692),
+              onPickCoverImageBytes: (_) async => validPngBytes,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await fillValidProposalForm(tester);
+
+      final submitButton = find.byKey(const Key('btn_submit_proposal'));
+      await tester.ensureVisible(submitButton);
+      await tester.pumpAndSettle();
+
+      await tester.tap(submitButton);
+      await tester.pumpAndSettle();
+
+      expect(submittedName, isNull);
+      expect(find.byType(UsulDestinasiSheet), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(SnackBar),
+          matching: find.textContaining('Server sedang sibuk'),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets(
+      'blocks submit cleanly when name, description, GPS, or cover photo is missing (authenticated)',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(800, 1600));
+        const user = UserProfile(
+          id: 'usr-fauzi-99',
+          phoneNumber: '+62 811-2233-4455',
+          fullName: 'Ahmad Fauzi',
+          role: 'tourist',
+        );
+        ApiConfig.setAuthSession(token: 'mock-jwt', user: user);
+
+        bool httpCalled = false;
+        ApiClient.testHttpClient = MockClient((request) async {
+          httpCalled = true;
+          return http.Response('{}', 200);
+        });
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: UsulDestinasiSheet(
+                onDetectGps: () async => (lat: -0.3055, lng: 100.3692),
+                onPickCoverImageBytes: (_) async => validPngBytes,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final submitButton = find.byKey(const Key('btn_submit_proposal'));
+        await tester.ensureVisible(submitButton);
+        await tester.pumpAndSettle();
+
+        await tester.tap(submitButton);
+        await tester.pumpAndSettle();
+
+        expect(httpCalled, isFalse);
+        expect(find.byType(UsulDestinasiSheet), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('banner_form_error')),
+            matching: find.textContaining('Nama destinasi wajib diisi'),
+          ),
+          findsOneWidget,
+        );
+
+        // Isi nama, deskripsi, dan GPS namun tanpa foto cover
+        await tester.ensureVisible(find.byKey(const Key('field_dest_name')));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const Key('field_dest_name')),
+          'Bukit Cambai Baru',
+        );
+        await tester.enterText(
+          find.byKey(const Key('field_dest_desc')),
+          'Pemandangan danau kembar dari puncak bukit hijau.',
+        );
+        final gpsBtn = find.byKey(const Key('btn_detect_gps'));
+        await tester.ensureVisible(gpsBtn);
+        await tester.pumpAndSettle();
+        await tester.tap(gpsBtn);
+        await tester.pumpAndSettle();
+
+        await tester.ensureVisible(submitButton);
+        await tester.pumpAndSettle();
+        await tester.tap(submitButton);
+        await tester.pumpAndSettle();
+
+        expect(httpCalled, isFalse);
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('banner_form_error')),
+            matching: find.textContaining('Foto cover'),
+          ),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets(
+      'displays inline duplicate warning when backend returns 409 Conflict',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(800, 1600));
+        const user = UserProfile(
+          id: 'usr-fauzi-99',
+          phoneNumber: '+62 811-2233-4455',
+          fullName: 'Ahmad Fauzi',
+          role: 'tourist',
+        );
+        ApiConfig.setAuthSession(token: 'mock-jwt', user: user);
+
+        ApiClient.testHttpClient = MockClient((request) async {
+          return http.Response(
+            jsonEncode({
+              'status': 'error',
+              'code': 'DUPLICATE_DESTINATION',
+              'message':
+                  'Destinasi Air Terjun Talang Baru sudah terdaftar atau terlalu berdekatan (<= 200 m)',
+            }),
+            409,
+            headers: {'content-type': 'application/json'},
+          );
+        });
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: UsulDestinasiSheet(
+                onDetectGps: () async => (lat: -0.3055, lng: 100.3692),
+                onPickCoverImageBytes: (_) async => validPngBytes,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await fillValidProposalForm(tester);
+
+        final submitButton = find.byKey(const Key('btn_submit_proposal'));
+        await tester.ensureVisible(submitButton);
+        await tester.pumpAndSettle();
+
+        await tester.tap(submitButton);
+        await tester.pumpAndSettle();
+
+        expect(find.byType(UsulDestinasiSheet), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('banner_duplicate_error')),
+            matching: find.textContaining('sudah terdaftar atau terlalu berdekatan'),
+          ),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets(
+      'shows Riwayat Usulan Saya with rejected admin_notes',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(800, 1600));
+        const user = UserProfile(
+          id: 'usr-fauzi-99',
+          phoneNumber: '+62 811-2233-4455',
+          fullName: 'Ahmad Fauzi',
+          role: 'tourist',
+        );
+        ApiConfig.setAuthSession(token: 'mock-jwt', user: user);
+
+        ApiClient.testHttpClient = MockClient((request) async {
+          if (request.method == 'GET' &&
+              request.url.path == '/api/v1/destinations/my-submissions') {
+            return http.Response(
+              jsonEncode({
+                'status': 'success',
+                'total': 2,
+                'destinations': [
+                  {
+                    'id': 'dest-sub-1',
+                    'name': 'Pantai Tersembunyi Painan',
+                    'city_regency': 'Kab. Pesisir Selatan',
+                    'category': 'Hidden Gem',
+                    'verification_status': 'rejected',
+                    'admin_notes': 'Koordinat GPS berada di tengah laut, mohon perbaiki.',
+                    'contributor_name': 'Ahmad Fauzi',
+                  },
+                  {
+                    'id': 'dest-sub-2',
+                    'name': 'Ngalau Batu Putih',
+                    'city_regency': 'Kab. Lima Puluh Kota',
+                    'category': 'Alam & Geopark',
+                    'verification_status': 'pending',
+                    'admin_notes': '',
+                    'contributor_name': 'Ahmad Fauzi',
+                  },
+                ],
+              }),
+              200,
+              headers: {'content-type': 'application/json'},
+            );
+          }
+          return http.Response('{}', 404);
+        });
+
+        await tester.pumpWidget(
+          const MaterialApp(
+            home: Scaffold(
+              body: UsulDestinasiSheet(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const Key('tab_riwayat_usulan')));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Pantai Tersembunyi Painan'), findsOneWidget);
+        expect(find.text('Ditolak'), findsOneWidget);
+        expect(
+          find.text('Koordinat GPS berada di tengah laut, mohon perbaiki.'),
+          findsOneWidget,
+        );
+        expect(find.text('Ngalau Batu Putih'), findsOneWidget);
+        expect(find.text('Menunggu'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'rejects oversized cover photo exceeding 2 MB and shows preview for valid photo',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(800, 1600));
+        const user = UserProfile(
+          id: 'usr-fauzi-99',
+          phoneNumber: '+62 811-2233-4455',
+          fullName: 'Ahmad Fauzi',
+          role: 'tourist',
+        );
+        ApiConfig.setAuthSession(token: 'mock-jwt', user: user);
+
+        bool returnOversized = true;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: UsulDestinasiSheet(
+                onPickCoverImageBytes: (_) async => returnOversized
+                    ? Uint8List(kMaxReviewPhotoBytes + 16)
+                    : validPngBytes,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final photoBtn = find.byKey(const Key('btn_pick_cover_gallery'));
+        await tester.scrollUntilVisible(
+          photoBtn,
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(photoBtn);
+        await tester.pumpAndSettle();
+
+        expect(
+          find.textContaining('Ukuran foto melebihi batas 2 MB'),
+          findsOneWidget,
+        );
+        expect(find.byType(ReviewPhotoImage), findsNothing);
+
+        returnOversized = false;
+        await tester.tap(photoBtn);
+        await tester.pumpAndSettle();
+
+        expect(find.byType(ReviewPhotoImage), findsOneWidget);
+      },
+    );
+  });
+}

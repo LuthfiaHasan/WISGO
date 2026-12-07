@@ -27,17 +27,23 @@ dependencies:
   audioplayers: ^6.1.0
   flutter_tts: ^4.2.2
   url_launcher: ^6.3.3
-  image_picker: ^1.1.2
+  image_picker: ^1.2.4
   connectivity_plus: ^6.1.3
   geolocator: ^13.0.2
+  mobile_scanner: ^7.5.0
   path_provider: ^2.1.5
   share_plus: ^10.1.4
-  shared_preferences: ^2.3.3
+  shared_preferences: ^2.3.5
   web: ^1.1.0
   webview_flutter: ^4.10.0
   pdf: ^3.13.1
   printing: ^5.15.1
   qr_flutter: ^4.1.0
+
+  # Push Notification & Preferensi Lokal (Android FCM)
+  firebase_core: ^3.12.1
+  firebase_messaging: ^15.2.4
+  flutter_local_notifications: ^18.0.1
 
 dev_dependencies:
   flutter_test:

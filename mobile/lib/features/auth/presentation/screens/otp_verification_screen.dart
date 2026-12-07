@@ -2,8 +2,11 @@ import 'dart:async';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../../../../core/network/api_config.dart';
+import '../../../../core/services/api_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../services/auth_session.dart';
+import '../../../saved/presentation/screens/saved_places_screen.dart';
 import 'complete_profile_screen.dart';
 
 /// Layar 4: Verifikasi Kode OTP 4 Digit via WhatsApp
@@ -36,6 +39,7 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
   late final List<TextEditingController> _controllers;
   late final List<FocusNode> _focusNodes;
 
+  String? _activeDevOtp;
   bool _showWaBanner = false;
   bool _isVerifying = false;
   int _otpSecondsLeft = 57;
@@ -46,6 +50,10 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
   @override
   void initState() {
     super.initState();
+    _activeDevOtp =
+        (widget.devOtpCode != null && widget.devOtpCode!.trim().isNotEmpty)
+            ? widget.devOtpCode!.trim()
+            : null;
     _startOtpCountdown();
 
     _controllers = List.generate(4, (_) => TextEditingController());
@@ -76,12 +84,14 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
       }
     });
 
-    // Munculkan simulasi banner pesan WhatsApp resmi setelah 600ms
-    _bannerDelayTimer = Timer(const Duration(milliseconds: 600), () {
-      if (mounted) {
-        setState(() => _showWaBanner = true);
-      }
-    });
+    // Tampilkan banner notifikasi WhatsApp dev bila backend/pengujian menyediakan devOtpCode
+    if (_activeDevOtp != null) {
+      _bannerDelayTimer = Timer(const Duration(milliseconds: 600), () {
+        if (mounted) {
+          setState(() => _showWaBanner = true);
+        }
+      });
+    }
   }
 
   void _startOtpCountdown() {
@@ -96,12 +106,54 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
     });
   }
 
-  void _triggerOtpNotification() {
-    setState(() {
-      _showWaBanner = true;
-      _otpSecondsLeft = 57;
-    });
+  Future<void> _triggerOtpNotification() async {
     _startOtpCountdown();
+    final response = await ApiService.requestOtp(
+      phoneNumber: widget.canonicalPhone ?? widget.phoneNumber,
+    );
+    if (!mounted) return;
+    final refreshedDevOtp = response.data is Map
+        ? response.data['otp_code_dev']?.toString().trim()
+        : null;
+    if (refreshedDevOtp != null && refreshedDevOtp.isNotEmpty) {
+      setState(() {
+        _activeDevOtp = refreshedDevOtp;
+        _showWaBanner = true;
+      });
+      return;
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor: AppColors.forest,
+        behavior: SnackBarBehavior.floating,
+        margin: const EdgeInsets.all(16),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        content: const Row(
+          children: [
+            Icon(Icons.info_outline_rounded, color: Colors.white, size: 20),
+            SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                'Kode OTP baru telah dicetak di Log Terminal backend Go.',
+                style: TextStyle(fontWeight: FontWeight.w600, color: Colors.white, fontSize: 13),
+              ),
+            ),
+          ],
+        ),
+        duration: const Duration(seconds: 3),
+      ),
+    );
+  }
+
+  void _autoFillOtp(String code) {
+    final digits = code.replaceAll(RegExp(r'\D'), '');
+    for (int i = 0; i < 4; i++) {
+      _controllers[i].text = i < digits.length ? digits[i] : '';
+    }
+    _focusNodes.last.unfocus();
+    setState(() {
+      _showWaBanner = false;
+    });
   }
 
   void _onDigitChanged(int index, String value) {
@@ -113,9 +165,6 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
       }
       if (digits.length >= 4) {
         _focusNodes.last.unfocus();
-        setState(() {});
-        _verifyOtpAndFinish();
-        return;
       } else {
         final nextIndex = digits.length.clamp(0, 3);
         _focusNodes[nextIndex].requestFocus();
@@ -133,26 +182,20 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
     }
 
     setState(() {});
-
-    if (_isComplete) {
-      _verifyOtpAndFinish();
-    }
-  }
-
-  void _autoFillOtp(String code) {
-    final chars = code.split('');
-    for (int i = 0; i < 4; i++) {
-      _controllers[i].text = i < chars.length ? chars[i] : '';
-    }
-    _focusNodes.last.unfocus();
-    setState(() {
-      _showWaBanner = false;
-    });
   }
 
   bool get _isComplete => _controllers.every((c) => c.text.isNotEmpty);
 
-  void _verifyOtpAndFinish() {
+  void _clearOtpInputs() {
+    for (final c in _controllers) {
+      c.clear();
+    }
+    if (mounted) {
+      _focusNodes[0].requestFocus();
+    }
+  }
+
+  Future<void> _verifyOtpAndFinish() async {
     if (!_isComplete || _isVerifying) return;
     setState(() => _isVerifying = true);
 
@@ -160,23 +203,177 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
       f.unfocus();
     }
 
-    Future.delayed(const Duration(milliseconds: 400), () {
+    final otpCode = _controllers.map((c) => c.text).join();
+    try {
+      final response = await ApiService.verifyOtp(
+        phoneNumber: widget.phoneNumber,
+        otpCode: otpCode,
+        fullName: widget.userName,
+      );
+
       if (!mounted) return;
-      setState(() => _isVerifying = false);
-      AuthSession.instance.setAuthenticatedUser(
-        name: widget.userName ?? 'Wisatawan WISGO',
-        phone: widget.phoneNumber,
-        isProfileComplete: false,
-      );
-      Navigator.of(context).pushAndRemoveUntil(
-        MaterialPageRoute(
-          builder: (_) => CompleteProfileScreen(
-            phoneNumber: widget.phoneNumber,
+
+      if (response.isSuccess) {
+        _countdownTimer?.cancel();
+        setState(() => _isVerifying = false);
+
+        final apiUser = ApiConfig.currentUser;
+        final rawBackendName = apiUser?.fullName.trim() ?? '';
+        const placeholderNames = <String>{
+          '',
+          'Wisatawan',
+          'Wisatawan WISGO',
+          'Wisatawan Ranah Minang',
+          'Vendor Event Ranah Minang',
+        };
+        final needsProfileCompletion = ApiService.lastVerifyHasProfileCompleteFlag
+            ? !ApiService.lastVerifyProfileComplete
+            : (placeholderNames.contains(rawBackendName) &&
+                (widget.userName?.trim().isEmpty ?? true));
+
+        final displayName = rawBackendName.isNotEmpty
+            ? rawBackendName
+            : (widget.userName?.trim().isNotEmpty == true
+                ? widget.userName!.trim()
+                : 'Wisatawan');
+
+        if (apiUser != null) {
+          AuthSession.instance.syncFromApiUser(
+            apiUser,
+            phoneFallback: widget.phoneNumber,
+            isProfileComplete: !needsProfileCompletion,
+          );
+        } else {
+          AuthSession.instance.setAuthenticatedUser(
+            name: displayName,
+            phone: widget.phoneNumber,
+            isProfileComplete: !needsProfileCompletion,
+          );
+        }
+
+        if (needsProfileCompletion) {
+          final canReturnToCaller = Navigator.of(context).canPop();
+          if (canReturnToCaller) {
+            await Navigator.of(context).push<bool>(
+              MaterialPageRoute<bool>(
+                builder: (_) => CompleteProfileScreen(
+                  phoneNumber: widget.phoneNumber,
+                  returnResultOnFinish: true,
+                ),
+              ),
+            );
+            if (!mounted) return;
+            if (Navigator.of(context).canPop()) {
+              Navigator.of(context).pop(true);
+            }
+          } else {
+            Navigator.of(context).pushAndRemoveUntil(
+              MaterialPageRoute(
+                builder: (_) => CompleteProfileScreen(
+                  phoneNumber: widget.phoneNumber,
+                ),
+              ),
+              (route) => false,
+            );
+          }
+          return;
+        }
+
+        final messenger = ScaffoldMessenger.of(context);
+        messenger.clearSnackBars();
+        messenger.showSnackBar(
+          SnackBar(
+            backgroundColor: AppColors.forest,
+            behavior: SnackBarBehavior.floating,
+            margin: const EdgeInsets.all(16),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            content: Row(
+              children: [
+                const Icon(Icons.check_circle_outline_rounded, color: Colors.white, size: 20),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    'Selamat Datang, $displayName!',
+                    style: const TextStyle(fontWeight: FontWeight.w700, color: Colors.white, fontSize: 14),
+                  ),
+                ),
+              ],
+            ),
+            duration: const Duration(seconds: 2),
           ),
+        );
+
+        if (Navigator.of(context).canPop()) {
+          Navigator.of(context).pop(true);
+        } else {
+          Navigator.of(context).pushReplacement(
+            MaterialPageRoute(
+              builder: (_) => const SavedPlacesScreen(
+                initialOfflineMode: false,
+                initialLoading: false,
+              ),
+            ),
+          );
+        }
+      } else {
+        setState(() {
+          _clearOtpInputs();
+          _isVerifying = false;
+        });
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: Colors.red.shade800,
+            behavior: SnackBarBehavior.floating,
+            margin: const EdgeInsets.all(16),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            content: Row(
+              children: [
+                const Icon(Icons.error_outline_rounded, color: Colors.white, size: 20),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    response.message.isNotEmpty
+                        ? response.message
+                        : 'Kode OTP tidak valid atau telah kadaluarsa. Silakan periksa log terminal backend.',
+                    style: const TextStyle(fontWeight: FontWeight.w600, color: Colors.white, fontSize: 13),
+                  ),
+                ),
+              ],
+            ),
+            duration: const Duration(seconds: 3),
+          ),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _clearOtpInputs();
+        _isVerifying = false;
+      });
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: Colors.red.shade800,
+          behavior: SnackBarBehavior.floating,
+          margin: const EdgeInsets.all(16),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          content: Row(
+            children: [
+              const Icon(Icons.wifi_off_rounded, color: Colors.white, size: 20),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  'Gagal memverifikasi OTP: $e',
+                  style: const TextStyle(fontWeight: FontWeight.w600, color: Colors.white, fontSize: 13),
+                ),
+              ),
+            ],
+          ),
+          duration: const Duration(seconds: 3),
         ),
-        (route) => false,
       );
-    });
+    }
   }
 
   @override
@@ -484,6 +681,11 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
                                           ),
                                           onChanged: (val) =>
                                               _onDigitChanged(index, val),
+                                          onFieldSubmitted: (_) {
+                                            if (_isComplete && !_isVerifying) {
+                                              _verifyOtpAndFinish();
+                                            }
+                                          },
                                         ),
                                       ],
                                     ),
@@ -493,11 +695,11 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
                             }),
                           ),
 
-                          if (widget.devOtpCode != null) ...[
+                          if (_activeDevOtp != null) ...[
                             const SizedBox(height: 12),
                             Center(
                               child: TextButton.icon(
-                                onPressed: () => _autoFillOtp(widget.devOtpCode!),
+                                onPressed: () => _autoFillOtp(_activeDevOtp!),
                                 icon: const Icon(Icons.flash_on_rounded, size: 16),
                                 label: const Text('Isi Otomatis'),
                                 style: TextButton.styleFrom(
@@ -601,101 +803,103 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
               ),
             ),
           ),
-
-          // 5. Simulasi Pesan Masuk WhatsApp Resmi (Slide Down Animation)
-          AnimatedPositioned(
-            duration: const Duration(milliseconds: 380),
-            curve: Curves.easeOutCubic,
-            top: _showWaBanner ? 16 : -120,
-            left: 16,
-            right: 16,
-            child: SafeArea(
-              child: Material(
-                elevation: 8,
-                borderRadius: BorderRadius.circular(18),
-                shadowColor: AppColors.ink.withValues(alpha: 0.25),
-                color: AppColors.forest,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 12,
-                  ),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(18),
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.25),
-                      width: 1.0,
+          // 5. Banner Pesan Masuk WhatsApp Resmi (tampil saat backend/test memberi devOtpCode)
+          if (_activeDevOtp != null)
+            AnimatedPositioned(
+              duration: const Duration(milliseconds: 380),
+              curve: Curves.easeOutCubic,
+              top: _showWaBanner ? 16 : -120,
+              left: 16,
+              right: 16,
+              child: SafeArea(
+                child: Material(
+                  elevation: 8,
+                  borderRadius: BorderRadius.circular(18),
+                  shadowColor: AppColors.ink.withValues(alpha: 0.25),
+                  color: AppColors.forest,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 12,
                     ),
-                  ),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 36,
-                        height: 36,
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.16),
-                          shape: BoxShape.circle,
-                        ),
-                        child: const Icon(
-                          Icons.chat_bubble_rounded,
-                          color: Colors.white,
-                          size: 18,
-                        ),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.25),
+                        width: 1.0,
                       ),
-                      const SizedBox(width: 12),
-                      const Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'WhatsApp • Resmi WISGO',
-                              style: TextStyle(
-                                color: Colors.white70,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
+                    ),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 36,
+                          height: 36,
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.16),
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(
+                            Icons.chat_bubble_rounded,
+                            color: Colors.white,
+                            size: 18,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'WhatsApp • Resmi WISGO',
+                                style: TextStyle(
+                                  color: Colors.white70,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
-                            ),
-                            SizedBox(height: 2),
-                            Text(
-                              'Kode OTP Anda: 2486',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 14,
-                                fontWeight: FontWeight.w700,
+                              const SizedBox(height: 2),
+                              Text(
+                                'Kode OTP Anda: $_activeDevOtp',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
+                            ],
+                          ),
+                        ),
+                        ElevatedButton(
+                          onPressed: () => _autoFillOtp(_activeDevOtp!),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.cream,
+                            foregroundColor: AppColors.forest,
+                            elevation: 0,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 6,
                             ),
-                          ],
-                        ),
-                      ),
-                      ElevatedButton(
-                        onPressed: () => _autoFillOtp('2486'),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.cream,
-                          foregroundColor: AppColors.forest,
-                          elevation: 0,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 6,
+                            minimumSize: Size.zero,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
                           ),
-                          minimumSize: Size.zero,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
+                          child: const Text(
+                            'Gunakan Kode',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
                         ),
-                        child: const Text(
-                          'Gunakan Kode',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
         ],
       ),
     );

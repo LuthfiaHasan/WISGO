@@ -22,6 +22,7 @@ class NewlyAddedDestinationsSection extends StatefulWidget {
   final void Function(ApprovedDestinationAnnouncement item) onTapDestination;
   final void Function(ApprovedDestinationAnnouncement item) onToggleBookmark;
   final double? Function(ApprovedDestinationAnnouncement item) distanceKmResolver;
+  final double radiusKm;
 
   const NewlyAddedDestinationsSection({
     super.key,
@@ -30,6 +31,7 @@ class NewlyAddedDestinationsSection extends StatefulWidget {
     required this.onTapDestination,
     required this.onToggleBookmark,
     required this.distanceKmResolver,
+    this.radiusKm = 100.0,
   });
 
   @override
@@ -164,18 +166,18 @@ class _NewlyAddedDestinationsSectionState
                   borderRadius: BorderRadius.circular(999),
                   border: Border.all(color: AppColors.sageBorder),
                 ),
-                child: const Row(
+                child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(
+                    const Icon(
                       Icons.radar_rounded,
                       size: 11.5,
                       color: AppColors.forest,
                     ),
-                    SizedBox(width: 3.5),
+                    const SizedBox(width: 3.5),
                     Text(
-                      '≤ 100 km',
-                      style: TextStyle(
+                      '≤ ${widget.radiusKm.round()} km',
+                      style: const TextStyle(
                         fontSize: 10,
                         fontWeight: FontWeight.w800,
                         color: AppColors.forest,

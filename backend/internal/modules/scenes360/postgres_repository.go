@@ -4,6 +4,8 @@ import (
 	"database/sql"
 	"strings"
 
+	"github.com/lib/pq"
+
 	"github.com/LuthfiaHasan/WISGO/backend/internal/models"
 )
 
@@ -33,49 +35,62 @@ func (r *postgresRepository) GetScenes360ByDestinationID(destID, destName, cityR
 	if err != nil {
 		return r.fallback.GetScenes360ByDestinationID(destID, destName, cityRegency)
 	}
-	defer rows.Close()
 
 	var scenes []models.Scene360
+	var sceneIDs []string
 	for rows.Next() {
 		var sc models.Scene360
 		if err := rows.Scan(
 			&sc.ID, &sc.DestinationID, &sc.Title, &sc.Type, &sc.PanoramaURL, &sc.UploadFormat,
 			&sc.SpatialAudioURL, &sc.InitialPitch, &sc.InitialYaw, &sc.IsDefaultScene,
 		); err == nil {
-			sc.Hotspots = r.loadHotspots(sc.ID)
 			scenes = append(scenes, sc)
+			sceneIDs = append(sceneIDs, sc.ID)
 		}
 	}
+	// Tutup cursor induk sebelum menjalankan batch query hotspots (anti pool starvation)
+	_ = rows.Close()
 
 	if len(scenes) == 0 {
 		return r.fallback.GetScenes360ByDestinationID(destID, destName, cityRegency)
 	}
+
+	hotspotsMap := r.loadHotspotsBatch(sceneIDs)
+	for i := range scenes {
+		scenes[i].Hotspots = hotspotsMap[scenes[i].ID]
+	}
 	return scenes
 }
 
-func (r *postgresRepository) loadHotspots(sceneID string) []models.Hotspot360 {
+// loadHotspotsBatch memuat seluruh pin hotspot untuk banyak scene sekaligus dalam 1 SQL query (anti N+1).
+func (r *postgresRepository) loadHotspotsBatch(sceneIDs []string) map[string][]models.Hotspot360 {
+	result := make(map[string][]models.Hotspot360, len(sceneIDs))
+	if len(sceneIDs) == 0 {
+		return result
+	}
+
+	idArray := pq.Array(sceneIDs)
 	rows, err := r.db.Query(`
 		SELECT id, scene_id, pin_type, COALESCE(color_radar, '#2563EB'), pitch, yaw, title,
 		       COALESCE(target_ref, ''), COALESCE(voice_text, ''), COALESCE(description, '')
 		FROM panorama_hotspots
-		WHERE scene_id = $1
+		WHERE scene_id = ANY($1)
 		ORDER BY id ASC;
-	`, sceneID)
+	`, idArray)
 	if err != nil {
 		rows, err = r.db.Query(`
 			SELECT id, scene_id, pin_type, COALESCE(color_token, '#2563EB'), pitch, yaw, title,
 			       COALESCE(target_ref, ''), COALESCE(audio_url, ''), COALESCE(description, '')
 			FROM panorama_hotspots
-			WHERE scene_id = $1
+			WHERE scene_id = ANY($1)
 			ORDER BY id ASC;
-		`, sceneID)
+		`, idArray)
 	}
 	if err != nil {
-		return nil
+		return result
 	}
 	defer rows.Close()
 
-	var pins []models.Hotspot360
 	for rows.Next() {
 		var p models.Hotspot360
 		if err := rows.Scan(
@@ -84,10 +99,10 @@ func (r *postgresRepository) loadHotspots(sceneID string) []models.Hotspot360 {
 		); err == nil {
 			p.ColorRadar = p.ColorToken
 			p.AudioURL = p.VoiceText
-			pins = append(pins, p)
+			result[p.SceneID] = append(result[p.SceneID], p)
 		}
 	}
-	return pins
+	return result
 }
 
 func (r *postgresRepository) AddScene360CMS(scene models.Scene360) models.Scene360 {
@@ -149,7 +164,7 @@ func (r *postgresRepository) FindSceneByID(sceneID string) (*models.Scene360, er
 }
 
 func (r *postgresRepository) GetHotspotsBySceneID(sceneID string) ([]models.Hotspot360, error) {
-	pins := r.loadHotspots(sceneID)
+	pins := r.loadHotspotsBatch([]string{sceneID})[sceneID]
 	if len(pins) > 0 {
 		return pins, nil
 	}

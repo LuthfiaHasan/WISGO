@@ -58,16 +58,22 @@ type weatherAPIResponse struct {
 type weatherCacheItem struct {
 	info      *models.WeatherInfo
 	timestamp time.Time
+	expiresAt time.Time
 }
 
 var (
-	weatherCacheMu sync.RWMutex
-	weatherCache   = make(map[string]weatherCacheItem)
+	weatherCacheMu  sync.RWMutex
+	weatherCache    = make(map[string]weatherCacheItem)
+	weatherInFlight = make(map[string]bool)
+	weatherWarmSem  = make(chan struct{}, 4)
 	// Timeout untuk pemanggilan WeatherAPI agar non-blocking & responsif
 	weatherHTTPClient = &http.Client{Timeout: 3 * time.Second}
 )
 
-const weatherCacheTTL = 10 * time.Minute
+const (
+	weatherCacheTTL    = 10 * time.Minute
+	weatherFallbackTTL = 2 * time.Minute
+)
 
 func getWeatherAPIKey() string {
 	if key := strings.TrimSpace(os.Getenv("WEATHER_API_KEY")); key != "" {
@@ -148,21 +154,74 @@ func MapWMOCodeToCondition(code int) (condition string, weatherStatus string, al
 }
 
 // GetRealtimeWeather mengambil data cuaca langsung dari WeatherAPI.com Live API
-// Dilengkapi cache memori 10 menit dan fallback lokal jika offline/gagal.
+// Dilengkapi cache memori 10 menit (dan cache fallback 2 menit jika timeout/offline).
 func GetRealtimeWeather(lat, lng float64, cityRegency string) *models.WeatherInfo {
 	if lat == 0 && lng == 0 {
 		lat, lng = GetCoordsForCity(cityRegency)
 	}
 
 	cacheKey := fmt.Sprintf("%.2f,%.2f", lat, lng)
+	now := time.Now()
 	weatherCacheMu.RLock()
 	cached, ok := weatherCache[cacheKey]
 	weatherCacheMu.RUnlock()
 
-	if ok && time.Since(cached.timestamp) < weatherCacheTTL {
+	if ok && ((!cached.expiresAt.IsZero() && now.Before(cached.expiresAt)) || (cached.expiresAt.IsZero() && time.Since(cached.timestamp) < weatherCacheTTL)) {
 		return cached.info
 	}
 
+	return fetchAndCacheWeather(lat, lng, cityRegency, cacheKey)
+}
+
+// GetCachedOrFallbackWeather dipakai oleh endpoint list (GET /api/v1/destinations)
+// agar tidak memblokir respons dengan N panggilan HTTP sekuensial ke WeatherAPI.
+// Bila cache belum ada/kedaluwarsa, fallback regional langsung dikembalikan sambil
+// memanaskan cache secara paralel & terdeduplikasi di background.
+func GetCachedOrFallbackWeather(lat, lng float64, cityRegency string) *models.WeatherInfo {
+	if lat == 0 && lng == 0 {
+		lat, lng = GetCoordsForCity(cityRegency)
+	}
+
+	cacheKey := fmt.Sprintf("%.2f,%.2f", lat, lng)
+	now := time.Now()
+	weatherCacheMu.RLock()
+	cached, ok := weatherCache[cacheKey]
+	weatherCacheMu.RUnlock()
+
+	if ok && ((!cached.expiresAt.IsZero() && now.Before(cached.expiresAt)) || (cached.expiresAt.IsZero() && time.Since(cached.timestamp) < weatherCacheTTL)) {
+		return cached.info
+	}
+
+	triggerWeatherWarmAsync(lat, lng, cityRegency, cacheKey)
+	return GetRegionalFallbackWeather(cityRegency)
+}
+
+func triggerWeatherWarmAsync(lat, lng float64, cityRegency, cacheKey string) {
+	weatherCacheMu.Lock()
+	if weatherInFlight[cacheKey] {
+		weatherCacheMu.Unlock()
+		return
+	}
+	weatherInFlight[cacheKey] = true
+	weatherCacheMu.Unlock()
+
+	go func() {
+		defer func() {
+			weatherCacheMu.Lock()
+			delete(weatherInFlight, cacheKey)
+			weatherCacheMu.Unlock()
+		}()
+		select {
+		case weatherWarmSem <- struct{}{}:
+			defer func() { <-weatherWarmSem }()
+			fetchAndCacheWeather(lat, lng, cityRegency, cacheKey)
+		default:
+			// Lewati warm jika 4 slot background sudah penuh; request berikutnya akan mencoba lagi
+		}
+	}()
+}
+
+func fetchAndCacheWeather(lat, lng float64, cityRegency, cacheKey string) *models.WeatherInfo {
 	apiKey := getWeatherAPIKey()
 	apiURL := fmt.Sprintf(
 		"https://api.weatherapi.com/v1/forecast.json?key=%s&q=%.4f,%.4f&days=1&aqi=no&alerts=no",
@@ -183,7 +242,8 @@ func GetRealtimeWeather(lat, lng float64, cityRegency string) *models.WeatherInf
 			}
 
 			forecastStr := fmt.Sprintf("Suhu aktual %.1f°C dengan kondisi %s. Kecepatan angin %d km/j.", wResp.Current.TempC, cond, wind)
-			nowStr := time.Now().Format("15:04 WIB, 02 Jan 2006")
+			now := time.Now()
+			nowStr := now.Format("15:04 WIB, 02 Jan 2006")
 
 			info := &models.WeatherInfo{
 				CityRegency:     cityRegency,
@@ -202,7 +262,8 @@ func GetRealtimeWeather(lat, lng float64, cityRegency string) *models.WeatherInf
 			weatherCacheMu.Lock()
 			weatherCache[cacheKey] = weatherCacheItem{
 				info:      info,
-				timestamp: time.Now(),
+				timestamp: now,
+				expiresAt: now.Add(weatherCacheTTL),
 			}
 			weatherCacheMu.Unlock()
 
@@ -211,7 +272,17 @@ func GetRealtimeWeather(lat, lng float64, cityRegency string) *models.WeatherInf
 	}
 
 	// Fallback ke profil cuaca regional jika koneksi offline / WeatherAPI timeout
-	return GetRegionalFallbackWeather(cityRegency)
+	// Cache selama 2 menit agar tidak memicu retry blocking berulang saat offline.
+	fb := GetRegionalFallbackWeather(cityRegency)
+	now := time.Now()
+	weatherCacheMu.Lock()
+	weatherCache[cacheKey] = weatherCacheItem{
+		info:      fb,
+		timestamp: now,
+		expiresAt: now.Add(weatherFallbackTTL),
+	}
+	weatherCacheMu.Unlock()
+	return fb
 }
 
 // GetRealtimeWeatherForCity pembungkus untuk kompatibilitas mundur

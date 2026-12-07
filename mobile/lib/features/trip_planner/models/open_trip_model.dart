@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../fair_price/data/models/fair_price_tariff_model.dart';
 
 /// Peran pengguna aktif pada fitur Trip Go (Wisatawan/Peserta vs Penyelenggara/Host)
 enum TripGoRole {
@@ -80,21 +81,120 @@ class VerifiedOrganizer {
   });
 }
 
-/// Model Kebutuhan Perjalanan (Item 1 Trip Planner)
+/// Model Kategori Master Dinamis (sinkron dengan tabel master `categories` BE-2 / Admin)
+class MasterCategoryOption {
+  final String id;
+  final String slug;
+  final String name;
+  final String moduleType;
+  final String description;
+  final String colorHex;
+  final int sortOrder;
+
+  const MasterCategoryOption({
+    required this.id,
+    this.slug = '',
+    required this.name,
+    required this.moduleType,
+    this.description = '',
+    this.colorHex = '',
+    this.sortOrder = 0,
+  });
+
+  factory MasterCategoryOption.fromJson(Map<String, dynamic> json) {
+    final rawSort = json['sort_order'];
+    final parsedSort = rawSort is num
+        ? rawSort.toInt()
+        : (int.tryParse('${rawSort ?? ''}') ?? 0);
+    return MasterCategoryOption(
+      id: (json['id'] ?? '').toString().trim(),
+      slug: (json['slug'] ?? '').toString().trim(),
+      name: (json['name'] ?? '').toString().trim(),
+      moduleType: (json['module_type'] ?? '').toString().trim(),
+      description: (json['description'] ?? '').toString().trim(),
+      colorHex: (json['color_hex'] ?? '').toString().trim(),
+      sortOrder: parsedSort,
+    );
+  }
+}
+
+/// Daftar nama kategori default Kesiapan Trip (backward-compatible constant)
+const List<String> kReadinessCategories = [
+  'Transportasi',
+  'Perizinan',
+  'Akomodasi',
+  'Logistik',
+  'Keamanan',
+];
+
+/// Fallback lokal 5 kategori Kesiapan Trip saat offline (sinkron dengan seeder DB `trip_readiness`)
+const List<MasterCategoryOption> kDefaultReadinessCategories = [
+  MasterCategoryOption(id: 'cat_rdy_transportasi', slug: 'transportasi', name: 'Transportasi', moduleType: 'trip_readiness', sortOrder: 1),
+  MasterCategoryOption(id: 'cat_rdy_perizinan', slug: 'perizinan', name: 'Perizinan', moduleType: 'trip_readiness', sortOrder: 2),
+  MasterCategoryOption(id: 'cat_rdy_akomodasi', slug: 'akomodasi', name: 'Akomodasi', moduleType: 'trip_readiness', sortOrder: 3),
+  MasterCategoryOption(id: 'cat_rdy_logistik', slug: 'logistik', name: 'Logistik', moduleType: 'trip_readiness', sortOrder: 4),
+  MasterCategoryOption(id: 'cat_rdy_keamanan', slug: 'keamanan', name: 'Keamanan', moduleType: 'trip_readiness', sortOrder: 5),
+];
+
+/// Fallback lokal 5 kategori Barang Bawaan saat offline (sinkron dengan seeder DB `trip_packing`)
+const List<MasterCategoryOption> kDefaultPackingCategories = [
+  MasterCategoryOption(id: 'cat_pck_pakaian', slug: 'pakaian-alas-kaki', name: 'Pakaian & Alas Kaki', moduleType: 'trip_packing', sortOrder: 1),
+  MasterCategoryOption(id: 'cat_pck_kesehatan', slug: 'kesehatan-p3k', name: 'Kesehatan & P3K', moduleType: 'trip_packing', sortOrder: 2),
+  MasterCategoryOption(id: 'cat_pck_elektronik', slug: 'elektronik-gadget', name: 'Elektronik & Gadget', moduleType: 'trip_packing', sortOrder: 3),
+  MasterCategoryOption(id: 'cat_pck_dokumen', slug: 'dokumen-ibadah', name: 'Dokumen & Ibadah', moduleType: 'trip_packing', sortOrder: 4),
+  MasterCategoryOption(id: 'cat_pck_lainnya', slug: 'lainnya', name: 'Lainnya', moduleType: 'trip_packing', sortOrder: 5),
+];
+
+/// Model Kesiapan Operasional Perjalanan (Item 1 Trip Planner — Host-Only)
 class TripReadinessItem {
   final String id;
   final String title;
   final String description;
   bool isDone;
-  final String category; // 'Transportasi', 'Perizinan', 'Akomodasi', 'Logistik', 'Keamanan'
+  final String categoryId;
+  final String category; // Dinamis dari tabel master categories (module_type: trip_readiness)
 
   TripReadinessItem({
     required this.id,
     required this.title,
     required this.description,
     this.isDone = false,
+    this.categoryId = '',
     required this.category,
   });
+
+  factory TripReadinessItem.fromBackendJson(Map<String, dynamic> json) {
+    final rawCatId = (json['category_id'] ?? '').toString().trim();
+    final rawCat = (json['category'] ?? '').toString().trim();
+    final isKnownLocal = kReadinessCategories.any(
+      (c) => c.toLowerCase() == rawCat.toLowerCase(),
+    );
+    final resolvedCat = rawCat.isEmpty
+        ? 'Logistik'
+        : (rawCatId.isNotEmpty || isKnownLocal ? rawCat : 'Logistik');
+    final rawDone = json['is_done'];
+    final parsedDone = rawDone is bool ? rawDone : false;
+    return TripReadinessItem(
+      id: (json['id'] ?? '').toString().trim(),
+      title: (json['title'] ?? '').toString().trim(),
+      description: (json['description'] ?? '').toString().trim(),
+      categoryId: rawCatId,
+      category: resolvedCat,
+      isDone: parsedDone,
+    );
+  }
+
+  Map<String, dynamic> toBackendJson({int? sortOrder}) {
+    return {
+      if (id.isNotEmpty) 'id': id,
+      if (sortOrder != null) 'sort_order': sortOrder,
+      'title': title,
+      'description': description,
+      if (categoryId.isNotEmpty) 'category_id': categoryId,
+      'category': category,
+      'is_done': isDone,
+    };
+  }
 }
 
 /// Model Pembagian Jobdesk Tim (Item 2 Trip Planner)
@@ -118,25 +218,137 @@ class TripJobdeskItem {
   });
 }
 
-/// Model Checklist Barang Bawaan Peserta (Item 3 Trip Planner)
+/// Model Checklist Barang Bawaan Peserta (Daftar Host + Bukti Konfirmasi Peserta)
 class TripPackingItem {
   final String id;
-  final String category; // 'Pakaian & Alas Kaki', 'Kesehatan & P3K', 'Elektronik & Gadget', 'Dokumen & Ibadah'
+  final String categoryId;
+  final String category; // Dinamis dari tabel master categories (module_type: trip_packing)
   final String itemName;
   final String notes;
+  final bool isRequired;
   bool isPacked;
+  String? checkedAt;
 
   TripPackingItem({
     required this.id,
+    this.categoryId = '',
     required this.category,
     required this.itemName,
     this.notes = '',
+    this.isRequired = true,
     this.isPacked = false,
+    this.checkedAt,
   });
+
+  factory TripPackingItem.fromBackendJson(
+    Map<String, dynamic> json, {
+    bool isPacked = false,
+    String? checkedAt,
+  }) {
+    final rawCat = (json['category'] ?? '').toString().trim();
+    final rawReq = json['is_required'];
+    final parsedReq = rawReq == null
+        ? true
+        : (rawReq is bool ? rawReq : rawReq.toString().toLowerCase() == 'true');
+    return TripPackingItem(
+      id: (json['id'] ?? '').toString().trim(),
+      categoryId: (json['category_id'] ?? '').toString().trim(),
+      category: rawCat.isNotEmpty ? rawCat : 'Lainnya',
+      itemName: (json['item_name'] ?? '').toString().trim(),
+      notes: (json['notes'] ?? '').toString().trim(),
+      isRequired: parsedReq,
+      isPacked: isPacked,
+      checkedAt: checkedAt,
+    );
+  }
+
+  Map<String, dynamic> toBackendJson({int? sortOrder}) {
+    return {
+      if (id.isNotEmpty) 'id': id,
+      if (sortOrder != null) 'sort_order': sortOrder,
+      'item_name': itemName,
+      if (categoryId.isNotEmpty) 'category_id': categoryId,
+      'category': category,
+      'notes': notes,
+      'is_required': isRequired,
+    };
+  }
+}
+
+/// Model Bukti Resmi Konfirmasi Kelengkapan Barang Bawaan Peserta
+class PackingConfirmationProof {
+  final String tripId;
+  final String userId;
+  final String fullName;
+  String status; // 'CONFIRMED' | 'NEEDS_RECONFIRM'
+  final String disclaimerText;
+  final String? confirmedAt;
+
+  PackingConfirmationProof({
+    required this.tripId,
+    required this.userId,
+    this.fullName = '',
+    required this.status,
+    this.disclaimerText = '',
+    this.confirmedAt,
+  });
+
+  factory PackingConfirmationProof.fromJson(Map<String, dynamic> json) {
+    return PackingConfirmationProof(
+      tripId: (json['trip_id'] ?? '').toString().trim(),
+      userId: (json['user_id'] ?? '').toString().trim(),
+      fullName: (json['full_name'] ?? '').toString().trim(),
+      status: (json['status'] ?? '').toString().trim().toUpperCase(),
+      disclaimerText: (json['disclaimer_text'] ?? '').toString().trim(),
+      confirmedAt: json['confirmed_at']?.toString(),
+    );
+  }
+}
+
+/// Model Rekap Kepatuhan Barang Bawaan Per Peserta (khusus tampilan Host)
+class ParticipantPackingSummary {
+  final String userId;
+  final String fullName;
+  final int checkedRequired;
+  final int totalRequired;
+  final int checkedOptional;
+  final int totalOptional;
+  final String status; // 'CONFIRMED' | 'NEEDS_RECONFIRM' | 'BELUM_LENGKAP'
+  final String? confirmedAt;
+
+  const ParticipantPackingSummary({
+    required this.userId,
+    required this.fullName,
+    required this.checkedRequired,
+    required this.totalRequired,
+    required this.checkedOptional,
+    required this.totalOptional,
+    required this.status,
+    this.confirmedAt,
+  });
+
+  static int _parseInt(dynamic raw) {
+    if (raw is num) return raw.toInt();
+    return int.tryParse('${raw ?? ''}') ?? 0;
+  }
+
+  factory ParticipantPackingSummary.fromJson(Map<String, dynamic> json) {
+    return ParticipantPackingSummary(
+      userId: (json['user_id'] ?? '').toString().trim(),
+      fullName: (json['full_name'] ?? '').toString().trim(),
+      checkedRequired: _parseInt(json['checked_required']),
+      totalRequired: _parseInt(json['total_required']),
+      checkedOptional: _parseInt(json['checked_optional']),
+      totalOptional: _parseInt(json['total_optional']),
+      status: (json['status'] ?? 'BELUM_LENGKAP').toString().trim().toUpperCase(),
+      confirmedAt: json['confirmed_at']?.toString(),
+    );
+  }
 }
 
 /// Model Itinerary Jam-per-Jam (Item 4 Trip Planner)
 class TripItineraryStep {
+  final String id;
   final String time;
   final String activity;
   final String location;
@@ -145,6 +357,7 @@ class TripItineraryStep {
   final IconData icon;
 
   TripItineraryStep({
+    this.id = '',
     required this.time,
     required this.activity,
     required this.location,
@@ -152,6 +365,218 @@ class TripItineraryStep {
     this.status = 'Akan Datang',
     required this.icon,
   });
+
+  static IconData inferIconForActivity(String activityText) {
+    final lower = activityText.toLowerCase();
+    if (lower.contains('kumpul') || lower.contains('meeting') || lower.contains('briefing')) {
+      return Icons.flag_rounded;
+    }
+    if (lower.contains('makan') || lower.contains('sholat') || lower.contains('kuliner')) {
+      return Icons.restaurant_rounded;
+    }
+    if (lower.contains('foto') || lower.contains('dokumentasi')) {
+      return Icons.camera_alt_rounded;
+    }
+    if (lower.contains('perjalanan') || lower.contains('berangkat') || lower.contains('bus')) {
+      return Icons.directions_bus_rounded;
+    }
+    return Icons.landscape_rounded;
+  }
+
+  Map<String, dynamic> toBackendJson({int? sortOrder}) {
+    return {
+      if (id.isNotEmpty) 'id': id,
+      'time': time,
+      'activity': activity,
+      'location': location,
+      'notes': notes,
+      'status': status,
+      if (sortOrder != null) 'sort_order': sortOrder,
+    };
+  }
+
+  factory TripItineraryStep.fromBackendJson(Map<String, dynamic> json) {
+    final activityText = (json['activity'] ?? '').toString().trim();
+    final rawStatus = (json['status'] ?? '').toString().trim();
+    return TripItineraryStep(
+      id: (json['id'] ?? '').toString().trim(),
+      time: (json['time'] ?? json['time_slot'] ?? '').toString().trim(),
+      activity: activityText,
+      location: (json['location'] ?? '').toString().trim(),
+      notes: (json['notes'] ?? '').toString().trim(),
+      status: rawStatus.isNotEmpty ? rawStatus : 'Akan Datang',
+      icon: inferIconForActivity(activityText),
+    );
+  }
+}
+
+/// Model Usulan Rundown dari Peserta Terdaftar (disetujui/ditolak oleh Host)
+class RundownProposal {
+  final String id;
+  final String tripId;
+  final String proposerId;
+  final String proposerName;
+  final String time;
+  final String activity;
+  final String location;
+  final String notes;
+  String status; // 'PENDING', 'APPROVED', 'REJECTED'
+
+  RundownProposal({
+    required this.id,
+    required this.tripId,
+    required this.proposerId,
+    required this.proposerName,
+    required this.time,
+    required this.activity,
+    this.location = '',
+    this.notes = '',
+    this.status = 'PENDING',
+  });
+
+  factory RundownProposal.fromJson(Map<String, dynamic> json) {
+    final rawStatus = (json['status'] ?? '').toString().trim().toUpperCase();
+    return RundownProposal(
+      id: (json['id'] ?? '').toString().trim(),
+      tripId: (json['trip_id'] ?? '').toString().trim(),
+      proposerId: (json['proposer_id'] ?? '').toString().trim(),
+      proposerName: (json['proposer_name'] ?? '').toString().trim(),
+      time: (json['time'] ?? json['time_slot'] ?? '').toString().trim(),
+      activity: (json['activity'] ?? '').toString().trim(),
+      location: (json['location'] ?? '').toString().trim(),
+      notes: (json['notes'] ?? '').toString().trim(),
+      status: rawStatus.isNotEmpty ? rawStatus : 'PENDING',
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'id': id,
+      'trip_id': tripId,
+      'proposer_id': proposerId,
+      'proposer_name': proposerName,
+      'time': time,
+      'activity': activity,
+      'location': location,
+      'notes': notes,
+      'status': status,
+    };
+  }
+}
+
+/// Model Transaksi Pembayaran & Ledger Escrow Open Trip (Selaras 1:1 dengan BE-2)
+class OpenTripPaymentItem {
+  final String id;
+  final String bookingCode;
+  final String tripId;
+  final String userId;
+  final String fullName;
+  final String phoneNumber;
+  final int seats;
+  final int amount;
+  final String paymentMethod;
+  String status; // 'PENDING_PAYMENT', 'ESCROW_LOCKED', 'RELEASED', 'REFUNDED'
+  final String qrTicketCode;
+
+  OpenTripPaymentItem({
+    required this.id,
+    required this.bookingCode,
+    required this.tripId,
+    required this.userId,
+    this.fullName = '',
+    this.phoneNumber = '',
+    this.seats = 1,
+    required this.amount,
+    this.paymentMethod = 'QRIS',
+    this.status = 'PENDING_PAYMENT',
+    this.qrTicketCode = '',
+  });
+
+  factory OpenTripPaymentItem.fromJson(Map<String, dynamic> json) {
+    final rawSeats = json['seats'];
+    final parsedSeats = rawSeats is num
+        ? rawSeats.toInt()
+        : (int.tryParse('${rawSeats ?? ''}') ?? 1);
+    final rawAmount = json['amount'];
+    final parsedAmount = rawAmount is num
+        ? rawAmount.round()
+        : (double.tryParse('${rawAmount ?? ''}')?.round() ?? 0);
+    final rawStatus = (json['status'] ?? '').toString().trim().toUpperCase();
+    final rawMethod = (json['payment_method'] ?? '').toString().trim().toUpperCase();
+
+    return OpenTripPaymentItem(
+      id: (json['id'] ?? '').toString().trim(),
+      bookingCode: (json['booking_code'] ?? '').toString().trim(),
+      tripId: (json['trip_id'] ?? '').toString().trim(),
+      userId: (json['user_id'] ?? '').toString().trim(),
+      fullName: (json['full_name'] ?? '').toString().trim(),
+      phoneNumber: (json['phone_number'] ?? '').toString().trim(),
+      seats: parsedSeats >= 1 ? parsedSeats : 1,
+      amount: parsedAmount >= 0 ? parsedAmount : 0,
+      paymentMethod: rawMethod.isNotEmpty ? rawMethod : 'QRIS',
+      status: rawStatus.isNotEmpty ? rawStatus : 'PENDING_PAYMENT',
+      qrTicketCode: (json['qr_ticket_code'] ?? '').toString().trim(),
+    );
+  }
+}
+
+/// Model Laporan Kedatangan Host di Lokasi Wisata & Pencairan 100% Escrow (BE-2)
+class OpenTripArrivalReport {
+  final String tripId;
+  final String hostUserId;
+  final double latitude;
+  final double longitude;
+  final double distanceMeters;
+  final String notes;
+  final String photoUrl;
+  String status; // 'PENDING_PARTICIPANT_CONFIRM' | 'RELEASED'
+  String confirmedByUserId;
+  String confirmedByName;
+  double releasedAmount;
+  int releasedCount;
+
+  OpenTripArrivalReport({
+    required this.tripId,
+    required this.hostUserId,
+    required this.latitude,
+    required this.longitude,
+    this.distanceMeters = 0,
+    required this.notes,
+    this.photoUrl = '',
+    this.status = 'PENDING_PARTICIPANT_CONFIRM',
+    this.confirmedByUserId = '',
+    this.confirmedByName = '',
+    this.releasedAmount = 0,
+    this.releasedCount = 0,
+  });
+
+  static double _parseDouble(dynamic raw) {
+    if (raw is num) return raw.toDouble();
+    return double.tryParse('${raw ?? ''}') ?? 0.0;
+  }
+
+  static int _parseInt(dynamic raw) {
+    if (raw is num) return raw.toInt();
+    return int.tryParse('${raw ?? ''}') ?? 0;
+  }
+
+  factory OpenTripArrivalReport.fromJson(Map<String, dynamic> json) {
+    final rawStatus = (json['status'] ?? '').toString().trim().toUpperCase();
+    return OpenTripArrivalReport(
+      tripId: (json['trip_id'] ?? '').toString().trim(),
+      hostUserId: (json['host_user_id'] ?? '').toString().trim(),
+      latitude: _parseDouble(json['latitude']),
+      longitude: _parseDouble(json['longitude']),
+      distanceMeters: _parseDouble(json['distance_meters']),
+      notes: (json['notes'] ?? '').toString().trim(),
+      photoUrl: (json['photo_url'] ?? '').toString().trim(),
+      status: rawStatus.isNotEmpty ? rawStatus : 'PENDING_PARTICIPANT_CONFIRM',
+      confirmedByUserId: (json['confirmed_by_user_id'] ?? '').toString().trim(),
+      confirmedByName: (json['confirmed_by_name'] ?? '').toString().trim(),
+      releasedAmount: _parseDouble(json['released_amount']),
+      releasedCount: _parseInt(json['released_count']),
+    );
+  }
 }
 
 /// Model Komunikasi & Obrolan Tim (Item 5 Trip Planner)
@@ -285,6 +710,52 @@ String determineCategoryForDestination(String destinationName) {
 
   // Fallback default kategori resmi
   return 'Alam & Geopark';
+}
+
+/// Mencocokkan nama destinasi Open Trip ke katalog destinasi live terlebih dahulu
+/// sebelum fallback ke katalog lokal statis secara aman (tanpa StateError).
+SavedDestinationModel resolveTripDestination(
+  String destName,
+  List<SavedDestinationModel> liveCatalog,
+) {
+  final lower = destName.trim().toLowerCase();
+  final candidates = <SavedDestinationModel>[
+    ...liveCatalog,
+    ...kAllSumbarDestinations,
+  ].where((d) => d.title.trim().isNotEmpty).toList();
+  if (lower.isNotEmpty && candidates.isNotEmpty) {
+    // Pass 1: kecocokan nama penuh / substring langsung
+    for (final d in candidates) {
+      final dLower = d.title.trim().toLowerCase();
+      if (dLower == lower || dLower.contains(lower) || lower.contains(dLower)) {
+        return d;
+      }
+    }
+    // Pass 2: kecocokan keyword (>= 4 huruf) dengan skor tertinggi
+    final keywords = lower
+        .split(RegExp(r'[\s&,()]+'))
+        .where((w) => w.length >= 4)
+        .toSet();
+    if (keywords.isNotEmpty) {
+      SavedDestinationModel? bestMatch;
+      var bestScore = 0;
+      for (final d in candidates) {
+        final dLower = d.title.trim().toLowerCase();
+        var score = 0;
+        for (final kw in keywords) {
+          if (dLower.contains(kw)) score++;
+        }
+        if (score > bestScore) {
+          bestScore = score;
+          bestMatch = d;
+        }
+      }
+      if (bestMatch != null) return bestMatch;
+    }
+  }
+  return liveCatalog.isNotEmpty
+      ? liveCatalog.first
+      : kAllSumbarDestinations.first;
 }
 
 /// Model Peserta Terdaftar beserta Kelengkapan Data & Persiapan untuk Penyelenggara
@@ -423,9 +894,11 @@ class OrganizerRatingStore extends ChangeNotifier {
 /// Model Data Trip Go Lengkap (Item 1-10 Spesifikasi Trip Go)
 class OpenTripItem {
   final String id;
-  final String userId; // ID Host pembuat trip
-  final String destinationId; // ID referensi katalog destinasi BE-1
-  final String contactWa; // Nomor Kontak Penyelenggara
+  final String hostUserId;
+  String get userId => hostUserId;
+  final String destinationId;
+  final String contactWa;
+  final bool isLive;
   final String title;
 
   /// ATURAN UTAMA 1: Trip Go HANYA memiliki 1 tujuan/destinasi dalam satu perjalanan
@@ -473,6 +946,9 @@ class OpenTripItem {
 
   // FITUR SMART TRIP PLANNER & KOMUNIKASI IN-APP (Item 6 Trip Go)
   final List<TripItineraryStep> itinerary;
+  final List<RundownProposal> rundownProposals;
+  final List<OpenTripPaymentItem> escrowPayments;
+  OpenTripArrivalReport? arrivalReport;
   final List<TripReadinessItem> readinessChecklist;
   final List<TripJobdeskItem> jobdeskList;
   final List<TripPackingItem> packingList;
@@ -494,9 +970,11 @@ class OpenTripItem {
 
   OpenTripItem({
     required this.id,
-    this.userId = 'usr-host-01',
+    String? hostUserId,
+    String? userId,
     this.destinationId = 'dest-001',
     this.contactWa = '0812-7578-953',
+    this.isLive = false,
     required this.title,
     required this.singleDestination,
     String? destinationDescription,
@@ -524,6 +1002,9 @@ class OpenTripItem {
     required this.organizer,
     required this.offlineRules,
     required this.itinerary,
+    List<RundownProposal>? rundownProposals,
+    List<OpenTripPaymentItem>? escrowPayments,
+    this.arrivalReport,
     required this.readinessChecklist,
     required this.jobdeskList,
     required this.packingList,
@@ -541,7 +1022,8 @@ class OpenTripItem {
     this.isTripCompleted = false,
     this.hasReviewedOrganizer = false,
     List<OpenTripParticipant>? participants,
-  })  : participants = participants ??
+  })  : hostUserId = hostUserId ?? userId ?? 'usr-host-01',
+        participants = participants ??
             [
               OpenTripParticipant(
                 userId: 'usr-p1',
@@ -593,9 +1075,282 @@ class OpenTripItem {
               'Pengeluaran pribadi',
               'Transportasi menuju titik kumpul',
             ],
-        category = category ?? determineCategoryForDestination(singleDestination);
+        category = category ?? determineCategoryForDestination(singleDestination),
+        rundownProposals = rundownProposals ?? <RundownProposal>[],
+        escrowPayments = escrowPayments ?? <OpenTripPaymentItem>[];
 
   int get availableSeats => quotaMax - quotaFilled;
+
+  static String _formatBackendDate(String raw) {
+    final parsed = DateTime.tryParse(raw);
+    if (parsed == null) {
+      return raw.trim().isNotEmpty ? raw.trim() : 'Jadwal Fleksibel';
+    }
+    const months = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'Mei',
+      'Jun',
+      'Jul',
+      'Agu',
+      'Sep',
+      'Okt',
+      'Nov',
+      'Des',
+    ];
+    final local = parsed.toLocal();
+    return '${local.day} ${months[local.month - 1]} ${local.year}';
+  }
+
+  /// Konversi respons JSON live dari BE-2 (`GET /api/v1/community/shared-trips`)
+  /// menjadi model `OpenTripItem` lengkap agar kompatibel dengan seluruh fitur FE-2.
+  factory OpenTripItem.fromBackendJson(
+    Map<String, dynamic> json, {
+    List<SavedDestinationModel> destinations = const [],
+    int fallbackIndex = 0,
+    Set<String> joinedTripIds = const {},
+    String? currentUserId,
+    bool? isJoined,
+    bool? isCreatedByCurrentUser,
+  }) {
+    final destId = (json['destination_id'] ?? '').toString().trim();
+    final rawRoute = (json['destination_route'] ?? '').toString().trim();
+    SavedDestinationModel? matchedDest;
+    for (final d in destinations) {
+      if (destId.isNotEmpty && d.id == destId) {
+        matchedDest = d;
+        break;
+      }
+      if (rawRoute.isNotEmpty &&
+          d.title.toLowerCase() == rawRoute.toLowerCase()) {
+        matchedDest = d;
+        break;
+      }
+    }
+
+    final singleDest = rawRoute.isNotEmpty
+        ? rawRoute
+        : (matchedDest?.title ?? 'Destinasi Wisata Sumbar');
+
+    final rawCategory = (json['category'] ?? '').toString().trim();
+    final resolvedCategory = rawCategory.isNotEmpty
+        ? rawCategory
+        : determineCategoryForDestination(singleDest);
+
+    final rawSeats = json['available_seats'];
+    final availableSeats = rawSeats is num
+        ? rawSeats.toInt()
+        : (int.tryParse('${rawSeats ?? ''}') ?? 6);
+    final safeSeats = availableSeats < 0 ? 0 : availableSeats;
+
+    final rawCost = json['cost_per_person'];
+    final price = rawCost is num
+        ? rawCost.round()
+        : (double.tryParse('${rawCost ?? ''}')?.round() ?? 100000);
+
+    final contactWa = (json['contact_wa'] ?? '').toString().trim();
+    final depLabel = _formatBackendDate((json['departure_date'] ?? '').toString());
+    final hostId = (json['user_id'] ?? '').toString().trim();
+    final tripId = (json['id'] ?? 'live-trip-$fallbackIndex').toString();
+    final effectiveJoined = isJoined ?? joinedTripIds.contains(tripId);
+    final trimmedUid = (currentUserId ?? '').trim();
+    final effectiveCreatedByMe = isCreatedByCurrentUser ??
+        (trimmedUid.isNotEmpty && hostId.isNotEmpty && hostId == trimmedUid);
+    final rawCover = (json['cover_url'] ?? '').toString().trim();
+    final cover = rawCover.isNotEmpty
+        ? rawCover
+        : (matchedDest?.imageUrl ??
+            'https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=800');
+
+    final rawMeetingName = (json['meeting_point_name'] ?? '').toString().trim();
+    final rawMeetingAddr = (json['meeting_point_address'] ?? '').toString().trim();
+    final rawLat = json['meeting_point_lat'];
+    final parsedLat = rawLat is num
+        ? rawLat.toDouble()
+        : (double.tryParse('${rawLat ?? ''}') ?? 0.0);
+    final rawLng = json['meeting_point_lng'];
+    final parsedLng = rawLng is num
+        ? rawLng.toDouble()
+        : (double.tryParse('${rawLng ?? ''}') ?? 0.0);
+    final rawMapsUrl = (json['google_maps_url'] ?? '').toString().trim();
+    final rawDuration = (json['duration'] ?? '').toString().trim();
+    final rawDifficulty = (json['difficulty_level'] ?? '').toString().trim();
+
+    final rawVerification =
+        (json['verification_status'] ?? '').toString().trim().toUpperCase();
+    final TripVerificationStatus verificationStatus;
+    switch (rawVerification) {
+      case 'PENDING_ADMIN':
+        verificationStatus = TripVerificationStatus.pendingAdmin;
+        break;
+      case 'REJECTED':
+        verificationStatus = TripVerificationStatus.rejected;
+        break;
+      default:
+        verificationStatus = TripVerificationStatus.approved;
+    }
+    final rawRejectionReason =
+        (json['admin_rejection_reason'] ?? '').toString().trim();
+
+    List<String>? parsedIncludes;
+    if (json['includes'] is List) {
+      final list = (json['includes'] as List)
+          .map((e) => e.toString().trim())
+          .where((e) => e.isNotEmpty)
+          .toList();
+      if (list.isNotEmpty) parsedIncludes = list;
+    }
+
+    List<String>? parsedExcludes;
+    if (json['excludes'] is List) {
+      final list = (json['excludes'] as List)
+          .map((e) => e.toString().trim())
+          .where((e) => e.isNotEmpty)
+          .toList();
+      if (list.isNotEmpty) parsedExcludes = list;
+    }
+
+    List<OfflineTripRule> parsedOfflineRules = const [
+      OfflineTripRule(
+        title: 'Toleransi Waktu Titik Kumpul 15 Menit',
+        ruleDescription:
+            'Peserta wajib hadir di meeting point tepat waktu sesuai kesepakatan rombongan.',
+        iconCode: 'schedule',
+      ),
+      OfflineTripRule(
+        title: 'Transparansi & Keselamatan Perjalanan',
+        ruleDescription:
+            'Ikuti arahan pemandu lokal dan patuhi tarif resmi sesuai Perda setempat.',
+        iconCode: 'security',
+      ),
+    ];
+    if (json['offline_rules'] is List) {
+      final list = <OfflineTripRule>[];
+      for (final item in (json['offline_rules'] as List)) {
+        if (item is Map) {
+          final m = Map<String, dynamic>.from(item);
+          final title = (m['title'] ?? '').toString().trim();
+          final desc = (m['rule_description'] ?? '').toString().trim();
+          if (title.isNotEmpty || desc.isNotEmpty) {
+            list.add(OfflineTripRule(
+              title: title.isNotEmpty ? title : 'Aturan Perjalanan',
+              ruleDescription: desc,
+              iconCode: (m['icon_code'] ?? 'info').toString().trim(),
+            ));
+          }
+        }
+      }
+      if (list.isNotEmpty) parsedOfflineRules = list;
+    }
+
+    final hostName = (json['host_name'] ?? '').toString().trim();
+    final hostSocial = (json['host_social_media'] ?? '').toString().trim();
+    final hostExperience = (json['host_experience'] ?? '').toString().trim();
+    final isApprovedHost = verificationStatus == TripVerificationStatus.approved;
+    final meetingName =
+        rawMeetingName.isNotEmpty ? rawMeetingName : 'Titik Kumpul $singleDest';
+
+    return OpenTripItem(
+      id: tripId,
+      hostUserId: hostId,
+      destinationId: destId.isNotEmpty ? destId : (matchedDest?.id ?? ''),
+      contactWa: contactWa.isNotEmpty ? contactWa : '0812-7578-953',
+      isLive: true,
+      isCurrentUserJoined: effectiveJoined,
+      isRegisteredAndPaid: effectiveJoined,
+      isCreatedByCurrentUser: effectiveCreatedByMe,
+      title: (json['title'] ?? 'Open Trip Sumbar').toString(),
+      singleDestination: singleDest,
+      category: resolvedCategory,
+      coverUrl: cover,
+      departureDate: depLabel,
+      returnDate: depLabel,
+      departureTime: '06.30 WIB',
+      duration: rawDuration.isNotEmpty ? rawDuration : '1 Hari (Day Trip)',
+      meetingPointName: meetingName,
+      meetingPointAddress: rawMeetingAddr.isNotEmpty
+          ? rawMeetingAddr
+          : (matchedDest?.subRegion ?? 'Sumatera Barat'),
+      meetingPointLat: parsedLat != 0.0 ? parsedLat : -0.3055,
+      meetingPointLng: parsedLng != 0.0 ? parsedLng : 100.3692,
+      googleMapsUrl: rawMapsUrl.isNotEmpty
+          ? rawMapsUrl
+          : 'https://www.google.com/maps/search/?api=1&query=${Uri.encodeComponent(singleDest)}',
+      pricePerPerson: price >= 0 ? price : 0,
+      includes: parsedIncludes,
+      excludes: parsedExcludes,
+      quotaMax: safeSeats,
+      quotaFilled: 0,
+      verificationStatus: verificationStatus,
+      difficultyLevel: rawDifficulty.isNotEmpty ? rawDifficulty : 'Medium',
+      adminRejectionReason:
+          rawRejectionReason.isNotEmpty ? rawRejectionReason : null,
+      organizer: VerifiedOrganizer(
+        id: hostId.isNotEmpty ? hostId : 'ORG-LIVE',
+        name: hostName.isNotEmpty ? hostName : 'Host Komunitas WISGO',
+        isVerified: isApprovedHost,
+        licenseNumber: 'WISGO-HOST-VERIFIED',
+        ktpStatus: isApprovedHost
+            ? 'Terverifikasi Akun WISGO'
+            : (verificationStatus == TripVerificationStatus.rejected
+                ? 'Perlu Perbaikan Dokumen KYC'
+                : 'Menunggu Verifikasi Admin WISGO'),
+        phone: contactWa.isNotEmpty ? contactWa : '0812-7578-953',
+        socialMedia: hostSocial.isNotEmpty ? hostSocial : '@wisgo_host',
+        experienceYears: hostExperience.isNotEmpty
+            ? hostExperience
+            : 'Pemandu Lokal Sumatera Barat',
+        organizationName: 'Komunitas Wisatawan Sumbar',
+      ),
+      offlineRules: parsedOfflineRules,
+      itinerary: [
+        TripItineraryStep(
+          time: '06.30 - 07.30 WIB',
+          activity: 'Kumpul di Meeting Point & Briefing Tim',
+          location: 'Titik Kumpul $singleDest',
+          notes: 'Presensi peserta & koordinasi rombongan',
+          status: 'Akan Datang',
+          icon: Icons.flag_rounded,
+        ),
+        TripItineraryStep(
+          time: '08.00 - 14.00 WIB',
+          activity: 'Eksplorasi $singleDest',
+          location: singleDest,
+          notes: 'Aktivitas wisata bersama rombongan Open Trip',
+          status: 'Akan Datang',
+          icon: Icons.landscape_rounded,
+        ),
+      ],
+      readinessChecklist: <TripReadinessItem>[],
+      jobdeskList: [
+        TripJobdeskItem(
+          id: 'live_job_1',
+          roleTitle: 'Host & Koordinator Trip',
+          picName: 'Host Komunitas WISGO',
+          picRole: 'Penyelenggara',
+          tasks: ['Koordinasi peserta', 'Panduan rute lokasi'],
+          status: 'Siap',
+          icon: Icons.person_pin_circle_rounded,
+        ),
+      ],
+      packingList: <TripPackingItem>[],
+      messages: [
+        TripChatMessage(
+          id: 'live_msg_1',
+          senderName: 'Host WISGO',
+          senderRole: 'Host',
+          message: 'Selamat bergabung di Open Trip $singleDest! Koordinasi lengkap via grup WA.',
+          timestamp: 'Baru saja',
+          isPinnedNotice: true,
+        ),
+      ],
+      whatsappGroupLink: contactWa.isNotEmpty
+          ? 'https://wa.me/${contactWa.replaceAll(RegExp(r'\D'), '')}'
+          : 'https://chat.whatsapp.com/WisgoOpenTrip2026',
+    );
+  }
 
   String get resolvedCanonicalTripId {
     final raw = id.trim();
@@ -623,9 +1378,11 @@ class OpenTripItem {
 
   OpenTripItem copyWith({
     String? id,
+    String? hostUserId,
     String? userId,
     String? destinationId,
     String? contactWa,
+    bool? isLive,
     String? title,
     String? singleDestination,
     String? destinationDescription,
@@ -652,6 +1409,9 @@ class OpenTripItem {
     VerifiedOrganizer? organizer,
     List<OfflineTripRule>? offlineRules,
     List<TripItineraryStep>? itinerary,
+    List<RundownProposal>? rundownProposals,
+    List<OpenTripPaymentItem>? escrowPayments,
+    OpenTripArrivalReport? arrivalReport,
     List<TripReadinessItem>? readinessChecklist,
     List<TripJobdeskItem>? jobdeskList,
     List<TripPackingItem>? packingList,
@@ -671,9 +1431,10 @@ class OpenTripItem {
   }) {
     return OpenTripItem(
       id: id ?? this.id,
-      userId: userId ?? this.userId,
+      hostUserId: hostUserId ?? userId ?? this.hostUserId,
       destinationId: destinationId ?? this.destinationId,
       contactWa: contactWa ?? this.contactWa,
+      isLive: isLive ?? this.isLive,
       title: title ?? this.title,
       singleDestination: singleDestination ?? this.singleDestination,
       destinationDescription:
@@ -701,6 +1462,9 @@ class OpenTripItem {
       organizer: organizer ?? this.organizer,
       offlineRules: offlineRules ?? this.offlineRules,
       itinerary: itinerary ?? this.itinerary,
+      rundownProposals: rundownProposals ?? this.rundownProposals,
+      escrowPayments: escrowPayments ?? this.escrowPayments,
+      arrivalReport: arrivalReport ?? this.arrivalReport,
       readinessChecklist: readinessChecklist ?? this.readinessChecklist,
       jobdeskList: jobdeskList ?? this.jobdeskList,
       packingList: packingList ?? this.packingList,

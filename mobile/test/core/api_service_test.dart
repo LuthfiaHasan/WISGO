@@ -1,7 +1,11 @@
+import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:rancakin_mobile/core/network/api_config.dart';
 import 'package:rancakin_mobile/core/network/api_client.dart';
 import 'package:rancakin_mobile/core/models/user_profile.dart';
+import 'package:rancakin_mobile/core/services/api_service.dart';
 
 void main() {
   group('ApiConfig Tests', () {
@@ -103,6 +107,118 @@ void main() {
       expect(error.isSuccess, isFalse);
       expect(error.status, equals('error'));
       expect(error.statusCode, equals(400));
+    });
+  });
+
+  group('UserProfile & ApiService Profile Persistence Tests', () {
+    tearDown(() {
+      ApiClient.testHttpClient = null;
+      ApiConfig.clearAuth();
+    });
+
+    test('UserProfile.fromJson parses full profile fields and defaults isProfileComplete to false', () {
+      final complete = UserProfile.fromJson({
+        'id': 'usr-01',
+        'phone_number': '6281275789530',
+        'full_name': 'Uda Rancak',
+        'role': 'tourist',
+        'origin': 'Kota Bukittinggi, Sumatera Barat',
+        'email': 'uda@rancak.in',
+        'emergency_contact_name': 'Uni Siti',
+        'emergency_contact_phone': '+62 812-3456-7890',
+        'is_profile_complete': true,
+      });
+
+      expect(complete.origin, equals('Kota Bukittinggi, Sumatera Barat'));
+      expect(complete.email, equals('uda@rancak.in'));
+      expect(complete.emergencyContactName, equals('Uni Siti'));
+      expect(complete.emergencyContactPhone, equals('+62 812-3456-7890'));
+      expect(complete.isProfileComplete, isTrue);
+
+      final incomplete = UserProfile.fromJson({
+        'id': 'usr-02',
+        'phone_number': '6281999',
+        'full_name': 'Wisatawan Ranah Minang',
+      });
+      expect(incomplete.isProfileComplete, isFalse);
+      expect(incomplete.origin, isEmpty);
+      expect(incomplete.email, isEmpty);
+    });
+
+    test('ApiService.verifyOtp tracks flags and updateProfile PUTs to /auth/profile', () async {
+      Map<String, dynamic>? capturedPutBody;
+      String? capturedAuthHeader;
+
+      ApiClient.testHttpClient = MockClient((request) async {
+        if (request.method == 'POST' && request.url.path == '/api/v1/auth/verify-otp') {
+          return http.Response(
+            jsonEncode({
+              'status': 'success',
+              'message': 'OK',
+              'data': {
+                'token': 'jwt-hs256-test',
+                'is_new_user': true,
+                'is_profile_complete': false,
+                'user': {
+                  'id': 'usr-new-99',
+                  'phone_number': '6281275789530',
+                  'full_name': 'Wisatawan Ranah Minang',
+                  'role': 'tourist',
+                  'is_profile_complete': false,
+                },
+              },
+            }),
+            200,
+          );
+        }
+        if (request.method == 'PUT' && request.url.path == '/api/v1/auth/profile') {
+          capturedAuthHeader = request.headers['Authorization'];
+          capturedPutBody = jsonDecode(request.body) as Map<String, dynamic>;
+          return http.Response(
+            jsonEncode({
+              'status': 'success',
+              'message': 'Profil diperbarui',
+              'data': {
+                'id': 'usr-new-99',
+                'phone_number': '6281275789530',
+                'full_name': 'Uda Rancak',
+                'role': 'tourist',
+                'origin': 'Kota Bukittinggi',
+                'email': 'uda@rancak.in',
+                'emergency_contact_name': 'Uni Siti',
+                'emergency_contact_phone': '+62 812-3456-7890',
+                'is_profile_complete': true,
+              },
+            }),
+            200,
+          );
+        }
+        return http.Response(jsonEncode({'status': 'error'}), 404);
+      });
+
+      final verifyResp = await ApiService.verifyOtp(
+        phoneNumber: '6281275789530',
+        otpCode: '1234',
+      );
+      expect(verifyResp.isSuccess, isTrue);
+      expect(ApiService.lastVerifyIsNewUser, isTrue);
+      expect(ApiService.lastVerifyProfileComplete, isFalse);
+
+      final updateResp = await ApiService.updateProfile(
+        fullName: 'Uda Rancak',
+        origin: 'Kota Bukittinggi',
+        email: 'uda@rancak.in',
+        emergencyContactName: 'Uni Siti',
+        emergencyContactPhone: '+62 812-3456-7890',
+      );
+
+      expect(updateResp.isSuccess, isTrue);
+      expect(capturedAuthHeader, equals('Bearer jwt-hs256-test'));
+      expect(capturedPutBody?['full_name'], equals('Uda Rancak'));
+      expect(capturedPutBody?['is_profile_complete'], isTrue);
+      expect(ApiConfig.currentUser?.fullName, equals('Uda Rancak'));
+      expect(ApiConfig.currentUser?.origin, equals('Kota Bukittinggi'));
+      expect(ApiConfig.currentUser?.isProfileComplete, isTrue);
     });
   });
 }

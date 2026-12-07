@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../theme/app_colors.dart';
+import '../../features/saved/presentation/widgets/review_photo_helper.dart';
 
 /// Helper terpusat untuk merender foto destinasi wisata Sumatera Barat.
 ///
@@ -151,6 +152,15 @@ class WisgoDestinationImage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final defaultFallback = fallback ?? const ColoredBox(color: AppColors.forest);
+    if (source != null && isReviewPhotoDataUri(source!)) {
+      return ReviewPhotoImage(
+        photoUrl: source!,
+        fit: fit,
+        alignment: alignment,
+        filterQuality: filterQuality,
+        errorBuilder: (_) => defaultFallback,
+      );
+    }
     final local = resolveLocalAsset(
       id: destinationId,
       title: destinationTitle,

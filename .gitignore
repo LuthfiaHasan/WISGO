@@ -23,6 +23,7 @@ tools/
 
 # Backend (Go)
 backend/bin/
+backend/tmp/
 backend/*.exe
 backend/*.exe~
 backend/*.dll
@@ -57,8 +58,13 @@ web-admin/.cache/
 
 # AI Agent & Internal Configurations
 .agents/
+.claude/
 .stitch/
 memory/
 GEMINI.md
+CLAUDE.md
+
+# Local Deployment Artifacts
+wisgo-backend-deploy.zip
 
 

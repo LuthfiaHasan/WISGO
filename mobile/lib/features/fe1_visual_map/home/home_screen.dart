@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/crowd_badge.dart';
 import '../../../core/widgets/pill_button.dart';
+import '../../saved/presentation/widgets/review_photo_helper.dart';
 import '../data/destination_repository.dart';
 import '../destination_detail/destination_detail_screen.dart';
 import '../models/destination_model.dart';
@@ -275,10 +276,10 @@ class _HomeScreenState extends State<HomeScreen> {
                   SizedBox(
                     height: 165,
                     width: double.infinity,
-                    child: Image.network(
-                      dest.coverImage,
+                    child: ReviewPhotoImage(
+                      photoUrl: dest.coverImage,
                       fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => Container(
+                      errorBuilder: (_) => Container(
                         height: 165,
                         color: AppColors.sage,
                         child: const Center(

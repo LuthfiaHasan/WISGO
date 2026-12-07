@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/widgets/auth_guard_dialog.dart';
 import '../../../saved/services/destination_review_store.dart';
 import '../../models/open_trip_model.dart';
 import 'open_trip_create_sheet.dart';
@@ -11,12 +12,14 @@ import 'trip_planner_detail_sheet.dart';
 /// Hub Khusus Penyelenggara Open Trip (dibuka dari tombol bawah "Open Trip" di Trip Go)
 class OpenTripOrganizerHubSheet extends StatefulWidget {
   final List<OpenTripItem> allTrips;
+  final bool isOfflineMode;
   final ValueChanged<OpenTripItem> onTripCreated;
   final VoidCallback onTripsChanged;
 
   const OpenTripOrganizerHubSheet({
     super.key,
     required this.allTrips,
+    this.isOfflineMode = false,
     required this.onTripCreated,
     required this.onTripsChanged,
   });
@@ -102,26 +105,41 @@ class _OpenTripOrganizerHubSheetState extends State<OpenTripOrganizerHubSheet> {
   }
 
   void _openCreateForm() {
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (_) => OpenTripCreateSheet(
-        onTripCreated: (newTrip) {
-          if (!widget.allTrips.any((t) => t.id == newTrip.id)) {
-            widget.allTrips.insert(0, newTrip);
-          }
-          widget.onTripCreated(newTrip);
-          setState(() {
-            _hubBannerIsError = false;
-            _hubBannerMessage =
-                'Pengajuan "${newTrip.title}" terkirim! Ketuk "ACC Admin (Uji)" di bawah untuk mengaktifkan fitur.';
-          });
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            _showSubmitSuccessDialog(newTrip);
-          });
-        },
-      ),
+    void openCreateSheet() {
+      showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: Colors.transparent,
+        builder: (_) => OpenTripCreateSheet(
+          isOfflineMode: widget.isOfflineMode,
+          onTripCreated: (newTrip) {
+            if (!widget.allTrips.any((t) => t.id == newTrip.id)) {
+              widget.allTrips.insert(0, newTrip);
+            }
+            widget.onTripCreated(newTrip);
+            setState(() {
+              _hubBannerIsError = false;
+              _hubBannerMessage =
+                  'Pengajuan "${newTrip.title}" terkirim! Menunggu verifikasi Admin WISGO.';
+            });
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted) _showSubmitSuccessDialog(newTrip);
+            });
+          },
+        ),
+      );
+    }
+
+    if (widget.isOfflineMode) {
+      openCreateSheet();
+      return;
+    }
+
+    AuthGuard.check(
+      context,
+      featureName: 'Buat Open Trip',
+      requireCompleteProfile: true,
+      onAuthenticated: openCreateSheet,
     );
   }
 
@@ -580,6 +598,7 @@ class _OpenTripOrganizerHubSheetState extends State<OpenTripOrganizerHubSheet> {
                                             trip: trip,
                                             isOrganizerMode: true,
                                             isJoinedParticipant: true,
+                                            isOfflineMode: widget.isOfflineMode,
                                           ),
                                         );
                                       },

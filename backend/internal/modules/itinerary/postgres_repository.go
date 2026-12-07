@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/lib/pq"
+
 	"github.com/LuthfiaHasan/WISGO/backend/internal/models"
 )
 
@@ -29,17 +31,23 @@ func (r *postgresRepository) FindByUserID(userID string) ([]models.Itinerary, er
 	if err != nil {
 		return []models.Itinerary{}, err
 	}
-	defer rows.Close()
 
 	var results []models.Itinerary
+	var itineraryIDs []string
 	for rows.Next() {
 		var it models.Itinerary
 		if err := rows.Scan(
 			&it.ID, &it.UserID, &it.Title, &it.StartDate, &it.EndDate, &it.TotalDays, &it.CreatedAt, &it.UpdatedAt,
 		); err == nil {
-			r.populateItems(&it)
 			results = append(results, it)
+			itineraryIDs = append(itineraryIDs, it.ID)
 		}
+	}
+	// Tutup cursor induk sebelum menjalankan batch query itinerary_items (anti pool starvation)
+	_ = rows.Close()
+
+	if len(results) > 0 {
+		r.populateItemsBatch(results, itineraryIDs)
 	}
 	return results, nil
 }
@@ -101,6 +109,39 @@ func (r *postgresRepository) Save(it models.Itinerary) error {
 	}
 
 	return nil
+}
+
+// populateItemsBatch memuat seluruh itinerary_items untuk banyak itinerary sekaligus dalam 1 SQL query (anti N+1).
+func (r *postgresRepository) populateItemsBatch(itineraries []models.Itinerary, itineraryIDs []string) {
+	if len(itineraryIDs) == 0 {
+		return
+	}
+	rows, err := r.db.Query(`
+		SELECT id, itinerary_id, day_number, time_slot, destination_id, COALESCE(notes, ''), COALESCE(traffic_alert, '')
+		FROM itinerary_items
+		WHERE itinerary_id = ANY($1)
+		ORDER BY day_number ASC, time_slot ASC;
+	`, pq.Array(itineraryIDs))
+	if err != nil {
+		return
+	}
+	defer rows.Close()
+
+	itemsMap := make(map[string][]models.ItineraryItem, len(itineraryIDs))
+	for rows.Next() {
+		var item models.ItineraryItem
+		if err := rows.Scan(
+			&item.ID, &item.ItineraryID, &item.DayNumber, &item.TimeSlot, &item.DestinationID, &item.Notes, &item.TrafficAlert,
+		); err == nil {
+			itemsMap[item.ItineraryID] = append(itemsMap[item.ItineraryID], item)
+		}
+	}
+
+	for i := range itineraries {
+		if items, ok := itemsMap[itineraries[i].ID]; ok {
+			itineraries[i].Items = items
+		}
+	}
 }
 
 func (r *postgresRepository) populateItems(it *models.Itinerary) {

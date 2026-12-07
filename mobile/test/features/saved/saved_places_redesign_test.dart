@@ -1,5 +1,12 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:rancakin_mobile/core/models/user_profile.dart';
+import 'package:rancakin_mobile/core/network/api_client.dart';
+import 'package:rancakin_mobile/core/network/api_config.dart';
+import 'package:rancakin_mobile/features/auth/presentation/screens/login_screen.dart';
 import 'package:rancakin_mobile/features/auth/services/auth_session.dart';
 import 'package:rancakin_mobile/features/saved/presentation/screens/saved_places_screen.dart';
 import 'package:rancakin_mobile/features/saved/services/destination_review_store.dart';
@@ -80,6 +87,7 @@ void main() {
     AuthSession.instance.setAuthenticatedUser(
       name: 'Wisatawan Uji',
       phone: '081234567890',
+      isProfileComplete: true,
     );
     DestinationReviewStore.instance
         .unlockFromCompletedOpenTrip('Air Terjun Lubuk Hitam');
@@ -91,15 +99,63 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Tambah Ulasan'), findsOneWidget);
 
+    ApiClient.testHttpClient = MockClient((request) async {
+      if (request.method == 'POST' && request.url.path.contains('/reviews')) {
+        final payload = jsonDecode(request.body) as Map<String, dynamic>;
+        return http.Response(
+          jsonEncode({
+            'status': 'success',
+            'message': 'OK',
+            'data': {
+              'review': {
+                'id': 'rev-redesign-1',
+                'destination_id': 'dest-001',
+                'destination_name': 'Ngarai Sianok',
+                'user_id': payload['user_id'] ?? 'usr-redesign-1',
+                'user_name': payload['user_name'] ?? 'Ahmad Fauzi',
+                'author_badge': 'Wisatawan WISGO',
+                'rating': payload['rating'] ?? 5,
+                'review_comment': payload['review_comment'] ?? '',
+                'tags': payload['tags'] ?? <String>[],
+                'helpful_count': 0,
+                'is_gps_verified': false,
+                'is_important': false,
+                'created_at': DateTime.now().toIso8601String(),
+              },
+            },
+          }),
+          201,
+        );
+      }
+      return http.Response('{}', 404);
+    });
+    ApiConfig.setAuthSession(
+      token: 'jwt-test-redesign',
+      user: const UserProfile(
+        id: 'usr-redesign-1',
+        phoneNumber: '628127578953',
+        fullName: 'Ahmad Fauzi',
+        role: 'tourist',
+        isProfileComplete: true,
+      ),
+    );
+
     await tester.tap(find.text('Tambah Ulasan'));
     await tester.pumpAndSettle();
-    expect(find.text('Bagikan Pengalaman Anda'), findsOneWidget);
+    expect(find.byType(TextField), findsWidgets);
 
-    await tester.enterText(find.byType(TextField).last, 'Sangat asri dan tarif transparan!');
-    await tester.ensureVisible(find.text('Kirim Ulasan'));
-    await tester.tap(find.text('Kirim Ulasan'));
+    await tester.enterText(
+      find.byType(TextField).last,
+      'Sangat asri, pemandangan indah, dan tarif parkir transparan!',
+    );
+    await tester.tap(find.text('Kirim Ulasan ke WISGO'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Sangat asri dan tarif transparan!'), findsOneWidget);
+    expect(
+      find.text('"Sangat asri, pemandangan indah, dan tarif parkir transparan!"'),
+      findsOneWidget,
+    );
+    ApiClient.testHttpClient = null;
+    ApiConfig.clearAuth();
   });
 
   testWidgets('Usul Wisata modal opens and renders without unbounded layout error', (tester) async {
@@ -108,6 +164,16 @@ void main() {
       phone: '+62 812-0000-0000',
     );
     await tester.binding.setSurfaceSize(const Size(430, 932));
+    ApiConfig.setAuthSession(
+      token: 'test-token',
+      user: const UserProfile(
+        id: 'usr-test-1',
+        phoneNumber: '+62 812-0000-0001',
+        fullName: 'Tester Wisata',
+        role: 'tourist',
+      ),
+    );
+    addTearDown(ApiConfig.clearAuth);
 
     await tester.pumpWidget(
       const MaterialApp(
@@ -127,6 +193,190 @@ void main() {
     expect(find.text('USUL DESTINASI WISATA BARU'), findsOneWidget);
     expect(find.text('Ajukan Destinasi'), findsOneWidget);
     expect(find.text('Riwayat Usulan Saya'), findsOneWidget);
+    expect(find.text('Isi Contoh Narasi'), findsNothing);
+  });
+
+  testWidgets('Guest tapping Usul Wisata triggers AuthGuard and can navigate to LoginScreen instead of opening UsulDestinasiSheet', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(800, 1000));
+    ApiConfig.clearAuth();
+    AuthSession.instance.setGuestMode();
+    addTearDown(ApiConfig.clearAuth);
+    expect(ApiConfig.isAuthenticated, isFalse);
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: SavedPlacesScreen(
+          initialTabIndex: 0,
+          initialLoading: false,
+          initialOfflineMode: false,
+          isGuest: true,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Usul Wisata'), findsOneWidget);
+    await tester.tap(find.text('Usul Wisata'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Masuk untuk Usul Wisata'), findsOneWidget);
+    expect(find.text('Masuk / Daftar Akun WISGO'), findsOneWidget);
+    expect(find.text('USUL DESTINASI WISATA BARU'), findsNothing);
+
+    await tester.tap(find.byKey(const Key('btn_auth_guard_login')));
+    await tester.pumpAndSettle();
+    expect(find.byType(LoginScreen), findsOneWidget);
+  });
+
+  testWidgets(
+    'SavedPlacesScreen logout flow clears auth session atomically, transitions to Guest Mode, and shows SnackBar',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(800, 1000));
+      addTearDown(() => ApiConfig.clearAuth());
+
+      const mockUser = UserProfile(
+        id: 'usr-fauzi-01',
+        phoneNumber: '+62 812-7578-953',
+        fullName: 'Ahmad Fauzi',
+        role: 'Wisatawan Nusantara',
+      );
+      ApiClient.testHttpClient = MockClient((request) async {
+      if (request.method == 'POST' && request.url.path.contains('/reviews')) {
+        final payload = jsonDecode(request.body) as Map<String, dynamic>;
+        return http.Response(
+          jsonEncode({
+            'status': 'success',
+            'message': 'OK',
+            'data': {
+              'review': {
+                'id': 'rev-redesign-1',
+                'destination_id': 'dest-001',
+                'destination_name': 'Ngarai Sianok',
+                'user_id': payload['user_id'] ?? 'usr-redesign-1',
+                'user_name': payload['user_name'] ?? 'Ahmad Fauzi',
+                'author_badge': 'Wisatawan WISGO',
+                'rating': payload['rating'] ?? 5,
+                'review_comment': payload['review_comment'] ?? '',
+                'tags': payload['tags'] ?? <String>[],
+                'helpful_count': 0,
+                'is_gps_verified': false,
+                'is_important': false,
+                'created_at': DateTime.now().toIso8601String(),
+              },
+            },
+          }),
+          201,
+        );
+      }
+      return http.Response('{}', 404);
+    });
+    ApiConfig.setAuthSession(
+        token: 'mock-jwt-token-active-999',
+        user: mockUser,
+      );
+      expect(ApiConfig.isAuthenticated, isTrue);
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: SavedPlacesScreen(
+            initialTabIndex: 4,
+            initialLoading: false,
+            initialOfflineMode: false,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(SavedPlacesScreen), findsOneWidget);
+      expect(find.text('Ahmad Fauzi'), findsOneWidget);
+      expect(find.text('Terverifikasi'), findsOneWidget);
+
+      final logoutButtonFinder = find.text('Keluar dari Akun');
+      await tester.scrollUntilVisible(
+        logoutButtonFinder,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      expect(logoutButtonFinder, findsOneWidget);
+
+      await tester.tap(logoutButtonFinder);
+      await tester.pumpAndSettle();
+      expect(find.text('Keluar dari Akun WISGO?'), findsOneWidget);
+
+      final confirmLogoutButton = find.text('Ya, Keluar');
+      await tester.tap(confirmLogoutButton);
+      await tester.pumpAndSettle();
+
+      expect(ApiConfig.isAuthenticated, isFalse);
+      expect(ApiConfig.authToken, isNull);
+      expect(ApiConfig.currentUser, isNull);
+
+      expect(find.byType(SnackBar), findsOneWidget);
+      expect(
+        find.text('Berhasil keluar dari akun. Anda kini dalam Mode Tamu.'),
+        findsOneWidget,
+      );
+      expect(find.byType(LoginScreen), findsOneWidget);
+      expect(
+        find.byType(SavedPlacesScreen, skipOffstage: false),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.text('Kembali').first);
+      await tester.pumpAndSettle();
+      expect(find.byType(LoginScreen), findsNothing);
+      expect(find.byType(SavedPlacesScreen), findsOneWidget);
+      expect(find.text('Jelajah Sumbar'), findsOneWidget);
+      expect(find.text('Terverifikasi'), findsNothing);
+    },
+  );
+
+  testWidgets('SavedPlacesScreen renders Base64 Data URI cover_image from backend as MemoryImage', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(430, 932));
+    const pngBase64 =
+        'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+
+    ApiClient.testHttpClient = MockClient((request) async {
+      if (request.method == 'GET' && request.url.path == '/api/v1/destinations') {
+        return http.Response(
+          jsonEncode([
+            {
+              'id': 'dest-base64-1',
+              'slug': 'dest-base64-1',
+              'name': 'Puncak Bukik Base64',
+              'category': 'Alam & Geopark',
+              'city_regency': 'Kab. Agam',
+              'description': 'Destinasi uji sampul Base64 dari CMS admin.',
+              'cover_image': pngBase64,
+              'estimated_cost': 15000,
+              'distance_km': 42.0,
+              'travel_time_min': 65,
+            },
+          ]),
+          200,
+        );
+      }
+      return http.Response('[]', 200);
+    });
+    addTearDown(() => ApiClient.testHttpClient = null);
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: SavedPlacesScreen(
+          initialTabIndex: 0,
+          initialLoading: false,
+          initialOfflineMode: false,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Puncak Bukik Base64'), findsWidgets);
+    final memoryImages = find.byWidgetPredicate(
+      (w) => w is Image && w.image is MemoryImage,
+    );
+    expect(memoryImages, findsWidgets);
   });
 
   testWidgets('Guest mode triggers AuthGuard login popup on Usul Wisata', (tester) async {
@@ -150,5 +400,6 @@ void main() {
 
     expect(find.text('Masuk untuk Usul Wisata'), findsOneWidget);
     expect(find.text('Masuk / Daftar Akun WISGO'), findsOneWidget);
+    expect(find.byKey(const Key('btn_auth_guard_login')), findsOneWidget);
   });
 }

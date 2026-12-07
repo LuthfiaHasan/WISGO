@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../../../core/localization/app_locale.dart';
+import '../../../../core/models/user_profile.dart';
 import '../../../../core/network/api_config.dart';
+import '../../../../core/services/api_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../services/auth_session.dart';
 import '../../services/indonesia_region_service.dart';
@@ -50,8 +52,6 @@ class _EditProfileScreenState extends State<EditProfileScreen>
 
   late String _selectedAvatarMode;
   Uint8List? _customPhotoBytes;
-  late String _selectedRole;
-  late String _selectedEmergencyRelation;
   late IndonesiaProvince _selectedProvince;
   late IndonesiaCity _selectedCity;
 
@@ -111,18 +111,6 @@ class _EditProfileScreenState extends State<EditProfileScreen>
 
     _selectedAvatarMode = session.avatarMode;
     _customPhotoBytes = session.avatarBytes;
-
-    final candidateRole = widget.initialRole?.trim().isNotEmpty == true
-        ? widget.initialRole!.trim()
-        : session.userRole;
-    _selectedRole = kWisgoTravelerRoles.contains(candidateRole)
-        ? candidateRole
-        : kWisgoTravelerRoles.first;
-
-    _selectedEmergencyRelation =
-        kWisgoEmergencyRelations.contains(session.emergencyContactRelation)
-            ? session.emergencyContactRelation
-            : kWisgoEmergencyRelations.first;
 
     final rawOrigin = widget.initialOrigin?.trim().isNotEmpty == true
         ? widget.initialOrigin!.trim()
@@ -192,6 +180,7 @@ class _EditProfileScreenState extends State<EditProfileScreen>
       _phoneDigitsCtrl.text.trim().length >= 8;
 
   Future<void> _saveProfile() async {
+    if (_isSaving) return;
     if (!_canSave) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -212,25 +201,76 @@ class _EditProfileScreenState extends State<EditProfileScreen>
 
     final nextName = _nameCtrl.text.trim();
     final nextPhone = formatIndonesianPhone(_phoneDigitsCtrl.text.trim());
+    final nextEmail = _emailCtrl.text.trim();
+    final nextEmergencyName = _emergencyNameCtrl.text.trim();
     final nextEmergencyPhone = formatIndonesianPhone(
       _emergencyPhoneDigitsCtrl.text.trim(),
       allowEmpty: true,
     );
     final nextOrigin = '${_selectedCity.name}, ${_selectedProvince.name}';
 
+    UserProfile? serverUser;
+    if (ApiConfig.isAuthenticated) {
+      final response = await ApiService.updateProfile(
+        fullName: nextName,
+        origin: nextOrigin,
+        email: nextEmail,
+        emergencyContactName: nextEmergencyName,
+        emergencyContactPhone: nextEmergencyPhone,
+        isProfileComplete: true,
+      );
+      if (!mounted) return;
+      if (!response.isSuccess) {
+        setState(() => _isSaving = false);
+        final errMsg = response.message.trim().isNotEmpty
+            ? response.message.trim()
+            : AppLocale.tr(
+                'Gagal menyimpan profil ke server. Coba lagi.',
+                'Failed to save profile to server. Please try again.',
+              );
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(errMsg),
+            backgroundColor: AppColors.terracotta,
+            behavior: SnackBarBehavior.floating,
+            margin: const EdgeInsets.fromLTRB(16, 0, 16, 88),
+          ),
+        );
+        return;
+      }
+      if (response.data is Map<String, dynamic>) {
+        final rawMap = response.data as Map<String, dynamic>;
+        if (rawMap.containsKey('id') || rawMap.containsKey('full_name')) {
+          serverUser = UserProfile.fromJson(rawMap);
+        }
+      }
+    }
+
     AuthSession.instance.updateProfile(
-      name: nextName,
-      phone: nextPhone,
-      email: _emailCtrl.text.trim(),
-      origin: nextOrigin,
+      name: (serverUser?.fullName.trim().isNotEmpty ?? false)
+          ? serverUser!.fullName.trim()
+          : nextName,
+      phone: (serverUser?.phoneNumber.trim().isNotEmpty ?? false)
+          ? serverUser!.phoneNumber.trim()
+          : nextPhone,
+      email: (serverUser?.email.trim().isNotEmpty ?? false)
+          ? serverUser!.email.trim()
+          : nextEmail,
+      origin: (serverUser?.origin.trim().isNotEmpty ?? false)
+          ? serverUser!.origin.trim()
+          : nextOrigin,
       provinceId: _selectedProvince.id,
       provinceName: _selectedProvince.name,
       cityId: _selectedCity.id,
       cityName: _selectedCity.name,
-      emergencyContactName: _emergencyNameCtrl.text.trim(),
-      emergencyContactPhone: nextEmergencyPhone,
-      emergencyContactRelation: _selectedEmergencyRelation,
-      role: _selectedRole,
+      emergencyContactName:
+          (serverUser?.emergencyContactName.trim().isNotEmpty ?? false)
+              ? serverUser!.emergencyContactName.trim()
+              : nextEmergencyName,
+      emergencyContactPhone:
+          (serverUser?.emergencyContactPhone.trim().isNotEmpty ?? false)
+              ? serverUser!.emergencyContactPhone.trim()
+              : nextEmergencyPhone,
       avatarMode: _selectedAvatarMode,
       avatarBytes: _selectedAvatarMode == 'custom_photo' ? _customPhotoBytes : null,
       clearAvatarBytes: _selectedAvatarMode != 'custom_photo',
@@ -865,9 +905,6 @@ class _EditProfileScreenState extends State<EditProfileScreen>
     return EmergencyContactCard(
       nameController: _emergencyNameCtrl,
       phoneDigitsController: _emergencyPhoneDigitsCtrl,
-      selectedRelation: _selectedEmergencyRelation,
-      onRelationChanged: (rel) =>
-          setState(() => _selectedEmergencyRelation = rel),
       onChanged: () => setState(() {}),
       onInfoTap: () => showEmergencyContactInfoDialog(context),
     );
@@ -1284,7 +1321,7 @@ class _EditProfileScreenState extends State<EditProfileScreen>
 
                 const SizedBox(height: 22),
 
-                // 6. DETAIL LAINNYA (WILAYAH ASAL BERJENJANG + KATEGORI WISATAWAN — SMOOTH TANPA GLITCH)
+                // 6. DETAIL LAINNYA (WILAYAH ASAL BERJENJANG — SMOOTH TANPA GLITCH)
                 Material(
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(16),
@@ -1311,8 +1348,8 @@ class _EditProfileScreenState extends State<EditProfileScreen>
                           Expanded(
                             child: Text(
                               AppLocale.tr(
-                                'Detail lainnya (Wilayah Asal & Kategori)',
-                                'More details (Home Region & Type)',
+                                'Detail lainnya (Wilayah Asal)',
+                                'More details (Home Region)',
                               ),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
@@ -1384,23 +1421,6 @@ class _EditProfileScreenState extends State<EditProfileScreen>
                                 height: 1.38,
                               ),
                             ),
-
-                            const SizedBox(height: 20),
-
-                            Text(
-                              AppLocale.tr('Kategori Wisatawan', 'Traveler Type'),
-                              style: const TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.muted,
-                              ),
-                            ),
-                            const SizedBox(height: 10),
-                            TravelerRoleSelector(
-                              selectedRole: _selectedRole,
-                              onSelected: (role) =>
-                                  setState(() => _selectedRole = role),
-                            ),
                           ],
                         ),
                       ),
@@ -1464,7 +1484,7 @@ class _EditProfileScreenState extends State<EditProfileScreen>
                         child: Material(
                           color: Colors.transparent,
                           child: InkWell(
-                            onTap: _saveProfile,
+                            onTap: _isSaving ? null : _saveProfile,
                             borderRadius: BorderRadius.circular(999),
                             child: Center(
                               child: _isSaving

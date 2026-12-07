@@ -12,6 +12,8 @@ import {
   Destination,
 } from './types/contract';
 import {
+  DEFAULT_NOTIFY_RADIUS_KM,
+  SaveDestinationOptions,
   checkBackendHealth,
   deleteDestinationWithBridge,
   fetchDestinationsWithBridge,
@@ -143,17 +145,32 @@ export const App: React.FC = () => {
     }
   }, [destinations]);
 
-  const handleSaveDestination = async (updated: Destination, message: string) => {
-    const res = await saveDestinationWithBridge(updated, destinations);
+  const handleSaveDestination = async (
+    updated: Destination,
+    message: string,
+    opts?: SaveDestinationOptions
+  ) => {
+    const res = await saveDestinationWithBridge(updated, destinations, opts);
     setDestinations(res.updatedList);
     setSelectedTariffDestId(updated.id);
-    if (res.syncedRemote) setBackendOnline(true);
-    showToast(
-      res.syncedRemote
-        ? `${message} (Tersimpan ke server)`
-        : `${message} (Tersimpan lokal)`,
-      'success'
-    );
+    if (res.syncedRemote) {
+      setBackendOnline(true);
+      const pushSuffix =
+        opts?.isNew && opts?.notifyNearby === true
+          ? ` · Antrean push radius ${opts.notifyRadiusKm ?? DEFAULT_NOTIFY_RADIUS_KM} km diproses`
+          : '';
+      showToast(`${message} (Tersinkron ke Backend Go${pushSuffix})`, 'success');
+    } else {
+      const offlineNote =
+        res.errorMessage ||
+        (opts?.isNew && opts?.notifyNearby === true
+          ? 'Tersimpan lokal — backend offline, push notifikasi TIDAK dikirim'
+          : 'Tersimpan lokal — backend offline');
+      showToast(
+        `${message} (${offlineNote})`,
+        res.errorMessage || (opts?.isNew && opts?.notifyNearby === true) ? 'warning' : 'success'
+      );
+    }
   };
 
   const handleDeleteDestination = async (target: Destination, message: string) => {

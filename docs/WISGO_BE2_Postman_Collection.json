@@ -10,6 +10,61 @@
 			"key": "baseUrl",
 			"value": "http://localhost:8080",
 			"type": "string"
+		},
+		{
+			"key": "userJwtToken",
+			"value": "",
+			"type": "string"
+		},
+		{
+			"key": "testProfilePhone",
+			"value": "6281275789530",
+			"type": "string"
+		},
+		{
+			"key": "testOtpCode",
+			"value": "1234",
+			"type": "string"
+		},
+		{
+			"key": "userId",
+			"value": "usr-001",
+			"type": "string"
+		},
+		{
+			"key": "hostUserId",
+			"value": "usr-host-01",
+			"type": "string"
+		},
+		{
+			"key": "adminJwtToken",
+			"value": "",
+			"type": "string"
+		},
+		{
+			"key": "tripId",
+			"value": "",
+			"type": "string"
+		},
+		{
+			"key": "paymentId",
+			"value": "",
+			"type": "string"
+		},
+		{
+			"key": "qrTicketCode",
+			"value": "",
+			"type": "string"
+		},
+		{
+			"key": "proposalId",
+			"value": "",
+			"type": "string"
+		},
+		{
+			"key": "categoryId",
+			"value": "",
+			"type": "string"
 		}
 	],
 	"item": [
@@ -18,6 +73,21 @@
 			"item": [
 				{
 					"name": "Kirim Kode OTP 4 Kotak",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test('Status 200 OK', function () { pm.response.to.have.status(200); });",
+									"const json = pm.response.json();",
+									"if (json.data && json.data.otp_code_dev) {",
+									"  pm.collectionVariables.set('testOtpCode', json.data.otp_code_dev);",
+									"}"
+								]
+							}
+						}
+					],
 					"request": {
 						"method": "POST",
 						"header": [
@@ -28,7 +98,7 @@
 						],
 						"body": {
 							"mode": "raw",
-							"raw": "{\n  \"phone_number\": \"6281234567890\"\n}"
+							"raw": "{\n  \"phone_number\": \"628123456789\"\n}"
 						},
 						"url": {
 							"raw": "{{baseUrl}}/api/v1/auth/request-otp",
@@ -46,6 +116,21 @@
 				},
 				{
 					"name": "Verifikasi Kode OTP",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test('Status 200 OK', function () { pm.response.to.have.status(200); });",
+									"const json = pm.response.json();",
+									"if (json.data && json.data.token) {",
+									"  pm.collectionVariables.set('userJwtToken', json.data.token);",
+									"}"
+								]
+							}
+						}
+					],
 					"request": {
 						"method": "POST",
 						"header": [
@@ -56,7 +141,7 @@
 						],
 						"body": {
 							"mode": "raw",
-							"raw": "{\n  \"phone_number\": \"6281234567890\",\n  \"otp_code\": \"1234\"\n}"
+							"raw": "{\n  \"phone_number\": \"628123456789\",\n  \"otp_code\": \"1234\"\n}"
 						},
 						"url": {
 							"raw": "{{baseUrl}}/api/v1/auth/verify-otp",
@@ -68,6 +153,94 @@
 								"v1",
 								"auth",
 								"verify-otp"
+							]
+						}
+					}
+				},
+				{
+					"name": "Ambil Profil Aktif (GET /auth/me)",
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{userJwtToken}}"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/auth/me",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"auth",
+								"me"
+							]
+						}
+					}
+				},
+				{
+					"name": "Lengkapi / Simpan Profil (PUT /auth/profile)",
+					"request": {
+						"method": "PUT",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							},
+							{
+								"key": "Authorization",
+								"value": "Bearer {{userJwtToken}}"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"full_name\": \"Uda Rancak\",\n  \"origin\": \"Kota Bukittinggi, Sumatera Barat\",\n  \"email\": \"uda@rancak.in\",\n  \"emergency_contact_name\": \"Uni Siti\",\n  \"emergency_contact_phone\": \"081234567890\",\n  \"is_profile_complete\": true\n}"
+						},
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/auth/profile",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"auth",
+								"profile"
+							]
+						}
+					}
+				},
+				{
+					"name": "Update Parsial Profil (PATCH /auth/me)",
+					"request": {
+						"method": "PATCH",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							},
+							{
+								"key": "Authorization",
+								"value": "Bearer {{userJwtToken}}"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"origin\": \"Kota Payakumbuh, Sumatera Barat\"\n}"
+						},
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/auth/me",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"auth",
+								"me"
 							]
 						}
 					}
@@ -124,6 +297,423 @@
 							]
 						}
 					}
+				},
+				{
+					"name": "[Flow Uji Otomatis] Melengkapi Data Diri & Relogin",
+					"item": [
+						{
+							"name": "Step 1 - Request OTP (Akun Baru Unik)",
+							"event": [
+								{
+									"listen": "prerequest",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"const suffix = String(Date.now()).slice(-7);",
+											"pm.collectionVariables.set('testProfilePhone', '62819' + suffix);",
+											"pm.collectionVariables.set('userJwtToken', '');",
+											"pm.collectionVariables.set('testOtpCode', '');"
+										]
+									}
+								},
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test('Step 1: Request OTP berhasil (200)', function () {",
+											"  pm.response.to.have.status(200);",
+											"});",
+											"const json = pm.response.json();",
+											"pm.test('otp_code_dev tersedia', function () {",
+											"  pm.expect(json.data.otp_code_dev).to.be.a('string').and.not.empty;",
+											"});",
+											"pm.collectionVariables.set('testOtpCode', json.data.otp_code_dev);"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "POST",
+								"header": [
+									{
+										"key": "Content-Type",
+										"value": "application/json"
+									}
+								],
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"phone_number\": \"{{testProfilePhone}}\"\n}"
+								},
+								"url": {
+									"raw": "{{baseUrl}}/api/v1/auth/request-otp",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"api",
+										"v1",
+										"auth",
+										"request-otp"
+									]
+								}
+							}
+						},
+						{
+							"name": "Step 2 - Verify OTP Pertama (is_profile_complete = false)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test('Step 2: Verify OTP berhasil (200)', function () {",
+											"  pm.response.to.have.status(200);",
+											"});",
+											"const json = pm.response.json();",
+											"pm.test('Akun baru wajib is_new_user=true dan is_profile_complete=false', function () {",
+											"  pm.expect(json.data.is_new_user).to.eql(true);",
+											"  pm.expect(json.data.is_profile_complete).to.eql(false);",
+											"  pm.expect(json.data.user.is_profile_complete).to.eql(false);",
+											"});",
+											"pm.test('Token adalah JWT HS256 (3 segmen)', function () {",
+											"  pm.expect(json.data.token.split('.')).to.have.lengthOf(3);",
+											"});",
+											"pm.collectionVariables.set('userJwtToken', json.data.token);"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "POST",
+								"header": [
+									{
+										"key": "Content-Type",
+										"value": "application/json"
+									}
+								],
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"phone_number\": \"{{testProfilePhone}}\",\n  \"otp_code\": \"{{testOtpCode}}\"\n}"
+								},
+								"url": {
+									"raw": "{{baseUrl}}/api/v1/auth/verify-otp",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"api",
+										"v1",
+										"auth",
+										"verify-otp"
+									]
+								}
+							}
+						},
+						{
+							"name": "Step 3 - Validasi Negatif PUT /auth/profile Tanpa Nama (400)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test('Step 3: Ditolak 400 Bad Request jika full_name kosong', function () {",
+											"  pm.response.to.have.status(400);",
+											"});"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "PUT",
+								"header": [
+									{
+										"key": "Content-Type",
+										"value": "application/json"
+									},
+									{
+										"key": "Authorization",
+										"value": "Bearer {{userJwtToken}}"
+									}
+								],
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"origin\": \"Bukittinggi\"\n}"
+								},
+								"url": {
+									"raw": "{{baseUrl}}/api/v1/auth/profile",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"api",
+										"v1",
+										"auth",
+										"profile"
+									]
+								}
+							}
+						},
+						{
+							"name": "Step 4 - Simpan Data Diri Lengkap (PUT /auth/profile)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test('Step 4: Simpan profil berhasil (200)', function () {",
+											"  pm.response.to.have.status(200);",
+											"});",
+											"const json = pm.response.json();",
+											"pm.test('Profil tersimpan dan is_profile_complete menjadi true', function () {",
+											"  pm.expect(json.data.full_name).to.eql('Uda Rancak');",
+											"  pm.expect(json.data.origin).to.eql('Kota Bukittinggi, Sumatera Barat');",
+											"  pm.expect(json.data.email).to.eql('uda@rancak.in');",
+											"  pm.expect(json.data.emergency_contact_name).to.eql('Uni Siti');",
+											"  pm.expect(json.data.emergency_contact_phone).to.eql('081234567890');",
+											"  pm.expect(json.data.is_profile_complete).to.eql(true);",
+											"});"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "PUT",
+								"header": [
+									{
+										"key": "Content-Type",
+										"value": "application/json"
+									},
+									{
+										"key": "Authorization",
+										"value": "Bearer {{userJwtToken}}"
+									}
+								],
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"full_name\": \"Uda Rancak\",\n  \"origin\": \"Kota Bukittinggi, Sumatera Barat\",\n  \"email\": \"uda@rancak.in\",\n  \"emergency_contact_name\": \"Uni Siti\",\n  \"emergency_contact_phone\": \"081234567890\",\n  \"is_profile_complete\": true\n}"
+								},
+								"url": {
+									"raw": "{{baseUrl}}/api/v1/auth/profile",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"api",
+										"v1",
+										"auth",
+										"profile"
+									]
+								}
+							}
+						},
+						{
+							"name": "Step 5 - Cek Profil Terbaru via GET /auth/me",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test('Step 5: GET /auth/me mengembalikan 200', function () {",
+											"  pm.response.to.have.status(200);",
+											"});",
+											"const json = pm.response.json();",
+											"pm.test('Data profil dari DB cocok', function () {",
+											"  pm.expect(json.data.full_name).to.eql('Uda Rancak');",
+											"  pm.expect(json.data.origin).to.eql('Kota Bukittinggi, Sumatera Barat');",
+											"  pm.expect(json.data.email).to.eql('uda@rancak.in');",
+											"  pm.expect(json.data.is_profile_complete).to.eql(true);",
+											"});"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "GET",
+								"header": [
+									{
+										"key": "Authorization",
+										"value": "Bearer {{userJwtToken}}"
+									}
+								],
+								"url": {
+									"raw": "{{baseUrl}}/api/v1/auth/me",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"api",
+										"v1",
+										"auth",
+										"me"
+									]
+								}
+							}
+						},
+						{
+							"name": "Step 6 - Update Parsial Kota Asal (PATCH /auth/me)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test('Step 6: PATCH /auth/me mengembalikan 200', function () {",
+											"  pm.response.to.have.status(200);",
+											"});",
+											"const json = pm.response.json();",
+											"pm.test('Hanya origin berubah, nama & email tetap terjaga', function () {",
+											"  pm.expect(json.data.origin).to.eql('Kota Payakumbuh, Sumatera Barat');",
+											"  pm.expect(json.data.full_name).to.eql('Uda Rancak');",
+											"  pm.expect(json.data.email).to.eql('uda@rancak.in');",
+											"  pm.expect(json.data.is_profile_complete).to.eql(true);",
+											"});"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "PATCH",
+								"header": [
+									{
+										"key": "Content-Type",
+										"value": "application/json"
+									},
+									{
+										"key": "Authorization",
+										"value": "Bearer {{userJwtToken}}"
+									}
+								],
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"origin\": \"Kota Payakumbuh, Sumatera Barat\"\n}"
+								},
+								"url": {
+									"raw": "{{baseUrl}}/api/v1/auth/me",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"api",
+										"v1",
+										"auth",
+										"me"
+									]
+								}
+							}
+						},
+						{
+							"name": "Step 7 - Simulasi Logout & Request OTP Login Ulang",
+							"event": [
+								{
+									"listen": "prerequest",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.collectionVariables.set('userJwtToken', '');",
+											"pm.collectionVariables.set('testOtpCode', '');"
+										]
+									}
+								},
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test('Step 7: Request OTP ulang berhasil (200)', function () {",
+											"  pm.response.to.have.status(200);",
+											"});",
+											"const json = pm.response.json();",
+											"pm.collectionVariables.set('testOtpCode', json.data.otp_code_dev);"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "POST",
+								"header": [
+									{
+										"key": "Content-Type",
+										"value": "application/json"
+									}
+								],
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"phone_number\": \"{{testProfilePhone}}\"\n}"
+								},
+								"url": {
+									"raw": "{{baseUrl}}/api/v1/auth/request-otp",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"api",
+										"v1",
+										"auth",
+										"request-otp"
+									]
+								}
+							}
+						},
+						{
+							"name": "Step 8 - Verify OTP Login Ulang (Harus is_profile_complete = true)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test('Step 8: Verify OTP login ulang berhasil (200)', function () {",
+											"  pm.response.to.have.status(200);",
+											"});",
+											"const json = pm.response.json();",
+											"pm.test('Akun lama tidak diminta isi ulang data diri (is_new_user=false, is_profile_complete=true)', function () {",
+											"  pm.expect(json.data.is_new_user).to.eql(false);",
+											"  pm.expect(json.data.is_profile_complete).to.eql(true);",
+											"  pm.expect(json.data.user.is_profile_complete).to.eql(true);",
+											"});",
+											"pm.test('Seluruh data diri masih tersimpan utuh', function () {",
+											"  pm.expect(json.data.user.full_name).to.eql('Uda Rancak');",
+											"  pm.expect(json.data.user.origin).to.eql('Kota Payakumbuh, Sumatera Barat');",
+											"  pm.expect(json.data.user.email).to.eql('uda@rancak.in');",
+											"  pm.expect(json.data.user.emergency_contact_name).to.eql('Uni Siti');",
+											"  pm.expect(json.data.user.emergency_contact_phone).to.eql('081234567890');",
+											"});",
+											"pm.collectionVariables.set('userJwtToken', json.data.token);"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "POST",
+								"header": [
+									{
+										"key": "Content-Type",
+										"value": "application/json"
+									}
+								],
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"phone_number\": \"{{testProfilePhone}}\",\n  \"otp_code\": \"{{testOtpCode}}\"\n}"
+								},
+								"url": {
+									"raw": "{{baseUrl}}/api/v1/auth/verify-otp",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"api",
+										"v1",
+										"auth",
+										"verify-otp"
+									]
+								}
+							}
+						}
+					]
 				}
 			]
 		},
@@ -760,6 +1350,1020 @@
 							]
 						}
 					}
+				}
+			]
+		},
+		{
+			"name": "07. Open Trip Lengkap (BE-2 Uji Manual)",
+			"description": "Koleksi uji manual lengkap untuk seluruh endpoint Open Trip pada modul community BE-2 (`handler.go:26-62`). Jalankan berurutan dari Discovery -> Organizer Create -> Rundown/Readiness/Packing -> Payment/Escrow -> Host Arrival -> Admin Kategori.",
+			"item": [
+				{
+					"name": "7.1 Discovery & Kategori Open Trip",
+					"item": [
+						{
+							"name": "Kategori Destinasi Open Trip (module_type=destination)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test('Status 200 OK', function () { pm.response.to.have.status(200); });",
+											"const json = pm.response.json();",
+											"pm.test('Categories array present', function () { pm.expect(json.data.categories).to.be.an('array'); });"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{baseUrl}}/api/v1/community/categories?module_type=destination",
+									"host": ["{{baseUrl}}"],
+									"path": ["api", "v1", "community", "categories"],
+									"query": [{"key": "module_type", "value": "destination"}]
+								}
+							}
+						},
+						{
+							"name": "Kategori Kesiapan Trip (module_type=trip_readiness)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test('Status 200 OK', function () { pm.response.to.have.status(200); });",
+											"const json = pm.response.json();",
+											"pm.test('Categories array present', function () { pm.expect(json.data.categories).to.be.an('array'); });"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{baseUrl}}/api/v1/community/categories?module_type=trip_readiness",
+									"host": ["{{baseUrl}}"],
+									"path": ["api", "v1", "community", "categories"],
+									"query": [{"key": "module_type", "value": "trip_readiness"}]
+								}
+							}
+						},
+						{
+							"name": "Kategori Barang Bawaan (module_type=trip_packing)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test('Status 200 OK', function () { pm.response.to.have.status(200); });",
+											"const json = pm.response.json();",
+											"pm.test('Categories array present', function () { pm.expect(json.data.categories).to.be.an('array'); });"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{baseUrl}}/api/v1/community/categories?module_type=trip_packing",
+									"host": ["{{baseUrl}}"],
+									"path": ["api", "v1", "community", "categories"],
+									"query": [{"key": "module_type", "value": "trip_packing"}]
+								}
+							}
+						},
+						{
+							"name": "Daftar Open Trip & Status Partisipasi User",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test('Status 200 OK', function () { pm.response.to.have.status(200); });",
+											"const json = pm.response.json();",
+											"pm.test('Trips and joined_trip_ids present', function () {",
+											"  pm.expect(json.data.trips).to.be.an('array');",
+											"  pm.expect(json.data.joined_trip_ids).to.be.an('array');",
+											"});"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{baseUrl}}/api/v1/community/shared-trips?user_id={{userId}}",
+									"host": ["{{baseUrl}}"],
+									"path": ["api", "v1", "community", "shared-trips"],
+									"query": [{"key": "user_id", "value": "{{userId}}"}]
+								}
+							}
+						},
+						{
+							"name": "Detail Open Trip Tunggal",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test('Status 200 OK', function () { pm.response.to.have.status(200); });",
+											"const json = pm.response.json();",
+											"pm.test('Trip detail present', function () { pm.expect(json.data.trip).to.be.an('object'); });"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{baseUrl}}/api/v1/community/shared-trips/{{tripId}}",
+									"host": ["{{baseUrl}}"],
+									"path": ["api", "v1", "community", "shared-trips", "{{tripId}}"]
+								}
+							}
+						}
+					]
+				},
+				{
+					"name": "7.2 Organizer CRUD & Join",
+					"item": [
+						{
+							"name": "Buat Open Trip Baru (Host)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test('Status 201 Created', function () { pm.response.to.have.status(201); });",
+											"const json = pm.response.json();",
+											"if (json.data && json.data.trip && json.data.trip.id) {",
+											"  pm.collectionVariables.set('tripId', json.data.trip.id);",
+											"}"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "POST",
+								"header": [{"key": "Content-Type", "value": "application/json"}],
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"user_id\": \"{{hostUserId}}\",\n  \"title\": \"Eksplorasi Lembah Harau & Sarasah Bunta\",\n  \"destination_id\": \"dest-001\",\n  \"category\": \"Alam & Geopark\",\n  \"destination_route\": \"Lembah Harau & Sarasah Bunta\",\n  \"departure_date\": \"2026-12-20T06:30:00Z\",\n  \"available_seats\": 8,\n  \"cost_per_person\": 150000,\n  \"contact_wa\": \"08127578953\",\n  \"meeting_point_name\": \"Gerbang Utama Lembah Harau\",\n  \"meeting_point_address\": \"Kec. Harau, Lima Puluh Kota\",\n  \"meeting_point_lat\": -0.1117,\n  \"meeting_point_lng\": 100.6736,\n  \"google_maps_url\": \"https://maps.google.com/?q=-0.1117,100.6736\",\n  \"duration\": \"1 Hari (Day Trip)\",\n  \"difficulty_level\": \"Medium\",\n  \"includes\": [\"Tiket masuk wisata\", \"Pemandu perjalanan\", \"Air mineral & P3K\"],\n  \"excludes\": [\"Pengeluaran pribadi\"],\n  \"offline_rules\": [{\"title\": \"Toleransi 15 Menit\", \"rule_description\": \"Hadir tepat waktu di titik kumpul.\", \"icon_code\": \"schedule\"}],\n  \"host_name\": \"Rahmat Hidayat\",\n  \"host_social_media\": \"@rahmathidayat\",\n  \"host_experience\": \"4 Tahun Pemandu Wisata\",\n  \"ktp_photo_url\": \"{{kycKtpUrl}}\"\n}"
+								},
+								"url": {
+									"raw": "{{baseUrl}}/api/v1/community/shared-trips",
+									"host": ["{{baseUrl}}"],
+									"path": ["api", "v1", "community", "shared-trips"]
+								}
+							}
+						},
+						{
+							"name": "Perbarui Open Trip (Host)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test('Status 200 OK', function () { pm.response.to.have.status(200); });"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "PUT",
+								"header": [{"key": "Content-Type", "value": "application/json"}],
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"user_id\": \"{{hostUserId}}\",\n  \"title\": \"Eksplorasi Lembah Harau Edisi Spesial\",\n  \"available_seats\": 10,\n  \"cost_per_person\": 145000,\n  \"contact_wa\": \"08127578953\"\n}"
+								},
+								"url": {
+									"raw": "{{baseUrl}}/api/v1/community/shared-trips/{{tripId}}",
+									"host": ["{{baseUrl}}"],
+									"path": ["api", "v1", "community", "shared-trips", "{{tripId}}"]
+								}
+							}
+						},
+						{
+							"name": "Gabung Open Trip Tanpa Escrow (Alternatif Peserta usr-join-02)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test('Status 200 OK', function () { pm.response.to.have.status(200); });"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "POST",
+								"header": [{"key": "Content-Type", "value": "application/json"}],
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"user_id\": \"usr-join-02\",\n  \"full_name\": \"Andi Saputra\",\n  \"phone_number\": \"081399887766\"\n}"
+								},
+								"url": {
+									"raw": "{{baseUrl}}/api/v1/community/shared-trips/{{tripId}}/join",
+									"host": ["{{baseUrl}}"],
+									"path": ["api", "v1", "community", "shared-trips", "{{tripId}}", "join"]
+								}
+							}
+						}
+					]
+				},
+				{
+					"name": "7.3 Rundown & Usulan Peserta",
+					"item": [
+						{
+							"name": "Ambil Rundown & Daftar Peserta",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test('Status 200 OK', function () { pm.response.to.have.status(200); });",
+											"const json = pm.response.json();",
+											"pm.test('Rundown array present', function () { pm.expect(json.data.rundown).to.be.an('array'); });"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{baseUrl}}/api/v1/community/shared-trips/{{tripId}}/rundown",
+									"host": ["{{baseUrl}}"],
+									"path": ["api", "v1", "community", "shared-trips", "{{tripId}}", "rundown"]
+								}
+							}
+						},
+						{
+							"name": "Perbarui Rundown Resmi (Khusus Host)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test('Status 200 OK', function () { pm.response.to.have.status(200); });"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "PUT",
+								"header": [{"key": "Content-Type", "value": "application/json"}],
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"user_id\": \"{{hostUserId}}\",\n  \"rundown\": [\n    {\n      \"time\": \"06.30 - 07.30 WIB\",\n      \"activity\": \"Kumpul di Gerbang Harau & Briefing Tim\",\n      \"location\": \"Gerbang Utama Lembah Harau\",\n      \"notes\": \"Presensi peserta dan cek perlengkapan\",\n      \"status\": \"Akan Datang\"\n    },\n    {\n      \"time\": \"07.30 - 11.30 WIB\",\n      \"activity\": \"Trekking Sarasah Bunta & Foto Tebing\",\n      \"location\": \"Sarasah Bunta\",\n      \"notes\": \"Dipandu pemandu lokal bersertifikat\",\n      \"status\": \"Akan Datang\"\n    }\n  ]\n}"
+								},
+								"url": {
+									"raw": "{{baseUrl}}/api/v1/community/shared-trips/{{tripId}}/rundown",
+									"host": ["{{baseUrl}}"],
+									"path": ["api", "v1", "community", "shared-trips", "{{tripId}}", "rundown"]
+								}
+							}
+						},
+						{
+							"name": "Ajukan Usulan Rundown oleh Peserta (usr-join-02)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test('Status 201 Created', function () { pm.response.to.have.status(201); });",
+											"const json = pm.response.json();",
+											"if (json.data && json.data.proposal && json.data.proposal.id) {",
+											"  pm.collectionVariables.set('proposalId', json.data.proposal.id);",
+											"}"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "POST",
+								"header": [{"key": "Content-Type", "value": "application/json"}],
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"user_id\": \"usr-join-02\",\n  \"proposer_name\": \"Andi Saputra\",\n  \"time\": \"12.00 - 13.00 WIB\",\n  \"activity\": \"Santap Siang & Kopi Kawa Daun\",\n  \"location\": \"Gazebo Lembah Harau\",\n  \"notes\": \"Istirahat dan sholat dzuhur\"\n}"
+								},
+								"url": {
+									"raw": "{{baseUrl}}/api/v1/community/shared-trips/{{tripId}}/rundown/proposals",
+									"host": ["{{baseUrl}}"],
+									"path": ["api", "v1", "community", "shared-trips", "{{tripId}}", "rundown", "proposals"]
+								}
+							}
+						},
+						{
+							"name": "Review Usulan Rundown (Approve/Reject oleh Host)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test('Status 200 OK', function () { pm.response.to.have.status(200); });"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "POST",
+								"header": [{"key": "Content-Type", "value": "application/json"}],
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"user_id\": \"{{hostUserId}}\",\n  \"action\": \"approve\"\n}"
+								},
+								"url": {
+									"raw": "{{baseUrl}}/api/v1/community/shared-trips/{{tripId}}/rundown/proposals/{{proposalId}}/review",
+									"host": ["{{baseUrl}}"],
+									"path": ["api", "v1", "community", "shared-trips", "{{tripId}}", "rundown", "proposals", "{{proposalId}}", "review"]
+								}
+							}
+						}
+					]
+				},
+				{
+					"name": "7.4 Pembayaran Escrow & Refund",
+					"item": [
+						{
+							"name": "Checkout Pembayaran Open Trip (PENDING_PAYMENT)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test('Status 201 Created', function () { pm.response.to.have.status(201); });",
+											"const json = pm.response.json();",
+											"if (json.data && json.data.payment && json.data.payment.id) {",
+											"  pm.collectionVariables.set('paymentId', json.data.payment.id);",
+											"}"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "POST",
+								"header": [{"key": "Content-Type", "value": "application/json"}],
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"user_id\": \"{{userId}}\",\n  \"full_name\": \"Siti Rahma\",\n  \"phone_number\": \"081365421120\",\n  \"seats\": 1,\n  \"payment_method\": \"QRIS\"\n}"
+								},
+								"url": {
+									"raw": "{{baseUrl}}/api/v1/community/shared-trips/{{tripId}}/payments",
+									"host": ["{{baseUrl}}"],
+									"path": ["api", "v1", "community", "shared-trips", "{{tripId}}", "payments"]
+								}
+							}
+						},
+						{
+							"name": "Konfirmasi Pembayaran (-> ESCROW_LOCKED + QR Ticket)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test('Status 200 OK', function () { pm.response.to.have.status(200); });",
+											"const json = pm.response.json();",
+											"if (json.data && json.data.payment && json.data.payment.qr_ticket_code) {",
+											"  pm.collectionVariables.set('qrTicketCode', json.data.payment.qr_ticket_code);",
+											"}"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "POST",
+								"header": [{"key": "Content-Type", "value": "application/json"}],
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"user_id\": \"{{userId}}\"\n}"
+								},
+								"url": {
+									"raw": "{{baseUrl}}/api/v1/community/shared-trips/{{tripId}}/payments/{{paymentId}}/confirm",
+									"host": ["{{baseUrl}}"],
+									"path": ["api", "v1", "community", "shared-trips", "{{tripId}}", "payments", "{{paymentId}}", "confirm"]
+								}
+							}
+						},
+						{
+							"name": "Daftar Transaksi Pembayaran Open Trip",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test('Status 200 OK', function () { pm.response.to.have.status(200); });",
+											"const json = pm.response.json();",
+											"pm.test('Payments array present', function () { pm.expect(json.data.payments).to.be.an('array'); });"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{baseUrl}}/api/v1/community/shared-trips/{{tripId}}/payments?user_id={{hostUserId}}",
+									"host": ["{{baseUrl}}"],
+									"path": ["api", "v1", "community", "shared-trips", "{{tripId}}", "payments"],
+									"query": [{"key": "user_id", "value": "{{hostUserId}}"}]
+								}
+							}
+						},
+						{
+							"name": "Redeem QR E-Ticket Peserta (Khusus Host -> RELEASED)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test('Status 200 OK', function () { pm.response.to.have.status(200); });"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "POST",
+								"header": [{"key": "Content-Type", "value": "application/json"}],
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"user_id\": \"{{hostUserId}}\",\n  \"qr_ticket_code\": \"{{qrTicketCode}}\"\n}"
+								},
+								"url": {
+									"raw": "{{baseUrl}}/api/v1/community/shared-trips/{{tripId}}/payments/{{paymentId}}/redeem",
+									"host": ["{{baseUrl}}"],
+									"path": ["api", "v1", "community", "shared-trips", "{{tripId}}", "payments", "{{paymentId}}", "redeem"]
+								}
+							}
+						},
+						{
+							"name": "Refund Pembayaran Peserta (Opsional Sebelum Redeem -> REFUNDED)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test('Status 200 OK atau 400 bila sudah diredeem', function () {",
+											"  pm.expect([200, 400]).to.include(pm.response.code);",
+											"});"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "POST",
+								"header": [{"key": "Content-Type", "value": "application/json"}],
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"user_id\": \"{{userId}}\",\n  \"reason\": \"Berhalangan hadir karena jadwal berubah\"\n}"
+								},
+								"url": {
+									"raw": "{{baseUrl}}/api/v1/community/shared-trips/{{tripId}}/payments/{{paymentId}}/refund",
+									"host": ["{{baseUrl}}"],
+									"path": ["api", "v1", "community", "shared-trips", "{{tripId}}", "payments", "{{paymentId}}", "refund"]
+								}
+							}
+						}
+					]
+				},
+				{
+					"name": "7.5 Kedatangan Host (GPS <= 200m)",
+					"item": [
+						{
+							"name": "Kirim Bukti Kedatangan Host di Lokasi",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test('Status 200 OK atau 400 jika geofence >200m/sudah cair', function () {",
+											"  pm.expect([200, 400]).to.include(pm.response.code);",
+											"});"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "POST",
+								"header": [{"key": "Content-Type", "value": "application/json"}],
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"user_id\": \"{{hostUserId}}\",\n  \"latitude\": -0.1095,\n  \"longitude\": 100.6721,\n  \"notes\": \"Host tiba di titik kumpul utama gerbang wisata\",\n  \"photo_url\": \"https://example.com/uploads/host-arrival-proof.jpg\"\n}"
+								},
+								"url": {
+									"raw": "{{baseUrl}}/api/v1/community/shared-trips/{{tripId}}/host-arrival",
+									"host": ["{{baseUrl}}"],
+									"path": ["api", "v1", "community", "shared-trips", "{{tripId}}", "host-arrival"]
+								}
+							}
+						},
+						{
+							"name": "Status Kedatangan Host & Ringkasan Escrow",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test('Status 200 OK', function () { pm.response.to.have.status(200); });"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{baseUrl}}/api/v1/community/shared-trips/{{tripId}}/host-arrival",
+									"host": ["{{baseUrl}}"],
+									"path": ["api", "v1", "community", "shared-trips", "{{tripId}}", "host-arrival"]
+								}
+							}
+						},
+						{
+							"name": "Peserta Konfirmasi Kehadiran Host (Pencairan Escrow)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test('Status 200 OK atau 400/403 jika bukan ESCROW_LOCKED', function () {",
+											"  pm.expect([200, 400, 403]).to.include(pm.response.code);",
+											"});"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "POST",
+								"header": [{"key": "Content-Type", "value": "application/json"}],
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"user_id\": \"{{userId}}\",\n  \"full_name\": \"Siti Rahma\"\n}"
+								},
+								"url": {
+									"raw": "{{baseUrl}}/api/v1/community/shared-trips/{{tripId}}/confirm-host-arrival",
+									"host": ["{{baseUrl}}"],
+									"path": ["api", "v1", "community", "shared-trips", "{{tripId}}", "confirm-host-arrival"]
+								}
+							}
+						}
+					]
+				},
+				{
+					"name": "7.6 Readiness & Packing Checklist",
+					"item": [
+						{
+							"name": "Ambil Checklist Kesiapan Open Trip",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test('Status 200 OK', function () { pm.response.to.have.status(200); });"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{baseUrl}}/api/v1/community/shared-trips/{{tripId}}/readiness",
+									"host": ["{{baseUrl}}"],
+									"path": ["api", "v1", "community", "shared-trips", "{{tripId}}", "readiness"]
+								}
+							}
+						},
+						{
+							"name": "Perbarui Checklist Kesiapan Trip (Host-Only)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test('Status 200 OK', function () { pm.response.to.have.status(200); });"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "PUT",
+								"header": [{"key": "Content-Type", "value": "application/json"}],
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"user_id\": \"{{hostUserId}}\",\n  \"items\": [\n    {\n      \"title\": \"Konfirmasi Armada & Driver Rombongan\",\n      \"description\": \"Kendaraan siap berangkat H-1\",\n      \"category\": \"Transportasi\",\n      \"is_done\": true\n    }\n  ]\n}"
+								},
+								"url": {
+									"raw": "{{baseUrl}}/api/v1/community/shared-trips/{{tripId}}/readiness",
+									"host": ["{{baseUrl}}"],
+									"path": ["api", "v1", "community", "shared-trips", "{{tripId}}", "readiness"]
+								}
+							}
+						},
+						{
+							"name": "Perbarui Daftar Barang Bawaan Resmi (Host-Only)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test('Status 200 OK', function () { pm.response.to.have.status(200); });",
+											"const json = pm.response.json();",
+											"if (json.data && Array.isArray(json.data.items) && json.data.items.length > 0) {",
+											"  pm.collectionVariables.set('packingItemId', json.data.items[0].id);",
+											"}"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "PUT",
+								"header": [{"key": "Content-Type", "value": "application/json"}],
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"user_id\": \"{{hostUserId}}\",\n  \"items\": [\n    {\n      \"sort_order\": 1,\n      \"item_name\": \"Jas Hujan & Sepatu Trekking\",\n      \"category\": \"Pakaian & Alas Kaki\",\n      \"notes\": \"Wajib untuk jalur air terjun\",\n      \"is_required\": true\n    },\n    {\n      \"sort_order\": 2,\n      \"item_name\": \"Kamera Saku\",\n      \"category\": \"Elektronik & Gadget\",\n      \"notes\": \"Opsional\",\n      \"is_required\": false\n    }\n  ]\n}"
+								},
+								"url": {
+									"raw": "{{baseUrl}}/api/v1/community/shared-trips/{{tripId}}/packing",
+									"host": ["{{baseUrl}}"],
+									"path": ["api", "v1", "community", "shared-trips", "{{tripId}}", "packing"]
+								}
+							}
+						},
+						{
+							"name": "Ambil Barang Bawaan & Status Centang Peserta",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test('Status 200 OK', function () { pm.response.to.have.status(200); });",
+											"const json = pm.response.json();",
+											"if (json.data && Array.isArray(json.data.items) && json.data.items.length > 0) {",
+											"  pm.collectionVariables.set('packingItemId', json.data.items[0].id);",
+											"}"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{baseUrl}}/api/v1/community/shared-trips/{{tripId}}/packing?user_id={{userId}}",
+									"host": ["{{baseUrl}}"],
+									"path": ["api", "v1", "community", "shared-trips", "{{tripId}}", "packing"],
+									"query": [{"key": "user_id", "value": "{{userId}}"}]
+								}
+							}
+						},
+						{
+							"name": "Toggle Centang Barang Bawaan (Peserta Terdaftar)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test('Status 200 OK atau 403 bila bukan peserta', function () {",
+											"  pm.expect([200, 403]).to.include(pm.response.code);",
+											"});"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "PUT",
+								"header": [{"key": "Content-Type", "value": "application/json"}],
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"user_id\": \"usr-join-02\",\n  \"item_id\": \"{{packingItemId}}\",\n  \"is_packed\": true\n}"
+								},
+								"url": {
+									"raw": "{{baseUrl}}/api/v1/community/shared-trips/{{tripId}}/packing/checks",
+									"host": ["{{baseUrl}}"],
+									"path": ["api", "v1", "community", "shared-trips", "{{tripId}}", "packing", "checks"]
+								}
+							}
+						},
+						{
+							"name": "Konfirmasi Bukti Kelengkapan Barang Bawaan (Peserta)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test('Status 200 OK atau 400/403', function () {",
+											"  pm.expect([200, 400, 403]).to.include(pm.response.code);",
+											"});"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "POST",
+								"header": [{"key": "Content-Type", "value": "application/json"}],
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"user_id\": \"usr-join-02\",\n  \"full_name\": \"Andi Saputra\",\n  \"disclaimer_text\": \"Seluruh barang wajib sudah disiapkan untuk keberangkatan.\"\n}"
+								},
+								"url": {
+									"raw": "{{baseUrl}}/api/v1/community/shared-trips/{{tripId}}/packing/confirm",
+									"host": ["{{baseUrl}}"],
+									"path": ["api", "v1", "community", "shared-trips", "{{tripId}}", "packing", "confirm"]
+								}
+							}
+						}
+					]
+				},
+				{
+					"name": "7.7 Admin Kategori CMS (RBAC admin_dispar / pokdarwis) & Cleanup",
+					"item": [
+						{
+							"name": "Admin Daftar Kategori Open Trip (RBAC)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test('Status 200 OK', function () { pm.response.to.have.status(200); });"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "GET",
+								"header": [{"key": "Authorization", "value": "Bearer {{adminJwtToken}}"}],
+								"url": {
+									"raw": "{{baseUrl}}/api/v1/admin/community/categories?module_type=trip_readiness",
+									"host": ["{{baseUrl}}"],
+									"path": ["api", "v1", "admin", "community", "categories"],
+									"query": [{"key": "module_type", "value": "trip_readiness"}]
+								}
+							}
+						},
+						{
+							"name": "Admin Buat Kategori Baru (RBAC)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test('Status 201 Created', function () { pm.response.to.have.status(201); });",
+											"const json = pm.response.json();",
+											"if (json.data && json.data.category && json.data.category.id) {",
+											"  pm.collectionVariables.set('categoryId', json.data.category.id);",
+											"}"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "POST",
+								"header": [
+									{"key": "Content-Type", "value": "application/json"},
+									{"key": "Authorization", "value": "Bearer {{adminJwtToken}}"}
+								],
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"module_type\": \"trip_readiness\",\n  \"name\": \"Keselamatan Jalur Gunung\",\n  \"slug\": \"keselamatan-jalur-gunung\",\n  \"description\": \"Protokol keselamatan rute trekking dan pendakian\",\n  \"color_hex\": \"#193D22\",\n  \"sort_order\": 10\n}"
+								},
+								"url": {
+									"raw": "{{baseUrl}}/api/v1/admin/community/categories",
+									"host": ["{{baseUrl}}"],
+									"path": ["api", "v1", "admin", "community", "categories"]
+								}
+							}
+						},
+						{
+							"name": "Admin Perbarui Kategori (RBAC)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test('Status 200 OK', function () { pm.response.to.have.status(200); });"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "PUT",
+								"header": [
+									{"key": "Content-Type", "value": "application/json"},
+									{"key": "Authorization", "value": "Bearer {{adminJwtToken}}"}
+								],
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"name\": \"Keselamatan & Navigasi Alam\",\n  \"description\": \"Protokol keselamatan diperbarui\",\n  \"sort_order\": 11,\n  \"is_active\": true\n}"
+								},
+								"url": {
+									"raw": "{{baseUrl}}/api/v1/admin/community/categories/{{categoryId}}",
+									"host": ["{{baseUrl}}"],
+									"path": ["api", "v1", "admin", "community", "categories", "{{categoryId}}"]
+								}
+							}
+						},
+						{
+							"name": "Admin Soft-Delete Kategori (RBAC)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test('Status 200 OK', function () { pm.response.to.have.status(200); });"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "DELETE",
+								"header": [{"key": "Authorization", "value": "Bearer {{adminJwtToken}}"}],
+								"url": {
+									"raw": "{{baseUrl}}/api/v1/admin/community/categories/{{categoryId}}",
+									"host": ["{{baseUrl}}"],
+									"path": ["api", "v1", "admin", "community", "categories", "{{categoryId}}"]
+								}
+							}
+						},
+						{
+							"name": "Hapus Open Trip (Host Cleanup)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test('Status 200 OK', function () { pm.response.to.have.status(200); });"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "DELETE",
+								"header": [],
+								"url": {
+									"raw": "{{baseUrl}}/api/v1/community/shared-trips/{{tripId}}?user_id={{hostUserId}}",
+									"host": ["{{baseUrl}}"],
+									"path": ["api", "v1", "community", "shared-trips", "{{tripId}}"],
+									"query": [{"key": "user_id", "value": "{{hostUserId}}"}]
+								}
+							}
+						}
+					]
+				},
+				{
+					"name": "7.7 KYC Upload & Admin Moderasi Open Trip",
+					"item": [
+						{
+							"name": "Upload Dokumen KYC Host (KTP / Lisensi)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test('Status 201 Created', function () { pm.response.to.have.status(201); });",
+											"const json = pm.response.json();",
+											"if (json.data && json.data.url) {",
+											"  pm.collectionVariables.set('kycKtpUrl', json.data.url);",
+											"  const parts = json.data.url.split('/');",
+											"  pm.collectionVariables.set('kycFileName', parts[parts.length - 1]);",
+											"}"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "POST",
+								"header": [{"key": "Authorization", "value": "Bearer {{jwtToken}}"}],
+								"body": {
+									"mode": "formdata",
+									"formdata": [
+										{"key": "doc_type", "value": "ktp", "type": "text"},
+										{"key": "user_id", "value": "{{hostUserId}}", "type": "text"},
+										{"key": "file", "type": "file", "src": ""}
+									]
+								},
+								"url": {
+									"raw": "{{baseUrl}}/api/v1/community/open-trip/kyc/upload",
+									"host": ["{{baseUrl}}"],
+									"path": ["api", "v1", "community", "open-trip", "kyc", "upload"]
+								}
+							}
+						},
+						{
+							"name": "Admin List Open Trip + KYC (RBAC)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test('Status 200 OK', function () { pm.response.to.have.status(200); });"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "GET",
+								"header": [{"key": "Authorization", "value": "Bearer {{adminJwtToken}}"}],
+								"url": {
+									"raw": "{{baseUrl}}/api/v1/admin/community/shared-trips?status=PENDING_ADMIN",
+									"host": ["{{baseUrl}}"],
+									"path": ["api", "v1", "admin", "community", "shared-trips"],
+									"query": [{"key": "status", "value": "PENDING_ADMIN"}]
+								}
+							}
+						},
+						{
+							"name": "Admin Verify Open Trip (Approve / Reject)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test('Status 200 OK', function () { pm.response.to.have.status(200); });"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "POST",
+								"header": [
+									{"key": "Content-Type", "value": "application/json"},
+									{"key": "Authorization", "value": "Bearer {{adminJwtToken}}"}
+								],
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"action\": \"approve\",\n  \"admin_id\": \"adm-01\",\n  \"rejection_reason\": \"\"\n}"
+								},
+								"url": {
+									"raw": "{{baseUrl}}/api/v1/admin/community/shared-trips/{{tripId}}/verify",
+									"host": ["{{baseUrl}}"],
+									"path": ["api", "v1", "admin", "community", "shared-trips", "{{tripId}}", "verify"]
+								}
+							}
+						},
+						{
+							"name": "Admin Download Private KYC File (RBAC)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test('Status 200 OK', function () { pm.response.to.have.status(200); });"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "GET",
+								"header": [{"key": "Authorization", "value": "Bearer {{adminJwtToken}}"}],
+								"url": {
+									"raw": "{{baseUrl}}/api/v1/admin/community/kyc-files/{{kycFileName}}",
+									"host": ["{{baseUrl}}"],
+									"path": ["api", "v1", "admin", "community", "kyc-files", "{{kycFileName}}"]
+								}
+							}
+						}
+					]
 				}
 			]
 		}

@@ -12,6 +12,7 @@ import (
 
 	_ "github.com/lib/pq"
 
+	"github.com/LuthfiaHasan/WISGO/backend/internal/database"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/models"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/modules/culture_ranking"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/modules/destination"
@@ -57,7 +58,7 @@ func main() {
 	}
 
 	log.Printf("Menghubungkan ke Supabase PostgreSQL...")
-	db, err := sql.Open("postgres", dbURL)
+	db, err := sql.Open("postgres", database.NormalizePostgresDSN(dbURL))
 	if err != nil {
 		log.Fatalf("Gagal inisialisasi koneksi driver: %v", err)
 	}
@@ -93,12 +94,28 @@ func main() {
 		"migrations/000004_v2_contract_cleanup.sql",
 		"migrations/000004_seed_real_emergency_contacts.sql",
 		"migrations/000005_be1_production_alignment.sql",
+		"migrations/000005_open_trip_rundown_tables.sql",
+		"migrations/000006_open_trip_payments.sql",
 		"migrations/000006_trip_chat_messages_90d_retention.sql",
 		"migrations/000007_destination_closure_reports.sql",
+		"migrations/000007_host_arrival_escrow_release.sql",
 		"migrations/000008_destination_detail_full_alignment.sql",
+		"migrations/000008_passport_iconic_and_certificates.sql",
 		"migrations/000009_jejak_wisgo_sticker_cards.sql",
+		"migrations/000009_open_trip_readiness.sql",
+		"migrations/000010_open_trip_packing.sql",
 		"migrations/000010_crime_reports_alignment.sql",
+		"migrations/000011_destination_reviews_alignment.sql",
 		"migrations/000011_offline_maps_hybrid.sql",
+		"migrations/000012_challenges_system.sql",
+		"migrations/000012_destination_trails.sql",
+		"migrations/000013_sos_news.sql",
+		"migrations/000013_device_tokens_and_discovery_push.sql",
+		"migrations/000014_destination_submission_metadata.sql",
+		"migrations/000015_discovery_radius_setting.sql",
+		"migrations/000016_lockdown_supabase_rls.sql",
+		"migrations/000017_user_profile_fields.sql",
+		"migrations/000018_open_trip_create_details.sql",
 	}
 
 	for _, fileRel := range migrationFiles {

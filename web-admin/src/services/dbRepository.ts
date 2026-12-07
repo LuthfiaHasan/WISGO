@@ -26,7 +26,6 @@ import {
   IndikatorMedan,
   LevelSettings,
   MinangPhrase,
-  NewTour,
   Notifikasi,
   OfficialTariff,
   OpenTrip,
@@ -63,7 +62,6 @@ import {
   SEED_HAZARD_ALERTS,
   SEED_INDIKATOR_MEDAN,
   SEED_MINANG_PHRASES,
-  SEED_NEW_TOURS,
   SEED_NOTIFIKASI,
   SEED_OFFICIAL_TARIFFS,
   SEED_OPEN_TRIPS,
@@ -129,7 +127,6 @@ export const DB_KEYS = {
   CULTURAL_EVENTS: 'wisgo_v3_db_cultural_events',
   SAVED_PLACES: 'wisgo_v3_db_saved_places',
   STEMP_VISITS: 'wisgo_v3_db_stemp_visits',
-  NEW_TOURS: 'wisgo_v3_db_new_tours',
   CHALLENGES: 'wisgo_v3_db_challenges',
   USER_CHALLENGE_REWARDS: 'wisgo_v3_db_user_challenge_rewards',
   USERS: 'wisgo_v3_db_users',
@@ -231,7 +228,6 @@ function seedFreshV3Tables(): void {
   safeSetLocalStorage(DB_KEYS.CULTURAL_EVENTS, JSON.stringify(SEED_CULTURAL_EVENTS));
   safeSetLocalStorage(DB_KEYS.SAVED_PLACES, JSON.stringify(SEED_SAVED_PLACES));
   safeSetLocalStorage(DB_KEYS.STEMP_VISITS, JSON.stringify(SEED_STEMP_VISITS));
-  safeSetLocalStorage(DB_KEYS.NEW_TOURS, JSON.stringify(SEED_NEW_TOURS));
   safeSetLocalStorage(DB_KEYS.CHALLENGES, JSON.stringify(SEED_CHALLENGES));
   safeSetLocalStorage(DB_KEYS.USER_CHALLENGE_REWARDS, JSON.stringify(SEED_USER_CHALLENGE_REWARDS));
   safeSetLocalStorage(DB_KEYS.USERS, JSON.stringify(SEED_USERS));
@@ -372,6 +368,12 @@ function stripLegacyDestinationFields(raw: Destination & Record<string, unknown>
     estimated_cost: Number(raw.estimated_cost ?? 15000),
     ticket_price_summary: raw.ticket_price_summary,
     is_hidden_gem: Boolean(raw.is_hidden_gem || resolvedCategoryName === 'Hidden Gem'),
+    verification_status: raw.verification_status,
+    verified_at: raw.verified_at,
+    notification_sent_at: raw.notification_sent_at,
+    admin_notes: raw.admin_notes,
+    contributor_name: raw.contributor_name,
+    is_new: raw.is_new,
     qr_placard_code: raw.qr_placard_code,
     opening_hours: raw.opening_hours || '08.00 - 17.00 WIB',
     difficulty,
@@ -1203,354 +1205,6 @@ export const DestinationReviewsRepo = {
       });
     }
     return filtered;
-  },
-};
-
-// ============================================================================
-// 12. USULAN DESTINASI BARU REPO (Deteksi Duplikat, Gabung Usulan & Kontributor)
-// ============================================================================
-function haversineMeters(lat1: number, lng1: number, lat2: number, lng2: number): number {
-  const R = 6371000;
-  const toRad = (deg: number) => (deg * Math.PI) / 180;
-  const dLat = toRad(lat2 - lat1);
-  const dLng = toRad(lng2 - lng1);
-  const a =
-    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
-  return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-}
-
-function normalizeTourTokens(name: string): string[] {
-  const stopWords = new Set(['air', 'terjun', 'wisata', 'pantai', 'bukit', 'danau', 'desa', 'nagari', 'tersembunyi', 'dan', 'di']);
-  return name
-    .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, ' ')
-    .split(/\s+/)
-    .filter((w) => w.length >= 3 && !stopWords.has(w));
-}
-
-function isLikelyDuplicateTour(a: NewTour, b: NewTour): boolean {
-  if (a.id === b.id) return false;
-  const sameRegency = a.city_regency.toLowerCase() === b.city_regency.toLowerCase();
-  const distMeters = haversineMeters(a.latitude, a.longitude, b.latitude, b.longitude);
-  if (distMeters <= 500) return true;
-  if (!sameRegency) return false;
-
-  const normA = a.name.trim().toLowerCase();
-  const normB = b.name.trim().toLowerCase();
-  if (normA === normB || normA.includes(normB) || normB.includes(normA)) return true;
-
-  const tokensA = normalizeTourTokens(a.name);
-  const tokensB = new Set(normalizeTourTokens(b.name));
-  const shared = tokensA.filter((t) => tokensB.has(t));
-  return shared.length >= 2 || (shared.length === 1 && tokensA.length <= 2 && tokensB.size <= 2);
-}
-
-export const NewTourRepo = {
-  getAll: (): NewTour[] => readTable<NewTour>(DB_KEYS.NEW_TOURS, SEED_NEW_TOURS),
-  save: (item: NewTour): NewTour[] => {
-    const normalizedCategory = normalizeDestinationCategory(item.category);
-    const normalized: NewTour = {
-      ...item,
-      category: normalizedCategory,
-      category_id: categoryNameToId(normalizedCategory),
-    };
-    const list = NewTourRepo.getAll();
-    const idx = list.findIndex((n) => n.id === normalized.id);
-    const updated = [...list];
-    if (idx >= 0) updated[idx] = normalized;
-    else updated.unshift(normalized);
-    writeTable(DB_KEYS.NEW_TOURS, updated);
-    return updated;
-  },
-  findDuplicateGroups: (sourceList?: NewTour[]): NewTour[][] => {
-    const pending = (sourceList || NewTourRepo.getAll()).filter((n) => n.status === 'pending');
-    const visited = new Set<string>();
-    const groups: NewTour[][] = [];
-
-    for (const item of pending) {
-      if (visited.has(item.id)) continue;
-      const cluster: NewTour[] = [item];
-      visited.add(item.id);
-      for (const other of pending) {
-        if (visited.has(other.id)) continue;
-        if (cluster.some((member) => isLikelyDuplicateTour(member, other))) {
-          cluster.push(other);
-          visited.add(other.id);
-        }
-      }
-      if (cluster.length >= 2) {
-        groups.push(cluster);
-      }
-    }
-    return groups;
-  },
-  rejectWithNotice: (id: string, reason: string): NewTour[] => {
-    const list = NewTourRepo.getAll();
-    const target = list.find((n) => n.id === id);
-    const updated = list.map((n) =>
-      n.id === id ? { ...n, status: 'rejected' as const, admin_notes: reason } : n
-    );
-    writeTable(DB_KEYS.NEW_TOURS, updated);
-    if (target) {
-      NotifikasiRepo.create({
-        id: `notif-${Date.now()}`,
-        user_id: target.user_id,
-        notification_type: 'new_tour_rejected',
-        title: `Usulan Tempat "${target.name}" Belum Dapat Disetujui`,
-        message: `Alasan kurator Dispar Sumbar: ${reason}`,
-        reference_id: target.id,
-        is_read: false,
-        created_at: new Date().toISOString(),
-      });
-    }
-    return updated;
-  },
-  approveToDestinations: (tour: NewTour): Destination => {
-    const newId = `dest-${Date.now()}`;
-    const list = NewTourRepo.getAll().map((n) =>
-      n.id === tour.id
-        ? {
-            ...n,
-            status: 'approved' as const,
-            merged_into_destination_id: newId,
-            merged_role: 'Pengusul Utama',
-          }
-        : n
-    );
-    writeTable(DB_KEYS.NEW_TOURS, list);
-
-    const normalizedCategory = normalizeDestinationCategory(tour.category);
-    const parsedPrice = Number((tour.estimated_price || '').replace(/\D/g, '')) || 10000;
-    const tourLat = Number(tour.latitude ?? -0.9471);
-    const tourLng = Number(tour.longitude ?? 100.3543);
-    const facilitiesList = tour.facilities || [];
-    const facilitiesLevel =
-      facilitiesList.length >= 4
-        ? 'Toilet, Musala & Parkir Lengkap'
-        : facilitiesList.length >= 1
-        ? 'Terbatas'
-        : 'Belum Ada';
-
-    const contributors: DestinationContributor[] = [
-      {
-        name: tour.submitter_name,
-        phone: tour.submitter_phone,
-        role: 'Pengusul Utama',
-        submission_id: tour.id,
-      },
-    ];
-
-    const newDest: Destination = {
-      id: newId,
-      slug: toDestinationSlug(tour.name),
-      name: tour.name,
-      category_id: categoryNameToId(normalizedCategory),
-      category: normalizedCategory,
-      city_regency: tour.city_regency,
-      description: tour.description || 'Destinasi yang diusulkan oleh komunitas wisatawan WISGO.',
-      latitude: tourLat,
-      longitude: tourLng,
-      geog: `SRID=4326;POINT(${tourLng.toFixed(6)} ${tourLat.toFixed(6)})`,
-      elevation_m: 250,
-      cover_image:
-        tour.photo_url ||
-        'https://images.unsplash.com/photo-1596401057633-54a8fe8ef647?auto=format&fit=crop&w=1200&q=80',
-      contributors,
-      crowd_level: 'Sepi',
-      distance_km: 35,
-      travel_time_min: 55,
-      estimated_cost: parsedPrice,
-      ticket_price_summary: tour.estimated_price || `Rp ${parsedPrice.toLocaleString('id-ID')}`,
-      is_hidden_gem: normalizedCategory === 'Hidden Gem' || tour.is_sensitive,
-      qr_placard_code: `WISGO-PLG-${Date.now().toString().slice(-4)}`,
-      opening_hours: '08.00 - 17.00 WIB',
-      medan_indicator: {
-        id: `med-${newId}`,
-        destination_id: newId,
-        vehicle_access: facilitiesList.includes('Area Parkir') ? 'Mobil OK' : 'Hanya Motor',
-        trekking_level: facilitiesList.includes('Jalur Trekking') ? 'Sedang' : 'Mudah (Datar)',
-        facilities: facilitiesLevel,
-        guide_need: facilitiesList.includes('Pemandu Lokal') ? 'Disarankan' : 'Mandiri',
-        terrain_note: `Hasil kurasi usulan komunitas oleh ${tour.submitter_name}. Fasilitas terpantau: ${facilitiesList.join(', ') || 'Alami'}.`,
-      },
-      tips: [
-        {
-          id: `art-${Date.now()}`,
-          destination_id: newId,
-          category_id: 'cat-rule-lingkungan',
-          title: 'Tips Menjaga Tempat Ini',
-          content: tour.tips_menjaga || 'Jaga kebersihan lingkungan wisata dan hormati kearifan lokal.',
-          is_important: true,
-        },
-      ],
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    };
-
-    DestinationsRepo.save(newDest);
-    return DestinationsRepo.getById(newId) || newDest;
-  },
-  mergeAndApproveToDestination: (params: {
-    submissions: NewTour[];
-    primaryDataSubmissionId: string;
-    coverPhotoSubmissionId: string;
-    customName?: string;
-    customDescription?: string;
-    customTips?: string;
-  }): Destination => {
-    const { submissions, primaryDataSubmissionId, coverPhotoSubmissionId } = params;
-    const primarySub =
-      submissions.find((s) => s.id === primaryDataSubmissionId) || submissions[0];
-    const photoSub =
-      submissions.find((s) => s.id === coverPhotoSubmissionId) || primarySub;
-
-    const newId = `dest-${Date.now()}`;
-    const finalName = (params.customName || primarySub.name).trim();
-    const finalDescription = (params.customDescription || primarySub.description).trim();
-    const normalizedCategory = normalizeDestinationCategory(primarySub.category);
-    const parsedPrice = Number((primarySub.estimated_price || '').replace(/\D/g, '')) || 10000;
-    const tourLat = Number(primarySub.latitude ?? -0.9471);
-    const tourLng = Number(primarySub.longitude ?? 100.3543);
-
-    // Gabungkan seluruh fasilitas unik dari semua pengusul
-    const mergedFacilities = Array.from(
-      new Set(submissions.flatMap((s) => s.facilities || []))
-    );
-    const facilitiesLevel =
-      mergedFacilities.length >= 4
-        ? 'Toilet, Musala & Parkir Lengkap'
-        : mergedFacilities.length >= 1
-        ? 'Terbatas'
-        : 'Belum Ada';
-
-    // Kumpulkan foto cover + galeri tambahan dari kontributor lain
-    const coverImage =
-      photoSub.photo_url ||
-      primarySub.photo_url ||
-      'https://images.unsplash.com/photo-1596401057633-54a8fe8ef647?auto=format&fit=crop&w=1200&q=80';
-    const galleryImages = Array.from(
-      new Set(
-        submissions
-          .map((s) => s.photo_url)
-          .filter((url): url is string => Boolean(url) && url !== coverImage)
-      )
-    );
-
-    // Susun kredit kontributor yang adil untuk seluruh pengusul
-    const contributors: DestinationContributor[] = submissions.map((s) => {
-      const isPrimaryData = s.id === primarySub.id;
-      const isCoverPhoto = s.id === photoSub.id;
-      let role: DestinationContributor['role'] = 'Pengusul Bersama';
-      if (isPrimaryData && isCoverPhoto) role = 'Pengusul Utama';
-      else if (isPrimaryData) role = 'Kontributor Data & Tips';
-      else if (isCoverPhoto) role = 'Kontributor Foto';
-      return {
-        name: s.submitter_name,
-        phone: s.submitter_phone,
-        role,
-        submission_id: s.id,
-      };
-    });
-
-    // Gabungkan Tips Menjaga Tempat Ini dari semua pengusul
-    const tipsEntries: AturanDestinasi[] = params.customTips?.trim()
-      ? [
-          {
-            id: `art-${Date.now()}-0`,
-            destination_id: newId,
-            category_id: 'cat-rule-lingkungan',
-            title: 'Tips Menjaga Tempat Ini (Gabungan Kontributor)',
-            content: params.customTips.trim(),
-            is_important: true,
-          },
-        ]
-      : submissions
-          .filter((s) => s.tips_menjaga?.trim())
-          .map((s, idx) => ({
-            id: `art-${Date.now()}-${idx}`,
-            destination_id: newId,
-            category_id: 'cat-rule-lingkungan',
-            title: `Tips Menjaga (oleh ${s.submitter_name})`,
-            content: s.tips_menjaga.trim(),
-            is_important: idx === 0,
-          }));
-
-    const contributorNames = contributors.map((c) => `${c.name} (${c.role})`).join(', ');
-
-    const newDest: Destination = {
-      id: newId,
-      slug: toDestinationSlug(finalName),
-      name: finalName,
-      category_id: categoryNameToId(normalizedCategory),
-      category: normalizedCategory,
-      city_regency: primarySub.city_regency,
-      description: finalDescription || 'Destinasi hasil kolaborasi usulan komunitas WISGO.',
-      latitude: tourLat,
-      longitude: tourLng,
-      geog: `SRID=4326;POINT(${tourLng.toFixed(6)} ${tourLat.toFixed(6)})`,
-      elevation_m: 250,
-      cover_image: coverImage,
-      gallery_images: galleryImages.length > 0 ? galleryImages : undefined,
-      contributors,
-      crowd_level: 'Sepi',
-      distance_km: 35,
-      travel_time_min: 55,
-      estimated_cost: parsedPrice,
-      ticket_price_summary: primarySub.estimated_price || `Rp ${parsedPrice.toLocaleString('id-ID')}`,
-      is_hidden_gem: normalizedCategory === 'Hidden Gem' || submissions.some((s) => s.is_sensitive),
-      qr_placard_code: `WISGO-PLG-${Date.now().toString().slice(-4)}`,
-      opening_hours: '08.00 - 17.00 WIB',
-      medan_indicator: {
-        id: `med-${newId}`,
-        destination_id: newId,
-        vehicle_access: mergedFacilities.includes('Area Parkir') ? 'Mobil OK' : 'Hanya Motor',
-        trekking_level: mergedFacilities.includes('Jalur Trekking') ? 'Sedang' : 'Mudah (Datar)',
-        facilities: facilitiesLevel,
-        guide_need: mergedFacilities.includes('Pemandu Lokal') ? 'Disarankan' : 'Mandiri',
-        terrain_note: `Kurasi gabungan komunitas oleh ${contributorNames}. Fasilitas terpantau: ${mergedFacilities.join(', ') || 'Alami'}.`,
-      },
-      tips: tipsEntries,
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    };
-
-    DestinationsRepo.save(newDest);
-
-    // Tandai SEMUA usulan yang digabung sebagai approved (tidak ada yang ditolak) & kirim notifikasi apresiasi
-    const roleBySubId = new Map(contributors.map((c) => [c.submission_id, c.role]));
-    const updatedList = NewTourRepo.getAll().map((n) => {
-      const assignedRole = roleBySubId.get(n.id);
-      if (!assignedRole) return n;
-      return {
-        ...n,
-        status: 'approved' as const,
-        merged_into_destination_id: newId,
-        merged_role: assignedRole,
-        admin_notes: `Digabungkan menjadi destinasi "${finalName}" sebagai ${assignedRole}.`,
-      };
-    });
-    writeTable(DB_KEYS.NEW_TOURS, updatedList);
-
-    const now = new Date().toISOString();
-    submissions.forEach((s, idx) => {
-      const role = roleBySubId.get(s.id) || 'Pengusul Bersama';
-      NotifikasiRepo.create({
-        id: `notif-mrg-${Date.now()}-${idx}`,
-        user_id: s.user_id,
-        notification_type: 'system',
-        title: `Usulan "${finalName}" Resmi Terbit!`,
-        message:
-          role === 'Kontributor Foto'
-            ? `Terima kasih ${s.submitter_name}! Foto Anda terpilih sebagai Foto Utama destinasi "${finalName}" dan nama Anda tercantum sebagai Kontributor Foto.`
-            : `Terima kasih ${s.submitter_name}! Usulan Anda untuk "${finalName}" telah diterbitkan bersama kontributor lain (${role}).`,
-        reference_id: newId,
-        is_read: false,
-        created_at: now,
-      });
-    });
-
-    return DestinationsRepo.getById(newId) || newDest;
   },
 };
 

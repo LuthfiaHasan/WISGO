@@ -1,14 +1,39 @@
 package destination
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
+	"sync"
 	"time"
+	"unicode"
 
+	"github.com/LuthfiaHasan/WISGO/backend/internal/common"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/models"
+	"github.com/LuthfiaHasan/WISGO/backend/internal/modules/push"
 )
+
+const (
+	defaultNotifyRadiusKm  = 100.0
+	minNotifyRadiusKm      = 10.0
+	maxNotifyRadiusKm      = 500.0
+	asyncNotifyPushTimeout = 15 * time.Second
+)
+
+// ErrDuplicateHiddenGem menandakan usulan destinasi duplikat nama atau berada dalam radius <= 200m dari destinasi aktif/pending
+var ErrDuplicateHiddenGem = errors.New("destinasi sudah terdaftar atau terlalu berdekatan")
+
+// ErrInvalidCMSPayload menandakan payload CMS create/update gagal validasi domain
+var ErrInvalidCMSPayload = errors.New("data destinasi tidak valid")
+
+// DestinationNotifier antarmuka pengiriman notifikasi push saat destinasi baru diverifikasi/dipublikasikan
+type DestinationNotifier interface {
+	NotifyNewDestination(ctx context.Context, ev push.NewDestinationEvent) push.BroadcastResult
+	NotifySubmissionStatus(ctx context.Context, ev push.SubmissionStatusEvent) error
+}
 
 // Service antarmuka logika bisnis destinasi, detail agregat, offline bundle, dan CMS
 type Service interface {
@@ -23,13 +48,21 @@ type Service interface {
 	UpsertUserOfflineMap(req SaveUserOfflineMapRequest) (*UserOfflineMapArea, error)
 	ListUserOfflineMaps(userID string) *UserOfflineMapsSummaryResponse
 	DeleteUserOfflineMap(idOrAreaID, userID string) error
+	ListDestinationTrails() []DestinationTrail
+	GetDestinationTrail(idOrSlugOrName string) (*DestinationTrail, bool)
+	UpsertDestinationTrail(destID string, req UpsertDestinationTrailRequest) (*DestinationTrail, error)
 	CreateCMS(input models.Destination) (models.Destination, error)
+	CreateCMSWithNotify(input models.Destination, notifyNearby bool, notifyRadiusKm float64) (models.Destination, error)
 	CreateHiddenGem(input CreateHiddenGemInput) (models.Destination, error)
 	GetPendingSubmissions() []models.Destination
+	GetAdminSubmissions(status string) AdminSubmissionsResponse
+	GetMySubmissions(userID string) []models.Destination
 	VerifySubmission(id string, status string) (*models.Destination, error)
+	VerifySubmissionWithOptions(id string, status string, notifyRadiusKm float64, adminNotes string) (*models.Destination, error)
 	UpdateCMS(id string, payload models.Destination) (*models.Destination, error)
 	DeleteCMS(id string) (string, error)
 	SyncTariffsCMS(id string, tariffs []models.OfficialTariff) (*models.Destination, error)
+	GetActiveDiscoveryRadiusKm() float64
 
 	// Meja Kurasi Usulan Destinasi Wisatawan (Tabel new_tour)
 	ListNewTours(statusFilter string) []models.NewTour
@@ -60,12 +93,84 @@ type Service interface {
 }
 
 type service struct {
-	repo Repository
+	repo            Repository
+	notifier        DestinationNotifier
+	defaultRadiusKm float64
+	dispatchWg      sync.WaitGroup
 }
 
-// NewService membuat instance service baru
+func clampNotifyRadius(radiusKm, fallback float64) float64 {
+	if math.IsNaN(fallback) || math.IsInf(fallback, 0) || fallback <= 0 {
+		fallback = defaultNotifyRadiusKm
+	}
+	if fallback < minNotifyRadiusKm {
+		fallback = minNotifyRadiusKm
+	} else if fallback > maxNotifyRadiusKm {
+		fallback = maxNotifyRadiusKm
+	}
+	if math.IsNaN(radiusKm) || math.IsInf(radiusKm, 0) || radiusKm <= 0 {
+		return fallback
+	}
+	if radiusKm < minNotifyRadiusKm {
+		return minNotifyRadiusKm
+	}
+	if radiusKm > maxNotifyRadiusKm {
+		return maxNotifyRadiusKm
+	}
+	return radiusKm
+}
+
+// NewService membuat instance service baru (backward-compatible tanpa notifier)
 func NewService(repo Repository) Service {
-	return &service{repo: repo}
+	return NewServiceWithNotifier(repo, nil, defaultNotifyRadiusKm)
+}
+
+// NewServiceWithNotifier membuat instance service baru dengan notifier push berbasis radius
+func NewServiceWithNotifier(repo Repository, notifier DestinationNotifier, defaultRadiusKm float64) Service {
+	return &service{
+		repo:            repo,
+		notifier:        notifier,
+		defaultRadiusKm: clampNotifyRadius(defaultRadiusKm, defaultNotifyRadiusKm),
+	}
+}
+
+// WaitPendingNotifications menunggu seluruh dispatch push asinkron selesai (untuk sinkronisasi pengujian)
+func (s *service) WaitPendingNotifications() {
+	s.dispatchWg.Wait()
+}
+
+func (s *service) GetActiveDiscoveryRadiusKm() float64 {
+	if p, ok := s.notifier.(interface{ GetDiscoveryRadiusKm() float64 }); ok {
+		return clampNotifyRadius(p.GetDiscoveryRadiusKm(), s.defaultRadiusKm)
+	}
+	return s.defaultRadiusKm
+}
+
+func (s *service) dispatchNewDestinationPush(dest models.Destination, notifyRadiusKm float64) {
+	if s.notifier == nil {
+		return
+	}
+	if !s.repo.MarkNotificationSent(dest.ID) {
+		return
+	}
+
+	ev := push.NewDestinationEvent{
+		DestinationID: dest.ID,
+		Name:          dest.Name,
+		CityRegency:   dest.CityRegency,
+		CoverImage:    dest.CoverImage,
+		Latitude:      dest.Latitude,
+		Longitude:     dest.Longitude,
+		RadiusKm:      clampNotifyRadius(notifyRadiusKm, s.GetActiveDiscoveryRadiusKm()),
+	}
+
+	s.dispatchWg.Add(1)
+	go func() {
+		defer s.dispatchWg.Done()
+		ctx, cancel := context.WithTimeout(context.Background(), asyncNotifyPushTimeout)
+		defer cancel()
+		s.notifier.NotifyNewDestination(ctx, ev)
+	}()
 }
 
 func (s *service) FindAllWithSpatial(params SpatialFilterParams) []models.Destination {
@@ -135,12 +240,16 @@ func (s *service) GetOfflineBundleWithRadius(idOrSlug string, radiusKm float64) 
 	contacts := models.GetDefaultEmergencyContacts()
 	callProtocol := models.GetDefaultEmergencyCallProtocol()
 	mapPack := ComputeOfflineMapPack(dest.Latitude, dest.Longitude, radiusKm)
+	trail, _ := s.GetDestinationTrail(dest.ID)
+	if trail == nil {
+		trail, _ = s.GetDestinationTrail(dest.Name)
+	}
 
 	resp := &OfflineBundleResponse{
 		BundleVersion:         OfflineMapBundleVersion,
 		GeneratedAt:           time.Now().Format(time.RFC3339),
 		LocalStorageSDK:       "Flutter OfflineTileStore + Hive / Sqflite Ready",
-		OfflineBanner:         "⚡ Mode offline aktif · Peta, Tempat & Nomor Darurat siap dibuka tanpa sinyal.",
+		OfflineBanner:         "⚡ Mode offline aktif · Peta, Jalur Trekking, Tempat & Nomor Darurat siap dibuka tanpa sinyal.",
 		Destination:           dest,
 		Scenes360:             dest.Scenes360,
 		MicroMap:              microMap,
@@ -148,6 +257,7 @@ func (s *service) GetOfflineBundleWithRadius(idOrSlug string, radiusKm float64) 
 		EmergencyContacts:     contacts,
 		EmergencyCallProtocol: &callProtocol,
 		MapPack:               mapPack,
+		TrekkingTrail:         trail,
 	}
 
 	if rawBytes, err := json.Marshal(resp); err == nil {
@@ -159,16 +269,43 @@ func (s *service) GetOfflineBundleWithRadius(idOrSlug string, radiusKm float64) 
 }
 
 func (s *service) CreateCMS(input models.Destination) (models.Destination, error) {
+	return s.CreateCMSWithNotify(input, true, 0)
+}
+
+func (s *service) CreateCMSWithNotify(input models.Destination, notifyNearby bool, notifyRadiusKm float64) (models.Destination, error) {
 	if strings.TrimSpace(input.Name) == "" {
 		return models.Destination{}, errors.New("Body JSON tidak valid; field 'name' wajib diisi.")
 	}
+	coverImage := strings.TrimSpace(input.CoverImage)
+	if err := common.ValidatePhotoURL(coverImage, common.DefaultMaxPhotoDataURILen, true); err != nil {
+		return models.Destination{}, fmt.Errorf("%w: Foto cover tidak valid: %v", ErrInvalidCMSPayload, err)
+	}
+	input.CoverImage = coverImage
 	if input.VerificationStatus == "" {
 		input.VerificationStatus = "verified"
 	}
-	return s.repo.CreateCMS(input), nil
+	created := s.repo.CreateCMS(input)
+	if notifyNearby && strings.EqualFold(created.VerificationStatus, "verified") {
+		s.dispatchNewDestinationPush(created, notifyRadiusKm)
+	}
+	return created, nil
 }
 
 func (s *service) UpdateCMS(id string, payload models.Destination) (*models.Destination, error) {
+	if coverImage := strings.TrimSpace(payload.CoverImage); coverImage != "" {
+		if err := common.ValidatePhotoURL(coverImage, common.DefaultMaxPhotoDataURILen, false); err != nil {
+			return nil, fmt.Errorf("%w: Foto cover tidak valid: %v", ErrInvalidCMSPayload, err)
+		}
+		payload.CoverImage = coverImage
+	}
+	if payload.Latitude != 0 || payload.Longitude != 0 {
+		if math.IsNaN(payload.Latitude) || math.IsInf(payload.Latitude, 0) ||
+			math.IsNaN(payload.Longitude) || math.IsInf(payload.Longitude, 0) ||
+			payload.Latitude < -90 || payload.Latitude > 90 ||
+			payload.Longitude < -180 || payload.Longitude > 180 {
+			return nil, fmt.Errorf("%w: Koordinat GPS tidak valid", ErrInvalidCMSPayload)
+		}
+	}
 	return s.repo.UpdateCMS(id, payload)
 }
 
@@ -183,37 +320,111 @@ func (s *service) SyncTariffsCMS(id string, tariffs []models.OfficialTariff) (*m
 	return s.repo.SyncTariffsCMS(id, tariffs)
 }
 
+func normalizeDestinationName(name string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(strings.TrimSpace(name)) {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			b.WriteRune(r)
+		} else {
+			b.WriteRune(' ')
+		}
+	}
+	return strings.Join(strings.Fields(b.String()), " ")
+}
+
+func (s *service) dispatchSubmissionStatusPush(dest models.Destination) {
+	if s.notifier == nil || strings.TrimSpace(dest.SubmittedByUserID) == "" {
+		return
+	}
+	ev := push.SubmissionStatusEvent{
+		UserID:          strings.TrimSpace(dest.SubmittedByUserID),
+		DestinationID:   dest.ID,
+		DestinationName: dest.Name,
+		Status:          dest.VerificationStatus,
+		AdminNotes:      dest.AdminNotes,
+	}
+	s.dispatchWg.Add(1)
+	go func() {
+		defer s.dispatchWg.Done()
+		ctx, cancel := context.WithTimeout(context.Background(), asyncNotifyPushTimeout)
+		defer cancel()
+		_ = s.notifier.NotifySubmissionStatus(ctx, ev)
+	}()
+}
+
 func (s *service) CreateHiddenGem(input CreateHiddenGemInput) (models.Destination, error) {
-	if strings.TrimSpace(input.Name) == "" {
-		return models.Destination{}, errors.New("Field 'name' wajib diisi untuk menginput wisata hidden gem.")
+	name := strings.TrimSpace(input.Name)
+	if len(name) < 3 {
+		return models.Destination{}, errors.New("Nama destinasi hidden gem minimal 3 karakter.")
+	}
+
+	desc := strings.TrimSpace(input.Description)
+	if len(desc) < 10 {
+		return models.Destination{}, errors.New("Deskripsi destinasi minimal 10 karakter.")
+	}
+
+	if math.IsNaN(input.Latitude) || math.IsInf(input.Latitude, 0) ||
+		math.IsNaN(input.Longitude) || math.IsInf(input.Longitude, 0) ||
+		(input.Latitude == 0 && input.Longitude == 0) ||
+		input.Latitude < -11 || input.Latitude > 6 ||
+		input.Longitude < 95 || input.Longitude > 141 {
+		return models.Destination{}, errors.New("Koordinat GPS tidak valid atau berada di luar wilayah Indonesia.")
+	}
+
+	coverImage := strings.TrimSpace(input.CoverImage)
+	if err := common.ValidatePhotoURL(coverImage, common.DefaultMaxPhotoDataURILen, false); err != nil {
+		return models.Destination{}, fmt.Errorf("Foto cover tidak valid: %w", err)
+	}
+
+	if math.IsNaN(input.EstimatedCost) || math.IsInf(input.EstimatedCost, 0) || input.EstimatedCost < 0 {
+		return models.Destination{}, errors.New("Estimasi biaya tidak boleh bernilai negatif.")
+	}
+
+	normalizedName := normalizeDestinationName(name)
+	existingList := s.repo.FindAllWithSpatial(SpatialFilterParams{IncludePending: true})
+	for _, existing := range existingList {
+		st := strings.ToLower(strings.TrimSpace(existing.VerificationStatus))
+		if st == "rejected" {
+			continue
+		}
+		sameName := normalizedName != "" && normalizeDestinationName(existing.Name) == normalizedName
+		distMeters := common.CalculateHaversineDistance(input.Latitude, input.Longitude, existing.Latitude, existing.Longitude)
+		if sameName || distMeters <= 200.0 {
+			return models.Destination{}, fmt.Errorf("%w: Destinasi '%s' sudah terdaftar atau terlalu berdekatan (<= 200 m)", ErrDuplicateHiddenGem, existing.Name)
+		}
 	}
 
 	crowd := "Sepi"
 	if strings.TrimSpace(input.CrowdLevel) != "" {
-		crowd = input.CrowdLevel
+		crowd = strings.TrimSpace(input.CrowdLevel)
+	}
+
+	category := strings.TrimSpace(input.Category)
+	categoryID := strings.TrimSpace(input.CategoryID)
+	if category == "" && categoryID == "" {
+		category = "Hidden Gem"
 	}
 
 	dest := models.Destination{
-		Name:               strings.TrimSpace(input.Name),
-		Category:           "Hidden Gem",
+		Name:               name,
+		CategoryID:         categoryID,
+		Category:           category,
 		CityRegency:        strings.TrimSpace(input.CityRegency),
-		Description:        strings.TrimSpace(input.Description),
+		Description:        desc,
 		Latitude:           input.Latitude,
 		Longitude:          input.Longitude,
 		ElevationM:         input.ElevationM,
-		CoverImage:         strings.TrimSpace(input.CoverImage),
+		CoverImage:         coverImage,
 		CrowdLevel:         crowd,
 		IsHiddenGem:        true,
 		VerificationStatus: "pending", // Wajib kurasi verifikasi admin sebelum tayang publik
-		EstimatedCost:      0,
+		EstimatedCost:      input.EstimatedCost,
+		SubmittedByUserID:  strings.TrimSpace(input.UserID),
+		ContributorName:    strings.TrimSpace(input.Contributor),
 	}
 
 	if dest.CityRegency == "" {
 		dest.CityRegency = "Sumatera Barat"
-	}
-
-	if dest.CoverImage == "" {
-		dest.CoverImage = "https://images.unsplash.com/photo-1518457607834-6e8d80c183c5?auto=format&fit=crop&w=1200&q=80"
 	}
 
 	// Buat Tips Menjaga Tempat & Kelestarian (Wajib Hidden Gem)
@@ -301,7 +512,51 @@ func (s *service) GetPendingSubmissions() []models.Destination {
 	return s.repo.FindPending()
 }
 
+func (s *service) GetAdminSubmissions(status string) AdminSubmissionsResponse {
+	normStatus, ok := normalizeSubmissionStatusFilter(status)
+	if !ok {
+		normStatus = "all"
+	}
+
+	all := s.repo.FindSubmissions("all")
+	var counts SubmissionStatusCounts
+	counts.All = len(all)
+
+	filtered := make([]models.Destination, 0, len(all))
+	for _, item := range all {
+		st := strings.ToLower(strings.TrimSpace(item.VerificationStatus))
+		if st == "" || st == "pending" {
+			st = "pending"
+			counts.Pending++
+		} else if st == "verified" || st == "approved" {
+			st = "verified"
+			counts.Verified++
+		} else if st == "rejected" {
+			counts.Rejected++
+		}
+
+		if normStatus == "all" || st == normStatus {
+			filtered = append(filtered, item)
+		}
+	}
+
+	return AdminSubmissionsResponse{
+		Status:       "success",
+		Total:        len(filtered),
+		Counts:       counts,
+		Destinations: filtered,
+	}
+}
+
+func (s *service) GetMySubmissions(userID string) []models.Destination {
+	return s.repo.FindBySubmittedUser(userID)
+}
+
 func (s *service) VerifySubmission(id string, status string) (*models.Destination, error) {
+	return s.VerifySubmissionWithOptions(id, status, 0, "")
+}
+
+func (s *service) VerifySubmissionWithOptions(id string, status string, notifyRadiusKm float64, adminNotes string) (*models.Destination, error) {
 	st := strings.ToLower(strings.TrimSpace(status))
 	if st == "approved" {
 		st = "verified"
@@ -309,7 +564,17 @@ func (s *service) VerifySubmission(id string, status string) (*models.Destinatio
 	if st != "verified" && st != "rejected" && st != "pending" {
 		return nil, errors.New("Status verifikasi harus 'verified', 'approved', atau 'rejected'.")
 	}
-	return s.repo.VerifyDestination(id, st)
+	updated, err := s.repo.VerifyDestinationWithNotes(id, st, strings.TrimSpace(adminNotes))
+	if err != nil {
+		return nil, err
+	}
+	if st == "verified" && updated != nil {
+		s.dispatchNewDestinationPush(*updated, notifyRadiusKm)
+	}
+	if (st == "verified" || st == "rejected") && updated != nil {
+		s.dispatchSubmissionStatusPush(*updated)
+	}
+	return updated, nil
 }
 
 func (s *service) ListNewTours(statusFilter string) []models.NewTour {
@@ -327,7 +592,12 @@ func (s *service) CreateNewTour(input models.NewTour) (models.NewTour, error) {
 }
 
 func (s *service) ApproveNewTour(id string) (*models.Destination, *models.NewTour, error) {
-	return s.repo.ApproveNewTourToDestination(id)
+	dest, tour, err := s.repo.ApproveNewTourToDestination(id)
+	if err == nil && dest != nil {
+		s.dispatchNewDestinationPush(*dest, 0)
+		s.dispatchSubmissionStatusPush(*dest)
+	}
+	return dest, tour, err
 }
 
 func (s *service) RejectNewTour(id string, reason string) (*models.NewTour, error) {
@@ -335,6 +605,25 @@ func (s *service) RejectNewTour(id string, reason string) (*models.NewTour, erro
 }
 
 func (s *service) MergeNewTours(req MergeNewToursInput) (*models.Destination, []models.NewTour, error) {
-	return s.repo.MergeNewToursToDestination(req)
+	dest, tours, err := s.repo.MergeNewToursToDestination(req)
+	if err == nil && dest != nil {
+		s.dispatchNewDestinationPush(*dest, 0)
+		notifiedUsers := make(map[string]bool)
+		if uid := strings.TrimSpace(dest.SubmittedByUserID); uid != "" {
+			notifiedUsers[strings.ToLower(uid)] = true
+			s.dispatchSubmissionStatusPush(*dest)
+		}
+		for _, t := range tours {
+			uid := strings.TrimSpace(t.UserID)
+			if uid == "" || notifiedUsers[strings.ToLower(uid)] {
+				continue
+			}
+			notifiedUsers[strings.ToLower(uid)] = true
+			contributorDest := *dest
+			contributorDest.SubmittedByUserID = uid
+			s.dispatchSubmissionStatusPush(contributorDest)
+		}
+	}
+	return dest, tours, err
 }
 

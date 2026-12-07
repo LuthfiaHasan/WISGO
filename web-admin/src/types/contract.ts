@@ -55,7 +55,12 @@ export type SosStatus =
   | 'Evakuasi Selesai'
   | string;
 
-export type JejakWisgoSource = 'GPS_CHECKIN' | 'TRIP_GO' | 'TICKET_SCAN';
+export type JejakWisgoSource =
+  | 'GPS_CHECKIN'
+  | 'CHALLENGE_REWARD'
+  | 'ADMIN_VERIFY'
+  | 'TRIP_GO'
+  | 'TICKET_SCAN';
 
 export type MinangPolitenessLevel =
   | 'Kato Mandaki'
@@ -76,7 +81,6 @@ export type CultureEventStatus = 'Akan Datang' | 'Sedang Berlangsung' | 'Selesai
 export type OpenTripStatus = 'Terverifikasi' | 'Menunggu' | 'Ditangguhkan' | string;
 export type ChallengeCategoryType = string;
 export type ChallengeRewardType = string;
-export type NewTourStatus = 'pending' | 'approved' | 'rejected';
 
 // ============================================================================
 // 1. MASTER KATEGORI (categories)
@@ -134,7 +138,9 @@ export interface AturanDestinasi {
   id: string;
   destination_id: string;
   category_id?: string;
+  category?: string;
   title?: string;
+  aturan?: string;
   content: string;
   is_important?: boolean;
 }
@@ -310,6 +316,12 @@ export interface Destination {
   estimated_cost: number;
   ticket_price_summary?: string;
   is_hidden_gem?: boolean;
+  verification_status?: string;
+  verified_at?: string;
+  notification_sent_at?: string;
+  admin_notes?: string;
+  contributor_name?: string;
+  is_new?: boolean;
   qr_placard_code?: string;
   opening_hours?: string;
   difficulty?: DestinationDifficulty;
@@ -638,33 +650,30 @@ export interface DigitalPassportSpot {
   cultural_quote: string;
 }
 
-// ============================================================================
-// 20. USULAN DESTINASI BARU (new_tour — Sinkron usul_destinasi_sheet.dart)
-// ============================================================================
-export interface NewTour {
+export interface PassportSpotConfig {
   id: string;
-  user_id?: string;
   name: string;
-  category_id: string;
-  category: MasterDestinationCategory | string;
-  city_regency: string;
-  description: string;
+  regency: string;
   latitude: number;
   longitude: number;
-  tips_menjaga: string;
-  facilities?: string[];
-  estimated_price?: string;
-  photo_url?: string;
-  is_sensitive: boolean;
-  status: NewTourStatus;
-  submitter_name: string;
-  submitter_phone: string;
-  admin_notes?: string;
-  merged_into_destination_id?: string;
-  merged_role?: string;
-  created_at: string;
+  badge_name: string;
+  qr_placard_code?: string;
+  is_completed?: boolean;
+  completed_at?: string | null;
+  // Optional UI compatibility aliases matching DigitalPassportSpot
+  code?: string;
+  destination_id?: string;
+  destination_title?: string;
+  region?: string;
+  icon_symbol?: string;
+  cultural_quote?: string;
 }
-export type TouristDestinationSubmission = NewTour;
+
+export interface AdminIconicSpotInput {
+  destination_id: string;
+  badge_name?: string;
+  sort_order?: number;
+}
 
 // ============================================================================
 // 21. TANTANGAN & KLAIM REWARD (challenges & user_challenge_rewards)
@@ -677,6 +686,7 @@ export interface Challenge {
   category?: MasterDestinationCategory | string;
   description: string;
   target_destination_count: number;
+  target_destination_ids?: string[];
   reward_title: string;
   reward_type: string;
   reward_points: number;
@@ -688,25 +698,45 @@ export interface Challenge {
   is_active: boolean;
   created_at: string;
   updated_at?: string;
+  expires_at?: string | null;
 }
 export type ChecklistChallenge = Challenge;
 export type TouristChallenge = Challenge;
+
+export interface UpsertChallengePayload {
+  title: string;
+  checkin_tagline: string;
+  category: string;
+  description: string;
+  target_destination_count: number;
+  target_destination_ids: string[];
+  target_destinations: string[];
+  reward_title: string;
+  reward_type: string;
+  reward_points: number;
+  duration_days: number;
+  is_active?: boolean;
+}
 
 export interface UserChallengeReward {
   id: string;
   challenge_id: string;
   challenge_title?: string;
   user_id: string;
+  user_name?: string;
   tourist_name: string;
   tourist_phone: string;
   progress_count: number;
   target_destination_count: number;
+  target_count?: number;
   status: 'DALAM_PROGRES' | 'SIAP_KLAIM' | 'HADIAH_TERKIRIM';
   jenis_reward: string;
   reward: string;
   certificate_code?: string | null;
   certificate_url?: string | null;
   completed_at?: string | null;
+  claimed_at?: string | null;
+  approved_at?: string | null;
   reward_notes?: string;
 }
 export type TouristChecklistClaim = UserChallengeReward;
@@ -734,6 +764,20 @@ export interface AdventurerLevelConfig {
   perk_description: string;
 }
 
+export interface UpdateAdventurerLevelPayload {
+  name?: string;
+  title: string;
+  min_trips: number;
+  min_checkpoints: number;
+  min_xp: number;
+  max_xp: number;
+  badge_icon?: string;
+  badge_color?: string;
+  perk_description: string;
+}
+
+export type BackendJejakSource = 'GPS_CHECKIN' | 'CHALLENGE_REWARD' | 'ADMIN_VERIFY';
+
 export interface JejakHistoryItem {
   id?: string;
   date: string;
@@ -756,15 +800,23 @@ export interface UserProfileExperience {
   email: string;
   phone_number: string;
   google_avatar?: string;
-  is_google_auth: boolean;
+  is_google_auth?: boolean;
   current_level: 1 | 2 | 3 | 4 | 5;
-  level_name: AdventurerLevelName;
+  level_name: AdventurerLevelName | string;
   visited_count: number;
   total_trips: number;
   total_checkpoints: number;
   total_xp: number;
   last_active_at: string;
   experience_history: JejakHistoryItem[];
+}
+
+export interface VerifyUserXPPayload {
+  destination_id?: string;
+  destination_name: string;
+  xp_delta: number;
+  badge_title?: string;
+  notes?: string;
 }
 
 export interface PostingShareTemplate {
@@ -776,6 +828,14 @@ export interface PostingShareTemplate {
   background_banner_url: string;
   badge_placeholder_text: string;
   preview_mode: 'transparent_sticker' | 'full_card';
+}
+
+export interface UpdateShareTemplatePayload {
+  template_name?: string;
+  watermark_text: string;
+  qr_download_url: string;
+  background_banner_url?: string;
+  badge_placeholder_text?: string;
 }
 
 // ============================================================================

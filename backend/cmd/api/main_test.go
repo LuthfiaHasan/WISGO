@@ -71,7 +71,8 @@ func TestIntegratedGinRouter(t *testing.T) {
 	}{
 		{"Community Places Module", http.MethodGet, "/api/v1/community/places"},
 		{"Community Open Trips Module", http.MethodGet, "/api/v1/community/shared-trips"},
-		{"Gamification Passport Module", http.MethodGet, "/api/v1/gamification/passport"},
+		{"Gamification Spots Module", http.MethodGet, "/api/v1/gamification/spots"},
+		{"Gamification Passport Module", http.MethodGet, "/api/v1/gamification/passport?user_id=usr-001"},
 		{"Analytics Dispar Module", http.MethodGet, "/api/v1/analytics/dispar/summary"},
 	}
 

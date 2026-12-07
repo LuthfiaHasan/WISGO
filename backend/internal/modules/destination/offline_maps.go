@@ -143,11 +143,20 @@ var (
 	}
 )
 
+// ResolveMapboxPublicToken mengembalikan Mapbox Public Access Token (hanya yang berawalan pk.)
+// dari environment MAPBOX_ACCESS_TOKEN; token rahasia (sk.) tidak pernah diekspos ke klien.
+func ResolveMapboxPublicToken() string {
+	token := strings.TrimSpace(os.Getenv("MAPBOX_ACCESS_TOKEN"))
+	if strings.HasPrefix(token, "pk.") {
+		return token
+	}
+	return ""
+}
+
 // ResolveActiveOfflineTileConfig memilih URL Mapbox Outdoors jika MAPBOX_ACCESS_TOKEN valid (pk.*),
 // atau fallback gratis bebas API Key ke Esri World Topo Map.
 func ResolveActiveOfflineTileConfig() (provider, tileURL string) {
-	token := strings.TrimSpace(os.Getenv("MAPBOX_ACCESS_TOKEN"))
-	if strings.HasPrefix(token, "pk.") {
+	if token := ResolveMapboxPublicToken(); token != "" {
 		return "Mapbox Outdoors v12", fmt.Sprintf("https://api.mapbox.com/styles/v1/mapbox/outdoors-v12/tiles/256/{z}/{x}/{y}@2x?access_token=%s", token)
 	}
 	return "Esri World Topo Map", DefaultFallbackTopoTileURL

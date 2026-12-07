@@ -1,11 +1,13 @@
 package system_core
 
 import (
+	"math"
 	"net/http"
+	"strconv"
 	"strings"
 
-	"github.com/gin-gonic/gin"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/middleware"
+	"github.com/gin-gonic/gin"
 )
 
 // Handler menangani endpoint HTTP Gin untuk modul system_core
@@ -29,6 +31,7 @@ func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	rg.GET("/system/telemetry-logs", h.GetTelemetryLogs)
 	rg.GET("/notifications", h.GetSystemNotifications)
 	rg.POST("/notifications/broadcast", h.PostBroadcastNotification)
+	rg.GET("/settings/discovery-radius", h.GetDiscoveryRadius)
 
 	// Grup Chat Trip Go (Tabel trip_chat_messages — Auto-Delete > 90 Hari, Sinkron Tabel notifikasi, & Proteksi Peserta Lunas)
 	rg.GET("/trips/:tripId/chat", h.GetTripChatMessages)
@@ -49,6 +52,7 @@ func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 		admin.GET("/system/telemetry-logs", h.GetTelemetryLogs)
 		admin.POST("/cache/flush", h.PostFlushCacheAdmin)
 		admin.POST("/notifications/broadcast", h.PostBroadcastNotification)
+		admin.PUT("/settings/discovery-radius", h.UpdateDiscoveryRadius)
 	}
 }
 
@@ -87,10 +91,33 @@ func (h *Handler) PostFlushCacheAdmin(c *gin.Context) {
 	c.JSON(http.StatusOK, resp)
 }
 
+func parseOptionalNotificationGPS(c *gin.Context) (bool, float64, float64) {
+	latStr := strings.TrimSpace(c.Query("lat"))
+	lngStr := strings.TrimSpace(c.Query("lng"))
+	if latStr == "" || lngStr == "" {
+		return false, 0, 0
+	}
+	lat, err1 := strconv.ParseFloat(latStr, 64)
+	lng, err2 := strconv.ParseFloat(lngStr, 64)
+	if err1 != nil || err2 != nil || !isValidNotificationGPS(lat, lng) {
+		return false, 0, 0
+	}
+	return true, lat, lng
+}
+
 // GetSystemNotifications GET /api/v1/notifications
 func (h *Handler) GetSystemNotifications(c *gin.Context) {
 	userID := strings.TrimSpace(c.Query("user_id"))
-	list := h.service.ListNotifications(userID)
+	hasGPS, lat, lng := parseOptionalNotificationGPS(c)
+
+	radiusKm := 0.0
+	if rawRadius := strings.TrimSpace(c.Query("radius_km")); rawRadius != "" {
+		if parsed, err := strconv.ParseFloat(rawRadius, 64); err == nil && !math.IsNaN(parsed) && !math.IsInf(parsed, 0) && parsed > 0 {
+			radiusKm = parsed
+		}
+	}
+
+	list := h.service.ListNotificationsWithLocation(userID, hasGPS, lat, lng, radiusKm)
 	c.JSON(http.StatusOK, gin.H{
 		"status":        "ok",
 		"total":         len(list),
@@ -109,6 +136,46 @@ func (h *Handler) PostBroadcastNotification(c *gin.Context) {
 	c.JSON(http.StatusCreated, gin.H{
 		"status":       "broadcasted",
 		"notification": created,
+	})
+}
+
+// GetDiscoveryRadius GET /api/v1/settings/discovery-radius
+func (h *Handler) GetDiscoveryRadius(c *gin.Context) {
+	c.JSON(http.StatusOK, gin.H{
+		"status":  "success",
+		"message": "Setelan radius notifikasi dan penemuan destinasi berhasil dimuat.",
+		"data": gin.H{
+			"discovery_radius_km": h.service.GetDiscoveryRadiusKm(),
+		},
+	})
+}
+
+// UpdateDiscoveryRadius PUT /api/v1/admin/settings/discovery-radius
+func (h *Handler) UpdateDiscoveryRadius(c *gin.Context) {
+	var req struct {
+		DiscoveryRadiusKm float64 `json:"discovery_radius_km"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"status":  "error",
+			"message": "Payload tidak valid; sertakan field numerik 'discovery_radius_km' (10–500 km).",
+		})
+		return
+	}
+	updated, err := h.service.UpdateDiscoveryRadiusKm(req.DiscoveryRadiusKm)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"status":  "error",
+			"message": err.Error(),
+		})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"status":  "success",
+		"message": "Radius notifikasi dan penemuan global berhasil diperbarui.",
+		"data": gin.H{
+			"discovery_radius_km": updated,
+		},
 	})
 }
 
@@ -134,15 +201,15 @@ func (h *Handler) GetTripChatMessages(c *gin.Context) {
 
 	messages, purgedCount := h.service.ListTripChatMessages(tripID)
 	c.JSON(http.StatusOK, gin.H{
-		"status":             "ok",
-		"table":              "trip_chat_messages",
-		"trip_id":            tripID,
-		"access_policy":      "PAID_PARTICIPANTS_AND_HOST_ONLY",
-		"retention_days":     90,
-		"retention_policy":   "Auto-Delete > 90 Hari (PostgreSQL Trigger + Go Runtime Purge)",
-		"auto_purged_count":  purgedCount,
-		"total_messages":     len(messages),
-		"messages":           messages,
+		"status":            "ok",
+		"table":             "trip_chat_messages",
+		"trip_id":           tripID,
+		"access_policy":     "PAID_PARTICIPANTS_AND_HOST_ONLY",
+		"retention_days":    90,
+		"retention_policy":  "Auto-Delete > 90 Hari (PostgreSQL Trigger + Go Runtime Purge)",
+		"auto_purged_count": purgedCount,
+		"total_messages":    len(messages),
+		"messages":          messages,
 	})
 }
 
@@ -223,4 +290,3 @@ func (h *Handler) DeleteExpiredTripChats(c *gin.Context) {
 		"message":           "Seluruh pesan chat & notifikasi chat yang berusia lebih dari 90 hari berhasil dihapus otomatis.",
 	})
 }
-

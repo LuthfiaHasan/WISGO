@@ -47,67 +47,15 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
     });
   }
 
-  static const List<
-      ({
-        String id,
-        String name,
-        String regency,
-        String imageUrl,
-        String entryFee,
-        LatLng center,
-      })> _downloadPresets = [
-    (
-      id: 'gps-current',
-      name: 'Sekitar Lokasi Saya (Padang)',
-      regency: 'Kota Padang',
-      imageUrl: 'assets/images/gambar_asli/16_taplau_pantai_padang.jpg',
-      entryFee: 'Gratis',
-      center: LatLng(-0.9471, 100.4172),
-    ),
-    (
-      id: 'dest_harau',
-      name: 'Lembah Harau & Tebing Granit',
-      regency: 'Lima Puluh Kota',
-      imageUrl: 'assets/images/gambar_asli/03_lembah_harau_sarasah_bunta.jpg',
-      entryFee: 'Rp 10.000',
-      center: LatLng(-0.1025, 100.6710),
-    ),
-    (
-      id: 'dest_nyarai',
-      name: 'Hutan Gamaran & Air Terjun Nyarai',
-      regency: 'Padang Pariaman',
-      imageUrl: 'assets/images/gambar_asli/06_air_terjun_nyarai.jpg',
-      entryFee: 'Rp 30.000',
-      center: LatLng(-0.6590, 100.3260),
-    ),
-    (
-      id: 'dest_silokek',
-      name: 'Geopark Nasional Silokek',
-      regency: 'Sijunjung',
-      imageUrl: 'assets/images/gambar_asli/11_geopark_silokek.jpg',
-      entryFee: 'Rp 10.000',
-      center: LatLng(-0.6315, 100.9852),
-    ),
-    (
-      id: 'dest_mandeh',
-      name: 'Kawasan Kepulauan Mandeh',
-      regency: 'Pesisir Selatan',
-      imageUrl: 'assets/images/gambar_asli/08_kawasan_mandeh.jpg',
-      entryFee: 'Rp 15.000',
-      center: LatLng(-1.2015, 100.4180),
-    ),
-    (
-      id: 'dest_maninjau',
-      name: 'Danau Maninjau & Kelok 44',
-      regency: 'Agam',
-      imageUrl: 'assets/images/gambar_asli/10_danau_maninjau_kelok_44.jpg',
-      entryFee: 'Gratis',
-      center: LatLng(-0.3292, 100.1945),
-    ),
-  ];
-
   static const List<double> _radiusOptions =
       OfflineMapTileService.supportedRadiusOptionsKm;
+
+  List<OfflineRegionPreset> get _presets => _tileService.regionPresets;
+
+  int get _safeSelectedIdx {
+    if (_presets.isEmpty) return 0;
+    return _selectedAreaIdx.clamp(0, _presets.length - 1);
+  }
 
   @override
   void initState() {
@@ -115,7 +63,8 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
     _isAirplaneModeSimulated = _monitor.isOffline;
     _tileService.addListener(_onServiceUpdated);
     _monitor.addListener(_onServiceUpdated);
-    _tileService.refreshStats();
+    _monitor.ensureStarted();
+    _tileService.initializeAndSync();
   }
 
   @override
@@ -132,21 +81,46 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
     });
   }
 
+  String _presetDisplayName(OfflineRegionPreset preset) {
+    if (!preset.isCurrentLocationPreset) return preset.name;
+    switch (_monitor.gpsStatus) {
+      case GpsFixStatus.locked:
+        return 'Sekitar Lokasi Saya (GPS Aktif)';
+      case GpsFixStatus.lastKnown:
+        return 'Sekitar Lokasi Saya (Posisi Terakhir)';
+      case GpsFixStatus.simulated:
+        return 'Sekitar Lokasi Saya (Simulasi Padang)';
+      case GpsFixStatus.searching:
+      case GpsFixStatus.permissionDenied:
+      case GpsFixStatus.serviceDisabled:
+        return 'Sekitar Lokasi Saya (GPS)';
+    }
+  }
+
   LatLng _activeAreaCenter() {
-    if (_selectedAreaIdx == 0) {
+    final preset = _presets[_safeSelectedIdx];
+    if (preset.isCurrentLocationPreset) {
       return _monitor.currentPosition;
     }
-    return _downloadPresets[_selectedAreaIdx].center;
+    return preset.center;
   }
 
   Future<void> _startMapDownload() async {
-    final area = _downloadPresets[_selectedAreaIdx];
+    final area = _presets[_safeSelectedIdx];
+    if (area.isCurrentLocationPreset && !_monitor.hasRealOrCachedFix) {
+      await _monitor.refreshLocationNow(requestPermission: true);
+    }
     final center = _activeAreaCenter();
+    final resolvedName = _presetDisplayName(area);
 
     final savedCount = await _tileService.downloadRegionTiles(
       areaId: area.id,
-      areaName: area.name,
-      regency: area.regency,
+      areaName: resolvedName,
+      regency: area.isCurrentLocationPreset
+          ? '${center.latitude.toStringAsFixed(4)}, ${center.longitude.toStringAsFixed(4)}'
+          : area.regency,
+      category: area.category,
+      description: area.description,
       imageUrl: area.imageUrl,
       entryFee: area.entryFee,
       center: center,
@@ -155,8 +129,9 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
     );
 
     if (!mounted) return;
+    final styleText = _selectedStyles.map((s) => s.label).join(' + ');
     final msg = savedCount > 0
-        ? 'Peta "${area.name}" (${_selectedRadiusKm.toStringAsFixed(0)} km, $savedCount ubin) berhasil disimpan di perangkat!'
+        ? 'Peta area "$resolvedName" (Radius ${_selectedRadiusKm.toStringAsFixed(0)} km • $styleText • $savedCount ubin) siap digunakan offline!'
         : 'Unduhan peta dihentikan.';
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -170,6 +145,23 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
             fontWeight: FontWeight.w700,
             color: Colors.white,
           ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _downloadCloudRestoredArea(DownloadedMapArea area) async {
+    final savedCount = await _tileService.downloadTilesForCloudArea(area);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor: savedCount > 0 ? AppColors.forest : AppColors.muted,
+        behavior: SnackBarBehavior.floating,
+        content: Text(
+          savedCount > 0
+              ? 'Tile "${area.name}" ($savedCount ubin) siap digunakan tanpa sinyal di HP ini!'
+              : 'Unduhan tile dihentikan.',
+          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
         ),
       ),
     );
@@ -383,6 +375,10 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
             _buildSavedOfflineLocationsSection(),
             const SizedBox(height: 18),
 
+            // 2B. PENGATURAN PEMICU & UNDUH OTOMATIS SEBELUM MASUK RADIUS BLANK SPOT
+            _buildBlankSpotPrefetchSettingsCard(),
+            const SizedBox(height: 18),
+
             // 3. KARTU UNDUH PETA OFFLINE BARU (RADIUS 5 – 100 KM)
             Container(
               padding: const EdgeInsets.all(16),
@@ -462,17 +458,23 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
                   Wrap(
                     spacing: 7,
                     runSpacing: 7,
-                    children: List.generate(_downloadPresets.length, (i) {
-                      final active = _selectedAreaIdx == i;
-                      final item = _downloadPresets[i];
+                    children: List.generate(_presets.length, (i) {
+                      final active = _safeSelectedIdx == i;
+                      final item = _presets[i];
+                      final displayName = _presetDisplayName(item);
                       final alreadySaved = _tileService.isAreaDownloaded(
                         item.id,
-                        areaName: item.name,
+                        areaName: displayName,
                       );
                       return InkWell(
                         onTap: _tileService.isDownloading
                             ? null
-                            : () => setState(() => _selectedAreaIdx = i),
+                            : () => setState(() {
+                                  _selectedAreaIdx = i;
+                                  if (!item.isCurrentLocationPreset) {
+                                    _selectedRadiusKm = item.defaultRadiusKm;
+                                  }
+                                }),
                         borderRadius: BorderRadius.circular(999),
                         child: AnimatedContainer(
                           duration: const Duration(milliseconds: 160),
@@ -501,10 +503,19 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
                                       : AppColors.success,
                                 ),
                                 const SizedBox(width: 4),
+                              ] else if (item.isCurrentLocationPreset) ...[
+                                Icon(
+                                  Icons.my_location_rounded,
+                                  size: 13,
+                                  color: active
+                                      ? Colors.white
+                                      : const Color(0xFF2563EB),
+                                ),
+                                const SizedBox(width: 4),
                               ],
                               Flexible(
                                 child: Text(
-                                  item.name,
+                                  displayName,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
@@ -820,6 +831,222 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
     );
   }
 
+  /// Kartu pengaturan pemicu & unduh otomatis sebelum masuk radius area Blank Spot.
+  Widget _buildBlankSpotPrefetchSettingsCard() {
+    final enabled = _tileService.blankSpotPrefetchEnabled;
+    final autoSilent = _tileService.blankSpotAutoDownloadSilent;
+    final triggerKm = _tileService.blankSpotTriggerRadiusKm;
+    final downloadKm = _tileService.blankSpotDefaultDownloadRadiusKm;
+
+    return Container(
+      padding: const EdgeInsets.all(15),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppColors.warmBorder),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.ink.withValues(alpha: 0.03),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFEF3C7),
+                  borderRadius: BorderRadius.circular(11),
+                ),
+                alignment: Alignment.center,
+                child: const Icon(
+                  Icons.radar_rounded,
+                  color: Color(0xFFB45309),
+                  size: 20,
+                ),
+              ),
+              const SizedBox(width: 10),
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Pemicu Sebelum Masuk Blank Spot',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.ink,
+                      ),
+                    ),
+                    Text(
+                      'Hanya aktif untuk wisata Blank Spot / Sinyal Lemah',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: AppColors.muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Switch(
+                value: enabled,
+                activeThumbColor: AppColors.forest,
+                onChanged: (val) =>
+                    _tileService.updateBlankSpotPrefetchSettings(enabled: val),
+              ),
+            ],
+          ),
+          if (enabled) ...[
+            const SizedBox(height: 12),
+            const Text(
+              'Aktif saat jarak menuju area blank spot:',
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+                color: AppColors.ink,
+              ),
+            ),
+            const SizedBox(height: 7),
+            Wrap(
+              spacing: 7,
+              runSpacing: 7,
+              children: OfflineMapTileService.supportedBlankSpotTriggerRadiiKm
+                  .map((km) {
+                final active = triggerKm == km;
+                return InkWell(
+                  onTap: () => _tileService.updateBlankSpotPrefetchSettings(
+                    triggerRadiusKm: km,
+                  ),
+                  borderRadius: BorderRadius.circular(10),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 150),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 11,
+                      vertical: 6.5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: active ? AppColors.forest : AppColors.cream,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: active ? AppColors.forest : AppColors.warmBorder,
+                      ),
+                    ),
+                    child: Text(
+                      '≤ ${km.toStringAsFixed(0)} km',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w800,
+                        color: active ? Colors.white : AppColors.ink,
+                      ),
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: 11),
+            const Text(
+              'Radius cakupan peta yang disiapkan:',
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+                color: AppColors.ink,
+              ),
+            ),
+            const SizedBox(height: 7),
+            Wrap(
+              spacing: 7,
+              runSpacing: 7,
+              children: const [5.0, 15.0, 30.0, 50.0].map((km) {
+                final active = downloadKm == km;
+                return InkWell(
+                  onTap: () => _tileService.updateBlankSpotPrefetchSettings(
+                    defaultDownloadRadiusKm: km,
+                  ),
+                  borderRadius: BorderRadius.circular(10),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 150),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 11,
+                      vertical: 6.5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: active ? const Color(0xFF1D4ED8) : AppColors.cream,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: active
+                            ? const Color(0xFF1D4ED8)
+                            : AppColors.warmBorder,
+                      ),
+                    ),
+                    child: Text(
+                      '${km.toStringAsFixed(0)} km',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w800,
+                        color: active ? Colors.white : AppColors.ink,
+                      ),
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: AppColors.creamSubtle,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppColors.warmBorder),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Unduh Otomatis Langsung',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.ink,
+                          ),
+                        ),
+                        Text(
+                          autoSilent
+                              ? 'Aktif: langsung unduh peta ${downloadKm.toStringAsFixed(0)} km otomatis saat jarak ≤ ${triggerKm.toStringAsFixed(0)} km.'
+                              : 'Nonaktif: munculkan konfirmasi 1-klik saat jarak ≤ ${triggerKm.toStringAsFixed(0)} km.',
+                          style: const TextStyle(
+                            fontSize: 10.5,
+                            color: AppColors.muted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Switch(
+                    value: autoSilent,
+                    activeThumbColor: AppColors.terracotta,
+                    onChanged: (val) =>
+                        _tileService.updateBlankSpotPrefetchSettings(
+                      autoDownloadSilent: val,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   /// Satu-satunya daftar lokasi yang benar-benar sudah tersimpan offline di perangkat.
   Widget _buildSavedOfflineLocationsSection() {
     final areas = _tileService.downloadedAreas;
@@ -1009,16 +1236,24 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
                                             vertical: 2,
                                           ),
                                           decoration: BoxDecoration(
-                                            color: AppColors.successBg,
+                                            color: area.needsLocalDownload
+                                                ? const Color(0xFFFEF3C7)
+                                                : AppColors.successBg,
                                             borderRadius:
                                                 BorderRadius.circular(999),
                                           ),
-                                          child: const Text(
-                                            '✓ Siap',
+                                          child: Text(
+                                            area.needsLocalDownload
+                                                ? '☁ Cloud'
+                                                : (area.syncedToBackend
+                                                    ? '✓ Siap • Cloud'
+                                                    : '✓ Siap'),
                                             style: TextStyle(
                                               fontSize: 10,
                                               fontWeight: FontWeight.w800,
-                                              color: AppColors.success,
+                                              color: area.needsLocalDownload
+                                                  ? const Color(0xFFB45309)
+                                                  : AppColors.success,
                                             ),
                                           ),
                                         ),
@@ -1026,11 +1261,15 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
                                     ),
                                     const SizedBox(height: 2),
                                     Text(
-                                      'Radius ${area.radiusKm.toStringAsFixed(0)} km • ${area.tileCount} tile • ${area.sizeMb.toStringAsFixed(1)} MB',
-                                      style: const TextStyle(
+                                      area.needsLocalDownload
+                                          ? 'Radius ${area.radiusKm.toStringAsFixed(0)} km • Belum diunduh di HP ini'
+                                          : 'Radius ${area.radiusKm.toStringAsFixed(0)} km • ${area.stylesLabel} • ${area.sizeMb.toStringAsFixed(1)} MB',
+                                      style: TextStyle(
                                         fontSize: 11,
                                         fontWeight: FontWeight.w700,
-                                        color: AppColors.forest,
+                                        color: area.needsLocalDownload
+                                            ? const Color(0xFFB45309)
+                                            : AppColors.forest,
                                       ),
                                     ),
                                     Text(
@@ -1054,30 +1293,41 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
                                 child: SizedBox(
                                   height: 36,
                                   child: ElevatedButton.icon(
-                                    onPressed: () {
-                                      Navigator.push(
-                                        context,
-                                        MaterialPageRoute<void>(
-                                          builder: (_) =>
-                                              OfflineAreaMapViewerScreen(
-                                            area: area,
-                                          ),
-                                        ),
-                                      );
-                                    },
-                                    icon: const Icon(
-                                      Icons.map_rounded,
+                                    onPressed: area.needsLocalDownload
+                                        ? (_tileService.isDownloading
+                                            ? null
+                                            : () =>
+                                                _downloadCloudRestoredArea(area))
+                                        : () {
+                                            Navigator.push(
+                                              context,
+                                              MaterialPageRoute<void>(
+                                                builder: (_) =>
+                                                    OfflineAreaMapViewerScreen(
+                                                  area: area,
+                                                ),
+                                              ),
+                                            );
+                                          },
+                                    icon: Icon(
+                                      area.needsLocalDownload
+                                          ? Icons.cloud_download_rounded
+                                          : Icons.map_rounded,
                                       size: 15,
                                     ),
-                                    label: const Text(
-                                      'Buka Peta Offline',
-                                      style: TextStyle(
+                                    label: Text(
+                                      area.needsLocalDownload
+                                          ? 'Unduh Tile di HP Ini'
+                                          : 'Buka Peta Offline',
+                                      style: const TextStyle(
                                         fontSize: 11.5,
                                         fontWeight: FontWeight.w800,
                                       ),
                                     ),
                                     style: ElevatedButton.styleFrom(
-                                      backgroundColor: AppColors.forest,
+                                      backgroundColor: area.needsLocalDownload
+                                          ? AppColors.terracotta
+                                          : AppColors.forest,
                                       foregroundColor: Colors.white,
                                       elevation: 0,
                                       shape: RoundedRectangleBorder(

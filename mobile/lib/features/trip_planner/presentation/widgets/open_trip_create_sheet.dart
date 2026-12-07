@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../../../../core/network/api_config.dart';
+import '../../../../core/services/api_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../models/open_trip_model.dart';
 import '../../utils/organizer_media_helper.dart';
@@ -15,10 +17,12 @@ import '../../utils/organizer_media_helper.dart';
 /// 7. Ketentuan aktivitas luar aplikasi.
 class OpenTripCreateSheet extends StatefulWidget {
   final Function(OpenTripItem) onTripCreated;
+  final bool isOfflineMode;
 
   const OpenTripCreateSheet({
     super.key,
     required this.onTripCreated,
+    this.isOfflineMode = false,
   });
 
   @override
@@ -140,6 +144,7 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
   bool _hasUploadedLicense = false;
   PickedPhotoResult? _licensePhoto;
   String? _formErrorMessage;
+  bool _isSubmitting = false;
 
   // Itinerary Rundown yang diisi manual oleh pembuat trip (Sistem sediakan slot jam)
   late List<TripItineraryStep> _itinerarySteps;
@@ -1033,7 +1038,7 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
     });
   }
 
-  void _submitTrip() {
+  Future<void> _submitTrip() async {
     if (_hostNameController.text.trim().isEmpty ||
         _hostPhoneController.text.trim().isEmpty ||
         _hostSocialController.text.trim().isEmpty) {
@@ -1069,8 +1074,199 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
     final price = int.tryParse(_priceController.text.replaceAll(RegExp(r'\D'), '')) ?? 100000;
     final quota = int.tryParse(_quotaMaxController.text.replaceAll(RegExp(r'\D'), '')) ?? 8;
 
+    var tripId = 'TRIP-${DateTime.now().millisecondsSinceEpoch}';
+    var hostId = ApiConfig.currentUserId.isNotEmpty
+        ? ApiConfig.currentUserId
+        : 'ORG-USER';
+    var isLiveTrip = false;
+
+    if (!widget.isOfflineMode && ApiConfig.isAuthenticated) {
+      if (_isSubmitting) return;
+      setState(() => _isSubmitting = true);
+      try {
+        String? ktpPhotoUrl;
+        if (_ktpPhoto?.bytes != null && _ktpPhoto!.bytes!.isNotEmpty) {
+          final ktpRes = await ApiService.uploadOpenTripKycDocument(
+            bytes: _ktpPhoto!.bytes!,
+            fileName: _ktpPhoto!.name?.isNotEmpty == true
+                ? _ktpPhoto!.name!
+                : 'foto_ktp_penyelenggara.jpg',
+            docType: 'ktp',
+            userId: ApiConfig.currentUserId,
+          );
+          if (!mounted) return;
+          if (!ktpRes.isSuccess) {
+            setState(() {
+              _isSubmitting = false;
+              _formErrorMessage = ktpRes.message.trim().isNotEmpty
+                  ? ktpRes.message
+                  : 'Gagal mengunggah foto KTP ke server.';
+            });
+            return;
+          }
+          if (ktpRes.data is Map) {
+            final url = (ktpRes.data['url'] ?? '').toString().trim();
+            if (url.isNotEmpty) ktpPhotoUrl = url;
+          }
+        }
+
+        String? licensePhotoUrl;
+        if (_isHardRoute &&
+            _licensePhoto?.bytes != null &&
+            _licensePhoto!.bytes!.isNotEmpty) {
+          final licRes = await ApiService.uploadOpenTripKycDocument(
+            bytes: _licensePhoto!.bytes!,
+            fileName: _licensePhoto!.name?.isNotEmpty == true
+                ? _licensePhoto!.name!
+                : 'lisensi_pemandu.jpg',
+            docType: 'license',
+            userId: ApiConfig.currentUserId,
+          );
+          if (!mounted) return;
+          if (!licRes.isSuccess) {
+            setState(() {
+              _isSubmitting = false;
+              _formErrorMessage = licRes.message.trim().isNotEmpty
+                  ? licRes.message
+                  : 'Gagal mengunggah foto lisensi pemandu ke server.';
+            });
+            return;
+          }
+          if (licRes.data is Map) {
+            final url = (licRes.data['url'] ?? '').toString().trim();
+            if (url.isNotEmpty) licensePhotoUrl = url;
+          }
+        }
+
+        final departureDateTime = DateTime(
+          _departureDate.year,
+          _departureDate.month,
+          _departureDate.day,
+          _departureTime.hour,
+          _departureTime.minute,
+        );
+        final res = await ApiService.createSharedTrip(
+          title: _titleController.text.trim(),
+          destinationRoute: _selectedSingleDestination,
+          departureDate: departureDateTime,
+          availableSeats: quota,
+          costPerPerson: price.toDouble(),
+          contactWa: _hostPhoneController.text.trim(),
+          category: _autoDeterminedCategory,
+          userId: ApiConfig.currentUserId,
+          meetingPointName: _meetingPointName,
+          meetingPointAddress: _meetingAddress,
+          meetingPointLat: _meetingLat,
+          meetingPointLng: _meetingLng,
+          googleMapsUrl: _googleMapsUrl,
+          duration: '1 Hari (Day Trip)',
+          difficultyLevel: _difficultyLevel,
+          coverUrl:
+              'https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=800',
+          includes: List<String>.from(_includes),
+          excludes: List<String>.from(_excludes),
+          offlineRules: _offlineRules
+              .map((r) => {
+                    'title': r.title,
+                    'rule_description': r.ruleDescription,
+                    'icon_code': r.iconCode,
+                  })
+              .toList(),
+          hostName: _hostNameController.text.trim(),
+          hostSocialMedia: _hostSocialController.text.trim(),
+          hostExperience: _hostExperienceController.text.trim(),
+          hostLicenseNumber: _hostLicenseController.text.trim(),
+          ktpPhotoUrl: ktpPhotoUrl,
+          licensePhotoUrl: licensePhotoUrl,
+        );
+        if (!mounted) return;
+        if (!res.isSuccess) {
+          setState(() {
+            _isSubmitting = false;
+            _formErrorMessage = res.message.trim().isNotEmpty
+                ? res.message
+                : 'Gagal mengajukan Open Trip ke server.';
+          });
+          return;
+        }
+        final rawData = res.data;
+        Map<String, dynamic> tripMap = const {};
+        if (rawData is Map) {
+          final coerced = Map<String, dynamic>.from(rawData);
+          final nested = coerced['trip'];
+          tripMap = nested is Map ? Map<String, dynamic>.from(nested) : coerced;
+        }
+        final srvId = (tripMap['id'] ?? '').toString().trim();
+        final srvHostId = (tripMap['user_id'] ?? '').toString().trim();
+        if (srvId.isNotEmpty) {
+          tripId = srvId;
+        }
+        if (srvHostId.isNotEmpty) {
+          hostId = srvHostId;
+        }
+        isLiveTrip = true;
+        if (srvId.isNotEmpty && _itinerarySteps.isNotEmpty) {
+          final rundownPayload = [
+            for (var i = 0; i < _itinerarySteps.length; i++)
+              _itinerarySteps[i].toBackendJson(sortOrder: i),
+          ];
+          final rundownRes = await ApiService.updateOpenTripRundown(
+            tripId: tripId,
+            rundown: rundownPayload,
+            userId: hostId,
+          );
+          if (!mounted) return;
+          if (!rundownRes.isSuccess) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                backgroundColor: AppColors.terracotta,
+                content: Text(
+                  'Trip dibuat, namun gagal menyimpan rundown awal. Silakan simpan dari Atur Rencana.',
+                ),
+              ),
+            );
+          }
+        }
+        if (srvId.isNotEmpty && _organizerReadinessItems.isNotEmpty) {
+          final readinessPayload = [
+            for (var i = 0; i < _organizerReadinessItems.length; i++)
+              _organizerReadinessItems[i].toBackendJson(sortOrder: i),
+          ];
+          final readinessRes = await ApiService.updateOpenTripReadiness(
+            tripId: tripId,
+            items: readinessPayload,
+            userId: hostId,
+          );
+          if (!mounted) return;
+          if (!readinessRes.isSuccess) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                backgroundColor: AppColors.terracotta,
+                content: Text(
+                  'Trip dibuat, namun gagal menyimpan daftar kesiapan awal.',
+                ),
+              ),
+            );
+          }
+        }
+      } catch (e) {
+        if (!mounted) return;
+        setState(() {
+          _isSubmitting = false;
+          _formErrorMessage = 'Gagal mengajukan Open Trip: $e';
+        });
+        return;
+      }
+      if (mounted) {
+        setState(() => _isSubmitting = false);
+      }
+    }
+
     final newTrip = OpenTripItem(
-      id: 'TRIP-${DateTime.now().millisecondsSinceEpoch}',
+      id: tripId,
+      hostUserId: hostId,
+      contactWa: _hostPhoneController.text.trim(),
+      isLive: isLiveTrip,
       title: _titleController.text.trim(),
       singleDestination: _selectedSingleDestination, // ATURAN 1: 1 Destinasi Tunggal
       category: _autoDeterminedCategory, // ATURAN 2: Kategori Otomatis
@@ -1096,7 +1292,7 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
       difficultyLevel: _difficultyLevel,
       isCreatedByCurrentUser: true,
       organizer: VerifiedOrganizer(
-        id: 'ORG-USER',
+        id: hostId,
         name: _hostNameController.text.trim(),
         isVerified: false,
         licenseNumber: _hostLicenseController.text.trim(),
@@ -2272,7 +2468,7 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
                   Expanded(
                     flex: 3,
                     child: ElevatedButton(
-                      onPressed: _submitTrip,
+                      onPressed: _isSubmitting ? null : _submitTrip,
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppColors.forest,
                         foregroundColor: Colors.white,

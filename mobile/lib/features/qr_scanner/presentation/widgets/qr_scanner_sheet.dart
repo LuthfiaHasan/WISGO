@@ -1,33 +1,35 @@
-import 'dart:math' as math;
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'dart:ui';
 import 'package:flutter/material.dart';
-import 'package:flutter_map/flutter_map.dart';
-import 'package:latlong2/latlong.dart';
-import '../../../../core/config/mapbox_config.dart';
-import '../../../../core/services/network_gps_monitor_service.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
 import '../../../../core/theme/app_colors.dart';
-import '../../../fair_price/data/models/fair_price_tariff_model.dart';
-import '../../../fe1_visual_map/destination_detail/destination_detail_screen.dart';
-import '../../../fe1_visual_map/models/destination_model.dart';
-import '../../../fe1_visual_map/offline_pocket/services/offline_map_tile_service.dart';
-import '../../../passport/presentation/widgets/digital_passport_sheet.dart';
+import '../../../../core/widgets/auth_guard_dialog.dart';
+import '../../../gamification/models/gamification_model.dart';
 import '../../../gamification/services/gamification_service.dart';
 import '../../../gamification/widgets/level_up_dialog.dart';
+import '../../../passport/presentation/widgets/digital_passport_sheet.dart';
 
-/// Halaman Penuh Tab Check-In Berbasis Radius Lokasi GPS Destinasi WISGO (Tanpa QR).
-/// Mendukung mode tab penuh (`embedded: true`, menempel alami di Tab Bar tengah
-/// tanpa pop-up) maupun mode modal fallback (`embedded: false`).
-/// Dilengkapi warna progresif berurutan 5 tahap pada kartu Misi Tantangan Resmi Dispar
-/// sesuai jumlah check point yang telah diselesaikan.
+/// Layar Scan QR Plakat Fisik Destinasi untuk Check-In Paspor Digital Minang.
+/// - Memindai QR plakat secara langsung menggunakan `MobileScanner` (Android, iOS, Web).
+/// - Jika kamera tidak tersedia / izin ditolak / QR fisik buram, pengguna dapat
+///   mengetik kode plakat yang tertera di bawah QR (mis. `QR-SMBR-LPK-001`).
+/// - Setelah kode dikenali, sistem otomatis membaca GPS perangkat dan memvalidasi
+///   radius ≤ 200m ke backend; bila GPS gagal atau > 200m, tersedia tombol
+///   fallback `Buka Mode Simulasi GPS` yang terkunci ke destinasi hasil scan.
 class QrScannerSheet extends StatefulWidget {
   final VoidCallback? onOpenSiteMap;
   final VoidCallback? onNavigateToProfile;
+  final bool enableLiveCamera;
+  final Future<({double? latitude, double? longitude, String? error})> Function()?
+      onFetchDeviceGps;
   final bool embedded;
 
   const QrScannerSheet({
     super.key,
     this.onOpenSiteMap,
     this.onNavigateToProfile,
+    this.enableLiveCamera = true,
+    this.onFetchDeviceGps,
     this.embedded = false,
   });
 
@@ -36,509 +38,240 @@ class QrScannerSheet extends StatefulWidget {
 }
 
 class _QrScannerSheetState extends State<QrScannerSheet> {
-  final MapController _mapController = MapController();
-  final WisgoOfflineFirstTileProvider _offlineTileProvider =
-      WisgoOfflineFirstTileProvider(cacheFetchedTiles: true);
-  bool _isScanning = false;
+  final GamificationService _gamification = GamificationService.instance;
+  final TextEditingController _placardCodeCtrl = TextEditingController();
+  MobileScannerController? _scannerController;
+
+  bool _isFlashOn = false;
+  bool _isProcessingScan = false;
+  bool _showManualInput = false;
   bool _hasCheckedIn = false;
-  bool _isLocationDropdownOpen = false;
-  String _selectedDestination = 'Jam Gadang & Ngarai Sianok';
+  bool _isStatusError = false;
+  bool _needsHybridFallback = false;
+  String? _statusMessage;
+  PassportSpotItem? _detectedSpot;
+  String? _lastScannedCode;
+  DateTime? _lastScannedAt;
 
-  static const double _checkInRadiusMeters = 100.0;
-
-  // 10 Destinasi Tantangan Resmi Sumatera Barat (static const agar selalu segar saat Hot Reload)
-  static const List<Map<String, String>> _challengeDestinations = [
-    {
-      'title': 'Jam Gadang & Ngarai Sianok',
-      'region': 'Kota Bukittinggi',
-      'code': 'CHL-BKT-01',
-      'gpsDist': '24 m',
-      'distM': '24',
-      'lat': '-0.3051',
-      'lng': '100.3692',
-      'pin': 'assets/images/ikon-peta/pin_budaya.png',
-      'narasi': 'Mesin Brixet Langka 1926 & Panorama Ngarai Sianok',
-    },
-    {
-      'title': 'Lembah Harau & Sarasah Bunta',
-      'region': 'Kab. Lima Puluh Kota',
-      'code': 'CHL-HRU-02',
-      'gpsDist': '45 m',
-      'distM': '45',
-      'lat': '-0.1023',
-      'lng': '100.6728',
-      'pin': 'assets/images/ikon-peta/pin_gunung.png',
-      'narasi': 'Tebing Granit 100-500m & Hutan Lindung Tropis Harau',
-    },
-    {
-      'title': 'Istano Basa Pagaruyung',
-      'region': 'Kab. Tanah Datar',
-      'code': 'CHL-PGR-03',
-      'gpsDist': '38 m',
-      'distM': '38',
-      'lat': '-0.4713',
-      'lng': '100.6214',
-      'pin': 'assets/images/ikon-peta/pin_budaya.png',
-      'narasi': 'Pusat Kebesaran Adat Minang & Mahakarya Rumah Gadang',
-    },
-    {
-      'title': 'Danau Singkarak & Dermaga Ombilin',
-      'region': 'Kab. Solok',
-      'code': 'CHL-SNK-04',
-      'gpsDist': '62 m',
-      'distM': '62',
-      'lat': '-0.6177',
-      'lng': '100.5396',
-      'pin': 'assets/images/ikon-peta/pin_pantai.png',
-      'narasi': 'Danau Tektonik Terbesar Kedua & Warisan Kereta Tambang Ombilin',
-    },
-    {
-      'title': 'Danau Maninjau & Puncak Lawang',
-      'region': 'Kab. Agam',
-      'code': 'CHL-MNJ-05',
-      'gpsDist': '54 m',
-      'distM': '54',
-      'lat': '-0.3125',
-      'lng': '100.1869',
-      'pin': 'assets/images/ikon-peta/pin_gunung.png',
-      'narasi': 'Legenda Bujang Sembilan & Jalur Legendaris Kelok 44',
-    },
-    {
-      'title': 'Pantai Air Manis & Batu Malin',
-      'region': 'Kota Padang',
-      'code': 'CHL-PAM-06',
-      'gpsDist': '30 m',
-      'distM': '30',
-      'lat': '-0.9906',
-      'lng': '100.3596',
-      'pin': 'assets/images/ikon-peta/pin_pantai.png',
-      'narasi': 'Legenda Si Malin Kundang & Garis Pantai Samudera Hindia',
-    },
-    {
-      'title': 'Kawasan Mandeh & Pulau Setan',
-      'region': 'Kab. Pesisir Selatan',
-      'code': 'CHL-MND-07',
-      'gpsDist': '48 m',
-      'distM': '48',
-      'lat': '-1.2016',
-      'lng': '100.4158',
-      'pin': 'assets/images/ikon-peta/pin_pantai.png',
-      'narasi': 'Surga Bahari Tropis & Gugusan Pulau Eksotis Pesisir Selatan',
-    },
-    {
-      'title': 'Air Terjun Lembah Anai',
-      'region': 'Kab. Tanah Datar',
-      'code': 'CHL-LBA-08',
-      'gpsDist': '18 m',
-      'distM': '18',
-      'lat': '-0.4836',
-      'lng': '100.3376',
-      'pin': 'assets/images/ikon-peta/pin_airterjun.png',
-      'narasi': 'Air Terjun Ikonik di Tepi Jalur Nasional Trans-Sumatera',
-    },
-    {
-      'title': 'Nagari Tuo Pariangan',
-      'region': 'Kab. Tanah Datar',
-      'code': 'CHL-PRG-09',
-      'gpsDist': '52 m',
-      'distM': '52',
-      'lat': '-0.4539',
-      'lng': '100.4932',
-      'pin': 'assets/images/ikon-peta/pin_budaya.png',
-      'narasi': 'Nagari Tertua Asal Mula Suku Bangsa Minangkabau',
-    },
-    {
-      'title': 'Air Terjun Lubuk Hitam',
-      'region': 'Kota Padang',
-      'code': 'CHL-LBH-10',
-      'gpsDist': '32 m',
-      'distM': '32',
-      'lat': '-1.0086',
-      'lng': '100.4284',
-      'pin': 'assets/images/ikon-peta/pin_airterjun.png',
-      'narasi': 'Air Terjun Alami 3 Tingkat di Perbukitan Cindakir',
-    },
-  ];
-
-  // 5 Tahap Warna Harmonis: Kuning Madu Hangat -> Zaitun -> Hijau Daun -> Hijau WISGO
-  // Mengalir natural mengikuti persenan progres (0% -> 100%) agar selalu enak dipandang
-  static const List<_MissionColorStage> _colorStages = [
-    _MissionColorStage(
-      label: 'Mulai',
-      accent: Color(0xFFD49A2A),
-      darkAccent: Color(0xFF8A5E14),
-      bgStart: Color(0xFFFDF8E4),
-      bgEnd: Color(0xFFFAF0CE),
-    ),
-    _MissionColorStage(
-      label: 'Menjelajah',
-      accent: Color(0xFFB59B2B),
-      darkAccent: Color(0xFF6B5D15),
-      bgStart: Color(0xFFFAF6E0),
-      bgEnd: Color(0xFFF1EED2),
-    ),
-    _MissionColorStage(
-      label: 'Setengah Jalan',
-      accent: Color(0xFF6C9A3E),
-      darkAccent: Color(0xFF3E611D),
-      bgStart: Color(0xFFF3F7E6),
-      bgEnd: Color(0xFFE7F1D8),
-    ),
-    _MissionColorStage(
-      label: 'Hampir Tuntas',
-      accent: Color(0xFF3B8548),
-      darkAccent: Color(0xFF21582C),
-      bgStart: Color(0xFFEDF6EE),
-      bgEnd: Color(0xFFDDEFE1),
-    ),
-    _MissionColorStage(
-      label: 'Tuntas',
-      accent: AppColors.brush,
-      darkAccent: AppColors.forest,
-      bgStart: Color(0xFFE7F3EB),
-      bgEnd: AppColors.sage,
-    ),
-  ];
-
-  _MissionColorStage _stageForProgress(double ratio) {
-    final clamped = ratio.clamp(0.0, 1.0);
-    final scaled = clamped * (_colorStages.length - 1);
-    final lowerIdx = scaled.floor().clamp(0, _colorStages.length - 1);
-    final upperIdx = scaled.ceil().clamp(0, _colorStages.length - 1);
-    final t = scaled - lowerIdx;
-
-    final a = _colorStages[lowerIdx];
-    final b = _colorStages[upperIdx];
-    return _MissionColorStage(
-      label: t < 0.5 ? a.label : b.label,
-      accent: Color.lerp(a.accent, b.accent, t)!,
-      darkAccent: Color.lerp(a.darkAccent, b.darkAccent, t)!,
-      bgStart: Color.lerp(a.bgStart, b.bgStart, t)!,
-      bgEnd: Color.lerp(a.bgEnd, b.bgEnd, t)!,
-    );
+  void _onGamificationUpdated() {
+    if (mounted) setState(() {});
   }
 
-  Map<String, String> get _currentDestinationData {
-    return _challengeDestinations.firstWhere(
-      (d) => d['title'] == _selectedDestination,
-      orElse: () => _challengeDestinations.first,
-    );
-  }
-
-  LatLng get _destinationPoint {
-    final data = _currentDestinationData;
-    final lat = double.tryParse(data['lat'] ?? '') ?? -0.3051;
-    final lng = double.tryParse(data['lng'] ?? '') ?? 100.3692;
-    return LatLng(lat, lng);
-  }
-
-  LatLng get _userGpsPoint {
-    final center = _destinationPoint;
-    final distMeters = double.tryParse(_currentDestinationData['distM'] ?? '') ?? 50.0;
-    // Offset realistis sesuai jarak meter dari titik pusat (di dalam lingkaran ketat 100 m)
-    const bearingRad = 0.72; // Timur Laut
-    final dLat = (distMeters * math.cos(bearingRad)) / 111320.0;
-    final dLng = (distMeters * math.sin(bearingRad)) /
-        (111320.0 * math.cos(center.latitude * math.pi / 180.0));
-    return LatLng(center.latitude + dLat, center.longitude + dLng);
+  @override
+  void initState() {
+    super.initState();
+    _gamification.addListener(_onGamificationUpdated);
+    _gamification.syncPassportFromBackend();
+    if (widget.enableLiveCamera) {
+      _scannerController = MobileScannerController(
+        detectionSpeed: DetectionSpeed.normal,
+        facing: CameraFacing.back,
+      );
+    } else {
+      _showManualInput = true;
+    }
   }
 
   @override
   void dispose() {
-    _mapController.dispose();
+    _gamification.removeListener(_onGamificationUpdated);
+    _placardCodeCtrl.dispose();
+    _scannerController?.dispose();
     super.dispose();
   }
 
-  void _recenterMap({LatLng? target}) {
-    final dest = target ?? _destinationPoint;
+  Future<void> _toggleFlash() async {
+    if (_scannerController == null) {
+      setState(() => _isFlashOn = !_isFlashOn);
+      return;
+    }
     try {
-      _mapController.move(dest, 15.4);
-    } catch (_) {}
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      try {
-        _mapController.move(dest, 15.4);
-      } catch (_) {}
-    });
-  }
-
-  void _performCheckInScan() {
-    setState(() {
-      _isScanning = true;
-      _hasCheckedIn = false;
-    });
-
-    Future.delayed(const Duration(milliseconds: 900), () {
-      if (!mounted) return;
-      final result = GamificationService.instance.performCheckIn(
-        destinationTitle: _currentDestinationData['title']!,
-        region: _currentDestinationData['region']!,
-        xpBonus: 50,
-        pointBonus: 100,
-      );
-
-      setState(() {
-        _isScanning = false;
-        _hasCheckedIn = true;
-      });
-
-      if (result.leveledUp) {
-        LevelUpDialog.show(
-          context: context,
-          oldGrade: result.oldGrade,
-          newGrade: result.newGrade,
-          totalXp: GamificationService.instance.currentXp,
-          onGoToProfile: () {
-            if (!widget.embedded) Navigator.pop(context);
-            widget.onNavigateToProfile?.call();
-          },
-        );
-      } else {
-        final challenge = GamificationService.instance.primaryChallenge;
-        _showPostCheckInReviewNotification(
-          destTitle: _currentDestinationData['title']!,
-          current: challenge.currentCheckpoints,
-          target: challenge.targetCheckpoints,
-        );
+      await _scannerController!.toggleTorch();
+      if (mounted) {
+        setState(() => _isFlashOn = !_isFlashOn);
       }
-    });
+    } catch (_) {
+      // Abaikan bila perangkat tidak memiliki flash/torch
+    }
   }
 
-  SavedDestinationModel _resolveMatchedDestination() {
-    final targetTitle = _currentDestinationData['title']!.toLowerCase();
-    final firstWord = targetTitle.split(RegExp(r'[\s&]+')).firstWhere(
-          (w) => w.length >= 4,
-          orElse: () => targetTitle,
-        );
-    for (final item in kAllSumbarDestinations) {
-      final itemLower = item.title.toLowerCase();
-      if (itemLower.contains(firstWord) ||
-          targetTitle.contains(itemLower.split(' ').first)) {
-        return item;
+  void _onBarcodeDetected(BarcodeCapture capture) {
+    if (_isProcessingScan) return;
+    final now = DateTime.now();
+    for (final barcode in capture.barcodes) {
+      final raw = (barcode.rawValue ?? '').trim();
+      if (raw.isNotEmpty) {
+        if (_lastScannedCode == raw &&
+            _lastScannedAt != null &&
+            now.difference(_lastScannedAt!) < const Duration(seconds: 4)) {
+          return;
+        }
+        _lastScannedCode = raw;
+        _lastScannedAt = now;
+        _handleDetectedQrCode(raw);
+        return;
       }
     }
-    return kAllSumbarDestinations.first;
   }
 
-  void _openDestinationReviewScreen() {
-    final matched = _resolveMatchedDestination();
-    final pos = _destinationPoint;
-    final model = DestinationModel(
-      id: matched.id,
-      name: _currentDestinationData['title']!,
-      category: matched.categoryTag,
-      cityRegency: _currentDestinationData['region']!,
-      description: matched.terrainNote,
-      latitude: pos.latitude,
-      longitude: pos.longitude,
-      coverImage: matched.imageUrl,
-      crowdLevel: 'Sedang',
-      distanceKm: matched.distance,
-      travelTime: matched.duration,
-      entryFee: 'Rp ${matched.calcRates.tiket}',
+  void _resetScanState() {
+    setState(() {
+      _lastScannedCode = null;
+      _lastScannedAt = null;
+      _detectedSpot = null;
+      _statusMessage = null;
+      _isStatusError = false;
+      _needsHybridFallback = false;
+      _hasCheckedIn = false;
+    });
+  }
+
+  void _handleManualSubmit() {
+    final code = _placardCodeCtrl.text.trim();
+    if (code.isEmpty) {
+      setState(() {
+        _statusMessage = 'Masukkan kode plakat yang tertera di bawah QR (cth: QR-SMBR-LPK-001).';
+        _isStatusError = true;
+        _needsHybridFallback = false;
+      });
+      return;
+    }
+    _handleDetectedQrCode(code);
+  }
+
+  void _handleDemoSimulateScan() {
+    final spots = _gamification.passportSpots;
+    if (spots.isEmpty) return;
+    final target = spots.firstWhere(
+      (s) => !s.isCompleted,
+      orElse: () => spots.first,
     );
-    if (!widget.embedded) Navigator.pop(context);
-    Navigator.push(
+    final code = target.qrPlacardCode.isNotEmpty ? target.qrPlacardCode : target.id;
+    _placardCodeCtrl.text = code;
+    _handleDetectedQrCode(code);
+  }
+
+  void _handleDetectedQrCode(String rawCode) {
+    if (_isProcessingScan) return;
+    AuthGuard.check(
       context,
-      MaterialPageRoute<void>(
-        builder: (_) => DestinationDetailScreen(
-          destination: model,
-          fullData: matched,
-          initialSection: 1, // Langsung buka Tab Ulasan
-        ),
-      ),
+      featureName: 'Check-In QR Paspor Minang',
+      onAuthenticated: () => _processQrCheckIn(rawCode),
     );
   }
 
-  void _showPostCheckInReviewNotification({
-    required String destTitle,
-    required int current,
-    required int target,
-  }) {
-    showDialog<void>(
-      context: context,
-      barrierColor: Colors.black.withValues(alpha: 0.45),
-      builder: (ctx) => Dialog(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        insetPadding: const EdgeInsets.symmetric(horizontal: 26),
-        child: Container(
-          clipBehavior: Clip.antiAlias,
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(22),
-            border: Border.all(color: AppColors.warmBorder),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // Header Notifikasi Check-In Berhasil
-              Container(
-                padding: const EdgeInsets.fromLTRB(18, 16, 12, 14),
-                decoration: BoxDecoration(
-                  color: AppColors.sage.withValues(alpha: 0.6),
-                  border: const Border(
-                    bottom: BorderSide(color: AppColors.sageBorder, width: 1.0),
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 38,
-                      height: 38,
-                      decoration: BoxDecoration(
-                        color: AppColors.forest,
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      alignment: Alignment.center,
-                      child: const Icon(
-                        Icons.rate_review_rounded,
-                        color: Colors.white,
-                        size: 19,
-                      ),
-                    ),
-                    const SizedBox(width: 11),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'Check-In Berhasil! (+50 XP)',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w800,
-                              color: AppColors.ink,
-                              letterSpacing: -0.2,
-                            ),
-                          ),
-                          const SizedBox(height: 1.5),
-                          Text(
-                            'Progres Misi: $current dari $target lokasi',
-                            style: const TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.forest,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    IconButton(
-                      onPressed: () => Navigator.pop(ctx),
-                      visualDensity: VisualDensity.compact,
-                      icon: const Icon(
-                        Icons.close_rounded,
-                        size: 19,
-                        color: AppColors.muted,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+  Future<void> _processQrCheckIn(String rawCode) async {
+    final spot = _gamification.resolveSpotByQrOrCode(rawCode);
+    if (spot == null) {
+      if (!mounted) return;
+      setState(() {
+        _detectedSpot = null;
+        _hasCheckedIn = false;
+        _isStatusError = true;
+        _needsHybridFallback = false;
+        _statusMessage =
+            'Kode plakat "$rawCode" tidak ditemukan dalam daftar 10 destinasi ikonik Paspor Digital.';
+      });
+      return;
+    }
 
-              // Isi Ajakan Ulasan
-              Padding(
-                padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Row(
-                      children: [
-                        Icon(
-                          Icons.star_rounded,
-                          size: 18,
-                          color: Colors.amber,
-                        ),
-                        SizedBox(width: 6),
-                        Expanded(
-                          child: Text(
-                            'Silakan isi ulasan kunjunganmu!',
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w800,
-                              color: AppColors.ink,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      'Kamu baru saja check-in di $destTitle. Bagikan cerita, foto, atau tips perjalananmu untuk membantu wisatawan lain.',
-                      style: const TextStyle(
-                        fontSize: 12.5,
-                        color: AppColors.muted,
-                        height: 1.45,
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton(
-                            onPressed: () => Navigator.pop(ctx),
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: AppColors.ink,
-                              side: const BorderSide(
-                                color: AppColors.warmBorder,
-                              ),
-                              padding: const EdgeInsets.symmetric(vertical: 11),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                            ),
-                            child: const Text(
-                              'Nanti Saja',
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: ElevatedButton.icon(
-                            onPressed: () {
-                              Navigator.pop(ctx);
-                              _openDestinationReviewScreen();
-                            },
-                            icon: const Icon(
-                              Icons.edit_note_rounded,
-                              size: 17,
-                            ),
-                            label: const Text(
-                              'Isi Ulasan',
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: AppColors.forest,
-                              foregroundColor: Colors.white,
-                              elevation: 0,
-                              padding: const EdgeInsets.symmetric(vertical: 11),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+    if (!mounted) return;
+    setState(() {
+      _isProcessingScan = true;
+      _detectedSpot = spot;
+      _hasCheckedIn = spot.isCompleted;
+      _isStatusError = false;
+      _needsHybridFallback = false;
+      _statusMessage = 'Plakat dikenali: ${spot.name}. Membaca GPS perangkat (≤ 200m)...';
+    });
+
+    final gps = widget.onFetchDeviceGps != null
+        ? await widget.onFetchDeviceGps!()
+        : await _gamification.fetchDeviceGpsPosition();
+    if (!mounted) return;
+
+    if (gps.latitude == null || gps.longitude == null) {
+      setState(() {
+        _isProcessingScan = false;
+        _isStatusError = true;
+        _needsHybridFallback = true;
+        _statusMessage = gps.error ??
+            'GPS perangkat tidak dapat dibaca. Gunakan Mode Simulasi GPS untuk melanjutkan pengujian.';
+      });
+      return;
+    }
+
+    final result = await _gamification.submitCheckInToBackend(
+      spot: spot,
+      latitude: gps.latitude!,
+      longitude: gps.longitude!,
     );
+    if (!mounted) return;
+
+    _applyCheckInOutcome(result);
+  }
+
+  Future<void> _runDevSimulateAtDetectedSpot() async {
+    final spot = _detectedSpot;
+    if (spot == null || _isProcessingScan || !kDebugMode) return;
+    setState(() {
+      _isProcessingScan = true;
+      _isStatusError = false;
+      _statusMessage = 'Mode Dev: memvalidasi Check-In di ${spot.name} (≤ 200m)...';
+    });
+    final result = await _gamification.submitCheckInToBackend(
+      spot: spot,
+      latitude: spot.latitude,
+      longitude: spot.longitude,
+    );
+    if (!mounted) return;
+    _applyCheckInOutcome(result);
+  }
+
+  void _applyCheckInOutcome(CheckInResult result) {
+    setState(() {
+      _isProcessingScan = false;
+      if (result.success) {
+        _hasCheckedIn = true;
+        _isStatusError = false;
+        _needsHybridFallback = false;
+        _statusMessage = result.message;
+      } else {
+        _hasCheckedIn = false;
+        _isStatusError = true;
+        _needsHybridFallback = true;
+        _statusMessage = result.message;
+      }
+    });
+
+    if (!result.success) return;
+
+    if (result.leveledUp) {
+      LevelUpDialog.show(
+        context: context,
+        oldGrade: result.oldGrade,
+        newGrade: result.newGrade,
+        totalXp: _gamification.currentXp,
+        onGoToProfile: () {
+          if (!widget.embedded) Navigator.pop(context);
+          widget.onNavigateToProfile?.call();
+        },
+      );
+    } else {
+      final challenge = _gamification.primaryChallenge;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            result.alreadyCheckedIn
+                ? 'ℹ️ ${result.message}'
+                : '🎉 CHECK-POINT TERCAPAI! "${result.destinationTitle}" (+${result.xpEarned} XP, +${result.pointsEarned} GP).\nProgres: ${challenge.currentCheckpoints}/${challenge.targetCheckpoints} Check Point tertaklukkan!',
+          ),
+          backgroundColor:
+              result.alreadyCheckedIn ? const Color(0xFFB45309) : AppColors.forest,
+          duration: const Duration(seconds: 4),
+        ),
+      );
+    }
   }
 
   void _openPassport() {
@@ -554,6 +287,167 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
   void _goToProfile() {
     if (!widget.embedded) Navigator.pop(context);
     widget.onNavigateToProfile?.call();
+  }
+
+  Widget _buildManualPlacardCard({bool cameraUnavailable = false}) {
+    return Container(
+      key: const Key('panel_manual_placard_input'),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppColors.sageBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                cameraUnavailable ? Icons.no_photography_rounded : Icons.keyboard_alt_outlined,
+                size: 18,
+                color: cameraUnavailable ? const Color(0xFFB45309) : AppColors.forest,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  cameraUnavailable
+                      ? 'Kamera Tidak Tersedia — Masukkan Kode Plakat'
+                      : 'Input Kode Plakat QR Manual',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w900,
+                    color: AppColors.ink,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            'Ketik kode yang tertera di bawah QR plakat fisik destinasi (contoh: QR-SMBR-LPK-001), lalu sistem akan memvalidasi lokasi GPS ≤ 200m.',
+            style: TextStyle(fontSize: 10.5, color: AppColors.muted, height: 1.35),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            key: const Key('input_manual_placard_code'),
+            controller: _placardCodeCtrl,
+            textCapitalization: TextCapitalization.characters,
+            onSubmitted: (_) => _handleManualSubmit(),
+            decoration: InputDecoration(
+              hintText: 'Cth: QR-SMBR-LPK-001',
+              hintStyle: const TextStyle(fontSize: 11.5, color: AppColors.muted),
+              prefixIcon: const Icon(Icons.qr_code_2_rounded, size: 18, color: AppColors.forest),
+              filled: true,
+              fillColor: AppColors.cream,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide.none,
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              key: const Key('btn_submit_manual_placard'),
+              onPressed: _isProcessingScan ? null : _handleManualSubmit,
+              icon: _isProcessingScan
+                  ? const SizedBox(
+                      width: 15,
+                      height: 15,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                    )
+                  : const Icon(Icons.verified_outlined, size: 17),
+              label: Text(
+                _isProcessingScan
+                    ? 'Memvalidasi Plakat & GPS...'
+                    : 'Validasi Kode Plakat & Check-In GPS',
+                style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
+              ),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.forest,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildScannerArea() {
+    if (!widget.enableLiveCamera || _scannerController == null) {
+      return _buildManualPlacardCard(cameraUnavailable: true);
+    }
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(20),
+      child: Container(
+        height: 240,
+        width: double.infinity,
+        color: const Color(0xFF0E1D13),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            MobileScanner(
+              controller: _scannerController!,
+              onDetect: _onBarcodeDetected,
+              errorBuilder: (context, error) {
+                return SingleChildScrollView(
+                  padding: const EdgeInsets.all(12),
+                  child: _buildManualPlacardCard(cameraUnavailable: true),
+                );
+              },
+            ),
+            // Overlay Bingkai Bidik QR
+            IgnorePointer(
+              child: Center(
+                child: Container(
+                  width: 164,
+                  height: 164,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                      color: _isProcessingScan ? const Color(0xFFC89242) : AppColors.sage,
+                      width: 2.5,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Positioned(
+              left: 12,
+              right: 12,
+              bottom: 10,
+              child: IgnorePointer(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.62),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    _isProcessingScan
+                        ? 'QR terdeteksi — memvalidasi GPS ≤ 200m...'
+                        : 'Arahkan kamera ke plakat QR resmi di lokasi destinasi',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Widget _buildFrostedCircleButton({
@@ -591,41 +485,29 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
 
   Widget _buildHeader() {
     if (widget.embedded) {
-      // Header Halaman Tab Penuh (serasi pixel-for-pixel dengan Header Peta & Profil)
-      return Container(
-        width: double.infinity,
-        padding: const EdgeInsets.fromLTRB(18, 14, 18, 12),
-        decoration: const BoxDecoration(
-          color: AppColors.cream,
-          border: Border(
-            bottom: BorderSide(color: AppColors.warmBorder),
-          ),
-        ),
+      // Header Halaman Tab Penuh (serasi dengan Beranda, Trip Go, Peta, Profil)
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(18, 12, 18, 10),
         child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             const Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'CHECK-IN RADIUS LOKASI',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                    'CHECK-IN GPS & QR',
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w800,
-                      letterSpacing: 1.3,
+                      letterSpacing: 1.0,
                       color: AppColors.brush,
                     ),
                   ),
                   SizedBox(height: 2),
                   Text(
                     'Check-In Lokasi',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 20,
+                      fontSize: 21,
                       fontWeight: FontWeight.w800,
                       color: AppColors.ink,
                       letterSpacing: -0.4,
@@ -634,43 +516,74 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
                 ],
               ),
             ),
-            const SizedBox(width: 8),
             // Pintasan Paspor Digital
-            Material(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(20),
-              child: InkWell(
-                onTap: _openPassport,
-                borderRadius: BorderRadius.circular(20),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 11,
-                    vertical: 6,
-                  ),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: AppColors.warmBorder),
-                  ),
-                  child: const Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.verified_rounded,
-                        size: 14,
-                        color: AppColors.goldMinang,
+            ClipRRect(
+              borderRadius: BorderRadius.circular(999),
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+                child: Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    onTap: _openPassport,
+                    borderRadius: BorderRadius.circular(999),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
                       ),
-                      SizedBox(width: 5),
-                      Text(
-                        'Paspor',
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.ink,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.72),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(
+                          color: AppColors.warmBorder.withValues(alpha: 0.9),
                         ),
                       ),
-                    ],
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.verified_rounded,
+                            size: 15,
+                            color: AppColors.goldMinang,
+                          ),
+                          SizedBox(width: 5),
+                          Text(
+                            'Paspor',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.ink,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            _buildFrostedCircleButton(
+              onTap: _showCheckInGuideDialog,
+              child: const Icon(
+                Icons.help_outline_rounded,
+                size: 18,
+                color: AppColors.forest,
+              ),
+            ),
+            const SizedBox(width: 8),
+            _buildFrostedCircleButton(
+              onTap: _toggleFlash,
+              fillColor: _isFlashOn
+                  ? AppColors.warningBg.withValues(alpha: 0.92)
+                  : Colors.white.withValues(alpha: 0.72),
+              borderColor: _isFlashOn
+                  ? AppColors.goldMinang.withValues(alpha: 0.65)
+                  : AppColors.warmBorder.withValues(alpha: 0.9),
+              child: Icon(
+                _isFlashOn ? Icons.flash_on_rounded : Icons.flash_off_rounded,
+                size: 18,
+                color: _isFlashOn ? AppColors.warningDark : AppColors.ink,
               ),
             ),
           ],
@@ -706,7 +619,7 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
               ),
               const Expanded(
                 child: Text(
-                  'Check-In Radius Lokasi',
+                  'Check-In Lokasi',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 17,
@@ -716,7 +629,231 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
                   ),
                 ),
               ),
-              const SizedBox(width: 38),
+              _buildFrostedCircleButton(
+                onTap: _showCheckInGuideDialog,
+                child: const Icon(
+                  Icons.help_outline_rounded,
+                  size: 17,
+                  color: AppColors.forest,
+                ),
+              ),
+              const SizedBox(width: 6),
+              _buildFrostedCircleButton(
+                onTap: _toggleFlash,
+                fillColor: _isFlashOn
+                    ? AppColors.warningBg.withValues(alpha: 0.9)
+                    : Colors.white.withValues(alpha: 0.65),
+                borderColor: _isFlashOn
+                    ? AppColors.goldMinang.withValues(alpha: 0.6)
+                    : AppColors.warmBorder.withValues(alpha: 0.85),
+                child: Icon(
+                  _isFlashOn ? Icons.flash_on_rounded : Icons.flash_off_rounded,
+                  size: 17,
+                  color: _isFlashOn ? AppColors.warningDark : AppColors.ink,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Dialog Panduan Cara Check-In Lokasi (header terpisah bersih, 4 langkah ringkas).
+  void _showCheckInGuideDialog() {
+    showDialog<void>(
+      context: context,
+      barrierColor: Colors.black.withValues(alpha: 0.45),
+      builder: (ctx) => Dialog(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 22),
+        child: Container(
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(color: AppColors.warmBorder),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(
+                padding: const EdgeInsets.fromLTRB(18, 15, 12, 14),
+                decoration: BoxDecoration(
+                  color: AppColors.sage.withValues(alpha: 0.55),
+                  border: const Border(
+                    bottom: BorderSide(color: AppColors.sageBorder, width: 1),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 38,
+                      height: 38,
+                      decoration: BoxDecoration(
+                        color: AppColors.forest,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      alignment: Alignment.center,
+                      child: const Icon(
+                        Icons.where_to_vote_rounded,
+                        color: Colors.white,
+                        size: 20,
+                      ),
+                    ),
+                    const SizedBox(width: 11),
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Cara Check-In Lokasi',
+                            style: TextStyle(
+                              fontSize: 15.5,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.ink,
+                              letterSpacing: -0.2,
+                            ),
+                          ),
+                          SizedBox(height: 1.5),
+                          Text(
+                            'Panduan singkat verifikasi QR & GPS WISGO',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.forest,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(
+                        Icons.close_rounded,
+                        size: 19,
+                        color: AppColors.muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _buildGuideStepRow(
+                      step: '1',
+                      title: 'Pindai QR Plakat atau Ketik Kode',
+                      desc:
+                          'Arahkan kamera ke plakat QR resmi WISGO di lokasi wisata, atau ketik kode plakat secara manual.',
+                    ),
+                    const Divider(height: 18, color: AppColors.warmBorder),
+                    _buildGuideStepRow(
+                      step: '2',
+                      title: 'Masuk Radius ≤ 100 Meter',
+                      desc:
+                          'Pastikan GPS aktif saat berada di lokasi wisata agar sistem memverifikasi jarak secara akurat.',
+                    ),
+                    const Divider(height: 18, color: AppColors.warmBorder),
+                    _buildGuideStepRow(
+                      step: '3',
+                      title: 'Klaim +50 XP & Stempel Paspor',
+                      desc:
+                          'Setelah verifikasi berhasil, stempel resmi otomatis tercatat di Paspor Digital WISGO.',
+                    ),
+                    const Divider(height: 18, color: AppColors.warmBorder),
+                    _buildGuideStepRow(
+                      step: '4',
+                      title: 'Beri Ulasan Terverifikasi',
+                      desc:
+                          'Bagikan pengalaman kunjungan Anda untuk membantu wisatawan lain di Ranah Minang.',
+                    ),
+                    const SizedBox(height: 14),
+                    SizedBox(
+                      width: double.infinity,
+                      height: 42,
+                      child: ElevatedButton(
+                        onPressed: () => Navigator.pop(ctx),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppColors.forest,
+                          foregroundColor: Colors.white,
+                          elevation: 0,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        child: const Text(
+                          'Mengerti',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildGuideStepRow({
+    required String step,
+    required String title,
+    required String desc,
+  }) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          width: 24,
+          height: 24,
+          margin: const EdgeInsets.only(top: 1),
+          decoration: BoxDecoration(
+            color: AppColors.sage,
+            borderRadius: BorderRadius.circular(8),
+          ),
+          alignment: Alignment.center,
+          child: Text(
+            step,
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w900,
+              color: AppColors.forest,
+            ),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.ink,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                desc,
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  color: AppColors.muted,
+                  height: 1.4,
+                ),
+              ),
             ],
           ),
         ),
@@ -725,696 +862,272 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
   }
 
   Widget _buildBodyContent() {
-    return SingleChildScrollView(
-      physics: const AlwaysScrollableScrollPhysics(
-        parent: BouncingScrollPhysics(),
-      ),
-      padding: EdgeInsets.fromLTRB(
-        18,
-        14,
-        18,
-        widget.embedded ? 116 : 20,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // 1. Kartu Misi Tantangan Dispar (Ringkas & Bersih Tanpa Teks Penjelasan Panjang)
-          AnimatedBuilder(
-            animation: GamificationService.instance,
-            builder: (context, _) {
-              final challenge = GamificationService.instance.primaryChallenge;
-              final grade = GamificationService.instance.currentGrade;
-              final ratio = challenge.progressRatio.clamp(0.0, 1.0);
-              final stage = _stageForProgress(ratio);
-
-              return AnimatedContainer(
-                duration: const Duration(milliseconds: 450),
-                curve: Curves.easeInOutCubic,
-                padding: const EdgeInsets.fromLTRB(14, 11, 14, 12),
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [
-                      stage.bgStart.withValues(alpha: 0.92),
-                      stage.bgEnd.withValues(alpha: 0.72),
-                    ],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(
-                    color: stage.accent.withValues(alpha: 0.42),
-                    width: 1.1,
-                  ),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(
-                          child: Row(
+    return ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                // Progres Challenge Gamifikasi
+                AnimatedBuilder(
+                  animation: _gamification,
+                  builder: (context, _) {
+                    final challenge = _gamification.primaryChallenge;
+                    final grade = _gamification.currentGrade;
+                    return Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFBF4E4),
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: const Color(0xFFE2B755), width: 1.5),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              AnimatedContainer(
-                                duration: const Duration(milliseconds: 400),
-                                width: 24,
-                                height: 24,
-                                decoration: BoxDecoration(
-                                  color: stage.accent,
-                                  borderRadius: BorderRadius.circular(7),
-                                ),
-                                alignment: Alignment.center,
-                                child: const Icon(
-                                  Icons.military_tech_rounded,
-                                  size: 14,
-                                  color: Colors.white,
+                              Expanded(
+                                child: Text(
+                                  '${challenge.currentCheckpoints} dari ${challenge.targetCheckpoints} Check Point Tertaklukkan',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.ink,
+                                  ),
                                 ),
                               ),
                               const SizedBox(width: 8),
-                              Flexible(
-                                child: Text(
-                                  'Misi Tantangan Dispar',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w800,
-                                    color: stage.darkAccent,
-                                    letterSpacing: -0.1,
+                              Text(
+                                'Lv.${grade.level} • ${_gamification.currentXp} XP',
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w900,
+                                  color: Color(0xFF8C5C1E),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(99),
+                            child: LinearProgressIndicator(
+                              value: challenge.progressRatio,
+                              backgroundColor: Colors.black12,
+                              valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFFC89242)),
+                              minHeight: 7,
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+                const SizedBox(height: 14),
+
+                // Live Camera QR Scanner (atau otomatis fallback form kode plakat jika kamera tak tersedia)
+                _buildScannerArea(),
+                const SizedBox(height: 12),
+
+                // Baris tombol ringkas: Ketik Kode Plakat (jika QR fisik buram) & Simulasi Scan (khusus kDebugMode)
+                if (widget.enableLiveCamera || kDebugMode)
+                  Row(
+                    children: [
+                      if (widget.enableLiveCamera)
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            key: const Key('btn_toggle_manual_placard'),
+                            onPressed: () {
+                              setState(() => _showManualInput = !_showManualInput);
+                            },
+                            icon: const Icon(Icons.keyboard_alt_outlined, size: 15),
+                            label: Text(
+                              _showManualInput ? 'Sembunyikan Input' : 'Ketik Kode Plakat',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800),
+                            ),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: AppColors.forest,
+                              side: const BorderSide(color: AppColors.forest),
+                              padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 8),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                            ),
+                          ),
+                        ),
+                      if (widget.enableLiveCamera && kDebugMode) const SizedBox(width: 8),
+                      if (kDebugMode)
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            key: const Key('btn_qr_demo_simulate'),
+                            onPressed: _isProcessingScan ? null : _handleDemoSimulateScan,
+                            icon: const Icon(Icons.bolt_rounded, size: 15),
+                            label: const Text(
+                              'Simulasi Scan (Dev)',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800),
+                            ),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: const Color(0xFFB45309),
+                              side: const BorderSide(color: Color(0xFFF59E0B)),
+                              padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 8),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+
+                // Form Input Kode Plakat (saat tombol Ketik Kode Plakat ditekan meski kamera aktif)
+                if (widget.enableLiveCamera && _showManualInput) ...[
+                  const SizedBox(height: 12),
+                  _buildManualPlacardCard(cameraUnavailable: false),
+                ],
+
+                // Kartu Hasil Deteksi QR / Status GPS / Fallback Mode Simulasi GPS
+                if (_statusMessage != null) ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    key: const Key('card_qr_checkin_status'),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: _isStatusError
+                          ? const Color(0xFFFEF2F2)
+                          : const Color(0xFFF0FDF4),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: _isStatusError
+                            ? const Color(0xFFFCA5A5)
+                            : const Color(0xFF86EFAC),
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (_detectedSpot != null) ...[
+                          Text(
+                            '${_detectedSpot!.name} (${_detectedSpot!.qrPlacardCode.isNotEmpty ? _detectedSpot!.qrPlacardCode : _detectedSpot!.id})',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w900,
+                              color: AppColors.ink,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                        ],
+                        Text(
+                          _statusMessage!,
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: _isStatusError
+                                ? const Color(0xFFB91C1C)
+                                : const Color(0xFF166534),
+                            height: 1.35,
+                          ),
+                        ),
+                        if (kDebugMode && _needsHybridFallback && _detectedSpot != null) ...[
+                          const SizedBox(height: 10),
+                          SizedBox(
+                            width: double.infinity,
+                            child: ElevatedButton.icon(
+                              key: const Key('btn_qr_open_hybrid_fallback'),
+                              onPressed: _isProcessingScan ? null : _runDevSimulateAtDetectedSpot,
+                              icon: const Icon(Icons.my_location_rounded, size: 15),
+                              label: const Text(
+                                'Simulasi Tiba di Lokasi (Dev)',
+                                style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
+                              ),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: const Color(0xFFB45309),
+                                foregroundColor: Colors.white,
+                                padding: const EdgeInsets.symmetric(vertical: 10),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                        if (_hasCheckedIn) ...[
+                          const SizedBox(height: 10),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: OutlinedButton.icon(
+                                  onPressed: _openPassport,
+                                  icon: const Icon(
+                                    Icons.verified_rounded,
+                                    size: 15,
+                                    color: Color(0xFFC89242),
+                                  ),
+                                  label: const Text(
+                                    'Paspor Digital',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w800,
+                                      color: Color(0xFFC89242),
+                                    ),
+                                  ),
+                                  style: OutlinedButton.styleFrom(
+                                    side: const BorderSide(color: Color(0xFFC89242)),
+                                    padding: const EdgeInsets.symmetric(vertical: 9),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: ElevatedButton.icon(
+                                  onPressed: _goToProfile,
+                                  icon: const Icon(Icons.person_rounded, size: 15),
+                                  label: const Text(
+                                    'Lihat Profil',
+                                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800),
+                                  ),
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: AppColors.forest,
+                                    foregroundColor: Colors.white,
+                                    padding: const EdgeInsets.symmetric(vertical: 9),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
                                   ),
                                 ),
                               ),
                             ],
                           ),
-                        ),
-                        const SizedBox(width: 6),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 9,
-                            vertical: 3.5,
-                          ),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.85),
-                            borderRadius: BorderRadius.circular(999),
-                            border: Border.all(
-                              color: stage.accent.withValues(alpha: 0.36),
+                        ],
+                        if (_isStatusError || _hasCheckedIn) ...[
+                          const SizedBox(height: 8),
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: TextButton.icon(
+                              key: const Key('btn_qr_reset_scan'),
+                              onPressed: _isProcessingScan ? null : _resetScanState,
+                              icon: const Icon(Icons.refresh_rounded, size: 15),
+                              label: const Text(
+                                'Scan Ulang',
+                                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800),
+                              ),
+                              style: TextButton.styleFrom(
+                                foregroundColor: AppColors.forest,
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                minimumSize: Size.zero,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
                             ),
                           ),
-                          child: Text(
-                            'Level ${grade.level} • ${GamificationService.instance.currentXp} XP',
-                            style: TextStyle(
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w700,
-                              color: stage.darkAccent,
-                              fontFeatures: const [FontFeature.tabularFigures()],
-                            ),
-                          ),
-                        ),
+                        ],
                       ],
-                    ),
-                    const SizedBox(height: 8),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(
-                          child: Text(
-                            '${challenge.currentCheckpoints} dari ${challenge.targetCheckpoints} Check Point • ${stage.label}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.ink,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          '${challenge.progressPercent}%',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w800,
-                            color: stage.darkAccent,
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    // Progress bar gradasi mulus Kuning Madu -> Zaitun -> Hijau Segar
-                    Container(
-                      height: 7,
-                      width: double.infinity,
-                      decoration: BoxDecoration(
-                        color: stage.accent.withValues(alpha: 0.16),
-                        borderRadius: BorderRadius.circular(99),
-                      ),
-                      clipBehavior: Clip.antiAlias,
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: AnimatedFractionallySizedBox(
-                          duration: const Duration(milliseconds: 450),
-                          curve: Curves.easeOutCubic,
-                          widthFactor: ratio,
-                          heightFactor: 1.0,
-                          child: Container(
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(99),
-                              gradient: LinearGradient(
-                                colors: [
-                                  const Color(0xFFE0A938),
-                                  stage.accent,
-                                ],
-                                begin: Alignment.centerLeft,
-                                end: Alignment.centerRight,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            },
-          ),
-
-          const SizedBox(height: 12),
-
-          // 2. Peta Mini Radius Lokasi Nyata (Geofencing Ketat 100 m Anti-Curang + Pin 3D + Titik Biru GPS)
-          Container(
-            height: 222,
-            width: double.infinity,
-            decoration: BoxDecoration(
-              color: AppColors.sage,
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: AppColors.warmBorder, width: 1.1),
-              boxShadow: [
-                BoxShadow(
-                  color: AppColors.ink.withValues(alpha: 0.06),
-                  blurRadius: 12,
-                  offset: const Offset(0, 4),
-                ),
-              ],
-            ),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(18.9),
-              child: Stack(
-                children: [
-                  FlutterMap(
-                    mapController: _mapController,
-                    options: MapOptions(
-                      initialCenter: _destinationPoint,
-                      initialZoom: 15.4,
-                      minZoom: 12.0,
-                      maxZoom: 18.0,
-                      interactionOptions: const InteractionOptions(
-                        flags: InteractiveFlag.drag |
-                            InteractiveFlag.pinchZoom |
-                            InteractiveFlag.doubleTapZoom,
-                      ),
-                    ),
-                    children: [
-                      TileLayer(
-                        urlTemplate: NetworkGpsMonitorService.instance.isOffline
-                            ? OfflineMapTileService.activeTileUrlTemplate
-                            : MapboxConfig.outdoorsTileUrl,
-                        fallbackUrl: MapboxConfig.streetsTileUrl,
-                        tileProvider: _offlineTileProvider,
-                        userAgentPackageName: 'com.wisgo.rancakin',
-                        maxNativeZoom: 15,
-                        maxZoom: 18,
-                      ),
-                      // Zona Lingkaran Radius Ketat 100 Meter (Anti-Curang)
-                      CircleLayer(
-                        circles: [
-                          CircleMarker(
-                            point: _destinationPoint,
-                            radius: _checkInRadiusMeters,
-                            useRadiusInMeter: true,
-                            color: (_hasCheckedIn
-                                    ? AppColors.success
-                                    : AppColors.forest)
-                                .withValues(alpha: 0.14),
-                            borderColor: (_hasCheckedIn
-                                    ? AppColors.success
-                                    : AppColors.forest)
-                                .withValues(alpha: 0.78),
-                            borderStrokeWidth: 2.0,
-                          ),
-                        ],
-                      ),
-                      // Garis tipis penghubung posisi GPS pengguna ke titik pusat destinasi
-                      PolylineLayer(
-                        polylines: [
-                          Polyline(
-                            points: [_userGpsPoint, _destinationPoint],
-                            strokeWidth: 2.2,
-                            color: AppColors.pinNavigasiBiru
-                                .withValues(alpha: 0.65),
-                          ),
-                        ],
-                      ),
-                      // Pin 3D Destinasi + Titik Biru Posisi GPS Pengguna
-                      MarkerLayer(
-                        markers: [
-                          Marker(
-                            point: _destinationPoint,
-                            width: 44,
-                            height: 44,
-                            alignment: Alignment.bottomCenter,
-                            child: Image.asset(
-                              _currentDestinationData['pin'] ??
-                                  'assets/images/ikon-peta/pin_budaya.png',
-                              width: 40,
-                              height: 40,
-                              fit: BoxFit.contain,
-                              errorBuilder: (_, __, ___) => Container(
-                                decoration: BoxDecoration(
-                                  color: AppColors.forest,
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: Colors.white,
-                                    width: 2,
-                                  ),
-                                ),
-                                child: const Icon(
-                                  Icons.location_on_rounded,
-                                  color: Colors.white,
-                                  size: 20,
-                                ),
-                              ),
-                            ),
-                          ),
-                          // Titik Biru GPS Live Pengguna
-                          Marker(
-                            point: _userGpsPoint,
-                            width: 34,
-                            height: 34,
-                            child: Container(
-                              decoration: BoxDecoration(
-                                color: AppColors.pinNavigasiBiru
-                                    .withValues(alpha: 0.24),
-                                shape: BoxShape.circle,
-                              ),
-                              alignment: Alignment.center,
-                              child: Container(
-                                width: 14,
-                                height: 14,
-                                decoration: BoxDecoration(
-                                  color: AppColors.pinNavigasiBiru,
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: Colors.white,
-                                    width: 2.5,
-                                  ),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: AppColors.pinNavigasiBiru
-                                          .withValues(alpha: 0.5),
-                                      blurRadius: 5,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-
-                  // Badge Kiri Atas: Zona Radius Ketat 100 m
-                  Positioned(
-                    top: 10,
-                    left: 10,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.94),
-                        borderRadius: BorderRadius.circular(999),
-                        border: Border.all(color: AppColors.warmBorder),
-                        boxShadow: [
-                          BoxShadow(
-                            color: AppColors.ink.withValues(alpha: 0.08),
-                            blurRadius: 6,
-                            offset: const Offset(0, 2),
-                          ),
-                        ],
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Container(
-                            width: 7,
-                            height: 7,
-                            decoration: BoxDecoration(
-                              color: _hasCheckedIn
-                                  ? AppColors.success
-                                  : AppColors.forest,
-                              shape: BoxShape.circle,
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          Text(
-                            _isScanning
-                                ? 'Memverifikasi GPS...'
-                                : 'Zona Radius 100 m',
-                            style: const TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.ink,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-
-                  // Tombol Kanan Atas: Pusatkan Ulang Peta ke Lokasi
-                  Positioned(
-                    top: 10,
-                    right: 10,
-                    child: Material(
-                      color: Colors.white.withValues(alpha: 0.94),
-                      shape: const CircleBorder(),
-                      elevation: 1,
-                      child: InkWell(
-                        customBorder: const CircleBorder(),
-                        onTap: _recenterMap,
-                        child: Container(
-                          width: 34,
-                          height: 34,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            border: Border.all(color: AppColors.warmBorder),
-                          ),
-                          alignment: Alignment.center,
-                          child: const Icon(
-                            Icons.my_location_rounded,
-                            size: 17,
-                            color: AppColors.forest,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-
-                  // Badge Bawah: Status Jarak & Radius Check-In Nyata
-                  Positioned(
-                    left: 12,
-                    right: 12,
-                    bottom: 10,
-                    child: Center(
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: (_hasCheckedIn
-                                  ? AppColors.success
-                                  : AppColors.forest)
-                              .withValues(alpha: 0.95),
-                          borderRadius: BorderRadius.circular(999),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.16),
-                              blurRadius: 8,
-                              offset: const Offset(0, 2),
-                            ),
-                          ],
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              _hasCheckedIn
-                                  ? Icons.verified_rounded
-                                  : Icons.gps_fixed_rounded,
-                              size: 13,
-                              color: Colors.white,
-                            ),
-                            const SizedBox(width: 6),
-                            Flexible(
-                              child: Text(
-                                _hasCheckedIn
-                                    ? 'Check-In Radius Terkonfirmasi'
-                                    : '${_currentDestinationData['gpsDist']} • Di Dalam Radius • Siap Check-In',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
                     ),
                   ),
                 ],
-              ),
-            ),
-          ),
-
-          const SizedBox(height: 12),
-
-          // 3. Kartu Lokasi & Aksi Check-In Terpadu (Ringkas, Tanpa Duplikasi Nama Lokasi)
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: AppColors.warmBorder),
-              boxShadow: [
-                BoxShadow(
-                  color: AppColors.ink.withValues(alpha: 0.04),
-                  blurRadius: 10,
-                  offset: const Offset(0, 3),
-                ),
               ],
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        'Lokasi Check-In',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.ink,
-                        ),
-                      ),
-                    ),
-                    SizedBox(width: 8),
-                    Text(
-                      '10 destinasi',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.muted,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                _SmoothLocationDropdown(
-                  selected: _currentDestinationData,
-                  destinations: _challengeDestinations,
-                  isOpen: _isLocationDropdownOpen,
-                  onToggle: () {
-                    setState(
-                      () => _isLocationDropdownOpen = !_isLocationDropdownOpen,
-                    );
-                  },
-                  onSelected: (dest) {
-                    final lat = double.tryParse(dest['lat'] ?? '') ?? -0.3051;
-                    final lng = double.tryParse(dest['lng'] ?? '') ?? 100.3692;
-                    setState(() {
-                      _selectedDestination = dest['title']!;
-                      _hasCheckedIn = false;
-                      _isLocationDropdownOpen = false;
-                    });
-                    _recenterMap(target: LatLng(lat, lng));
-                  },
-                ),
-                const SizedBox(height: 12),
-
-                // Tombol Utama Pil Halus
-                AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  height: 46,
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(999),
-                    gradient: LinearGradient(
-                      colors: _hasCheckedIn
-                          ? const [AppColors.success, AppColors.brush]
-                          : const [AppColors.brush, AppColors.forest],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: AppColors.forest.withValues(alpha: 0.18),
-                        blurRadius: 10,
-                        offset: const Offset(0, 4),
-                      ),
-                    ],
-                  ),
-                  child: Material(
-                    color: Colors.transparent,
-                    child: InkWell(
-                      onTap: _isScanning ? null : _performCheckInScan,
-                      borderRadius: BorderRadius.circular(999),
-                      child: Center(
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            if (_isScanning)
-                              const SizedBox(
-                                width: 16,
-                                height: 16,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: AppColors.cream,
-                                ),
-                              )
-                            else
-                              Icon(
-                                _hasCheckedIn
-                                    ? Icons.check_circle_rounded
-                                    : Icons.where_to_vote_rounded,
-                                size: 18,
-                                color: AppColors.cream,
-                              ),
-                            const SizedBox(width: 8),
-                            Flexible(
-                              child: Text(
-                                _isScanning
-                                    ? 'Memverifikasi GPS...'
-                                    : (_hasCheckedIn
-                                        ? 'Check-In Berhasil (+50 XP)'
-                                        : 'Check-In Lokasi (+50 XP)'),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 13.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.cream,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-
-                if (_hasCheckedIn) ...[
-                  const SizedBox(height: 10),
-                  SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton.icon(
-                      onPressed: _openDestinationReviewScreen,
-                      icon: const Icon(
-                        Icons.rate_review_rounded,
-                        size: 16,
-                        color: AppColors.forest,
-                      ),
-                      label: const Text(
-                        'Isi Ulasan Lokasi Ini',
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.forest,
-                        ),
-                      ),
-                      style: OutlinedButton.styleFrom(
-                        backgroundColor: AppColors.sage.withValues(alpha: 0.45),
-                        side: const BorderSide(color: AppColors.sageBorder),
-                        padding: const EdgeInsets.symmetric(vertical: 10),
-                        shape: const StadiumBorder(),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: _openPassport,
-                          icon: const Icon(
-                            Icons.verified_rounded,
-                            size: 15,
-                            color: AppColors.goldMinang,
-                          ),
-                          label: const Text(
-                            'Paspor Digital',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.ink,
-                            ),
-                          ),
-                          style: OutlinedButton.styleFrom(
-                            backgroundColor:
-                                Colors.white.withValues(alpha: 0.72),
-                            side: const BorderSide(
-                              color: AppColors.warmBorder,
-                            ),
-                            padding: const EdgeInsets.symmetric(vertical: 10),
-                            shape: const StadiumBorder(),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: TextButton.icon(
-                          onPressed: _goToProfile,
-                          icon: const Icon(
-                            Icons.person_outline_rounded,
-                            size: 15,
-                            color: AppColors.forest,
-                          ),
-                          label: const Text(
-                            'Lihat Profil',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.forest,
-                            ),
-                          ),
-                          style: TextButton.styleFrom(
-                            backgroundColor:
-                                AppColors.sage.withValues(alpha: 0.8),
-                            padding: const EdgeInsets.symmetric(vertical: 10),
-                            shape: const StadiumBorder(),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ],
-      ),
     );
   }
-
   @override
   Widget build(BuildContext context) {
     if (widget.embedded) {
@@ -1451,320 +1164,3 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
   }
 }
 
-class _MissionColorStage {
-  const _MissionColorStage({
-    required this.label,
-    required this.accent,
-    required this.darkAccent,
-    required this.bgStart,
-    required this.bgEnd,
-  });
-
-  final String label;
-  final Color accent;
-  final Color darkAccent;
-  final Color bgStart;
-  final Color bgEnd;
-}
-
-/// Dropdown smooth elegan khusus pemilih 10 destinasi Check-In (membuka tepat di bawah field)
-class _SmoothLocationDropdown extends StatefulWidget {
-  final Map<String, String> selected;
-  final List<Map<String, String>> destinations;
-  final bool isOpen;
-  final VoidCallback onToggle;
-  final ValueChanged<Map<String, String>> onSelected;
-
-  const _SmoothLocationDropdown({
-    required this.selected,
-    required this.destinations,
-    required this.isOpen,
-    required this.onToggle,
-    required this.onSelected,
-  });
-
-  @override
-  State<_SmoothLocationDropdown> createState() =>
-      _SmoothLocationDropdownState();
-}
-
-class _SmoothLocationDropdownState extends State<_SmoothLocationDropdown>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
-  late final Animation<double> _sizeCurve;
-  late final Animation<double> _fadeCurve;
-  late final Animation<double> _chevronTurns;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 280),
-      reverseDuration: const Duration(milliseconds: 220),
-      value: widget.isOpen ? 1.0 : 0.0,
-    );
-    _sizeCurve = CurvedAnimation(
-      parent: _controller,
-      curve: Curves.easeOutCubic,
-      reverseCurve: Curves.easeInCubic,
-    );
-    _fadeCurve = CurvedAnimation(
-      parent: _controller,
-      curve: const Interval(0.15, 1.0, curve: Curves.easeOut),
-      reverseCurve: const Interval(0.0, 0.75, curve: Curves.easeIn),
-    );
-    _chevronTurns = Tween<double>(begin: 0.0, end: 0.5).animate(_sizeCurve);
-  }
-
-  @override
-  void didUpdateWidget(covariant _SmoothLocationDropdown oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.isOpen != oldWidget.isOpen) {
-      if (widget.isOpen) {
-        _controller.forward();
-      } else {
-        _controller.reverse();
-      }
-    }
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final bool isOpen = widget.isOpen;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Material(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(14),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(14),
-            onTap: widget.onToggle,
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 240),
-              curve: Curves.easeOutCubic,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-              decoration: BoxDecoration(
-                color: isOpen
-                    ? AppColors.sage.withValues(alpha: 0.22)
-                    : Colors.white,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                  color: isOpen
-                      ? AppColors.forest.withValues(alpha: 0.55)
-                      : AppColors.warmBorder,
-                  width: isOpen ? 1.3 : 1.1,
-                ),
-              ),
-              child: Row(
-                children: [
-                  AnimatedContainer(
-                    duration: const Duration(milliseconds: 240),
-                    width: 28,
-                    height: 28,
-                    decoration: BoxDecoration(
-                      color: isOpen
-                          ? AppColors.forest
-                          : AppColors.sage.withValues(alpha: 0.8),
-                      borderRadius: BorderRadius.circular(9),
-                    ),
-                    child: Icon(
-                      Icons.location_on_rounded,
-                      size: 15,
-                      color: isOpen ? Colors.white : AppColors.forest,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          widget.selected['title']!,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.ink,
-                          ),
-                        ),
-                        const SizedBox(height: 1),
-                        Text(
-                          widget.selected['region']!,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w500,
-                            color: AppColors.muted,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 3.5,
-                    ),
-                    decoration: BoxDecoration(
-                      color: AppColors.sage.withValues(alpha: 0.85),
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: Text(
-                      widget.selected['gpsDist']!,
-                      style: const TextStyle(
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.forest,
-                        fontFeatures: [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                  RotationTransition(
-                    turns: _chevronTurns,
-                    child: Icon(
-                      Icons.keyboard_arrow_down_rounded,
-                      size: 20,
-                      color: isOpen ? AppColors.forest : AppColors.muted,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-        ClipRect(
-          child: SizeTransition(
-            sizeFactor: _sizeCurve,
-            axisAlignment: -1.0,
-            child: FadeTransition(
-              opacity: _fadeCurve,
-              child: Container(
-                margin: const EdgeInsets.only(top: 6),
-                constraints: const BoxConstraints(maxHeight: 230),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                    color: AppColors.warmBorder.withValues(alpha: 0.95),
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: AppColors.ink.withValues(alpha: 0.07),
-                      blurRadius: 12,
-                      offset: const Offset(0, 5),
-                    ),
-                  ],
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: SingleChildScrollView(
-                  physics: const BouncingScrollPhysics(),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: List.generate(widget.destinations.length, (i) {
-                      final dest = widget.destinations[i];
-                      final isSelected =
-                          dest['title'] == widget.selected['title'];
-                      return Material(
-                        color: isSelected
-                            ? AppColors.sage.withValues(alpha: 0.48)
-                            : Colors.white,
-                        child: InkWell(
-                          onTap: () => widget.onSelected(dest),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 13,
-                              vertical: 10,
-                            ),
-                            decoration: i < widget.destinations.length - 1
-                                ? BoxDecoration(
-                                    border: Border(
-                                      bottom: BorderSide(
-                                        color: AppColors.warmBorder
-                                            .withValues(alpha: 0.55),
-                                      ),
-                                    ),
-                                  )
-                                : null,
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        dest['title']!,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          fontSize: 12.5,
-                                          fontWeight: isSelected
-                                              ? FontWeight.w800
-                                              : FontWeight.w600,
-                                          color: isSelected
-                                              ? AppColors.forest
-                                              : AppColors.ink,
-                                        ),
-                                      ),
-                                      Text(
-                                        dest['region']!,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                          fontSize: 10.5,
-                                          color: AppColors.muted,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                Text(
-                                  dest['gpsDist']!,
-                                  style: const TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w700,
-                                    color: AppColors.forest,
-                                    fontFeatures: [
-                                      FontFeature.tabularFigures(),
-                                    ],
-                                  ),
-                                ),
-                                if (isSelected) ...[
-                                  const SizedBox(width: 6),
-                                  const Icon(
-                                    Icons.check_circle_rounded,
-                                    size: 16,
-                                    color: AppColors.forest,
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                        ),
-                      );
-                    }),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}

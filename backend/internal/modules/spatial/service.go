@@ -326,13 +326,8 @@ func (s *service) OptimizeTSP(req OptimizeTSPRequest) (*OptimizeTSPResponse, err
 		currLng = 100.4172
 	}
 
-	// Kumpulkan seluruh data destinasi
-	remaining := make([]models.Destination, 0, len(req.DestinationIDs))
-	for _, id := range req.DestinationIDs {
-		if dest, err := s.destRepo.FindByID(id, false, 0, 0); err == nil {
-			remaining = append(remaining, *dest)
-		}
-	}
+	// Kumpulkan seluruh data destinasi dalam 1 batch query ringan (anti N+1)
+	remaining := s.destRepo.FindByIDsLite(req.DestinationIDs)
 
 	if len(remaining) == 0 {
 		return nil, errors.New("tidak ada destinasi valid yang ditemukan untuk optimasi TSP")
