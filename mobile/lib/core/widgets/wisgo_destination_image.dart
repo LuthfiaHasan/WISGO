@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../network/api_config.dart';
 import '../theme/app_colors.dart';
 import '../../features/saved/presentation/widgets/review_photo_helper.dart';
 
@@ -143,8 +144,15 @@ class WisgoDestinationImage extends StatelessWidget {
     if (local != null) {
       return ResizeImage.resizeIfNeeded(cacheWidth, null, AssetImage(local));
     }
-    if (source != null && source.startsWith('http')) {
-      return ResizeImage.resizeIfNeeded(cacheWidth, null, NetworkImage(source));
+    if (source != null) {
+      final resolved = ApiConfig.resolveMediaUrl(source);
+      if (resolved.startsWith('http')) {
+        return ResizeImage.resizeIfNeeded(
+          cacheWidth,
+          null,
+          NetworkImage(resolved),
+        );
+      }
     }
     return null;
   }
@@ -152,9 +160,11 @@ class WisgoDestinationImage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final defaultFallback = fallback ?? const ColoredBox(color: AppColors.forest);
-    if (source != null && isReviewPhotoDataUri(source!)) {
+    final resolvedSource =
+        source != null ? ApiConfig.resolveMediaUrl(source!) : null;
+    if (resolvedSource != null && isReviewPhotoDataUri(resolvedSource)) {
       return ReviewPhotoImage(
-        photoUrl: source!,
+        photoUrl: resolvedSource,
         fit: fit,
         alignment: alignment,
         filterQuality: filterQuality,
@@ -164,7 +174,7 @@ class WisgoDestinationImage extends StatelessWidget {
     final local = resolveLocalAsset(
       id: destinationId,
       title: destinationTitle,
-      source: source,
+      source: resolvedSource,
     );
 
     if (local != null) {
@@ -176,9 +186,9 @@ class WisgoDestinationImage extends StatelessWidget {
         gaplessPlayback: true,
         filterQuality: filterQuality,
         errorBuilder: (_, __, ___) {
-          if (source != null && source!.startsWith('http')) {
+          if (resolvedSource != null && resolvedSource.startsWith('http')) {
             return Image.network(
-              source!,
+              resolvedSource,
               fit: fit,
               alignment: alignment,
               cacheWidth: cacheWidth,
@@ -192,9 +202,9 @@ class WisgoDestinationImage extends StatelessWidget {
       );
     }
 
-    if (source != null && source!.startsWith('http')) {
+    if (resolvedSource != null && resolvedSource.startsWith('http')) {
       return Image.network(
-        source!,
+        resolvedSource,
         fit: fit,
         alignment: alignment,
         cacheWidth: cacheWidth,

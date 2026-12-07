@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_tokens.dart';
 import '../../../../core/widgets/auth_guard_dialog.dart';
+import '../../../../core/widgets/wisgo_destination_image.dart';
 import '../../../fe1_visual_map/destination_detail/widgets/destination_share_poster_sheet.dart';
 import '../../../reports/services/destination_closure_report_service.dart';
 import '../../../saved/services/destination_review_store.dart';
@@ -227,10 +228,11 @@ class _OpenTripCardState extends State<OpenTripCard> {
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    Image.network(
-                      trip.coverUrl,
+                    WisgoDestinationImage(
+                      source: trip.coverUrl,
+                      destinationTitle: trip.singleDestination,
                       fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => Container(
+                      fallback: Container(
                         color: AppColors.sage,
                         child: const Center(
                           child: Icon(

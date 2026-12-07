@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -9,20 +10,41 @@ import 'package:rancakin_mobile/core/network/api_client.dart';
 import 'package:rancakin_mobile/core/network/api_config.dart';
 import 'package:rancakin_mobile/core/services/api_service.dart';
 import 'package:rancakin_mobile/core/widgets/auth_guard_dialog.dart';
+import 'package:rancakin_mobile/core/widgets/wisgo_destination_image.dart';
+import 'package:rancakin_mobile/features/auth/services/auth_session.dart';
+import 'package:rancakin_mobile/features/fair_price/data/models/fair_price_tariff_model.dart';
 import 'package:rancakin_mobile/features/trip_planner/models/open_trip_model.dart';
+import 'package:rancakin_mobile/features/trip_planner/presentation/widgets/open_trip_card.dart';
 import 'package:rancakin_mobile/features/trip_planner/presentation/widgets/open_trip_create_sheet.dart';
 import 'package:rancakin_mobile/features/trip_planner/presentation/widgets/open_trip_organizer_hub_sheet.dart';
+import 'package:rancakin_mobile/features/trip_planner/utils/organizer_media_helper.dart';
+
+final Uint8List _kValidTestKtpPng = Uint8List.fromList(const <int>[
+  0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D,
+  0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+  0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00,
+  0x0A, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
+  0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49,
+  0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+]);
 
 void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
     ApiClient.testHttpClient = null;
     ApiConfig.clearAuth();
+    organizerPhotoPickerOverride = ({String defaultFileName = 'foto_ktp.jpg'}) async =>
+        PickedPhotoResult(
+          name: defaultFileName,
+          bytes: _kValidTestKtpPng,
+          sizeBytes: _kValidTestKtpPng.length,
+        );
   });
 
   tearDown(() {
     ApiClient.testHttpClient = null;
     ApiConfig.clearAuth();
+    organizerPhotoPickerOverride = null;
   });
 
   Future<void> fillWizardAndSubmit(WidgetTester tester) async {
@@ -101,7 +123,20 @@ void main() {
         );
 
         Map<String, dynamic>? capturedBody;
+        int kycUploadCount = 0;
         ApiClient.testHttpClient = MockClient((request) async {
+          if (request.method == 'POST' &&
+              request.url.path == '/api/v1/community/open-trip/kyc/upload') {
+            kycUploadCount++;
+            return http.Response(
+              jsonEncode({
+                'status': 'success',
+                'message': 'OK',
+                'data': {'url': '/uploads/kyc/ktp_host.jpg', 'doc_type': 'ktp'},
+              }),
+              201,
+            );
+          }
           if (request.method == 'POST' &&
               request.url.path == '/api/v1/community/shared-trips') {
             capturedBody = jsonDecode(request.body) as Map<String, dynamic>;
@@ -158,7 +193,9 @@ void main() {
 
         await fillWizardAndSubmit(tester);
 
+        expect(kycUploadCount, 1);
         expect(capturedBody, isNotNull);
+        expect(capturedBody!['ktp_photo_url'], '/uploads/kyc/ktp_host.jpg');
         expect(capturedBody!['destination_route'], 'Lembah Harau & Sarasah Bunta');
         expect(createdTrip, isNotNull);
         expect(createdTrip!.id, 'srv-trip-99');
@@ -183,6 +220,17 @@ void main() {
         );
 
         ApiClient.testHttpClient = MockClient((request) async {
+          if (request.method == 'POST' &&
+              request.url.path == '/api/v1/community/open-trip/kyc/upload') {
+            return http.Response(
+              jsonEncode({
+                'status': 'success',
+                'message': 'OK',
+                'data': {'url': '/uploads/kyc/ktp_host.jpg', 'doc_type': 'ktp'},
+              }),
+              201,
+            );
+          }
           if (request.method == 'POST' &&
               request.url.path == '/api/v1/community/shared-trips') {
             return http.Response(
@@ -255,6 +303,17 @@ void main() {
         Map<String, dynamic>? capturedRundownBody;
         Map<String, dynamic>? capturedReadinessBody;
         ApiClient.testHttpClient = MockClient((request) async {
+          if (request.method == 'POST' &&
+              request.url.path == '/api/v1/community/open-trip/kyc/upload') {
+            return http.Response(
+              jsonEncode({
+                'status': 'success',
+                'message': 'OK',
+                'data': {'url': '/uploads/kyc/ktp_host.jpg', 'doc_type': 'ktp'},
+              }),
+              201,
+            );
+          }
           if (request.method == 'POST' &&
               request.url.path == '/api/v1/community/shared-trips') {
             capturedCreateBody = jsonDecode(request.body) as Map<String, dynamic>;
@@ -462,6 +521,535 @@ void main() {
         expect(
           (res.data as Map<String, dynamic>)['url'],
           'https://example.supabase.co/storage/v1/object/open-trip-kyc/ktp_1.jpg',
+        );
+      },
+    );
+
+    testWidgets(
+      'Verified organizer hub hides 5-step onboarding stepper, shows compact verified card, and updates CTA text',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(430, 932));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final approvedTrip = OpenTripItem(
+          id: 'trip-approved-1',
+          title: 'Eksplorasi Danau Kembar',
+          singleDestination: 'Danau Kembar',
+          destinationId: 'dest-danau-kembar',
+          category: 'Alam & Geopark',
+          coverUrl: 'assets/images/gambar_asli/03_lembah_harau_sarasah_bunta.jpg',
+          departureDate: '18 Des 2026',
+          returnDate: '18 Des 2026',
+          departureTime: '06.30 WIB',
+          duration: '1 Hari (Day Trip)',
+          meetingPointName: 'Pelataran Alahan Panjang',
+          meetingPointAddress: 'Solok, Sumatera Barat',
+          meetingPointLat: -1.0731,
+          meetingPointLng: 100.7812,
+          googleMapsUrl: 'https://maps.google.com/?q=-1.0731,100.7812',
+          pricePerPerson: 150000,
+          quotaMax: 10,
+          quotaFilled: 2,
+          verificationStatus: TripVerificationStatus.approved,
+          isCreatedByCurrentUser: true,
+          organizer: const VerifiedOrganizer(
+            id: 'usr-host-1',
+            name: 'Budi Host',
+            licenseNumber: 'LIC-01',
+            phone: '08127578953',
+            organizationName: 'WISGO Host',
+          ),
+          includes: const ['Tiket masuk'],
+          excludes: const ['Pengeluaran pribadi'],
+          offlineRules: const [],
+          itinerary: const [],
+          readinessChecklist: const [],
+          jobdeskList: const [],
+          packingList: const [],
+          messages: const [],
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: OpenTripOrganizerHubSheet(
+                allTrips: [approvedTrip],
+                isOfflineMode: false,
+                onTripCreated: (_) {},
+                onTripsChanged: () {},
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Penyelenggara Terverifikasi ✓'), findsOneWidget);
+        expect(
+          find.textContaining('Setiap Open Trip baru tetap ditinjau Admin'),
+          findsOneWidget,
+        );
+        expect(find.text('Buat Open Trip Baru'), findsOneWidget);
+        expect(find.text('Buat Open Trip & Ajukan Verifikasi'), findsNothing);
+        // Stepper 5 langkah harus hilang setelah terverifikasi
+        expect(find.text('Data Diri'), findsNothing);
+        expect(find.text('Upload KTP'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'OpenTripCreateSheet with isVerifiedOrganizer: true shows pre-verified KTP and advances to Step 3 without re-uploading',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(430, 1200));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: OpenTripCreateSheet(
+                isOfflineMode: true,
+                isVerifiedOrganizer: true,
+                onTripCreated: (_) {},
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Step 1: Data Diri
+        final step1Fields = find.byType(TextField);
+        await tester.enterText(step1Fields.at(0), 'Budi Host');
+        await tester.enterText(step1Fields.at(1), '08127578953');
+        await tester.enterText(step1Fields.at(2), '@budihost');
+        await tester.pump();
+        await tester.ensureVisible(find.text('Lanjut ke Upload KTP →'));
+        await tester.tap(find.text('Lanjut ke Upload KTP →'));
+        await tester.pumpAndSettle();
+
+        // Step 2: KTP sudah terverifikasi & tersimpan — langsung bisa lanjut ke Langkah 3
+        expect(find.text('e-KTP Sudah Terverifikasi & Tersimpan'), findsOneWidget);
+        expect(find.text('Perbarui'), findsOneWidget);
+
+        await tester.tap(find.text('Lanjut ke Detail Trip →'));
+        await tester.pumpAndSettle();
+
+        // Berhasil masuk ke Step 3 tanpa error upload KTP
+        expect(find.text('Selesaikan Upload KTP terlebih dahulu.'), findsNothing);
+        expect(find.text('Ajukan Verifikasi Admin'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'Step 1 Data Diri auto-prefills from AuthSession, validates WA digits & IG handle, and normalizes @username',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(430, 1000));
+        addTearDown(() {
+          tester.binding.setSurfaceSize(null);
+          AuthSession.instance.setGuestMode();
+        });
+
+        const hostUser = UserProfile(
+          id: 'usr-host-prefill',
+          phoneNumber: '+62 812-3456-7890',
+          fullName: 'Siti Rahma',
+          role: 'tourist',
+          isProfileComplete: true,
+        );
+        ApiConfig.setAuthSession(token: 'jwt-prefill', user: hostUser);
+        AuthSession.instance.syncFromApiUser(hostUser, isProfileComplete: true);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: OpenTripCreateSheet(
+                isOfflineMode: true,
+                onTripCreated: (_) {},
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // 1. Nama & WA otomatis terisi dari AuthSession
+        final fields = find.byType(TextField);
+        expect(
+          tester.widget<TextField>(fields.at(0)).controller?.text,
+          'Siti Rahma',
+        );
+        expect(
+          tester.widget<TextField>(fields.at(1)).controller?.text,
+          '+62 812-3456-7890',
+        );
+
+        // 2. WA terlalu pendek ditolak
+        await tester.enterText(fields.at(1), '0812');
+        await tester.enterText(fields.at(2), 'sitirahma');
+        await tester.pump();
+        await tester.tap(find.text('Lanjut ke Upload KTP →'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('9–15 digit'), findsOneWidget);
+
+        // 3. IG invalid (mengandung spasi) ditolak
+        await tester.enterText(fields.at(1), '081234567890');
+        await tester.enterText(fields.at(2), 'siti rahma!');
+        await tester.pump();
+        await tester.ensureVisible(find.text('Lanjut ke Upload KTP →'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Lanjut ke Upload KTP →'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Username Instagram'), findsOneWidget);
+
+        // 4. IG tanpa '@' otomatis dinormalisasi jadi '@sitirahma_id' dan lolos ke Langkah 2
+        await tester.enterText(fields.at(2), 'sitirahma_id');
+        await tester.pump();
+        await tester.ensureVisible(find.text('Lanjut ke Upload KTP →'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Lanjut ke Upload KTP →'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('UPLOAD KTP PENYELENGGARA'), findsOneWidget);
+        // Kembali ke Step 1 untuk verifikasi normalisasi '@'
+        await tester.tap(find.text('← Kembali'));
+        await tester.pumpAndSettle();
+        expect(
+          tester.widget<TextField>(find.byType(TextField).at(2)).controller?.text,
+          '@sitirahma_id',
+        );
+      },
+    );
+
+    testWidgets(
+      'Step 2 Upload KTP rejects empty bytes or oversized photo and blocks advancing to Step 3',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(430, 1000));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        organizerPhotoPickerOverride = ({String defaultFileName = 'foto_ktp.jpg'}) async =>
+            const PickedPhotoResult(
+              sizeBytes: 310 * 1024,
+              errorMessage: 'Ukuran foto 310 KB melebihi batas maksimal 250 KB.',
+            );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: OpenTripCreateSheet(
+                isOfflineMode: false,
+                onTripCreated: (_) {},
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final fields = find.byType(TextField);
+        await tester.enterText(fields.at(0), 'Rahmat Hidayat');
+        await tester.enterText(fields.at(1), '08127578953');
+        await tester.enterText(fields.at(2), '@rahmat');
+        await tester.pump();
+        await tester.ensureVisible(find.text('Lanjut ke Upload KTP →'));
+        await tester.tap(find.text('Lanjut ke Upload KTP →'));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.widgetWithText(OutlinedButton, 'Upload KTP'));
+        await tester.pumpAndSettle();
+
+        expect(find.textContaining('melebihi batas maksimal 250 KB'), findsOneWidget);
+
+        // Tidak boleh lolos ke Langkah 3
+        await tester.tap(find.text('Lanjut ke Detail Trip →'));
+        await tester.pumpAndSettle();
+        expect(find.text('Selesaikan Upload KTP terlebih dahulu.'), findsOneWidget);
+        expect(find.text('UPLOAD KTP PENYELENGGARA'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'Paket 1: quota 0 rejected, quota 1 yields quotaFilled 0 with no dummy rows, and fromBackendJson parses rundown without hardcoded fallback',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(430, 1200));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        // 1. Model fromBackendJson: parses server rundown, empty when omitted
+        final withRundown = OpenTripItem.fromBackendJson({
+          'id': 'st-rd-1',
+          'title': 'Trip Rundown DB',
+          'destination_route': 'Lembah Harau',
+          'available_seats': 1,
+          'cost_per_person': 50000,
+          'rundown': [
+            {
+              'id': 'rd-1',
+              'time': '08.00 - 10.00 WIB',
+              'activity': 'Sarapan & Briefing',
+              'location': 'Harau',
+              'notes': 'Bawa jaket',
+              'status': 'Akan Datang',
+            },
+          ],
+        });
+        expect(withRundown.itinerary.length, 1);
+        expect(withRundown.itinerary.first.activity, 'Sarapan & Briefing');
+        expect(withRundown.quotaMax, 1);
+        expect(withRundown.quotaFilled, 0);
+
+        final withoutRundown = OpenTripItem.fromBackendJson({
+          'id': 'st-rd-2',
+          'title': 'Trip Tanpa Rundown',
+          'destination_route': 'Mandeh',
+          'available_seats': 4,
+          'cost_per_person': 100000,
+        });
+        expect(withoutRundown.itinerary, isEmpty);
+
+        // 2. Create Sheet Step 3: reject quota 0, accept quota 1 -> quotaFilled == 0 & no dummy lists
+        OpenTripItem? created;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: OpenTripCreateSheet(
+                isOfflineMode: true,
+                isVerifiedOrganizer: true,
+                onTripCreated: (t) => created = t,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final step1 = find.byType(TextField);
+        await tester.enterText(step1.at(0), 'Rahmat Hidayat');
+        await tester.enterText(step1.at(1), '08127578953');
+        await tester.enterText(step1.at(2), '@rahmat');
+        await tester.pump();
+        await tester.ensureVisible(find.text('Lanjut ke Upload KTP →'));
+        await tester.tap(find.text('Lanjut ke Upload KTP →'));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Lanjut ke Detail Trip →'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Keterangan Pengalaman'), findsOneWidget);
+
+        final step3 = find.byType(TextField);
+        await tester.enterText(step3.at(3), '100000');
+        await tester.enterText(step3.at(4), '0');
+        await tester.pump();
+
+        final submitBtn = find.text('Ajukan Verifikasi Admin');
+        await tester.ensureVisible(submitBtn);
+        await tester.pumpAndSettle();
+        await tester.tap(submitBtn);
+        await tester.pumpAndSettle();
+
+        expect(created, isNull);
+        expect(find.textContaining('minimal 1 peserta'), findsOneWidget);
+
+        // Isi kuota = 1 -> harus sukses dengan quotaFilled == 0 (tidak langsung Penuh)
+        await tester.enterText(step3.at(4), '1');
+        await tester.pump();
+        await tester.ensureVisible(submitBtn);
+        await tester.pumpAndSettle();
+        await tester.tap(submitBtn);
+        await tester.pumpAndSettle();
+
+        expect(created, isNotNull);
+        expect(created!.quotaMax, 1);
+        expect(created!.quotaFilled, 0);
+        expect(created!.packingList, isEmpty);
+        expect(created!.messages, isEmpty);
+        expect(created!.whatsappGroupLink, isEmpty);
+      },
+    );
+
+    testWidgets(
+      'Paket 2: live destination sends destination_id & cover_url, GPS button & Google Maps URL extract real coordinates',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(430, 1200));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        // 1. Unit check parser Google Maps URL & raw coords
+        final fromAt = extractMeetingPointCoordinates(
+          'https://www.google.com/maps/place/Jam+Gadang/@-0.30519,100.36924,17z',
+        );
+        expect(fromAt?.lat, closeTo(-0.30519, 0.0001));
+        expect(fromAt?.lng, closeTo(100.36924, 0.0001));
+        final from3d = extractMeetingPointCoordinates(
+          'https://maps.google.com/maps/place/X/data=!3d-0.9471!4d100.4172',
+        );
+        expect(from3d?.lat, closeTo(-0.9471, 0.0001));
+        expect(from3d?.lng, closeTo(100.4172, 0.0001));
+
+        // 2. Live destination catalog + GPS + Maps link extraction in OpenTripCreateSheet
+        final liveDest = SavedDestinationModel.fromBackendJson(
+          const {
+            'id': 'dest-live-danau-kembar',
+            'name': 'Danau Kembar Alahan Panjang',
+            'city_regency': 'Kab. Solok, Sumatera Barat',
+            'category': 'Alam & Geopark',
+            'cover_image': 'https://cdn.wisgo.id/danau-kembar.jpg',
+            'rating': 4.9,
+            'distance_km': 65,
+            'latitude': -1.0731,
+            'longitude': 100.7812,
+          },
+          baroIndex: 0,
+        );
+
+        ApiConfig.setAuthSession(
+          token: 'jwt-p2-host',
+          user: const UserProfile(
+            id: 'usr-p2-host',
+            phoneNumber: '08127578953',
+            fullName: 'Rahmat Hidayat',
+            role: 'tourist',
+          ),
+        );
+
+        Map<String, dynamic>? capturedCreate;
+        ApiClient.testHttpClient = MockClient((request) async {
+          if (request.method == 'POST' &&
+              request.url.path == '/api/v1/community/shared-trips') {
+            capturedCreate = jsonDecode(request.body) as Map<String, dynamic>;
+            return http.Response(
+              jsonEncode({
+                'status': 'success',
+                'data': {
+                  'trip': {
+                    'id': 'srv-p2-1',
+                    'user_id': 'usr-p2-host',
+                    'title': capturedCreate!['title'],
+                    'destination_id': capturedCreate!['destination_id'],
+                    'destination_route': capturedCreate!['destination_route'],
+                  },
+                },
+              }),
+              201,
+            );
+          }
+          return http.Response(jsonEncode({'status': 'success', 'data': {}}), 200);
+        });
+
+        OpenTripItem? created;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: OpenTripCreateSheet(
+                isOfflineMode: false,
+                isVerifiedOrganizer: true,
+                destinations: [liveDest],
+                onFetchDeviceGps: () async => (lat: -0.94924, lng: 100.35427),
+                onTripCreated: (t) => created = t,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final step1 = find.byType(TextField);
+        await tester.enterText(step1.at(0), 'Rahmat Hidayat');
+        await tester.enterText(step1.at(1), '08127578953');
+        await tester.enterText(step1.at(2), '@rahmat');
+        await tester.pump();
+        await tester.ensureVisible(find.text('Lanjut ke Upload KTP →'));
+        await tester.tap(find.text('Lanjut ke Upload KTP →'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Lanjut ke Detail Trip →'));
+        await tester.pumpAndSettle();
+
+        // Buka picker Titik Kumpul -> uji tombol GPS perangkat
+        await tester.ensureVisible(find.text('Ganti Titik'));
+        await tester.tap(find.text('Ganti Titik'));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const Key('btn_meeting_point_use_gps')));
+        await tester.pumpAndSettle();
+        expect(find.text('Lokasi GPS Penyelenggara'), findsWidgets);
+
+        // Buka lagi -> uji tempel link Google Maps
+        await tester.ensureVisible(find.text('Ganti Titik'));
+        await tester.tap(find.text('Ganti Titik'));
+        await tester.pumpAndSettle();
+
+        await tester.enterText(
+          find.byKey(const Key('meeting_point_search_field')),
+          'https://www.google.com/maps/@-0.91450,100.35980,17z',
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const Key('tile_meeting_point_extracted_coords')),
+        );
+        await tester.pumpAndSettle();
+
+        // Isi tarif & submit
+        final step3 = find.byType(TextField);
+        await tester.enterText(step3.at(3), '175000');
+        await tester.pump();
+        final submitBtn = find.text('Ajukan Verifikasi Admin');
+        await tester.ensureVisible(submitBtn);
+        await tester.pumpAndSettle();
+        await tester.tap(submitBtn);
+        await tester.pumpAndSettle();
+
+        expect(capturedCreate, isNotNull);
+        expect(capturedCreate!['destination_id'], 'dest-live-danau-kembar');
+        expect(capturedCreate!['cover_url'], 'https://cdn.wisgo.id/danau-kembar.jpg');
+        expect(capturedCreate!['meeting_point_lat'], closeTo(-0.91450, 0.0001));
+        expect(capturedCreate!['meeting_point_lng'], closeTo(100.35980, 0.0001));
+        expect(created?.destinationId, 'dest-live-danau-kembar');
+      },
+    );
+
+    testWidgets(
+      'ApiConfig.resolveMediaUrl and OpenTripCard render WisgoDestinationImage for relative URL and legacy data URI',
+      (tester) async {
+        final prevBase = ApiConfig.baseUrl;
+        addTearDown(() => ApiConfig.baseUrl = prevBase);
+
+        ApiConfig.useLocalhost();
+        expect(
+          ApiConfig.resolveMediaUrl('/api/v1/uploads/destinations/ruang.png'),
+          'http://localhost:8080/api/v1/uploads/destinations/ruang.png',
+        );
+        expect(
+          ApiConfig.resolveMediaUrl('https://cdn.wisgo.id/harau.jpg'),
+          'https://cdn.wisgo.id/harau.jpg',
+        );
+
+        final dataUriCover =
+            'data:image/png;base64,${base64Encode(_kValidTestKtpPng)}';
+        final tripWithDataUri = OpenTripItem.fromBackendJson({
+          'id': 'st-cover-test',
+          'user_id': 'usr-host',
+          'title': 'Eksplorasi ruang riang',
+          'destination_route': 'ruang riang',
+          'category': 'Hidden Gem',
+          'cover_url': dataUriCover,
+          'available_seats': 8,
+          'cost_per_person': 50000,
+          'verification_status': 'APPROVED',
+        });
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: OpenTripCard(
+                  trip: tripWithDataUri,
+                  onTripUpdated: () {},
+                  onTripDeleted: (_) {},
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        expect(find.byType(WisgoDestinationImage), findsOneWidget);
+        expect(
+          find.byWidgetPredicate(
+            (w) => w is Image && w.image is MemoryImage,
+          ),
+          findsOneWidget,
         );
       },
     );

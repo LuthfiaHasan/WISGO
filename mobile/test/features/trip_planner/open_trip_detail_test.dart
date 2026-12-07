@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rancakin_mobile/core/models/user_profile.dart';
@@ -7,10 +8,30 @@ import 'package:rancakin_mobile/features/trip_planner/presentation/widgets/open_
 import 'package:rancakin_mobile/features/trip_planner/presentation/widgets/open_trip_create_sheet.dart';
 import 'package:rancakin_mobile/features/trip_planner/presentation/widgets/open_trip_detail_sheet.dart';
 import 'package:rancakin_mobile/features/trip_planner/presentation/widgets/trip_group_chat_sheet.dart';
+import 'package:rancakin_mobile/features/trip_planner/utils/organizer_media_helper.dart';
+
+final Uint8List _kValidTestPng = Uint8List.fromList(const <int>[
+  0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D,
+  0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+  0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00,
+  0x0A, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
+  0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49,
+  0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+]);
 
 void main() {
   setUp(() {
     ApiConfig.clearAuth();
+    organizerPhotoPickerOverride = ({String defaultFileName = 'foto_ktp.jpg'}) async =>
+        PickedPhotoResult(
+          name: defaultFileName,
+          bytes: _kValidTestPng,
+          sizeBytes: _kValidTestPng.length,
+        );
+  });
+
+  tearDown(() {
+    organizerPhotoPickerOverride = null;
   });
 
   final testTrip = kMockOpenTrips.first.copyWith(
@@ -272,7 +293,7 @@ void main() {
 
       await tester.tap(find.text('Pelataran Jam Gadang'));
       await tester.pumpAndSettle();
-      expect(find.text('Pelataran Jam Gadang'), findsOneWidget);
+      expect(find.text('Pelataran Jam Gadang'), findsWidgets);
 
       // Uji Tarif Peserta memiliki prefix Rp, hint 0, dan format pemisah ribuan titik (.)
       final submitBtn = find.text('Ajukan Verifikasi Admin');

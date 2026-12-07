@@ -157,6 +157,7 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
   final Set<String> _selectedFacilities = <String>{};
 
   String _coverPhotoDataUri = '';
+  Uint8List? _coverPhotoBytes;
   String _coverPhotoLabel = '';
   bool _isPickingPhoto = false;
   bool _isDetectingGps = false;
@@ -632,6 +633,7 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
 
       final mime = _detectImageMime(bytes, file: pickedFile);
       setState(() {
+        _coverPhotoBytes = bytes;
         _coverPhotoDataUri = 'data:$mime;base64,${base64Encode(bytes!)}';
         _coverPhotoLabel = label;
         _photoError = null;
@@ -648,6 +650,7 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
 
   void _removeCoverPhoto() {
     setState(() {
+      _coverPhotoBytes = null;
       _coverPhotoDataUri = '';
       _coverPhotoLabel = '';
       _photoError = null;
@@ -781,13 +784,39 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
     final (lat, lng) = coords!;
     final facilitiesText = _selectedFacilities.join(', ');
 
+    String coverImageToSubmit = _coverPhotoDataUri;
+    if (_coverPhotoBytes != null && _coverPhotoBytes!.isNotEmpty) {
+      final uploadRes = await ApiService.uploadDestinationPhoto(
+        bytes: _coverPhotoBytes!,
+        fileName: _coverPhotoLabel.isNotEmpty
+            ? _coverPhotoLabel
+            : 'foto_destinasi.jpg',
+      );
+      if (!mounted) return;
+      final uploadedUrl = uploadRes.data is Map
+          ? (uploadRes.data['url'] ?? '').toString().trim()
+          : '';
+      if (!uploadRes.isSuccess || uploadedUrl.isEmpty) {
+        final errMsg = uploadRes.message.trim().isNotEmpty
+            ? uploadRes.message.trim()
+            : 'Gagal mengunggah file foto destinasi ke server.';
+        setState(() {
+          _isSubmitting = false;
+          _photoError = errMsg;
+        });
+        _showSnackBar(errMsg, isError: true);
+        return;
+      }
+      coverImageToSubmit = uploadedUrl;
+    }
+
     final response = await ApiService.submitHiddenGem(
       name: name,
       cityRegency: _selectedRegion,
       description: desc,
       latitude: lat,
       longitude: lng,
-      coverImage: _coverPhotoDataUri,
+      coverImage: coverImageToSubmit,
       category: _selectedCategory,
       estimatedCost: estimatedCost,
       vehicleAccess: _vehicleAccess,

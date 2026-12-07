@@ -1245,6 +1245,17 @@ class OpenTripItem {
       if (list.isNotEmpty) parsedOfflineRules = list;
     }
 
+    final parsedItinerary = <TripItineraryStep>[];
+    if (json['rundown'] is List) {
+      for (final raw in (json['rundown'] as List)) {
+        if (raw is Map) {
+          parsedItinerary.add(
+            TripItineraryStep.fromBackendJson(Map<String, dynamic>.from(raw)),
+          );
+        }
+      }
+    }
+
     final hostName = (json['host_name'] ?? '').toString().trim();
     final hostSocial = (json['host_social_media'] ?? '').toString().trim();
     final hostExperience = (json['host_experience'] ?? '').toString().trim();
@@ -1305,24 +1316,7 @@ class OpenTripItem {
         organizationName: 'Komunitas Wisatawan Sumbar',
       ),
       offlineRules: parsedOfflineRules,
-      itinerary: [
-        TripItineraryStep(
-          time: '06.30 - 07.30 WIB',
-          activity: 'Kumpul di Meeting Point & Briefing Tim',
-          location: 'Titik Kumpul $singleDest',
-          notes: 'Presensi peserta & koordinasi rombongan',
-          status: 'Akan Datang',
-          icon: Icons.flag_rounded,
-        ),
-        TripItineraryStep(
-          time: '08.00 - 14.00 WIB',
-          activity: 'Eksplorasi $singleDest',
-          location: singleDest,
-          notes: 'Aktivitas wisata bersama rombongan Open Trip',
-          status: 'Akan Datang',
-          icon: Icons.landscape_rounded,
-        ),
-      ],
+      itinerary: parsedItinerary,
       readinessChecklist: <TripReadinessItem>[],
       jobdeskList: [
         TripJobdeskItem(

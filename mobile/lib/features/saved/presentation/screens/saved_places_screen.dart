@@ -4023,6 +4023,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
       backgroundColor: Colors.transparent,
       builder: (_) => OpenTripOrganizerHubSheet(
         allTrips: _activeOpenTrips,
+        destinations: _destinations,
         isOfflineMode: _isOfflineMode,
         onTripCreated: (newTrip) {
           setState(() {
