@@ -15,7 +15,11 @@ type SpatialFilterParams struct {
 	Signal             string  `form:"signal"`
 	SearchQuery        string  `form:"q"`
 	VerificationStatus string  `form:"verification_status"`
+	SubmittedByUserID  string  `form:"user_id"`
 	IncludePending     bool    `form:"include_pending"`
+	NewlyApproved      bool    `form:"newly_approved"`
+	RecentDays         int     `form:"recent_days"`
+	RadiusKm           float64 `form:"radius_km"`
 	HasUserGPS         bool    `form:"-"`
 	UserLat            float64 `form:"lat"`
 	UserLng            float64 `form:"lng"`
@@ -62,11 +66,14 @@ type TariffsResponse struct {
 type CreateHiddenGemInput struct {
 	UserID         string  `json:"user_id,omitempty"`
 	Name           string  `json:"name" binding:"required"`
+	Category       string  `json:"category,omitempty"`
+	CategoryID     string  `json:"category_id,omitempty"`
 	CityRegency    string  `json:"city_regency"`
 	Description    string  `json:"description"`
 	Latitude       float64 `json:"latitude"`
 	Longitude      float64 `json:"longitude"`
 	ElevationM     int     `json:"elevation_m,omitempty"`
+	EstimatedCost  float64 `json:"estimated_cost,omitempty"`
 	CoverImage     string  `json:"cover_image,omitempty"`
 	CrowdLevel     string  `json:"crowd_level,omitempty"`
 	TipsMenjaga    string  `json:"tips_menjaga"`    // Edukasi kelestarian alam hidden gem
@@ -81,8 +88,32 @@ type CreateHiddenGemInput struct {
 
 // VerifyDestinationRequest payload verifikasi persetujuan admin untuk hidden gem wisatawan
 type VerifyDestinationRequest struct {
-	Status     string `json:"status" binding:"required"` // "verified", "approved", "rejected"
-	AdminNotes string `json:"admin_notes,omitempty"`
+	Status         string  `json:"status" binding:"required"` // "verified", "approved", "rejected"
+	AdminNotes     string  `json:"admin_notes,omitempty"`
+	NotifyRadiusKm float64 `json:"notify_radius_km,omitempty"`
+}
+
+// CreateDestinationAdminRequest payload pembuatan destinasi CMS Admin dengan opsi notifikasi radius
+type CreateDestinationAdminRequest struct {
+	models.Destination
+	NotifyNearby   *bool   `json:"notify_nearby,omitempty"`
+	NotifyRadiusKm float64 `json:"notify_radius_km,omitempty"`
+}
+
+// SubmissionStatusCounts ringkasan jumlah usulan wisatawan berdasarkan status kurasi
+type SubmissionStatusCounts struct {
+	All      int `json:"all"`
+	Pending  int `json:"pending"`
+	Verified int `json:"verified"`
+	Rejected int `json:"rejected"`
+}
+
+// AdminSubmissionsResponse respon daftar histori usulan destinasi untuk Admin Dispar / Pokdarwis
+type AdminSubmissionsResponse struct {
+	Status       string                 `json:"status"`
+	Total        int                    `json:"total"`
+	Counts       SubmissionStatusCounts `json:"counts"`
+	Destinations []models.Destination   `json:"destinations"`
 }
 
 // RejectNewTourRequest payload penolakan usulan destinasi (new_tour) dengan notifikasi ke pengusul

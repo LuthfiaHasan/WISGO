@@ -6,6 +6,8 @@ import axios from 'axios';
 import {
   AdminAuthCredentials,
   AdminAuthResponse,
+  AdminIconicSpotInput,
+  AdventurerLevelConfig,
   BenchmarkRunResult,
   BMKGNowcastResponse,
   Challenge,
@@ -20,11 +22,12 @@ import {
   HazardAlert,
   HazardSeverity,
   MinangPhrase,
-  NewTour,
   Notifikasi,
   OpenTrip,
   OpenTripStatus,
   PanoramaScene,
+  PassportSpotConfig,
+  PostingShareTemplate,
   PungliReport,
   PungliStatus,
   RegencyHeatmapData,
@@ -33,7 +36,13 @@ import {
   SosStatus,
   SystemBenchmarkMetrics,
   TripChatMessageItem,
+  UpdateAdventurerLevelPayload,
+  UpdateShareTemplatePayload,
+  UpsertChallengePayload,
+  UserChallengeReward,
+  UserProfileExperience,
   UserShareCard,
+  VerifyUserXPPayload,
 } from '../types/contract';
 import { toDestinationSlug } from '../data/mockDestinations';
 import {
@@ -47,7 +56,6 @@ import {
   GaodeRankingsRepo,
   HazardAlertsRepo,
   MinangPhrasesRepo,
-  NewTourRepo,
   NotifikasiRepo,
   OpenTripsRepo,
   PungliReportsRepo,
@@ -344,10 +352,316 @@ export async function syncDestinationTariffsWithBridge(
   }
 }
 
+export const DEFAULT_NOTIFY_RADIUS_KM = 100;
+export const MIN_NOTIFY_RADIUS_KM = 10;
+export const MAX_NOTIFY_RADIUS_KM = 500;
+export const DISCOVERY_RADIUS_PRESETS = [25, 50, 100, 150, 200] as const;
+
+export async function fetchDiscoveryRadiusSetting(): Promise<{
+  radiusKm: number;
+  syncedRemote: boolean;
+}> {
+  try {
+    const res = await apiClient.get<{
+      status?: string;
+      data?: { discovery_radius_km?: number };
+    }>('/settings/discovery-radius');
+    const raw = res.data?.data?.discovery_radius_km;
+    if (res.status >= 200 && res.status < 300 && typeof raw === 'number' && Number.isFinite(raw) && raw > 0) {
+      return { radiusKm: clampNotifyRadiusKm(raw), syncedRemote: true };
+    }
+    return { radiusKm: DEFAULT_NOTIFY_RADIUS_KM, syncedRemote: false };
+  } catch {
+    return { radiusKm: DEFAULT_NOTIFY_RADIUS_KM, syncedRemote: false };
+  }
+}
+
+export async function updateDiscoveryRadiusSetting(radiusKm: number): Promise<{
+  ok: boolean;
+  syncedRemote: boolean;
+  radiusKm: number;
+  message: string;
+}> {
+  const clamped = clampNotifyRadiusKm(radiusKm);
+  try {
+    const res = await apiClient.put<{
+      status?: string;
+      message?: string;
+      data?: { discovery_radius_km?: number };
+    }>('/admin/settings/discovery-radius', { discovery_radius_km: clamped });
+    if (res.status >= 200 && res.status < 300) {
+      const serverVal = res.data?.data?.discovery_radius_km;
+      const resolved =
+        typeof serverVal === 'number' && Number.isFinite(serverVal) && serverVal > 0
+          ? clampNotifyRadiusKm(serverVal)
+          : clamped;
+      return {
+        ok: true,
+        syncedRemote: true,
+        radiusKm: resolved,
+        message:
+          res.data?.message ||
+          `Radius global diperbarui ke ${resolved} km untuk Push, Lonceng, dan Beranda.`,
+      };
+    }
+    return {
+      ok: false,
+      syncedRemote: false,
+      radiusKm: clamped,
+      message: `Server mengembalikan status HTTP ${res.status}.`,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      syncedRemote: false,
+      radiusKm: clamped,
+      message: extractApiErrorMessage(err, 'Gagal menyimpan setelan radius ke server.'),
+    };
+  }
+}
+
+export interface SaveDestinationOptions {
+  isNew?: boolean;
+  notifyNearby?: boolean;
+  notifyRadiusKm?: number;
+}
+
+export function clampNotifyRadiusKm(radiusKm?: number): number {
+  if (radiusKm === undefined || !Number.isFinite(radiusKm) || radiusKm <= 0) {
+    return DEFAULT_NOTIFY_RADIUS_KM;
+  }
+  return Math.min(MAX_NOTIFY_RADIUS_KM, Math.max(MIN_NOTIFY_RADIUS_KM, Math.round(radiusKm)));
+}
+
+export interface AdminSubmissionCounts {
+  all: number;
+  pending: number;
+  verified: number;
+  rejected: number;
+}
+
+export type SubmissionStatusFilter = 'all' | 'pending' | 'verified' | 'rejected';
+
+function formatAdminAxiosError(err: unknown, fallback: string): string {
+  let message = extractApiErrorMessage(err, fallback);
+  if (axios.isAxiosError(err)) {
+    const httpStatus = err.response?.status;
+    if (httpStatus === 401 || httpStatus === 403) {
+      const serverMsg = (err.response?.data as { message?: string } | undefined)?.message;
+      message =
+        typeof serverMsg === 'string' && serverMsg.trim().length > 0
+          ? `${serverMsg.trim()} (HTTP ${httpStatus})`
+          : `Akses admin ditolak (HTTP ${httpStatus}). Silakan masuk ulang sebagai Admin Dispar.`;
+    } else if (err.code === 'ECONNABORTED') {
+      message = 'Waktu tunggu server habis — silakan coba lagi.';
+    } else if (!err.response) {
+      message = 'Server backend tidak dapat dijangkau (mode luring).';
+    }
+  }
+  return message;
+}
+
+function computeSubmissionCounts(items: Destination[]): AdminSubmissionCounts {
+  return items.reduce<AdminSubmissionCounts>(
+    (acc, item) => {
+      const st = (item.verification_status || 'pending').toLowerCase();
+      acc.all += 1;
+      if (st === 'verified' || st === 'approved') acc.verified += 1;
+      else if (st === 'rejected') acc.rejected += 1;
+      else acc.pending += 1;
+      return acc;
+    },
+    { all: 0, pending: 0, verified: 0, rejected: 0 }
+  );
+}
+
+export async function fetchPendingDestinations(): Promise<{
+  items: Destination[];
+  syncedRemote: boolean;
+}> {
+  try {
+    const res = await apiClient.get<{
+      status?: string;
+      total?: number;
+      destinations?: Destination[];
+    }>('/admin/destinations/pending');
+    if (res.status >= 200 && res.status < 300) {
+      const items = Array.isArray(res.data?.destinations) ? res.data.destinations : [];
+      return { items, syncedRemote: true };
+    }
+    return { items: [], syncedRemote: false };
+  } catch {
+    return { items: [], syncedRemote: false };
+  }
+}
+
+export async function fetchAdminDestinationSubmissions(
+  status: SubmissionStatusFilter = 'all'
+): Promise<{
+  items: Destination[];
+  counts: AdminSubmissionCounts;
+  syncedRemote: boolean;
+}> {
+  const emptyCounts: AdminSubmissionCounts = { all: 0, pending: 0, verified: 0, rejected: 0 };
+  try {
+    const res = await apiClient.get<{
+      status?: string;
+      total?: number;
+      counts?: AdminSubmissionCounts;
+      destinations?: Destination[];
+    }>('/admin/destinations/submissions', {
+      params: status === 'all' ? undefined : { status },
+    });
+    if (res.status >= 200 && res.status < 300) {
+      const items = Array.isArray(res.data?.destinations) ? res.data.destinations : [];
+      const counts = res.data?.counts ?? computeSubmissionCounts(items);
+      return { items, counts, syncedRemote: true };
+    }
+    return { items: [], counts: emptyCounts, syncedRemote: false };
+  } catch {
+    return { items: [], counts: emptyCounts, syncedRemote: false };
+  }
+}
+
+export async function verifyDestinationAdmin(
+  id: string,
+  status: 'verified' | 'rejected',
+  opts?: { adminNotes?: string; notifyRadiusKm?: number }
+): Promise<{
+  ok: boolean;
+  syncedRemote: boolean;
+  destination?: Destination;
+  message: string;
+}> {
+  const payload: {
+    status: 'verified' | 'rejected';
+    admin_notes?: string;
+    notify_radius_km?: number;
+  } = { status };
+
+  if (opts?.adminNotes !== undefined) {
+    payload.admin_notes = opts.adminNotes.trim();
+  }
+  if (opts?.notifyRadiusKm !== undefined) {
+    payload.notify_radius_km = clampNotifyRadiusKm(opts.notifyRadiusKm);
+  }
+
+  try {
+    const res = await apiClient.patch<{
+      status?: string;
+      message?: string;
+      data?: Destination;
+    }>(`/admin/destinations/${encodeURIComponent(id)}/verify`, payload);
+
+    if (res.status >= 200 && res.status < 300) {
+      const serverMsg =
+        typeof res.data?.message === 'string' && res.data.message.trim().length > 0
+          ? res.data.message.trim()
+          : status === 'verified'
+          ? 'Destinasi disetujui dan dipublikasikan.'
+          : 'Usulan destinasi ditolak.';
+      return {
+        ok: true,
+        syncedRemote: true,
+        destination: res.data?.data,
+        message: serverMsg,
+      };
+    }
+
+    return {
+      ok: false,
+      syncedRemote: false,
+      message: `Server mengembalikan status HTTP ${res.status}.`,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      syncedRemote: false,
+      message: formatAdminAxiosError(err, 'Gagal menghubungi server backend.'),
+    };
+  }
+}
+
+export async function updateSubmissionDestinationAdmin(
+  destination: Destination
+): Promise<{
+  ok: boolean;
+  syncedRemote: boolean;
+  destination?: Destination;
+  message: string;
+}> {
+  const payload = buildBackendDestinationPayload({
+    ...destination,
+    slug: destination.slug || toDestinationSlug(destination.name),
+  });
+  try {
+    const res = await apiClient.put<Destination>(
+      `/admin/destinations/${encodeURIComponent(destination.id)}`,
+      payload,
+      { timeout: 20000 }
+    );
+    if (res.status >= 200 && res.status < 300) {
+      return {
+        ok: true,
+        syncedRemote: true,
+        destination: res.data,
+        message: 'Perubahan usulan berhasil disimpan di server backend.',
+      };
+    }
+    return {
+      ok: false,
+      syncedRemote: false,
+      message: `Server mengembalikan status HTTP ${res.status}.`,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      syncedRemote: false,
+      message: formatAdminAxiosError(err, 'Gagal menyimpan perubahan usulan ke server.'),
+    };
+  }
+}
+
+export async function deleteSubmissionDestinationAdmin(
+  destinationId: string
+): Promise<{
+  ok: boolean;
+  syncedRemote: boolean;
+  message: string;
+}> {
+  try {
+    const res = await apiClient.delete<{
+      status?: string;
+      id?: string;
+      message?: string;
+    }>(`/admin/destinations/${encodeURIComponent(destinationId)}`);
+    if (res.status >= 200 && res.status < 300) {
+      DestinationsRepo.delete(destinationId);
+      return {
+        ok: true,
+        syncedRemote: true,
+        message: res.data?.message || 'Usulan destinasi berhasil dihapus permanen.',
+      };
+    }
+    return {
+      ok: false,
+      syncedRemote: false,
+      message: `Server mengembalikan status HTTP ${res.status}.`,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      syncedRemote: false,
+      message: formatAdminAxiosError(err, 'Gagal menghapus usulan destinasi di server.'),
+    };
+  }
+}
+
 export async function saveDestinationWithBridge(
   destination: Destination,
-  currentList?: Destination[]
-): Promise<{ updatedList: Destination[]; syncedRemote: boolean }> {
+  currentList?: Destination[],
+  opts?: SaveDestinationOptions
+): Promise<{ updatedList: Destination[]; syncedRemote: boolean; errorMessage?: string }> {
   const normalized: Destination = {
     ...destination,
     slug: destination.slug || toDestinationSlug(destination.name),
@@ -357,18 +671,44 @@ export async function saveDestinationWithBridge(
   const existsLocally =
     Boolean(currentList?.some((d) => d.id === normalized.id)) ||
     Boolean(DestinationsRepo.getById(normalized.id));
+  const isCreate = opts?.isNew ?? !existsLocally;
 
   let syncedRemote = false;
+  let errorMessage: string | undefined;
   let finalToCache = normalized;
 
   try {
-    const payload = buildBackendDestinationPayload(normalized);
-    const res = existsLocally
-      ? await apiClient.put<Destination>(
+    const basePayload = buildBackendDestinationPayload(normalized);
+    const createPayload = {
+      ...basePayload,
+      notify_nearby: opts?.notifyNearby ?? true,
+      notify_radius_km: clampNotifyRadiusKm(opts?.notifyRadiusKm),
+    };
+    // Unggah Base64 cover_image + query remote Postgres butuh timeout lebih panjang dari default 4 dtk
+    const requestConfig = { timeout: 20000 };
+    let res;
+    if (isCreate) {
+      res = await apiClient.post<Destination>('/admin/destinations', createPayload, requestConfig);
+    } else {
+      try {
+        res = await apiClient.put<Destination>(
           `/admin/destinations/${encodeURIComponent(normalized.id)}`,
-          payload
-        )
-      : await apiClient.post<Destination>('/admin/destinations', payload);
+          basePayload,
+          requestConfig
+        );
+      } catch (putErr) {
+        if (axios.isAxiosError(putErr) && putErr.response?.status === 404) {
+          // Sinkronkan destinasi yang baru ada di cache lokal / hilang setelah restart server tanpa memicu push ulang
+          res = await apiClient.post<Destination>(
+            '/admin/destinations',
+            { ...basePayload, notify_nearby: false },
+            requestConfig
+          );
+        } else {
+          throw putErr;
+        }
+      }
+    }
 
     if (res.status >= 200 && res.status < 300) {
       syncedRemote = true;
@@ -379,6 +719,10 @@ export async function saveDestinationWithBridge(
           id: remoteObj.id,
           slug: remoteObj.slug || normalized.slug,
           qr_placard_code: remoteObj.qr_placard_code || normalized.qr_placard_code,
+          verification_status: remoteObj.verification_status ?? normalized.verification_status,
+          verified_at: remoteObj.verified_at ?? normalized.verified_at,
+          notification_sent_at: remoteObj.notification_sent_at ?? normalized.notification_sent_at,
+          is_new: remoteObj.is_new ?? normalized.is_new,
         };
       }
 
@@ -387,12 +731,32 @@ export async function saveDestinationWithBridge(
         await syncDestinationTariffsWithBridge(finalToCache.id, finalToCache.tariffs);
       }
     }
-  } catch {
+  } catch (err) {
     syncedRemote = false;
+    if (axios.isAxiosError(err)) {
+      if (err.code === 'ECONNABORTED') {
+        errorMessage = 'Waktu tunggu server habis (>20 dtk) — cek daftar atau muat ulang.';
+      } else if (err.response) {
+        errorMessage = `${extractApiErrorMessage(err, 'Server menolak penyimpanan')} (HTTP ${err.response.status})`;
+      }
+    }
   }
 
   const updatedList = DestinationsRepo.save(finalToCache);
-  return { updatedList, syncedRemote };
+  return { updatedList, syncedRemote, errorMessage };
+}
+
+export async function resolveGoogleMapsUrl(rawUrl: string): Promise<string | null> {
+  try {
+    const res = await apiClient.post<{
+      status?: string;
+      data?: { resolved_url?: string };
+    }>('/admin/destinations/resolve-maps-url', { url: rawUrl }, { timeout: 8000 });
+    const resolved = res.data?.data?.resolved_url;
+    return typeof resolved === 'string' && resolved.trim().length > 0 ? resolved.trim() : null;
+  } catch {
+    return null;
+  }
 }
 
 export async function deleteDestinationWithBridge(
@@ -697,114 +1061,6 @@ export async function deleteEmergencyContact(id: string): Promise<EmergencyConta
     // Fallback localStorage V3 aktif
   }
   return updated;
-}
-
-// ============================================================================
-// 3B. MEJA KURASI USULAN DESTINASI WISATAWAN (Tabel new_tour — Sinkron BE-1)
-// ============================================================================
-export async function fetchNewToursWithBridge(): Promise<{
-  submissions: NewTour[];
-  online: boolean;
-}> {
-  try {
-    const res = await apiClient.get('/destinations/new-tours');
-    const remoteList = res.data?.new_tours as NewTour[] | undefined;
-    if (res.status >= 200 && res.status < 300 && Array.isArray(remoteList) && remoteList.length > 0) {
-      let merged = NewTourRepo.getAll();
-      for (const item of remoteList) {
-        merged = NewTourRepo.save(item);
-      }
-      return { submissions: merged, online: true };
-    }
-  } catch {
-    // Fallback ke penyimpanan lokal V3
-  }
-  return { submissions: NewTourRepo.getAll(), online: false };
-}
-
-export async function createNewTourWithBridge(
-  newItem: NewTour
-): Promise<{ submissions: NewTour[]; syncedRemote: boolean }> {
-  const updated = NewTourRepo.save(newItem);
-  try {
-    const res = await apiClient.post('/destinations/new-tours', newItem);
-    return { submissions: updated, syncedRemote: res.status >= 200 && res.status < 300 };
-  } catch {
-    return { submissions: updated, syncedRemote: false };
-  }
-}
-
-export async function approveNewTourWithBridge(sub: NewTour): Promise<{
-  createdDestination: Destination;
-  submissions: NewTour[];
-  syncedRemote: boolean;
-}> {
-  const createdDestination = NewTourRepo.approveToDestinations(sub);
-  let syncedRemote = false;
-  try {
-    const res = await apiClient.put(`/admin/new-tours/${encodeURIComponent(sub.id)}/approve`);
-    syncedRemote = res.status >= 200 && res.status < 300;
-  } catch {
-    syncedRemote = false;
-  }
-  return {
-    createdDestination,
-    submissions: NewTourRepo.getAll(),
-    syncedRemote,
-  };
-}
-
-export async function rejectNewTourWithBridge(
-  id: string,
-  reason: string
-): Promise<{ submissions: NewTour[]; syncedRemote: boolean }> {
-  const updated = NewTourRepo.rejectWithNotice(id, reason);
-  let syncedRemote = false;
-  try {
-    const res = await apiClient.put(`/admin/new-tours/${encodeURIComponent(id)}/reject`, {
-      reason,
-      admin_notes: reason,
-    });
-    syncedRemote = res.status >= 200 && res.status < 300;
-  } catch {
-    syncedRemote = false;
-  }
-  return { submissions: updated, syncedRemote };
-}
-
-export async function mergeNewToursWithBridge(params: {
-  submissions: NewTour[];
-  primaryDataSubmissionId: string;
-  coverPhotoSubmissionId: string;
-  customName?: string;
-  customDescription?: string;
-  customTips?: string;
-}): Promise<{
-  mergedDestination: Destination;
-  submissions: NewTour[];
-  syncedRemote: boolean;
-}> {
-  const mergedDestination = NewTourRepo.mergeAndApproveToDestination(params);
-  let syncedRemote = false;
-  try {
-    const res = await apiClient.post('/admin/new-tours/merge', {
-      submission_ids: params.submissions.map((s) => s.id),
-      submissions: params.submissions,
-      primary_data_submission_id: params.primaryDataSubmissionId,
-      cover_photo_submission_id: params.coverPhotoSubmissionId,
-      custom_name: params.customName,
-      custom_description: params.customDescription,
-      custom_tips: params.customTips,
-    });
-    syncedRemote = res.status >= 200 && res.status < 300;
-  } catch {
-    syncedRemote = false;
-  }
-  return {
-    mergedDestination,
-    submissions: NewTourRepo.getAll(),
-    syncedRemote,
-  };
 }
 
 // ============================================================================
@@ -1191,7 +1447,247 @@ export async function runSystemBenchmark(
 }
 
 // ============================================================================
-// LAPORAN PENUTUPAN DESTINASI BENCANA (Migrasi 000007: destination_closure_reports)
+// 8. GAMIFICATION, CHALLENGES, LEVELS & SHARE TEMPLATES (BE-2)
+// ============================================================================
+interface ApiStandardResponse<T> {
+  status: 'success' | 'error';
+  message: string;
+  data: T;
+}
+
+export function extractApiErrorMessage(err: unknown, fallback: string): string {
+  if (axios.isAxiosError(err)) {
+    const serverMsg = (err.response?.data as { message?: string } | undefined)?.message;
+    if (typeof serverMsg === 'string' && serverMsg.trim().length > 0) {
+      return serverMsg.trim();
+    }
+    if (err.message) {
+      return err.message;
+    }
+  } else if (err instanceof Error && err.message.trim().length > 0) {
+    return err.message.trim();
+  }
+  return fallback;
+}
+
+function normalizePassportSpot(spot: PassportSpotConfig): PassportSpotConfig {
+  return {
+    ...spot,
+    code: spot.code || spot.qr_placard_code || spot.id,
+    destination_id: spot.destination_id || spot.id,
+    destination_title: spot.destination_title || spot.name,
+    region: spot.region || spot.regency,
+    cultural_quote: spot.cultural_quote || spot.badge_name,
+  };
+}
+
+function normalizeAdminProfile(profile: UserProfileExperience): UserProfileExperience {
+  return {
+    ...profile,
+    email: profile.email ?? '',
+    phone_number: profile.phone_number ?? '',
+    is_google_auth: profile.is_google_auth ?? false,
+    experience_history: Array.isArray(profile.experience_history) ? profile.experience_history : [],
+  };
+}
+
+async function requestGamificationData<T>(
+  run: () => Promise<{ data: ApiStandardResponse<T> }>,
+  fallbackError: string
+): Promise<T> {
+  try {
+    const res = await run();
+    if (res.data?.data === undefined || res.data?.data === null) {
+      throw new Error(fallbackError);
+    }
+    return res.data.data;
+  } catch (err) {
+    throw new Error(extractApiErrorMessage(err, fallbackError));
+  }
+}
+
+export async function fetchChallenges(): Promise<Challenge[]> {
+  const data = await requestGamificationData<{ total: number; challenges: Challenge[] }>(
+    () => apiClient.get('/gamification/admin/challenges'),
+    'Gagal memuat daftar tantangan dari server.'
+  );
+  return data.challenges ?? [];
+}
+
+export async function createChallenge(payload: UpsertChallengePayload): Promise<Challenge> {
+  return requestGamificationData<Challenge>(
+    () => apiClient.post('/gamification/admin/challenges', payload),
+    'Gagal membuat tantangan baru.'
+  );
+}
+
+export async function updateChallenge(
+  id: string,
+  payload: UpsertChallengePayload
+): Promise<Challenge> {
+  return requestGamificationData<Challenge>(
+    () => apiClient.put(`/gamification/admin/challenges/${encodeURIComponent(id)}`, payload),
+    'Gagal memperbarui tantangan.'
+  );
+}
+
+export async function deleteChallenge(id: string): Promise<void> {
+  try {
+    await apiClient.delete(`/gamification/admin/challenges/${encodeURIComponent(id)}`);
+  } catch (err) {
+    throw new Error(extractApiErrorMessage(err, 'Gagal menghapus tantangan.'));
+  }
+}
+
+export async function fetchChallengeClaims(): Promise<UserChallengeReward[]> {
+  const data = await requestGamificationData<{ total: number; claims: UserChallengeReward[] }>(
+    () => apiClient.get('/gamification/admin/challenge-claims'),
+    'Gagal memuat daftar klaim hadiah tantangan.'
+  );
+  return data.claims ?? [];
+}
+
+export async function approveChallengeClaim(
+  claimId: string,
+  rewardNotes?: string
+): Promise<UserChallengeReward> {
+  return requestGamificationData<UserChallengeReward>(
+    () =>
+      apiClient.put(
+        `/gamification/admin/challenge-claims/${encodeURIComponent(claimId)}/approve`,
+        { reward_notes: rewardNotes ?? '' }
+      ),
+    'Gagal menyetujui klaim hadiah tantangan.'
+  );
+}
+
+export async function fetchPassportSpots(): Promise<PassportSpotConfig[]> {
+  const data = await requestGamificationData<{ total: number; spots: PassportSpotConfig[] }>(
+    () => apiClient.get('/gamification/spots'),
+    'Gagal memuat daftar spot Paspor Digital Minang.'
+  );
+  return (data.spots ?? []).map(normalizePassportSpot);
+}
+
+export async function updatePassportIconicSpots(
+  spots: AdminIconicSpotInput[],
+  updatedBy?: string
+): Promise<PassportSpotConfig[]> {
+  const data = await requestGamificationData<{ total: number; spots: PassportSpotConfig[] }>(
+    () =>
+      apiClient.put('/gamification/admin/iconic-spots', {
+        updated_by: updatedBy,
+        spots,
+      }),
+    'Gagal memperbarui daftar spot Paspor Digital.'
+  );
+  return (data.spots ?? []).map(normalizePassportSpot);
+}
+
+export async function updatePassportSpot(
+  id: string,
+  payload: Partial<PassportSpotConfig>
+): Promise<PassportSpotConfig> {
+  const currentSpots = await fetchPassportSpots();
+  const targetIndex = currentSpots.findIndex(
+    (s) => s.id === id || s.destination_id === id
+  );
+  if (targetIndex < 0) {
+    throw new Error(`Spot paspor '${id}' tidak ditemukan pada daftar aktif.`);
+  }
+
+  const nextDestinationId = (
+    payload.destination_id ||
+    payload.id ||
+    currentSpots[targetIndex].id
+  ).trim();
+  const nextBadgeName = (
+    payload.badge_name ??
+    payload.cultural_quote ??
+    currentSpots[targetIndex].badge_name
+  ).trim();
+
+  const requestSpots: AdminIconicSpotInput[] = currentSpots.map((spot, idx) => ({
+    destination_id: idx === targetIndex ? nextDestinationId : spot.id,
+    badge_name: idx === targetIndex ? nextBadgeName : spot.badge_name,
+    sort_order: idx + 1,
+  }));
+
+  const updatedSpots = await updatePassportIconicSpots(requestSpots);
+  const updated = updatedSpots.find(
+    (s) => s.id === nextDestinationId || s.destination_id === nextDestinationId || s.id === id
+  );
+  if (!updated) {
+    throw new Error(`Spot paspor '${nextDestinationId}' tidak ditemukan setelah pembaruan.`);
+  }
+  return updated;
+}
+
+export async function fetchAdventurerLevels(): Promise<AdventurerLevelConfig[]> {
+  const data = await requestGamificationData<{ total: number; levels: AdventurerLevelConfig[] }>(
+    () => apiClient.get('/gamification/levels'),
+    'Gagal memuat konfigurasi level petualang.'
+  );
+  return data.levels ?? [];
+}
+
+export async function updateAdventurerLevel(
+  level: number,
+  payload: UpdateAdventurerLevelPayload
+): Promise<AdventurerLevelConfig> {
+  return requestGamificationData<AdventurerLevelConfig>(
+    () => apiClient.put(`/gamification/admin/levels/${level}`, payload),
+    'Gagal memperbarui kriteria level petualang.'
+  );
+}
+
+export async function fetchAdminProfiles(): Promise<UserProfileExperience[]> {
+  const data = await requestGamificationData<{ total: number; profiles: UserProfileExperience[] }>(
+    () => apiClient.get('/gamification/admin/profiles'),
+    'Gagal memuat profil Jejak WISGO wisatawan.'
+  );
+  return (data.profiles ?? []).map(normalizeAdminProfile);
+}
+
+export async function verifyUserXP(
+  userId: string,
+  payload: VerifyUserXPPayload
+): Promise<UserProfileExperience> {
+  const profile = await requestGamificationData<UserProfileExperience>(
+    () =>
+      apiClient.post(
+        `/gamification/admin/profiles/${encodeURIComponent(userId)}/verify-xp`,
+        payload
+      ),
+    'Gagal memverifikasi XP manual wisatawan.'
+  );
+  return normalizeAdminProfile(profile);
+}
+
+export async function fetchShareTemplates(): Promise<PostingShareTemplate[]> {
+  const data = await requestGamificationData<{ total: number; templates: PostingShareTemplate[] }>(
+    () => apiClient.get('/gamification/share-templates'),
+    'Gagal memuat template share Jejak WISGO.'
+  );
+  return data.templates ?? [];
+}
+
+export async function updateShareTemplate(
+  id: string,
+  payload: UpdateShareTemplatePayload
+): Promise<PostingShareTemplate> {
+  return requestGamificationData<PostingShareTemplate>(
+    () =>
+      apiClient.put(
+        `/gamification/admin/share-templates/${encodeURIComponent(id)}`,
+        payload
+      ),
+    'Gagal memperbarui template share Jejak WISGO.'
+  );
+}
+
+// ============================================================================
+// 9. LAPORAN PENUTUPAN DESTINASI BENCANA (Migrasi 000007: destination_closure_reports)
 // ============================================================================
 function mapBackendClosureReasonToCategory(reason?: string): DestinationClosureReportCategory {
   const upper = (reason || '').toUpperCase();

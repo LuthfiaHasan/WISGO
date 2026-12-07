@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_tokens.dart';
+import '../../../../core/widgets/auth_guard_dialog.dart';
 import '../../../fe1_visual_map/destination_detail/widgets/destination_share_poster_sheet.dart';
 import '../../../reports/services/destination_closure_report_service.dart';
 import '../../../saved/services/destination_review_store.dart';
@@ -28,6 +30,7 @@ class OpenTripCard extends StatefulWidget {
   final VoidCallback? onOpenDestination360;
   final VoidCallback? onOpenDestinationReviews;
   final bool isOrganizerView;
+  final bool isOfflineMode;
   final VoidCallback? onSimulateAdminApprove;
 
   const OpenTripCard({
@@ -39,6 +42,7 @@ class OpenTripCard extends StatefulWidget {
     this.onOpenDestination360,
     this.onOpenDestinationReviews,
     this.isOrganizerView = false,
+    this.isOfflineMode = false,
     this.onSimulateAdminApprove,
   });
 
@@ -119,6 +123,20 @@ class _OpenTripCardState extends State<OpenTripCard> {
       return;
     }
 
+    if (!widget.isOfflineMode) {
+      AuthGuard.check(
+        context,
+        featureName: 'Daftar & Bayar Open Trip',
+        requireCompleteProfile: true,
+        onAuthenticated: () => unawaited(_proceedDaftarAndBayar()),
+      );
+      return;
+    }
+
+    await _proceedDaftarAndBayar();
+  }
+
+  Future<void> _proceedDaftarAndBayar() async {
     final agreed = await showTripGoJoinAgreementDialog(
       context,
       tripTitle: widget.trip.title,
@@ -129,7 +147,10 @@ class _OpenTripCardState extends State<OpenTripCard> {
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (_) => OpenTripPaymentSheet(trip: widget.trip),
+      builder: (_) => OpenTripPaymentSheet(
+        trip: widget.trip,
+        isOfflineMode: widget.isOfflineMode,
+      ),
     );
     if (mounted) {
       setState(() {});
@@ -884,6 +905,7 @@ class _OpenTripCardState extends State<OpenTripCard> {
                                         trip: trip,
                                         isOrganizerMode: true,
                                         isJoinedParticipant: true,
+                                        isOfflineMode: widget.isOfflineMode,
                                       ),
                                     );
                                   },
@@ -1059,6 +1081,7 @@ class _OpenTripCardState extends State<OpenTripCard> {
                                       trip: trip,
                                       isOrganizerMode: false,
                                       isJoinedParticipant: true,
+                                      isOfflineMode: widget.isOfflineMode,
                                       onReadinessFinalized: widget.onTripUpdated,
                                     ),
                                   );
@@ -1242,6 +1265,7 @@ class _OpenTripCardState extends State<OpenTripCard> {
                                       trip: trip,
                                       isOrganizerMode: false,
                                       isJoinedParticipant: false,
+                                      isOfflineMode: widget.isOfflineMode,
                                     ),
                                   );
                                 },

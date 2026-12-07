@@ -6,6 +6,8 @@
 // - Tarif Kalkulator Simulasi (`CalcRates`)
 // - Rincian Barometer Perda Vertikal (`TariffItem`)
 
+import '../../../trip_planner/models/ground_condition_model.dart';
+
 class VerticalFeeItem {
   final String label;
   final String sub;
@@ -49,33 +51,41 @@ class TariffItem {
 }
 
 class UserReview {
+  final String id;
   final String author;
+  final String authorBadge;
   final double rating;
   final String date;
   final String comment;
   final String? photoUrl;
   final String? realLocation;
+  final List<String> tags;
+  final int helpfulCount;
+  final bool isHelpfulByMe;
   final bool isGpsVerified;
+  final bool isImportant;
   final String? title;
   final List<String> photos;
   final String? avatarUrl;
-  final int helpfulCount;
-  final bool isHelpfulByMe;
   final int commentCount;
 
   const UserReview({
+    this.id = '',
     required this.author,
+    this.authorBadge = 'Wisatawan Terverifikasi',
     required this.rating,
     required this.date,
     required this.comment,
     this.photoUrl,
     this.realLocation,
+    this.tags = const [],
+    this.helpfulCount = 0,
+    this.isHelpfulByMe = false,
     this.isGpsVerified = true,
+    this.isImportant = false,
     this.title,
     this.photos = const [],
     this.avatarUrl,
-    this.helpfulCount = 0,
-    this.isHelpfulByMe = false,
     this.commentCount = 0,
   });
 
@@ -96,13 +106,17 @@ class UserReview {
   }
 
   UserReview copyWith({
+    String? id,
     String? author,
+    String? authorBadge,
     double? rating,
     String? date,
     String? comment,
     String? photoUrl,
     String? realLocation,
+    List<String>? tags,
     bool? isGpsVerified,
+    bool? isImportant,
     String? title,
     List<String>? photos,
     String? avatarUrl,
@@ -111,19 +125,54 @@ class UserReview {
     int? commentCount,
   }) {
     return UserReview(
+      id: id ?? this.id,
       author: author ?? this.author,
+      authorBadge: authorBadge ?? this.authorBadge,
       rating: rating ?? this.rating,
       date: date ?? this.date,
       comment: comment ?? this.comment,
       photoUrl: photoUrl ?? this.photoUrl,
       realLocation: realLocation ?? this.realLocation,
+      tags: tags ?? this.tags,
       isGpsVerified: isGpsVerified ?? this.isGpsVerified,
+      isImportant: isImportant ?? this.isImportant,
       title: title ?? this.title,
       photos: photos ?? this.photos,
       avatarUrl: avatarUrl ?? this.avatarUrl,
       helpfulCount: helpfulCount ?? this.helpfulCount,
       isHelpfulByMe: isHelpfulByMe ?? this.isHelpfulByMe,
       commentCount: commentCount ?? this.commentCount,
+    );
+  }
+
+  factory UserReview.fromBackendJson(Map<String, dynamic> json) {
+    final isGps = json['is_gps_verified'] == true;
+    final rawTags = json['tags'];
+    final parsedTags = rawTags is List
+        ? rawTags.map((e) => e.toString().trim()).where((e) => e.isNotEmpty).toList()
+        : <String>[];
+    final rawBadge = json['author_badge']?.toString().trim() ?? '';
+    final rawPhoto = json['photo_url']?.toString().trim() ?? '';
+
+    return UserReview(
+      id: json['id']?.toString() ?? '',
+      author: json['user_name']?.toString().trim().isNotEmpty == true
+          ? json['user_name'].toString().trim()
+          : 'Wisatawan WISGO',
+      authorBadge: rawBadge.isNotEmpty
+          ? rawBadge
+          : (isGps ? 'Terverifikasi GPS' : 'Wisatawan WISGO'),
+      rating: (json['rating'] is num) ? (json['rating'] as num).toDouble() : 5.0,
+      date: formatReviewTimeAgo(json['created_at']?.toString()),
+      comment: json['review_comment']?.toString() ?? '',
+      photoUrl: rawPhoto.isNotEmpty ? rawPhoto : null,
+      photos: rawPhoto.isNotEmpty ? [rawPhoto] : const [],
+      realLocation: isGps ? 'Terverifikasi Check-In GPS' : null,
+      tags: parsedTags,
+      helpfulCount: (json['helpful_count'] is num) ? (json['helpful_count'] as num).toInt() : 0,
+      isHelpfulByMe: false,
+      isGpsVerified: isGps,
+      isImportant: json['is_important'] == true,
     );
   }
 }
@@ -166,6 +215,14 @@ class SavedDestinationModel {
   final List<VerticalFeeItem> verticalFees;
   final CalcRates calcRates;
   final List<TariffItem> tariffs;
+  final DateTime? verifiedAt;
+  final bool isNew;
+  final String? backendId;
+  final double? latitude;
+  final double? longitude;
+  final String verificationStatus;
+  final String adminNotes;
+  final String contributorName;
   final String? proposerName;
   final String province;
   final bool isNewDestination;
@@ -193,6 +250,14 @@ class SavedDestinationModel {
     required this.verticalFees,
     required this.calcRates,
     required this.tariffs,
+    this.verifiedAt,
+    this.isNew = false,
+    this.backendId,
+    this.latitude,
+    this.longitude,
+    this.verificationStatus = 'verified',
+    this.adminNotes = '',
+    this.contributorName = '',
     this.proposerName,
     this.province = 'Sumatera Barat',
     this.isNewDestination = false,
@@ -221,6 +286,286 @@ class SavedDestinationModel {
 
   String get shortLabel =>
       '${region.split(' ').first} • ${title.split('&').first.trim()}';
+
+  static String _formatRupiah(int amount) {
+    if (amount <= 0) return 'Gratis';
+    final str = amount.toString();
+    final buf = StringBuffer();
+    for (int i = 0; i < str.length; i++) {
+      if (i > 0 && (str.length - i) % 3 == 0) buf.write('.');
+      buf.write(str[i]);
+    }
+    return 'Rp $buf';
+  }
+
+  static String _mapRegion(String cityRegency) {
+    final c = cityRegency.toLowerCase();
+    if (c.contains('kota padang') || (c.contains('padang') && !c.contains('pariaman') && !c.contains('panjang'))) {
+      return 'Padang';
+    }
+    if (c.contains('lima puluh kota') || c.contains('50 kota') || c.contains('payakumbuh')) {
+      return 'Payakumbuh & 50 Kota';
+    }
+    if (c.contains('bukittinggi') || c.contains('agam')) {
+      return 'Bukittinggi & Agam';
+    }
+    return 'Daerah Terpencil';
+  }
+
+  static String _mapNatureType(String category, String name) {
+    final text = '$category $name'.toLowerCase();
+    if (text.contains('air terjun') || text.contains('nyarai') || text.contains('lembah anai')) {
+      return 'Air Terjun';
+    }
+    if (text.contains('pantai') || text.contains('bahari') || text.contains('pulau') || text.contains('mandeh')) {
+      return 'Pantai & Bahari';
+    }
+    if (text.contains('gunung') ||
+        text.contains('lembah') ||
+        text.contains('ngarai') ||
+        text.contains('puncak') ||
+        text.contains('danau') ||
+        text.contains('tebing') ||
+        text.contains('kebun teh')) {
+      return 'Gunung & Lembah';
+    }
+    return 'Nagari & Hutan Terpencil';
+  }
+
+  static String _fallbackImageForType(String natureType) {
+    switch (natureType) {
+      case 'Air Terjun':
+        return 'https://images.unsplash.com/photo-1432405972618-c60b0225b8f9?auto=format&fit=crop&w=900&q=80';
+      case 'Pantai & Bahari':
+        return 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=900&q=80';
+      case 'Gunung & Lembah':
+        return 'https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?auto=format&fit=crop&w=900&q=80';
+      default:
+        return 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=900&q=80';
+    }
+  }
+
+  static SavedDestinationModel? _findLocalMatch(String id, String slug, String name) {
+    final normId = id.toLowerCase();
+    final normSlug = slug.toLowerCase();
+    final normName = name.toLowerCase();
+    for (final local in kAllSumbarDestinations) {
+      final lid = local.id.toLowerCase();
+      final ltitle = local.title.toLowerCase();
+      if (lid == normId || (normSlug.isNotEmpty && (lid == normSlug || normSlug.contains(lid) || lid.contains(normSlug)))) {
+        return local;
+      }
+      final firstWord = ltitle.split(' ').firstWhere((w) => w.length > 4, orElse: () => '');
+      if (firstWord.isNotEmpty && normName.contains(firstWord) && ltitle.contains(firstWord)) {
+        if (normName.contains('harau') && ltitle.contains('harau')) return local;
+        if (normName.contains('jam gadang') && ltitle.contains('jam gadang')) return local;
+        if (normName.contains('mandeh') && ltitle.contains('mandeh')) return local;
+        if (normName.contains('pagaruyung') && ltitle.contains('pagaruyung')) return local;
+        if (normName.contains('maninjau') && ltitle.contains('maninjau')) return local;
+        if (normName.contains('pariangan') && ltitle.contains('pariangan')) return local;
+        if (normName.contains('nyarai') && ltitle.contains('nyarai')) return local;
+        if (normName.contains('taram') && ltitle.contains('taram')) return local;
+      }
+    }
+    return null;
+  }
+
+  /// Konversi JSON destinasi langsung dari Backend Go (`GET /api/v1/destinations`)
+  /// ke model kartu `SavedDestinationModel` dengan pengayaan aset luring bila tersedia.
+  factory SavedDestinationModel.fromBackendJson(
+    Map<String, dynamic> json, {
+    int baroIndex = 0,
+  }) {
+    final rawId = (json['id'] ?? '').toString();
+    final rawSlug = (json['slug'] ?? '').toString();
+    final name = (json['name'] ?? 'Destinasi Sumatera Barat').toString();
+    final cityRegency = (json['city_regency'] ?? 'Sumatera Barat').toString();
+    final category = (json['category'] ?? 'Alam').toString();
+    final description = (json['description'] ?? '').toString();
+    final coverImage = (json['cover_image'] ?? '').toString().trim();
+
+    final local = _findLocalMatch(rawId, rawSlug, name);
+    final resolvedId = local?.id ?? (rawSlug.isNotEmpty ? rawSlug : (rawId.isNotEmpty ? rawId : 'dest-$baroIndex'));
+    final region = local?.region ?? _mapRegion(cityRegency);
+    final natureType = local?.natureType ?? _mapNatureType(category, name);
+
+    final distKm = (json['distance_km'] as num?)?.toDouble() ?? local?.distanceKm ?? 50.0;
+    final distLabel = distKm > 0
+        ? '${distKm.toStringAsFixed(distKm.truncateToDouble() == distKm ? 0 : 1)} km dari Pusat Padang'
+        : (local?.distance ?? 'Sumatera Barat');
+
+    final travelMin = (json['travel_time_min'] as num?)?.round() ?? 0;
+    String durationLabel = local?.duration ?? '1 - 2 jam berkendara';
+    if (travelMin > 0) {
+      final h = travelMin ~/ 60;
+      final m = travelMin % 60;
+      durationLabel = h > 0
+          ? (m > 0 ? '$h jam $m mnt berkendara' : '$h jam berkendara')
+          : '$m mnt berkendara';
+    }
+
+    final medan = json['medan_indicator'] is Map<String, dynamic>
+        ? json['medan_indicator'] as Map<String, dynamic>
+        : null;
+    final vehicleAccess = (medan?['vehicle_access'] ?? '').toString().trim();
+    final signalInfo = (medan?['cellular_signal'] ?? '').toString().trim();
+    final terrainNote = vehicleAccess.isNotEmpty
+        ? (signalInfo.isNotEmpty ? '$vehicleAccess • Sinyal: $signalInfo' : vehicleAccess)
+        : (description.isNotEmpty ? description : (local?.terrainNote ?? 'Akses jalan wisata Sumatera Barat.'));
+
+    final rawFacilities = (medan?['facilities'] ?? '').toString().trim();
+    final List<String> facilities = local != null && local.facilities.isNotEmpty
+        ? local.facilities
+        : (rawFacilities.isNotEmpty
+            ? rawFacilities.split(RegExp(r'[,&•]')).map((e) => e.trim()).where((e) => e.isNotEmpty).toList()
+            : const ['Area Parkir Resmi', 'Toilet & Musala', 'Warung UMKM Lokal']);
+
+    // Parse tarif resmi langsung dari database (official_tariffs)
+    final rawTariffs = json['tariffs'] is List ? json['tariffs'] as List<dynamic> : const <dynamic>[];
+    final parsedTariffs = <TariffItem>[];
+    final parsedVerticalFees = <VerticalFeeItem>[];
+    int tiketRate = (json['estimated_cost'] as num?)?.round() ?? local?.calcRates.tiket ?? 10000;
+    int motorRate = local?.calcRates.motor ?? 3000;
+    int mobilRate = local?.calcRates.mobil ?? 5000;
+    String perdaRef = local?.perdaRef ?? 'Perda Pariwisata Provinsi Sumatera Barat';
+
+    for (final t in rawTariffs) {
+      if (t is! Map<String, dynamic>) continue;
+      final itemName = (t['item_name'] ?? 'Retribusi Resmi').toString();
+      final price = (t['price'] as num?)?.round() ?? 0;
+      final unit = (t['unit'] ?? 'per orang').toString();
+      final regRef = (t['regulation_ref'] ?? '').toString();
+      final catRaw = (t['category'] ?? t['category_id'] ?? '').toString().toLowerCase();
+
+      if (regRef.isNotEmpty && perdaRef == (local?.perdaRef ?? 'Perda Pariwisata Provinsi Sumatera Barat')) {
+        perdaRef = regRef;
+      }
+
+      String cat = 'FASILITAS';
+      if (catRaw.contains('tiket') || itemName.toLowerCase().contains('tiket') || itemName.toLowerCase().contains('retribusi')) {
+        cat = 'TIKET';
+        tiketRate = price;
+      } else if (catRaw.contains('parkir') || itemName.toLowerCase().contains('parkir')) {
+        cat = 'PARKIR';
+        if (itemName.toLowerCase().contains('motor')) motorRate = price;
+        if (itemName.toLowerCase().contains('mobil')) mobilRate = price;
+      }
+
+      final priceStr = _formatRupiah(price);
+      parsedTariffs.add(
+        TariffItem(
+          cat: cat,
+          name: itemName,
+          note: regRef.isNotEmpty ? regRef : 'Tarif Resmi Pemerintah Daerah',
+          official: price > 0 ? '$priceStr / $unit' : 'Gratis',
+          fairMax: priceStr,
+          type: 'Perda Resmi',
+        ),
+      );
+      parsedVerticalFees.add(
+        VerticalFeeItem(
+          label: itemName,
+          sub: '$unit${regRef.isNotEmpty ? ' • $regRef' : ''}',
+          price: priceStr,
+        ),
+      );
+    }
+
+    final rawVerifiedAt = json['verified_at']?.toString().trim();
+    final parsedVerifiedAt = (rawVerifiedAt != null && rawVerifiedAt.isNotEmpty)
+        ? DateTime.tryParse(rawVerifiedAt)
+        : null;
+    final parsedIsNew = json['is_new'] == true;
+    final trimmedBackendId = rawId.trim().isNotEmpty ? rawId.trim() : null;
+    final rawLat = (json['latitude'] as num?)?.toDouble();
+    final rawLng = (json['longitude'] as num?)?.toDouble();
+    final rawVerificationStatus =
+        (json['verification_status'] ?? 'verified').toString().trim();
+    final verificationStatus =
+        rawVerificationStatus.isNotEmpty ? rawVerificationStatus : 'verified';
+    final adminNotes = (json['admin_notes'] ?? '').toString().trim();
+    final contributorName =
+        (json['contributor_name'] ?? json['contributor'] ?? '').toString().trim();
+    final hasValidCoords = rawLat != null &&
+        rawLng != null &&
+        rawLat.isFinite &&
+        rawLng.isFinite &&
+        rawLat >= -90 &&
+        rawLat <= 90 &&
+        rawLng >= -180 &&
+        rawLng <= 180 &&
+        !(rawLat == 0 && rawLng == 0);
+
+    return SavedDestinationModel(
+      id: resolvedId,
+      baroIndex: baroIndex,
+      region: region,
+      subRegion: cityRegency,
+      natureType: natureType,
+      categoryTag: '$cityRegency • $category',
+      title: name,
+      distance: distLabel,
+      distanceKm: distKm,
+      duration: durationLabel,
+      terrainNote: terrainNote,
+      imageUrl: coverImage.isNotEmpty
+          ? coverImage
+          : (local?.imageUrl ?? _fallbackImageForType(natureType)),
+      perdaRef: perdaRef,
+      rating: local?.rating ?? 4.8,
+      reviewsCount: local?.reviewsCount ?? 85,
+      facilities: facilities,
+      reviews: local?.reviews ?? const [],
+      denahPoints: local?.denahPoints ??
+          const [
+            DenahPoint(
+              category: 'PARKIR',
+              title: 'Area Parkir Resmi',
+              description: 'Kantong parkir terverifikasi Pokdarwis setempat',
+              x: 24,
+              y: 78,
+            ),
+            DenahPoint(
+              category: 'LOKET',
+              title: 'Loket Retribusi Resmi',
+              description: 'Pintu masuk resmi dengan tarif transparan Perda',
+              x: 45,
+              y: 60,
+            ),
+          ],
+      verticalFees: parsedVerticalFees.isNotEmpty
+          ? parsedVerticalFees
+          : (local?.verticalFees ?? const []),
+      calcRates: CalcRates(tiket: tiketRate, motor: motorRate, mobil: mobilRate),
+      tariffs: parsedTariffs.isNotEmpty
+          ? parsedTariffs
+          : (local?.tariffs ?? const []),
+      verifiedAt: parsedVerifiedAt,
+      isNew: parsedIsNew,
+      backendId: trimmedBackendId,
+      latitude: hasValidCoords ? rawLat : local?.latitude,
+      longitude: hasValidCoords ? rawLng : local?.longitude,
+      verificationStatus: verificationStatus,
+      adminNotes: adminNotes,
+      contributorName: contributorName,
+    );
+  }
+
+  /// Mengubah respon list JSON dari API menjadi katalog destinasi.
+  /// Mengembalikan `kAllSumbarDestinations` jika data API kosong.
+  static List<SavedDestinationModel> fromBackendList(List<dynamic> rawList) {
+    final parsed = <SavedDestinationModel>[];
+    for (int i = 0; i < rawList.length; i++) {
+      final item = rawList[i];
+      if (item is Map<String, dynamic>) {
+        parsed.add(SavedDestinationModel.fromBackendJson(item, baroIndex: i));
+      }
+    }
+    if (parsed.isEmpty) {
+      return List<SavedDestinationModel>.from(kAllSumbarDestinations);
+    }
+    return parsed;
+  }
 }
 
 /// 4 ID Destinasi Default yang Tersimpan di Memori Perangkat

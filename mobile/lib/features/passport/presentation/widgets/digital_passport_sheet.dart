@@ -1,231 +1,169 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
+import '../../../../core/network/api_config.dart';
+import '../../../../core/services/api_service.dart';
 import '../../../../core/theme/app_colors.dart';
-
-/// Model Lencana Tantangan Menaklukkan Destinasi (10 Wisata Sumbar Input Admin)
-class PassportBadge {
-  final String id;
-  final String destinationTitle;
-  final String region;
-  final String iconSymbol;
-  final String imageAsset;
-  final bool isUnlocked;
-  final String? unlockDate;
-  final int distanceMeters;
-  final String culturalQuote;
-
-  const PassportBadge({
-    required this.id,
-    required this.destinationTitle,
-    required this.region,
-    required this.iconSymbol,
-    required this.imageAsset,
-    required this.isUnlocked,
-    this.unlockDate,
-    required this.distanceMeters,
-    required this.culturalQuote,
-  });
-
-  PassportBadge copyWith({
-    bool? isUnlocked,
-    String? unlockDate,
-    int? distanceMeters,
-  }) {
-    return PassportBadge(
-      id: id,
-      destinationTitle: destinationTitle,
-      region: region,
-      iconSymbol: iconSymbol,
-      imageAsset: imageAsset,
-      isUnlocked: isUnlocked ?? this.isUnlocked,
-      unlockDate: unlockDate ?? this.unlockDate,
-      distanceMeters: distanceMeters ?? this.distanceMeters,
-      culturalQuote: culturalQuote,
-    );
-  }
-}
+import '../../../../core/widgets/auth_guard_dialog.dart';
+import '../../../gamification/models/gamification_model.dart';
+import '../../../gamification/services/gamification_service.dart';
+import '../../../gamification/widgets/hybrid_gps_checkin_dialog.dart';
+import '../../../gamification/widgets/level_up_dialog.dart';
 
 /// Item 18 & Use Case Diagram:
 /// Tantangan Menaklukkan Destinasi (Input Admin)
-/// -> Scan QR dengan metode check-in GPS (<500m)
+/// -> Scan QR dengan metode check-in GPS (≤ 200m)
 /// -> Koleksi Stempel & Lencana di Paspor Digital
 /// -> Geode ranking (Papan Peringkat Spasial Wisatawan)
 /// -> Full 10/10: Terbuka Sertifikat Digital & Notifikasi Reward dari Admin Dispar
 class DigitalPassportSheet extends StatefulWidget {
-  final String currentDestination;
-
-  const DigitalPassportSheet({
-    super.key,
-    this.currentDestination = 'Air Terjun Lubuk Hitam (Cindakir) 3 Tingkat',
-  });
+  const DigitalPassportSheet({super.key});
 
   @override
   State<DigitalPassportSheet> createState() => _DigitalPassportSheetState();
 }
 
 class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
-  // 10 Destinasi Resmi Tantangan Input Admin Dispar
-  late List<PassportBadge> _badges;
-  bool _isCheckingGps = false;
-  bool _isRecalculatingGeode = false;
+  final GamificationService _gamification = GamificationService.instance;
+
+  List<PassportSpotItem> get _spots => _gamification.passportSpots;
+  int get _unlockedCount => _gamification.completedStampsCount;
+  int get _requiredCount => _gamification.requiredStampsCount;
+  bool get _isChallengeCompleted => _gamification.isEligibleForCertificate;
+
+  void _onGamificationUpdated() {
+    if (mounted) setState(() {});
+  }
 
   @override
   void initState() {
     super.initState();
-    _badges = [
-      const PassportBadge(
-        id: 'bdg-1',
-        destinationTitle: 'Air Terjun Lubuk Hitam (Cindakir)',
-        region: 'Kota Padang',
-        iconSymbol: 'LUB-HITAM',
-        imageAsset: 'assets/images/gambar_asli/01_air_terjun_lubuk_hitam.jpg',
-        isUnlocked: true,
-        unlockDate: '17 Nov 2026 • 10:15 WIB',
-        distanceMeters: 45,
-        culturalQuote: 'Tingkat 3 Kesegaran Alami - Alam Takambang Jadi Guru',
-      ),
-      const PassportBadge(
-        id: 'bdg-2',
-        destinationTitle: 'Lembah Harau & Sarasah Bunta',
-        region: 'Kab. Lima Puluh Kota',
-        iconSymbol: 'HARAU-VALLEY',
-        imageAsset: 'assets/images/gambar_asli/03_lembah_harau_sarasah_bunta.jpg',
-        isUnlocked: true,
-        unlockDate: '16 Nov 2026 • 14:20 WIB',
-        distanceMeters: 120,
-        culturalQuote: 'Tinggi Monolit Tebing Granit - Keagungan Luhak',
-      ),
-      const PassportBadge(
-        id: 'bdg-3',
-        destinationTitle: 'Istano Basa Pagaruyung',
-        region: 'Kab. Tanah Datar',
-        iconSymbol: 'PAGARUYUNG',
-        imageAsset: 'assets/images/gambar_asli/09_istano_basa_pagaruyung.jpg',
-        isUnlocked: true,
-        unlockDate: '15 Nov 2026 • 11:30 WIB',
-        distanceMeters: 250,
-        culturalQuote: 'Pusat Falsafah Luhak Nan Tuo & Arsitektur Rangkiang',
-      ),
-      const PassportBadge(
-        id: 'bdg-4',
-        destinationTitle: 'Jam Gadang & Ngarai Sianok',
-        region: 'Kota Bukittinggi',
-        iconSymbol: 'JAM-GADANG',
-        imageAsset: 'assets/images/gambar_asli/05_jam_gadang_ngarai_sianok.jpg',
-        isUnlocked: true,
-        unlockDate: '14 Nov 2026 • 16:45 WIB',
-        distanceMeters: 180,
-        culturalQuote: 'Ikon Ranah Minang dengan Mesin Jam Brixet Langka',
-      ),
-      const PassportBadge(
-        id: 'bdg-5',
-        destinationTitle: 'Danau Singkarak & Dermaga Ombilin',
-        region: 'Kab. Solok',
-        iconSymbol: 'SINGKARAK',
-        imageAsset: 'assets/images/gambar_asli/04_kapalo_banda_taram.jpg',
-        isUnlocked: true,
-        unlockDate: '13 Nov 2026 • 09:10 WIB',
-        distanceMeters: 310,
-        culturalQuote: 'Habitat Ikan Bilih Asli & Warisan Kereta Ombilin UNESCO',
-      ),
-      const PassportBadge(
-        id: 'bdg-6',
-        destinationTitle: 'Danau Maninjau & Puncak Lawang',
-        region: 'Kab. Agam',
-        iconSymbol: 'MANINJAU',
-        imageAsset: 'assets/images/gambar_asli/10_danau_maninjau_kelok_44.jpg',
-        isUnlocked: true,
-        unlockDate: '12 Nov 2026 • 15:00 WIB',
-        distanceMeters: 220,
-        culturalQuote: 'Panorama Kelok 44 nan Melegenda & Angin Danau Kaldera',
-      ),
-      const PassportBadge(
-        id: 'bdg-7',
-        destinationTitle: 'Pantai Air Manis & Batu Malin',
-        region: 'Kota Padang',
-        iconSymbol: 'AIR-MANIS',
-        imageAsset: 'assets/images/gambar_asli/15_pantai_air_manis.jpg',
-        isUnlocked: true,
-        unlockDate: '11 Nov 2026 • 17:10 WIB',
-        distanceMeters: 90,
-        culturalQuote: 'Falsafah Budi & Pesan Moral Sang Legenda Samudera',
-      ),
-      const PassportBadge(
-        id: 'bdg-8',
-        destinationTitle: 'Kawasan Mandeh & Pulau Setan',
-        region: 'Kab. Pesisir Selatan',
-        iconSymbol: 'MANDEH',
-        imageAsset: 'assets/images/gambar_asli/08_kawasan_mandeh.jpg',
-        isUnlocked: true,
-        unlockDate: '10 Nov 2026 • 13:40 WIB',
-        distanceMeters: 150,
-        culturalQuote: 'Surga Bahari Raja Ampat-nya Sumatera Barat',
-      ),
-      const PassportBadge(
-        id: 'bdg-9',
-        destinationTitle: 'Air Terjun Lembah Anai',
-        region: 'Kab. Tanah Datar',
-        iconSymbol: 'LMB-ANAI',
-        imageAsset: 'assets/images/gambar_asli/06_air_terjun_nyarai.jpg',
-        isUnlocked: true,
-        unlockDate: '09 Nov 2026 • 08:30 WIB',
-        distanceMeters: 60,
-        culturalQuote: 'Gemuruh Aliran Air Alami Gerbang Jalur Padang-Bukittinggi',
-      ),
-      const PassportBadge(
-        id: 'bdg-10',
-        destinationTitle: 'Nagari Tuo Pariangan',
-        region: 'Kab. Tanah Datar',
-        iconSymbol: 'PARIANGAN',
-        imageAsset: 'assets/images/gambar_asli/07_nagari_tuo_pariangan.jpg',
-        isUnlocked: false,
-        unlockDate: null,
-        distanceMeters: 14200,
-        culturalQuote: 'Nagari Tertua Asal Mula Suku Bangsa Minangkabau',
-      ),
-    ];
+    _gamification.addListener(_onGamificationUpdated);
+    _gamification.syncPassportFromBackend();
   }
 
-  int get _unlockedCount => _badges.where((b) => b.isUnlocked).length;
-  bool get _isChallengeCompleted => _unlockedCount == _badges.length;
+  @override
+  void dispose() {
+    _gamification.removeListener(_onGamificationUpdated);
+    super.dispose();
+  }
 
-  void _verifyGpsCheckIn() {
-    setState(() => _isCheckingGps = true);
-    Future.delayed(const Duration(milliseconds: 1000), () {
-      if (mounted) {
-        setState(() {
-          _isCheckingGps = false;
-          // Unlock remaining destination (Nagari Tuo Pariangan)
-          final idx = _badges.indexWhere((b) => !b.isUnlocked);
-          if (idx != -1) {
-            _badges[idx] = _badges[idx].copyWith(
-              isUnlocked: true,
-              unlockDate: 'Hari ini • Baru Saja',
-              distanceMeters: 35,
-            );
-          }
-        });
+  Future<void> _verifyGpsCheckIn({PassportSpotItem? initialSpot}) async {
+    if (!mounted) return;
+    final result = await showHybridGpsCheckInDialog(
+      context,
+      initialSpot: initialSpot,
+    );
+    if (!mounted || result == null || !result.success) return;
 
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('📍 Koordinat GPS Terverifikasi (<100m)! Stempel & Lencana Resmi Berhasil Ditambahkan.'),
-            backgroundColor: AppColors.forest,
+    if (result.leveledUp) {
+      LevelUpDialog.show(
+        context: context,
+        oldGrade: result.oldGrade,
+        newGrade: result.newGrade,
+        totalXp: _gamification.currentXp,
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            result.alreadyCheckedIn
+                ? 'ℹ️ ${result.message}'
+                : '📍 ${result.message}',
           ),
-        );
+          backgroundColor:
+              result.alreadyCheckedIn ? const Color(0xFFB45309) : AppColors.forest,
+        ),
+      );
+    }
 
-        if (_isChallengeCompleted) {
-          _showRewardFromAdminNotification();
-        }
-      }
-    });
+    if (_isChallengeCompleted && !result.alreadyCheckedIn) {
+      _showRewardFromAdminNotification();
+    }
   }
 
   void _openGeodeRankingModal() {
+    bool isLoading = true;
+    String? errorMsg;
+    List<Map<String, dynamic>> leaderboard = [];
+    bool initialized = false;
+
+    Future<void> fetchLeaderboard(StateSetter setSheetState) async {
+      setSheetState(() {
+        isLoading = true;
+        errorMsg = null;
+      });
+      try {
+        final resp = await ApiService.getGamificationLeaderboard(limit: 20);
+        if (!mounted) return;
+        if (resp.isSuccess && resp.data is Map<String, dynamic>) {
+          final raw = (resp.data as Map<String, dynamic>)['leaderboard'];
+          final parsed = <Map<String, dynamic>>[];
+          if (raw is List) {
+            for (final item in raw) {
+              if (item is Map<String, dynamic>) {
+                parsed.add(item);
+              }
+            }
+          }
+          setSheetState(() {
+            leaderboard = parsed;
+            isLoading = false;
+          });
+          return;
+        }
+        setSheetState(() {
+          isLoading = false;
+          errorMsg = resp.message.isNotEmpty
+              ? resp.message
+              : 'Gagal memuat papan peringkat dari server.';
+        });
+      } catch (_) {
+        if (!mounted) return;
+        setSheetState(() {
+          isLoading = false;
+          errorMsg = 'Tidak dapat terhubung ke server untuk memuat papan peringkat.';
+        });
+      }
+    }
+
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (ctx) => StatefulBuilder(
         builder: (context, setSheetState) {
+          if (!initialized) {
+            initialized = true;
+            Future.microtask(() => fetchLeaderboard(setSheetState));
+          }
+
+          final currentUid = ApiConfig.isAuthenticated ? ApiConfig.currentUserId : '';
+          Map<String, dynamic>? myEntry;
+          for (final entry in leaderboard) {
+            if (currentUid.isNotEmpty &&
+                (entry['user_id']?.toString() ?? '') == currentUid) {
+              myEntry = entry;
+              break;
+            }
+          }
+          final myRankText = myEntry != null
+              ? 'Peringkat #${myEntry['rank']} Se-Sumbar'
+              : (_unlockedCount > 0 ? 'Sinkronisasi Peringkat...' : 'Belum Masuk Peringkat');
+          final myTierText = myEntry != null
+              ? 'Tier ${myEntry['tier'] ?? 'Silver'}'
+              : (_unlockedCount >= _requiredCount
+                  ? 'Tier Diamond'
+                  : _unlockedCount >= 7
+                      ? 'Tier Platinum'
+                      : _unlockedCount >= 4
+                          ? 'Tier Gold'
+                          : _unlockedCount >= 1
+                              ? 'Tier Silver'
+                              : 'Tier Bronze');
+          final myPoints = myEntry != null
+              ? (myEntry['geode_points'] is num ? (myEntry['geode_points'] as num).toInt() : _gamification.currentPoints)
+              : _gamification.currentPoints;
+
           return Container(
             height: MediaQuery.of(context).size.height * 0.85,
             decoration: const BoxDecoration(
@@ -251,7 +189,7 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                               style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: AppColors.forest, letterSpacing: 0.8),
                             ),
                             Text(
-                              'Peringkat Spasial Wisatawan Minang',
+                              'Peringkat Live Database Wisatawan Minang',
                               style: TextStyle(fontSize: 11, color: AppColors.muted),
                             ),
                           ],
@@ -283,12 +221,14 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          const Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text('POSISI ANDA SAAT INI', style: TextStyle(fontSize: 11, color: AppColors.sage, fontWeight: FontWeight.w800)),
-                              Text('Peringkat #3 Se-Sumbar', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: Colors.white)),
-                            ],
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text('POSISI ANDA SAAT INI', style: TextStyle(fontSize: 11, color: AppColors.sage, fontWeight: FontWeight.w800)),
+                                Text(myRankText, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: Colors.white)),
+                              ],
+                            ),
                           ),
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -296,7 +236,7 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                               color: AppColors.goldMinang,
                               borderRadius: BorderRadius.circular(8),
                             ),
-                            child: const Text('Tier Geode Platinum', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: Colors.white)),
+                            child: Text(myTierText, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: Colors.white)),
                           ),
                         ],
                       ),
@@ -306,22 +246,22 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                         children: [
                           Column(
                             children: [
-                              Text('${_unlockedCount * 250 + 250} GP', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: AppColors.goldSoft)),
+                              Text('$myPoints GP', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: AppColors.goldSoft)),
                               const Text('Skor Geode', style: TextStyle(fontSize: 11, color: AppColors.sage)),
                             ],
                           ),
                           Container(width: 1, height: 24, color: Colors.white24),
                           Column(
                             children: [
-                              Text('$_unlockedCount/10', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: Colors.white)),
+                              Text('$_unlockedCount/$_requiredCount', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: Colors.white)),
                               const Text('Ditaklukkan', style: TextStyle(fontSize: 11, color: AppColors.sage)),
                             ],
                           ),
                           Container(width: 1, height: 24, color: Colors.white24),
                           Column(
                             children: [
-                              Text('${(_unlockedCount * 46.5).toStringAsFixed(1)} km', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: Colors.white)),
-                              const Text('Jarak Geodesik', style: TextStyle(fontSize: 11, color: AppColors.sage)),
+                              Text('${_gamification.currentXp} XP', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: Colors.white)),
+                              const Text('Total XP', style: TextStyle(fontSize: 11, color: AppColors.sage)),
                             ],
                           ),
                         ],
@@ -331,32 +271,16 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                 ),
                 const SizedBox(height: 12),
 
-                // Button: Rekalkulasi Geode Ranking
+                // Button: Muat Ulang Geode Ranking dari Database
                 SizedBox(
                   width: double.infinity,
                   child: OutlinedButton.icon(
-                    onPressed: _isRecalculatingGeode
-                        ? null
-                        : () {
-                            final messenger = ScaffoldMessenger.of(context);
-                            setSheetState(() => _isRecalculatingGeode = true);
-                            Future.delayed(const Duration(milliseconds: 900), () {
-                              if (mounted) {
-                                setSheetState(() => _isRecalculatingGeode = false);
-                                messenger.showSnackBar(
-                                  const SnackBar(
-                                    content: Text('✓ Rekalkulasi Geode Ranking Berhasil! Data titik spasial GPS terbaru telah disinkronkan oleh Admin Dispar.'),
-                                    backgroundColor: AppColors.forest,
-                                  ),
-                                );
-                              }
-                            });
-                          },
-                    icon: _isRecalculatingGeode
+                    onPressed: isLoading ? null : () => fetchLeaderboard(setSheetState),
+                    icon: isLoading
                         ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
                         : const Icon(Icons.sync_rounded, size: 16, color: AppColors.forest),
                     label: Text(
-                      _isRecalculatingGeode ? 'Merekalkulasi Skor Geode Spasial...' : 'Rekalkulasi Geode Ranking Saya',
+                      isLoading ? 'Memuat Peringkat Live...' : 'Muat Ulang Peringkat Live',
                       style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.forest),
                     ),
                     style: OutlinedButton.styleFrom(
@@ -369,22 +293,55 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                 const SizedBox(height: 14),
 
                 const Text(
-                  'LEADERBOARD PENJELAJAH SPASIAL (TOP 5):',
+                  'LEADERBOARD PENJELAJAH RANAH MINANG (LIVE):',
                   style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: AppColors.muted, letterSpacing: 1),
                 ),
                 const SizedBox(height: 8),
 
                 // Leaderboard List
                 Expanded(
-                  child: ListView(
-                    children: [
-                      _buildLeaderboardItem(1, 'Rangkayo Sutan', '10/10 Destinasi', '520.4 km', '2.950 GP', 'Diamond', true),
-                      _buildLeaderboardItem(2, 'Pendekar Marapulai', '10/10 Destinasi', '498.1 km', '2.750 GP', 'Diamond', false),
-                      _buildLeaderboardItem(3, 'Anda (Wisatawan Teladan)', '$_unlockedCount/10 Destinasi', '${(_unlockedCount * 46.5).toStringAsFixed(1)} km', '${_unlockedCount * 250 + 250} GP', 'Platinum', false, isMe: true),
-                      _buildLeaderboardItem(4, 'Bundo Penjelajah', '8/10 Destinasi', '412.0 km', '2.200 GP', 'Gold', false),
-                      _buildLeaderboardItem(5, 'Petualang Singkarak', '7/10 Destinasi', '385.5 km', '1.950 GP', 'Gold', false),
-                    ],
-                  ),
+                  child: isLoading
+                      ? const Center(child: CircularProgressIndicator(color: AppColors.forest))
+                      : errorMsg != null
+                          ? Center(
+                              child: Text(
+                                errorMsg!,
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(fontSize: 11.5, color: AppColors.muted),
+                              ),
+                            )
+                          : leaderboard.isEmpty
+                              ? const Center(
+                                  child: Text(
+                                    'Belum ada peserta yang mencatat stempel Check-In.\nJadilah penjelajah pertama di papan peringkat!',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(fontSize: 11.5, color: AppColors.muted, height: 1.45),
+                                  ),
+                                )
+                              : ListView.builder(
+                                  itemCount: leaderboard.length,
+                                  itemBuilder: (context, idx) {
+                                    final item = leaderboard[idx];
+                                    final rank = (item['rank'] is num) ? (item['rank'] as num).toInt() : idx + 1;
+                                    final uid = item['user_id']?.toString() ?? '';
+                                    final name = item['full_name']?.toString() ?? 'Penjelajah Minang';
+                                    final stamps = (item['total_stamps'] is num) ? (item['total_stamps'] as num).toInt() : 0;
+                                    final req = (item['required_stamps'] is num) ? (item['required_stamps'] as num).toInt() : _requiredCount;
+                                    final pts = (item['geode_points'] is num) ? (item['geode_points'] as num).toInt() : 0;
+                                    final tier = item['tier']?.toString() ?? 'Silver';
+                                    final isMe = currentUid.isNotEmpty && uid == currentUid;
+                                    return _buildLeaderboardItem(
+                                      rank,
+                                      name,
+                                      '$stamps/$req Destinasi',
+                                      'Terverifikasi GPS',
+                                      '$pts GP',
+                                      tier,
+                                      rank == 1,
+                                      isMe: isMe,
+                                    );
+                                  },
+                                ),
                 ),
               ],
             ),
@@ -549,7 +506,15 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
         ),
         actions: [
           ElevatedButton(
-            onPressed: () => Navigator.pop(ctx),
+            onPressed: () {
+              Navigator.pop(ctx);
+              AuthGuard.check(
+                context,
+                featureName: 'Cetak Sertifikat Gubernur',
+                requireCompleteProfile: true,
+                onAuthenticated: _showDigitalCertificateModal,
+              );
+            },
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.forest,
               foregroundColor: Colors.white,
@@ -562,7 +527,25 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
     );
   }
 
-  void _showDigitalCertificateModal() {
+  Future<void> _showDigitalCertificateModal() async {
+    if (!mounted) return;
+    final cert = await _gamification.claimGovernorCertificate();
+    if (!mounted) return;
+    final recipientName = (cert?.recipientName.isNotEmpty == true)
+        ? cert!.recipientName
+        : (ApiConfig.isAuthenticated && ApiConfig.currentUser?.fullName.isNotEmpty == true
+            ? ApiConfig.currentUser!.fullName
+            : (ApiConfig.currentUserName.isNotEmpty
+                ? ApiConfig.currentUserName
+                : 'Wisatawan Teladan WisGo'));
+    final certNumber = (cert?.certificateId.isNotEmpty == true)
+        ? cert!.certificateId
+        : 'Menunggu Penerbitan Server';
+    final signatoryName = (cert?.signatoryName.isNotEmpty == true)
+        ? cert!.signatoryName
+        : 'H. Mahyeldi Ansharullah, S.P. (Gubernur Sumbar)';
+    final totalSpots = cert?.totalSpotsVisited ?? _unlockedCount;
+
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -635,10 +618,10 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                           textAlign: TextAlign.center,
                           style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: AppColors.goldMinang, letterSpacing: 1),
                         ),
-                        const Text(
-                          'PENAKLUK 10 DESTINASI UNGGULAN RANAH MINANG',
+                        Text(
+                          'PENAKLUK $totalSpots DESTINASI UNGGULAN RANAH MINANG',
                           textAlign: TextAlign.center,
-                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: AppColors.ink),
+                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: AppColors.ink),
                         ),
                         const SizedBox(height: 14),
                         const Text(
@@ -646,47 +629,61 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                           style: TextStyle(fontSize: 11, fontStyle: FontStyle.italic, color: AppColors.muted),
                         ),
                         const SizedBox(height: 6),
-                        const Text(
-                          'Wisatawan Teladan WisGo',
-                          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppColors.ink),
+                        Text(
+                          recipientName,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppColors.ink),
                         ),
                         const SizedBox(height: 10),
-                        const Text(
-                          'Telah berhasil menyelesaikan Tantangan Menaklukkan 10 Destinasi Unggulan Sumatera Barat dengan verifikasi scan check-in GPS resmi di seluruh kawasan wisata binaan Dispar.',
+                        Text(
+                          'Telah berhasil menyelesaikan Tantangan Menaklukkan $totalSpots Destinasi Unggulan Sumatera Barat dengan verifikasi scan check-in GPS resmi (≤ 200m) di seluruh kawasan wisata binaan Dispar.',
                           textAlign: TextAlign.center,
-                          style: TextStyle(fontSize: 11, color: Colors.black87, height: 1.4),
+                          style: const TextStyle(fontSize: 11, color: Colors.black87, height: 1.4),
                         ),
                         const SizedBox(height: 18),
                         // Signature & Hologram Stamp
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Text('No. Reg: 2026/DSP-CHL/0988', style: TextStyle(fontSize: 11, color: AppColors.muted)),
-                                const Text('Verifikasi: GPS Geofence Valid', style: TextStyle(fontSize: 11, color: AppColors.forest, fontWeight: FontWeight.bold)),
-                                const SizedBox(height: 4),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-                                  decoration: BoxDecoration(
-                                    color: AppColors.cream,
-                                    borderRadius: BorderRadius.circular(6),
-                                    border: Border.all(color: AppColors.warmBorder),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'No. Reg: $certNumber',
+                                    style: const TextStyle(fontSize: 11, color: AppColors.muted),
+                                    overflow: TextOverflow.ellipsis,
                                   ),
-                                  child: const Text('Hologram Valid', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.goldMinang)),
-                                ),
-                              ],
+                                  const Text('Verifikasi: GPS Geofence Valid', style: TextStyle(fontSize: 11, color: AppColors.forest, fontWeight: FontWeight.bold)),
+                                  const SizedBox(height: 4),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                                    decoration: BoxDecoration(
+                                      color: AppColors.cream,
+                                      borderRadius: BorderRadius.circular(6),
+                                      border: Border.all(color: AppColors.warmBorder),
+                                    ),
+                                    child: const Text('Hologram Valid', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.goldMinang)),
+                                  ),
+                                ],
+                              ),
                             ),
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.center,
-                              children: [
-                                const Text('Kepala Dinas Pariwisata', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.ink)),
-                                const SizedBox(height: 25),
-                                Container(height: 1, width: 110, color: Colors.black45),
-                                const SizedBox(height: 2),
-                                const Text('Provinsi Sumatera Barat', style: TextStyle(fontSize: 11, color: AppColors.muted)),
-                              ],
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.center,
+                                children: [
+                                  const Text('Gubernur & Kepala Dispar', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.ink)),
+                                  const SizedBox(height: 25),
+                                  Container(height: 1, width: 110, color: Colors.black45),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    signatoryName,
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(fontSize: 11, color: AppColors.muted),
+                                  ),
+                                ],
+                              ),
                             ),
                           ],
                         ),
@@ -695,17 +692,33 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                   ),
                   const SizedBox(height: 16),
                   ElevatedButton.icon(
-                    onPressed: () {
-                      Navigator.pop(ctx);
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('Sertifikat Digital berhasil diunduh ke galeri!'),
-                          backgroundColor: AppColors.forest,
-                        ),
-                      );
+                    key: const Key('btn_download_governor_cert'),
+                    onPressed: () async {
+                      final messenger = ScaffoldMessenger.of(context);
+                      final downloadUrl = ApiService.getGovernorCertificateDownloadUrl();
+                      final uri = Uri.tryParse(downloadUrl);
+                      bool launched = false;
+                      if (uri != null) {
+                        try {
+                          launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+                        } catch (_) {
+                          launched = false;
+                        }
+                      }
+                      if (!ctx.mounted) return;
+                      if (launched) {
+                        Navigator.pop(ctx);
+                      } else {
+                        messenger.showSnackBar(
+                          SnackBar(
+                            content: Text('Gagal membuka halaman cetak sertifikat ($downloadUrl).'),
+                            backgroundColor: const Color(0xFFB91C1C),
+                          ),
+                        );
+                      }
                     },
-                    icon: const Icon(Icons.download_rounded, size: 18),
-                    label: const Text('Unduh Sertifikat PDF / Gambar', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                    icon: const Icon(Icons.print_rounded, size: 18),
+                    label: const Text('Cetak / Unduh Sertifikat PDF', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppColors.forest,
                       foregroundColor: Colors.white,
@@ -885,7 +898,7 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                                     borderRadius: BorderRadius.circular(99),
                                   ),
                                   child: Text(
-                                    '$_unlockedCount / ${_badges.length} Ditaklukkan',
+                                    '$_unlockedCount / $_requiredCount Ditaklukkan',
                                     style: const TextStyle(
                                       fontSize: 10,
                                       fontWeight: FontWeight.w800,
@@ -917,7 +930,7 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                             ),
                             const SizedBox(height: 5),
                             Text(
-                              'Selesaikan tantangan resmi dengan tiba di dalam radius lokasi wisata (<100m) dan lakukan check-in GPS. Penuhi 10/10 stempel untuk membuka Sertifikat Digital & Reward Resmi Dispar.',
+                              'Selesaikan tantangan resmi dengan tiba di dalam radius lokasi wisata (<100m) dan lakukan check-in GPS. Penuhi $_requiredCount/$_requiredCount stempel untuk membuka Sertifikat Digital & Reward Resmi Dispar.',
                               style: TextStyle(
                                 fontSize: 11,
                                 color: Colors.white.withValues(alpha: 0.8),
@@ -929,7 +942,7 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
                                 Text(
-                                  '${((_unlockedCount / _badges.length) * 100).round()}% Tuntas',
+                                  '${_requiredCount > 0 ? ((_unlockedCount / _requiredCount) * 100).clamp(0, 100).round() : 0}% Tuntas',
                                   style: const TextStyle(
                                     fontSize: 11,
                                     fontWeight: FontWeight.w800,
@@ -941,7 +954,7 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                                   child: Text(
                                     _isChallengeCompleted
                                         ? 'Sertifikat & Reward Siap Diklaim'
-                                        : '${_badges.length - _unlockedCount} stempel lagi menuju Sertifikat',
+                                        : '${(_requiredCount - _unlockedCount).clamp(0, _requiredCount)} stempel lagi menuju Sertifikat',
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     textAlign: TextAlign.end,
@@ -958,7 +971,9 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                             ClipRRect(
                               borderRadius: BorderRadius.circular(99),
                               child: LinearProgressIndicator(
-                                value: _unlockedCount / _badges.length,
+                                value: _requiredCount > 0
+                                    ? (_unlockedCount / _requiredCount).clamp(0.0, 1.0)
+                                    : 0.0,
                                 backgroundColor: Colors.white24,
                                 valueColor: AlwaysStoppedAnimation<Color>(
                                   _isChallengeCompleted
@@ -1002,10 +1017,13 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                     // Check-in GPS Button
                     Expanded(
                       child: ElevatedButton.icon(
-                        onPressed: _isCheckingGps ? null : _verifyGpsCheckIn,
-                        icon: _isCheckingGps
-                            ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                            : const Icon(Icons.pin_drop_rounded, size: 15),
+                        key: const Key('btn_checkin_gps'),
+                        onPressed: () => AuthGuard.check(
+                          context,
+                          featureName: 'Klaim Stempel GPS Paspor Minang',
+                          onAuthenticated: _verifyGpsCheckIn,
+                        ),
+                        icon: const Icon(Icons.pin_drop_rounded, size: 16),
                         label: Text(
                           _isChallengeCompleted ? 'Semua Tuntas (10/10)' : 'Check-in Lokasi Tiba',
                           maxLines: 1,
@@ -1058,7 +1076,13 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                           children: [
                             Expanded(
                               child: ElevatedButton.icon(
-                                onPressed: _showDigitalCertificateModal,
+                                key: const Key('btn_open_digital_certificate'),
+                                onPressed: () => AuthGuard.check(
+                                  context,
+                                  featureName: 'Cetak Sertifikat Gubernur',
+                                  requireCompleteProfile: true,
+                                  onAuthenticated: _showDigitalCertificateModal,
+                                ),
                                 icon: const Icon(Icons.workspace_premium_rounded, size: 16),
                                 label: const Text('Buka Sertifikat Digital', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
                                 style: ElevatedButton.styleFrom(
@@ -1126,9 +1150,9 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                     mainAxisSpacing: 11,
                     mainAxisExtent: 214,
                   ),
-                  itemCount: _badges.length,
+                  itemCount: _spots.length,
                   itemBuilder: (ctx, idx) =>
-                      _buildPassportStampCard(_badges[idx], idx + 1),
+                      _buildPassportStampCard(_spots[idx], idx + 1),
                 ),
               ],
             ),
@@ -1138,27 +1162,82 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
     );
   }
 
-  Widget _buildPassportStampCard(PassportBadge b, int number) {
+  static const List<String> _fallbackStampAssets = <String>[
+    'assets/images/gambar_asli/01_air_terjun_lubuk_hitam.jpg',
+    'assets/images/gambar_asli/03_lembah_harau_sarasah_bunta.jpg',
+    'assets/images/gambar_asli/09_istano_basa_pagaruyung.jpg',
+    'assets/images/gambar_asli/05_jam_gadang_ngarai_sianok.jpg',
+    'assets/images/gambar_asli/04_kapalo_banda_taram.jpg',
+    'assets/images/gambar_asli/10_danau_maninjau_kelok_44.jpg',
+    'assets/images/gambar_asli/15_pantai_air_manis.jpg',
+    'assets/images/gambar_asli/08_kawasan_mandeh.jpg',
+    'assets/images/gambar_asli/06_air_terjun_nyarai.jpg',
+    'assets/images/gambar_asli/07_nagari_tuo_pariangan.jpg',
+  ];
+
+  String _resolveSpotAsset(PassportSpotItem spot, int number) {
+    final lower = spot.name.toLowerCase();
+    if (lower.contains('lubuk hitam') || lower.contains('cindakir')) {
+      return _fallbackStampAssets[0];
+    }
+    if (lower.contains('harau') || lower.contains('sarasah')) {
+      return _fallbackStampAssets[1];
+    }
+    if (lower.contains('pagaruyung')) return _fallbackStampAssets[2];
+    if (lower.contains('jam gadang') || lower.contains('sianok')) {
+      return _fallbackStampAssets[3];
+    }
+    if (lower.contains('singkarak') || lower.contains('taram')) {
+      return _fallbackStampAssets[4];
+    }
+    if (lower.contains('maninjau') || lower.contains('lawang')) {
+      return _fallbackStampAssets[5];
+    }
+    if (lower.contains('air manis') || lower.contains('malin')) {
+      return _fallbackStampAssets[6];
+    }
+    if (lower.contains('mandeh')) return _fallbackStampAssets[7];
+    if (lower.contains('anai') || lower.contains('nyarai')) {
+      return _fallbackStampAssets[8];
+    }
+    if (lower.contains('pariangan')) return _fallbackStampAssets[9];
+    return _fallbackStampAssets[(number - 1) % _fallbackStampAssets.length];
+  }
+
+  String _formatCompletedAt(DateTime? dt) {
+    if (dt == null) return 'Terverifikasi GPS';
+    final local = dt.toLocal();
+    final dd = local.day.toString().padLeft(2, '0');
+    final mm = local.month.toString().padLeft(2, '0');
+    final hh = local.hour.toString().padLeft(2, '0');
+    final min = local.minute.toString().padLeft(2, '0');
+    return '$dd/$mm/${local.year} • $hh:$min';
+  }
+
+  Widget _buildPassportStampCard(PassportSpotItem spot, int number) {
     final serialLabel = '#${number.toString().padLeft(2, '0')}';
+    final unlocked = spot.isCompleted;
+    final imageAsset = _resolveSpotAsset(spot, number);
+    final distanceMeters = spot.distanceMeters;
 
     return Material(
       color: Colors.transparent,
       child: InkWell(
         borderRadius: BorderRadius.circular(18),
-        onTap: () => _showStampDetailDialog(b, number),
+        onTap: () => _showStampDetailDialog(spot, number),
         child: Container(
           decoration: BoxDecoration(
-            color: b.isUnlocked ? const Color(0xFFFFFDF8) : const Color(0xFFF4F2EC),
+            color: unlocked ? const Color(0xFFFFFDF8) : const Color(0xFFF4F2EC),
             borderRadius: BorderRadius.circular(18),
             border: Border.all(
-              color: b.isUnlocked
+              color: unlocked
                   ? AppColors.forest.withValues(alpha: 0.35)
                   : AppColors.warmBorder,
-              width: b.isUnlocked ? 1.3 : 1.0,
+              width: unlocked ? 1.3 : 1.0,
             ),
             boxShadow: [
               BoxShadow(
-                color: AppColors.ink.withValues(alpha: b.isUnlocked ? 0.06 : 0.03),
+                color: AppColors.ink.withValues(alpha: unlocked ? 0.06 : 0.03),
                 blurRadius: 10,
                 offset: const Offset(0, 3),
               ),
@@ -1176,7 +1255,7 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                   fit: StackFit.expand,
                   children: [
                     ColorFiltered(
-                      colorFilter: b.isUnlocked
+                      colorFilter: unlocked
                           ? const ColorFilter.mode(
                               Colors.transparent,
                               BlendMode.multiply,
@@ -1188,7 +1267,7 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                               0, 0, 0, 1, 0,
                             ]),
                       child: Image.asset(
-                        b.imageAsset,
+                        imageAsset,
                         fit: BoxFit.cover,
                         errorBuilder: (_, __, ___) => Container(
                           color: AppColors.sage,
@@ -1207,8 +1286,8 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                           begin: Alignment.topCenter,
                           end: Alignment.bottomCenter,
                           colors: [
-                            Colors.black.withValues(alpha: b.isUnlocked ? 0.22 : 0.42),
-                            Colors.black.withValues(alpha: b.isUnlocked ? 0.45 : 0.62),
+                            Colors.black.withValues(alpha: unlocked ? 0.22 : 0.42),
+                            Colors.black.withValues(alpha: unlocked ? 0.45 : 0.62),
                           ],
                         ),
                       ),
@@ -1240,7 +1319,7 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                     ),
 
                     // Stempel Tinta Paspor (Jika Terbuka) / Gembok (Jika Terkunci)
-                    if (b.isUnlocked)
+                    if (unlocked)
                       Positioned(
                         right: 6,
                         bottom: 5,
@@ -1293,14 +1372,14 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        b.destinationTitle,
+                        spot.name,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: 11.8,
                           fontWeight: FontWeight.w800,
                           height: 1.2,
-                          color: b.isUnlocked ? AppColors.ink : AppColors.muted,
+                          color: unlocked ? AppColors.ink : AppColors.muted,
                         ),
                       ),
                       const SizedBox(height: 4),
@@ -1309,14 +1388,14 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                           Icon(
                             Icons.location_on_outlined,
                             size: 11.5,
-                            color: b.isUnlocked
+                            color: unlocked
                                 ? AppColors.terracotta
                                 : AppColors.muted,
                           ),
                           const SizedBox(width: 3),
                           Expanded(
                             child: Text(
-                              b.region,
+                              spot.regency,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
@@ -1336,7 +1415,7 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                           vertical: 4.5,
                         ),
                         decoration: BoxDecoration(
-                          color: b.isUnlocked
+                          color: unlocked
                               ? AppColors.sage.withValues(alpha: 0.72)
                               : AppColors.warningBg,
                           borderRadius: BorderRadius.circular(8),
@@ -1344,26 +1423,28 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                         child: Row(
                           children: [
                             Icon(
-                              b.isUnlocked
+                              unlocked
                                   ? Icons.verified_rounded
                                   : Icons.my_location_rounded,
                               size: 11.5,
-                              color: b.isUnlocked
+                              color: unlocked
                                   ? AppColors.forest
                                   : AppColors.warningDark,
                             ),
                             const SizedBox(width: 4),
                             Expanded(
                               child: Text(
-                                b.isUnlocked
-                                    ? (b.unlockDate ?? 'Terverifikasi GPS')
-                                    : '${(b.distanceMeters / 1000).toStringAsFixed(1)} km • Radius GPS',
+                                unlocked
+                                    ? _formatCompletedAt(spot.completedAt)
+                                    : (distanceMeters != null
+                                        ? '${(distanceMeters / 1000).toStringAsFixed(1)} km • Radius GPS'
+                                        : 'Ketuk untuk Check-in GPS'),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
                                   fontSize: 9.8,
                                   fontWeight: FontWeight.w800,
-                                  color: b.isUnlocked
+                                  color: unlocked
                                       ? AppColors.forest
                                       : AppColors.warningDark,
                                 ),
@@ -1454,7 +1535,14 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
     );
   }
 
-  void _showStampDetailDialog(PassportBadge b, int number) {
+  void _showStampDetailDialog(PassportSpotItem spot, int number) {
+    final unlocked = spot.isCompleted;
+    final imageAsset = _resolveSpotAsset(spot, number);
+    final badgeCode = spot.badgeName.trim().isNotEmpty
+        ? spot.badgeName.trim().toUpperCase()
+        : (spot.qrPlacardCode.trim().isNotEmpty
+            ? spot.qrPlacardCode.trim().toUpperCase()
+            : 'PASPOR MINANG');
     showDialog(
       context: context,
       builder: (ctx) => Dialog(
@@ -1465,7 +1553,7 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
             color: const Color(0xFFFFFDF8),
             borderRadius: BorderRadius.circular(24),
             border: Border.all(
-              color: b.isUnlocked ? AppColors.goldMinang : AppColors.warmBorder,
+              color: unlocked ? AppColors.goldMinang : AppColors.warmBorder,
               width: 1.6,
             ),
           ),
@@ -1481,7 +1569,7 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                   fit: StackFit.expand,
                   children: [
                     Image.asset(
-                      b.imageAsset,
+                      imageAsset,
                       fit: BoxFit.cover,
                       errorBuilder: (_, __, ___) => Container(
                         color: AppColors.forest,
@@ -1512,7 +1600,7 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                           borderRadius: BorderRadius.circular(8),
                         ),
                         child: Text(
-                          'STEMPEL #${number.toString().padLeft(2, '0')} • ${b.iconSymbol}',
+                          'STEMPEL #${number.toString().padLeft(2, '0')} • $badgeCode',
                           style: const TextStyle(
                             fontSize: 10.5,
                             fontWeight: FontWeight.w800,
@@ -1522,7 +1610,7 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                         ),
                       ),
                     ),
-                    if (b.isUnlocked)
+                    if (unlocked)
                       Positioned(
                         right: 12,
                         bottom: 10,
@@ -1536,7 +1624,7 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            b.destinationTitle,
+                            spot.name,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
@@ -1548,7 +1636,7 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            b.region,
+                            spot.regency,
                             style: TextStyle(
                               fontSize: 11.5,
                               fontWeight: FontWeight.w600,
@@ -1575,7 +1663,9 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                         border: Border.all(color: AppColors.warmBorder),
                       ),
                       child: Text(
-                        '"${b.culturalQuote}"',
+                        spot.badgeName.trim().isNotEmpty
+                            ? 'Lencana Resmi: "${spot.badgeName.trim()}"'
+                            : 'Kunjungi lokasi dan verifikasi GPS untuk mengoleksi stempel resmi Dispar Sumbar.',
                         style: const TextStyle(
                           fontSize: 12,
                           fontStyle: FontStyle.italic,
@@ -1588,24 +1678,26 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                     Row(
                       children: [
                         Icon(
-                          b.isUnlocked
+                          unlocked
                               ? Icons.verified_rounded
                               : Icons.lock_clock_rounded,
                           size: 16,
-                          color: b.isUnlocked
+                          color: unlocked
                               ? AppColors.forest
                               : AppColors.terracotta,
                         ),
                         const SizedBox(width: 6),
                         Expanded(
                           child: Text(
-                            b.isUnlocked
-                                ? 'Terverifikasi GPS (${b.distanceMeters}m) • ${b.unlockDate}'
-                                : 'Belum ditaklukkan (${(b.distanceMeters / 1000).toStringAsFixed(1)} km dari posisi Anda)',
+                            unlocked
+                                ? 'Terverifikasi GPS • ${_formatCompletedAt(spot.completedAt)}'
+                                : (spot.distanceMeters != null
+                                    ? 'Belum ditaklukkan (${(spot.distanceMeters! / 1000).toStringAsFixed(1)} km dari posisi Anda)'
+                                    : 'Belum ditaklukkan • Lakukan check-in GPS di lokasi'),
                             style: TextStyle(
                               fontSize: 11.5,
                               fontWeight: FontWeight.w700,
-                              color: b.isUnlocked
+                              color: unlocked
                                   ? AppColors.forest
                                   : AppColors.terracotta,
                             ),
@@ -1614,6 +1706,39 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                       ],
                     ),
                     const SizedBox(height: 14),
+                    if (!unlocked) ...[
+                      SizedBox(
+                        width: double.infinity,
+                        child: ElevatedButton.icon(
+                          onPressed: () {
+                            Navigator.pop(ctx);
+                            AuthGuard.check(
+                              context,
+                              featureName: 'Klaim Stempel GPS Paspor Minang',
+                              onAuthenticated: () =>
+                                  _verifyGpsCheckIn(initialSpot: spot),
+                            );
+                          },
+                          icon: const Icon(Icons.pin_drop_rounded, size: 16),
+                          label: const Text(
+                            'Check-in GPS Lokasi Ini',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.terracotta,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(vertical: 11),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                    ],
                     SizedBox(
                       width: double.infinity,
                       child: ElevatedButton(

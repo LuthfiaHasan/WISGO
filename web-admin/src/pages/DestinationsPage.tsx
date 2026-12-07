@@ -44,6 +44,15 @@ import {
   DestinationTip,
 } from '../types/contract';
 import {
+  DEFAULT_NOTIFY_RADIUS_KM,
+  SaveDestinationOptions,
+  deleteSubmissionDestinationAdmin,
+  fetchDiscoveryRadiusSetting,
+  resolveGoogleMapsUrl,
+  updateSubmissionDestinationAdmin,
+} from '../services/api';
+import { DiscoveryRadiusControl } from '../components/DiscoveryRadiusControl';
+import {
   SUMBAR_REGENCIES,
   getCategorySvgPath,
   getRecommendedPointsForDifficulty,
@@ -53,7 +62,6 @@ import {
 import {
   CategoriesRepo,
   DestinationReportsRepo,
-  NewTourRepo,
   NotifikasiRepo,
 } from '../services/dbRepository';
 import { TabCountBadge } from '../components/ui/StatusBadge';
@@ -78,7 +86,8 @@ interface DestinationsPageProps {
   onRefresh: () => void;
   onSaveDestination: (
     dest: Destination,
-    toastMessage: string
+    toastMessage: string,
+    opts?: SaveDestinationOptions
   ) => Promise<void> | void;
   onDeleteDestination: (
     dest: Destination,
@@ -132,6 +141,7 @@ export type DestinationsSubTab =
 
 export const DestinationsPage: React.FC<DestinationsPageProps> = ({
   destinations,
+  backendOnline,
   loading,
   onRefresh,
   onSaveDestination,
@@ -152,12 +162,26 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
 
   const [editingDest, setEditingDest] = useState<Destination | null>(null);
   const [isNewDest, setIsNewDest] = useState<boolean>(false);
+  const [notifyNearby, setNotifyNearby] = useState<boolean>(true);
+  const [notifyRadiusKm, setNotifyRadiusKm] = useState<number>(
+    DEFAULT_NOTIFY_RADIUS_KM
+  );
   const [editorTab, setEditorTab] = useState<EditorTabKey>('A');
+  const [editorError, setEditorError] = useState<string>('');
+  const [isSaving, setIsSaving] = useState<boolean>(false);
   const [mapsPasteInput, setMapsPasteInput] = useState<string>('');
-  const [mapsPasteStatus, setMapsPasteStatus] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [mapsPasteStatus, setMapsPasteStatus] = useState<{
+    type: 'success' | 'warning' | 'error';
+    text: string;
+  } | null>(null);
+  const [resolvingMapsUrl, setResolvingMapsUrl] = useState<boolean>(false);
   const [locatingGps, setLocatingGps] = useState<boolean>(false);
   const [viewingDest, setViewingDest] = useState<Destination | null>(null);
   const [deletingDest, setDeletingDest] = useState<Destination | null>(null);
+  const [editingOrigin, setEditingOrigin] = useState<'directory' | 'submission'>('directory');
+  const [deletingOrigin, setDeletingOrigin] = useState<'directory' | 'submission'>('directory');
+  const [isDeleting, setIsDeleting] = useState<boolean>(false);
+  const [submissionsRefreshTick, setSubmissionsRefreshTick] = useState<number>(0);
   const [destCategories, setDestCategories] = useState<Category[]>(() =>
     CategoriesRepo.getByModule('destination')
   );
@@ -193,6 +217,17 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
   const editorDialogRef = useRef<HTMLDialogElement>(null);
   const detailDialogRef = useRef<HTMLDialogElement>(null);
   const deleteDialogRef = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    if (activeSubTab !== 'directory') return;
+    let active = true;
+    void fetchDiscoveryRadiusSetting().then((res) => {
+      if (active) setNotifyRadiusKm(res.radiusKm);
+    });
+    return () => {
+      active = false;
+    };
+  }, [activeSubTab]);
 
   useEffect(() => {
     const dialog = editorDialogRef.current;
@@ -357,68 +392,172 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
     );
   };
 
-  const parseCoordinatesFromText = (raw: string): { lat: number; lng: number } | null => {
-    const text = raw.trim();
-    if (!text) return null;
+  const isValidCoord = (lat: number, lng: number): boolean =>
+    Number.isFinite(lat) &&
+    Number.isFinite(lng) &&
+    lat >= -90 &&
+    lat <= 90 &&
+    lng >= -180 &&
+    lng <= 180 &&
+    !(lat === 0 && lng === 0);
 
-    // 1. Format Google Maps !3d<lat>!4d<lng> (paling presisi untuk pin lokasi)
-    const bangMatch = text.match(/!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/);
-    if (bangMatch) {
-      const lat = Number(bangMatch[1]);
-      const lng = Number(bangMatch[2]);
-      if (lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) return { lat, lng };
+  const isOutsideSumbarBounds = (lat: number, lng: number): boolean =>
+    lat < -3.6 || lat > 1.2 || lng < 98.3 || lng > 102.0;
+
+  const parseCoordinatesFromText = (
+    raw: string
+  ): { lat: number; lng: number; source: 'pin' | 'direct' | 'viewport' } | null => {
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+
+    let text = trimmed;
+    try {
+      text = decodeURIComponent(trimmed);
+    } catch {
+      text = trimmed;
     }
 
-    // 2. Format Google Maps /@<lat>,<lng>
-    const atMatch = text.match(/@(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)/);
-    if (atMatch) {
-      const lat = Number(atMatch[1]);
-      const lng = Number(atMatch[2]);
-      if (lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) return { lat, lng };
+    // 1. Format pin Google Maps !3d<lat>!4d<lng> — ambil match TERAKHIR (pin tujuan terbaru)
+    const bangMatches = Array.from(text.matchAll(/!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/g));
+    for (let i = bangMatches.length - 1; i >= 0; i -= 1) {
+      const lat = Number(bangMatches[i][1]);
+      const lng = Number(bangMatches[i][2]);
+      if (isValidCoord(lat, lng)) return { lat, lng, source: 'pin' };
     }
 
-    // 3. Format query ?q=lat,lng atau ll=lat,lng
-    const queryMatch = text.match(/[?&](?:q|ll|query)=(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)/);
+    // 2. Format terbalik !2d<lng>!3d<lat> (embed/place Google Maps)
+    const revMatches = Array.from(text.matchAll(/!2d(-?\d+(?:\.\d+)?)!3d(-?\d+(?:\.\d+)?)/g));
+    for (let i = revMatches.length - 1; i >= 0; i -= 1) {
+      const lng = Number(revMatches[i][1]);
+      const lat = Number(revMatches[i][2]);
+      if (isValidCoord(lat, lng)) return { lat, lng, source: 'pin' };
+    }
+
+    // 3. Query params ?q=lat,lng / ?ll=lat,lng / ?query=lat,lng / ?destination=lat,lng
+    const queryMatch = text.match(
+      /[?&](?:q|ll|query|destination)=(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)/
+    );
     if (queryMatch) {
       const lat = Number(queryMatch[1]);
       const lng = Number(queryMatch[2]);
-      if (lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) return { lat, lng };
+      if (isValidCoord(lat, lng)) return { lat, lng, source: 'pin' };
     }
 
-    // 4. Format koordinat langsung: "-0.3056, 100.3692" atau "-0.3056 100.3692"
+    // 4. Koordinat langsung: "-0.3056, 100.3692" atau "-0.3056 100.3692"
     const directMatch = text.match(/^(-?\d+(?:\.\d+)?)[,\s]+(-?\d+(?:\.\d+)?)$/);
     if (directMatch) {
       const lat = Number(directMatch[1]);
       const lng = Number(directMatch[2]);
-      if (lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) return { lat, lng };
+      if (isValidCoord(lat, lng)) return { lat, lng, source: 'direct' };
+    }
+
+    // 5. Format DMS Google Maps: 0°18'20.2"S 100°22'09.1"E
+    const dmsMatch = text.match(
+      /(\d+)[°]\s*(\d+)['′]\s*(\d+(?:\.\d+)?)["″]?\s*([NS])[,\s]+(\d+)[°]\s*(\d+)['′]\s*(\d+(?:\.\d+)?)["″]?\s*([EW])/i
+    );
+    if (dmsMatch) {
+      const latAbs = Number(dmsMatch[1]) + Number(dmsMatch[2]) / 60 + Number(dmsMatch[3]) / 3600;
+      const lngAbs = Number(dmsMatch[5]) + Number(dmsMatch[6]) / 60 + Number(dmsMatch[7]) / 3600;
+      const lat = dmsMatch[4].toUpperCase() === 'S' ? -latAbs : latAbs;
+      const lng = dmsMatch[8].toUpperCase() === 'W' ? -lngAbs : lngAbs;
+      if (isValidCoord(lat, lng)) return { lat, lng, source: 'direct' };
+    }
+
+    // 6. Fallback kamera peta /@<lat>,<lng>
+    const atMatch = text.match(/@(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)/);
+    if (atMatch) {
+      const lat = Number(atMatch[1]);
+      const lng = Number(atMatch[2]);
+      if (isValidCoord(lat, lng)) return { lat, lng, source: 'viewport' };
     }
 
     return null;
   };
 
-  const handleApplyMapsPaste = () => {
+  const applyExtractedCoordinates = (
+    rawLat: number,
+    rawLng: number,
+    opts: { prefix: string; isPlaceViewportFallback?: boolean }
+  ) => {
+    const lat = Number(rawLat.toFixed(6));
+    const lng = Number(rawLng.toFixed(6));
+    const est = estimateFromPadang(lat, lng);
+    setEditingDest((prev) =>
+      prev
+        ? {
+            ...prev,
+            latitude: lat,
+            longitude: lng,
+            distance_km: est.distance_km,
+            travel_time_min: est.travel_time_min,
+          }
+        : prev
+    );
+
+    const warnings: string[] = [];
+    if (opts.isPlaceViewportFallback) {
+      warnings.push(
+        'URL tidak memuat pin presisi (!3d!4d) sehingga diambil dari posisi kamera peta (@lat,lng) — pastikan pin di peta sudah tepat atau klik kanan lokasi di Google Maps untuk menyalin koordinat.'
+      );
+    }
+    if (isOutsideSumbarBounds(lat, lng)) {
+      warnings.push(
+        'Titik koordinat terdeteksi di luar batas wilayah Sumatera Barat — periksa kembali link dan pilihan Kab/Kota.'
+      );
+    }
+
+    const baseMsg = `${opts.prefix}: ${lat}, ${lng} (±${est.distance_km} km / ${est.travel_time_min} mnt dari Padang)`;
+    if (warnings.length > 0) {
+      setMapsPasteStatus({ type: 'warning', text: `${baseMsg}. Perhatian: ${warnings.join(' ')}` });
+    } else {
+      setMapsPasteStatus({ type: 'success', text: baseMsg });
+    }
+  };
+
+  const handleApplyMapsPaste = async (rawOverride?: string) => {
     if (!editingDest) return;
-    const parsed = parseCoordinatesFromText(mapsPasteInput);
-    if (!parsed) {
+    const raw = (rawOverride ?? mapsPasteInput).trim();
+    if (!raw) {
       setMapsPasteStatus({
         type: 'error',
-        text: 'Format tidak dikenali. Tempel URL Google Maps (yang memuat @lat,lng) atau koordinat seperti -0.3056, 100.3692.',
+        text: 'Tempel tautan Google Maps (termasuk maps.app.goo.gl) atau koordinat seperti -0.3056, 100.3692.',
       });
       return;
     }
-    const lat = Number(parsed.lat.toFixed(6));
-    const lng = Number(parsed.lng.toFixed(6));
-    const est = estimateFromPadang(lat, lng);
-    setEditingDest({
-      ...editingDest,
-      latitude: lat,
-      longitude: lng,
-      distance_km: est.distance_km,
-      travel_time_min: est.travel_time_min,
-    });
-    setMapsPasteStatus({
-      type: 'success',
-      text: `Koordinat berhasil diekstrak: ${lat}, ${lng} (±${est.distance_km} km / ${est.travel_time_min} mnt dari Padang)`,
+
+    let sourceText = raw;
+    let parsed = parseCoordinatesFromText(sourceText);
+
+    // Dukung shortlink Google Maps (maps.app.goo.gl / goo.gl/maps) melalui resolver backend
+    const isShortlink = /^https?:\/\/(?:maps\.app\.goo\.gl|goo\.gl\/maps)\//i.test(raw);
+    if (!parsed && isShortlink) {
+      setResolvingMapsUrl(true);
+      setMapsPasteStatus(null);
+      try {
+        const resolved = await resolveGoogleMapsUrl(raw);
+        if (resolved) {
+          sourceText = resolved;
+          parsed = parseCoordinatesFromText(resolved);
+        }
+      } finally {
+        setResolvingMapsUrl(false);
+      }
+    }
+
+    if (!parsed) {
+      setMapsPasteStatus({
+        type: 'error',
+        text: isShortlink
+          ? 'Gagal mengurai tautan singkat Google Maps. Pastikan server backend aktif atau salin koordinat langsung dari Google Maps.'
+          : 'Format tidak dikenali. Tempel URL Google Maps (yang memuat !3d!4d, @lat,lng, atau maps.app.goo.gl) atau koordinat seperti -0.3056, 100.3692.',
+      });
+      return;
+    }
+
+    applyExtractedCoordinates(parsed.lat, parsed.lng, {
+      prefix: 'Koordinat berhasil diekstrak',
+      isPlaceViewportFallback:
+        parsed.source === 'viewport' && /\/maps\/place\//i.test(sourceText),
     });
   };
 
@@ -435,30 +574,21 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
     setMapsPasteStatus(null);
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        const lat = Number(pos.coords.latitude.toFixed(6));
-        const lng = Number(pos.coords.longitude.toFixed(6));
-        const est = estimateFromPadang(lat, lng);
-        setEditingDest((prev) =>
-          prev
-            ? {
-                ...prev,
-                latitude: lat,
-                longitude: lng,
-                distance_km: est.distance_km,
-                travel_time_min: est.travel_time_min,
-              }
-            : prev
-        );
-        setMapsPasteStatus({
-          type: 'success',
-          text: `Koordinat GPS perangkat diambil: ${lat}, ${lng} (±${est.distance_km} km / ${est.travel_time_min} mnt dari Padang)`,
+        applyExtractedCoordinates(pos.coords.latitude, pos.coords.longitude, {
+          prefix: 'Koordinat GPS perangkat diambil',
         });
         setLocatingGps(false);
       },
-      () => {
+      (geoErr) => {
+        const reason =
+          geoErr.code === geoErr.PERMISSION_DENIED
+            ? 'Izin lokasi browser ditolak.'
+            : geoErr.code === geoErr.TIMEOUT
+            ? 'Waktu tunggu pencarian GPS habis.'
+            : 'Lokasi perangkat tidak tersedia.';
         setMapsPasteStatus({
           type: 'error',
-          text: 'Gagal mengambil lokasi perangkat. Pastikan izin lokasi browser aktif.',
+          text: `Gagal mengambil lokasi perangkat (${reason})`,
         });
         setLocatingGps(false);
       },
@@ -473,7 +603,10 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
     }, 0);
     const newId = `dest-${String(maxNum + 1).padStart(3, '0')}`;
     setIsNewDest(true);
+    setEditingOrigin('directory');
+    setNotifyNearby(true);
     setEditorTab('A');
+    setEditorError('');
     setMapsPasteInput('');
     setMapsPasteStatus(null);
     const defaultLat = -0.3056;
@@ -554,9 +687,14 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
     });
   };
 
-  const handleOpenEditModal = (dest: Destination) => {
+  const handleOpenEditModal = (
+    dest: Destination,
+    origin: 'directory' | 'submission' = 'directory'
+  ) => {
     setIsNewDest(false);
+    setEditingOrigin(origin);
     setEditorTab('A');
+    setEditorError('');
     setMapsPasteInput('');
     setMapsPasteStatus(null);
     const matchedCat =
@@ -671,9 +809,10 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
 
   const handleSaveEditorForm = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingDest) return;
+    if (!editingDest || isSaving) return;
     if (!isStepAComplete(editingDest)) {
       setEditorTab('A');
+      setEditorError('Lengkapi Nama Destinasi dan Deskripsi di Bagian A terlebih dahulu.');
       showToast?.('Lengkapi Nama Destinasi dan Deskripsi di Bagian A terlebih dahulu.', 'warning');
       return;
     }
@@ -684,14 +823,28 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
     }
     if (isNewDest && !isStepBComplete(editingDest)) {
       setEditorTab('B');
+      setEditorError('Lengkapi seluruh 4 Indikator Medan di Bagian B sebelum menyimpan.');
       showToast?.('Lengkapi seluruh 4 Indikator Medan di Bagian B sebelum menyimpan.', 'warning');
       return;
     }
     if (isNewDest && !isStepCComplete(editingDest)) {
       setEditorTab('C');
+      setEditorError('Isi minimal 1 panduan etika/aturan di Bagian C sebelum menyimpan.');
       showToast?.('Isi minimal 1 panduan etika/aturan di Bagian C sebelum menyimpan.', 'warning');
       return;
     }
+    if (!Number.isFinite(editingDest.latitude) || !Number.isFinite(editingDest.longitude)) {
+      setEditorTab('A');
+      setEditorError('Koordinat GPS (Latitude & Longitude) wajib diisi dengan angka valid.');
+      return;
+    }
+    const coverImage = (editingDest.cover_image || '').trim();
+    if (!coverImage) {
+      setEditorTab('C');
+      setEditorError('Foto sampul destinasi wajib diisi atau diunggah sebelum menyimpan.');
+      return;
+    }
+    setEditorError('');
 
     const matchedCat =
       destCategories.find(
@@ -711,6 +864,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
 
     const finalDest: Destination = {
       ...editingDest,
+      cover_image: coverImage,
       category: matchedCat?.name || editingDest.category,
       category_id: matchedCat?.id || editingDest.category_id,
       province: editingDest.province || 'Sumatera Barat',
@@ -729,29 +883,58 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
       updated_at: new Date().toISOString(),
     };
 
-    await onSaveDestination(
-      finalDest,
-      isNewDest
-        ? `Destinasi baru "${finalDest.name}" (${finalDest.city_regency}) berhasil ditambahkan dan disinkronkan.`
-        : `Perubahan destinasi "${finalDest.name}", 4 Indikator Medan, dan Tips Menjaga Tempat berhasil disimpan.`
-    );
+    setIsSaving(true);
+    try {
+      const statusLower = (finalDest.verification_status || '').trim().toLowerCase();
+      const isNonPublishedSubmission =
+        !isNewDest &&
+        editingOrigin === 'submission' &&
+        (statusLower === 'pending' || statusLower === 'rejected');
 
-    if (isNewDest && sendNewPopupNotif) {
-      NotifikasiRepo.broadcastNewDestination(finalDest, {
-        scope: notifScope,
-        province: finalDest.province || 'Sumatera Barat',
-        radiusKm: notifRadiusKm,
-      });
-      showToast(
-        `Pop-Up Lokasi Baru dipicu (${
-          notifScope === 'radius'
-            ? `Radius ${notifRadiusKm} km`
-            : `Provinsi ${finalDest.province || 'Sumatera Barat'}`
-        }).`,
-        'info'
-      );
+      if (isNonPublishedSubmission) {
+        const res = await updateSubmissionDestinationAdmin(finalDest);
+        if (res.ok && res.syncedRemote) {
+          setEditingDest(null);
+          setSubmissionsRefreshTick((t) => t + 1);
+          showToast(
+            `Perubahan usulan "${finalDest.name}" berhasil disimpan di server backend.`,
+            'success'
+          );
+        } else {
+          setEditorError(res.message);
+          showToast(`Gagal menyimpan perubahan usulan: ${res.message}`, 'error');
+        }
+      } else {
+        await onSaveDestination(
+          finalDest,
+          isNewDest
+            ? `Destinasi baru "${finalDest.name}" (${finalDest.city_regency}) berhasil ditambahkan dan disinkronkan.`
+            : `Perubahan destinasi "${finalDest.name}", 4 Indikator Medan, dan Tips Menjaga Tempat berhasil disimpan.`,
+          isNewDest
+            ? { isNew: true, notifyNearby, notifyRadiusKm }
+            : { isNew: false }
+        );
+        if (isNewDest && sendNewPopupNotif) {
+          NotifikasiRepo.broadcastNewDestination(finalDest, {
+            scope: notifScope,
+            province: finalDest.province || 'Sumatera Barat',
+            radiusKm: notifRadiusKm,
+          });
+          showToast(
+            `Pop-Up Lokasi Baru dipicu (${
+              notifScope === 'radius'
+                ? `Radius ${notifRadiusKm} km`
+                : `Provinsi ${finalDest.province || 'Sumatera Barat'}`
+            }).`,
+            'info'
+          );
+        }
+        setEditingDest(null);
+        setSubmissionsRefreshTick((t) => t + 1);
+      }
+    } finally {
+      setIsSaving(false);
     }
-    setEditingDest(null);
   };
 
   const handleAddTipRow = () => {
@@ -845,8 +1028,6 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
               key: 'ugc_submissions',
               label: 'Usulan Destinasi',
               icon: <img src="/assets/icons/ikon-kategori/cat_usul.png" alt="" className="w-4 h-4 object-contain shrink-0" />,
-              count: NewTourRepo.getAll().filter((n) => n.status === 'pending').length,
-              highlight: NewTourRepo.getAll().some((n) => n.status === 'pending') ? ('warning' as const) : ('none' as const),
             },
             { key: 'reviews_moderation', label: 'Ulasan & Kondisi Lapangan', icon: <MessageSquare className="w-3.5 h-3.5" /> },
             {
@@ -1051,31 +1232,41 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
             <div
               role="status"
               aria-live="polite"
-              className="mt-3.5 pt-3.5 border-t border-[#234B24]/10 flex flex-wrap items-center justify-between gap-2 text-xs text-[#4A5248]"
+              className="mt-3.5 pt-3.5 border-t border-[#234B24]/10 flex flex-wrap items-center justify-between gap-3 text-xs text-[#4A5248]"
             >
-              <span>
-                Menampilkan{' '}
-                <strong className="text-[#1B1F1A]">{filteredAndSortedDestinations.length}</strong>{' '}
-                dari <strong>{destinations.length}</strong> destinasi terdaftar
-              </span>
+              <div className="flex flex-wrap items-center gap-3">
+                <span>
+                  Menampilkan{' '}
+                  <strong className="text-[#1B1F1A]">{filteredAndSortedDestinations.length}</strong>{' '}
+                  dari <strong>{destinations.length}</strong> destinasi terdaftar
+                </span>
 
-              {(searchQuery ||
-                selectedRegency !== 'Semua Kab/Kota' ||
-                selectedCategory !== 'Semua Kategori' ||
-                selectedCrowd !== 'Semua') && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSearchQuery('');
-                      setSelectedRegency('Semua Kab/Kota');
-                      setSelectedCategory('Semua Kategori');
-                      setSelectedCrowd('Semua');
-                    }}
-                    className="text-xs font-bold text-[#F26B4B] hover:underline"
-                  >
-                    Atur Ulang Semua Filter
-                  </button>
-                )}
+                {(searchQuery ||
+                  selectedRegency !== 'Semua Kab/Kota' ||
+                  selectedCategory !== 'Semua Kategori' ||
+                  selectedCrowd !== 'Semua') && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSearchQuery('');
+                        setSelectedRegency('Semua Kab/Kota');
+                        setSelectedCategory('Semua Kategori');
+                        setSelectedCrowd('Semua');
+                      }}
+                      className="text-xs font-bold text-[#F26B4B] hover:underline"
+                    >
+                      Atur Ulang Semua Filter
+                    </button>
+                  )}
+              </div>
+
+              <DiscoveryRadiusControl
+                compact
+                label="Radius Push & Beranda:"
+                radiusKm={notifyRadiusKm}
+                onChange={setNotifyRadiusKm}
+                showToast={showToast}
+              />
             </div>
           </search>
 
@@ -1181,11 +1372,15 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                             <div className="flex flex-wrap items-center gap-1.5">
                               {renderWeatherBadge(dest)}
                             </div>
-                            {dest.contributors && dest.contributors.length > 0 && (
+                            {dest.contributors && dest.contributors.length > 0 ? (
                               <div className="text-[10px] font-bold text-[#234B24] bg-[#E4E9DA]/80 border border-[#CFD8BE] rounded-lg px-2 py-0.5 inline-block">
                                 Diusulkan oleh: {dest.contributors.map((c) => c.name).join(', ')}
                               </div>
-                            )}
+                            ) : (dest.contributor_name || dest.submitted_by_user_id) ? (
+                              <div className="text-[10px] font-bold text-[#234B24] bg-[#E4E9DA]/80 border border-[#CFD8BE] rounded-lg px-2 py-0.5 inline-block">
+                                Diusulkan oleh: {dest.contributor_name || dest.submitted_by_user_id}
+                              </div>
+                            ) : null}
                           </div>
                         </div>
                       </th>
@@ -1411,7 +1606,10 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                           <button
                             type="button"
                             aria-label={`Hapus destinasi ${dest.name}`}
-                            onClick={() => setDeletingDest(dest)}
+                            onClick={() => {
+                              setDeletingOrigin('directory');
+                              setDeletingDest(dest);
+                            }}
                             title="Hapus Destinasi"
                             className="min-h-[36px] p-2 rounded-xl bg-[#F26B4B]/10 hover:bg-[#F26B4B] hover:text-white text-[#D95637] border border-[#F26B4B]/20 transition"
                           >
@@ -1451,6 +1649,13 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
       {activeSubTab === 'ugc_submissions' && (
         <UgcSubmissionsSubTab
           onRefreshDestinations={onRefresh}
+          onEditSubmission={(dest) => handleOpenEditModal(dest, 'submission')}
+          onViewSubmission={(dest) => setViewingDest(dest)}
+          onDeleteSubmission={(dest) => {
+            setDeletingOrigin('submission');
+            setDeletingDest(dest);
+          }}
+          refreshKey={submissionsRefreshTick}
           showToast={showToast}
         />
       )}
@@ -1470,6 +1675,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
       >
         {editingDest && (
           <form
+            noValidate
             onSubmit={handleSaveEditorForm}
             className="bg-[#F6F3EC] text-[#1B1F1A] rounded-[28px] border border-[#CFD8BE] shadow-2xl overflow-hidden max-h-[90vh] flex flex-col"
           >
@@ -1542,6 +1748,14 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
             </div>
 
             <div className="flex-1 min-h-0 overflow-y-auto p-6 space-y-5">
+              {editorError && (
+                <div
+                  role="alert"
+                  className="p-3.5 rounded-2xl bg-[#F26B4B]/15 border border-[#F26B4B]/40 text-xs font-bold text-[#9A2E17]"
+                >
+                  {editorError}
+                </div>
+              )}
               {/* PANEL A */}
               <div role="tabpanel" aria-labelledby="editor-tab-A" hidden={editorTab !== 'A'}>
                 <div className="space-y-5">
@@ -1652,7 +1866,9 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                         required
                         value={editingDest.latitude}
                         onChange={(e) => {
+                          if (e.target.value.trim() === '') return;
                           const lat = Number(e.target.value);
+                          if (!Number.isFinite(lat)) return;
                           const est = estimateFromPadang(lat, editingDest.longitude);
                           setEditingDest({
                             ...editingDest,
@@ -1676,7 +1892,9 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                         required
                         value={editingDest.longitude}
                         onChange={(e) => {
+                          if (e.target.value.trim() === '') return;
                           const lng = Number(e.target.value);
+                          if (!Number.isFinite(lng)) return;
                           const est = estimateFromPadang(editingDest.latitude, lng);
                           setEditingDest({
                             ...editingDest,
@@ -1786,43 +2004,37 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                             if (mapsPasteStatus) setMapsPasteStatus(null);
                           }}
                           onPaste={(e) => {
-                            const pasted = e.clipboardData.getData('text');
-                            const parsed = parseCoordinatesFromText(pasted);
-                            if (parsed) {
+                            const pasted = e.clipboardData.getData('text').trim();
+                            if (
+                              parseCoordinatesFromText(pasted) ||
+                              /^https?:\/\/(?:maps\.app\.goo\.gl|goo\.gl\/maps)\//i.test(pasted)
+                            ) {
                               e.preventDefault();
-                              const lat = Number(parsed.lat.toFixed(6));
-                              const lng = Number(parsed.lng.toFixed(6));
-                              const est = estimateFromPadang(lat, lng);
                               setMapsPasteInput(pasted);
-                              setEditingDest({
-                                ...editingDest,
-                                latitude: lat,
-                                longitude: lng,
-                                distance_km: est.distance_km,
-                                travel_time_min: est.travel_time_min,
-                              });
-                              setMapsPasteStatus({
-                                type: 'success',
-                                text: `Koordinat otomatis terisi: ${lat}, ${lng} (±${est.distance_km} km / ${est.travel_time_min} mnt dari Padang)`,
-                              });
+                              void handleApplyMapsPaste(pasted);
                             }
                           }}
-                          placeholder="Tempel link Google Maps (contoh: .../@-0.3056,100.3692,17z) atau -0.3056, 100.3692"
+                          placeholder="Tempel link Google Maps (maps.app.goo.gl / !3d!4d / @lat,lng) atau -0.3056, 100.3692"
                           className="flex-1 min-h-[42px] px-3.5 py-2 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] text-xs font-mono"
                         />
                         <button
                           type="button"
-                          onClick={handleApplyMapsPaste}
-                          className="min-h-[42px] px-4 py-2 rounded-xl bg-[#234B24] text-white text-xs font-bold hover:bg-[#1b3a1c] transition shrink-0"
+                          disabled={resolvingMapsUrl}
+                          onClick={() => void handleApplyMapsPaste()}
+                          className="min-h-[42px] px-4 py-2 rounded-xl bg-[#234B24] text-white text-xs font-bold hover:bg-[#1b3a1c] disabled:opacity-60 transition shrink-0"
                         >
-                          Ekstrak Koordinat
+                          {resolvingMapsUrl ? 'Mengurai...' : 'Ekstrak Koordinat'}
                         </button>
                       </div>
 
                       {mapsPasteStatus && (
                         <p
                           className={`text-xs font-semibold ${
-                            mapsPasteStatus.type === 'success' ? 'text-[#1E9E5A]' : 'text-red-600'
+                            mapsPasteStatus.type === 'success'
+                              ? 'text-[#1E9E5A]'
+                              : mapsPasteStatus.type === 'warning'
+                              ? 'text-amber-700'
+                              : 'text-red-600'
                           }`}
                         >
                           {mapsPasteStatus.text}
@@ -1988,6 +2200,68 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                       placeholder="Tuliskan daya tarik utama, sejarah nagari, dan keunikan alam..."
                       className="p-3.5 rounded-2xl bg-white border border-[#767676] text-sm"
                     />
+                  </div>
+
+                  <div className="p-4 rounded-2xl bg-white border border-[#234B24]/20 space-y-3">
+                    {isNewDest ? (
+                      <>
+                        <label
+                          htmlFor="dest-notify-nearby"
+                          className="flex items-start gap-2.5 cursor-pointer"
+                        >
+                          <input
+                            id="dest-notify-nearby"
+                            type="checkbox"
+                            checked={notifyNearby}
+                            onChange={(e) => setNotifyNearby(e.target.checked)}
+                            className="mt-0.5 w-4 h-4 accent-[#234B24]"
+                          />
+                          <div className="flex-1">
+                            <span className="text-xs font-extrabold text-[#234B24] inline-flex items-center gap-1.5">
+                              <Bell className="w-3.5 h-3.5 text-[#F26B4B]" aria-hidden="true" />
+                              <span>Kirim Push Notifikasi ke Wisatawan Sekitar</span>
+                            </span>
+                            <p className="text-[11px] text-[#4A5248] mt-0.5 leading-relaxed">
+                              Kirim pengumuman otomatis ke pengguna WISGO yang berada dalam radius tertentu dari koordinat destinasi baru ini.
+                            </p>
+                          </div>
+                        </label>
+
+                        {notifyNearby && (
+                          <DiscoveryRadiusControl
+                            label="Radius Notifikasi & Beranda:"
+                            radiusKm={notifyRadiusKm}
+                            onChange={setNotifyRadiusKm}
+                            showToast={showToast}
+                          />
+                        )}
+
+                        {notifyNearby && !backendOnline && (
+                          <p className="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
+                            Server backend sedang luring — destinasi akan tersimpan lokal, namun push notifikasi TIDAK akan dikirim hingga server aktif.
+                          </p>
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        <div className="space-y-0.5">
+                          <span className="text-xs font-extrabold text-[#234B24] inline-flex items-center gap-1.5">
+                            <Bell className="w-3.5 h-3.5 text-[#F26B4B]" aria-hidden="true" />
+                            <span>Jarak Notifikasi &amp; Penemuan Beranda (Global)</span>
+                          </span>
+                          <p className="text-[11px] text-[#4A5248] leading-relaxed">
+                            Mengatur batas radius (km) untuk Popup Beranda, Showcase, dan Lonceng Notifikasi. Push FCM hanya dikirim 1× saat destinasi baru terbit.
+                          </p>
+                        </div>
+
+                        <DiscoveryRadiusControl
+                          label="Radius Notifikasi & Beranda:"
+                          radiusKm={notifyRadiusKm}
+                          onChange={setNotifyRadiusKm}
+                          showToast={showToast}
+                        />
+                      </>
+                    )}
                   </div>
                 </div>
               </div>
@@ -2421,10 +2695,12 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                       <div className="space-y-3">
                         <ImageDropzone
                           label="Foto Sampul Utama Destinasi"
+                          required
                           value={editingDest.cover_image}
-                          onChange={(dataUrl) =>
-                            setEditingDest({ ...editingDest, cover_image: dataUrl })
-                          }
+                          onChange={(dataUrl) => {
+                            setEditorError('');
+                            setEditingDest({ ...editingDest, cover_image: dataUrl });
+                          }}
                           onClear={() => setEditingDest({ ...editingDest, cover_image: '' })}
                           helperText="Unggah foto lanskap (JPG, PNG, WebP)."
                         />
@@ -2603,19 +2879,21 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                   return (
                     <button
                       type="submit"
-                      disabled={!newDestReady}
+                      disabled={isSaving || !newDestReady}
                       title={
                         newDestReady
                           ? undefined
                           : 'Lengkapi seluruh isian dari Bagian A sampai Bagian C (Tahap 3) terlebih dahulu'
                       }
                       className={`min-h-[46px] px-7 rounded-pill text-sm font-bold shadow-md transition ${
-                        newDestReady
+                        !isSaving && newDestReady
                           ? 'bg-[#234B24] hover:bg-[#1B3B1C] text-[#F6F3EC]'
                           : 'bg-[#CFD8BE] text-[#4A5248] cursor-not-allowed opacity-75 shadow-none'
                       }`}
                     >
-                      {isNewDest
+                      {isSaving
+                        ? 'Menyimpan...'
+                        : isNewDest
                         ? editorTab === 'C'
                           ? 'Simpan Destinasi Baru'
                           : `Selesaikan Tahap 3 (${editorTab === 'A' ? '1/3' : '2/3'})`
@@ -2682,22 +2960,31 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
               <p className="text-sm text-[#1B1F1A] leading-relaxed">{viewingDest.description}</p>
 
               {/* Kredit Kontributor Komunitas ("Diusulkan oleh") */}
-              {viewingDest.contributors && viewingDest.contributors.length > 0 && (
+              {((viewingDest.contributors && viewingDest.contributors.length > 0) ||
+                viewingDest.contributor_name ||
+                viewingDest.submitted_by_user_id) && (
                 <div className="p-4 rounded-2xl bg-[#E4E9DA]/70 border border-[#234B24]/20 space-y-2.5">
                   <div className="text-xs font-extrabold text-[#234B24] flex items-center gap-1.5">
                     <Sparkles className="w-4 h-4 text-[#F26B4B]" />
                     <span>Kontributor Komunitas (Diusulkan Oleh)</span>
                   </div>
                   <div className="flex flex-wrap gap-2">
-                    {viewingDest.contributors.map((c) => (
-                      <span
-                        key={`${c.submission_id}-${c.name}`}
-                        className="px-3 py-1 rounded-full bg-white border border-[#234B24]/20 text-xs font-bold text-[#1B1F1A]"
-                      >
-                        {c.name}{' '}
-                        <span className="text-[#234B24] font-extrabold">({c.role})</span>
+                    {viewingDest.contributors && viewingDest.contributors.length > 0 ? (
+                      viewingDest.contributors.map((c) => (
+                        <span
+                          key={`${c.submission_id}-${c.name}`}
+                          className="px-3 py-1 rounded-full bg-white border border-[#234B24]/20 text-xs font-bold text-[#1B1F1A]"
+                        >
+                          {c.name}{' '}
+                          <span className="text-[#234B24] font-extrabold">({c.role})</span>
+                        </span>
+                      ))
+                    ) : (
+                      <span className="px-3 py-1 rounded-full bg-white border border-[#234B24]/20 text-xs font-bold text-[#1B1F1A]">
+                        {viewingDest.contributor_name || viewingDest.submitted_by_user_id}{' '}
+                        <span className="text-[#234B24] font-extrabold">(Pengusul Utama)</span>
                       </span>
-                    ))}
+                    )}
                   </div>
                   {viewingDest.gallery_images && viewingDest.gallery_images.length > 0 && (
                     <div className="pt-1">
@@ -2869,45 +3156,106 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
       <dialog
         ref={deleteDialogRef}
         aria-labelledby="delete-dest-title"
-        onClose={() => setDeletingDest(null)}
+        onClose={() => {
+          if (!isDeleting) setDeletingDest(null);
+        }}
         className="w-full max-w-md rounded-[28px] p-0 bg-transparent backdrop:bg-black/60"
       >
-        {deletingDest && (
-          <div className="bg-[#F6F3EC] text-[#1B1F1A] p-6 lg:p-7 rounded-[28px] border border-[#CFD8BE] shadow-2xl">
-            <h3 id="delete-dest-title" className="text-lg font-extrabold text-[#1B1F1A]">
-              Hapus Destinasi dari Direktori?
-            </h3>
-            <p className="mt-2 text-xs text-[#4A5248] leading-relaxed">
-              Apakah Anda yakin ingin menghapus destinasi{' '}
-              <strong className="text-[#1B1F1A]">{deletingDest.name}</strong> (
-              {deletingDest.city_regency}) beserta seluruh indikator medan, denah 2D, dan tarif resminya?
-            </p>
-            <div className="mt-6 flex items-center justify-end gap-3">
-              <button
-                type="button"
-                autoFocus
-                onClick={() => setDeletingDest(null)}
-                className="min-h-[44px] px-5 rounded-pill bg-white border border-[#767676] text-xs font-bold text-[#1B1F1A]"
-              >
-                Batal
-              </button>
-              <button
-                type="button"
-                onClick={async () => {
-                  const target = deletingDest;
-                  setDeletingDest(null);
-                  await onDeleteDestination(
-                    target,
-                    `Destinasi "${target.name}" berhasil dihapus dari direktori.`
-                  );
-                }}
-                className="min-h-[44px] px-5 rounded-pill bg-[#F26B4B] hover:bg-[#D95637] text-white text-xs font-bold shadow-sm transition"
-              >
-                Ya, Hapus Destinasi
-              </button>
+        {deletingDest && (() => {
+          const isRejectedSub =
+            deletingOrigin === 'submission' &&
+            (deletingDest.verification_status || '').toLowerCase() === 'rejected';
+          const isApprovedSub = deletingOrigin === 'submission' && !isRejectedSub;
+
+          const dialogTitle = isRejectedSub
+            ? 'Hapus Riwayat Usulan Ditolak?'
+            : isApprovedSub
+            ? 'Hapus Usulan yang Sudah Disetujui?'
+            : 'Hapus Destinasi dari Direktori?';
+
+          return (
+            <div className="bg-[#F6F3EC] text-[#1B1F1A] p-6 lg:p-7 rounded-[28px] border border-[#CFD8BE] shadow-2xl">
+              <h3 id="delete-dest-title" className="text-lg font-extrabold text-[#1B1F1A]">
+                {dialogTitle}
+              </h3>
+              <p className="mt-2 text-xs text-[#4A5248] leading-relaxed">
+                {isRejectedSub ? (
+                  <>
+                    Apakah Anda yakin ingin menghapus permanen riwayat usulan{' '}
+                    <strong className="text-[#1B1F1A]">{deletingDest.name}</strong> (
+                    {deletingDest.city_regency}) dari database? Data ini juga akan hilang dari daftar riwayat usulan pengaju di aplikasi mobile.
+                  </>
+                ) : isApprovedSub ? (
+                  <>
+                    Apakah Anda yakin ingin menghapus permanen{' '}
+                    <strong className="text-[#1B1F1A]">{deletingDest.name}</strong> (
+                    {deletingDest.city_regency})? Karena usulan ini sudah disetujui, penghapusan permanen akan sekaligus menghapus destinasi ini dari{' '}
+                    <strong>Direktori Destinasi</strong>, aplikasi mobile wisatawan, dan riwayat pengusul.
+                  </>
+                ) : (
+                  <>
+                    Apakah Anda yakin ingin menghapus destinasi{' '}
+                    <strong className="text-[#1B1F1A]">{deletingDest.name}</strong> (
+                    {deletingDest.city_regency}) beserta seluruh indikator medan, denah 2D, dan tarif resminya?
+                  </>
+                )}
+              </p>
+              <div className="mt-6 flex items-center justify-end gap-3">
+                <button
+                  type="button"
+                  autoFocus
+                  disabled={isDeleting}
+                  onClick={() => setDeletingDest(null)}
+                  className="min-h-[44px] px-5 rounded-pill bg-white border border-[#767676] text-xs font-bold text-[#1B1F1A] disabled:opacity-60"
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  disabled={isDeleting}
+                  onClick={async () => {
+                    const target = deletingDest;
+                    if (deletingOrigin === 'submission') {
+                      setIsDeleting(true);
+                      try {
+                        const res = await deleteSubmissionDestinationAdmin(target.id);
+                        if (res.ok && res.syncedRemote) {
+                          setDeletingDest(null);
+                          setSubmissionsRefreshTick((t) => t + 1);
+                          if (!isRejectedSub) {
+                            onRefresh();
+                          }
+                          showToast(
+                            `Usulan "${target.name}" berhasil dihapus permanen.`,
+                            'info'
+                          );
+                        } else {
+                          showToast(
+                            `Gagal menghapus usulan "${target.name}": ${res.message}`,
+                            'error'
+                          );
+                        }
+                      } finally {
+                        setIsDeleting(false);
+                      }
+                      return;
+                    }
+
+                    setDeletingDest(null);
+                    await onDeleteDestination(
+                      target,
+                      `Destinasi "${target.name}" berhasil dihapus dari direktori.`
+                    );
+                    setSubmissionsRefreshTick((t) => t + 1);
+                  }}
+                  className="min-h-[44px] px-5 rounded-pill bg-[#F26B4B] hover:bg-[#D95637] disabled:opacity-60 text-white text-xs font-bold shadow-sm transition"
+                >
+                  {isDeleting ? 'Menghapus...' : 'Ya, Hapus Permanen'}
+                </button>
+              </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
       </dialog>
 
       <CategoryManagerModal

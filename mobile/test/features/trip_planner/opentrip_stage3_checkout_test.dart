@@ -1,0 +1,278 @@
+import 'dart:convert';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:rancakin_mobile/core/models/user_profile.dart';
+import 'package:rancakin_mobile/core/network/api_client.dart';
+import 'package:rancakin_mobile/core/network/api_config.dart';
+import 'package:rancakin_mobile/core/widgets/auth_guard_dialog.dart';
+import 'package:rancakin_mobile/features/trip_planner/models/open_trip_model.dart';
+import 'package:rancakin_mobile/features/trip_planner/presentation/widgets/open_trip_card.dart';
+import 'package:rancakin_mobile/features/trip_planner/presentation/widgets/open_trip_payment_sheet.dart';
+import 'package:rancakin_mobile/features/trip_planner/services/trip_eticket_store.dart';
+
+void main() {
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    ApiClient.testHttpClient = null;
+    ApiConfig.clearAuth();
+  });
+
+  tearDown(() {
+    ApiClient.testHttpClient = null;
+    ApiConfig.clearAuth();
+  });
+
+  OpenTripItem buildLiveTrip({
+    String id = 'srv-trip-1',
+    int quotaFilled = 1,
+  }) {
+    return OpenTripItem(
+      id: id,
+      hostUserId: 'usr-host-10',
+      destinationId: 'dest-stage3-harau',
+      isLive: true,
+      title: 'Eksplorasi Lembah Harau',
+      singleDestination: 'Lembah Harau',
+      category: 'Alam & Geopark',
+      coverUrl: 'https://example.com/harau.jpg',
+      departureDate: '12 Des 2026',
+      returnDate: '12 Des 2026',
+      departureTime: '06.30 WIB',
+      duration: '1 Hari',
+      meetingPointName: 'Gerbang Harau',
+      meetingPointAddress: 'Lima Puluh Kota',
+      meetingPointLat: -0.1095,
+      meetingPointLng: 100.6721,
+      googleMapsUrl: 'https://maps.google.com/?q=-0.1095,100.6721',
+      pricePerPerson: 150000,
+      quotaMax: 8,
+      quotaFilled: quotaFilled,
+      verificationStatus: TripVerificationStatus.approved,
+      organizer: const VerifiedOrganizer(
+        id: 'usr-host-10',
+        name: 'Host Minang',
+        licenseNumber: 'WISGO-01',
+        ktpStatus: 'Terverifikasi',
+        phone: '0812000000',
+        organizationName: 'Komunitas WISGO',
+      ),
+      offlineRules: const [],
+      itinerary: const [],
+      readinessChecklist: const [],
+      jobdeskList: const [],
+      packingList: const [],
+      messages: const [],
+    );
+  }
+
+  group('Stage 3 — Join AuthGuard & 1-Step Atomic Checkout', () {
+    testWidgets(
+      'Guest tapping Daftar & Bayar on OpenTripCard triggers AuthGuardDialog',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(800, 1000));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final trip = buildLiveTrip();
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: OpenTripCard(
+                  trip: trip,
+                  isOfflineMode: false,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final btn = find.text('Daftar & Bayar');
+        await tester.ensureVisible(btn);
+        await tester.tap(btn);
+        await tester.pumpAndSettle();
+
+        expect(find.byType(AuthGuardDialog), findsOneWidget);
+        expect(find.byType(OpenTripPaymentSheet), findsNothing);
+      },
+    );
+
+    testWidgets(
+      '1-step checkout executes create then confirm atomically and saves server E-Ticket',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(800, 1000));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        ApiConfig.setAuthSession(
+          token: 'jwt-stage3-user',
+          user: const UserProfile(
+            id: 'usr-p-99',
+            phoneNumber: '628123456789',
+            fullName: 'Siti Rahma',
+            role: 'tourist',
+          ),
+        );
+
+        final callOrder = <String>[];
+        Map<String, dynamic>? createBody;
+        ApiClient.testHttpClient = MockClient((request) async {
+          if (request.method == 'POST' &&
+              request.url.path == '/api/v1/community/shared-trips/srv-trip-1/payments') {
+            callOrder.add('create');
+            createBody = jsonDecode(request.body) as Map<String, dynamic>;
+            return http.Response(
+              jsonEncode({
+                'status': 'success',
+                'message': 'Checkout dibuat',
+                'data': {
+                  'payment': {
+                    'id': 'pay-555',
+                    'status': 'PENDING_PAYMENT',
+                    'payment_method': createBody!['payment_method'],
+                  },
+                },
+              }),
+              201,
+            );
+          }
+          if (request.method == 'POST' &&
+              request.url.path ==
+                  '/api/v1/community/shared-trips/srv-trip-1/payments/pay-555/confirm') {
+            callOrder.add('confirm');
+            return http.Response(
+              jsonEncode({
+                'status': 'success',
+                'message': 'Pembayaran terkonfirmasi',
+                'data': {
+                  'payment': {
+                    'id': 'pay-555',
+                    'status': 'ESCROW_LOCKED',
+                    'qr_ticket_code': 'TKT-ESCROW-555',
+                  },
+                  'trip': {
+                    'id': 'srv-trip-1',
+                    'available_seats': 7,
+                  },
+                },
+              }),
+              200,
+            );
+          }
+          return http.Response('{}', 404);
+        });
+
+        final trip = buildLiveTrip(id: 'srv-trip-1', quotaFilled: 1);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: OpenTripPaymentSheet(
+                trip: trip,
+                isOfflineMode: false,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final vaOption = find.text('Virtual Account');
+        await tester.ensureVisible(vaOption);
+        await tester.tap(vaOption);
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byType(Checkbox));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Bayar Sekarang'));
+        await tester.pumpAndSettle();
+
+        expect(callOrder, ['create', 'confirm']);
+        expect(createBody, isNotNull);
+        expect(createBody!['payment_method'], 'VIRTUAL_ACCOUNT');
+        expect(createBody!['seats'], 1);
+
+        expect(find.text('Pembayaran Berhasil'), findsOneWidget);
+        expect(find.text('TKT-ESCROW-555'), findsOneWidget);
+        expect(trip.isCurrentUserJoined, isTrue);
+        expect(trip.isRegisteredAndPaid, isTrue);
+        expect(trip.quotaFilled, 2);
+        expect(TripETicketStore.instance.findByCode('TKT-ESCROW-555'), isNotNull);
+      },
+    );
+
+    testWidgets(
+      'Partial confirm 400 error keeps checkout open, displays error, and avoids local mutation',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(800, 1000));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        ApiConfig.setAuthSession(
+          token: 'jwt-stage3-user',
+          user: const UserProfile(
+            id: 'usr-p-99',
+            phoneNumber: '628123456789',
+            fullName: 'Siti Rahma',
+            role: 'tourist',
+          ),
+        );
+
+        ApiClient.testHttpClient = MockClient((request) async {
+          if (request.method == 'POST' &&
+              request.url.path == '/api/v1/community/shared-trips/srv-trip-2/payments') {
+            return http.Response(
+              jsonEncode({
+                'status': 'success',
+                'data': {
+                  'payment': {'id': 'pay-err-1', 'status': 'PENDING_PAYMENT'},
+                },
+              }),
+              201,
+            );
+          }
+          if (request.method == 'POST' &&
+              request.url.path ==
+                  '/api/v1/community/shared-trips/srv-trip-2/payments/pay-err-1/confirm') {
+            return http.Response(
+              jsonEncode({
+                'status': 'error',
+                'message': 'Kursi Open Trip baru saja habis',
+              }),
+              400,
+            );
+          }
+          return http.Response('{}', 404);
+        });
+
+        final ticketsBefore = TripETicketStore.instance.tickets.length;
+        final trip = buildLiveTrip(id: 'srv-trip-2', quotaFilled: 1);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: OpenTripPaymentSheet(
+                trip: trip,
+                isOfflineMode: false,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byType(Checkbox));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Bayar Sekarang'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Pembayaran Berhasil'), findsNothing);
+        expect(find.text('Kursi Open Trip baru saja habis'), findsOneWidget);
+        expect(trip.isCurrentUserJoined, isFalse);
+        expect(trip.isRegisteredAndPaid, isFalse);
+        expect(trip.quotaFilled, 1);
+        expect(TripETicketStore.instance.tickets.length, ticketsBefore);
+      },
+    );
+  });
+}

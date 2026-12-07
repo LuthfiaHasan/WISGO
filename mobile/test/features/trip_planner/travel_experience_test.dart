@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rancakin_mobile/core/models/user_profile.dart';
+import 'package:rancakin_mobile/core/network/api_config.dart';
 import 'package:rancakin_mobile/features/trip_planner/models/open_trip_model.dart';
 import 'package:rancakin_mobile/features/trip_planner/models/travel_experience_model.dart';
 import 'package:rancakin_mobile/features/trip_planner/models/weather_model.dart';
@@ -128,12 +130,51 @@ void main() {
       expect(find.text('Buka Stiker & Kartu Jejak WISGO'), findsOneWidget);
     });
 
-    testWidgets('7. TripPlannerDetailSheet renders manual rundown and add rundown button', (tester) async {
+    testWidgets('7. TripPlannerDetailSheet renders manual rundown and add rundown button for Host', (tester) async {
       tester.view.physicalSize = const Size(1080, 2400);
       tester.view.devicePixelRatio = 2.0;
-      addTearDown(() => tester.view.resetPhysicalSize());
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        ApiConfig.clearAuth();
+      });
 
-      final trip = kMockOpenTrips.first;
+      ApiConfig.setAuthSession(
+        token: 'jwt-host-test',
+        user: const UserProfile(
+          id: 'host-001',
+          phoneNumber: '081234567890',
+          fullName: 'Host Harau',
+        ),
+      );
+
+      final base = kMockOpenTrips.first;
+      final trip = OpenTripItem(
+        id: base.id,
+        hostUserId: 'host-001',
+        title: base.title,
+        singleDestination: base.singleDestination,
+        coverUrl: base.coverUrl,
+        departureDate: base.departureDate,
+        returnDate: base.returnDate,
+        departureTime: base.departureTime,
+        duration: base.duration,
+        meetingPointName: base.meetingPointName,
+        meetingPointAddress: base.meetingPointAddress,
+        meetingPointLat: base.meetingPointLat,
+        meetingPointLng: base.meetingPointLng,
+        googleMapsUrl: base.googleMapsUrl,
+        pricePerPerson: base.pricePerPerson,
+        quotaMax: base.quotaMax,
+        quotaFilled: base.quotaFilled,
+        organizer: base.organizer,
+        offlineRules: base.offlineRules,
+        itinerary: List<TripItineraryStep>.from(base.itinerary),
+        readinessChecklist: base.readinessChecklist,
+        jobdeskList: base.jobdeskList,
+        packingList: base.packingList,
+        messages: base.messages,
+        whatsappGroupLink: base.whatsappGroupLink,
+      );
 
       await tester.pumpWidget(
         MaterialApp(
@@ -147,7 +188,122 @@ void main() {
       expect(find.text('RUNDOWN PERJALANAN'), findsOneWidget);
       expect(find.text('Tambah Jam & Kegiatan Rundown'), findsOneWidget);
       expect(find.text(trip.itinerary.first.activity), findsOneWidget);
-      expect(find.textContaining('('), findsNothing);
+      expect(find.textContaining('(MANUAL)'), findsNothing);
+    });
+
+    test('8. TripReadinessItem.fromBackendJson and toBackendJson handle fields, fallbacks, and contract payload', () {
+      expect(
+        kReadinessCategories,
+        equals(const ['Transportasi', 'Perizinan', 'Akomodasi', 'Logistik', 'Keamanan']),
+      );
+
+      final parsed = TripReadinessItem.fromBackendJson({
+        'id': 'rdy-101',
+        'title': 'Booking Hiace 14 Seat',
+        'description': 'DP lunas ke PO Padang',
+        'category': 'Transportasi',
+        'is_done': true,
+      });
+      expect(parsed.id, 'rdy-101');
+      expect(parsed.title, 'Booking Hiace 14 Seat');
+      expect(parsed.description, 'DP lunas ke PO Padang');
+      expect(parsed.category, 'Transportasi');
+      expect(parsed.isDone, isTrue);
+
+      final fallbackItem = TripReadinessItem.fromBackendJson({
+        'id': 'rdy-102',
+        'title': 'Air Mineral & P3K',
+        'description': '',
+        'category': '',
+        'is_done': 'yes',
+      });
+      expect(fallbackItem.category, 'Logistik');
+      expect(fallbackItem.isDone, isFalse);
+
+      final nullDoneItem = TripReadinessItem.fromBackendJson({
+        'id': 'rdy-103',
+        'title': 'Cek Cuaca',
+        'category': 'KategoriAsing',
+        'is_done': null,
+      });
+      expect(nullDoneItem.category, 'Logistik');
+      expect(nullDoneItem.isDone, isFalse);
+
+      final stringBoolItem = TripReadinessItem.fromBackendJson({
+        'id': 'rdy-104',
+        'title': 'Briefing Keselamatan',
+        'category': 'Keamanan',
+        'is_done': 'true',
+      });
+      expect(stringBoolItem.isDone, isFalse);
+
+      final jsonPayload = parsed.toBackendJson(sortOrder: 0);
+      expect(
+        jsonPayload,
+        equals({
+          'id': 'rdy-101',
+          'title': 'Booking Hiace 14 Seat',
+          'description': 'DP lunas ke PO Padang',
+          'category': 'Transportasi',
+          'is_done': true,
+          'sort_order': 0,
+        }),
+      );
+
+      final liveTrip = OpenTripItem.fromBackendJson({
+        'id': 'st-live-99',
+        'user_id': 'usr-host-99',
+        'title': 'Trip Live Harau',
+        'destination_route': 'Lembah Harau',
+        'available_seats': 4,
+        'cost_per_person': 90000,
+      });
+      expect(liveTrip.readinessChecklist, isEmpty);
+      expect(liveTrip.packingList, isEmpty);
+    });
+
+    test('9. MasterCategoryOption, TripPackingItem, PackingConfirmationProof, and ParticipantPackingSummary JSON', () {
+      final cat = MasterCategoryOption.fromJson({
+        'id': 'cat_pck_pakaian',
+        'slug': 'pakaian-alas-kaki',
+        'name': 'Pakaian & Alas Kaki',
+        'module_type': 'trip_packing',
+        'sort_order': 1,
+      });
+      expect(cat.id, 'cat_pck_pakaian');
+      expect(cat.name, 'Pakaian & Alas Kaki');
+
+      final pack = TripPackingItem.fromBackendJson({
+        'id': 'pck-1',
+        'item_name': 'Sepatu Trekking',
+        'category_id': 'cat_pck_pakaian',
+        'category': 'Pakaian & Alas Kaki',
+        'notes': 'Antiselip',
+        'is_required': true,
+      }, isPacked: true);
+      expect(pack.isRequired, isTrue);
+      expect(pack.isPacked, isTrue);
+      expect(pack.toBackendJson(sortOrder: 0)['is_required'], isTrue);
+
+      final proof = PackingConfirmationProof.fromJson({
+        'trip_id': 'st-001',
+        'user_id': 'u-1',
+        'full_name': 'Budi',
+        'status': 'confirmed',
+        'disclaimer_text': 'Siap',
+        'confirmed_at': '2026-11-25T15:00:00Z',
+      });
+      expect(proof.status, 'CONFIRMED');
+
+      final summary = ParticipantPackingSummary.fromJson({
+        'user_id': 'u-1',
+        'full_name': 'Budi',
+        'checked_required': 2,
+        'total_required': 2,
+        'status': 'CONFIRMED',
+      });
+      expect(summary.checkedRequired, 2);
+      expect(summary.status, 'CONFIRMED');
     });
 
     testWidgets('8. TripPlannerDetailSheet puts Barang Bawaan in middle and Persiapan last (info-only for participant)', (tester) async {

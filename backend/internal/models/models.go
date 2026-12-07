@@ -102,19 +102,25 @@ type Destination struct {
 	DistanceKm    float64   `json:"distance_km"`     // Statistik Keputusan #1 (Jarak dari posisi user / Padang)
 	TravelTimeMin int       `json:"travel_time_min"` // Statistik Keputusan #2 (Estimasi waktu tempuh menit)
 	EstimatedCost float64   `json:"estimated_cost"`  // Statistik Keputusan #4 (Biaya tiket dasar resmi Perda)
-	IsHiddenGem        bool      `json:"is_hidden_gem"`   // Penanda wajib tampil kartu Tips Menjaga Tempat
-	VerificationStatus string    `json:"verification_status,omitempty"` // verified (default), pending (menunggu kurasi admin), rejected
-	QRPlacardCode      string    `json:"qr_placard_code,omitempty"`
-	OpeningHours       string    `json:"opening_hours,omitempty"`
-	SubRegion          string    `json:"sub_region,omitempty"`    // Contoh: Kec. Harau, Dekat Payakumbuh
-	DurationText       string    `json:"duration_text,omitempty"` // Contoh: 25 mnt dari Payakumbuh (3 jam dari Padang)
-	PerdaRef           string    `json:"perda_ref,omitempty"`     // Contoh: Perda Kab. Lima Puluh Kota • Retribusi Daerah
-	Rating             float64   `json:"rating"`                  // Contoh: 4.9
-	ReviewsCount       int       `json:"reviews_count"`           // Contoh: 310
-	WeatherStatus      string    `json:"weather_status,omitempty"` // Status cuaca ringkas (Poin 7)
+	IsHiddenGem        bool         `json:"is_hidden_gem"`   // Penanda wajib tampil kartu Tips Menjaga Tempat
+	VerificationStatus string       `json:"verification_status,omitempty"` // verified (default), pending (menunggu kurasi admin), rejected
+	VerifiedAt         *time.Time   `json:"verified_at,omitempty"`
+	NotificationSentAt *time.Time   `json:"notification_sent_at,omitempty"`
+	AdminNotes         string       `json:"admin_notes,omitempty"`
+	SubmittedByUserID  string       `json:"submitted_by_user_id,omitempty"`
+	ContributorName    string       `json:"contributor_name,omitempty"`
+	IsNew              bool         `json:"is_new,omitempty"`
+	QRPlacardCode      string       `json:"qr_placard_code,omitempty"`
+	OpeningHours       string       `json:"opening_hours,omitempty"`
+	SubRegion          string       `json:"sub_region,omitempty"`    // Contoh: Kec. Harau, Dekat Payakumbuh
+	DurationText       string       `json:"duration_text,omitempty"` // Contoh: 25 mnt dari Payakumbuh (3 jam dari Padang)
+	PerdaRef           string       `json:"perda_ref,omitempty"`     // Contoh: Perda Kab. Lima Puluh Kota • Retribusi Daerah
+	Rating             float64      `json:"rating"`                  // Contoh: 4.9
+	ReviewsCount       int          `json:"reviews_count"`           // Contoh: 310
+	WeatherStatus      string       `json:"weather_status,omitempty"` // Status cuaca ringkas (Poin 7)
 	Weather            *WeatherInfo `json:"weather,omitempty"`     // Data cuaca real-time per kota/kabupaten (Poin 7)
-	CreatedAt          time.Time `json:"created_at"`
-	UpdatedAt          time.Time `json:"updated_at"`
+	CreatedAt          time.Time    `json:"created_at"`
+	UpdatedAt          time.Time    `json:"updated_at"`
 
 	// Relasi Sprint 1 & Sprint 2 (1:1 MedanIndicator & MicroMap, 1:N Tips, Tariffs, Scenes360, Reviews)
 	MedanIndicator *MedanIndicator                `json:"medan_indicator,omitempty"`
@@ -174,19 +180,32 @@ type OfficialTariff struct {
 	RegulationRef string  `json:"regulation_ref"`               // Perda Kab. Lima Puluh Kota • Retribusi Daerah
 }
 
-// DestinationReview merepresentasikan tabel destination_reviews (Tab 3: Ulasan Terverifikasi GPS)
+// DestinationReview merepresentasikan tabel destination_reviews (BE-1 Detail Tab 3 & BE-2 Hybrid GPS Reviews + Moderasi Admin)
 type DestinationReview struct {
-	ID               string    `json:"id"`
-	DestinationID    string    `json:"destination_id"`
-	UserID           string    `json:"user_id"`
-	ReviewerName     string    `json:"reviewer_name"`
-	Rating           int       `json:"rating"`
-	Comment          string    `json:"comment"`
-	PhotoURL         string    `json:"photo_url,omitempty"`
-	VerifiedLabel    string    `json:"verified_label"`               // Terverifikasi • Kemarin
-	RealLocationNote string    `json:"real_location_note,omitempty"` // GPS Terverifikasi • Kec. Harau
-	IsGPSVerified    bool      `json:"is_gps_verified"`
-	CreatedAt        time.Time `json:"created_at"`
+	ID                    string     `json:"id"`
+	DestinationID         string     `json:"destination_id"`
+	DestinationName       string     `json:"destination_name,omitempty"`
+	UserID                string     `json:"user_id"`
+	ReviewerName          string     `json:"reviewer_name,omitempty"`
+	UserName              string     `json:"user_name,omitempty"`
+	AuthorBadge           string     `json:"author_badge,omitempty"`
+	StempVisitID          string     `json:"stemp_visit_id,omitempty"`
+	Rating                int        `json:"rating"`
+	Comment               string     `json:"comment,omitempty"`
+	ReviewComment         string     `json:"review_comment,omitempty"`
+	RawText               string     `json:"raw_text,omitempty"`
+	PhotoURL              string     `json:"photo_url,omitempty"`
+	Tags                  []string   `json:"tags,omitempty"`
+	HelpfulCount          int        `json:"helpful_count,omitempty"`
+	VerifiedLabel         string     `json:"verified_label,omitempty"`      // Terverifikasi • Kemarin
+	RealLocationNote      string     `json:"real_location_note,omitempty"` // GPS Terverifikasi • Kec. Harau
+	IsGPSVerified         bool       `json:"is_gps_verified"`
+	IsImportant           bool       `json:"is_important,omitempty"`
+	IsHidden              bool       `json:"is_hidden,omitempty"`
+	AdminModerationReason string     `json:"admin_moderation_reason,omitempty"`
+	CharacterCount        int        `json:"character_count,omitempty"`
+	VisitedAt             *time.Time `json:"visited_at,omitempty"`
+	CreatedAt             time.Time  `json:"created_at"`
 }
 
 // DestinationReviewAccessStatus merepresentasikan status gembok "Ulasan Terkunci" pada Tab 3 Ulasan
@@ -577,11 +596,17 @@ type ApiTelemetryLog struct {
 
 // User profil pengguna / wisatawan
 type User struct {
-	ID          string    `json:"id"`
-	PhoneNumber string    `json:"phone_number"`
-	FullName    string    `json:"full_name"`
-	Role        string    `json:"role"` // tourist, partner, admin_dispar, satgas_pungli
-	CreatedAt   time.Time `json:"created_at"`
+	ID                    string    `json:"id"`
+	PhoneNumber           string    `json:"phone_number"`
+	FullName              string    `json:"full_name"`
+	Role                  string    `json:"role"` // tourist, partner, admin_dispar, satgas_pungli
+	Origin                string    `json:"origin,omitempty"`
+	Email                 string    `json:"email,omitempty"`
+	EmergencyContactName  string    `json:"emergency_contact_name,omitempty"`
+	EmergencyContactPhone string    `json:"emergency_contact_phone,omitempty"`
+	AvatarURL             string    `json:"avatar_url,omitempty"`
+	IsProfileComplete     bool      `json:"is_profile_complete"`
+	CreatedAt             time.Time `json:"created_at"`
 }
 
 // SavedPlace bookmark tempat favorit wisatawan (Pilar 3 & Layar 04)
@@ -688,19 +713,196 @@ type CommunityPlace struct {
 	CreatedAt   time.Time `json:"created_at"`
 }
 
+// OfflineTripRule ketentuan/SOP aktivitas luar aplikasi pada Open Trip
+type OfflineTripRule struct {
+	Title           string `json:"title"`
+	RuleDescription string `json:"rule_description"`
+	IconCode        string `json:"icon_code,omitempty"`
+}
+
+// OpenTripOrganizerKYC dokumen verifikasi penyelenggara Open Trip (PII sensitif - terpisah dari feed publik)
+type OpenTripOrganizerKYC struct {
+	UserID          string     `json:"user_id"`
+	FullName        string     `json:"full_name"`
+	PhoneWA         string     `json:"phone_wa"`
+	SocialMedia     string     `json:"social_media"`
+	ExperienceYears string     `json:"experience_years"`
+	LicenseNumber   string     `json:"license_number,omitempty"`
+	KTPPhotoURL     string     `json:"ktp_photo_url,omitempty"`
+	LicensePhotoURL string     `json:"license_photo_url,omitempty"`
+	KYCStatus       string     `json:"kyc_status"` // PENDING_ADMIN | APPROVED | REJECTED
+	RejectionReason string     `json:"rejection_reason,omitempty"`
+	VerifiedBy      string     `json:"verified_by,omitempty"`
+	VerifiedAt      *time.Time `json:"verified_at,omitempty"`
+	CreatedAt       time.Time  `json:"created_at,omitempty"`
+	UpdatedAt       time.Time  `json:"updated_at,omitempty"`
+}
+
 // SharedTrip papan tebengan / cari barengan sewa armada (Pilar 6)
 type SharedTrip struct {
-	ID               string    `json:"id"`
-	UserID           string    `json:"user_id"`
-	Title            string    `json:"title"`
-	DestinationID    string    `json:"destination_id,omitempty"`
-	Category         string    `json:"category,omitempty"`
-	DestinationRoute string    `json:"destination_route"`
-	DepartureDate    time.Time `json:"departure_date"`
-	AvailableSeats   int       `json:"available_seats"`
-	CostPerPerson    float64   `json:"cost_per_person"`
-	ContactWA        string    `json:"contact_wa"`
-	CreatedAt        time.Time `json:"created_at"`
+	ID                   string            `json:"id"`
+	UserID               string            `json:"user_id"`
+	Title                string            `json:"title"`
+	DestinationID        string            `json:"destination_id,omitempty"`
+	Category             string            `json:"category,omitempty"`
+	DestinationRoute     string            `json:"destination_route"`
+	DepartureDate        time.Time         `json:"departure_date"`
+	AvailableSeats       int               `json:"available_seats"`
+	CostPerPerson        float64           `json:"cost_per_person"`
+	ContactWA            string            `json:"contact_wa"`
+	MeetingPointName     string            `json:"meeting_point_name,omitempty"`
+	MeetingPointAddress  string            `json:"meeting_point_address,omitempty"`
+	MeetingPointLat      float64           `json:"meeting_point_lat,omitempty"`
+	MeetingPointLng      float64           `json:"meeting_point_lng,omitempty"`
+	GoogleMapsURL        string            `json:"google_maps_url,omitempty"`
+	Duration             string            `json:"duration,omitempty"`
+	DifficultyLevel      string            `json:"difficulty_level,omitempty"`
+	CoverURL             string            `json:"cover_url,omitempty"`
+	Includes             []string          `json:"includes,omitempty"`
+	Excludes             []string          `json:"excludes,omitempty"`
+	OfflineRules         []OfflineTripRule `json:"offline_rules,omitempty"`
+	VerificationStatus   string            `json:"verification_status,omitempty"` // PENDING_ADMIN | APPROVED | REJECTED
+	AdminRejectionReason string            `json:"admin_rejection_reason,omitempty"`
+	HostName             string            `json:"host_name,omitempty"`
+	HostSocialMedia      string            `json:"host_social_media,omitempty"`
+	HostExperience       string            `json:"host_experience,omitempty"`
+	CreatedAt            time.Time         `json:"created_at"`
+}
+
+// OpenTripParticipant peserta terdaftar pada Open Trip
+type OpenTripParticipant struct {
+	ID          string    `json:"-"`
+	TripID      string    `json:"-"`
+	UserID      string    `json:"user_id"`
+	FullName    string    `json:"full_name"`
+	PhoneNumber string    `json:"phone_number"`
+	JoinedAt    time.Time `json:"joined_at"`
+}
+
+// OpenTripRundown item jadwal rundown resmi pada Open Trip (dikelola Host)
+type OpenTripRundown struct {
+	ID        string    `json:"id"`
+	TripID    string    `json:"trip_id,omitempty"`
+	SortOrder int       `json:"sort_order"`
+	TimeSlot  string    `json:"time"`
+	Activity  string    `json:"activity"`
+	Location  string    `json:"location"`
+	Notes     string    `json:"notes"`
+	Status    string    `json:"status"`
+	CreatedAt time.Time `json:"created_at,omitempty"`
+	UpdatedAt time.Time `json:"updated_at,omitempty"`
+}
+
+// OpenTripRundownProposal usulan rundown dari peserta terdaftar yang menunggu review Host
+type OpenTripRundownProposal struct {
+	ID           string     `json:"id"`
+	TripID       string     `json:"trip_id"`
+	ProposerID   string     `json:"proposer_id"`
+	ProposerName string     `json:"proposer_name"`
+	TimeSlot     string     `json:"time"`
+	Activity     string     `json:"activity"`
+	Location     string     `json:"location"`
+	Notes        string     `json:"notes"`
+	Status       string     `json:"status"` // PENDING, APPROVED, REJECTED
+	CreatedAt    time.Time  `json:"created_at"`
+	ReviewedAt   *time.Time `json:"reviewed_at,omitempty"`
+}
+
+// OpenTripPayment transaksi pembayaran & ledger escrow Open Trip
+type OpenTripPayment struct {
+	ID            string     `json:"id"`
+	BookingCode   string     `json:"booking_code"`
+	TripID        string     `json:"trip_id"`
+	UserID        string     `json:"user_id"`
+	FullName      string     `json:"full_name"`
+	PhoneNumber   string     `json:"phone_number"`
+	Seats         int        `json:"seats"`
+	Amount        float64    `json:"amount"`
+	PaymentMethod string     `json:"payment_method"`
+	Status        string     `json:"status"`
+	QRTicketCode  string     `json:"qr_ticket_code"`
+	PaidAt        *time.Time `json:"paid_at,omitempty"`
+	RedeemedAt    *time.Time `json:"redeemed_at,omitempty"`
+	RefundedAt    *time.Time `json:"refunded_at,omitempty"`
+	CreatedAt     time.Time  `json:"created_at"`
+}
+
+// OpenTripArrivalReport laporan lokasi kedatangan Host & konfirmasi peserta untuk pencairan 100% dana Escrow
+type OpenTripArrivalReport struct {
+	TripID            string     `json:"trip_id"`
+	HostUserID        string     `json:"host_user_id"`
+	Latitude          float64    `json:"latitude"`
+	Longitude         float64    `json:"longitude"`
+	DistanceMeters    float64    `json:"distance_meters"`
+	Notes             string     `json:"notes"`
+	PhotoURL          string     `json:"photo_url"`
+	Status            string     `json:"status"`
+	ConfirmedByUserID string     `json:"confirmed_by_user_id"`
+	ConfirmedByName   string     `json:"confirmed_by_name"`
+	ReleasedAmount    float64    `json:"released_amount"`
+	ReleasedCount     int        `json:"released_count"`
+	ReportedAt        time.Time  `json:"reported_at"`
+	ConfirmedAt       *time.Time `json:"confirmed_at,omitempty"`
+}
+
+// MasterCategory kategori terpusat dari tabel master categories (dikelola Admin per module_type)
+type MasterCategory struct {
+	ID          string `json:"id"`
+	Slug        string `json:"slug"`
+	Name        string `json:"name"`
+	ModuleType  string `json:"module_type"`
+	Description string `json:"description,omitempty"`
+	ColorHex    string `json:"color_hex,omitempty"`
+	SortOrder   int    `json:"sort_order"`
+	IsActive    bool   `json:"is_active"`
+}
+
+// OpenTripReadinessItem item kesiapan operasional perjalanan Open Trip (dikelola Host)
+type OpenTripReadinessItem struct {
+	ID          string    `json:"id"`
+	TripID      string    `json:"trip_id"`
+	SortOrder   int       `json:"sort_order"`
+	Title       string    `json:"title"`
+	Description string    `json:"description"`
+	CategoryID  string    `json:"category_id,omitempty"`
+	Category    string    `json:"category"`
+	IsDone      bool      `json:"is_done"`
+	CreatedAt   time.Time `json:"created_at,omitempty"`
+	UpdatedAt   time.Time `json:"updated_at,omitempty"`
+}
+
+// OpenTripPackingItem item daftar barang bawaan resmi dari Host (Wajib / Opsional)
+type OpenTripPackingItem struct {
+	ID          string    `json:"id"`
+	TripID      string    `json:"trip_id"`
+	SortOrder   int       `json:"sort_order"`
+	ItemName    string    `json:"item_name"`
+	CategoryID  string    `json:"category_id,omitempty"`
+	Category    string    `json:"category"`
+	Notes       string    `json:"notes"`
+	IsRequired  bool      `json:"is_required"`
+	CreatedAt   time.Time `json:"created_at,omitempty"`
+	UpdatedAt   time.Time `json:"updated_at,omitempty"`
+}
+
+// OpenTripPackingCheck bukti centang barang bawaan per item per peserta
+type OpenTripPackingCheck struct {
+	ItemID    string    `json:"item_id"`
+	TripID    string    `json:"trip_id"`
+	UserID    string    `json:"user_id"`
+	IsPacked  bool      `json:"is_packed"`
+	CheckedAt time.Time `json:"checked_at"`
+}
+
+// OpenTripPackingConfirmation bukti resmi konfirmasi kelengkapan barang bawaan peserta
+type OpenTripPackingConfirmation struct {
+	TripID         string     `json:"trip_id"`
+	UserID         string     `json:"user_id"`
+	FullName       string     `json:"full_name"`
+	Status         string     `json:"status"` // CONFIRMED | NEEDS_RECONFIRM
+	DisclaimerText string     `json:"disclaimer_text"`
+	ConfirmedAt    *time.Time `json:"confirmed_at,omitempty"`
+	UpdatedAt      time.Time  `json:"updated_at"`
 }
 
 // DigitalPassport stempel check-in anti-fake GPS (radius <= 200m)
@@ -711,6 +913,8 @@ type DigitalPassport struct {
 	CheckedInAt   time.Time `json:"checked_in_at"`
 	IsGPSValid    bool      `json:"is_gps_valid"`
 }
+
+// DestinationReview didefinisikan terpadu di bagian atas file ini (kompatibel BE-1 & BE-2).
 
 // --- DTO (Data Transfer Object) untuk API BE-2 ---
 
@@ -877,14 +1081,15 @@ type CheckInResponse struct {
 
 // IconicSpotItem data titik ikonik paspor digital Minang
 type IconicSpotItem struct {
-	ID          string     `json:"id"`
-	Name        string     `json:"name"`
-	Regency     string     `json:"regency"`
-	Latitude    float64    `json:"latitude"`
-	Longitude   float64    `json:"longitude"`
-	BadgeName   string     `json:"badge_name"`
-	IsCompleted bool       `json:"is_completed"`
-	CompletedAt *time.Time `json:"completed_at,omitempty"`
+	ID            string     `json:"id"`
+	Name          string     `json:"name"`
+	Regency       string     `json:"regency"`
+	Latitude      float64    `json:"latitude"`
+	Longitude     float64    `json:"longitude"`
+	BadgeName     string     `json:"badge_name"`
+	QRPlacardCode string     `json:"qr_placard_code,omitempty"`
+	IsCompleted   bool       `json:"is_completed"`
+	CompletedAt   *time.Time `json:"completed_at,omitempty"`
 }
 
 // PassportSummaryResponse rekap stempel paspor digital wisatawan

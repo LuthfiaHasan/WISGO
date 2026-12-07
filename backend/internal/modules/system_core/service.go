@@ -1,7 +1,10 @@
 package system_core
 
 import (
+	"database/sql"
 	"fmt"
+	"math"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -9,6 +12,7 @@ import (
 	"github.com/LuthfiaHasan/WISGO/backend/internal/database"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/middleware"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/models"
+	"github.com/LuthfiaHasan/WISGO/backend/internal/modules/push"
 )
 
 const TripChatRetentionDuration = 90 * 24 * time.Hour // 90 Hari Auto-Delete
@@ -63,17 +67,36 @@ type SystemNotificationItem struct {
 	Title            string    `json:"title"`
 	Message          string    `json:"message"`
 	ReferenceID      string    `json:"reference_id,omitempty"`
+	TargetScope      string    `json:"target_scope,omitempty"`
+	DistanceKm       float64   `json:"distance_km,omitempty"`
+	RadiusKm         float64   `json:"radius_km,omitempty"`
 	IsRead           bool      `json:"is_read"`
 	CreatedAt        time.Time `json:"created_at"`
 }
 
-// Service antarmuka logika bisnis untuk benchmark, cache flush, katalog kontrak, notifikasi, dan Grup Chat 90 Hari
+// RadiusBroadcastReader antarmuka pembaca riwayat notifikasi broadcast berbasis radius (dipenuhi push.Service)
+type RadiusBroadcastReader interface {
+	ListRadiusBroadcasts(lat, lng float64, hasGPS bool) []push.RadiusNotificationRecord
+}
+
+// DiscoveryRadiusManager antarmuka opsional pengelola setelan radius global terpusat (dipenuhi push.Service)
+type DiscoveryRadiusManager interface {
+	RadiusBroadcastReader
+	ListRadiusBroadcastsWithRadius(lat, lng float64, hasGPS bool, overrideRadiusKm float64) []push.RadiusNotificationRecord
+	GetDiscoveryRadiusKm() float64
+	SetDiscoveryRadiusKm(radiusKm float64) (float64, error)
+}
+
+// Service antarmuka logika bisnis untuk benchmark, cache flush, katalog kontrak, notifikasi, radius discovery, dan Grup Chat 90 Hari
 type Service interface {
 	GetBenchmark() *SystemBenchmarkResponse
 	FlushCache(role string) *CacheFlushResponse
 	GetContractsCatalog(sprintFilter string) *SystemContractsCatalogResponse
 	ListNotifications(userID string) []SystemNotificationItem
+	ListNotificationsWithLocation(userID string, hasGPS bool, lat, lng, radiusKm float64) []SystemNotificationItem
 	BroadcastNotification(req BroadcastNotificationRequest) SystemNotificationItem
+	GetDiscoveryRadiusKm() float64
+	UpdateDiscoveryRadiusKm(radiusKm float64) (float64, error)
 
 	// Tabel trip_chat_messages (Auto-Delete > 90 Hari + Integrasi Tabel notifikasi + Proteksi Peserta Terdaftar & Lunas)
 	ListTripChatMessages(tripID string) ([]models.TripChatMessage, int)
@@ -84,22 +107,36 @@ type Service interface {
 }
 
 type service struct {
-	mu            sync.Mutex
-	repo          Repository
-	cache         *middleware.InMemoryTTLCache
-	rateLimiter   *middleware.TokenBucketRateLimiter
-	notifications []SystemNotificationItem
-	tripChats     []models.TripChatMessage
-	paidTripUsers map[string]map[string]bool
+	repo             Repository
+	cache            *middleware.InMemoryTTLCache
+	rateLimiter      *middleware.TokenBucketRateLimiter
+	broadcasts       RadiusBroadcastReader
+	mu               sync.RWMutex
+	fallbackRadiusKm float64
+	notifications    []SystemNotificationItem
+	tripChats        []models.TripChatMessage
+	paidTripUsers    map[string]map[string]bool
 }
 
-// NewService membuat instance Service baru untuk modul system_core
+// NewService membuat instance Service baru untuk modul system_core (backward-compatible)
 func NewService(repo Repository, cache *middleware.InMemoryTTLCache, rateLimiter *middleware.TokenBucketRateLimiter) Service {
+	return NewServiceWithBroadcasts(repo, cache, rateLimiter, nil)
+}
+
+// NewServiceWithBroadcasts membuat instance Service system_core dengan sumber broadcast radius
+func NewServiceWithBroadcasts(
+	repo Repository,
+	cache *middleware.InMemoryTTLCache,
+	rateLimiter *middleware.TokenBucketRateLimiter,
+	broadcasts RadiusBroadcastReader,
+) Service {
 	now := time.Now()
 	return &service{
-		repo:        repo,
-		cache:       cache,
-		rateLimiter: rateLimiter,
+		repo:             repo,
+		cache:            cache,
+		rateLimiter:      rateLimiter,
+		broadcasts:       broadcasts,
+		fallbackRadiusKm: 100.0,
 		paidTripUsers: map[string]map[string]bool{
 			"st1": {
 				"usr-partner-02": true, // Rahmat Hidayat (Host)
@@ -309,28 +346,219 @@ func (s *service) GetContractsCatalog(sprintFilter string) *SystemContractsCatal
 	}
 }
 
+func isValidNotificationGPS(lat, lng float64) bool {
+	if math.IsNaN(lat) || math.IsInf(lat, 0) || math.IsNaN(lng) || math.IsInf(lng, 0) {
+		return false
+	}
+	if lat < -90 || lat > 90 || lng < -180 || lng > 180 {
+		return false
+	}
+	return !(lat == 0 && lng == 0)
+}
+
 func (s *service) ListNotifications(userID string) []SystemNotificationItem {
-	if db := database.GetDB(); db != nil && database.IsConnected() {
-		rows, err := db.Query(`
-			SELECT id, user_id, notification_type, title, message, COALESCE(reference_id, ''), is_read, created_at
+	return s.ListNotificationsWithLocation(userID, false, 0, 0, 0)
+}
+
+func (s *service) listPersonalNotificationsFromDB(db *sql.DB, userID string) ([]SystemNotificationItem, bool) {
+	var (
+		rows *sql.Rows
+		err  error
+	)
+	if userID != "" {
+		rows, err = db.Query(`
+			SELECT id, COALESCE(user_id, ''), notification_type, title, message, COALESCE(reference_id, ''), is_read, created_at
 			FROM notifikasi
+			WHERE COALESCE(target_scope, 'user') <> 'radius_broadcast' AND user_id = $1
+			ORDER BY created_at DESC LIMIT 50;
+		`, userID)
+		if err != nil {
+			rows, err = db.Query(`
+				SELECT id, COALESCE(user_id, ''), notification_type, title, message, COALESCE(reference_id, ''), is_read, created_at
+				FROM notifikasi
+				WHERE user_id = $1
+				ORDER BY created_at DESC LIMIT 50;
+			`, userID)
+		}
+	} else {
+		rows, err = db.Query(`
+			SELECT id, COALESCE(user_id, ''), notification_type, title, message, COALESCE(reference_id, ''), is_read, created_at
+			FROM notifikasi
+			WHERE COALESCE(target_scope, 'user') <> 'radius_broadcast'
+			  AND COALESCE(user_id, '') = ''
 			ORDER BY created_at DESC LIMIT 50;
 		`)
-		if err == nil {
-			defer rows.Close()
-			var list []SystemNotificationItem
-			for rows.Next() {
-				var item SystemNotificationItem
-				if err := rows.Scan(&item.ID, &item.UserID, &item.NotificationType, &item.Title, &item.Message, &item.ReferenceID, &item.IsRead, &item.CreatedAt); err == nil {
-					list = append(list, item)
-				}
-			}
-			if len(list) > 0 {
-				return list
-			}
+		if err != nil {
+			rows, err = db.Query(`
+				SELECT id, COALESCE(user_id, ''), notification_type, title, message, COALESCE(reference_id, ''), is_read, created_at
+				FROM notifikasi
+				WHERE COALESCE(user_id, '') = ''
+				ORDER BY created_at DESC LIMIT 50;
+			`)
 		}
 	}
-	return s.notifications
+	if err != nil {
+		return nil, false
+	}
+	defer rows.Close()
+
+	list := make([]SystemNotificationItem, 0)
+	for rows.Next() {
+		var item SystemNotificationItem
+		if scanErr := rows.Scan(&item.ID, &item.UserID, &item.NotificationType, &item.Title, &item.Message, &item.ReferenceID, &item.IsRead, &item.CreatedAt); scanErr == nil {
+			list = append(list, item)
+		}
+	}
+	return list, true
+}
+
+func (s *service) listRadiusBroadcastsFromDB(db *sql.DB, hasGPS bool, lat, lng, radiusKm float64) []SystemNotificationItem {
+	useGPS := hasGPS && isValidNotificationGPS(lat, lng)
+	if !useGPS {
+		return nil
+	}
+	effectiveRadius := radiusKm
+	if effectiveRadius <= 0 || math.IsNaN(effectiveRadius) || math.IsInf(effectiveRadius, 0) {
+		effectiveRadius = s.GetDiscoveryRadiusKm()
+	}
+	rows, err := db.Query(`
+		SELECT
+			id,
+			notification_type,
+			title,
+			message,
+			COALESCE(reference_id, ''),
+			COALESCE(target_scope, 'radius_broadcast'),
+			$3::double precision,
+			ST_Distance(
+				ST_SetSRID(ST_MakePoint(target_lng, target_lat), 4326)::geography,
+				ST_SetSRID(ST_MakePoint($2, $1), 4326)::geography
+			) / 1000.0 AS distance_km,
+			created_at
+		FROM notifikasi
+		WHERE target_scope = 'radius_broadcast'
+		  AND target_lat IS NOT NULL
+		  AND target_lng IS NOT NULL
+		  AND ST_DWithin(
+			  ST_SetSRID(ST_MakePoint(target_lng, target_lat), 4326)::geography,
+			  ST_SetSRID(ST_MakePoint($2, $1), 4326)::geography,
+			  $3 * 1000.0
+		  )
+		ORDER BY created_at DESC
+		LIMIT 20;
+	`, lat, lng, effectiveRadius)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+
+	list := make([]SystemNotificationItem, 0)
+	for rows.Next() {
+		var item SystemNotificationItem
+		if scanErr := rows.Scan(
+			&item.ID,
+			&item.NotificationType,
+			&item.Title,
+			&item.Message,
+			&item.ReferenceID,
+			&item.TargetScope,
+			&item.RadiusKm,
+			&item.DistanceKm,
+			&item.CreatedAt,
+		); scanErr == nil {
+			item.DistanceKm = math.Round(item.DistanceKm*100) / 100
+			list = append(list, item)
+		}
+	}
+	return list
+}
+
+func (s *service) ListNotificationsWithLocation(userID string, hasGPS bool, lat, lng, radiusKm float64) []SystemNotificationItem {
+	userID = strings.TrimSpace(userID)
+	useGPS := hasGPS && isValidNotificationGPS(lat, lng)
+
+	var personal []SystemNotificationItem
+	db := database.GetDB()
+	dbConnected := db != nil && database.IsConnected()
+	if dbConnected {
+		if dbList, ok := s.listPersonalNotificationsFromDB(db, userID); ok && len(dbList) > 0 {
+			personal = dbList
+		}
+	}
+	if len(personal) == 0 {
+		s.mu.RLock()
+		for _, item := range s.notifications {
+			if strings.TrimSpace(item.UserID) == "" || (userID != "" && strings.EqualFold(item.UserID, userID)) {
+				personal = append(personal, item)
+			}
+		}
+		s.mu.RUnlock()
+	}
+
+	var radiusItems []SystemNotificationItem
+	if mgr, ok := s.broadcasts.(DiscoveryRadiusManager); ok {
+		for _, rec := range mgr.ListRadiusBroadcastsWithRadius(lat, lng, useGPS, radiusKm) {
+			radiusItems = append(radiusItems, SystemNotificationItem{
+				ID:               rec.ID,
+				NotificationType: rec.NotificationType,
+				Title:            rec.Title,
+				Message:          rec.Message,
+				ReferenceID:      rec.ReferenceID,
+				TargetScope:      rec.TargetScope,
+				DistanceKm:       rec.DistanceKm,
+				RadiusKm:         rec.RadiusKm,
+				IsRead:           false,
+				CreatedAt:        rec.CreatedAt,
+			})
+		}
+	} else if s.broadcasts != nil {
+		for _, rec := range s.broadcasts.ListRadiusBroadcasts(lat, lng, useGPS) {
+			radiusItems = append(radiusItems, SystemNotificationItem{
+				ID:               rec.ID,
+				NotificationType: rec.NotificationType,
+				Title:            rec.Title,
+				Message:          rec.Message,
+				ReferenceID:      rec.ReferenceID,
+				TargetScope:      rec.TargetScope,
+				DistanceKm:       rec.DistanceKm,
+				RadiusKm:         rec.RadiusKm,
+				IsRead:           false,
+				CreatedAt:        rec.CreatedAt,
+			})
+		}
+	} else if dbConnected {
+		radiusItems = s.listRadiusBroadcastsFromDB(db, useGPS, lat, lng, radiusKm)
+	}
+
+	merged := make([]SystemNotificationItem, 0, len(personal)+len(radiusItems))
+	seen := make(map[string]struct{}, len(personal)+len(radiusItems))
+	for _, item := range personal {
+		if item.ID != "" {
+			if _, dup := seen[item.ID]; dup {
+				continue
+			}
+			seen[item.ID] = struct{}{}
+		}
+		merged = append(merged, item)
+	}
+	for _, item := range radiusItems {
+		if useGPS && radiusKm > 0 && item.DistanceKm > radiusKm {
+			continue
+		}
+		if item.ID != "" {
+			if _, dup := seen[item.ID]; dup {
+				continue
+			}
+			seen[item.ID] = struct{}{}
+		}
+		merged = append(merged, item)
+	}
+
+	sort.Slice(merged, func(i, j int) bool {
+		return merged[i].CreatedAt.After(merged[j].CreatedAt)
+	})
+
+	return merged
 }
 
 func (s *service) BroadcastNotification(req BroadcastNotificationRequest) SystemNotificationItem {
@@ -352,7 +580,9 @@ func (s *service) BroadcastNotification(req BroadcastNotificationRequest) System
 		IsRead:           false,
 		CreatedAt:        time.Now(),
 	}
+	s.mu.Lock()
 	s.notifications = append([]SystemNotificationItem{item}, s.notifications...)
+	s.mu.Unlock()
 
 	if db := database.GetDB(); db != nil && database.IsConnected() {
 		_, _ = db.Exec(`
@@ -362,6 +592,45 @@ func (s *service) BroadcastNotification(req BroadcastNotificationRequest) System
 		`, item.ID, item.UserID, item.NotificationType, item.Title, item.Message, item.ReferenceID)
 	}
 	return item
+}
+
+func (s *service) GetDiscoveryRadiusKm() float64 {
+	if mgr, ok := s.broadcasts.(DiscoveryRadiusManager); ok {
+		return mgr.GetDiscoveryRadiusKm()
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.fallbackRadiusKm <= 0 {
+		return 100.0
+	}
+	return s.fallbackRadiusKm
+}
+
+func (s *service) UpdateDiscoveryRadiusKm(radiusKm float64) (float64, error) {
+	if math.IsNaN(radiusKm) || math.IsInf(radiusKm, 0) || radiusKm <= 0 {
+		return 0, push.ErrInvalidDiscoveryRadius
+	}
+	clamped := radiusKm
+	if clamped < 10.0 {
+		clamped = 10.0
+	} else if clamped > 500.0 {
+		clamped = 500.0
+	}
+	if mgr, ok := s.broadcasts.(DiscoveryRadiusManager); ok {
+		saved, err := mgr.SetDiscoveryRadiusKm(clamped)
+		if err != nil {
+			return 0, err
+		}
+		clamped = saved
+	} else {
+		s.mu.Lock()
+		s.fallbackRadiusKm = clamped
+		s.mu.Unlock()
+	}
+	if s.cache != nil {
+		s.cache.FlushAll()
+	}
+	return clamped, nil
 }
 
 // PurgeExpiredTripChatMessages menghapus otomatis semua pesan di trip_chat_messages & notifikasi terkait
@@ -731,5 +1000,3 @@ func (s *service) RegisterAndPayTrip(tripID string, req TripPaymentRegistrationR
 		PaidAt:           now,
 	}
 }
-
-

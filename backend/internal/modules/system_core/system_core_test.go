@@ -2,18 +2,20 @@ package system_core
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
 
-	"github.com/gin-gonic/gin"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/middleware"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/modules/culture_ranking"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/modules/destination"
+	"github.com/LuthfiaHasan/WISGO/backend/internal/modules/push"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/modules/scenes360"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/modules/spatial"
+	"github.com/gin-gonic/gin"
 )
 
 func setupTestRouter() *gin.Engine {
@@ -263,4 +265,316 @@ func TestSystemCoreSuite(t *testing.T) {
 			t.Fatalf("expected 201 Created after payment, got %d: %s", recPaid.Code, recPaid.Body.String())
 		}
 	})
+}
+
+func TestGetNotifications_MergesRadiusBroadcastsByLocation(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+
+	destRepo := destination.NewRepository()
+	scenesRepo := scenes360.NewRepository()
+	spatialRepo := spatial.NewRepository()
+	cultureRepo := culture_ranking.NewRepository()
+
+	sysRepo := NewRepository(destRepo, scenesRepo, spatialRepo, cultureRepo)
+	cache := middleware.NewInMemoryTTLCache(5 * time.Minute)
+	rateLimiter := middleware.NewTokenBucketRateLimiter(60, 60*time.Second)
+
+	pushRepo := push.NewRepository()
+	pushSvc := push.NewService(pushRepo, nil, 200)
+	_ = pushSvc.NotifyNewDestination(context.Background(), push.NewDestinationEvent{
+		DestinationID: "dest-harau-new",
+		Name:          "Lembah Harau Baru",
+		CityRegency:   "Kab. Lima Puluh Kota",
+		Latitude:      -0.1023,
+		Longitude:     100.6728,
+		RadiusKm:      200,
+	})
+
+	svc := NewServiceWithBroadcasts(sysRepo, cache, rateLimiter, pushSvc)
+	handler := NewHandler(svc)
+	handler.RegisterRoutes(r.Group("/api/v1"))
+
+	// 1. Padang (-0.9471, 100.4172) is ~98 km from Harau (<= 200 km) -> MUST include NEW_DESTINATION
+	reqNear := httptest.NewRequest(http.MethodGet, "/api/v1/notifications?lat=-0.9471&lng=100.4172", nil)
+	recNear := httptest.NewRecorder()
+	r.ServeHTTP(recNear, reqNear)
+
+	if recNear.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK for near request, got %d: %s", recNear.Code, recNear.Body.String())
+	}
+
+	var respNear struct {
+		Status        string                   `json:"status"`
+		Total         int                      `json:"total"`
+		Notifications []SystemNotificationItem `json:"notifications"`
+	}
+	if err := json.Unmarshal(recNear.Body.Bytes(), &respNear); err != nil {
+		t.Fatalf("failed to decode near notifications: %v", err)
+	}
+
+	foundHarau := false
+	for _, n := range respNear.Notifications {
+		if n.NotificationType == "NEW_DESTINATION" && n.ReferenceID == "dest-harau-new" {
+			foundHarau = true
+			break
+		}
+	}
+	if !foundHarau {
+		t.Fatalf("expected NEW_DESTINATION notice for Harau when queried from Padang, got %+v", respNear.Notifications)
+	}
+
+	// 2. Banda Aceh (5.5483, 95.3238) is > 200 km from Harau -> MUST exclude Harau NEW_DESTINATION
+	reqFar := httptest.NewRequest(http.MethodGet, "/api/v1/notifications?lat=5.5483&lng=95.3238", nil)
+	recFar := httptest.NewRecorder()
+	r.ServeHTTP(recFar, reqFar)
+
+	if recFar.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK for far request, got %d: %s", recFar.Code, recFar.Body.String())
+	}
+
+	var respFar struct {
+		Status        string                   `json:"status"`
+		Total         int                      `json:"total"`
+		Notifications []SystemNotificationItem `json:"notifications"`
+	}
+	if err := json.Unmarshal(recFar.Body.Bytes(), &respFar); err != nil {
+		t.Fatalf("failed to decode far notifications: %v", err)
+	}
+
+	for _, n := range respFar.Notifications {
+		if n.NotificationType == "NEW_DESTINATION" && n.ReferenceID == "dest-harau-new" {
+			t.Fatalf("expected Harau NEW_DESTINATION notice to be excluded from Banda Aceh, got %+v", respFar.Notifications)
+		}
+	}
+}
+
+func TestGetNotifications_AnonymousExcludesPersonalRows(t *testing.T) {
+	destRepo := destination.NewRepository()
+	scenesRepo := scenes360.NewRepository()
+	spatialRepo := spatial.NewRepository()
+	cultureRepo := culture_ranking.NewRepository()
+
+	sysRepo := NewRepository(destRepo, scenesRepo, spatialRepo, cultureRepo)
+	cache := middleware.NewInMemoryTTLCache(5 * time.Minute)
+	rateLimiter := middleware.NewTokenBucketRateLimiter(60, 60*time.Second)
+
+	pushRepo := push.NewRepository()
+	pushSvc := push.NewService(pushRepo, nil, 200)
+	_ = pushSvc.NotifyNewDestination(context.Background(), push.NewDestinationEvent{
+		DestinationID: "dest-anon-broadcast",
+		Name:          "Pantai Air Manis",
+		CityRegency:   "Kota Padang",
+		Latitude:      -0.9897,
+		Longitude:     100.3653,
+		RadiusKm:      200,
+	})
+
+	svc := NewServiceWithBroadcasts(sysRepo, cache, rateLimiter, pushSvc)
+	// Tambahkan notifikasi personal milik usr-secret dan notifikasi global tanpa user_id
+	_ = svc.BroadcastNotification(BroadcastNotificationRequest{
+		UserID:           "usr-secret",
+		NotificationType: "HIDDEN_GEM_STATUS",
+		Title:            "Usulan Destinasi Diterima",
+		Message:          "Usulan rahasia milik usr-secret disetujui",
+		ReferenceID:      "dest-secret-1",
+	})
+	impl := svc.(*service)
+	impl.mu.Lock()
+	impl.notifications = append(impl.notifications, SystemNotificationItem{
+		ID:               "notif-global-001",
+		UserID:           "",
+		NotificationType: "SYSTEM_INFO",
+		Title:            "Info Pemeliharaan",
+		Message:          "Pengumuman global untuk semua pengunjung",
+		CreatedAt:        time.Now(),
+	})
+	impl.mu.Unlock()
+
+	// Query anonim (user_id == "") tidak boleh membocorkan notifikasi milik usr-secret maupun usr-001
+	anonList := svc.ListNotificationsWithLocation("", true, -0.9471, 100.4172, 200)
+	foundGlobal := false
+	foundBroadcast := false
+	for _, item := range anonList {
+		if item.UserID == "usr-secret" || item.UserID == "usr-001" {
+			t.Fatalf("anonymous query leaked personal notification: %+v", item)
+		}
+		if item.ID == "notif-global-001" {
+			foundGlobal = true
+		}
+		if item.NotificationType == "NEW_DESTINATION" && item.ReferenceID == "dest-anon-broadcast" {
+			foundBroadcast = true
+		}
+	}
+	if !foundGlobal {
+		t.Fatalf("expected global notification (user_id=='') in anonymous response, got %+v", anonList)
+	}
+	if !foundBroadcast {
+		t.Fatalf("expected radius broadcast in anonymous response, got %+v", anonList)
+	}
+
+	// Query milik usr-secret mengembalikan notifikasi miliknya sendiri dan pengumuman global, bukan milik usr-001
+	userList := svc.ListNotificationsWithLocation("usr-secret", false, 0, 0, 0)
+	foundSecret := false
+	for _, item := range userList {
+		if item.UserID == "usr-001" {
+			t.Fatalf("user query leaked another user's personal notification: %+v", item)
+		}
+		if item.UserID == "usr-secret" && item.NotificationType == "HIDDEN_GEM_STATUS" {
+			foundSecret = true
+		}
+	}
+	if !foundSecret {
+		t.Fatalf("expected usr-secret personal notification when user_id=usr-secret, got %+v", userList)
+	}
+}
+
+func TestAdminDiscoveryRadiusEndpoint_RBACValidationAndSync(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	destRepo := destination.NewRepository()
+	scenesRepo := scenes360.NewRepository()
+	spatialRepo := spatial.NewRepository()
+	cultureRepo := culture_ranking.NewRepository()
+
+	sysRepo := NewRepository(destRepo, scenesRepo, spatialRepo, cultureRepo)
+	cache := middleware.NewInMemoryTTLCache(5 * time.Minute)
+	rateLimiter := middleware.NewTokenBucketRateLimiter(60, 60*time.Second)
+
+	pushRepo := push.NewRepository()
+	pushSvc := push.NewService(pushRepo, nil, 100)
+	_ = pushSvc.NotifyNewDestination(context.Background(), push.NewDestinationEvent{
+		DestinationID: "dest-harau-sync",
+		Name:          "Harau Sinkron",
+		CityRegency:   "Kab. Lima Puluh Kota",
+		Latitude:      -0.1023,
+		Longitude:     100.6728,
+	})
+
+	svc := NewServiceWithBroadcasts(sysRepo, cache, rateLimiter, pushSvc)
+	handler := NewHandler(svc)
+	handler.RegisterRoutes(r.Group("/api/v1"))
+
+	// Seed destination cache entry that must be invalidated on PUT discovery-radius
+	cache.Set("destinations:test-entry", map[string]interface{}{"id": "stale"})
+
+	// 1. Public GET returns default 100
+	recGet := httptest.NewRecorder()
+	r.ServeHTTP(recGet, httptest.NewRequest(http.MethodGet, "/api/v1/settings/discovery-radius", nil))
+	if recGet.Code != http.StatusOK {
+		t.Fatalf("expected 200 on GET discovery-radius, got %d: %s", recGet.Code, recGet.Body.String())
+	}
+	var getResp struct {
+		Data struct {
+			DiscoveryRadiusKm float64 `json:"discovery_radius_km"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(recGet.Body.Bytes(), &getResp); err != nil || getResp.Data.DiscoveryRadiusKm != 100.0 {
+		t.Fatalf("expected default discovery_radius_km=100, got %+v err=%v", getResp, err)
+	}
+
+	// 2. RBAC: unauthenticated 401 & tourist 403
+	recNoAuth := httptest.NewRecorder()
+	reqNoAuth := httptest.NewRequest(http.MethodPut, "/api/v1/admin/settings/discovery-radius", bytes.NewBufferString(`{"discovery_radius_km":50}`))
+	reqNoAuth.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(recNoAuth, reqNoAuth)
+	if recNoAuth.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 without auth, got %d", recNoAuth.Code)
+	}
+
+	recTourist := httptest.NewRecorder()
+	reqTourist := httptest.NewRequest(http.MethodPut, "/api/v1/admin/settings/discovery-radius", bytes.NewBufferString(`{"discovery_radius_km":50}`))
+	reqTourist.Header.Set("Authorization", "Bearer "+middleware.TokenTourist)
+	reqTourist.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(recTourist, reqTourist)
+	if recTourist.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for tourist role, got %d", recTourist.Code)
+	}
+
+	// 3. Invalid non-positive radius rejected with 400
+	recBad := httptest.NewRecorder()
+	reqBad := httptest.NewRequest(http.MethodPut, "/api/v1/admin/settings/discovery-radius", bytes.NewBufferString(`{"discovery_radius_km":-10}`))
+	reqBad.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+	reqBad.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(recBad, reqBad)
+	if recBad.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for non-positive radius, got %d", recBad.Code)
+	}
+
+	// 4. Valid Admin PUT to 50 km -> flushes cache and filters Harau (~98 km) out of /notifications
+	recOK := httptest.NewRecorder()
+	reqOK := httptest.NewRequest(http.MethodPut, "/api/v1/admin/settings/discovery-radius", bytes.NewBufferString(`{"discovery_radius_km":50}`))
+	reqOK.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+	reqOK.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(recOK, reqOK)
+	if recOK.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK on admin PUT discovery-radius, got %d: %s", recOK.Code, recOK.Body.String())
+	}
+	if _, cached := cache.Get("destinations:test-entry"); cached {
+		t.Fatal("expected TTL cache to be flushed after updating global discovery radius")
+	}
+
+	recNotif := httptest.NewRecorder()
+	r.ServeHTTP(recNotif, httptest.NewRequest(http.MethodGet, "/api/v1/notifications?lat=-0.9471&lng=100.4172", nil))
+	var notifResp struct {
+		Notifications []SystemNotificationItem `json:"notifications"`
+	}
+	if err := json.Unmarshal(recNotif.Body.Bytes(), &notifResp); err != nil {
+		t.Fatalf("decode notifications: %v", err)
+	}
+	for _, n := range notifResp.Notifications {
+		if n.ReferenceID == "dest-harau-sync" {
+			t.Fatalf("expected Harau (~98km) excluded after admin radius lowered to 50km, got %+v", notifResp.Notifications)
+		}
+	}
+}
+
+func TestGetNotifications_WithoutGPSExcludesRadiusBroadcasts(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	destRepo := destination.NewRepository()
+	scenesRepo := scenes360.NewRepository()
+	spatialRepo := spatial.NewRepository()
+	cultureRepo := culture_ranking.NewRepository()
+
+	sysRepo := NewRepository(destRepo, scenesRepo, spatialRepo, cultureRepo)
+	cache := middleware.NewInMemoryTTLCache(5 * time.Minute)
+	rateLimiter := middleware.NewTokenBucketRateLimiter(60, 60*time.Second)
+
+	pushRepo := push.NewRepository()
+	pushSvc := push.NewService(pushRepo, nil, 100)
+	_ = pushSvc.NotifyNewDestination(context.Background(), push.NewDestinationEvent{
+		DestinationID: "dest-strict-gps-01",
+		Name:          "Pantai Gandoriah Baru",
+		CityRegency:   "Kota Pariaman",
+		Latitude:      -0.6264,
+		Longitude:     100.1190,
+		RadiusKm:      100,
+	})
+
+	svc := NewServiceWithBroadcasts(sysRepo, cache, rateLimiter, pushSvc)
+	handler := NewHandler(svc)
+	handler.RegisterRoutes(r.Group("/api/v1"))
+
+	for _, url := range []string{
+		"/api/v1/notifications",
+		"/api/v1/notifications?lat=0&lng=0",
+	} {
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, url, nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: expected 200 OK, got %d", url, rec.Code)
+		}
+		var resp struct {
+			Notifications []SystemNotificationItem `json:"notifications"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("%s: decode failed: %v", url, err)
+		}
+		for _, n := range resp.Notifications {
+			if n.TargetScope == "radius_broadcast" || n.NotificationType == "NEW_DESTINATION" {
+				t.Fatalf("%s: expected 0 radius_broadcast rows without valid GPS, got %+v", url, n)
+			}
+		}
+	}
 }

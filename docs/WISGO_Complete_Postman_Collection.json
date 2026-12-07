@@ -32,6 +32,21 @@
       "item": [
         {
           "name": "Kirim Kode OTP 4 Digit",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () { pm.response.to.have.status(200); });",
+                  "const json = pm.response.json();",
+                  "if (json.data && json.data.otp_code_dev) {",
+                  "  pm.collectionVariables.set('testOtpCode', json.data.otp_code_dev);",
+                  "}"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "POST",
             "header": [
@@ -42,7 +57,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"phone_number\": \"6281234567890\"\n}"
+              "raw": "{\n  \"phone_number\": \"628123456789\"\n}"
             },
             "url": {
               "raw": "{{baseUrl}}/api/v1/auth/request-otp",
@@ -60,6 +75,21 @@
         },
         {
           "name": "Verifikasi Kode OTP & Cetak JWT",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () { pm.response.to.have.status(200); });",
+                  "const json = pm.response.json();",
+                  "if (json.data && json.data.token) {",
+                  "  pm.collectionVariables.set('userJwtToken', json.data.token);",
+                  "}"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "POST",
             "header": [
@@ -70,7 +100,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"phone_number\": \"6281234567890\",\n  \"otp_code\": \"1234\"\n}"
+              "raw": "{\n  \"phone_number\": \"628123456789\",\n  \"otp_code\": \"1234\"\n}"
             },
             "url": {
               "raw": "{{baseUrl}}/api/v1/auth/verify-otp",
@@ -82,6 +112,94 @@
                 "v1",
                 "auth",
                 "verify-otp"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Ambil Profil Aktif (GET /auth/me)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{userJwtToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "me"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Lengkapi / Simpan Profil (PUT /auth/profile)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{userJwtToken}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"full_name\": \"Uda Rancak\",\n  \"origin\": \"Kota Bukittinggi, Sumatera Barat\",\n  \"email\": \"uda@rancak.in\",\n  \"emergency_contact_name\": \"Uni Siti\",\n  \"emergency_contact_phone\": \"081234567890\",\n  \"is_profile_complete\": true\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/profile",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "profile"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Update Parsial Profil (PATCH /auth/me)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{userJwtToken}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"origin\": \"Kota Payakumbuh, Sumatera Barat\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "me"
               ]
             }
           }
@@ -174,7 +292,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"phone_number\": \"6281234567890\",\n  \"otp_code\": \"1234\",\n  \"login_choice\": \"wisata\"\n}"
+              "raw": "{\n  \"phone_number\": \"628123456789\",\n  \"otp_code\": \"1234\",\n  \"login_choice\": \"wisata\"\n}"
             },
             "url": {
               "raw": "{{baseUrl}}/api/v1/auth/verify-otp",
@@ -202,7 +320,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"phone_number\": \"6281299998888\",\n  \"otp_code\": \"1234\",\n  \"login_choice\": \"event\"\n}"
+              "raw": "{\n  \"phone_number\": \"6281275789530\",\n  \"otp_code\": \"1234\",\n  \"login_choice\": \"event\"\n}"
             },
             "url": {
               "raw": "{{baseUrl}}/api/v1/auth/verify-otp",
@@ -217,6 +335,423 @@
               ]
             }
           }
+        },
+        {
+          "name": "[Flow Uji Otomatis] Melengkapi Data Diri & Relogin",
+          "item": [
+            {
+              "name": "Step 1 - Request OTP (Akun Baru Unik)",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const suffix = String(Date.now()).slice(-7);",
+                      "pm.collectionVariables.set('testProfilePhone', '62819' + suffix);",
+                      "pm.collectionVariables.set('userJwtToken', '');",
+                      "pm.collectionVariables.set('testOtpCode', '');"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Step 1: Request OTP berhasil (200)', function () {",
+                      "  pm.response.to.have.status(200);",
+                      "});",
+                      "const json = pm.response.json();",
+                      "pm.test('otp_code_dev tersedia', function () {",
+                      "  pm.expect(json.data.otp_code_dev).to.be.a('string').and.not.empty;",
+                      "});",
+                      "pm.collectionVariables.set('testOtpCode', json.data.otp_code_dev);"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"phone_number\": \"{{testProfilePhone}}\"\n}"
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/auth/request-otp",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "auth",
+                    "request-otp"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "Step 2 - Verify OTP Pertama (is_profile_complete = false)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Step 2: Verify OTP berhasil (200)', function () {",
+                      "  pm.response.to.have.status(200);",
+                      "});",
+                      "const json = pm.response.json();",
+                      "pm.test('Akun baru wajib is_new_user=true dan is_profile_complete=false', function () {",
+                      "  pm.expect(json.data.is_new_user).to.eql(true);",
+                      "  pm.expect(json.data.is_profile_complete).to.eql(false);",
+                      "  pm.expect(json.data.user.is_profile_complete).to.eql(false);",
+                      "});",
+                      "pm.test('Token adalah JWT HS256 (3 segmen)', function () {",
+                      "  pm.expect(json.data.token.split('.')).to.have.lengthOf(3);",
+                      "});",
+                      "pm.collectionVariables.set('userJwtToken', json.data.token);"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"phone_number\": \"{{testProfilePhone}}\",\n  \"otp_code\": \"{{testOtpCode}}\"\n}"
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/auth/verify-otp",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "auth",
+                    "verify-otp"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "Step 3 - Validasi Negatif PUT /auth/profile Tanpa Nama (400)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Step 3: Ditolak 400 Bad Request jika full_name kosong', function () {",
+                      "  pm.response.to.have.status(400);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userJwtToken}}"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"origin\": \"Bukittinggi\"\n}"
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/auth/profile",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "auth",
+                    "profile"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "Step 4 - Simpan Data Diri Lengkap (PUT /auth/profile)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Step 4: Simpan profil berhasil (200)', function () {",
+                      "  pm.response.to.have.status(200);",
+                      "});",
+                      "const json = pm.response.json();",
+                      "pm.test('Profil tersimpan dan is_profile_complete menjadi true', function () {",
+                      "  pm.expect(json.data.full_name).to.eql('Uda Rancak');",
+                      "  pm.expect(json.data.origin).to.eql('Kota Bukittinggi, Sumatera Barat');",
+                      "  pm.expect(json.data.email).to.eql('uda@rancak.in');",
+                      "  pm.expect(json.data.emergency_contact_name).to.eql('Uni Siti');",
+                      "  pm.expect(json.data.emergency_contact_phone).to.eql('081234567890');",
+                      "  pm.expect(json.data.is_profile_complete).to.eql(true);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userJwtToken}}"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"full_name\": \"Uda Rancak\",\n  \"origin\": \"Kota Bukittinggi, Sumatera Barat\",\n  \"email\": \"uda@rancak.in\",\n  \"emergency_contact_name\": \"Uni Siti\",\n  \"emergency_contact_phone\": \"081234567890\",\n  \"is_profile_complete\": true\n}"
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/auth/profile",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "auth",
+                    "profile"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "Step 5 - Cek Profil Terbaru via GET /auth/me",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Step 5: GET /auth/me mengembalikan 200', function () {",
+                      "  pm.response.to.have.status(200);",
+                      "});",
+                      "const json = pm.response.json();",
+                      "pm.test('Data profil dari DB cocok', function () {",
+                      "  pm.expect(json.data.full_name).to.eql('Uda Rancak');",
+                      "  pm.expect(json.data.origin).to.eql('Kota Bukittinggi, Sumatera Barat');",
+                      "  pm.expect(json.data.email).to.eql('uda@rancak.in');",
+                      "  pm.expect(json.data.is_profile_complete).to.eql(true);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userJwtToken}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/auth/me",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "auth",
+                    "me"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "Step 6 - Update Parsial Kota Asal (PATCH /auth/me)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Step 6: PATCH /auth/me mengembalikan 200', function () {",
+                      "  pm.response.to.have.status(200);",
+                      "});",
+                      "const json = pm.response.json();",
+                      "pm.test('Hanya origin berubah, nama & email tetap terjaga', function () {",
+                      "  pm.expect(json.data.origin).to.eql('Kota Payakumbuh, Sumatera Barat');",
+                      "  pm.expect(json.data.full_name).to.eql('Uda Rancak');",
+                      "  pm.expect(json.data.email).to.eql('uda@rancak.in');",
+                      "  pm.expect(json.data.is_profile_complete).to.eql(true);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userJwtToken}}"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"origin\": \"Kota Payakumbuh, Sumatera Barat\"\n}"
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/auth/me",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "auth",
+                    "me"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "Step 7 - Simulasi Logout & Request OTP Login Ulang",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.collectionVariables.set('userJwtToken', '');",
+                      "pm.collectionVariables.set('testOtpCode', '');"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Step 7: Request OTP ulang berhasil (200)', function () {",
+                      "  pm.response.to.have.status(200);",
+                      "});",
+                      "const json = pm.response.json();",
+                      "pm.collectionVariables.set('testOtpCode', json.data.otp_code_dev);"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"phone_number\": \"{{testProfilePhone}}\"\n}"
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/auth/request-otp",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "auth",
+                    "request-otp"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "Step 8 - Verify OTP Login Ulang (Harus is_profile_complete = true)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Step 8: Verify OTP login ulang berhasil (200)', function () {",
+                      "  pm.response.to.have.status(200);",
+                      "});",
+                      "const json = pm.response.json();",
+                      "pm.test('Akun lama tidak diminta isi ulang data diri (is_new_user=false, is_profile_complete=true)', function () {",
+                      "  pm.expect(json.data.is_new_user).to.eql(false);",
+                      "  pm.expect(json.data.is_profile_complete).to.eql(true);",
+                      "  pm.expect(json.data.user.is_profile_complete).to.eql(true);",
+                      "});",
+                      "pm.test('Seluruh data diri masih tersimpan utuh', function () {",
+                      "  pm.expect(json.data.user.full_name).to.eql('Uda Rancak');",
+                      "  pm.expect(json.data.user.origin).to.eql('Kota Payakumbuh, Sumatera Barat');",
+                      "  pm.expect(json.data.user.email).to.eql('uda@rancak.in');",
+                      "  pm.expect(json.data.user.emergency_contact_name).to.eql('Uni Siti');",
+                      "  pm.expect(json.data.user.emergency_contact_phone).to.eql('081234567890');",
+                      "});",
+                      "pm.collectionVariables.set('userJwtToken', json.data.token);"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"phone_number\": \"{{testProfilePhone}}\",\n  \"otp_code\": \"{{testOtpCode}}\"\n}"
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/auth/verify-otp",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "auth",
+                    "verify-otp"
+                  ]
+                }
+              }
+            }
+          ]
         }
       ]
     },
@@ -1763,6 +2298,812 @@
           }
         }
       ]
+    },
+    {
+      "name": "13. [Uji E2E Plan 2026-12-03] Pop-up Destinasi Baru & Radius Broadcast",
+      "item": [
+        {
+          "name": "Step 01 - Admin Atur Discovery Radius = 120 km",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Step 01: PUT discovery-radius 200 OK', function () { pm.response.to.have.status(200); });",
+                  "const json = pm.response.json();",
+                  "pm.test('discovery_radius_km tersimpan = 120', function () {",
+                  "  pm.expect(json.data.discovery_radius_km).to.eql(120);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdminDispar}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"discovery_radius_km\": 120\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/settings/discovery-radius",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "settings",
+                "discovery-radius"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Step 02 - Publik Cek Discovery Radius Aktif",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Step 02: GET discovery-radius 200 OK', function () { pm.response.to.have.status(200); });",
+                  "const json = pm.response.json();",
+                  "pm.test('discovery_radius_km = 120', function () {",
+                  "  pm.expect(json.data.discovery_radius_km).to.eql(120);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/settings/discovery-radius",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "settings",
+                "discovery-radius"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Step 03 - Registrasi Device Android (Padang Valid GPS)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Step 03: Register device 200 OK', function () { pm.response.to.have.status(200); });",
+                  "const json = pm.response.json();",
+                  "pm.test('Koordinat GPS valid tersimpan', function () {",
+                  "  pm.expect(json.data.last_lat).to.be.closeTo(-0.9471, 0.001);",
+                  "  pm.expect(json.data.last_lng).to.be.closeTo(100.4172, 0.001);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"device_id\": \"postman-padang-01\",\n  \"fcm_token\": \"dummy-token-padang-123456\",\n  \"platform\": \"android\",\n  \"latitude\": -0.9471,\n  \"longitude\": 100.4172,\n  \"notifications_enabled\": true\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/devices/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "devices",
+                "register"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Step 04 - Registrasi Device dengan (0,0) Diabaikan (nil)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Step 04: Register device (0,0) tetap 200 OK tanpa koordinat', function () { pm.response.to.have.status(200); });",
+                  "const json = pm.response.json();",
+                  "pm.test('last_lat dan last_lng tidak menyimpan (0,0)', function () {",
+                  "  pm.expect(json.data.last_lat).to.be.undefined;",
+                  "  pm.expect(json.data.last_lng).to.be.undefined;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"device_id\": \"postman-zero-coords\",\n  \"fcm_token\": \"dummy-token-zero-123456\",\n  \"platform\": \"android\",\n  \"latitude\": 0,\n  \"longitude\": 0,\n  \"notifications_enabled\": true\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/devices/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "devices",
+                "register"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Step 05 - Wisatawan Ajukan Hidden Gem (Padang-Bukittinggi ~70km)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const ts = Date.now();",
+                  "const tag = String(ts).slice(-6);",
+                  "const step = (ts % 35);",
+                  "const lat = Number((-0.3400 - step * 0.0035).toFixed(4));",
+                  "const lng = Number((100.3700 + step * 0.0035).toFixed(4));",
+                  "pm.collectionVariables.set('testHiddenGemName', 'Lembah Agam Postman ' + tag);",
+                  "pm.collectionVariables.set('testHiddenGemLat', String(lat));",
+                  "pm.collectionVariables.set('testHiddenGemLng', String(lng));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Step 05: Create Hidden Gem 201 Created', function () { pm.response.to.have.status(201); });",
+                  "const json = pm.response.json();",
+                  "pm.expect(json.data.id).to.be.a('string').and.not.empty;",
+                  "pm.collectionVariables.set('testHiddenGemId', json.data.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenTourist}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"{{testHiddenGemName}}\",\n  \"city_regency\": \"Kab. Agam\",\n  \"description\": \"Spot lembah hijau alami untuk uji radius broadcast Postman BE-2.\",\n  \"latitude\": {{testHiddenGemLat}},\n  \"longitude\": {{testHiddenGemLng}},\n  \"cover_image\": \"https://images.unsplash.com/photo-1596401057633-54a8fe8ef647?auto=format&fit=crop&w=900&q=80\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/destinations/hidden-gem",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "destinations",
+                "hidden-gem"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Step 06 - Admin Verify Hidden Gem (Path 1: /admin/destinations/:id/verify)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Step 06: Verify Hidden Gem 200 OK', function () { pm.response.to.have.status(200); });",
+                  "const json = pm.response.json();",
+                  "pm.test('verification_status=verified, is_new=true, verified_at terisi', function () {",
+                  "  pm.expect(json.data.verification_status).to.eql('verified');",
+                  "  pm.expect(json.data.is_new).to.eql(true);",
+                  "  pm.expect(json.data.verified_at).to.be.a('string').and.not.empty;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdminDispar}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"verified\",\n  \"admin_notes\": \"Layak terbit dari Postman E2E\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/destinations/{{testHiddenGemId}}/verify",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "destinations",
+                "{{testHiddenGemId}}",
+                "verify"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Step 07 - Wisatawan Ajukan Usulan New Tour (Path 2)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const tag = String(Date.now()).slice(-6);",
+                  "pm.collectionVariables.set('testNewTourName', 'Bukit Ngalau Postman ' + tag);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Step 07: Create new_tour 201 Created', function () { pm.response.to.have.status(201); });",
+                  "const json = pm.response.json();",
+                  "pm.expect(json.new_tour.id).to.be.a('string').and.not.empty;",
+                  "pm.collectionVariables.set('testNewTourId', json.new_tour.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"user_id\": \"usr-postman-01\",\n  \"name\": \"{{testNewTourName}}\",\n  \"city_regency\": \"Kab. Tanah Datar\",\n  \"description\": \"Bukit panorama hijau untuk uji approval new_tour dan radius push.\",\n  \"latitude\": -0.4500,\n  \"longitude\": 100.5500,\n  \"tips_menjaga\": \"Jaga kebersihan jalur pendakian.\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/destinations/new-tours",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "destinations",
+                "new-tours"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Step 08 - Admin Approve New Tour (Path 2: /admin/new-tours/:id/approve)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Step 08: Approve new_tour 200 OK', function () { pm.response.to.have.status(200); });",
+                  "const json = pm.response.json();",
+                  "pm.test('destination.is_new=true dan verified_at terisi', function () {",
+                  "  pm.expect(json.destination.id).to.be.a('string').and.not.empty;",
+                  "  pm.expect(json.destination.is_new).to.eql(true);",
+                  "  pm.expect(json.destination.verified_at).to.be.a('string').and.not.empty;",
+                  "});",
+                  "pm.collectionVariables.set('testApprovedNewTourDestId', json.destination.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdminDispar}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/new-tours/{{testNewTourId}}/approve",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "new-tours",
+                "{{testNewTourId}}",
+                "approve"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Step 09 - Uji Idempotent Approve Ulang New Tour (Tidak Duplikat ID)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Step 09: Re-approve new_tour 200 OK', function () { pm.response.to.have.status(200); });",
+                  "const json = pm.response.json();",
+                  "const expectedId = pm.collectionVariables.get('testApprovedNewTourDestId');",
+                  "pm.test('ID destinasi tetap sama (tidak membuat destinasi duplikat)', function () {",
+                  "  pm.expect(json.destination.id).to.eql(expectedId);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdminDispar}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/admin/new-tours/{{testNewTourId}}/approve",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "new-tours",
+                "{{testNewTourId}}",
+                "approve"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Step 10 - Padang (Dalam Radius 120km): Cek GET /destinations?newly_approved=true",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Step 10: 200 OK', function () { pm.response.to.have.status(200); });",
+                  "const list = pm.response.json();",
+                  "const gemId = pm.collectionVariables.get('testHiddenGemId');",
+                  "const ntDestId = pm.collectionVariables.get('testApprovedNewTourDestId');",
+                  "const gem = list.find(d => d.id === gemId);",
+                  "const nt = list.find(d => d.id === ntDestId);",
+                  "pm.test('Hidden Gem dan New Tour baru muncul di Padang dengan is_new=true & distance_km <= 120', function () {",
+                  "  pm.expect(gem, 'Hidden Gem harus tampil').to.be.an('object');",
+                  "  pm.expect(gem.is_new).to.eql(true);",
+                  "  pm.expect(gem.distance_km).to.be.at.most(120);",
+                  "  pm.expect(nt, 'Approved New Tour harus tampil').to.be.an('object');",
+                  "  pm.expect(nt.is_new).to.eql(true);",
+                  "  pm.expect(nt.distance_km).to.be.at.most(120);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/destinations?newly_approved=true&recent_days=14&lat=-0.9471&lng=100.4172",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "destinations"
+              ],
+              "query": [
+                {
+                  "key": "newly_approved",
+                  "value": "true"
+                },
+                {
+                  "key": "recent_days",
+                  "value": "14"
+                },
+                {
+                  "key": "lat",
+                  "value": "-0.9471"
+                },
+                {
+                  "key": "lng",
+                  "value": "100.4172"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Step 11 - Banda Aceh (Luar Radius): Destinasi Sumbar Dikecualikan",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Step 11: 200 OK', function () { pm.response.to.have.status(200); });",
+                  "const list = pm.response.json();",
+                  "const gemId = pm.collectionVariables.get('testHiddenGemId');",
+                  "const ntDestId = pm.collectionVariables.get('testApprovedNewTourDestId');",
+                  "pm.test('Destinasi Sumbar tidak tampil untuk Banda Aceh (>120km)', function () {",
+                  "  pm.expect(list.some(d => d.id === gemId)).to.eql(false);",
+                  "  pm.expect(list.some(d => d.id === ntDestId)).to.eql(false);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/destinations?newly_approved=true&recent_days=14&lat=5.5483&lng=95.3238",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "destinations"
+              ],
+              "query": [
+                {
+                  "key": "newly_approved",
+                  "value": "true"
+                },
+                {
+                  "key": "recent_days",
+                  "value": "14"
+                },
+                {
+                  "key": "lat",
+                  "value": "5.5483"
+                },
+                {
+                  "key": "lng",
+                  "value": "95.3238"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Step 12 - Padang (Dalam Radius): Cek Broadcast NEW_DESTINATION di /notifications",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Step 12: GET /notifications 200 OK', function () { pm.response.to.have.status(200); });",
+                  "const json = pm.response.json();",
+                  "const notifs = json.notifications || [];",
+                  "const gemId = pm.collectionVariables.get('testHiddenGemId');",
+                  "const ntDestId = pm.collectionVariables.get('testApprovedNewTourDestId');",
+                  "const gemMatches = notifs.filter(n => n.notification_type === 'NEW_DESTINATION' && n.reference_id === gemId);",
+                  "const ntMatches = notifs.filter(n => n.notification_type === 'NEW_DESTINATION' && n.reference_id === ntDestId);",
+                  "pm.test('Broadcast NEW_DESTINATION tampil tepat 1x per destinasi dengan distance_km <= 120', function () {",
+                  "  pm.expect(gemMatches).to.have.lengthOf(1);",
+                  "  pm.expect(gemMatches[0].distance_km).to.be.at.most(120);",
+                  "  pm.expect(ntMatches).to.have.lengthOf(1);",
+                  "  pm.expect(ntMatches[0].distance_km).to.be.at.most(120);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/notifications?lat=-0.9471&lng=100.4172",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "notifications"
+              ],
+              "query": [
+                {
+                  "key": "lat",
+                  "value": "-0.9471"
+                },
+                {
+                  "key": "lng",
+                  "value": "100.4172"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Step 13 - Banda Aceh (Luar Radius): Broadcast NEW_DESTINATION Dikecualikan",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Step 13: 200 OK', function () { pm.response.to.have.status(200); });",
+                  "const notifs = pm.response.json().notifications || [];",
+                  "const gemId = pm.collectionVariables.get('testHiddenGemId');",
+                  "const ntDestId = pm.collectionVariables.get('testApprovedNewTourDestId');",
+                  "pm.test('Broadcast Sumbar tidak bocor ke Banda Aceh', function () {",
+                  "  pm.expect(notifs.some(n => n.reference_id === gemId && n.notification_type === 'NEW_DESTINATION')).to.eql(false);",
+                  "  pm.expect(notifs.some(n => n.reference_id === ntDestId && n.notification_type === 'NEW_DESTINATION')).to.eql(false);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/notifications?lat=5.5483&lng=95.3238",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "notifications"
+              ],
+              "query": [
+                {
+                  "key": "lat",
+                  "value": "5.5483"
+                },
+                {
+                  "key": "lng",
+                  "value": "95.3238"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Step 14 - Tanpa GPS: /notifications Memblokir Semua radius_broadcast",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Step 14: 200 OK', function () { pm.response.to.have.status(200); });",
+                  "const notifs = pm.response.json().notifications || [];",
+                  "const leaked = notifs.filter(n => n.target_scope === 'radius_broadcast' || n.notification_type === 'NEW_DESTINATION');",
+                  "pm.test('0 radius_broadcast saat GPS tidak dikirim', function () {",
+                  "  pm.expect(leaked).to.have.lengthOf(0);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/notifications",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "notifications"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Step 15 - GPS (0,0): /notifications Memblokir Semua radius_broadcast",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Step 15: 200 OK', function () { pm.response.to.have.status(200); });",
+                  "const notifs = pm.response.json().notifications || [];",
+                  "const leaked = notifs.filter(n => n.target_scope === 'radius_broadcast' || n.notification_type === 'NEW_DESTINATION');",
+                  "pm.test('0 radius_broadcast untuk lat=0&lng=0', function () {",
+                  "  pm.expect(leaked).to.have.lengthOf(0);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/notifications?lat=0&lng=0",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "notifications"
+              ],
+              "query": [
+                {
+                  "key": "lat",
+                  "value": "0"
+                },
+                {
+                  "key": "lng",
+                  "value": "0"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Step 16 - Destinations newly_approved + (0,0) Tetap Fallback 200 OK",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Step 16: Preserve 200 OK no-GPS fallback per TestGetDestinations_NewlyApprovedWithoutGPS', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json()).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/destinations?newly_approved=true&lat=0&lng=0",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "destinations"
+              ],
+              "query": [
+                {
+                  "key": "newly_approved",
+                  "value": "true"
+                },
+                {
+                  "key": "lat",
+                  "value": "0"
+                },
+                {
+                  "key": "lng",
+                  "value": "0"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Step 17 - Validasi Negatif: Hidden Gem (0,0) Ditolak 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Step 17: Hidden Gem koordinat (0,0) ditolak 400 Bad Request', function () {",
+                  "  pm.response.to.have.status(400);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenTourist}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Spot Invalid Zero Coords\",\n  \"city_regency\": \"Kota Padang\",\n  \"description\": \"Deskripsi minimal sepuluh karakter untuk uji validasi nol.\",\n  \"latitude\": 0,\n  \"longitude\": 0,\n  \"cover_image\": \"https://images.unsplash.com/photo-1596401057633-54a8fe8ef647?auto=format&fit=crop&w=900&q=80\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/destinations/hidden-gem",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "destinations",
+                "hidden-gem"
+              ]
+            }
+          }
+        }
+      ]
     }
   ],
   "variable": [
@@ -1770,6 +3111,56 @@
       "key": "baseUrl",
       "type": "string",
       "value": "http://localhost:8080"
+    },
+    {
+      "key": "userJwtToken",
+      "type": "string",
+      "value": ""
+    },
+    {
+      "key": "testProfilePhone",
+      "type": "string",
+      "value": "6281275789530"
+    },
+    {
+      "key": "testOtpCode",
+      "type": "string",
+      "value": "1234"
+    },
+    {
+      "key": "testHiddenGemName",
+      "type": "string",
+      "value": ""
+    },
+    {
+      "key": "testHiddenGemLat",
+      "type": "string",
+      "value": "-0.3400"
+    },
+    {
+      "key": "testHiddenGemLng",
+      "type": "string",
+      "value": "100.3700"
+    },
+    {
+      "key": "testHiddenGemId",
+      "type": "string",
+      "value": ""
+    },
+    {
+      "key": "testNewTourName",
+      "type": "string",
+      "value": ""
+    },
+    {
+      "key": "testNewTourId",
+      "type": "string",
+      "value": ""
+    },
+    {
+      "key": "testApprovedNewTourDestId",
+      "type": "string",
+      "value": ""
     },
     {
       "key": "tokenAdminDispar",

@@ -37,6 +37,10 @@ class ApiService {
     });
   }
 
+  static bool lastVerifyIsNewUser = false;
+  static bool lastVerifyProfileComplete = false;
+  static bool lastVerifyHasProfileCompleteFlag = false;
+
   /// Verifikasi kode OTP dan dapatkan token autentikasi JWT
   static Future<ApiResponse<dynamic>> verifyOtp({
     required String phoneNumber,
@@ -50,12 +54,26 @@ class ApiService {
     });
 
     if (response.isSuccess && response.data is Map<String, dynamic>) {
-      final token = response.data['token']?.toString();
-      final userMap = response.data['user'];
+      final map = response.data as Map<String, dynamic>;
+      final token = map['token']?.toString();
+      final userMap = map['user'];
+      final hasExplicitTopFlag = map.containsKey('is_profile_complete');
+      final hasExplicitUserFlag =
+          userMap is Map<String, dynamic> && userMap.containsKey('is_profile_complete');
+      lastVerifyHasProfileCompleteFlag =
+          hasExplicitTopFlag || hasExplicitUserFlag;
+      final topComplete = map['is_profile_complete'] == true;
+      lastVerifyIsNewUser = map['is_new_user'] == true;
+
       UserProfile? profile;
       if (userMap is Map<String, dynamic>) {
         profile = UserProfile.fromJson(userMap);
+        if (topComplete && !profile.isProfileComplete) {
+          profile = profile.copyWith(isProfileComplete: true);
+        }
       }
+      lastVerifyProfileComplete =
+          topComplete || (profile?.isProfileComplete ?? false);
       ApiConfig.setAuthSession(token: token, user: profile);
     }
     return response;
@@ -64,6 +82,35 @@ class ApiService {
   /// Ambil profil wisatawan yang sedang login
   static Future<ApiResponse<dynamic>> getCurrentUser() async {
     return await ApiClient.get('/auth/me');
+  }
+
+  /// Simpan atau perbarui data diri wisatawan ke backend (PUT /api/v1/auth/profile)
+  static Future<ApiResponse<dynamic>> updateProfile({
+    required String fullName,
+    String? origin,
+    String? email,
+    String? emergencyContactName,
+    String? emergencyContactPhone,
+    bool isProfileComplete = true,
+  }) async {
+    final body = <String, dynamic>{
+      'full_name': fullName.trim(),
+      if (origin != null) 'origin': origin.trim(),
+      if (email != null) 'email': email.trim(),
+      if (emergencyContactName != null)
+        'emergency_contact_name': emergencyContactName.trim(),
+      if (emergencyContactPhone != null)
+        'emergency_contact_phone': emergencyContactPhone.trim(),
+      'is_profile_complete': isProfileComplete,
+    };
+    final response = await ApiClient.put('/auth/profile', body: body);
+    if (response.isSuccess && response.data is Map<String, dynamic>) {
+      final userMap = response.data as Map<String, dynamic>;
+      if (userMap.containsKey('id') || userMap.containsKey('full_name')) {
+        ApiConfig.setCurrentUser(UserProfile.fromJson(userMap));
+      }
+    }
+    return response;
   }
 
   /// Ambil daftar destinasi yang disimpan (favorit/bookmark)
@@ -96,6 +143,9 @@ class ApiService {
 
   /// Logout wisatawan dan bersihkan sesi auth in-memory
   static void logout() {
+    lastVerifyIsNewUser = false;
+    lastVerifyProfileComplete = false;
+    lastVerifyHasProfileCompleteFlag = false;
     ApiConfig.clearAuth();
   }
 
@@ -113,13 +163,18 @@ class ApiService {
   // 3. KATALOG DESTINASI & SPASIAL (BE-1 · PILAR 2 & 7)
   // ============================================================================
 
-  /// Ambil 20 destinasi prioritas Sumbar dengan filter spasial & kategori
+  /// Ambil 20 destinasi prioritas Sumbar dengan filter spasial, kategori & destinasi baru
   static Future<ApiResponse<dynamic>> getDestinations({
     String? category,
     String? cityRegency,
     String? crowdLevel,
     String? signal,
     String? search,
+    bool newlyApproved = false,
+    int recentDays = 14,
+    double? lat,
+    double? lng,
+    double? radiusKm,
   }) async {
     final params = <String, String>{};
     if (category != null && category.isNotEmpty) params['category'] = category;
@@ -127,8 +182,35 @@ class ApiService {
     if (crowdLevel != null && crowdLevel.isNotEmpty) params['crowd'] = crowdLevel;
     if (signal != null && signal.isNotEmpty) params['signal'] = signal;
     if (search != null && search.isNotEmpty) params['q'] = search;
+    if (newlyApproved) {
+      params['newly_approved'] = 'true';
+      params['recent_days'] = recentDays.toString();
+    }
+    if (lat != null && lng != null) {
+      params['lat'] = lat.toString();
+      params['lng'] = lng.toString();
+    }
+    if (radiusKm != null && radiusKm > 0) {
+      params['radius_km'] = radiusKm.toString();
+    }
 
     return await ApiClient.get('/destinations', queryParams: params);
+  }
+
+  /// Ambil setelan radius notifikasi & penemuan destinasi aktif dari server (default 100 km).
+  static Future<double> getDiscoveryRadiusKm({double fallback = 100.0}) async {
+    try {
+      final res = await ApiClient.get('/settings/discovery-radius');
+      if (res.isSuccess && res.data is Map<String, dynamic>) {
+        final raw = (res.data as Map<String, dynamic>)['discovery_radius_km'];
+        if (raw is num && raw.isFinite && raw > 0) {
+          return raw.toDouble().clamp(10.0, 500.0).toDouble();
+        }
+      }
+    } catch (_) {
+      // Gunakan fallback saat luring atau mock tanpa endpoint settings.
+    }
+    return fallback;
   }
 
   /// Ambil detail destinasi, 5 indikator medan, tips, dan tarif Perda
@@ -404,37 +486,30 @@ class ApiService {
   // 10. KOMUNITAS & SHARED TRIPS (BE-2 · PILAR 6)
   // ============================================================================
 
-  /// Ajukan tempat baru (Hidden Gem) dengan proteksi radius lokasi sensitif
-  static Future<ApiResponse<dynamic>> submitCommunityPlace({
-    required String name,
-    required String category,
-    required String cityRegency,
-    required String description,
-    required double latitude,
-    required double longitude,
-    required String tipsMenjaga,
-    bool isSensitive = false,
-    String userId = 'usr-001',
+  /// Upload dokumen KYC Penyelenggara Open Trip (foto KTP atau Lisensi Pemandu)
+  /// ke backend (`POST /api/v1/community/open-trip/kyc/upload`) yang meneruskan ke Supabase Storage / private storage.
+  static Future<ApiResponse<dynamic>> uploadOpenTripKycDocument({
+    required List<int> bytes,
+    required String fileName,
+    required String docType, // "ktp" | "license"
+    String? userId,
   }) async {
-    return await ApiClient.post('/community/places', body: {
-      'user_id': userId,
-      'name': name,
-      'category': category,
-      'city_regency': cityRegency,
-      'description': description,
-      'latitude': latitude,
-      'longitude': longitude,
-      'tips_menjaga': tipsMenjaga,
-      'is_sensitive': isSensitive,
-    });
+    final uid = (userId != null && userId.isNotEmpty)
+        ? userId
+        : ApiConfig.currentUserId;
+    return await ApiClient.postMultipart(
+      '/community/open-trip/kyc/upload',
+      fileField: 'file',
+      fileBytes: bytes,
+      fileName: fileName,
+      fields: {
+        'doc_type': docType,
+        if (uid.isNotEmpty) 'user_id': uid,
+      },
+    );
   }
 
-  /// Ambil daftar tempat wisata usulan komunitas
-  static Future<ApiResponse<dynamic>> getCommunityPlaces() async {
-    return await ApiClient.get('/community/places');
-  }
-
-  /// Pasang ajakan tebengan / patungan sewa mobil (Board Cari Barengan)
+  /// Pasang ajakan tebengan / patungan sewa mobil (Board Cari Barengan / Open Trip)
   static Future<ApiResponse<dynamic>> createSharedTrip({
     required String title,
     required String destinationRoute,
@@ -442,22 +517,467 @@ class ApiService {
     required int availableSeats,
     required double costPerPerson,
     required String contactWa,
-    String userId = 'usr-001',
+    String? destinationId,
+    String? category,
+    String? userId,
+    String? meetingPointName,
+    String? meetingPointAddress,
+    double? meetingPointLat,
+    double? meetingPointLng,
+    String? googleMapsUrl,
+    String? duration,
+    String? difficultyLevel,
+    String? coverUrl,
+    List<String>? includes,
+    List<String>? excludes,
+    List<Map<String, dynamic>>? offlineRules,
+    String? hostName,
+    String? hostSocialMedia,
+    String? hostExperience,
+    String? hostLicenseNumber,
+    String? ktpPhotoUrl,
+    String? licensePhotoUrl,
   }) async {
-    return await ApiClient.post('/shared-trips', body: {
-      'user_id': userId,
+    final uid = (userId != null && userId.isNotEmpty)
+        ? userId
+        : ApiConfig.currentUserId;
+    return await ApiClient.post('/community/shared-trips', body: {
+      'user_id': uid,
       'title': title,
+      if (destinationId != null && destinationId.isNotEmpty)
+        'destination_id': destinationId,
+      if (category != null && category.isNotEmpty) 'category': category,
       'destination_route': destinationRoute,
-      'departure_date': departureDate.toIso8601String(),
+      'departure_date': departureDate.toUtc().toIso8601String(),
       'available_seats': availableSeats,
       'cost_per_person': costPerPerson,
       'contact_wa': contactWa,
+      if (meetingPointName != null && meetingPointName.isNotEmpty)
+        'meeting_point_name': meetingPointName,
+      if (meetingPointAddress != null && meetingPointAddress.isNotEmpty)
+        'meeting_point_address': meetingPointAddress,
+      if (meetingPointLat != null) 'meeting_point_lat': meetingPointLat,
+      if (meetingPointLng != null) 'meeting_point_lng': meetingPointLng,
+      if (googleMapsUrl != null && googleMapsUrl.isNotEmpty)
+        'google_maps_url': googleMapsUrl,
+      if (duration != null && duration.isNotEmpty) 'duration': duration,
+      if (difficultyLevel != null && difficultyLevel.isNotEmpty)
+        'difficulty_level': difficultyLevel,
+      if (coverUrl != null && coverUrl.isNotEmpty) 'cover_url': coverUrl,
+      if (includes != null && includes.isNotEmpty) 'includes': includes,
+      if (excludes != null && excludes.isNotEmpty) 'excludes': excludes,
+      if (offlineRules != null && offlineRules.isNotEmpty)
+        'offline_rules': offlineRules,
+      if (hostName != null && hostName.isNotEmpty) 'host_name': hostName,
+      if (hostSocialMedia != null && hostSocialMedia.isNotEmpty)
+        'host_social_media': hostSocialMedia,
+      if (hostExperience != null && hostExperience.isNotEmpty)
+        'host_experience': hostExperience,
+      if (hostLicenseNumber != null && hostLicenseNumber.isNotEmpty)
+        'host_license_number': hostLicenseNumber,
+      if (ktpPhotoUrl != null && ktpPhotoUrl.isNotEmpty)
+        'ktp_photo_url': ktpPhotoUrl,
+      if (licensePhotoUrl != null && licensePhotoUrl.isNotEmpty)
+        'license_photo_url': licensePhotoUrl,
     });
   }
 
   /// Ambil daftar tebengan / cari barengan yang tersedia
-  static Future<ApiResponse<dynamic>> getSharedTrips() async {
-    return await ApiClient.get('/shared-trips');
+  /// Jika pengguna sedang login (atau `userId` diberikan), kirim `?user_id=<uid>`
+  /// untuk menyinkronkan status pendaftaran & E-Ticket pembayaran Escrow user.
+  static Future<ApiResponse<dynamic>> getSharedTrips({String? userId}) async {
+    final uid = (userId ?? (ApiConfig.isAuthenticated ? ApiConfig.currentUserId : '')).trim();
+    return await ApiClient.get(
+      '/community/shared-trips',
+      queryParams: uid.isNotEmpty ? {'user_id': uid} : null,
+    );
+  }
+
+  /// Gabung ke Open Trip dan kurangi sisa kuota kursi secara live
+  static Future<ApiResponse<dynamic>> joinSharedTrip({
+    required String tripId,
+    String? userId,
+    String? fullName,
+    String? phoneNumber,
+  }) async {
+    final uid = (userId != null && userId.isNotEmpty)
+        ? userId
+        : ApiConfig.currentUserId;
+    final resolvedName = (fullName != null && fullName.trim().isNotEmpty)
+        ? fullName.trim()
+        : ApiConfig.currentUserName;
+    final resolvedPhone = (phoneNumber != null && phoneNumber.trim().isNotEmpty)
+        ? phoneNumber.trim()
+        : ApiConfig.currentUserPhone;
+    return await ApiClient.post(
+      '/community/shared-trips/$tripId/join',
+      body: {
+        'user_id': uid,
+        'full_name': resolvedName,
+        'phone_number': resolvedPhone,
+      },
+    );
+  }
+
+  /// Ambil rundown resmi, usulan peserta, dan daftar peserta terdaftar untuk Open Trip
+  static Future<ApiResponse<dynamic>> getOpenTripRundown(String tripId) async {
+    return await ApiClient.get('/community/shared-trips/$tripId/rundown');
+  }
+
+  /// Perbarui seluruh rundown resmi Open Trip (khusus Host)
+  static Future<ApiResponse<dynamic>> updateOpenTripRundown({
+    required String tripId,
+    required List<Map<String, dynamic>> rundown,
+    String? userId,
+  }) async {
+    final uid = (userId != null && userId.isNotEmpty)
+        ? userId
+        : ApiConfig.currentUserId;
+    return await ApiClient.put(
+      '/community/shared-trips/$tripId/rundown',
+      body: {
+        'user_id': uid,
+        'rundown': rundown,
+      },
+    );
+  }
+
+  /// Ambil daftar kategori dinamis dari tabel master `categories` (module_type: destination | trip_readiness | trip_packing)
+  static Future<ApiResponse<dynamic>> getCommunityCategories(String moduleType) async {
+    return await ApiClient.get(
+      '/community/categories?module_type=${Uri.encodeQueryComponent(moduleType)}',
+    );
+  }
+
+  /// Ambil daftar nama kategori Open Trip dinamis dari tabel `categories` (`module_type=destination`).
+  static Future<List<String>> getOpenTripCategories() async {
+    final response = await getCommunityCategories('destination');
+    if (!response.isSuccess || response.data is! Map<String, dynamic>) {
+      return <String>[];
+    }
+    final rawList = (response.data as Map<String, dynamic>)['categories'];
+    if (rawList is! List) return <String>[];
+    final seen = <String>{};
+    final names = <String>[];
+    for (final item in rawList) {
+      if (item is Map<String, dynamic>) {
+        final name = (item['name'] ?? '').toString().trim();
+        if (name.isNotEmpty && seen.add(name.toLowerCase())) {
+          names.add(name);
+        }
+      }
+    }
+    return names;
+  }
+
+  /// Ambil daftar Kesiapan Trip resmi dari Host
+  static Future<ApiResponse<dynamic>> getOpenTripReadiness(String tripId) async {
+    return await ApiClient.get('/community/shared-trips/$tripId/readiness');
+  }
+
+  /// Perbarui seluruh daftar Kesiapan Trip (khusus Host)
+  static Future<ApiResponse<dynamic>> updateOpenTripReadiness({
+    required String tripId,
+    required List<Map<String, dynamic>> items,
+    String? userId,
+  }) async {
+    final uid = (userId != null && userId.isNotEmpty)
+        ? userId
+        : ApiConfig.currentUserId;
+    return await ApiClient.put(
+      '/community/shared-trips/$tripId/readiness',
+      body: {
+        'user_id': uid,
+        'items': items,
+      },
+    );
+  }
+
+  /// Ambil daftar Barang Bawaan, centang & status bukti peserta, serta rekap peserta (khusus Host)
+  static Future<ApiResponse<dynamic>> getOpenTripPacking(
+    String tripId, {
+    String? userId,
+  }) async {
+    final uid = (userId != null && userId.isNotEmpty)
+        ? userId
+        : ApiConfig.currentUserId;
+    final query = uid.isNotEmpty ? '?user_id=${Uri.encodeQueryComponent(uid)}' : '';
+    return await ApiClient.get('/community/shared-trips/$tripId/packing$query');
+  }
+
+  /// Perbarui daftar Barang Bawaan resmi Open Trip (khusus Host; upsert mempertahankan centang peserta lama)
+  static Future<ApiResponse<dynamic>> updateOpenTripPacking({
+    required String tripId,
+    required List<Map<String, dynamic>> items,
+    String? userId,
+  }) async {
+    final uid = (userId != null && userId.isNotEmpty)
+        ? userId
+        : ApiConfig.currentUserId;
+    return await ApiClient.put(
+      '/community/shared-trips/$tripId/packing',
+      body: {
+        'user_id': uid,
+        'items': items,
+      },
+    );
+  }
+
+  /// Centang / lepas centang 1 item barang bawaan (khusus Peserta Terdaftar)
+  static Future<ApiResponse<dynamic>> toggleOpenTripPackingCheck({
+    required String tripId,
+    required String itemId,
+    required bool isPacked,
+    String? userId,
+  }) async {
+    final uid = (userId != null && userId.isNotEmpty)
+        ? userId
+        : ApiConfig.currentUserId;
+    return await ApiClient.put(
+      '/community/shared-trips/$tripId/packing/checks',
+      body: {
+        'user_id': uid,
+        'item_id': itemId,
+        'is_packed': isPacked,
+      },
+    );
+  }
+
+  /// Konfirmasi & kunci bukti kelengkapan barang bawaan (khusus Peserta Terdaftar)
+  static Future<ApiResponse<dynamic>> confirmOpenTripPacking({
+    required String tripId,
+    String? userId,
+    String? fullName,
+    String? disclaimerText,
+  }) async {
+    final uid = (userId != null && userId.isNotEmpty)
+        ? userId
+        : ApiConfig.currentUserId;
+    final resolvedName = (fullName != null && fullName.trim().isNotEmpty)
+        ? fullName.trim()
+        : ApiConfig.currentUserName;
+    return await ApiClient.post(
+      '/community/shared-trips/$tripId/packing/confirm',
+      body: {
+        'user_id': uid,
+        'full_name': resolvedName,
+        if (disclaimerText != null && disclaimerText.trim().isNotEmpty)
+          'disclaimer_text': disclaimerText.trim(),
+      },
+    );
+  }
+
+  /// Ajukan usulan rundown baru oleh peserta terdaftar
+  static Future<ApiResponse<dynamic>> proposeOpenTripRundown({
+    required String tripId,
+    required String time,
+    required String activity,
+    String location = '',
+    String notes = '',
+    String? userId,
+    String? proposerName,
+  }) async {
+    final uid = (userId != null && userId.isNotEmpty)
+        ? userId
+        : ApiConfig.currentUserId;
+    final resolvedName = (proposerName != null && proposerName.trim().isNotEmpty)
+        ? proposerName.trim()
+        : ApiConfig.currentUserName;
+    return await ApiClient.post(
+      '/community/shared-trips/$tripId/rundown/proposals',
+      body: {
+        'user_id': uid,
+        'proposer_name': resolvedName,
+        'time': time,
+        'activity': activity,
+        'location': location,
+        'notes': notes,
+      },
+    );
+  }
+
+  /// Setujui atau tolak usulan rundown peserta (khusus Host)
+  static Future<ApiResponse<dynamic>> reviewOpenTripRundownProposal({
+    required String tripId,
+    required String proposalId,
+    required String action,
+    String? userId,
+  }) async {
+    final uid = (userId != null && userId.isNotEmpty)
+        ? userId
+        : ApiConfig.currentUserId;
+    return await ApiClient.post(
+      '/community/shared-trips/$tripId/rundown/proposals/$proposalId/review',
+      body: {
+        'user_id': uid,
+        'action': action,
+      },
+    );
+  }
+
+  /// Hapus Open Trip milik Host (pembuat trip)
+  static Future<ApiResponse<dynamic>> deleteSharedTrip({
+    required String tripId,
+    String? userId,
+  }) async {
+    final uid = (userId != null && userId.isNotEmpty)
+        ? userId
+        : ApiConfig.currentUserId;
+    return await ApiClient.delete(
+      '/community/shared-trips/$tripId',
+      queryParams: {'user_id': uid},
+      body: {'user_id': uid},
+    );
+  }
+
+  /// Buat transaksi pembayaran Escrow Open Trip (Checkout -> PENDING_PAYMENT)
+  static Future<ApiResponse<dynamic>> createOpenTripPayment({
+    required String tripId,
+    int seats = 1,
+    String paymentMethod = 'QRIS',
+    String? userId,
+    String? fullName,
+    String? phoneNumber,
+  }) async {
+    final uid = (userId != null && userId.isNotEmpty)
+        ? userId
+        : ApiConfig.currentUserId;
+    final resolvedName = (fullName != null && fullName.trim().isNotEmpty)
+        ? fullName.trim()
+        : ApiConfig.currentUserName;
+    final resolvedPhone = (phoneNumber != null && phoneNumber.trim().isNotEmpty)
+        ? phoneNumber.trim()
+        : ApiConfig.currentUserPhone;
+    return await ApiClient.post(
+      '/community/shared-trips/$tripId/payments',
+      body: {
+        'user_id': uid,
+        'full_name': resolvedName,
+        'phone_number': resolvedPhone,
+        'seats': seats,
+        'payment_method': paymentMethod,
+      },
+    );
+  }
+
+  /// Konfirmasi pembayaran Open Trip (Simulasi -> ESCROW_LOCKED & kurangi kursi)
+  static Future<ApiResponse<dynamic>> confirmOpenTripPayment({
+    required String tripId,
+    required String paymentId,
+    String? userId,
+  }) async {
+    final uid = (userId != null && userId.isNotEmpty)
+        ? userId
+        : ApiConfig.currentUserId;
+    return await ApiClient.post(
+      '/community/shared-trips/$tripId/payments/$paymentId/confirm',
+      body: {
+        'user_id': uid,
+      },
+    );
+  }
+
+  /// Validasi QR E-Ticket & cairkan dana Escrow oleh Host (ESCROW_LOCKED -> RELEASED)
+  static Future<ApiResponse<dynamic>> redeemOpenTripEscrow({
+    required String tripId,
+    required String paymentId,
+    required String qrTicketCode,
+    String? userId,
+  }) async {
+    final uid = (userId != null && userId.isNotEmpty)
+        ? userId
+        : ApiConfig.currentUserId;
+    return await ApiClient.post(
+      '/community/shared-trips/$tripId/payments/$paymentId/redeem',
+      body: {
+        'user_id': uid,
+        'qr_ticket_code': qrTicketCode.trim(),
+      },
+    );
+  }
+
+  /// Batalkan pembayaran & ajukan Refund Open Trip (ESCROW_LOCKED/PENDING -> REFUNDED)
+  static Future<ApiResponse<dynamic>> refundOpenTripPayment({
+    required String tripId,
+    required String paymentId,
+    String reason = '',
+    String? userId,
+  }) async {
+    final uid = (userId != null && userId.isNotEmpty)
+        ? userId
+        : ApiConfig.currentUserId;
+    return await ApiClient.post(
+      '/community/shared-trips/$tripId/payments/$paymentId/refund',
+      body: {
+        'user_id': uid,
+        if (reason.trim().isNotEmpty) 'reason': reason.trim(),
+      },
+    );
+  }
+
+  /// Ambil daftar transaksi pembayaran & ledger Escrow Open Trip
+  static Future<ApiResponse<dynamic>> getOpenTripPayments(
+    String tripId, {
+    String? userId,
+  }) async {
+    final params = <String, String>{};
+    if (userId != null && userId.trim().isNotEmpty) {
+      params['user_id'] = userId.trim();
+    }
+    return await ApiClient.get(
+      '/community/shared-trips/$tripId/payments',
+      queryParams: params.isNotEmpty ? params : null,
+    );
+  }
+
+  /// Lapor kedatangan Host di titik lokasi wisata (GPS <= 200m) -> PENDING_PARTICIPANT_CONFIRM
+  static Future<ApiResponse<dynamic>> submitHostArrivalReport({
+    required String tripId,
+    required double latitude,
+    required double longitude,
+    required String notes,
+    String photoUrl = '',
+    String? userId,
+  }) async {
+    final uid = (userId != null && userId.isNotEmpty)
+        ? userId
+        : ApiConfig.currentUserId;
+    return await ApiClient.post(
+      '/community/shared-trips/$tripId/host-arrival',
+      body: {
+        'user_id': uid,
+        'latitude': latitude,
+        'longitude': longitude,
+        'notes': notes.trim(),
+        'photo_url': photoUrl.trim(),
+      },
+    );
+  }
+
+  /// Konfirmasi kehadiran Host oleh minimal 1 peserta ESCROW_LOCKED -> cairkan 100% dana Escrow
+  static Future<ApiResponse<dynamic>> confirmHostArrival({
+    required String tripId,
+    String? userId,
+    String? fullName,
+  }) async {
+    final uid = (userId != null && userId.isNotEmpty)
+        ? userId
+        : ApiConfig.currentUserId;
+    final resolvedName = (fullName != null && fullName.trim().isNotEmpty)
+        ? fullName.trim()
+        : ApiConfig.currentUserName;
+    return await ApiClient.post(
+      '/community/shared-trips/$tripId/confirm-host-arrival',
+      body: {
+        'user_id': uid,
+        if (resolvedName.isNotEmpty) 'full_name': resolvedName,
+      },
+    );
+  }
+
+  /// Ambil status laporan kedatangan Host, koordinat target, dan ringkasan Escrow trip
+  static Future<ApiResponse<dynamic>> getHostArrivalStatus(String tripId) async {
+    return await ApiClient.get('/community/shared-trips/$tripId/host-arrival');
   }
 
   // ============================================================================
@@ -493,63 +1013,86 @@ class ApiService {
     });
   }
 
-  /// Gabung ke Open Trip sebagai peserta
-  /// POST /api/v1/community/shared-trips/:id/join
-  static Future<ApiResponse<dynamic>> joinSharedTrip({
-    required String tripId,
-    String? userId,
-  }) async {
-    final uid = userId ?? ApiConfig.currentUserId;
-    return await ApiClient.post('/community/shared-trips/$tripId/join', body: {
-      'user_id': uid,
-    });
-  }
-
-  /// Hapus Open Trip oleh Host
-  /// DELETE /api/v1/community/shared-trips/:id?user_id=<uid>
-  static Future<ApiResponse<dynamic>> deleteSharedTrip({
-    required String tripId,
-    String? userId,
-  }) async {
-    final uid = userId ?? ApiConfig.currentUserId;
-    return await ApiClient.delete(
-      '/community/shared-trips/$tripId',
-      queryParams: {'user_id': uid},
-    );
-  }
-
   // ============================================================================
   // 11. GAMIFIKASI: PASPOR DIGITAL MINANG & SERTIFIKAT (BE-2 · PILAR 6)
   // ============================================================================
 
-  /// Ambil daftar spot ikonik bersejarah untuk stempel paspor digital
+  /// Ambil daftar spot ikonik aktif pilihan Admin untuk Paspor Digital
   static Future<ApiResponse<dynamic>> getPassportSpots() async {
     return await ApiClient.get('/gamification/spots');
   }
 
   /// Lakukan stempel check-in GPS valid (radius <= 200m Anti-Fake GPS)
   static Future<ApiResponse<dynamic>> checkInPassport({
-    required String spotId,
-    required double userLat,
-    required double userLng,
-    String userId = 'usr-001',
+    required String destinationId,
+    required double latitude,
+    required double longitude,
+    String? userId,
   }) async {
-    return await ApiClient.post('/gamification/check-in', body: {
-      'user_id': userId,
-      'spot_id': spotId,
-      'user_lat': userLat,
-      'user_lng': userLng,
+    final effectiveUserId = (userId != null && userId.trim().isNotEmpty)
+        ? userId.trim()
+        : ApiConfig.currentUserId;
+    return await ApiClient.post('/gamification/checkin', body: {
+      'user_id': effectiveUserId,
+      'destination_id': destinationId,
+      'latitude': latitude,
+      'longitude': longitude,
     });
   }
 
-  /// Ambil rekap stempel paspor digital milik wisatawan
-  static Future<ApiResponse<dynamic>> getUserPassport({String userId = 'usr-001'}) async {
-    return await ApiClient.get('/gamification/passport/$userId');
+  /// Ambil rekap stempel paspor digital milik wisatawan (0/10 s.d. 10/10)
+  static Future<ApiResponse<dynamic>> getUserPassport({String? userId}) async {
+    final effectiveUserId = (userId != null && userId.trim().isNotEmpty)
+        ? userId.trim()
+        : ApiConfig.currentUserId;
+    return await ApiClient.get(
+      '/gamification/passport',
+      queryParams: {'user_id': effectiveUserId},
+    );
   }
 
-  /// Klaim / unduh Sertifikat Digital Resmi Gubernur Sumatera Barat
-  static Future<ApiResponse<dynamic>> getGovernorCertificate({String userId = 'usr-001'}) async {
-    return await ApiClient.get('/gamification/certificate/$userId');
+  /// Klaim / terbitkan Sertifikat Digital Resmi Gubernur Sumatera Barat (persisten DB)
+  static Future<ApiResponse<dynamic>> generateGovernorCertificate({
+    String? userId,
+    String? fullName,
+  }) async {
+    final effectiveUserId = (userId != null && userId.trim().isNotEmpty)
+        ? userId.trim()
+        : ApiConfig.currentUserId;
+    final effectiveName = (fullName != null && fullName.trim().isNotEmpty)
+        ? fullName.trim()
+        : ApiConfig.currentUserName;
+    return await ApiClient.post('/gamification/certificate', body: {
+      'user_id': effectiveUserId,
+      'full_name': effectiveName,
+    });
+  }
+
+  /// Ambil Sertifikat Digital Resmi Gubernur Sumatera Barat jika sudah terbit
+  static Future<ApiResponse<dynamic>> getGovernorCertificate({String? userId}) async {
+    final effectiveUserId = (userId != null && userId.trim().isNotEmpty)
+        ? userId.trim()
+        : ApiConfig.currentUserId;
+    return await ApiClient.get(
+      '/gamification/certificate',
+      queryParams: {'user_id': effectiveUserId},
+    );
+  }
+
+  /// Ambil papan peringkat penjelajah Paspor Digital langsung dari database
+  static Future<ApiResponse<dynamic>> getGamificationLeaderboard({int limit = 20}) async {
+    return await ApiClient.get(
+      '/gamification/leaderboard',
+      queryParams: {'limit': limit.toString()},
+    );
+  }
+
+  /// URL halaman cetak/PDF resmi Sertifikat Digital Gubernur Sumatera Barat
+  static String getGovernorCertificateDownloadUrl({String? userId}) {
+    final effectiveUserId = (userId != null && userId.trim().isNotEmpty)
+        ? userId.trim()
+        : ApiConfig.currentUserId;
+    return '${ApiConfig.baseUrl}/gamification/certificate/download?user_id=${Uri.encodeQueryComponent(effectiveUserId)}';
   }
 
   /// Ambil daftar riwayat Jejak WISGO milik akun wisatawan (BE-2)
@@ -574,6 +1117,45 @@ class ApiService {
       'mode': mode,
       'caption': caption,
     });
+  }
+
+  /// Ambil daftar misi tantangan (Challenges) beserta progres & status klaim user
+  /// GET /api/v1/gamification/challenges?user_id=<uid>
+  static Future<ApiResponse<dynamic>> getChallenges({String? userId}) async {
+    final uid = (userId != null && userId.trim().isNotEmpty)
+        ? userId.trim()
+        : ApiConfig.currentUserId;
+    return await ApiClient.get(
+      '/gamification/challenges',
+      queryParams: {'user_id': uid},
+    );
+  }
+
+  /// Ajukan klaim hadiah tantangan oleh wisatawan setelah progres terpenuhi
+  /// POST /api/v1/gamification/challenges/:id/claim
+  static Future<ApiResponse<dynamic>> claimChallengeReward({
+    required String challengeId,
+    String? userId,
+  }) async {
+    final uid = (userId != null && userId.trim().isNotEmpty)
+        ? userId.trim()
+        : ApiConfig.currentUserId;
+    return await ApiClient.post(
+      '/gamification/challenges/${Uri.encodeComponent(challengeId)}/claim',
+      body: {'user_id': uid},
+    );
+  }
+
+  /// Ambil konfigurasi tingkatan (Adventurer Levels) dinamis dari server
+  /// GET /api/v1/gamification/levels
+  static Future<ApiResponse<dynamic>> getAdventurerLevels() async {
+    return await ApiClient.get('/gamification/levels');
+  }
+
+  /// Ambil daftar template Share Card / Stiker Transparan Jejak WISGO dari server
+  /// GET /api/v1/gamification/share-templates
+  static Future<ApiResponse<dynamic>> getShareTemplates() async {
+    return await ApiClient.get('/gamification/share-templates');
   }
 
   // ============================================================================
@@ -643,6 +1225,174 @@ class ApiService {
   /// Verifikasi keaslian Plang Smart QR Fisik di lokasi wisata
   static Future<ApiResponse<dynamic>> verifyQRPlacard(String qrCode) async {
     return await ApiClient.get('/pungli/verify-qr/$qrCode');
+  }
+
+  // ============================================================================
+  // 13. ULASAN & KONDISI NYATA DESTINASI (BE-2 · destination_reviews)
+  // ============================================================================
+
+  /// Ambil daftar ulasan publik & kondisi lapangan untuk satu destinasi
+  static Future<ApiResponse<dynamic>> getDestinationReviews(String destinationId) async {
+    final cleanId = Uri.encodeComponent(destinationId.trim());
+    return await ApiClient.get('/destinations/$cleanId/reviews');
+  }
+
+  /// Kirim ulasan destinasi baru (rating 1-5, min 30 karakter UTF-8, Hybrid GPS)
+  static Future<ApiResponse<dynamic>> createDestinationReview({
+    required String destinationId,
+    required int rating,
+    required String reviewComment,
+    String? photoUrl,
+    List<String> tags = const [],
+    String? userId,
+    String? userName,
+  }) async {
+    final cleanId = Uri.encodeComponent(destinationId.trim());
+    final uid = (userId != null && userId.trim().isNotEmpty)
+        ? userId.trim()
+        : ApiConfig.currentUserId;
+    final resolvedName = (userName != null && userName.trim().isNotEmpty)
+        ? userName.trim()
+        : ApiConfig.currentUserName;
+
+    return await ApiClient.post(
+      '/destinations/$cleanId/reviews',
+      body: {
+        'user_id': uid,
+        if (resolvedName.isNotEmpty) 'user_name': resolvedName,
+        'rating': rating,
+        'review_comment': reviewComment,
+        if (photoUrl != null && photoUrl.trim().isNotEmpty) 'photo_url': photoUrl.trim(),
+        if (tags.isNotEmpty) 'tags': tags,
+      },
+    );
+  }
+
+  /// Toggle vote bermanfaat (anti-spam per user_id & review_id)
+  static Future<ApiResponse<dynamic>> toggleReviewHelpful({
+    required String reviewId,
+    String? userId,
+  }) async {
+    final cleanId = Uri.encodeComponent(reviewId.trim());
+    final uid = (userId != null && userId.trim().isNotEmpty)
+        ? userId.trim()
+        : ApiConfig.currentUserId;
+    return await ApiClient.post(
+      '/reviews/$cleanId/helpful',
+      body: {'user_id': uid},
+    );
+  }
+
+  // ============================================================================
+  // 14. NOTIFIKASI PUSH RADIUS & USULAN HIDDEN GEM (ANDROID FCM)
+  // ============================================================================
+
+  /// Daftarkan atau perbarui token FCM perangkat (guest maupun user login)
+  static Future<ApiResponse<dynamic>> registerDevice({
+    required String deviceId,
+    required String fcmToken,
+    String platform = 'android',
+    double? latitude,
+    double? longitude,
+    bool notificationsEnabled = true,
+  }) async {
+    return await ApiClient.post('/devices/register', body: {
+      'device_id': deviceId,
+      'fcm_token': fcmToken,
+      'platform': platform,
+      if (latitude != null) 'latitude': latitude,
+      if (longitude != null) 'longitude': longitude,
+      'notifications_enabled': notificationsEnabled,
+    });
+  }
+
+  /// Ajukan usulan destinasi wisata baru (Hidden Gem) ke antrean kurasi Admin Dispar
+  static Future<ApiResponse<dynamic>> submitHiddenGem({
+    required String name,
+    required String cityRegency,
+    required String description,
+    required double latitude,
+    required double longitude,
+    String? coverImage,
+    String? category,
+    double? estimatedCost,
+    String? vehicleAccess,
+    String? trekkingLevel,
+    String? cellularSignal,
+    String? guideNeed,
+    String? facilities,
+    String? tipsMenjaga,
+    String? tipsAdat,
+    String? contributor,
+    String? userId,
+  }) async {
+    final resolvedUserId = (userId != null && userId.trim().isNotEmpty)
+        ? userId.trim()
+        : (ApiConfig.isAuthenticated ? ApiConfig.currentUserId : '');
+    return await ApiClient.post('/destinations/hidden-gem', body: {
+      if (resolvedUserId.isNotEmpty) 'user_id': resolvedUserId,
+      'name': name,
+      'city_regency': cityRegency,
+      'description': description,
+      'latitude': latitude,
+      'longitude': longitude,
+      if (coverImage != null && coverImage.trim().isNotEmpty)
+        'cover_image': coverImage.trim(),
+      if (category != null && category.trim().isNotEmpty)
+        'category': category.trim(),
+      if (estimatedCost != null) 'estimated_cost': estimatedCost,
+      if (vehicleAccess != null && vehicleAccess.trim().isNotEmpty)
+        'vehicle_access': vehicleAccess.trim(),
+      if (trekkingLevel != null && trekkingLevel.trim().isNotEmpty)
+        'trekking_level': trekkingLevel.trim(),
+      if (cellularSignal != null && cellularSignal.trim().isNotEmpty)
+        'cellular_signal': cellularSignal.trim(),
+      if (guideNeed != null && guideNeed.trim().isNotEmpty)
+        'guide_need': guideNeed.trim(),
+      if (tipsMenjaga != null && tipsMenjaga.trim().isNotEmpty)
+        'tips_menjaga': tipsMenjaga.trim(),
+      if (tipsAdat != null && tipsAdat.trim().isNotEmpty)
+        'tips_adat': tipsAdat.trim(),
+      if (facilities != null && facilities.trim().isNotEmpty)
+        'facilities': facilities.trim(),
+      if (contributor != null && contributor.trim().isNotEmpty)
+        'contributor': contributor.trim(),
+    });
+  }
+
+  /// Ambil daftar usulan destinasi milik wisatawan beserta status kurasi & catatan admin
+  static Future<ApiResponse<dynamic>> getMyHiddenGemSubmissions({
+    String? userId,
+  }) async {
+    final resolvedUid = (userId != null && userId.trim().isNotEmpty)
+        ? userId.trim()
+        : (ApiConfig.isAuthenticated ? ApiConfig.currentUserId.trim() : '');
+    return await ApiClient.get(
+      '/destinations/my-submissions',
+      queryParams: resolvedUid.isNotEmpty ? {'user_id': resolvedUid} : null,
+    );
+  }
+
+  /// Ambil daftar notifikasi sistem & destinasi baru berdasarkan radius lokasi
+  static Future<ApiResponse<dynamic>> getNotifications({
+    String? userId,
+    double? lat,
+    double? lng,
+    double? radiusKm,
+  }) async {
+    final params = <String, String>{};
+    if (radiusKm != null && radiusKm > 0) {
+      params['radius_km'] = radiusKm.toString();
+    }
+    final resolvedUid = (userId != null && userId.trim().isNotEmpty)
+        ? userId.trim()
+        : (ApiConfig.isAuthenticated ? ApiConfig.currentUserId.trim() : '');
+    if (resolvedUid.isNotEmpty) params['user_id'] = resolvedUid;
+    if (lat != null && lng != null) {
+      params['lat'] = lat.toString();
+      params['lng'] = lng.toString();
+    }
+    return await ApiClient.get('/notifications', queryParams: params);
   }
 
   /// Ambil Berita Wisata & Bencana Sumatera Barat (sumbarkita.id & sumbar.antaranews.com)

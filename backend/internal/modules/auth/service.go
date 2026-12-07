@@ -6,16 +6,26 @@ import (
 	"fmt"
 	"log"
 	"math/big"
+	"net/mail"
 	"strings"
 	"time"
 
 	"github.com/LuthfiaHasan/WISGO/backend/internal/models"
 )
 
+var (
+	ErrProfileNameRequired  = errors.New("nama lengkap wajib diisi")
+	ErrProfileInvalidEmail  = errors.New("format email tidak valid")
+	ErrProfileUserIDMissing = errors.New("user_id wajib diisi")
+)
+
 // Service antarmuka logika bisnis murni untuk Autentikasi & Profil (tanpa Gin Context)
 type Service interface {
 	RequestOTP(phone string) (string, error)
 	VerifyOTP(phone, code string, options ...string) (*models.User, string, error)
+	VerifyOTPSession(phone, code string, options ...string) (*models.User, string, bool, error)
+	GetCurrentUser(userID string) (*models.User, error)
+	UpdateProfile(userID string, req UpdateProfileRequest) (*models.User, error)
 	GetSavedPlaces(userID string) ([]models.SavedPlace, error)
 	ToggleSavedPlace(userID, destinationID string) (*ToggleSavedResponse, error)
 }
@@ -88,25 +98,41 @@ func (s *authService) RequestOTP(phone string) (string, error) {
 	return otpCode, nil
 }
 
+func isPlaceholderName(name string) bool {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "", "wisatawan", "wisatawan wisgo", "wisatawan ranah minang", "vendor event ranah minang":
+		return true
+	default:
+		return false
+	}
+}
+
 func (s *authService) VerifyOTP(phone, code string, options ...string) (*models.User, string, error) {
+	user, token, _, err := s.VerifyOTPSession(phone, code, options...)
+	return user, token, err
+}
+
+func (s *authService) VerifyOTPSession(phone, code string, options ...string) (*models.User, string, bool, error) {
 	if phone == "" || code == "" {
-		return nil, "", errors.New("Nomor handphone dan kode OTP wajib diisi")
+		return nil, "", false, errors.New("Nomor handphone dan kode OTP wajib diisi")
 	}
 
 	normalizedPhone, err := NormalizePhoneNumber(phone)
 	if err != nil {
-		return nil, "", err
+		return nil, "", false, err
 	}
 
 	isBypassCode := (code == "1234" || code == "2486")
-	if isBypassCode {
-		if !s.allowDevBypass {
-			return nil, "", errors.New("kode bypass pengujian dinonaktifkan di lingkungan produksi")
-		}
+	_, isWhitelisted := s.whitelistedDev[normalizedPhone]
+	if isBypassCode && s.allowDevBypass && isWhitelisted {
+		// Bypass QA development hanya berlaku untuk nomor whitelist resmi
 	} else {
 		storedCode, exists := s.repo.GetOTP(normalizedPhone)
 		if !exists || storedCode != code {
-			return nil, "", errors.New("Kode OTP salah atau telah kadaluarsa")
+			if isBypassCode && !s.allowDevBypass {
+				return nil, "", false, errors.New("kode bypass pengujian dinonaktifkan di lingkungan produksi")
+			}
+			return nil, "", false, errors.New("Kode OTP salah atau telah kadaluarsa")
 		}
 		// Invalidate OTP seketika setelah verifikasi berhasil untuk mencegah Replay Attack
 		_ = s.repo.DeleteOTP(normalizedPhone)
@@ -134,22 +160,31 @@ func (s *authService) VerifyOTP(phone, code string, options ...string) (*models.
 
 	// Cari atau buat pengguna baru otomatis jika belum terdaftar
 	user, userExists := s.repo.FindUserByPhone(normalizedPhone)
+	isNewUser := !userExists
 	if !userExists {
 		newUser := models.User{
-			ID:          fmt.Sprintf("usr-%d", time.Now().UnixNano()%100000),
-			PhoneNumber: normalizedPhone,
-			FullName:    finalName,
-			Role:        role,
-			CreatedAt:   time.Now(),
+			ID:                fmt.Sprintf("usr-%d", time.Now().UnixNano()%100000),
+			PhoneNumber:       normalizedPhone,
+			FullName:          finalName,
+			Role:              role,
+			IsProfileComplete: customName != "" && !isPlaceholderName(customName),
+			CreatedAt:         time.Now(),
 		}
 		if err := s.repo.CreateUser(newUser); err != nil {
-			return nil, "", err
+			return nil, "", false, err
 		}
 		user = &newUser
 	} else {
 		updated := false
+		if !user.IsProfileComplete && !isPlaceholderName(user.FullName) {
+			user.IsProfileComplete = true
+			updated = true
+		}
 		if customName != "" && user.FullName != customName {
 			user.FullName = customName
+			if !isPlaceholderName(customName) {
+				user.IsProfileComplete = true
+			}
 			updated = true
 		}
 		if (choice == "event" || choice == "vendor") && user.Role != "vendor" {
@@ -161,7 +196,7 @@ func (s *authService) VerifyOTP(phone, code string, options ...string) (*models.
 		}
 	}
 
-	// Generate simulasi JWT Token
+	// Generate fallback token internal (lapisan HTTP handler akan menandatangani HS256 JWT penuh)
 	var token string
 	if user.Role == "vendor" {
 		token = fmt.Sprintf("jwt-wisgo-vendor-%s-%d", user.ID, time.Now().Unix())
@@ -169,7 +204,47 @@ func (s *authService) VerifyOTP(phone, code string, options ...string) (*models.
 		token = fmt.Sprintf("jwt-wisgo-%s-%d", user.ID, time.Now().Unix())
 	}
 
-	return user, token, nil
+	return user, token, isNewUser, nil
+}
+
+func (s *authService) GetCurrentUser(userID string) (*models.User, error) {
+	id := strings.TrimSpace(userID)
+	if id == "" {
+		return nil, ErrProfileUserIDMissing
+	}
+	user, ok := s.repo.FindUserByID(id)
+	if !ok || user == nil {
+		return nil, ErrUserNotFound
+	}
+	return user, nil
+}
+
+func (s *authService) UpdateProfile(userID string, req UpdateProfileRequest) (*models.User, error) {
+	id := strings.TrimSpace(userID)
+	if id == "" {
+		return nil, ErrProfileUserIDMissing
+	}
+
+	existing, ok := s.repo.FindUserByID(id)
+	if !ok || existing == nil {
+		return nil, ErrUserNotFound
+	}
+
+	trimmedName := strings.TrimSpace(req.FullName)
+	wantComplete := req.IsProfileComplete == nil || *req.IsProfileComplete
+	if wantComplete && trimmedName == "" && isPlaceholderName(existing.FullName) {
+		return nil, ErrProfileNameRequired
+	}
+	if req.Email != nil {
+		trimmedEmail := strings.TrimSpace(*req.Email)
+		if trimmedEmail != "" {
+			if parsed, err := mail.ParseAddress(trimmedEmail); err != nil || parsed.Address != trimmedEmail {
+				return nil, ErrProfileInvalidEmail
+			}
+		}
+	}
+
+	return s.repo.UpdateUserProfile(id, req)
 }
 
 func (s *authService) GetSavedPlaces(userID string) ([]models.SavedPlace, error) {

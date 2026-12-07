@@ -1,23 +1,27 @@
 package destination
 
 import (
+	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/gin-gonic/gin"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/middleware"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/models"
+	"github.com/gin-gonic/gin"
 )
 
 // Handler menangani request HTTP untuk domain Direktori Destinasi, Spasial, Offline Bundle, dan CMS Admin
 type Handler struct {
-	service     Service
-	cache       *middleware.InMemoryTTLCache
-	rateLimiter *middleware.TokenBucketRateLimiter
+	service          Service
+	cache            *middleware.InMemoryTTLCache
+	rateLimiter      *middleware.TokenBucketRateLimiter
+	skipReviewRoutes bool
 }
 
 // NewHandler membuat instance handler baru
@@ -31,6 +35,12 @@ func NewHandler(service Service, cache *middleware.InMemoryTTLCache) *Handler {
 // WithRateLimiter memasang Token Bucket Rate Limiter anti-spam pada endpoint usulan destinasi publik
 func (h *Handler) WithRateLimiter(rl *middleware.TokenBucketRateLimiter) *Handler {
 	h.rateLimiter = rl
+	return h
+}
+
+// WithoutReviewRoutes mencegah konflik registrasi route GET/POST /destinations/:id/reviews ketika modul reviews BE-2 aktif di router utama
+func (h *Handler) WithoutReviewRoutes() *Handler {
+	h.skipReviewRoutes = true
 	return h
 }
 
@@ -49,6 +59,7 @@ func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	rg.GET("/destinations", h.GetDestinations)
 	rg.GET("/destinations/detail", h.GetDestinationDetail)
 	rg.GET("/destinations/offline-bundle", h.GetOfflineBundle)
+	rg.GET("/destinations/my-submissions", h.GetMySubmissions)
 	rg.GET("/destinations/:id", h.GetDestinationByID)
 	rg.GET("/destinations/:id/tariffs", h.GetDestinationTariffs)
 	rg.GET("/destinations/:id/offline-bundle", h.GetOfflineBundle)
@@ -60,8 +71,10 @@ func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	rg.DELETE("/offline-maps/my-areas/:id", h.DeleteUserOfflineMap)
 	rg.GET("/destinations/:id/trail", h.GetDestinationTrail)
 	rg.POST("/destinations/:id/trail", h.PostUpsertDestinationTrail)
-	rg.GET("/destinations/:id/reviews", h.GetDestinationReviews)
-	rg.POST("/destinations/:id/reviews", h.PostDestinationReview)
+	if !h.skipReviewRoutes {
+		rg.GET("/destinations/:id/reviews", h.GetDestinationReviews)
+		rg.POST("/destinations/:id/reviews", h.PostDestinationReview)
+	}
 	rg.POST("/destinations/:id/reviews/unlock", h.PostUnlockDestinationReview)
 
 	// Fitur Berbagi Lokasi Wisata & Jejak Petualangan via Foto Visual (Stiker Transparan PNG, Kartu Penuh, Upload Foto, Preset, & Riwayat Cloud)
@@ -97,6 +110,7 @@ func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	rg.DELETE("/destinations/:id", cmsDisparOnly, h.DeleteDestination)
 
 	// Alias rute /admin/destinations (FS-1 CMS)
+	rg.POST("/admin/destinations/resolve-maps-url", cmsDisparOrPokdarwis, h.ResolveGoogleMapsURL)
 	rg.POST("/admin/destinations", cmsDisparOrPokdarwis, h.CreateDestination)
 	rg.PUT("/admin/destinations/:id", cmsDisparOrPokdarwis, h.UpdateDestination)
 	rg.PUT("/admin/destinations/:id/tariffs", cmsDisparOrPokdarwis, h.UpdateDestinationTariffsCMS)
@@ -104,6 +118,7 @@ func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 
 	// Kurasi & Verifikasi Input Wisata Hidden Gem oleh Admin Dispar (FS-1)
 	rg.GET("/admin/destinations/pending", cmsDisparOrPokdarwis, h.GetPendingDestinationsAdmin)
+	rg.GET("/admin/destinations/submissions", cmsDisparOrPokdarwis, h.GetDestinationSubmissionsAdmin)
 	rg.PATCH("/admin/destinations/:id/verify", cmsDisparOrPokdarwis, h.VerifyDestinationAdmin)
 	rg.PUT("/admin/destinations/:id/verify", cmsDisparOrPokdarwis, h.VerifyDestinationAdmin)
 
@@ -133,14 +148,23 @@ func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 }
 
 func parseGPS(c *gin.Context) (bool, float64, float64) {
-	latStr := c.Query("lat")
-	lngStr := c.Query("lng")
+	latStr := strings.TrimSpace(c.Query("lat"))
+	lngStr := strings.TrimSpace(c.Query("lng"))
 	if latStr == "" || lngStr == "" {
 		return false, 0, 0
 	}
 	lat, err1 := strconv.ParseFloat(latStr, 64)
 	lng, err2 := strconv.ParseFloat(lngStr, 64)
 	if err1 != nil || err2 != nil {
+		return false, 0, 0
+	}
+	if math.IsNaN(lat) || math.IsInf(lat, 0) || math.IsNaN(lng) || math.IsInf(lng, 0) {
+		return false, 0, 0
+	}
+	if lat < -90 || lat > 90 || lng < -180 || lng > 180 {
+		return false, 0, 0
+	}
+	if lat == 0 && lng == 0 {
 		return false, 0, 0
 	}
 	return true, lat, lng
@@ -161,17 +185,42 @@ func (h *Handler) GetDestinations(c *gin.Context) {
 	}
 	hasGPS, lat, lng := parseGPS(c)
 
+	newlyApproved := false
+	switch strings.ToLower(strings.TrimSpace(c.Query("newly_approved"))) {
+	case "true", "1", "yes":
+		newlyApproved = true
+	}
+
+	recentDays := 0
+	if rawDays := strings.TrimSpace(c.Query("recent_days")); rawDays != "" {
+		if parsed, err := strconv.Atoi(rawDays); err == nil && parsed > 0 {
+			recentDays = parsed
+		}
+	}
+
+	radiusKm := 0.0
+	if rawRadius := strings.TrimSpace(c.Query("radius_km")); rawRadius != "" {
+		if parsed, err := strconv.ParseFloat(rawRadius, 64); err == nil && !math.IsNaN(parsed) && !math.IsInf(parsed, 0) && parsed > 0 {
+			radiusKm = clampNotifyRadius(parsed, defaultNotifyRadiusKm)
+		}
+	} else if newlyApproved {
+		radiusKm = h.service.GetActiveDiscoveryRadiusKm()
+	}
+
 	catID := c.Query("category_id")
 	params := SpatialFilterParams{
-		CategoryID:  catID,
-		Category:    c.Query("category"),
-		CityRegency: qCity,
-		CrowdLevel:  qCrowd,
-		Signal:      c.Query("signal"),
-		SearchQuery: c.Query("q"),
-		HasUserGPS:  hasGPS,
-		UserLat:     lat,
-		UserLng:     lng,
+		CategoryID:    catID,
+		Category:      c.Query("category"),
+		CityRegency:   qCity,
+		CrowdLevel:    qCrowd,
+		Signal:        c.Query("signal"),
+		SearchQuery:   c.Query("q"),
+		NewlyApproved: newlyApproved,
+		RecentDays:    recentDays,
+		RadiusKm:      radiusKm,
+		HasUserGPS:    hasGPS,
+		UserLat:       lat,
+		UserLng:       lng,
 	}
 
 	if h.cache != nil {
@@ -450,6 +499,14 @@ func (h *Handler) CreateHiddenGemTourist(c *gin.Context) {
 
 	created, err := h.service.CreateHiddenGem(input)
 	if err != nil {
+		if errors.Is(err, ErrDuplicateHiddenGem) {
+			c.JSON(http.StatusConflict, gin.H{
+				"status":  "error",
+				"code":    "DUPLICATE_DESTINATION",
+				"message": err.Error(),
+			})
+			return
+		}
 		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": err.Error()})
 		return
 	}
@@ -465,6 +522,53 @@ func (h *Handler) CreateHiddenGemTourist(c *gin.Context) {
 	})
 }
 
+// GetMySubmissions menangani GET /api/v1/destinations/my-submissions untuk melacak status usulan destinasi wisatawan
+func (h *Handler) GetMySubmissions(c *gin.Context) {
+	authHeader := c.GetHeader("Authorization")
+	tokenUserID := ""
+	if authHeader != "" {
+		if !strings.HasPrefix(authHeader, "Bearer ") {
+			c.JSON(http.StatusUnauthorized, gin.H{
+				"status":  "error",
+				"code":    "UNAUTHORIZED_INVALID_TOKEN",
+				"message": "Token JWT tidak valid atau tidak dikenali oleh server WISGO.",
+			})
+			return
+		}
+		token := strings.TrimSpace(strings.TrimPrefix(authHeader, "Bearer "))
+		_, uid, valid := middleware.ResolveTokenRole(token)
+		if !valid {
+			c.JSON(http.StatusUnauthorized, gin.H{
+				"status":  "error",
+				"code":    "UNAUTHORIZED_INVALID_TOKEN",
+				"message": "Token JWT tidak valid atau tidak dikenali oleh server WISGO.",
+			})
+			return
+		}
+		tokenUserID = strings.TrimSpace(uid)
+	}
+
+	userID := tokenUserID
+	if userID == "" {
+		userID = strings.TrimSpace(c.Query("user_id"))
+	}
+	if userID == "" {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"status":  "error",
+			"code":    "MISSING_USER_ID",
+			"message": "user_id atau header Authorization Bearer token wajib disertakan.",
+		})
+		return
+	}
+
+	list := h.service.GetMySubmissions(userID)
+	c.JSON(http.StatusOK, gin.H{
+		"status":       "success",
+		"total":        len(list),
+		"destinations": list,
+	})
+}
+
 // GetPendingDestinationsAdmin menangani GET /api/v1/admin/destinations/pending
 func (h *Handler) GetPendingDestinationsAdmin(c *gin.Context) {
 	list := h.service.GetPendingSubmissions()
@@ -473,6 +577,23 @@ func (h *Handler) GetPendingDestinationsAdmin(c *gin.Context) {
 		"total":        len(list),
 		"destinations": list,
 	})
+}
+
+// GetDestinationSubmissionsAdmin menangani GET /api/v1/admin/destinations/submissions
+func (h *Handler) GetDestinationSubmissionsAdmin(c *gin.Context) {
+	rawStatus := strings.TrimSpace(c.Query("status"))
+	normStatus, ok := normalizeSubmissionStatusFilter(rawStatus)
+	if !ok {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"status":  "error",
+			"code":    "INVALID_STATUS_FILTER",
+			"message": "Parameter status harus 'all', 'pending', 'verified', 'approved', atau 'rejected'.",
+		})
+		return
+	}
+
+	resp := h.service.GetAdminSubmissions(normStatus)
+	c.JSON(http.StatusOK, resp)
 }
 
 // VerifyDestinationAdmin menangani PATCH/PUT /api/v1/admin/destinations/:id/verify
@@ -488,7 +609,7 @@ func (h *Handler) VerifyDestinationAdmin(c *gin.Context) {
 		return
 	}
 
-	updated, err := h.service.VerifySubmission(id, req.Status)
+	updated, err := h.service.VerifySubmissionWithOptions(id, req.Status, req.NotifyRadiusKm, req.AdminNotes)
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{
 			"status":  "error",
@@ -515,8 +636,8 @@ func (h *Handler) VerifyDestinationAdmin(c *gin.Context) {
 
 // CreateDestination menangani POST /api/v1/admin/destinations dan POST /api/v1/destinations
 func (h *Handler) CreateDestination(c *gin.Context) {
-	var input models.Destination
-	if err := c.ShouldBindJSON(&input); err != nil || input.Name == "" {
+	var req CreateDestinationAdminRequest
+	if err := c.ShouldBindJSON(&req); err != nil || strings.TrimSpace(req.Name) == "" {
 		c.JSON(http.StatusBadRequest, gin.H{
 			"status":  "error",
 			"message": "Body JSON tidak valid; field 'name' wajib diisi.",
@@ -524,7 +645,12 @@ func (h *Handler) CreateDestination(c *gin.Context) {
 		return
 	}
 
-	created, err := h.service.CreateCMS(input)
+	notifyNearby := true
+	if req.NotifyNearby != nil {
+		notifyNearby = *req.NotifyNearby
+	}
+
+	created, err := h.service.CreateCMSWithNotify(req.Destination, notifyNearby, req.NotifyRadiusKm)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": err.Error()})
 		return
@@ -548,6 +674,10 @@ func (h *Handler) UpdateDestination(c *gin.Context) {
 
 	updated, err := h.service.UpdateCMS(id, payload)
 	if err != nil {
+		if errors.Is(err, ErrInvalidCMSPayload) {
+			c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": err.Error()})
+			return
+		}
 		c.JSON(http.StatusNotFound, gin.H{"status": "error", "message": "Destinasi tidak ditemukan"})
 		return
 	}
@@ -632,6 +762,68 @@ func (h *Handler) UpdateDestinationTariffsCMS(c *gin.Context) {
 func (h *Handler) GetCategories(c *gin.Context) {
 	resp := h.service.GetCategories()
 	c.JSON(http.StatusOK, resp)
+}
+
+func isAllowedGoogleMapsHost(host string) bool {
+	h := strings.ToLower(strings.TrimSpace(host))
+	switch h {
+	case "maps.app.goo.gl", "goo.gl", "maps.google.com", "www.google.com", "google.com", "www.google.co.id", "google.co.id":
+		return true
+	default:
+		return strings.HasSuffix(h, ".google.com") || strings.HasSuffix(h, ".google.co.id")
+	}
+}
+
+// ResolveGoogleMapsURL menangani POST /api/v1/admin/destinations/resolve-maps-url
+// Mengikuti redirect shortlink Google Maps (maps.app.goo.gl / goo.gl/maps) dengan allowlist domain ketat anti-SSRF.
+func (h *Handler) ResolveGoogleMapsURL(c *gin.Context) {
+	var req struct {
+		URL string `json:"url"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil || strings.TrimSpace(req.URL) == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "Field 'url' wajib diisi."})
+		return
+	}
+
+	parsed, err := url.Parse(strings.TrimSpace(req.URL))
+	if err != nil || (parsed.Scheme != "https" && parsed.Scheme != "http") || !isAllowedGoogleMapsHost(parsed.Hostname()) {
+		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "Hanya URL Google Maps resmi yang diperbolehkan."})
+		return
+	}
+
+	client := &http.Client{
+		Timeout: 6 * time.Second,
+		CheckRedirect: func(nextReq *http.Request, via []*http.Request) error {
+			if len(via) >= 5 {
+				return errors.New("terlalu banyak redirect")
+			}
+			if (nextReq.URL.Scheme != "https" && nextReq.URL.Scheme != "http") || !isAllowedGoogleMapsHost(nextReq.URL.Hostname()) {
+				return errors.New("redirect ke domain di luar Google Maps ditolak")
+			}
+			return nil
+		},
+	}
+
+	httpReq, err := http.NewRequestWithContext(c.Request.Context(), http.MethodGet, parsed.String(), nil)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "URL Google Maps tidak valid."})
+		return
+	}
+	httpReq.Header.Set("User-Agent", "Mozilla/5.0 (compatible; WISGO-Admin/1.0)")
+
+	resp, err := client.Do(httpReq)
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"status": "error", "message": "Gagal membuka tautan Google Maps."})
+		return
+	}
+	defer resp.Body.Close()
+
+	c.JSON(http.StatusOK, gin.H{
+		"status": "success",
+		"data": gin.H{
+			"resolved_url": resp.Request.URL.String(),
+		},
+	})
 }
 
 // GetNewTours GET /api/v1/destinations/new-tours & GET /api/v1/admin/new-tours
@@ -1528,4 +1720,3 @@ func (h *Handler) PostUnlockDestinationReview(c *gin.Context) {
 		"review_access": access,
 	})
 }
-

@@ -40,8 +40,23 @@ class _OfflineAreaMapViewerScreenState
       style: WisgoOfflineFirstTileProvider(styleKey: style.key),
   };
   final NetworkGpsMonitorService _monitor = NetworkGpsMonitorService.instance;
+  final OfflineMapTileService _tileService = OfflineMapTileService.instance;
+
+  late DownloadedMapArea _area;
   late OfflineMapStyle _activeStyle;
   bool _followUser = false;
+  bool _autoFollowGps = false;
+  bool _showRouteSteps = false;
+  bool _isTrekkingMode = false;
+  bool _isCardExpanded = true;
+  bool _isRecordingBreadcrumb = false;
+  final List<LatLng> _breadcrumbPoints = <LatLng>[];
+  double _breadcrumbDistanceKm = 0.0;
+  OfflineTrailCheckpoint? _selectedCheckpoint;
+
+  CachedTrekkingTrail? get _effectiveTrail =>
+      _area.trekkingTrail ??
+      OfflineMapTileService.fallbackCuratedTrail(_area.id, _area.name);
 
   double get _initialZoomForRadius {
     final r = _area.radiusKm;
@@ -88,8 +103,11 @@ class _OfflineAreaMapViewerScreenState
   @override
   void initState() {
     super.initState();
+    _area = widget.area;
     _activeStyle = widget.area.effectiveStyles.first;
+    _isTrekkingMode = _effectiveTrail != null || _area.walkingRoute != null;
     _monitor.addListener(_onMonitorChanged);
+    _tileService.addListener(_onTileServiceChanged);
     _monitor.ensureStarted();
   }
 
@@ -167,12 +185,10 @@ class _OfflineAreaMapViewerScreenState
 
     setState(() {
       _autoFollowGps = !_autoFollowGps;
-      _refreshingGps = true;
     });
 
     final pos = await _monitor.refreshLocationNow(requestPermission: true);
     if (!mounted) return;
-    setState(() => _refreshingGps = false);
 
     if (_monitor.hasRealOrCachedFix ||
         _monitor.gpsStatus == GpsFixStatus.simulated) {
@@ -1012,24 +1028,32 @@ class _OfflineAreaMapViewerScreenState
                         color: const Color(0xFF7E22CE),
                         borderRadius: BorderRadius.circular(999),
                       ),
-                      const SizedBox(width: 6),
-                      Flexible(
-                        child: Text(
-                          isOffline
-                              ? 'Mode Offline • GPS Satelit Aktif'
-                              : 'Area Tersimpan • ${area.radiusKm.toStringAsFixed(0)} km',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.fiber_manual_record_rounded,
                             color: Colors.white,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w800,
+                            size: 11,
                           ),
-                        ),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              'Jejak ${_breadcrumbDistanceKm.toStringAsFixed(2)} km • Ketuk reset',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
-                ),
+                ],
                 const SizedBox(height: 8),
                 // Switcher Gaya Peta Offline (Jalan / Medan / Satelit)
                 Container(

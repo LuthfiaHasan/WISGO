@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/wisgo_destination_image.dart';
 import '../../../core/localization/app_locale.dart';
+import '../../saved/presentation/widgets/review_photo_helper.dart';
 import '../data/destination_repository.dart';
 import '../models/destination_model.dart';
 import 'virtual_tour_360_screen.dart';
@@ -516,7 +517,7 @@ class _VirtualTour360GalleryScreenState
   }
 
   Widget _buildPanoramaCard(DestinationModel dest) {
-    final hasNetworkCover = dest.coverImage.startsWith('http');
+    final trimmedCover = dest.coverImage.trim();
     final isBeLive = _syncedIds.contains(dest.id);
     final sceneCount = dest.scenes360.isNotEmpty ? dest.scenes360.length : 2;
     final hotspotCount = dest.scenes360.fold<int>(
@@ -546,18 +547,28 @@ class _VirtualTour360GalleryScreenState
           child: Stack(
             fit: StackFit.expand,
             children: [
-              // Cover Panorama Photo (prioritas foto asli lokal Sumatera Barat)
-              WisgoDestinationImage(
-                source: hasNetworkCover ? dest.coverImage : null,
-                destinationId: dest.id,
-                destinationTitle: dest.name,
-                fit: BoxFit.cover,
-                cacheWidth: 900,
-                fallback: Image.asset(
-                  'assets/images/panorama_sumbar_default.jpg',
+              // Cover Panorama Photo (dukung Base64 data URI dan prioritas foto asli lokal Sumatera Barat)
+              if (isReviewPhotoDataUri(trimmedCover))
+                ReviewPhotoImage(
+                  photoUrl: trimmedCover,
                   fit: BoxFit.cover,
+                  errorBuilder: (_) => Image.asset(
+                    'assets/images/panorama_sumbar_default.jpg',
+                    fit: BoxFit.cover,
+                  ),
+                )
+              else
+                WisgoDestinationImage(
+                  source: trimmedCover.startsWith('http') ? trimmedCover : null,
+                  destinationId: dest.id,
+                  destinationTitle: dest.name,
+                  fit: BoxFit.cover,
+                  cacheWidth: 900,
+                  fallback: Image.asset(
+                    'assets/images/panorama_sumbar_default.jpg',
+                    fit: BoxFit.cover,
+                  ),
                 ),
-              ),
 
               // Editorial Gradient Overlay
               DecoratedBox(
