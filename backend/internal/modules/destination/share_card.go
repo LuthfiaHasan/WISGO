@@ -13,7 +13,6 @@ import (
 	"image/draw"
 	"image/png"
 	"math"
-	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -21,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/LuthfiaHasan/WISGO/backend/internal/common"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/database"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/models"
 )
@@ -773,35 +773,17 @@ func (s *service) GetShareCardPhotoPresets(destinationID string) []ShareCardPhot
 	return prioritized
 }
 
-// SaveUploadedSharePhoto menyimpan file foto pribadi hasil upload (multipart / base64) ke ./uploads/share-cards/
+// SaveUploadedSharePhoto memvalidasi magic bytes & mengompresi tajam foto pribadi (anti-burik, hapus EXIF & polyglot)
+// lalu menyimpannya ke ./uploads/share-cards/
 func (s *service) SaveUploadedSharePhoto(rawBytes []byte, originalName, contentType, uploadFormat string) (*UploadedSharePhotoResponse, error) {
-	const maxSize = 8 << 20 // 8 MB
-	if len(rawBytes) == 0 {
-		return nil, fmt.Errorf("file foto kosong")
-	}
-	if len(rawBytes) > maxSize {
-		return nil, fmt.Errorf("ukuran foto melebihi batas maksimal 8 MB")
-	}
-
-	detectedMime := strings.ToLower(strings.TrimSpace(contentType))
-	if detectedMime == "" || detectedMime == "application/octet-stream" {
-		detectedMime = strings.ToLower(http.DetectContentType(rawBytes))
-	}
-
-	ext := ".jpg"
-	switch {
-	case strings.Contains(detectedMime, "png") || strings.HasSuffix(strings.ToLower(originalName), ".png"):
-		ext = ".png"
-		detectedMime = "image/png"
-	case strings.Contains(detectedMime, "webp") || strings.HasSuffix(strings.ToLower(originalName), ".webp"):
-		ext = ".webp"
-		detectedMime = "image/webp"
-	case strings.Contains(detectedMime, "jpeg") || strings.Contains(detectedMime, "jpg") ||
-		strings.HasSuffix(strings.ToLower(originalName), ".jpg") || strings.HasSuffix(strings.ToLower(originalName), ".jpeg"):
-		ext = ".jpg"
-		detectedMime = "image/jpeg"
-	default:
-		return nil, fmt.Errorf("format foto tidak didukung (%s): gunakan JPG, PNG, atau WEBP", detectedMime)
+	cleanBytes, detectedMime, ext, _, _, err := common.ValidateAndCompressPhoto(
+		rawBytes,
+		common.DefaultMaxPhotoBytes,
+		common.DefaultMaxPhotoEdgePx,
+		common.DefaultPhotoJPEGQuality,
+	)
+	if err != nil {
+		return nil, err
 	}
 
 	randBuf := make([]byte, 6)
@@ -815,7 +797,7 @@ func (s *service) SaveUploadedSharePhoto(rawBytes []byte, originalName, contentT
 	}
 
 	fullPath := filepath.Join(uploadDir, fileName)
-	if err := os.WriteFile(fullPath, rawBytes, 0o644); err != nil {
+	if err := os.WriteFile(fullPath, cleanBytes, 0o644); err != nil {
 		return nil, fmt.Errorf("gagal menyimpan file foto: %w", err)
 	}
 
@@ -828,7 +810,7 @@ func (s *service) SaveUploadedSharePhoto(rawBytes []byte, originalName, contentT
 		PhotoURL:     "/uploads/share-cards/" + fileName,
 		UploadFormat: uploadFormat,
 		MimeType:     detectedMime,
-		SizeBytes:    len(rawBytes),
+		SizeBytes:    len(cleanBytes),
 		UploadedAt:   time.Now().Format(time.RFC3339),
 	}, nil
 }

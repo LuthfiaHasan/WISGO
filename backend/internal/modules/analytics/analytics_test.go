@@ -8,6 +8,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/common"
+	"github.com/LuthfiaHasan/WISGO/backend/internal/middleware"
 )
 
 func setupTestRouter() (*gin.Engine, *Handler) {
@@ -26,7 +27,23 @@ func setupTestRouter() (*gin.Engine, *Handler) {
 func TestGetDisparAnalyticsSummary_19RegenciesAndEconomicMetrics(t *testing.T) {
 	r, _ := setupTestRouter()
 
+	// 0. Tanpa token wajib ditolak 401 & token tourist wajib ditolak 403
+	reqAnon := httptest.NewRequest(http.MethodGet, "/api/v1/analytics/dispar/summary", nil)
+	wAnon := httptest.NewRecorder()
+	r.ServeHTTP(wAnon, reqAnon)
+	if wAnon.Code != http.StatusUnauthorized {
+		t.Fatalf("Expected 401 Unauthorized without token, got %d", wAnon.Code)
+	}
+	reqTourist := httptest.NewRequest(http.MethodGet, "/api/v1/analytics/dispar/summary", nil)
+	reqTourist.Header.Set("Authorization", "Bearer "+middleware.TokenTourist)
+	wTourist := httptest.NewRecorder()
+	r.ServeHTTP(wTourist, reqTourist)
+	if wTourist.Code != http.StatusForbidden {
+		t.Fatalf("Expected 403 Forbidden for tourist token, got %d", wTourist.Code)
+	}
+
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/analytics/dispar/summary", nil)
+	req.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
 

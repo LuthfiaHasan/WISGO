@@ -7,12 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/LuthfiaHasan/WISGO/backend/internal/common"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/database"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/models"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/modules/destination"
@@ -204,48 +204,24 @@ func maskReporterContact(raw string) string {
 	return s[:4] + "****" + s[len(s)-2:]
 }
 
-// SaveCrimeMediaEvidence menyimpan file bukti foto/video ke ./uploads/crime-evidence/
+// SaveCrimeMediaEvidence memvalidasi magic bytes, mengompresi foto tajam (anti-burik, hapus EXIF & polyglot)
+// atau memvalidasi video (<=25MB), lalu menyimpannya ke ./uploads/crime-evidence/
 func (s *service) SaveCrimeMediaEvidence(rawBytes []byte, originalName, contentType string, isVideo bool) (string, error) {
-	maxSize := 10 << 20 // 10 MB foto
+	var (
+		finalBytes []byte
+		ext        string
+		err        error
+	)
 	if isVideo {
-		maxSize = 25 << 20 // 25 MB video
-	}
-	if len(rawBytes) == 0 {
-		return "", fmt.Errorf("file bukti kosong")
-	}
-	if len(rawBytes) > maxSize {
-		return "", fmt.Errorf("ukuran file bukti melebihi batas maksimal (%d MB)", maxSize>>20)
-	}
-
-	mimeType := strings.ToLower(strings.TrimSpace(contentType))
-	if mimeType == "" || mimeType == "application/octet-stream" {
-		mimeType = strings.ToLower(http.DetectContentType(rawBytes))
-	}
-	lowerName := strings.ToLower(originalName)
-
-	ext := ".jpg"
-	if isVideo {
-		switch {
-		case strings.Contains(mimeType, "webm") || strings.HasSuffix(lowerName, ".webm"):
-			ext = ".webm"
-		case strings.Contains(mimeType, "quicktime") || strings.HasSuffix(lowerName, ".mov"):
-			ext = ".mov"
-		case strings.Contains(mimeType, "mp4") || strings.HasSuffix(lowerName, ".mp4"):
-			ext = ".mp4"
-		default:
-			return "", fmt.Errorf("format video bukti tidak didukung (%s): gunakan MP4, MOV, atau WEBM", mimeType)
+		_, ext, err = common.ValidateVideoUpload(rawBytes, common.DefaultMaxVideoBytes)
+		if err != nil {
+			return "", err
 		}
+		finalBytes = rawBytes
 	} else {
-		switch {
-		case strings.Contains(mimeType, "png") || strings.HasSuffix(lowerName, ".png"):
-			ext = ".png"
-		case strings.Contains(mimeType, "webp") || strings.HasSuffix(lowerName, ".webp"):
-			ext = ".webp"
-		case strings.Contains(mimeType, "jpeg") || strings.Contains(mimeType, "jpg") ||
-			strings.HasSuffix(lowerName, ".jpg") || strings.HasSuffix(lowerName, ".jpeg"):
-			ext = ".jpg"
-		default:
-			return "", fmt.Errorf("format foto bukti tidak didukung (%s): gunakan JPG, PNG, atau WEBP", mimeType)
+		finalBytes, _, ext, _, _, err = common.ValidateAndCompressPhoto(rawBytes, common.DefaultMaxPhotoBytes, common.DefaultMaxPhotoEdgePx, common.DefaultPhotoJPEGQuality)
+		if err != nil {
+			return "", err
 		}
 	}
 
@@ -260,7 +236,7 @@ func (s *service) SaveCrimeMediaEvidence(rawBytes []byte, originalName, contentT
 	if err := os.MkdirAll(uploadDir, 0o755); err != nil {
 		return "", fmt.Errorf("gagal menyiapkan folder bukti kejahatan: %w", err)
 	}
-	if err := os.WriteFile(filepath.Join(uploadDir, fileName), rawBytes, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(uploadDir, fileName), finalBytes, 0o644); err != nil {
 		return "", fmt.Errorf("gagal menyimpan file bukti: %w", err)
 	}
 	return "/uploads/crime-evidence/" + fileName, nil

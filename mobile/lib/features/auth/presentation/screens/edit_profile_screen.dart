@@ -291,9 +291,9 @@ class _EditProfileScreenState extends State<EditProfileScreen>
     try {
       final picked = await _imagePicker.pickImage(
         source: source,
-        maxWidth: 1080,
-        maxHeight: 1080,
-        imageQuality: 84,
+        maxWidth: 1200,
+        maxHeight: 1200,
+        imageQuality: 88,
       );
       if (picked == null) return;
 

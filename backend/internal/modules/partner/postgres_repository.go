@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/LuthfiaHasan/WISGO/backend/internal/common"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/models"
 )
 
@@ -28,8 +29,8 @@ func (r *postgresRepository) FindAll(category string, spicyLevel *int, nagari st
 	argIdx := 1
 
 	if strings.TrimSpace(category) != "" {
-		query += fmt.Sprintf(" AND LOWER(category) LIKE LOWER($%d)", argIdx)
-		args = append(args, "%"+strings.TrimSpace(category)+"%")
+		query += fmt.Sprintf(" AND LOWER(category) LIKE LOWER($%d) ESCAPE '\\'", argIdx)
+		args = append(args, "%"+common.EscapeLikePattern(category)+"%")
 		argIdx++
 	}
 
@@ -40,8 +41,8 @@ func (r *postgresRepository) FindAll(category string, spicyLevel *int, nagari st
 	}
 
 	if strings.TrimSpace(nagari) != "" {
-		query += fmt.Sprintf(" AND LOWER(nagari_name) LIKE LOWER($%d)", argIdx)
-		args = append(args, "%"+strings.TrimSpace(nagari)+"%")
+		query += fmt.Sprintf(" AND LOWER(nagari_name) LIKE LOWER($%d) ESCAPE '\\'", argIdx)
+		args = append(args, "%"+common.EscapeLikePattern(nagari)+"%")
 		argIdx++
 	}
 

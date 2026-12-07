@@ -20,8 +20,10 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/LuthfiaHasan/WISGO/backend/internal/config"
+	"github.com/LuthfiaHasan/WISGO/backend/internal/middleware"
 	"github.com/gin-gonic/gin"
 )
 
@@ -103,11 +105,16 @@ func TestDeviceRegister_AndRadiusFiltering(t *testing.T) {
 	}
 
 	// 3. Upsert same Padang device_id with valid Bearer token -> links user_id ("usr-padang") without duplicate row
+	padangToken, _ := middleware.SignHMACToken(map[string]interface{}{
+		"sub":  "usr-padang",
+		"role": "tourist",
+		"exp":  time.Now().Add(1 * time.Hour).Unix(),
+	}, "")
 	recLink := postDeviceRegister(t, router, map[string]interface{}{
 		"device_id": "dev-android-padang",
 		"fcm_token": "fcm-token-padang-v2",
 		"platform":  "android",
-	}, "jwt-wisgo-usr-padang-1795683000")
+	}, padangToken)
 	if recLink.Code != http.StatusOK {
 		t.Fatalf("expected 200 OK on upsert with Bearer token, got %d: %s", recLink.Code, recLink.Body.String())
 	}

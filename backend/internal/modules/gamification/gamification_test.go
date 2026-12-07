@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/LuthfiaHasan/WISGO/backend/internal/common"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/middleware"
@@ -410,9 +411,14 @@ func TestGamificationSecurity_AdminRBACAndUserTokenMismatch(t *testing.T) {
 		"longitude": 100.6728
 	}`)
 	wSpoof := httptest.NewRecorder()
+	tokenUsrA, _ := middleware.SignHMACToken(map[string]interface{}{
+		"sub":  "usr-A",
+		"role": "tourist",
+		"exp":  time.Now().Add(1 * time.Hour).Unix(),
+	}, "")
 	reqSpoof := httptest.NewRequest(http.MethodPost, "/api/v1/gamification/checkin", bytes.NewReader(spoofPayload))
 	reqSpoof.Header.Set("Content-Type", "application/json")
-	reqSpoof.Header.Set("Authorization", "Bearer jwt-wisgo-usr-A-1700000000")
+	reqSpoof.Header.Set("Authorization", "Bearer "+tokenUsrA)
 	r.ServeHTTP(wSpoof, reqSpoof)
 	if wSpoof.Code != http.StatusForbidden {
 		t.Fatalf("Expected 403 when Bearer token user_id mismatches payload user_id, got %d. Body: %s", wSpoof.Code, wSpoof.Body.String())
@@ -532,6 +538,11 @@ func TestGamificationSecurity_AdminUtamaJWT(t *testing.T) {
 
 	tokenWisgoSig := header + "." + payloadURL + ".wisgo_sig_komando_2026"
 	tokenLegacySig := header + "." + payloadStd + ".wisgo-komando-sig-2026"
+	tokenValidAdmin, _ := middleware.SignHMACToken(map[string]interface{}{
+		"sub":  "usr-admin-komando-01",
+		"role": "admin_utama",
+		"exp":  time.Now().Add(1 * time.Hour).Unix(),
+	}, "")
 
 	cases := []struct {
 		name       string
@@ -539,14 +550,19 @@ func TestGamificationSecurity_AdminUtamaJWT(t *testing.T) {
 		wantStatus int
 	}{
 		{
-			name:       "admin_utama with .wisgo_sig_komando_2026",
-			token:      tokenWisgoSig,
+			name:       "signed HS256 admin_utama accepted 200",
+			token:      tokenValidAdmin,
 			wantStatus: http.StatusOK,
 		},
 		{
-			name:       "admin_utama with legacy .wisgo-komando-sig-2026",
+			name:       "unsigned .wisgo_sig_komando_2026 rejected 401",
+			token:      tokenWisgoSig,
+			wantStatus: http.StatusUnauthorized,
+		},
+		{
+			name:       "unsigned legacy .wisgo-komando-sig-2026 rejected 401",
 			token:      tokenLegacySig,
-			wantStatus: http.StatusOK,
+			wantStatus: http.StatusUnauthorized,
 		},
 		{
 			name:       "tourist token rejected 403",
@@ -573,9 +589,11 @@ func TestGamificationSecurity_AdminUtamaJWT(t *testing.T) {
 func TestChallenges_StrictTargetsAndTwoStageClaimFlow(t *testing.T) {
 	r, _ := setupTestRouter()
 
-	adminUtamaHeader := "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9." +
-		base64.RawURLEncoding.EncodeToString([]byte(`{"sub":"usr-admin-komando-01","role":"admin_utama"}`)) +
-		".wisgo_sig_komando_2026"
+	adminUtamaHeader, _ := middleware.SignHMACToken(map[string]interface{}{
+		"sub":  "usr-admin-komando-01",
+		"role": "admin_utama",
+		"exp":  time.Now().Add(1 * time.Hour).Unix(),
+	}, "")
 
 	// 0. Guest GET /gamification/challenges tanpa user_id mengembalikan 3 starter challenges aktif dengan progress 0
 	wGuest := httptest.NewRecorder()
@@ -755,20 +773,30 @@ func TestChallenges_StrictTargetsAndTwoStageClaimFlow(t *testing.T) {
 	}
 
 	// 4b. Klaim dengan spoofed Bearer user_id -> 403 Forbidden
+	attackerToken, _ := middleware.SignHMACToken(map[string]interface{}{
+		"sub":  "usr-attacker",
+		"role": "tourist",
+		"exp":  time.Now().Add(1 * time.Hour).Unix(),
+	}, "")
 	wSpoof := httptest.NewRecorder()
 	reqSpoof := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/v1/gamification/challenges/%s/claim", challengeID), bytes.NewReader(claimBody))
 	reqSpoof.Header.Set("Content-Type", "application/json")
-	reqSpoof.Header.Set("Authorization", "Bearer jwt-wisgo-usr-attacker-1700000000")
+	reqSpoof.Header.Set("Authorization", "Bearer "+attackerToken)
 	r.ServeHTTP(wSpoof, reqSpoof)
 	if wSpoof.Code != http.StatusForbidden {
 		t.Fatalf("Expected 403 Forbidden on spoofed Bearer user_id claim, got %d; body=%s", wSpoof.Code, wSpoof.Body.String())
 	}
 
 	// 4c. Klaim sah setelah 2/2 -> 201 Created dengan status SIAP_KLAIM
+	validClaimToken, _ := middleware.SignHMACToken(map[string]interface{}{
+		"sub":  "usr-chl-1",
+		"role": "tourist",
+		"exp":  time.Now().Add(1 * time.Hour).Unix(),
+	}, "")
 	wClaim1 := httptest.NewRecorder()
 	reqClaim1 := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/v1/gamification/challenges/%s/claim", challengeID), bytes.NewReader(claimBody))
 	reqClaim1.Header.Set("Content-Type", "application/json")
-	reqClaim1.Header.Set("Authorization", "Bearer jwt-wisgo-usr-chl-1-1700000000")
+	reqClaim1.Header.Set("Authorization", "Bearer "+validClaimToken)
 	r.ServeHTTP(wClaim1, reqClaim1)
 	if wClaim1.Code != http.StatusCreated {
 		t.Fatalf("Expected 201 Created on valid challenge claim, got %d; body=%s", wClaim1.Code, wClaim1.Body.String())
@@ -942,9 +970,11 @@ func TestChallenges_StrictTargetsAndTwoStageClaimFlow(t *testing.T) {
 func TestGamification_LevelsProfilesAndShareTemplates(t *testing.T) {
 	r, _ := setupTestRouter()
 
-	adminUtamaHeader := "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9." +
-		base64.RawURLEncoding.EncodeToString([]byte(`{"sub":"usr-admin-komando-01","role":"admin_utama"}`)) +
-		".wisgo_sig_komando_2026"
+	adminUtamaHeader, _ := middleware.SignHMACToken(map[string]interface{}{
+		"sub":  "usr-admin-komando-01",
+		"role": "admin_utama",
+		"exp":  time.Now().Add(1 * time.Hour).Unix(),
+	}, "")
 
 	// 1. GET /gamification/levels mengembalikan 5 level default
 	wLevels0 := httptest.NewRecorder()

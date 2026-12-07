@@ -3,14 +3,13 @@ import {
   Eye,
   EyeOff,
   Lock,
-  UserCheck,
   AlertCircle,
   Building2,
   ArrowLeft,
   MapPin,
 } from 'lucide-react';
 import { AdminAuthResponse } from '../types/contract';
-import { loginAdminGoogle, loginAdminJWT } from '../services/api';
+import { loginAdminJWT } from '../services/api';
 
 interface LoginPageProps {
   onLoginSuccess: (session: AdminAuthResponse) => void;
@@ -56,8 +55,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   onBackToLanding,
   backendOnline,
 }) => {
-  const [email, setEmail] = useState('admin.komando@sumbarprov.go.id');
-  const [password, setPassword] = useState('KomandoWISGO2026');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [activeSlide, setActiveSlide] = useState(0);
 
@@ -89,46 +88,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 
   const validatePasswordField = (val: string): string => {
     if (!val) return 'Kata sandi wajib diisi.';
-    if (val.length < 6) return 'Kata sandi minimal terdiri dari 6 karakter.';
+    if (val.length < 8) return 'Kata sandi minimal terdiri dari 8 karakter.';
     return '';
-  };
-
-  const handleQuickAuthorityAccess = async () => {
-    const targetEmail = 'admin.komando@sumbarprov.go.id';
-    const targetPass = 'KomandoWISGO2026';
-    setEmail(targetEmail);
-    setPassword(targetPass);
-    setEmailError('');
-    setPasswordError('');
-    setFormError('');
-    setSubmitting(true);
-    try {
-      const session = await loginAdminJWT({
-        email: targetEmail,
-        password: targetPass,
-        role: 'admin_dispar',
-      });
-      onLoginSuccess(session);
-    } catch (err) {
-      setFormError(
-        err instanceof Error ? err.message : 'Gagal masuk ke Pusat Komando Terpadu.'
-      );
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleGoogleLogin = async () => {
-    setSubmitting(true);
-    setFormError('');
-    try {
-      const googleSession = await loginAdminGoogle();
-      onLoginSuccess(googleSession);
-    } catch {
-      setFormError('Gagal mengotentikasi akun Google.');
-    } finally {
-      setSubmitting(false);
-    }
   };
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -296,25 +257,9 @@ export const LoginPage: React.FC<LoginPageProps> = ({
             </p>
           </div>
 
-          {/* Akses Cepat Ringkas */}
-          <div className="mb-5 flex items-center justify-between px-3 py-2.5 rounded-xl bg-[#F6F3EC] border border-[#234B24]/10">
-            <div className="flex items-center gap-2 text-xs font-medium text-[#4A5248]">
-              <UserCheck className="w-4 h-4 text-[#234B24]" />
-              <span>Mode Pengujian</span>
-            </div>
-            <button
-              type="button"
-              disabled={submitting}
-              onClick={handleQuickAuthorityAccess}
-              className="text-xs font-bold text-[#234B24] hover:underline hover:text-[#1B3B1C]"
-            >
-              Masuk Cepat (Demo)
-            </button>
-          </div>
-
           <form
             method="post"
-            action="/api/v1/auth/admin-login"
+            action="/api/v1/auth/admin/login"
             aria-labelledby="login-heading"
             onSubmit={handleSubmit}
             noValidate
@@ -451,33 +396,6 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               <span>
                 {submitting ? 'Mengotentikasi...' : 'Masuk sebagai Administrator'}
               </span>
-            </button>
-
-            {/* Pemisah Alternatif Login */}
-            <div className="relative my-2 flex items-center justify-center">
-              <div className="w-full border-t border-[#234B24]/10" />
-              <span className="absolute bg-white px-2.5 text-[10px] font-bold text-[#767676] uppercase">
-                atau
-              </span>
-            </div>
-
-            {/* Tombol Login Google */}
-            <button
-              type="button"
-              disabled={submitting}
-              onClick={handleGoogleLogin}
-              className="w-full h-11 rounded-xl bg-white hover:bg-[#F6F3EC] border border-[#234B24]/20 text-[#1B1F1A] font-bold text-xs flex items-center justify-center gap-2.5 shadow-sm transition"
-            >
-              <img
-                src="/assets/synced/google_logo.png"
-                alt="Google"
-                className="w-4 h-4 object-contain"
-                onError={(e) => {
-                  (e.target as HTMLImageElement).src =
-                    'https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg';
-                }}
-              />
-              <span>Masuk dengan Akun Google</span>
             </button>
           </form>
 

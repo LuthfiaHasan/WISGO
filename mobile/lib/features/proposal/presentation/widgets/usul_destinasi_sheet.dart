@@ -597,7 +597,7 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
       } else {
         pickedFile = await _imagePicker.pickImage(
           source: source,
-          imageQuality: 78,
+          imageQuality: 88,
           maxWidth: 1600,
           maxHeight: 1600,
         );

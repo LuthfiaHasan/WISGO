@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/LuthfiaHasan/WISGO/backend/internal/common"
 )
 
 const (
@@ -70,10 +72,12 @@ func storeKYCDocument(userID, docType string, data []byte) (*UploadKYCDocumentRe
 		return nil, ErrKYCFileTooLarge
 	}
 
-	mime, ext, err := detectKYCImageExt(data)
+	// Re-encode & kompresi tajam dokumen KYC (<=1600px, Q86) untuk menghapus metadata EXIF & anti-polyglot
+	cleanBytes, mime, ext, _, _, err := common.ValidateAndCompressPhoto(data, maxKYCFileBytes, common.DefaultMaxPhotoEdgePx, common.DefaultPhotoJPEGQuality)
 	if err != nil {
-		return nil, err
+		return nil, ErrKYCFileInvalidType
 	}
+	data = cleanBytes
 
 	safeUser := sanitizePathSegment(userID)
 	fileName := fmt.Sprintf("%s_%s%s", safeUser, generateID("kyc-"+normType), ext)

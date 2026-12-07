@@ -8,6 +8,7 @@ import (
 
 	"github.com/LuthfiaHasan/WISGO/backend/internal/common"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/config"
+	"github.com/LuthfiaHasan/WISGO/backend/internal/middleware"
 )
 
 func TestIntegratedGinRouter(t *testing.T) {
@@ -65,20 +66,24 @@ func TestIntegratedGinRouter(t *testing.T) {
 
 	// 4. Test Modul BE-2 (Clean Vertical Slice Architecture - Active Clusters)
 	be2Endpoints := []struct {
-		name   string
-		method string
-		path   string
+		name      string
+		method    string
+		path      string
+		authToken string
 	}{
-		{"Community Places Module", http.MethodGet, "/api/v1/community/places"},
-		{"Community Open Trips Module", http.MethodGet, "/api/v1/community/shared-trips"},
-		{"Gamification Spots Module", http.MethodGet, "/api/v1/gamification/spots"},
-		{"Gamification Passport Module", http.MethodGet, "/api/v1/gamification/passport?user_id=usr-001"},
-		{"Analytics Dispar Module", http.MethodGet, "/api/v1/analytics/dispar/summary"},
+		{"Community Places Module", http.MethodGet, "/api/v1/community/places", ""},
+		{"Community Open Trips Module", http.MethodGet, "/api/v1/community/shared-trips", ""},
+		{"Gamification Spots Module", http.MethodGet, "/api/v1/gamification/spots", ""},
+		{"Gamification Passport Module", http.MethodGet, "/api/v1/gamification/passport?user_id=usr-001", ""},
+		{"Analytics Dispar Module", http.MethodGet, "/api/v1/analytics/dispar/summary", middleware.TokenAdminDispar},
 	}
 
 	for _, tc := range be2Endpoints {
 		t.Run(tc.name, func(t *testing.T) {
 			req := httptest.NewRequest(tc.method, tc.path, nil)
+			if tc.authToken != "" {
+				req.Header.Set("Authorization", "Bearer "+tc.authToken)
+			}
 			w := httptest.NewRecorder()
 			r.ServeHTTP(w, req)
 
