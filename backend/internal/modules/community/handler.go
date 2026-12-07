@@ -2,6 +2,7 @@ package community
 
 import (
 	"errors"
+	"io"
 	"net/http"
 	"strings"
 
@@ -50,8 +51,9 @@ func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	rg.PUT("/community/shared-trips/:id/packing", h.UpdateSharedTripPacking)
 	rg.PUT("/community/shared-trips/:id/packing/checks", h.TogglePackingCheck)
 	rg.POST("/community/shared-trips/:id/packing/confirm", h.ConfirmPacking)
+	rg.POST("/community/open-trip/kyc/upload", h.UploadOpenTripKYCDocument)
 
-	// Admin CMS (Diproteksi JWT RBAC: admin_dispar & pokdarwis) khusus kategori Open Trip BE-2
+	// Admin CMS & Moderasi Open Trip (Diproteksi JWT RBAC: admin_dispar & pokdarwis)
 	adminCat := rg.Group("/admin/community")
 	adminCat.Use(middleware.RequireRoles("admin_dispar", "pokdarwis"))
 	{
@@ -59,6 +61,9 @@ func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 		adminCat.POST("/categories", h.CreateCommunityCategory)
 		adminCat.PUT("/categories/:id", h.UpdateCommunityCategory)
 		adminCat.DELETE("/categories/:id", h.DeleteCommunityCategory)
+		adminCat.GET("/shared-trips", h.ListAdminSharedTrips)
+		adminCat.POST("/shared-trips/:id/verify", h.VerifySharedTrip)
+		adminCat.GET("/kyc-files/:filename", h.ServePrivateKYCFile)
 	}
 }
 
@@ -951,3 +956,121 @@ func (h *Handler) ConfirmPacking(c *gin.Context) {
 	})
 }
 
+
+
+// UploadOpenTripKYCDocument menangani POST /api/v1/community/open-trip/kyc/upload (multipart/form-data)
+func (h *Handler) UploadOpenTripKYCDocument(c *gin.Context) {
+	docType := strings.TrimSpace(c.PostForm("doc_type"))
+	if docType == "" {
+		docType = strings.TrimSpace(c.Query("doc_type"))
+	}
+	userID := strings.TrimSpace(c.PostForm("user_id"))
+	if userID == "" {
+		userID = strings.TrimSpace(c.Query("user_id"))
+	}
+	if userID == "" {
+		userID = extractUserIDFromBearer(c.GetHeader("Authorization"))
+	}
+
+	fileHeader, err := c.FormFile("file")
+	if err != nil {
+		fileHeader, err = c.FormFile("photo")
+	}
+	if err != nil || fileHeader == nil {
+		common.Error(c, http.StatusBadRequest, ErrKYCFileEmpty.Error())
+		return
+	}
+
+	src, openErr := fileHeader.Open()
+	if openErr != nil {
+		common.Error(c, http.StatusBadRequest, "Gagal membaca file dokumen KYC")
+		return
+	}
+	defer src.Close()
+
+	rawBytes, readErr := io.ReadAll(io.LimitReader(src, maxKYCFileBytes+1))
+	if readErr != nil {
+		common.Error(c, http.StatusInternalServerError, "Gagal membaca isi file dokumen KYC")
+		return
+	}
+
+	res, err := h.service.UploadKYCDocument(userID, docType, rawBytes)
+	if err != nil {
+		switch {
+		case errors.Is(err, ErrKYCFileEmpty),
+			errors.Is(err, ErrKYCFileTooLarge),
+			errors.Is(err, ErrKYCFileInvalidType),
+			errors.Is(err, ErrKYCDocTypeInvalid):
+			common.Error(c, http.StatusBadRequest, err.Error())
+		default:
+			common.Error(c, http.StatusInternalServerError, err.Error())
+		}
+		return
+	}
+
+	common.Success(c, http.StatusCreated, "Dokumen KYC penyelenggara berhasil diunggah", res)
+}
+
+// ListAdminSharedTrips menangani GET /api/v1/admin/community/shared-trips?status=PENDING_ADMIN|APPROVED|REJECTED
+func (h *Handler) ListAdminSharedTrips(c *gin.Context) {
+	statusFilter := strings.TrimSpace(c.Query("status"))
+	items, err := h.service.ListAdminOpenTripsWithKYC(statusFilter)
+	if err != nil {
+		common.Error(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	common.Success(c, http.StatusOK, "Daftar moderasi Open Trip dan dokumen KYC berhasil dimuat", map[string]interface{}{
+		"status_filter": strings.ToUpper(statusFilter),
+		"total":         len(items),
+		"items":         items,
+	})
+}
+
+// VerifySharedTrip menangani POST /api/v1/admin/community/shared-trips/:id/verify (Khusus Admin RBAC)
+func (h *Handler) VerifySharedTrip(c *gin.Context) {
+	id := strings.TrimSpace(c.Param("id"))
+
+	var req VerifyOpenTripRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		common.Error(c, http.StatusBadRequest, "Payload moderasi Open Trip tidak valid")
+		return
+	}
+	if strings.TrimSpace(req.AdminID) == "" {
+		req.AdminID = extractUserIDFromBearer(c.GetHeader("Authorization"))
+	}
+
+	trip, kyc, err := h.service.VerifyOpenTrip(id, req)
+	if err != nil {
+		switch {
+		case errors.Is(err, ErrSharedTripNotFound):
+			common.Error(c, http.StatusNotFound, err.Error())
+		case errors.Is(err, ErrInvalidVerifyAction),
+			errors.Is(err, ErrRejectionReasonRequired):
+			common.Error(c, http.StatusBadRequest, err.Error())
+		default:
+			common.Error(c, http.StatusInternalServerError, err.Error())
+		}
+		return
+	}
+
+	msg := "Pengajuan Open Trip disetujui dan resmi tayang di feed publik"
+	if trip.VerificationStatus == VerificationStatusRejected {
+		msg = "Pengajuan Open Trip ditolak oleh Admin"
+	}
+
+	common.Success(c, http.StatusOK, msg, map[string]interface{}{
+		"trip": trip,
+		"kyc":  kyc,
+	})
+}
+
+// ServePrivateKYCFile menangani GET /api/v1/admin/community/kyc-files/:filename (Khusus Admin RBAC)
+func (h *Handler) ServePrivateKYCFile(c *gin.Context) {
+	fullPath, err := resolvePrivateKYCFilePath(c.Param("filename"))
+	if err != nil {
+		common.Error(c, http.StatusNotFound, "File dokumen KYC tidak ditemukan")
+		return
+	}
+	c.File(fullPath)
+}

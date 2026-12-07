@@ -51,6 +51,9 @@ type Service interface {
 	UpdateSharedTripPacking(tripID string, req UpdatePackingListRequest) (*SharedTripPackingResponse, error)
 	TogglePackingCheck(tripID string, req TogglePackingCheckRequest) (*models.OpenTripPackingCheck, *models.OpenTripPackingConfirmation, error)
 	ConfirmPacking(tripID string, req ConfirmPackingRequest) (*models.OpenTripPackingConfirmation, error)
+	UploadKYCDocument(userID, docType string, data []byte) (*UploadKYCDocumentResponse, error)
+	ListAdminOpenTripsWithKYC(statusFilter string) ([]AdminOpenTripModerationItem, error)
+	VerifyOpenTrip(tripID string, req VerifyOpenTripRequest) (*models.SharedTrip, *models.OpenTripOrganizerKYC, error)
 }
 
 type service struct {
@@ -167,6 +170,9 @@ func (s *service) CreateSharedTrip(req CreateSharedTripRequest) (*models.SharedT
 	if seats <= 0 {
 		seats = 1
 	}
+	if req.CostPerPerson < 0 {
+		return nil, errors.New("Payload tidak valid: cost_per_person tidak boleh negatif")
+	}
 
 	var depDate time.Time
 	if req.DepartureDate != "" {
@@ -183,22 +189,70 @@ func (s *service) CreateSharedTrip(req CreateSharedTripRequest) (*models.SharedT
 		depDate = time.Now().Add(24 * time.Hour)
 	}
 
+	duration := strings.TrimSpace(req.Duration)
+	if duration == "" {
+		duration = "1 Hari (Day Trip)"
+	}
+	diffLevel := strings.TrimSpace(req.DifficultyLevel)
+	switch strings.ToLower(diffLevel) {
+	case "easy":
+		diffLevel = "Easy"
+	case "hard":
+		diffLevel = "Hard"
+	default:
+		diffLevel = "Medium"
+	}
+
 	newTrip := models.SharedTrip{
-		ID:               generateID("st"),
-		UserID:           userID,
-		Title:            title,
-		DestinationID:    destID,
-		Category:         category,
-		DestinationRoute: destRoute,
-		DepartureDate:    depDate,
-		AvailableSeats:   seats,
-		CostPerPerson:    req.CostPerPerson,
-		ContactWA:        req.ContactWA,
-		CreatedAt:        time.Now(),
+		ID:                  generateID("st"),
+		UserID:              userID,
+		Title:               title,
+		DestinationID:       destID,
+		Category:            category,
+		DestinationRoute:    destRoute,
+		DepartureDate:       depDate,
+		AvailableSeats:      seats,
+		CostPerPerson:       req.CostPerPerson,
+		ContactWA:           strings.TrimSpace(req.ContactWA),
+		MeetingPointName:    strings.TrimSpace(req.MeetingPointName),
+		MeetingPointAddress: strings.TrimSpace(req.MeetingPointAddress),
+		MeetingPointLat:     req.MeetingPointLat,
+		MeetingPointLng:     req.MeetingPointLng,
+		GoogleMapsURL:       strings.TrimSpace(req.GoogleMapsURL),
+		Duration:            duration,
+		DifficultyLevel:     diffLevel,
+		CoverURL:            strings.TrimSpace(req.CoverURL),
+		Includes:            req.Includes,
+		Excludes:            req.Excludes,
+		OfflineRules:        req.OfflineRules,
+		VerificationStatus:  VerificationStatusPendingAdmin,
+		HostName:            strings.TrimSpace(req.HostName),
+		HostSocialMedia:     strings.TrimSpace(req.HostSocialMedia),
+		HostExperience:      strings.TrimSpace(req.HostExperience),
+		CreatedAt:           time.Now(),
 	}
 
 	if err := s.repo.SaveSharedTrip(newTrip); err != nil {
 		return nil, err
+	}
+
+	// Simpan dokumen KYC Penyelenggara ke tabel terpisah (PII tidak diekspos di feed publik)
+	if strings.TrimSpace(req.HostName) != "" ||
+		strings.TrimSpace(req.KTPPhotoURL) != "" ||
+		strings.TrimSpace(req.LicensePhotoURL) != "" ||
+		strings.TrimSpace(req.HostLicenseNumber) != "" ||
+		strings.TrimSpace(req.HostSocialMedia) != "" {
+		_, _ = s.repo.UpsertOrganizerKYC(models.OpenTripOrganizerKYC{
+			UserID:          userID,
+			FullName:        strings.TrimSpace(req.HostName),
+			PhoneWA:         strings.TrimSpace(req.ContactWA),
+			SocialMedia:     strings.TrimSpace(req.HostSocialMedia),
+			ExperienceYears: strings.TrimSpace(req.HostExperience),
+			LicenseNumber:   strings.TrimSpace(req.HostLicenseNumber),
+			KTPPhotoURL:     strings.TrimSpace(req.KTPPhotoURL),
+			LicensePhotoURL: strings.TrimSpace(req.LicensePhotoURL),
+			KYCStatus:       VerificationStatusPendingAdmin,
+		})
 	}
 
 	return &newTrip, nil
@@ -1064,3 +1118,24 @@ func (s *service) ConfirmPacking(tripID string, req ConfirmPackingRequest) (*mod
 	return s.repo.ConfirmParticipantPacking(id, uid, strings.TrimSpace(req.FullName), disclaimer)
 }
 
+
+
+func (s *service) UploadKYCDocument(userID, docType string, data []byte) (*UploadKYCDocumentResponse, error) {
+	uid := strings.TrimSpace(userID)
+	if uid == "" {
+		uid = "usr-001"
+	}
+	return storeKYCDocument(uid, docType, data)
+}
+
+func (s *service) ListAdminOpenTripsWithKYC(statusFilter string) ([]AdminOpenTripModerationItem, error) {
+	return s.repo.ListAdminOpenTripsWithKYC(statusFilter)
+}
+
+func (s *service) VerifyOpenTrip(tripID string, req VerifyOpenTripRequest) (*models.SharedTrip, *models.OpenTripOrganizerKYC, error) {
+	id := strings.TrimSpace(tripID)
+	if id == "" {
+		return nil, nil, ErrSharedTripNotFound
+	}
+	return s.repo.VerifyOpenTrip(id, req.Action, req.RejectionReason, req.AdminID)
+}

@@ -2,6 +2,7 @@
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"sort"
 	"strings"
@@ -20,6 +21,40 @@ func NewPostgresRepository(db *sql.DB) Repository {
 	if db != nil {
 		_, _ = db.Exec(`ALTER TABLE open_trips ADD COLUMN IF NOT EXISTS destination_id VARCHAR(100) DEFAULT '';`)
 		_, _ = db.Exec(`ALTER TABLE open_trips ADD COLUMN IF NOT EXISTS category VARCHAR(100) DEFAULT '';`)
+		_, _ = db.Exec(`ALTER TABLE open_trips ADD COLUMN IF NOT EXISTS meeting_point_name VARCHAR(200) NOT NULL DEFAULT '';`)
+		_, _ = db.Exec(`ALTER TABLE open_trips ADD COLUMN IF NOT EXISTS meeting_point_address TEXT NOT NULL DEFAULT '';`)
+		_, _ = db.Exec(`ALTER TABLE open_trips ADD COLUMN IF NOT EXISTS meeting_point_lat DOUBLE PRECISION NOT NULL DEFAULT 0;`)
+		_, _ = db.Exec(`ALTER TABLE open_trips ADD COLUMN IF NOT EXISTS meeting_point_lng DOUBLE PRECISION NOT NULL DEFAULT 0;`)
+		_, _ = db.Exec(`ALTER TABLE open_trips ADD COLUMN IF NOT EXISTS google_maps_url TEXT NOT NULL DEFAULT '';`)
+		_, _ = db.Exec(`ALTER TABLE open_trips ADD COLUMN IF NOT EXISTS duration VARCHAR(80) NOT NULL DEFAULT '1 Hari (Day Trip)';`)
+		_, _ = db.Exec(`ALTER TABLE open_trips ADD COLUMN IF NOT EXISTS difficulty_level VARCHAR(20) NOT NULL DEFAULT 'Medium';`)
+		_, _ = db.Exec(`ALTER TABLE open_trips ADD COLUMN IF NOT EXISTS cover_url TEXT NOT NULL DEFAULT '';`)
+		_, _ = db.Exec(`ALTER TABLE open_trips ADD COLUMN IF NOT EXISTS includes JSONB NOT NULL DEFAULT '[]'::jsonb;`)
+		_, _ = db.Exec(`ALTER TABLE open_trips ADD COLUMN IF NOT EXISTS excludes JSONB NOT NULL DEFAULT '[]'::jsonb;`)
+		_, _ = db.Exec(`ALTER TABLE open_trips ADD COLUMN IF NOT EXISTS offline_rules JSONB NOT NULL DEFAULT '[]'::jsonb;`)
+		_, _ = db.Exec(`ALTER TABLE open_trips ADD COLUMN IF NOT EXISTS verification_status VARCHAR(30) NOT NULL DEFAULT 'APPROVED';`)
+		_, _ = db.Exec(`ALTER TABLE open_trips ADD COLUMN IF NOT EXISTS admin_rejection_reason TEXT NOT NULL DEFAULT '';`)
+		_, _ = db.Exec(`ALTER TABLE open_trips ADD COLUMN IF NOT EXISTS host_name VARCHAR(150) NOT NULL DEFAULT '';`)
+		_, _ = db.Exec(`ALTER TABLE open_trips ADD COLUMN IF NOT EXISTS host_social_media VARCHAR(120) NOT NULL DEFAULT '';`)
+		_, _ = db.Exec(`ALTER TABLE open_trips ADD COLUMN IF NOT EXISTS host_experience TEXT NOT NULL DEFAULT '';`)
+		_, _ = db.Exec(`
+			CREATE TABLE IF NOT EXISTS open_trip_organizer_kyc (
+				user_id VARCHAR(100) PRIMARY KEY,
+				full_name VARCHAR(150) NOT NULL DEFAULT '',
+				phone_wa VARCHAR(30) NOT NULL DEFAULT '',
+				social_media VARCHAR(120) NOT NULL DEFAULT '',
+				experience_years TEXT NOT NULL DEFAULT '',
+				license_number VARCHAR(120) NOT NULL DEFAULT '',
+				ktp_photo_url TEXT NOT NULL DEFAULT '',
+				license_photo_url TEXT NOT NULL DEFAULT '',
+				kyc_status VARCHAR(30) NOT NULL DEFAULT 'PENDING_ADMIN',
+				rejection_reason TEXT NOT NULL DEFAULT '',
+				verified_by VARCHAR(100) NOT NULL DEFAULT '',
+				verified_at TIMESTAMPTZ,
+				created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+				updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+			);
+		`)
 		_, _ = db.Exec(`
 			CREATE TABLE IF NOT EXISTS open_trip_participants (
 				id VARCHAR(100) PRIMARY KEY,
@@ -260,10 +295,86 @@ func (r *postgresRepository) GetCommunityPlaces() []models.CommunityPlace {
 	return results
 }
 
+const openTripSelectColumns = `
+	id, user_id, title, COALESCE(destination_id, ''), COALESCE(category, ''), destination_route, departure_date,
+	available_seats, cost_per_person, contact_wa,
+	COALESCE(meeting_point_name, ''), COALESCE(meeting_point_address, ''),
+	COALESCE(meeting_point_lat, 0), COALESCE(meeting_point_lng, 0), COALESCE(google_maps_url, ''),
+	COALESCE(duration, '1 Hari (Day Trip)'), COALESCE(difficulty_level, 'Medium'), COALESCE(cover_url, ''),
+	COALESCE(includes, '[]'::jsonb), COALESCE(excludes, '[]'::jsonb), COALESCE(offline_rules, '[]'::jsonb),
+	COALESCE(verification_status, 'APPROVED'), COALESCE(admin_rejection_reason, ''),
+	COALESCE(host_name, ''), COALESCE(host_social_media, ''), COALESCE(host_experience, ''),
+	created_at
+`
+
+func marshalJSONStringSlice(items []string) string {
+	if len(items) == 0 {
+		return "[]"
+	}
+	b, err := json.Marshal(items)
+	if err != nil {
+		return "[]"
+	}
+	return string(b)
+}
+
+func marshalJSONOfflineRules(rules []models.OfflineTripRule) string {
+	if len(rules) == 0 {
+		return "[]"
+	}
+	b, err := json.Marshal(rules)
+	if err != nil {
+		return "[]"
+	}
+	return string(b)
+}
+
+type rowScanner interface {
+	Scan(dest ...interface{}) error
+}
+
+func scanSharedTrip(scanner rowScanner) (models.SharedTrip, error) {
+	var t models.SharedTrip
+	var includesRaw, excludesRaw, rulesRaw []byte
+	err := scanner.Scan(
+		&t.ID, &t.UserID, &t.Title, &t.DestinationID, &t.Category, &t.DestinationRoute, &t.DepartureDate,
+		&t.AvailableSeats, &t.CostPerPerson, &t.ContactWA,
+		&t.MeetingPointName, &t.MeetingPointAddress,
+		&t.MeetingPointLat, &t.MeetingPointLng, &t.GoogleMapsURL,
+		&t.Duration, &t.DifficultyLevel, &t.CoverURL,
+		&includesRaw, &excludesRaw, &rulesRaw,
+		&t.VerificationStatus, &t.AdminRejectionReason,
+		&t.HostName, &t.HostSocialMedia, &t.HostExperience,
+		&t.CreatedAt,
+	)
+	if err != nil {
+		return t, err
+	}
+	if len(includesRaw) > 0 {
+		_ = json.Unmarshal(includesRaw, &t.Includes)
+	}
+	if len(excludesRaw) > 0 {
+		_ = json.Unmarshal(excludesRaw, &t.Excludes)
+	}
+	if len(rulesRaw) > 0 {
+		_ = json.Unmarshal(rulesRaw, &t.OfflineRules)
+	}
+	return t, nil
+}
+
 func (r *postgresRepository) SaveSharedTrip(trip models.SharedTrip) error {
 	now := time.Now()
 	if trip.CreatedAt.IsZero() {
 		trip.CreatedAt = now
+	}
+	if strings.TrimSpace(trip.VerificationStatus) == "" {
+		trip.VerificationStatus = VerificationStatusPendingAdmin
+	}
+	if strings.TrimSpace(trip.Duration) == "" {
+		trip.Duration = "1 Hari (Day Trip)"
+	}
+	if strings.TrimSpace(trip.DifficultyLevel) == "" {
+		trip.DifficultyLevel = "Medium"
 	}
 
 	// Pastikan user ada di tabel users
@@ -273,27 +384,45 @@ func (r *postgresRepository) SaveSharedTrip(trip models.SharedTrip) error {
 		ON CONFLICT (id) DO NOTHING;
 	`, trip.UserID)
 
-	// Migrated to v2: open_trips
+	// Migrated to v2: open_trips (000018 extended details)
 	_, err := r.db.Exec(`
 		INSERT INTO open_trips (
 			id, user_id, title, destination_id, category, destination_route, departure_date,
-			available_seats, cost_per_person, contact_wa, created_at
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+			available_seats, cost_per_person, contact_wa,
+			meeting_point_name, meeting_point_address, meeting_point_lat, meeting_point_lng, google_maps_url,
+			duration, difficulty_level, cover_url,
+			includes, excludes, offline_rules,
+			verification_status, admin_rejection_reason,
+			host_name, host_social_media, host_experience,
+			created_at
+		) VALUES (
+			$1, $2, $3, $4, $5, $6, $7,
+			$8, $9, $10,
+			$11, $12, $13, $14, $15,
+			$16, $17, $18,
+			$19::jsonb, $20::jsonb, $21::jsonb,
+			$22, $23,
+			$24, $25, $26,
+			$27
+		)
 		ON CONFLICT (id) DO NOTHING;
-	`, trip.ID, trip.UserID, trip.Title, trip.DestinationID, trip.Category, trip.DestinationRoute, trip.DepartureDate,
-		trip.AvailableSeats, trip.CostPerPerson, trip.ContactWA, trip.CreatedAt)
+	`,
+		trip.ID, trip.UserID, trip.Title, trip.DestinationID, trip.Category, trip.DestinationRoute, trip.DepartureDate,
+		trip.AvailableSeats, trip.CostPerPerson, trip.ContactWA,
+		trip.MeetingPointName, trip.MeetingPointAddress, trip.MeetingPointLat, trip.MeetingPointLng, trip.GoogleMapsURL,
+		trip.Duration, trip.DifficultyLevel, trip.CoverURL,
+		marshalJSONStringSlice(trip.Includes), marshalJSONStringSlice(trip.Excludes), marshalJSONOfflineRules(trip.OfflineRules),
+		trip.VerificationStatus, trip.AdminRejectionReason,
+		trip.HostName, trip.HostSocialMedia, trip.HostExperience,
+		trip.CreatedAt,
+	)
 
 	return err
 }
 
 func (r *postgresRepository) GetSharedTrips() []models.SharedTrip {
 	// Migrated to v2: open_trips
-	query := `
-		SELECT id, user_id, title, COALESCE(destination_id, ''), COALESCE(category, ''), destination_route, departure_date,
-		       available_seats, cost_per_person, contact_wa, created_at
-		FROM open_trips
-		ORDER BY departure_date ASC;
-	`
+	query := `SELECT ` + openTripSelectColumns + ` FROM open_trips ORDER BY departure_date ASC;`
 	rows, err := r.db.Query(query)
 	if err != nil {
 		return []models.SharedTrip{}
@@ -302,11 +431,7 @@ func (r *postgresRepository) GetSharedTrips() []models.SharedTrip {
 
 	var results []models.SharedTrip
 	for rows.Next() {
-		var t models.SharedTrip
-		if err := rows.Scan(
-			&t.ID, &t.UserID, &t.Title, &t.DestinationID, &t.Category, &t.DestinationRoute, &t.DepartureDate,
-			&t.AvailableSeats, &t.CostPerPerson, &t.ContactWA, &t.CreatedAt,
-		); err == nil {
+		if t, scanErr := scanSharedTrip(rows); scanErr == nil {
 			results = append(results, t)
 		}
 	}
@@ -765,16 +890,7 @@ func (r *postgresRepository) ReviewRundownProposal(tripID, proposalID, userID, a
 }
 
 func (r *postgresRepository) GetSharedTripByID(id string) (*models.SharedTrip, []models.OpenTripParticipant, error) {
-	var t models.SharedTrip
-	err := r.db.QueryRow(`
-		SELECT id, user_id, title, COALESCE(destination_id, ''), COALESCE(category, ''), destination_route, departure_date,
-		       available_seats, cost_per_person, contact_wa, created_at
-		FROM open_trips
-		WHERE id = $1;
-	`, id).Scan(
-		&t.ID, &t.UserID, &t.Title, &t.DestinationID, &t.Category, &t.DestinationRoute, &t.DepartureDate,
-		&t.AvailableSeats, &t.CostPerPerson, &t.ContactWA, &t.CreatedAt,
-	)
+	t, err := scanSharedTrip(r.db.QueryRow(`SELECT `+openTripSelectColumns+` FROM open_trips WHERE id = $1;`, id))
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, nil, ErrSharedTripNotFound
@@ -2516,4 +2632,164 @@ func (r *postgresRepository) ConfirmParticipantPacking(tripID, userID, fullName,
 		ConfirmedAt:    &now,
 		UpdatedAt:      now,
 	}, nil
+}
+
+
+func (r *postgresRepository) UpsertOrganizerKYC(kyc models.OpenTripOrganizerKYC) (*models.OpenTripOrganizerKYC, error) {
+	now := time.Now()
+	if kyc.CreatedAt.IsZero() {
+		kyc.CreatedAt = now
+	}
+	kyc.UpdatedAt = now
+	if strings.TrimSpace(kyc.KYCStatus) == "" {
+		kyc.KYCStatus = VerificationStatusPendingAdmin
+	}
+
+	_, err := r.db.Exec(`
+		INSERT INTO open_trip_organizer_kyc (
+			user_id, full_name, phone_wa, social_media, experience_years,
+			license_number, ktp_photo_url, license_photo_url, kyc_status,
+			rejection_reason, verified_by, verified_at, created_at, updated_at
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+		ON CONFLICT (user_id) DO UPDATE SET
+			full_name = CASE WHEN EXCLUDED.full_name <> '' THEN EXCLUDED.full_name ELSE open_trip_organizer_kyc.full_name END,
+			phone_wa = CASE WHEN EXCLUDED.phone_wa <> '' THEN EXCLUDED.phone_wa ELSE open_trip_organizer_kyc.phone_wa END,
+			social_media = CASE WHEN EXCLUDED.social_media <> '' THEN EXCLUDED.social_media ELSE open_trip_organizer_kyc.social_media END,
+			experience_years = CASE WHEN EXCLUDED.experience_years <> '' THEN EXCLUDED.experience_years ELSE open_trip_organizer_kyc.experience_years END,
+			license_number = CASE WHEN EXCLUDED.license_number <> '' THEN EXCLUDED.license_number ELSE open_trip_organizer_kyc.license_number END,
+			ktp_photo_url = CASE WHEN EXCLUDED.ktp_photo_url <> '' THEN EXCLUDED.ktp_photo_url ELSE open_trip_organizer_kyc.ktp_photo_url END,
+			license_photo_url = CASE WHEN EXCLUDED.license_photo_url <> '' THEN EXCLUDED.license_photo_url ELSE open_trip_organizer_kyc.license_photo_url END,
+			kyc_status = EXCLUDED.kyc_status,
+			rejection_reason = '',
+			updated_at = EXCLUDED.updated_at;
+	`,
+		kyc.UserID, kyc.FullName, kyc.PhoneWA, kyc.SocialMedia, kyc.ExperienceYears,
+		kyc.LicenseNumber, kyc.KTPPhotoURL, kyc.LicensePhotoURL, kyc.KYCStatus,
+		kyc.RejectionReason, kyc.VerifiedBy, kyc.VerifiedAt, kyc.CreatedAt, kyc.UpdatedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	return r.GetOrganizerKYC(kyc.UserID)
+}
+
+func (r *postgresRepository) GetOrganizerKYC(userID string) (*models.OpenTripOrganizerKYC, error) {
+	var k models.OpenTripOrganizerKYC
+	var verifiedAt sql.NullTime
+	err := r.db.QueryRow(`
+		SELECT user_id, COALESCE(full_name, ''), COALESCE(phone_wa, ''), COALESCE(social_media, ''),
+		       COALESCE(experience_years, ''), COALESCE(license_number, ''),
+		       COALESCE(ktp_photo_url, ''), COALESCE(license_photo_url, ''),
+		       COALESCE(kyc_status, 'PENDING_ADMIN'), COALESCE(rejection_reason, ''),
+		       COALESCE(verified_by, ''), verified_at, created_at, updated_at
+		FROM open_trip_organizer_kyc
+		WHERE user_id = $1;
+	`, userID).Scan(
+		&k.UserID, &k.FullName, &k.PhoneWA, &k.SocialMedia,
+		&k.ExperienceYears, &k.LicenseNumber,
+		&k.KTPPhotoURL, &k.LicensePhotoURL,
+		&k.KYCStatus, &k.RejectionReason,
+		&k.VerifiedBy, &verifiedAt, &k.CreatedAt, &k.UpdatedAt,
+	)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	if verifiedAt.Valid {
+		t := verifiedAt.Time
+		k.VerifiedAt = &t
+	}
+	return &k, nil
+}
+
+func (r *postgresRepository) ListAdminOpenTripsWithKYC(statusFilter string) ([]AdminOpenTripModerationItem, error) {
+	filter := strings.ToUpper(strings.TrimSpace(statusFilter))
+	var rows *sql.Rows
+	var err error
+	if filter != "" {
+		rows, err = r.db.Query(
+			`SELECT `+openTripSelectColumns+` FROM open_trips WHERE UPPER(COALESCE(verification_status, 'APPROVED')) = $1 ORDER BY created_at DESC;`,
+			filter,
+		)
+	} else {
+		rows, err = r.db.Query(
+			`SELECT ` + openTripSelectColumns + ` FROM open_trips ORDER BY created_at DESC;`,
+		)
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	items := make([]AdminOpenTripModerationItem, 0)
+	for rows.Next() {
+		trip, scanErr := scanSharedTrip(rows)
+		if scanErr != nil {
+			continue
+		}
+		kyc, _ := r.GetOrganizerKYC(trip.UserID)
+		items = append(items, AdminOpenTripModerationItem{
+			Trip: trip,
+			KYC:  kyc,
+		})
+	}
+	return items, nil
+}
+
+func (r *postgresRepository) VerifyOpenTrip(tripID, action, rejectionReason, adminID string) (*models.SharedTrip, *models.OpenTripOrganizerKYC, error) {
+	normAction := strings.ToLower(strings.TrimSpace(action))
+	var nextStatus string
+	reason := strings.TrimSpace(rejectionReason)
+	switch normAction {
+	case "approve":
+		nextStatus = VerificationStatusApproved
+		reason = ""
+	case "reject":
+		if reason == "" {
+			return nil, nil, ErrRejectionReasonRequired
+		}
+		nextStatus = VerificationStatusRejected
+	default:
+		return nil, nil, ErrInvalidVerifyAction
+	}
+
+	tx, err := r.db.Begin()
+	if err != nil {
+		return nil, nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	trip, err := scanSharedTrip(tx.QueryRow(`
+		UPDATE open_trips
+		SET verification_status = $2,
+		    admin_rejection_reason = $3
+		WHERE id = $1
+		RETURNING `+openTripSelectColumns+`;
+	`, tripID, nextStatus, reason))
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil, ErrSharedTripNotFound
+		}
+		return nil, nil, err
+	}
+
+	now := time.Now()
+	_, _ = tx.Exec(`
+		UPDATE open_trip_organizer_kyc
+		SET kyc_status = $2,
+		    rejection_reason = $3,
+		    verified_by = $4,
+		    verified_at = $5,
+		    updated_at = $5
+		WHERE user_id = $1;
+	`, trip.UserID, nextStatus, reason, strings.TrimSpace(adminID), now)
+
+	if err := tx.Commit(); err != nil {
+		return nil, nil, err
+	}
+
+	kyc, _ := r.GetOrganizerKYC(trip.UserID)
+	return &trip, kyc, nil
 }

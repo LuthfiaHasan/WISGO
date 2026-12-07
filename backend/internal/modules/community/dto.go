@@ -28,15 +28,53 @@ type CreateCommunityPlaceResponse struct {
 
 // CreateSharedTripRequest payload postingan cari barengan sewa armada / trip
 type CreateSharedTripRequest struct {
-	UserID           string  `json:"user_id"`
-	Title            string  `json:"title" binding:"required"`
-	DestinationID    string  `json:"destination_id"`
-	Category         string  `json:"category"`
-	DestinationRoute string  `json:"destination_route"`
-	DepartureDate    string  `json:"departure_date"`
-	AvailableSeats   int     `json:"available_seats"`
-	CostPerPerson    float64 `json:"cost_per_person"`
-	ContactWA        string  `json:"contact_wa"`
+	UserID              string                   `json:"user_id"`
+	Title               string                   `json:"title" binding:"required"`
+	DestinationID       string                   `json:"destination_id"`
+	Category            string                   `json:"category"`
+	DestinationRoute    string                   `json:"destination_route"`
+	DepartureDate       string                   `json:"departure_date"`
+	AvailableSeats      int                      `json:"available_seats"`
+	CostPerPerson       float64                  `json:"cost_per_person"`
+	ContactWA           string                   `json:"contact_wa"`
+	MeetingPointName    string                   `json:"meeting_point_name"`
+	MeetingPointAddress string                   `json:"meeting_point_address"`
+	MeetingPointLat     float64                  `json:"meeting_point_lat"`
+	MeetingPointLng     float64                  `json:"meeting_point_lng"`
+	GoogleMapsURL       string                   `json:"google_maps_url"`
+	Duration            string                   `json:"duration"`
+	DifficultyLevel     string                   `json:"difficulty_level"`
+	CoverURL            string                   `json:"cover_url"`
+	Includes            []string                 `json:"includes"`
+	Excludes            []string                 `json:"excludes"`
+	OfflineRules        []models.OfflineTripRule `json:"offline_rules"`
+	HostName            string                   `json:"host_name"`
+	HostSocialMedia     string                   `json:"host_social_media"`
+	HostExperience      string                   `json:"host_experience"`
+	HostLicenseNumber   string                   `json:"host_license_number"`
+	KTPPhotoURL         string                   `json:"ktp_photo_url"`
+	LicensePhotoURL     string                   `json:"license_photo_url"`
+}
+
+// VerifyOpenTripRequest payload moderasi Admin (POST /api/v1/admin/community/shared-trips/:id/verify)
+type VerifyOpenTripRequest struct {
+	Action          string `json:"action"`           // "approve" | "reject"
+	RejectionReason string `json:"rejection_reason"` // Wajib saat action == "reject"
+	AdminID         string `json:"admin_id"`
+}
+
+// AdminOpenTripModerationItem item daftar moderasi Open Trip + dokumen KYC Host khusus Admin RBAC
+type AdminOpenTripModerationItem struct {
+	Trip models.SharedTrip            `json:"trip"`
+	KYC  *models.OpenTripOrganizerKYC `json:"kyc,omitempty"`
+}
+
+// UploadKYCDocumentResponse respon upload file KTP/Lisensi Host (Supabase Storage / Private Disk)
+type UploadKYCDocumentResponse struct {
+	URL        string `json:"url"`
+	DocType    string `json:"doc_type"` // "ktp" | "license"
+	Storage    string `json:"storage"`  // "supabase" | "local_private"
+	UploadedAt string `json:"uploaded_at"`
 }
 
 // JoinSharedTripRequest payload bergabung ke Open Trip

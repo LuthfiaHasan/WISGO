@@ -698,19 +698,60 @@ type CommunityPlace struct {
 	CreatedAt   time.Time `json:"created_at"`
 }
 
+// OfflineTripRule ketentuan/SOP aktivitas luar aplikasi pada Open Trip
+type OfflineTripRule struct {
+	Title           string `json:"title"`
+	RuleDescription string `json:"rule_description"`
+	IconCode        string `json:"icon_code,omitempty"`
+}
+
+// OpenTripOrganizerKYC dokumen verifikasi penyelenggara Open Trip (PII sensitif - terpisah dari feed publik)
+type OpenTripOrganizerKYC struct {
+	UserID          string     `json:"user_id"`
+	FullName        string     `json:"full_name"`
+	PhoneWA         string     `json:"phone_wa"`
+	SocialMedia     string     `json:"social_media"`
+	ExperienceYears string     `json:"experience_years"`
+	LicenseNumber   string     `json:"license_number,omitempty"`
+	KTPPhotoURL     string     `json:"ktp_photo_url,omitempty"`
+	LicensePhotoURL string     `json:"license_photo_url,omitempty"`
+	KYCStatus       string     `json:"kyc_status"` // PENDING_ADMIN | APPROVED | REJECTED
+	RejectionReason string     `json:"rejection_reason,omitempty"`
+	VerifiedBy      string     `json:"verified_by,omitempty"`
+	VerifiedAt      *time.Time `json:"verified_at,omitempty"`
+	CreatedAt       time.Time  `json:"created_at,omitempty"`
+	UpdatedAt       time.Time  `json:"updated_at,omitempty"`
+}
+
 // SharedTrip papan tebengan / cari barengan sewa armada (Pilar 6)
 type SharedTrip struct {
-	ID               string    `json:"id"`
-	UserID           string    `json:"user_id"`
-	Title            string    `json:"title"`
-	DestinationID    string    `json:"destination_id,omitempty"`
-	Category         string    `json:"category,omitempty"`
-	DestinationRoute string    `json:"destination_route"`
-	DepartureDate    time.Time `json:"departure_date"`
-	AvailableSeats   int       `json:"available_seats"`
-	CostPerPerson    float64   `json:"cost_per_person"`
-	ContactWA        string    `json:"contact_wa"`
-	CreatedAt        time.Time `json:"created_at"`
+	ID                   string            `json:"id"`
+	UserID               string            `json:"user_id"`
+	Title                string            `json:"title"`
+	DestinationID        string            `json:"destination_id,omitempty"`
+	Category             string            `json:"category,omitempty"`
+	DestinationRoute     string            `json:"destination_route"`
+	DepartureDate        time.Time         `json:"departure_date"`
+	AvailableSeats       int               `json:"available_seats"`
+	CostPerPerson        float64           `json:"cost_per_person"`
+	ContactWA            string            `json:"contact_wa"`
+	MeetingPointName     string            `json:"meeting_point_name,omitempty"`
+	MeetingPointAddress  string            `json:"meeting_point_address,omitempty"`
+	MeetingPointLat      float64           `json:"meeting_point_lat,omitempty"`
+	MeetingPointLng      float64           `json:"meeting_point_lng,omitempty"`
+	GoogleMapsURL        string            `json:"google_maps_url,omitempty"`
+	Duration             string            `json:"duration,omitempty"`
+	DifficultyLevel      string            `json:"difficulty_level,omitempty"`
+	CoverURL             string            `json:"cover_url,omitempty"`
+	Includes             []string          `json:"includes,omitempty"`
+	Excludes             []string          `json:"excludes,omitempty"`
+	OfflineRules         []OfflineTripRule `json:"offline_rules,omitempty"`
+	VerificationStatus   string            `json:"verification_status,omitempty"` // PENDING_ADMIN | APPROVED | REJECTED
+	AdminRejectionReason string            `json:"admin_rejection_reason,omitempty"`
+	HostName             string            `json:"host_name,omitempty"`
+	HostSocialMedia      string            `json:"host_social_media,omitempty"`
+	HostExperience       string            `json:"host_experience,omitempty"`
+	CreatedAt            time.Time         `json:"created_at"`
 }
 
 // OpenTripParticipant peserta terdaftar pada Open Trip

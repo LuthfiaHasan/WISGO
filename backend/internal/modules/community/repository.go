@@ -28,6 +28,10 @@ const (
 	PackingConfirmStatusConfirmed    = "CONFIRMED"
 	PackingConfirmStatusNeedsReconf  = "NEEDS_RECONFIRM"
 	PackingConfirmStatusIncomplete   = "BELUM_LENGKAP"
+
+	VerificationStatusPendingAdmin = "PENDING_ADMIN"
+	VerificationStatusApproved     = "APPROVED"
+	VerificationStatusRejected     = "REJECTED"
 )
 
 // GeofenceError menandakan lokasi GPS Host berada di luar radius geofence <= 200m
@@ -41,6 +45,8 @@ func (e *GeofenceError) Error() string {
 
 var (
 	ErrSharedTripNotFound         = errors.New("Open Trip tidak ditemukan")
+	ErrInvalidVerifyAction        = errors.New("action moderasi harus bernilai 'approve' atau 'reject'")
+	ErrRejectionReasonRequired    = errors.New("rejection_reason wajib diisi saat menolak pengajuan Open Trip")
 	ErrHostCannotJoinOwnTrip      = errors.New("Host tidak perlu bergabung ke trip miliknya sendiri")
 	ErrAlreadyJoined              = errors.New("Anda sudah terdaftar pada Open Trip ini")
 	ErrSharedTripFull             = errors.New("Kuota kursi Open Trip sudah penuh")
@@ -158,6 +164,10 @@ type Repository interface {
 	UpsertSharedTripPackingItems(tripID, hostUserID string, items []models.OpenTripPackingItem) ([]models.OpenTripPackingItem, error)
 	ToggleParticipantPackingCheck(tripID, userID, itemID string, isPacked bool) (*models.OpenTripPackingCheck, *models.OpenTripPackingConfirmation, error)
 	ConfirmParticipantPacking(tripID, userID, fullName, disclaimer string) (*models.OpenTripPackingConfirmation, error)
+	UpsertOrganizerKYC(kyc models.OpenTripOrganizerKYC) (*models.OpenTripOrganizerKYC, error)
+	GetOrganizerKYC(userID string) (*models.OpenTripOrganizerKYC, error)
+	ListAdminOpenTripsWithKYC(statusFilter string) ([]AdminOpenTripModerationItem, error)
+	VerifyOpenTrip(tripID, action, rejectionReason, adminID string) (*models.SharedTrip, *models.OpenTripOrganizerKYC, error)
 }
 
 func defaultMasterCategories(moduleType string) []models.MasterCategory {
@@ -223,6 +233,7 @@ type inMemoryRepository struct {
 	packingChecksByTrip  map[string]map[string]map[string]models.OpenTripPackingCheck // tripID -> userID -> itemID -> check
 	packingConfirmByTrip map[string]map[string]models.OpenTripPackingConfirmation      // tripID -> userID -> confirmation
 	categoriesByModule   map[string][]models.MasterCategory
+	organizerKYCByUser   map[string]models.OpenTripOrganizerKYC
 }
 
 // NewRepository membuat instance repository baru dengan initial seeder
@@ -245,6 +256,7 @@ func NewRepository() Repository {
 		packingChecksByTrip:  make(map[string]map[string]map[string]models.OpenTripPackingCheck),
 		packingConfirmByTrip: make(map[string]map[string]models.OpenTripPackingConfirmation),
 		categoriesByModule:   cats,
+		organizerKYCByUser:   make(map[string]models.OpenTripOrganizerKYC),
 	}
 	repo.seedData()
 	return repo
@@ -1496,4 +1508,129 @@ func (r *inMemoryRepository) GetHostArrivalData(tripID string) (*models.SharedTr
 	copy(payments, r.payments[tripID])
 
 	return &tripCopy, reportPtr, payments, nil
+}
+
+
+func (r *inMemoryRepository) UpsertOrganizerKYC(kyc models.OpenTripOrganizerKYC) (*models.OpenTripOrganizerKYC, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	now := time.Now()
+	existing, exists := r.organizerKYCByUser[kyc.UserID]
+	if exists {
+		if kyc.FullName == "" {
+			kyc.FullName = existing.FullName
+		}
+		if kyc.PhoneWA == "" {
+			kyc.PhoneWA = existing.PhoneWA
+		}
+		if kyc.SocialMedia == "" {
+			kyc.SocialMedia = existing.SocialMedia
+		}
+		if kyc.ExperienceYears == "" {
+			kyc.ExperienceYears = existing.ExperienceYears
+		}
+		if kyc.LicenseNumber == "" {
+			kyc.LicenseNumber = existing.LicenseNumber
+		}
+		if kyc.KTPPhotoURL == "" {
+			kyc.KTPPhotoURL = existing.KTPPhotoURL
+		}
+		if kyc.LicensePhotoURL == "" {
+			kyc.LicensePhotoURL = existing.LicensePhotoURL
+		}
+		kyc.CreatedAt = existing.CreatedAt
+	} else if kyc.CreatedAt.IsZero() {
+		kyc.CreatedAt = now
+	}
+	if strings.TrimSpace(kyc.KYCStatus) == "" {
+		kyc.KYCStatus = VerificationStatusPendingAdmin
+	}
+	kyc.RejectionReason = ""
+	kyc.UpdatedAt = now
+	r.organizerKYCByUser[kyc.UserID] = kyc
+	out := kyc
+	return &out, nil
+}
+
+func (r *inMemoryRepository) GetOrganizerKYC(userID string) (*models.OpenTripOrganizerKYC, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	k, ok := r.organizerKYCByUser[userID]
+	if !ok {
+		return nil, nil
+	}
+	out := k
+	return &out, nil
+}
+
+func (r *inMemoryRepository) ListAdminOpenTripsWithKYC(statusFilter string) ([]AdminOpenTripModerationItem, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	filter := strings.ToUpper(strings.TrimSpace(statusFilter))
+	items := make([]AdminOpenTripModerationItem, 0, len(r.sharedTrips))
+	for _, trip := range r.sharedTrips {
+		status := strings.ToUpper(strings.TrimSpace(trip.VerificationStatus))
+		if status == "" {
+			status = VerificationStatusApproved
+		}
+		if filter != "" && status != filter {
+			continue
+		}
+		var kycPtr *models.OpenTripOrganizerKYC
+		if k, ok := r.organizerKYCByUser[trip.UserID]; ok {
+			kCopy := k
+			kycPtr = &kCopy
+		}
+		items = append(items, AdminOpenTripModerationItem{
+			Trip: trip,
+			KYC:  kycPtr,
+		})
+	}
+	return items, nil
+}
+
+func (r *inMemoryRepository) VerifyOpenTrip(tripID, action, rejectionReason, adminID string) (*models.SharedTrip, *models.OpenTripOrganizerKYC, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	normAction := strings.ToLower(strings.TrimSpace(action))
+	var nextStatus string
+	reason := strings.TrimSpace(rejectionReason)
+	switch normAction {
+	case "approve":
+		nextStatus = VerificationStatusApproved
+		reason = ""
+	case "reject":
+		if reason == "" {
+			return nil, nil, ErrRejectionReasonRequired
+		}
+		nextStatus = VerificationStatusRejected
+	default:
+		return nil, nil, ErrInvalidVerifyAction
+	}
+
+	idx := r.findTripIndexLocked(tripID)
+	if idx == -1 {
+		return nil, nil, ErrSharedTripNotFound
+	}
+	r.sharedTrips[idx].VerificationStatus = nextStatus
+	r.sharedTrips[idx].AdminRejectionReason = reason
+	tripCopy := r.sharedTrips[idx]
+
+	var kycPtr *models.OpenTripOrganizerKYC
+	if k, ok := r.organizerKYCByUser[tripCopy.UserID]; ok {
+		now := time.Now()
+		k.KYCStatus = nextStatus
+		k.RejectionReason = reason
+		k.VerifiedBy = strings.TrimSpace(adminID)
+		k.VerifiedAt = &now
+		k.UpdatedAt = now
+		r.organizerKYCByUser[tripCopy.UserID] = k
+		kCopy := k
+		kycPtr = &kCopy
+	}
+	return &tripCopy, kycPtr, nil
 }
