@@ -59,11 +59,12 @@ void main() {
     expect(find.text('Usulan Destinasi Saya'), findsOneWidget);
     expect(find.text('Pencapaian Penyelenggara'), findsOneWidget);
 
-    // 4. Switch to Tiket & Akun tab
+    // 4. Switch to e-Tiket tab (Settings & Akun live cleanly at the bottom)
+    expect(find.text('e-Tiket'), findsOneWidget);
     await tester.tap(find.byKey(const Key('profile_tab_akun')));
     await tester.pumpAndSettle();
     expect(find.text('Riwayat e-Tiket Trip Go'), findsOneWidget);
-    expect(find.text('Pengaturan Perangkat'), findsOneWidget);
+    expect(find.text('Bantuan & Pengaturan'), findsOneWidget);
 
     // 5. Open Photo-based Profile Share Sheet from header button
     await tester.tap(find.byKey(const Key('profile_header_share_btn')));
