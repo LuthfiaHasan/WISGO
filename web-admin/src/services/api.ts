@@ -9,27 +9,26 @@ import {
   AdminIconicSpotInput,
   AdventurerLevelConfig,
   BenchmarkRunResult,
+  BMKGHomeEmergencyBanner,
   BMKGNowcastResponse,
   Challenge,
-  CulturalEvent,
   DenahPoint,
   Destination,
   DestinationClosureReport,
   DestinationClosureReportCategory,
+  DestinationReview,
+  DestinationTrail,
   EmergencyContact,
-  GaodeBehaviorRanking,
-  GaodeWeightConfig,
   HazardAlert,
   HazardSeverity,
   MinangPhrase,
   Notifikasi,
+  OfflineMapPackMetadata,
   OpenTrip,
   OpenTripStatus,
   PanoramaScene,
   PassportSpotConfig,
   PostingShareTemplate,
-  PungliReport,
-  PungliStatus,
   RegencyHeatmapData,
   SosNewsItem,
   SosSignal,
@@ -39,6 +38,7 @@ import {
   UpdateAdventurerLevelPayload,
   UpdateShareTemplatePayload,
   UpsertChallengePayload,
+  UpsertDestinationTrailRequest,
   UserChallengeReward,
   UserProfileExperience,
   UserShareCard,
@@ -47,18 +47,16 @@ import {
 import { toDestinationSlug } from '../data/mockDestinations';
 import {
   ChallengesRepo,
-  CulturalEventsRepo,
-  DEFAULT_GAODE_WEIGHTS,
   DenahPointsRepo,
   DestinationReportsRepo,
+  DestinationReviewsRepo,
+  DestinationTrailsRepo,
   DestinationsRepo,
   EmergencyContactsRepo,
-  GaodeRankingsRepo,
   HazardAlertsRepo,
   MinangPhrasesRepo,
   NotifikasiRepo,
   OpenTripsRepo,
-  PungliReportsRepo,
   RegencyHeatmapRepo,
   SosNewsRepo,
   SosSignalsRepo,
@@ -69,11 +67,9 @@ import {
 const TOKEN_STORAGE_KEY = 'wisgo_admin_jwt';
 const USER_STORAGE_KEY = 'wisgo_admin_user';
 
-export const DEFAULT_GAODE_CONFIG: GaodeWeightConfig = DEFAULT_GAODE_WEIGHTS;
-
 export const apiClient = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL || '/api/v1',
-  timeout: 4000,
+  timeout: 8000,
   headers: { 'Content-Type': 'application/json' },
 });
 
@@ -124,16 +120,23 @@ function isTokenBackendCompatible(token: string): boolean {
 }
 
 export async function checkBackendHealth(): Promise<{ online: boolean; env?: string; database?: string }> {
-  try {
-    const res = await axios.get('/health', { timeout: 2500 });
-    return {
-      online: res.data?.status === 'ok',
-      env: res.data?.env || 'development',
-      database: res.data?.database,
-    };
-  } catch {
-    return { online: false };
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const res = await axios.get('/health', { timeout: 8000 });
+      if (res.data?.status === 'ok') {
+        return {
+          online: true,
+          env: res.data?.env || 'development',
+          database: res.data?.database,
+        };
+      }
+    } catch {
+      if (attempt === 0) {
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      }
+    }
   }
+  return { online: false };
 }
 
 export async function loginAdminJWT(
@@ -187,34 +190,6 @@ export async function loginAdminJWT(
   return authResponse;
 }
 
-export async function loginAdminGoogle(): Promise<AdminAuthResponse> {
-  const email = 'admin.wisgo@sumbarprov.go.id';
-  const jwtToken = buildBackendCompatibleJWT({
-    sub: 'usr-admin-google-01',
-    name: 'Administrator Wisata (Google Verified)',
-    email,
-    role: 'admin_dispar',
-  });
-
-  const googleSession: AdminAuthResponse = {
-    token: jwtToken,
-    expires_at: new Date(Date.now() + 12 * 3600 * 1000).toISOString(),
-    user: {
-      id: 'usr-admin-google-01',
-      phone_number: '6281166002026',
-      full_name: 'Administrator Wisata (Google Verified)',
-      role: 'admin_dispar',
-      jenis_input: 'web_admin',
-      email,
-      agency: 'Pusat Komando Terpadu WISGO (Google SSO • Dispar Sumbar)',
-      created_at: new Date().toISOString(),
-    },
-  };
-
-  saveAdminSession(googleSession);
-  return googleSession;
-}
-
 export function saveAdminSession(session: AdminAuthResponse): void {
   localStorage.setItem(TOKEN_STORAGE_KEY, session.token);
   localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(session.user));
@@ -254,7 +229,7 @@ export function logoutAdminJWT(): void {
 }
 
 // ============================================================================
-// 2. DESTINASI, TARIF PERDA & SMART QR (Tersambung Live ke Backend Go BE-1)
+// 2. DESTINASI, MULTI-FOTO & INDIKATOR MEDAN (Tersambung Live ke Backend Go)
 // ============================================================================
 function buildBackendDestinationPayload(destination: Destination) {
   return {
@@ -269,14 +244,22 @@ function buildBackendDestinationPayload(destination: Destination) {
     longitude: Number(destination.longitude),
     elevation_m: destination.elevation_m ? Number(destination.elevation_m) : 0,
     cover_image: destination.cover_image,
-    crowd_level: destination.crowd_level,
+    gallery_images: destination.gallery_images || [],
     distance_km: Number(destination.distance_km ?? 0),
-    travel_time_min: Number(destination.travel_time_min ?? 0),
-    estimated_cost: Number(destination.estimated_cost ?? 0),
     is_hidden_gem: Boolean(destination.is_hidden_gem),
-    qr_placard_code: destination.qr_placard_code,
     opening_hours: destination.opening_hours,
     weather_status: destination.weather_status,
+    sub_region: destination.sub_region,
+    operational_status: destination.operational_status || 'active',
+    is_new_highlight: Boolean(destination.is_new_highlight),
+    new_until: destination.new_until || undefined,
+    difficulty: destination.difficulty,
+    checkin_points: destination.checkin_points,
+    checkin_radius_m: destination.checkin_radius_m ?? 200,
+    icon_key: destination.icon_key,
+    icon_asset: destination.icon_asset,
+    offline_radius_km: destination.offline_radius_km ?? 15,
+    offline_radius_m: destination.offline_radius_m ?? (destination.offline_radius_km ?? 15) * 1000,
     medan_indicator: destination.medan_indicator
       ? {
           id: destination.medan_indicator.id,
@@ -284,7 +267,9 @@ function buildBackendDestinationPayload(destination: Destination) {
           vehicle_access: destination.medan_indicator.vehicle_access,
           trekking_level: destination.medan_indicator.trekking_level,
           facilities: destination.medan_indicator.facilities,
+          facilities_list: destination.medan_indicator.facilities_list || [],
           guide_need: destination.medan_indicator.guide_need,
+          terrain_note: destination.medan_indicator.terrain_note,
         }
       : undefined,
     tips: (destination.tips || destination.aturan_destinasi || []).map((t) => ({
@@ -294,16 +279,6 @@ function buildBackendDestinationPayload(destination: Destination) {
       title: t.title,
       content: t.content,
       is_important: Boolean(t.is_important),
-    })),
-    tariffs: (destination.tariffs || destination.official_tariffs || []).map((t) => ({
-      id: t.id,
-      destination_id: destination.id,
-      category_id: t.category_id,
-      category: t.category,
-      item_name: t.item_name,
-      price: Number(t.price),
-      unit: t.unit,
-      regulation_ref: t.regulation_ref,
     })),
   };
 }
@@ -321,34 +296,6 @@ export async function fetchDestinationsWithBridge(): Promise<{
     return { destinations: DestinationsRepo.getAll(), online: res.status >= 200 && res.status < 300 };
   } catch {
     return { destinations: DestinationsRepo.getAll(), online: false };
-  }
-}
-
-export async function syncDestinationTariffsWithBridge(
-  destId: string,
-  tariffs: Destination['tariffs']
-): Promise<{ syncedRemote: boolean; updatedDestination?: Destination }> {
-  if (!tariffs || tariffs.length === 0) {
-    return { syncedRemote: false };
-  }
-  try {
-    const payload = {
-      tariffs: tariffs.map((t) => ({
-        id: t.id,
-        destination_id: destId,
-        category_id: t.category_id,
-        category: t.category,
-        item_name: t.item_name,
-        price: Number(t.price),
-        unit: t.unit,
-        regulation_ref: t.regulation_ref,
-      })),
-    };
-    const res = await apiClient.put(`/admin/destinations/${encodeURIComponent(destId)}/tariffs`, payload);
-    const remoteDest = res.data?.data as Destination | undefined;
-    return { syncedRemote: res.status >= 200 && res.status < 300, updatedDestination: remoteDest };
-  } catch {
-    return { syncedRemote: false };
   }
 }
 
@@ -718,17 +665,11 @@ export async function saveDestinationWithBridge(
           ...normalized,
           id: remoteObj.id,
           slug: remoteObj.slug || normalized.slug,
-          qr_placard_code: remoteObj.qr_placard_code || normalized.qr_placard_code,
           verification_status: remoteObj.verification_status ?? normalized.verification_status,
           verified_at: remoteObj.verified_at ?? normalized.verified_at,
           notification_sent_at: remoteObj.notification_sent_at ?? normalized.notification_sent_at,
           is_new: remoteObj.is_new ?? normalized.is_new,
         };
-      }
-
-      // Sinkronkan juga tabel Fair-Price Barometer (Tarif Resmi Perda) ke endpoint khusus BE-1
-      if (finalToCache.tariffs && finalToCache.tariffs.length > 0) {
-        await syncDestinationTariffsWithBridge(finalToCache.id, finalToCache.tariffs);
       }
     }
   } catch (err) {
@@ -775,48 +716,6 @@ export async function deleteDestinationWithBridge(
 
   const updatedList = DestinationsRepo.delete(destinationId);
   return { updatedList, syncedRemote };
-}
-
-export async function resolveSmartQRWithBridge(qrCodeOrSlug: string): Promise<{
-  destination: Destination | null;
-  online: boolean;
-}> {
-  const key = qrCodeOrSlug.trim();
-  try {
-    const res = await apiClient.get(`/qr/${encodeURIComponent(key)}`);
-    const remoteDest = res.data?.destination as Destination | undefined;
-    if (res.status >= 200 && res.status < 300 && remoteDest && remoteDest.id) {
-      const localMatch = DestinationsRepo.getById(remoteDest.id) || DestinationsRepo.getBySlug(key);
-      const merged: Destination = {
-        ...(localMatch || {}),
-        ...remoteDest,
-        qr_placard_code: res.data?.qr_placard_code || remoteDest.qr_placard_code || localMatch?.qr_placard_code,
-        contributors: localMatch?.contributors,
-        gallery_images: localMatch?.gallery_images,
-        denah_points: localMatch?.denah_points,
-        tips:
-          Array.isArray(remoteDest.tips) && remoteDest.tips.length > 0
-            ? remoteDest.tips
-            : localMatch?.tips,
-        tariffs:
-          Array.isArray(remoteDest.tariffs) && remoteDest.tariffs.length > 0
-            ? remoteDest.tariffs
-            : localMatch?.tariffs,
-      };
-      return { destination: merged, online: true };
-    }
-  } catch {
-    // Fallback ke cache lokal
-  }
-
-  const localFallback =
-    DestinationsRepo.getAll().find(
-      (d) =>
-        d.qr_placard_code?.toLowerCase() === key.toLowerCase() ||
-        d.slug.toLowerCase() === key.toLowerCase() ||
-        d.id.toLowerCase() === key.toLowerCase()
-    ) || null;
-  return { destination: localFallback, online: false };
 }
 
 export function resetDestinationsToDefault(): Destination[] {
@@ -872,69 +771,8 @@ export async function deleteDestinationDenahPoint(pointId: string): Promise<Dest
 }
 
 // ============================================================================
-// 3. PUSAT KOMANDO: PUNGLI, SOS, JALUR EKSTREM & KONTAK DARURAT (Tersambung BE-1)
+// 3. PUSAT KOMANDO: SOS, JALUR EKSTREM & KONTAK DARURAT DIRECT CALL
 // ============================================================================
-export async function fetchPungliReports(): Promise<PungliReport[]> {
-  try {
-    const res = await apiClient.get('/reports/pungli');
-    const remoteReports = res.data?.reports as PungliReport[] | undefined;
-    if (res.status >= 200 && res.status < 300 && Array.isArray(remoteReports) && remoteReports.length > 0) {
-      let merged = PungliReportsRepo.getAll();
-      for (const item of remoteReports) {
-        if (item && item.id) {
-          merged = PungliReportsRepo.save({
-            ...item,
-            kab_kota: item.kab_kota || 'Sumatera Barat',
-          });
-        }
-      }
-      return merged;
-    }
-  } catch {
-    // Fallback localStorage V3 aktif
-  }
-  return PungliReportsRepo.getAll();
-}
-
-export async function updatePungliReportStatus(
-  reportId: string,
-  status: PungliStatus,
-  adminNotes?: string
-): Promise<PungliReport[]> {
-  const existing = PungliReportsRepo.getAll().find((r) => r.id === reportId);
-  if (!existing) return PungliReportsRepo.getAll();
-  const updated = PungliReportsRepo.save({
-    ...existing,
-    status,
-    admin_action_notes: adminNotes !== undefined ? adminNotes : existing.admin_action_notes,
-  });
-  try {
-    await apiClient.put(`/reports/pungli/${reportId}/status`, { status, admin_action_notes: adminNotes });
-  } catch {
-    // local cache active
-  }
-  return updated;
-}
-
-export async function submitPungliReport(
-  reportData: Omit<PungliReport, 'id' | 'created_at' | 'updated_at'>
-): Promise<PungliReport> {
-  const now = new Date().toISOString();
-  const newReport: PungliReport = {
-    ...reportData,
-    id: `pgl-${Date.now().toString(36)}`,
-    created_at: now,
-    updated_at: now,
-  };
-  PungliReportsRepo.save(newReport);
-  try {
-    await apiClient.post('/reports/pungli', newReport);
-  } catch {
-    // local cache active
-  }
-  return newReport;
-}
-
 export async function fetchSosTickets(): Promise<SosSignal[]> {
   try {
     const res = await apiClient.get('/admin/sos');
@@ -1226,77 +1064,6 @@ export async function deleteMinangPhrase(phraseId: string): Promise<MinangPhrase
   const updated = MinangPhrasesRepo.delete(phraseId);
   try {
     await apiClient.delete(`/culture/minang-phrases/${encodeURIComponent(phraseId)}`);
-  } catch {
-    // Fallback localStorage V3 aktif
-  }
-  return updated;
-}
-
-export async function fetchCultureEvents(): Promise<CulturalEvent[]> {
-  try {
-    const res = await apiClient.get('/culture/events');
-    const remoteEvents = res.data?.events as CulturalEvent[] | undefined;
-    if (res.status >= 200 && res.status < 300 && Array.isArray(remoteEvents) && remoteEvents.length > 0) {
-      let merged = CulturalEventsRepo.getAll();
-      for (const ev of remoteEvents) {
-        if (ev && ev.id) {
-          merged = CulturalEventsRepo.save({
-            ...ev,
-            status: ev.status || 'Akan Datang',
-          });
-        }
-      }
-      return merged;
-    }
-  } catch {
-    // Fallback localStorage V3 aktif
-  }
-  return CulturalEventsRepo.getAll();
-}
-
-export async function saveCultureEvent(event: CulturalEvent): Promise<CulturalEvent[]> {
-  const updated = CulturalEventsRepo.save(event);
-  try {
-    await apiClient.post('/admin/culture/events', event);
-  } catch {
-    // Fallback localStorage V3 aktif
-  }
-  return updated;
-}
-
-export async function deleteCultureEvent(eventId: string): Promise<CulturalEvent[]> {
-  const updated = CulturalEventsRepo.delete(eventId);
-  try {
-    await apiClient.delete(`/admin/culture/events/${encodeURIComponent(eventId)}`);
-  } catch {
-    // Fallback localStorage V3 aktif
-  }
-  return updated;
-}
-
-export async function fetchGaodeConfig(): Promise<GaodeWeightConfig> {
-  return GaodeRankingsRepo.getWeights();
-}
-
-export async function fetchGaodeRankings(): Promise<GaodeBehaviorRanking[]> {
-  try {
-    const res = await apiClient.get('/rankings/gaode');
-    const remoteList = res.data?.rankings as GaodeBehaviorRanking[] | undefined;
-    if (res.status >= 200 && res.status < 300 && Array.isArray(remoteList) && remoteList.length > 0) {
-      return GaodeRankingsRepo.getAll();
-    }
-  } catch {
-    // Fallback localStorage V3 aktif
-  }
-  return GaodeRankingsRepo.getAll();
-}
-
-export async function recalculateGaodeRankings(
-  config: GaodeWeightConfig
-): Promise<GaodeBehaviorRanking[]> {
-  const updated = GaodeRankingsRepo.recalculate(config);
-  try {
-    await apiClient.post('/rankings/gaode/recalculate', config);
   } catch {
     // Fallback localStorage V3 aktif
   }
@@ -1700,7 +1467,7 @@ function mapBackendClosureReasonToCategory(reason?: string): DestinationClosureR
 }
 
 function normalizeRemoteClosureReport(raw: Record<string, unknown>): DestinationClosureReport {
-  const closureReason = String(raw.closure_reason || 'GALODO');
+  const closureReason = String(raw.closure_reason || raw.category || 'GALODO');
   const rawStatus = String(raw.status || 'PENDING_REVIEW').toUpperCase();
   const isPermanent = raw.is_permanent !== false;
   let status: DestinationClosureReport['status'] = 'pending';
@@ -1711,19 +1478,26 @@ function normalizeRemoteClosureReport(raw: Record<string, unknown>): Destination
   } else if (rawStatus === 'REOPENED') {
     status = 'REOPENED';
   }
+  const photoUrl = raw.photo_evidence_url || raw.evidence_photo || raw.photo_evidence;
+  const videoUrl = raw.video_evidence_url || raw.evidence_video;
   return {
     id: String(raw.id || `cr-${Date.now()}`),
     destination_id: String(raw.destination_id || ''),
-    destination_name: String(raw.destination_name || 'Destinasi Wisata'),
-    city_regency: String(raw.city_regency || 'Sumatera Barat'),
+    destination_name: String(raw.destination_name || raw.destination_title || 'Destinasi Wisata'),
+    city_regency: String(raw.city_regency || raw.region || 'Sumatera Barat'),
     user_id: raw.user_id ? String(raw.user_id) : undefined,
     report_category: mapBackendClosureReasonToCategory(closureReason),
     closure_reason: closureReason,
     description: String(raw.description || ''),
-    photo_evidence: raw.photo_evidence_url ? String(raw.photo_evidence_url) : undefined,
-    photo_evidence_url: raw.photo_evidence_url ? String(raw.photo_evidence_url) : undefined,
+    photo_evidence: photoUrl ? String(photoUrl) : undefined,
+    photo_evidence_url: photoUrl ? String(photoUrl) : undefined,
+    video_evidence_url: videoUrl ? String(videoUrl) : undefined,
+    incident_date: raw.incident_date ? String(raw.incident_date) : undefined,
     reporter_name: String(raw.reporter_name || 'Wisatawan WISGO'),
-    reporter_phone: raw.reporter_phone ? String(raw.reporter_phone) : undefined,
+    reporter_phone:
+      raw.reporter_phone || raw.reporter_contact
+        ? String(raw.reporter_phone || raw.reporter_contact)
+        : undefined,
     latitude: typeof raw.latitude === 'number' ? raw.latitude : undefined,
     longitude: typeof raw.longitude === 'number' ? raw.longitude : undefined,
     is_permanent: isPermanent,
@@ -1799,6 +1573,15 @@ export async function reopenClosedDestinationWithBridge(
     } catch {
       syncedRemote = false;
     }
+    const existingRep = DestinationReportsRepo.getAll().find((r) => r.id === reportId);
+    if (existingRep) {
+      DestinationReportsRepo.save({
+        ...existingRep,
+        status: 'REOPENED',
+        admin_notes: adminNotes || 'Lokasi telah diaktifkan kembali oleh Admin.',
+        updated_at: new Date().toISOString(),
+      });
+    }
   }
   DestinationsRepo.save({
     ...dest,
@@ -1811,31 +1594,42 @@ export async function reopenClosedDestinationWithBridge(
 }
 
 // ============================================================================
-// BMKG NOWCAST LIVE RSS, REAL QR ENDPOINT & JEJAK WISGO SHARE CARDS (PR #40)
+// BMKG NOWCAST LIVE RSS (INFO CUACA DESTINASI — TANPA SIARAN), OFFLINE MAPS & SHARE HISTORY
 // ============================================================================
+function mapBMKGResponse(raw: Record<string, unknown>, scope: 'sumbar' | 'all'): BMKGNowcastResponse {
+  const sumbarStatus = String(raw.sumbar_status || 'KONDUSIF');
+  const isEmergency = Boolean(raw.is_emergency ?? sumbarStatus === 'DARURAT_BMKG');
+  return {
+    status: String(raw.status || 'ok'),
+    rss_feed: String(raw.rss_feed || 'https://www.bmkg.go.id/alerts/nowcast/id/rss.xml'),
+    cache_ttl_minutes: Number(raw.cache_ttl_minutes ?? 5),
+    scope: String(raw.scope || scope),
+    has_active_sumbar_alert: Boolean(raw.has_active_sumbar_alert),
+    sumbar_status: sumbarStatus,
+    is_emergency: isEmergency,
+    display_placement: String(raw.display_placement || 'hazard_sos'),
+    show_on_home: Boolean(raw.show_on_home),
+    show_on_hazard_page: raw.show_on_hazard_page !== false,
+    admin_override_active: Boolean(raw.admin_override_active),
+    home_emergency_banner: (raw.home_emergency_banner as BMKGHomeEmergencyBanner | null) || null,
+    sumbar_summary: String(
+      raw.sumbar_summary || 'Belum ada peringatan dini cuaca ekstrem BMKG untuk Sumatera Barat.'
+    ),
+    total_national_alerts: Number(raw.total_national_alerts ?? 0),
+    total_returned: Number(raw.total_returned ?? 0),
+    synced_at: raw.synced_at ? String(raw.synced_at) : undefined,
+    alerts: Array.isArray(raw.alerts) ? (raw.alerts as BMKGNowcastResponse['alerts']) : [],
+  };
+}
+
 export async function fetchBMKGNowcastAlertsWithBridge(
   scope: 'sumbar' | 'all' = 'sumbar'
 ): Promise<{ data: BMKGNowcastResponse; online: boolean }> {
   try {
     const res = await apiClient.get('/spatial/bmkg-alerts', { params: { scope } });
     if (res.status >= 200 && res.status < 300 && res.data) {
-      return {
-        data: {
-          status: String(res.data.status || 'ok'),
-          rss_feed: String(res.data.rss_feed || 'https://www.bmkg.go.id/alerts/nowcast/id/rss.xml'),
-          cache_ttl_minutes: Number(res.data.cache_ttl_minutes ?? 5),
-          scope: String(res.data.scope || scope),
-          has_active_sumbar_alert: Boolean(res.data.has_active_sumbar_alert),
-          sumbar_status: String(res.data.sumbar_status || 'KONDUSIF'),
-          sumbar_summary: String(
-            res.data.sumbar_summary || 'Belum ada peringatan dini cuaca ekstrem BMKG untuk Sumatera Barat.'
-          ),
-          total_national_alerts: Number(res.data.total_national_alerts ?? 0),
-          total_returned: Number(res.data.total_returned ?? 0),
-          alerts: Array.isArray(res.data.alerts) ? res.data.alerts : [],
-        },
-        online: true,
-      };
+      const mapped = mapBMKGResponse(res.data as Record<string, unknown>, scope);
+      return { data: mapped, online: true };
     }
   } catch {
     // Fallback offline saat endpoint BMKG backend tidak terjangkau
@@ -1849,7 +1643,13 @@ export async function fetchBMKGNowcastAlertsWithBridge(
       scope,
       has_active_sumbar_alert: false,
       sumbar_status: 'KONDUSIF',
-      sumbar_summary: 'Mode lokal aktif — nyalakan Backend Go (dev terbaru) untuk menarik BMKG Nowcast RSS live.',
+      is_emergency: false,
+      display_placement: 'hazard_sos',
+      show_on_home: false,
+      show_on_hazard_page: true,
+      admin_override_active: false,
+      home_emergency_banner: null,
+      sumbar_summary: 'Mode lokal aktif — hubungkan server backend untuk menarik info BMKG Nowcast terbaru.',
       total_national_alerts: 0,
       total_returned: 0,
       alerts: [],
@@ -1858,13 +1658,22 @@ export async function fetchBMKGNowcastAlertsWithBridge(
   };
 }
 
-export function getBackendDestinationQRUrl(
+export async function fetchOfflineMapEstimateWithBridge(
   destinationId: string,
-  format: 'png' | 'svg' = 'png',
-  size = 320
-): string {
-  const base = (import.meta.env.VITE_API_BASE_URL || '/api/v1').replace(/\/$/, '');
-  return `${base}/destinations/${encodeURIComponent(destinationId)}/qr.${format}?size=${size}`;
+  radiusKm: number
+): Promise<{ pack: OfflineMapPackMetadata | null; online: boolean }> {
+  try {
+    const res = await apiClient.get('/offline-maps/estimate', {
+      params: { destination_id: destinationId, radius_km: radiusKm },
+    });
+    const pack = (res.data?.map_pack ?? res.data?.estimate ?? res.data) as OfflineMapPackMetadata | undefined;
+    if (res.status >= 200 && res.status < 300 && pack && typeof pack.estimated_tiles === 'number') {
+      return { pack, online: true };
+    }
+  } catch {
+    // fallback lokal
+  }
+  return { pack: null, online: false };
 }
 
 export async function fetchShareCardHistoryWithBridge(
@@ -1888,4 +1697,127 @@ export async function fetchShareCardHistoryWithBridge(
     // Fallback offline
   }
   return { cards: [], online: false };
+}
+
+// ============================================================================
+// 11. JALUR TREKKING OFFLINE KURASI (Migrasi 000012 — destination_trails)
+// ============================================================================
+export async function fetchDestinationTrailsWithBridge(): Promise<{
+  trails: DestinationTrail[];
+  online: boolean;
+}> {
+  try {
+    const res = await apiClient.get('/offline-maps/trails');
+    const remote = Array.isArray(res.data?.trails)
+      ? (res.data.trails as DestinationTrail[])
+      : Array.isArray(res.data?.data)
+        ? (res.data.data as DestinationTrail[])
+        : null;
+    if (res.status >= 200 && res.status < 300 && remote) {
+      let merged = DestinationTrailsRepo.getAll();
+      for (const item of remote) {
+        if (item && item.destination_id) {
+          merged = DestinationTrailsRepo.save(item);
+        }
+      }
+      return { trails: merged, online: true };
+    }
+  } catch {
+    // Fallback ke cache lokal
+  }
+  return { trails: DestinationTrailsRepo.getAll(), online: false };
+}
+
+export async function saveDestinationTrailWithBridge(
+  destinationId: string,
+  payload: UpsertDestinationTrailRequest
+): Promise<{ trails: DestinationTrail[]; syncedRemote: boolean }> {
+  const existing = DestinationTrailsRepo.getByDestinationId(destinationId);
+  const localRecord: DestinationTrail = {
+    id: existing?.id || `trail-${destinationId}`,
+    destination_id: destinationId,
+    ...payload,
+    updated_at: new Date().toISOString(),
+  };
+  let syncedRemote = false;
+  try {
+    const res = await apiClient.post(
+      `/destinations/${encodeURIComponent(destinationId)}/trail`,
+      payload
+    );
+    if (res.status >= 200 && res.status < 300) {
+      syncedRemote = true;
+      const saved = res.data?.trail as DestinationTrail | undefined;
+      if (saved && saved.destination_id) {
+        return { trails: DestinationTrailsRepo.save(saved), syncedRemote: true };
+      }
+    }
+  } catch {
+    syncedRemote = false;
+  }
+  return { trails: DestinationTrailsRepo.save(localRecord), syncedRemote };
+}
+
+// ============================================================================
+// 12. SINKRONISASI ULASAN WISATAWAN REAL (GET /destinations/:id/reviews)
+// ============================================================================
+export async function fetchDestinationReviewsWithBridge(): Promise<{
+  reviews: DestinationReview[];
+  online: boolean;
+}> {
+  const destinations = DestinationsRepo.getAll();
+  const sampleDests = destinations.slice(0, 12);
+  let onlineAny = false;
+  let merged = DestinationReviewsRepo.getAll();
+
+  await Promise.all(
+    sampleDests.map(async (dest) => {
+      try {
+        const res = await apiClient.get(
+          `/destinations/${encodeURIComponent(dest.id)}/reviews`,
+          { timeout: 3500 }
+        );
+        const list = Array.isArray(res.data?.reviews)
+          ? (res.data.reviews as Record<string, unknown>[])
+          : Array.isArray(res.data?.data)
+            ? (res.data.data as Record<string, unknown>[])
+            : null;
+        if (res.status >= 200 && res.status < 300 && list) {
+          onlineAny = true;
+          for (const raw of list) {
+            const id = String(raw.id || '');
+            if (!id) continue;
+            const comment = String(raw.comment || raw.review_comment || raw.raw_text || '');
+            const existing = merged.find((r) => r.id === id);
+            merged = DestinationReviewsRepo.save({
+              id,
+              destination_id: String(raw.destination_id || dest.id),
+              destination_name: String(raw.destination_name || dest.name),
+              user_id: raw.user_id ? String(raw.user_id) : existing?.user_id,
+              user_name: String(raw.author || raw.user_name || raw.reviewer_name || 'Wisatawan WISGO'),
+              reviewer_name: String(raw.author || raw.reviewer_name || raw.user_name || 'Wisatawan WISGO'),
+              rating: Number(raw.rating ?? 5),
+              review_comment: comment,
+              raw_text: comment,
+              photo_url: raw.photo_url ? String(raw.photo_url) : existing?.photo_url,
+              tags: Array.isArray(raw.tags) ? (raw.tags as string[]) : existing?.tags || [],
+              helpful_count: Number(raw.helpful_count ?? existing?.helpful_count ?? 0),
+              is_gps_verified: raw.is_gps_verified !== false,
+              review_source: existing?.review_source || 'GPS_CHECKIN',
+              is_important: Boolean(existing?.is_important),
+              is_hidden: Boolean(existing?.is_hidden),
+              admin_moderation_reason: existing?.admin_moderation_reason,
+              character_count: comment.length,
+              visited_at: String(raw.visited_at || raw.created_at || new Date().toISOString()),
+              created_at: String(raw.created_at || new Date().toISOString()),
+            });
+          }
+        }
+      } catch {
+        // Lewati destinasi jika backend belum aktif
+      }
+    })
+  );
+
+  return { reviews: merged, online: onlineAny };
 }

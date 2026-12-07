@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import {
   Compass,
-  QrCode,
   Camera,
   Radio,
   Users,
@@ -18,7 +17,6 @@ import { AdminAuthResponse } from '../types/contract';
 
 export type AdminMenuKey =
   | 'destinations'
-  | 'tariffs_qr'
   | 'cms_360'
   | 'challenges'
   | 'command_center'
@@ -31,11 +29,9 @@ interface SidebarProps {
   session: AdminAuthResponse;
   backendOnline: boolean;
   totalDestinations: number;
-  totalTariffs: number;
   totalTrips?: number;
   activeEmergencyCount?: number;
   onOpenLandingPage?: () => void;
-  onOpenPublicQR?: () => void;
   onLogout: () => void;
   isMobileOpen?: boolean;
   onCloseMobile?: () => void;
@@ -45,13 +41,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
   activeMenu,
   onSelectMenu,
   session,
-  backendOnline,
   totalDestinations,
-  totalTariffs,
   totalTrips = 4,
   activeEmergencyCount = 0,
   onOpenLandingPage,
-  onOpenPublicQR,
   onLogout,
   isMobileOpen = false,
   onCloseMobile,
@@ -88,12 +81,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
         label: 'Destinasi',
         badge: `${totalDestinations}`,
         icon: <Compass className="w-4 h-4 shrink-0" aria-hidden="true" />,
-      },
-      {
-        key: 'tariffs_qr',
-        label: 'Tarif & QR',
-        badge: `${totalTariffs}`,
-        icon: <QrCode className="w-4 h-4 shrink-0" aria-hidden="true" />,
       },
       {
         key: 'cms_360',
@@ -268,18 +255,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   {!isCollapsed && <span className="truncate">Beranda Publik</span>}
                 </button>
               )}
-              {onOpenPublicQR && (
-                <button
-                  type="button"
-                  onClick={onOpenPublicQR}
-                  title="Lihat Plang Smart QR"
-                  className={`w-full text-left rounded-xl text-white/70 hover:text-white hover:bg-white/8 transition-all flex items-center min-h-[36px] text-xs font-semibold ${isCollapsed ? 'justify-center p-2' : 'px-3 py-2 gap-2.5'
-                    }`}
-                >
-                  <QrCode className="w-4 h-4 shrink-0 text-[#F26B4B]" />
-                  {!isCollapsed && <span className="truncate">Pratinjau Smart QR</span>}
-                </button>
-              )}
             </div>
           </nav>
         </div>
@@ -406,22 +381,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       <span className="flex items-center gap-2.5">
                         <Globe className="w-4 h-4 text-[#A7F3D0]" />
                         <span>Beranda Publik</span>
-                      </span>
-                      <ExternalLink className="w-3.5 h-3.5 text-white/50" />
-                    </button>
-                  )}
-                  {onOpenPublicQR && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onOpenPublicQR();
-                        onCloseMobile?.();
-                      }}
-                      className="w-full text-left px-3 py-2.5 rounded-xl text-white/80 hover:text-white hover:bg-white/8 text-xs font-semibold flex items-center justify-between"
-                    >
-                      <span className="flex items-center gap-2.5">
-                        <QrCode className="w-4 h-4 text-[#F26B4B]" />
-                        <span>Pratinjau Smart QR</span>
                       </span>
                       <ExternalLink className="w-3.5 h-3.5 text-white/50" />
                     </button>
