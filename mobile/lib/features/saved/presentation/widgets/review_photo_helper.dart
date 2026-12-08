@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import '../../../../core/network/api_config.dart';
 import '../../../../core/theme/app_colors.dart';
 
 /// Batas maksimal ukuran binary bukti foto ulasan (2 MB)
@@ -102,7 +103,7 @@ class ReviewPhotoImage extends StatelessWidget {
     }
 
     return Image.network(
-      trimmed,
+      ApiConfig.resolveMediaUrl(trimmed),
       width: width,
       height: height,
       fit: fit,

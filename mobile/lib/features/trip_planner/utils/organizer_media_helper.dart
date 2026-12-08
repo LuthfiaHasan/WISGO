@@ -1,7 +1,12 @@
-import 'dart:typed_data';
+import 'package:flutter/foundation.dart';
 
 import 'organizer_media_helper_stub.dart'
     if (dart.library.js_interop) 'organizer_media_helper_web.dart' as impl;
+
+/// Hook khusus pengujian widget agar tes dapat menyuntikkan hasil pemilihan foto nyata.
+@visibleForTesting
+Future<PickedPhotoResult> Function({String defaultFileName})?
+    organizerPhotoPickerOverride;
 
 class PickedPhotoResult {
   final String? name;
@@ -27,6 +32,10 @@ class PickedPhotoResult {
 Future<PickedPhotoResult> pickOrganizerPhotoMax250Kb({
   String defaultFileName = 'foto_ktp.jpg',
 }) {
+  final override = organizerPhotoPickerOverride;
+  if (override != null) {
+    return override(defaultFileName: defaultFileName);
+  }
   return impl.pickOrganizerPhotoMax250Kb(defaultFileName: defaultFileName);
 }
 

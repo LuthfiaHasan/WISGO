@@ -21,6 +21,7 @@ func NewHandler(service Service) *Handler {
 // RegisterRoutes mendaftarkan rute analitik ke Gin RouterGroup
 func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	rg.GET("/analytics/dispar/summary", middleware.RequireRoles("admin_dispar", "pokdarwis"), h.GetDisparAnalyticsSummary)
+	rg.GET("/analytics/dispar/visitor-origins", middleware.RequireRoles("admin_dispar", "pokdarwis"), h.GetVisitorOrigins)
 }
 
 // GetDisparAnalyticsSummary menangani GET /api/v1/analytics/dispar/summary
@@ -32,5 +33,16 @@ func (h *Handler) GetDisparAnalyticsSummary(c *gin.Context) {
 	}
 
 	common.Success(c, http.StatusOK, "Ringkasan analitik eksekutif Dispar Sumbar berhasil dimuat", summary)
+}
+
+// GetVisitorOrigins menangani GET /api/v1/analytics/dispar/visitor-origins
+func (h *Handler) GetVisitorOrigins(c *gin.Context) {
+	origins, err := h.service.GetVisitorOrigins()
+	if err != nil {
+		common.Error(c, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	common.Success(c, http.StatusOK, "Distribusi asal wisatawan Dispar Sumbar berhasil dimuat", origins)
 }
 

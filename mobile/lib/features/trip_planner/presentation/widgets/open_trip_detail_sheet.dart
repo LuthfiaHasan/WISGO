@@ -4,6 +4,7 @@ import '../../../../core/network/api_config.dart';
 import '../../../../core/services/api_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/auth_guard_dialog.dart';
+import '../../../../core/widgets/wisgo_destination_image.dart';
 import '../../../fe1_visual_map/destination_detail/widgets/destination_share_poster_sheet.dart';
 import '../../../reports/services/destination_closure_report_service.dart';
 import '../../models/open_trip_model.dart';
@@ -491,17 +492,24 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
                           borderRadius: BorderRadius.circular(16),
                           child: Stack(
                             children: [
-                              Image.network(
-                                _currentTrip.coverUrl,
+                              SizedBox(
                                 height: 160,
                                 width: double.infinity,
-                                fit: BoxFit.cover,
-                                errorBuilder: (_, __, ___) => Container(
-                                  height: 160,
-                                  color: AppColors.sage,
-                                  child: const Center(
-                                    child: Icon(Icons.landscape_rounded,
-                                        size: 48, color: AppColors.forest),
+                                child: WisgoDestinationImage(
+                                  source: _currentTrip.coverUrl,
+                                  destinationTitle:
+                                      _currentTrip.singleDestination,
+                                  fit: BoxFit.cover,
+                                  fallback: Container(
+                                    height: 160,
+                                    color: AppColors.sage,
+                                    child: const Center(
+                                      child: Icon(
+                                        Icons.landscape_rounded,
+                                        size: 48,
+                                        color: AppColors.forest,
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ),
