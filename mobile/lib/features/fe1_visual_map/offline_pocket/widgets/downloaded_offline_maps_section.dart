@@ -278,7 +278,7 @@ class DownloadedOfflineMapsSection extends StatelessWidget {
                                       ? 'Perlu Unduh Tile'
                                       : 'Siap Offline',
                                   style: TextStyle(
-                                    fontSize: 10,
+                                    fontSize: 11,
                                     fontWeight: FontWeight.w800,
                                     color: needsDownload
                                         ? const Color(0xFFB45309)
@@ -295,7 +295,7 @@ class DownloadedOfflineMapsSection extends StatelessWidget {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
-                                fontSize: 10.5,
+                                fontSize: 11,
                                 fontWeight: FontWeight.w700,
                                 color: AppColors.forest,
                               ),

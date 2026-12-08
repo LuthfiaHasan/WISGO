@@ -379,7 +379,7 @@ class _OfflineAreaMapViewerScreenState
                                   Text(
                                     _monitor.gpsNote,
                                     style: const TextStyle(
-                                      fontSize: 10.5,
+                                      fontSize: 11,
                                       color: AppColors.muted,
                                     ),
                                   ),
@@ -639,7 +639,7 @@ class _OfflineAreaMapViewerScreenState
                   Text(
                     style.label,
                     style: TextStyle(
-                      fontSize: 10.8,
+                      fontSize: 11,
                       fontWeight: FontWeight.w700,
                       color: selected ? Colors.white : AppColors.ink,
                     ),
@@ -698,7 +698,7 @@ class _OfflineAreaMapViewerScreenState
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(
-              fontSize: 9.5,
+              fontSize: 11,
               fontWeight: FontWeight.w800,
               color: Colors.white,
             ),
@@ -778,7 +778,7 @@ class _OfflineAreaMapViewerScreenState
             gpsStatus == GpsFixStatus.simulated ? 'Simulasi' : 'Posisi Anda',
             style: const TextStyle(
               color: Colors.white,
-              fontSize: 8.5,
+              fontSize: 11,
               fontWeight: FontWeight.w800,
             ),
           ),
@@ -1332,7 +1332,7 @@ class _OfflineAreaMapViewerScreenState
                               Text(
                                 style.label,
                                 style: TextStyle(
-                                  fontSize: 10.8,
+                                  fontSize: 11,
                                   fontWeight: FontWeight.w700,
                                   color:
                                       selected ? Colors.white : AppColors.ink,

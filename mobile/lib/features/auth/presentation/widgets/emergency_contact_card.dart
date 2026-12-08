@@ -160,7 +160,7 @@ class _EmergencyContactCardState extends State<EmergencyContactCard> {
                       ? AppLocale.tr('Aktif', 'Active')
                       : AppLocale.tr('Opsional', 'Optional'),
                   style: TextStyle(
-                    fontSize: 10.5,
+                    fontSize: 11,
                     fontWeight: FontWeight.w700,
                     color: isFilled ? AppColors.forest : AppColors.muted,
                   ),

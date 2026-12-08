@@ -360,7 +360,7 @@ class _OpenTripParticipantsSheetState extends State<OpenTripParticipantsSheet> {
               value,
               style: TextStyle(
                 fontSize: 14,
-                fontWeight: FontWeight.w900,
+                fontWeight: FontWeight.w800,
                 color: color,
               ),
             ),

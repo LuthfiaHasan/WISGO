@@ -102,7 +102,7 @@ extension _AudioCultureGpsKalenderModals on _AudioCultureScreenState {
                           style: const TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w700,
-                            fontFamily: 'monospace',
+                            fontFeatures: [FontFeature.tabularFigures()],
                             color: AppColors.forest,
                           ),
                         ),

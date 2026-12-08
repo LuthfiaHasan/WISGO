@@ -189,7 +189,7 @@ class _LaporPungliSheetState extends State<LaporPungliSheet> {
                             ),
                             Text(
                               '-0.9471° S, 100.4172° E • Akurasi ±3m (Siap Kirim ke Satgas)',
-                              style: TextStyle(fontSize: 9.5, color: AppColors.brush),
+                              style: TextStyle(fontSize: 11, color: AppColors.brush),
                             ),
                           ],
                         ),
@@ -249,7 +249,7 @@ class _LaporPungliSheetState extends State<LaporPungliSheet> {
                     children: [
                       const Text(
                         'LOKASI KAWASAN WISATA:',
-                        style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: AppColors.forest),
+                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: AppColors.forest),
                       ),
                       const SizedBox(height: 6),
                       DropdownButtonFormField<String>(
@@ -278,7 +278,7 @@ class _LaporPungliSheetState extends State<LaporPungliSheet> {
                       if (_activeTab == 'pungli') ...[
                         const Text(
                           'NOMINAL YANG DIMINTA DI LUAR PERDA:',
-                          style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: AppColors.forest),
+                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: AppColors.forest),
                         ),
                         const SizedBox(height: 6),
                         TextField(
@@ -298,7 +298,7 @@ class _LaporPungliSheetState extends State<LaporPungliSheet> {
                       ] else ...[
                         const Text(
                           'JENIS FASILITAS YANG RUSAK:',
-                          style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: AppColors.forest),
+                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: AppColors.forest),
                         ),
                         const SizedBox(height: 6),
                         DropdownButtonFormField<String>(
@@ -328,7 +328,7 @@ class _LaporPungliSheetState extends State<LaporPungliSheet> {
                       // Upload Photo Box
                       const Text(
                         'UNGGAH FOTO BUKTI KEJADIAN (GPS TAGGED):',
-                        style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: AppColors.forest),
+                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: AppColors.forest),
                       ),
                       const SizedBox(height: 6),
                       GestureDetector(
@@ -366,7 +366,7 @@ class _LaporPungliSheetState extends State<LaporPungliSheet> {
                               ),
                               const Text(
                                 'Koordinat GPS otomatis tersemat di file',
-                                style: TextStyle(fontSize: 9.5, color: AppColors.muted),
+                                style: TextStyle(fontSize: 11, color: AppColors.muted),
                               ),
                             ],
                           ),
@@ -376,7 +376,7 @@ class _LaporPungliSheetState extends State<LaporPungliSheet> {
 
                       const Text(
                         'URAIAN KRONOLOGI SINGKAT:',
-                        style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: AppColors.forest),
+                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: AppColors.forest),
                       ),
                       const SizedBox(height: 6),
                       TextField(

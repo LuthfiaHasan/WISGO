@@ -189,7 +189,7 @@ class _QrisPaymentSheetState extends State<QrisPaymentSheet> {
                         _timerString,
                         style: const TextStyle(
                           fontSize: 11,
-                          fontWeight: FontWeight.w900,
+                          fontWeight: FontWeight.w800,
                           color: AppColors.terracotta,
                         ),
                       ),
@@ -202,7 +202,7 @@ class _QrisPaymentSheetState extends State<QrisPaymentSheet> {
                 'Rp ${_formatNumber(widget.totalAmount)}',
                 style: const TextStyle(
                   fontSize: 22,
-                  fontWeight: FontWeight.w900,
+                  fontWeight: FontWeight.w800,
                   color: AppColors.forest,
                 ),
               ),
@@ -257,7 +257,7 @@ class _QrisPaymentSheetState extends State<QrisPaymentSheet> {
                       _selectedMethod == 'QRIS' ? 'QRIS NASIONAL' : 'BAYAR VIA $_selectedMethod',
                       style: const TextStyle(
                         fontSize: 11,
-                        fontWeight: FontWeight.w900,
+                        fontWeight: FontWeight.w800,
                         color: AppColors.cream,
                         letterSpacing: 1.1,
                       ),
@@ -385,7 +385,7 @@ class _QrisPaymentSheetState extends State<QrisPaymentSheet> {
                 'Pembayaran Terverifikasi!',
                 style: TextStyle(
                   fontSize: 18,
-                  fontWeight: FontWeight.w900,
+                  fontWeight: FontWeight.w800,
                   color: AppColors.forest,
                 ),
               ),
@@ -446,7 +446,7 @@ class _QrisPaymentSheetState extends State<QrisPaymentSheet> {
                   textAlign: TextAlign.center,
                   style: const TextStyle(
                     fontSize: 13,
-                    fontWeight: FontWeight.w900,
+                    fontWeight: FontWeight.w800,
                     letterSpacing: 1.4,
                     color: AppColors.ink,
                   ),
@@ -549,7 +549,7 @@ class _QrisPaymentSheetState extends State<QrisPaymentSheet> {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   const Text('Total Pembayaran', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: AppColors.ink)),
-                  Text('Rp ', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: AppColors.forest)),
+                  Text('Rp ', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.forest)),
                 ],
               ),
               const SizedBox(height: 8),
@@ -730,7 +730,7 @@ class _QrisPaymentSheetState extends State<QrisPaymentSheet> {
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         const Text('TOTAL PEMBAYARAN:', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                        Text('Rp ', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: AppColors.forest)),
+                        Text('Rp ', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: AppColors.forest)),
                       ],
                     ),
                     const SizedBox(height: 8),
@@ -895,7 +895,7 @@ class _QrisPainter extends CustomPainter {
     final fontPainter = TextPainter(
       text: const TextSpan(
         text: 'WISGO',
-        style: TextStyle(color: AppColors.forest, fontSize: 11, fontWeight: FontWeight.w900),
+        style: TextStyle(color: AppColors.forest, fontSize: 11, fontWeight: FontWeight.w800),
       ),
       textDirection: TextDirection.ltr,
     );

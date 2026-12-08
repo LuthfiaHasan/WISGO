@@ -167,7 +167,7 @@ class _CultureAndCommunitySheetState extends State<CultureAndCommunitySheet> {
                     const Text(
                       'BUDAYA, SERTIFIKAT & FORUM NAGARI',
                       style: TextStyle(
-                        fontSize: 10,
+                        fontSize: 11,
                         fontWeight: FontWeight.w800,
                         letterSpacing: 1.4,
                         color: AppColors.brush,
@@ -291,7 +291,7 @@ class _CultureAndCommunitySheetState extends State<CultureAndCommunitySheet> {
                         ),
                         Text(
                           m.meaning,
-                          style: const TextStyle(fontSize: 10.5, color: AppColors.muted),
+                          style: const TextStyle(fontSize: 11, color: AppColors.muted),
                         ),
                       ],
                     ),
@@ -350,22 +350,22 @@ class _CultureAndCommunitySheetState extends State<CultureAndCommunitySheet> {
               const SizedBox(height: 8),
               const Text(
                 'PIAGAM RESMI KUNJUNGAN NAGARI',
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: AppColors.forest, letterSpacing: 1.1),
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: AppColors.forest, letterSpacing: 1.1),
               ),
               const SizedBox(height: 4),
               const Text(
                 'Pemerintah Provinsi Sumatera Barat • Dinas Pariwisata',
-                style: TextStyle(fontSize: 9.5, color: AppColors.muted),
+                style: TextStyle(fontSize: 11, color: AppColors.muted),
               ),
               const Divider(height: 24),
               const Text(
                 'Diberikan kepada Pengembara Budaya:',
-                style: TextStyle(fontSize: 10.5, color: AppColors.muted),
+                style: TextStyle(fontSize: 11, color: AppColors.muted),
               ),
               const SizedBox(height: 4),
               const Text(
                 'Wisatawan Teladan Ranah Minang',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: AppColors.ink),
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.ink),
               ),
               const SizedBox(height: 8),
               Text(
@@ -380,18 +380,18 @@ class _CultureAndCommunitySheetState extends State<CultureAndCommunitySheet> {
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text('Nomor Sertifikat:', style: TextStyle(fontSize: 9, color: AppColors.muted)),
+                      const Text('Nomor Sertifikat:', style: TextStyle(fontSize: 11, color: AppColors.muted)),
                       Text(
                         '#WG-CERT-${DateTime.now().year}-08492',
-                        style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AppColors.ink),
+                        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.ink),
                       ),
                     ],
                   ),
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
-                      const Text('Status Verifikasi:', style: TextStyle(fontSize: 9, color: AppColors.muted)),
-                      const Text('Terkonfirmasi Pokdarwis', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AppColors.forest)),
+                      const Text('Status Verifikasi:', style: TextStyle(fontSize: 11, color: AppColors.muted)),
+                      const Text('Terkonfirmasi Pokdarwis', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.forest)),
                     ],
                   ),
                 ],
@@ -458,7 +458,7 @@ class _CultureAndCommunitySheetState extends State<CultureAndCommunitySheet> {
                         ),
                         Text(
                           q.time,
-                          style: const TextStyle(fontSize: 9.5, color: AppColors.muted),
+                          style: const TextStyle(fontSize: 11, color: AppColors.muted),
                         ),
                       ],
                     ),
@@ -484,7 +484,7 @@ class _CultureAndCommunitySheetState extends State<CultureAndCommunitySheet> {
                                 const SizedBox(width: 4),
                                 Text(
                                   q.answerAuthor ?? 'Warga Lokal Nagari',
-                                  style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: AppColors.forest),
+                                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: AppColors.forest),
                                 ),
                               ],
                             ),

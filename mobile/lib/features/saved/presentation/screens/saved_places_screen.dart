@@ -728,7 +728,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                                     Text(
                                       '${distKm.toStringAsFixed(1)} km lagi • ${preset.signalStatus}',
                                       style: const TextStyle(
-                                        fontSize: 10.5,
+                                        fontSize: 11,
                                         fontWeight: FontWeight.w800,
                                         color: Color(0xFFB45309),
                                       ),
@@ -3046,8 +3046,8 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                                                     Text(
                                                       'DITUTUP',
                                                       style: TextStyle(
-                                                        fontSize: 9.5,
-                                                        fontWeight: FontWeight.w900,
+                                                        fontSize: 11,
+                                                        fontWeight: FontWeight.w800,
                                                         color: Colors.white,
                                                         letterSpacing: 0.3,
                                                       ),
@@ -4298,7 +4298,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
                               fontSize: 14.5,
-                              fontWeight: FontWeight.w900,
+                              fontWeight: FontWeight.w800,
                               color: AppColors.forest,
                               letterSpacing: 0.2,
                             ),
@@ -4321,7 +4321,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                             child: const Text(
                               'Prioritas Penyelenggara',
                               style: TextStyle(
-                                fontSize: 10.5,
+                                fontSize: 11,
                                 fontWeight: FontWeight.w800,
                                 color: AppColors.forest,
                               ),
@@ -5085,7 +5085,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                           ev['title'] as String,
                           style: const TextStyle(
                             fontSize: 19,
-                            fontWeight: FontWeight.w900,
+                            fontWeight: FontWeight.w800,
                             color: AppColors.ink,
                             height: 1.25,
                           ),
@@ -5212,7 +5212,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                                         style: const TextStyle(
                                           fontSize: 11,
                                           fontWeight: FontWeight.w700,
-                                          fontFamily: 'monospace',
+                                          fontFeatures: [FontFeature.tabularFigures()],
                                           color: AppColors.forest,
                                         ),
                                       ),
@@ -5539,7 +5539,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                           style: const TextStyle(
                             fontSize: 11.5,
                             fontWeight: FontWeight.w800,
-                            fontFamily: 'monospace',
+                            fontFeatures: [FontFeature.tabularFigures()],
                             color: AppColors.forest,
                           ),
                         ),
@@ -5774,7 +5774,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                               Text(
                                 'Notif lokasi baru otomatis disaring per provinsi/radius (FCM: ${NewDestinationAlertService.instance.subscribedProvinceTopic})',
                                 style: const TextStyle(
-                                  fontSize: 10,
+                                  fontSize: 11,
                                   color: AppColors.muted,
                                 ),
                               ),
@@ -5813,7 +5813,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                           child: const Text(
                             'Lihat Pop-up',
                             style: TextStyle(
-                              fontSize: 10.5,
+                              fontSize: 11,
                               fontWeight: FontWeight.w700,
                             ),
                           ),
@@ -6050,7 +6050,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                                                         notif['title'] as String,
                                                         style: TextStyle(
                                                           fontSize: 12.5,
-                                                          fontWeight: isRead ? FontWeight.w700 : FontWeight.w900,
+                                                          fontWeight: isRead ? FontWeight.w700 : FontWeight.w800,
                                                           color: AppColors.ink,
                                                         ),
                                                       ),
@@ -7402,8 +7402,8 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
-                                    fontSize: 9,
-                                    fontWeight: FontWeight.w900,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w800,
                                     color: Colors.white,
                                     letterSpacing: 0.2,
                                   ),
@@ -7439,7 +7439,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
-                                    fontSize: 10.5,
+                                    fontSize: 11,
                                     fontWeight: FontWeight.w700,
                                     color: Colors.white,
                                     fontFeatures: [FontFeature.tabularFigures()],
@@ -7538,7 +7538,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
-                                    fontSize: 10.5,
+                                    fontSize: 11,
                                     fontWeight: FontWeight.w500,
                                     color: isClosed ? const Color(0xFF777777) : AppColors.muted,
                                   ),
@@ -7583,7 +7583,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                                       child: Text(
                                         AppLocale.tr('Panorama 360°', '360°'),
                                         style: const TextStyle(
-                                          fontSize: 10,
+                                          fontSize: 11,
                                           fontWeight: FontWeight.w700,
                                         ),
                                       ),
@@ -7761,8 +7761,8 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                                             Text(
                                               'LOKASI DITUTUP',
                                               style: TextStyle(
-                                                fontSize: 10,
-                                                fontWeight: FontWeight.w900,
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w800,
                                                 color: Colors.white,
                                                 letterSpacing: 0.3,
                                               ),
@@ -8089,7 +8089,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                   Text(
                     'PEMBERITAHUAN',
                     style: TextStyle(
-                      fontSize: 10.5,
+                      fontSize: 11,
                       fontWeight: FontWeight.w800,
                       letterSpacing: 0.8,
                       color: AppColors.terracotta,
@@ -8100,7 +8100,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                     'Lokasi Wisata Ditutup',
                     style: TextStyle(
                       fontSize: 16,
-                      fontWeight: FontWeight.w900,
+                      fontWeight: FontWeight.w800,
                       color: AppColors.ink,
                     ),
                   ),
@@ -8167,7 +8167,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                     Text(
                       'Divalidasi oleh: ${closure.verifiedBy}',
                       style: const TextStyle(
-                        fontSize: 10.5,
+                        fontSize: 11,
                         fontWeight: FontWeight.w600,
                         color: AppColors.muted,
                       ),
@@ -8200,7 +8200,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                   child: Text(
                     'Seluruh rute navigasi dan pemesanan layanan dinonaktifkan sementara.',
                     style: TextStyle(
-                      fontSize: 10.5,
+                      fontSize: 11,
                       color: AppColors.muted,
                     ),
                   ),
@@ -9057,7 +9057,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                             const Text(
                               'WISGO',
                               style: TextStyle(
-                                fontSize: 10,
+                                fontSize: 11,
                                 fontWeight: FontWeight.w800,
                                 letterSpacing: 0.8,
                                 color: AppColors.sage,
@@ -9266,7 +9266,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              fontSize: 10.5,
+                              fontSize: 11,
                               fontWeight: FontWeight.w700,
                               color: AppColors.forest,
                             ),
@@ -9668,7 +9668,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                                   'EXPLORER • MINANG PASSPORT',
                                 ),
                                 style: const TextStyle(
-                                  fontSize: 10.5,
+                                  fontSize: 11,
                                   fontWeight: FontWeight.w800,
                                   letterSpacing: 0.8,
                                   color: AppColors.goldSoft,
@@ -10284,7 +10284,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                               child: const Text(
                                 'KONTRIBUTOR WISGO SUMBAR',
                                 style: TextStyle(
-                                  fontSize: 10.5,
+                                  fontSize: 11,
                                   fontWeight: FontWeight.w800,
                                   letterSpacing: 0.8,
                                   color: AppColors.goldSoft,
@@ -10584,7 +10584,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                               child: const Text(
                                 'Verifikasi',
                                 style: TextStyle(
-                                  fontSize: 10,
+                                  fontSize: 11,
                                   fontWeight: FontWeight.w800,
                                   color: AppColors.warningDark,
                                 ),
@@ -10685,7 +10685,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                                 '${ratingStore.completedTripsAsOrganizer}',
                                 style: const TextStyle(
                                   fontSize: 16,
-                                  fontWeight: FontWeight.w900,
+                                  fontWeight: FontWeight.w800,
                                   color: AppColors.forest,
                                 ),
                               ),
@@ -10718,7 +10718,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                                     : 'Terverifikasi',
                                 style: const TextStyle(
                                   fontSize: 12.5,
-                                  fontWeight: FontWeight.w900,
+                                  fontWeight: FontWeight.w800,
                                   color: AppColors.ink,
                                 ),
                               ),
@@ -10906,7 +10906,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                                   t.bookingCode,
                                   style: const TextStyle(
                                     fontSize: 12,
-                                    fontWeight: FontWeight.w900,
+                                    fontWeight: FontWeight.w800,
                                     color: AppColors.forest,
                                   ),
                                 ),
@@ -11043,7 +11043,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
               value,
               style: const TextStyle(
                 fontSize: 15,
-                fontWeight: FontWeight.w900,
+                fontWeight: FontWeight.w800,
                 color: Colors.white,
                 fontFeatures: [FontFeature.tabularFigures()],
               ),
@@ -11054,7 +11054,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
-                fontSize: 10,
+                fontSize: 11,
                 fontWeight: FontWeight.w600,
                 color: Color(0xFFE0E6DF),
               ),
@@ -11116,7 +11116,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
-                        fontSize: 10.5,
+                        fontSize: 11,
                         color: AppColors.muted,
                       ),
                     ),
@@ -11539,7 +11539,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                           'Jejak WISGO',
                           style: TextStyle(
                             fontSize: 15,
-                            fontWeight: FontWeight.w900,
+                            fontWeight: FontWeight.w800,
                             color: AppColors.ink,
                             letterSpacing: -0.2,
                           ),
@@ -11660,7 +11660,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                   'Belum Ada Jejak WISGO',
                   style: TextStyle(
                     fontSize: 14.5,
-                    fontWeight: FontWeight.w900,
+                    fontWeight: FontWeight.w800,
                     color: AppColors.ink,
                   ),
                 ),
@@ -11922,7 +11922,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 12,
-                    fontWeight: FontWeight.w900,
+                    fontWeight: FontWeight.w800,
                     color: color,
                   ),
                 ),
@@ -13554,7 +13554,7 @@ class _MapNavigationSheet extends StatelessWidget {
                             '${place.distanceKm} km',
                             style: const TextStyle(
                               fontSize: 16,
-                              fontWeight: FontWeight.w900,
+                              fontWeight: FontWeight.w800,
                               color: AppColors.forest,
                             ),
                           ),

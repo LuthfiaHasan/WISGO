@@ -524,7 +524,7 @@ class _AllSumbarNewsScreenState extends State<AllSumbarNewsScreen> {
                       child: Text(
                         'TERKINI • $portalLabel',
                         style: const TextStyle(
-                          fontSize: 10.5,
+                          fontSize: 11,
                           fontWeight: FontWeight.w800,
                           color: Colors.white,
                         ),
@@ -556,7 +556,7 @@ class _AllSumbarNewsScreenState extends State<AllSumbarNewsScreen> {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                fontSize: 10.5,
+                                fontSize: 11,
                                 fontWeight: FontWeight.w800,
                                 color: severityColor,
                               ),
@@ -700,7 +700,7 @@ class _AllSumbarNewsScreenState extends State<AllSumbarNewsScreen> {
                             child: Text(
                               article.severity,
                               style: TextStyle(
-                                fontSize: 10,
+                                fontSize: 11,
                                 fontWeight: FontWeight.w800,
                                 color: severityColor,
                               ),
@@ -711,7 +711,7 @@ class _AllSumbarNewsScreenState extends State<AllSumbarNewsScreen> {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
-                              fontSize: 10.5,
+                              fontSize: 11,
                               fontWeight: FontWeight.w600,
                               color: AppColors.muted,
                             ),

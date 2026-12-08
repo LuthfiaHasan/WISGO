@@ -495,7 +495,7 @@ class _SumbarNewsDetailScreenState extends State<SumbarNewsDetailScreen> {
                         child: Text(
                           article.category.toUpperCase(),
                           style: TextStyle(
-                            fontSize: 10.5,
+                            fontSize: 11,
                             fontWeight: FontWeight.w800,
                             letterSpacing: 0.4,
                             color: severityColor,
@@ -517,7 +517,7 @@ class _SumbarNewsDetailScreenState extends State<SumbarNewsDetailScreen> {
                     article.title,
                     style: const TextStyle(
                       fontSize: 21.5,
-                      fontWeight: FontWeight.w900,
+                      fontWeight: FontWeight.w800,
                       color: AppColors.ink,
                       height: 1.26,
                       letterSpacing: -0.4,
@@ -832,7 +832,7 @@ class _SumbarNewsDetailScreenState extends State<SumbarNewsDetailScreen> {
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: const TextStyle(
-                                            fontSize: 10.5,
+                                            fontSize: 11,
                                             fontWeight: FontWeight.w700,
                                             color: AppColors.forest,
                                           ),

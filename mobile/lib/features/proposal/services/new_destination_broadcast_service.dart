@@ -433,7 +433,7 @@ Future<void> showNewDestinationApprovedPopup({
                                 Text(
                                   'LOKASI BARU • ${destination.province.toUpperCase()}',
                                   style: const TextStyle(
-                                    fontSize: 10.5,
+                                    fontSize: 11,
                                     fontWeight: FontWeight.w800,
                                     color: Colors.white,
                                     letterSpacing: 0.4,
@@ -508,7 +508,7 @@ Future<void> showNewDestinationApprovedPopup({
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
                               fontSize: 17,
-                              fontWeight: FontWeight.w900,
+                              fontWeight: FontWeight.w800,
                               color: Colors.white,
                               height: 1.2,
                             ),

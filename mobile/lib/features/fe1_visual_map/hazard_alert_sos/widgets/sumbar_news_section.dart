@@ -246,7 +246,7 @@ class _SumbarNewsSectionState extends State<SumbarNewsSection> {
                     Text(
                       AppLocale.tr('Lihat Semua', 'See All'),
                       style: const TextStyle(
-                        fontSize: 10.5,
+                        fontSize: 11,
                         fontWeight: FontWeight.w800,
                         color: AppColors.forest,
                       ),
@@ -410,7 +410,7 @@ class _SumbarNewsSectionState extends State<SumbarNewsSection> {
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
                 color: Colors.white,
-                fontSize: 10.5,
+                fontSize: 11,
                 fontWeight: FontWeight.w700,
               ),
             ),
@@ -499,7 +499,7 @@ class _SumbarNewsSectionState extends State<SumbarNewsSection> {
                                   textAlign: TextAlign.center,
                                   style: const TextStyle(
                                     color: Colors.white,
-                                    fontSize: 8.5,
+                                    fontSize: 11,
                                     fontWeight: FontWeight.w800,
                                     letterSpacing: 0.2,
                                   ),
@@ -526,7 +526,7 @@ class _SumbarNewsSectionState extends State<SumbarNewsSection> {
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
-                                  fontSize: 10,
+                                  fontSize: 11,
                                   color: AppColors.muted,
                                 ),
                               ),

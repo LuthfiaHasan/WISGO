@@ -105,7 +105,7 @@ Future<CheckInResult?> showHybridGpsCheckInDialog(
                     'Check-In GPS Paspor Minang',
                     style: TextStyle(
                       fontSize: 14.5,
-                      fontWeight: FontWeight.w900,
+                      fontWeight: FontWeight.w800,
                       color: AppColors.forest,
                     ),
                   ),
@@ -122,7 +122,7 @@ Future<CheckInResult?> showHybridGpsCheckInDialog(
                     const Text(
                       'DESTINASI IKONIK PASPOR (10 PILIHAN ADMIN)',
                       style: TextStyle(
-                        fontSize: 9.5,
+                        fontSize: 11,
                         fontWeight: FontWeight.w800,
                         color: AppColors.forest,
                       ),
@@ -174,7 +174,7 @@ Future<CheckInResult?> showHybridGpsCheckInDialog(
                     const SizedBox(height: 8),
                     const Text(
                       'Lokasi Anda akan dibaca otomatis dari GPS perangkat dan divalidasi dalam radius ≤ 200 meter dari destinasi.',
-                      style: TextStyle(fontSize: 10.5, color: AppColors.muted, height: 1.35),
+                      style: TextStyle(fontSize: 11, color: AppColors.muted, height: 1.35),
                     ),
                     if (selectedSpot.isCompleted) ...[
                       const SizedBox(height: 8),
@@ -192,7 +192,7 @@ Future<CheckInResult?> showHybridGpsCheckInDialog(
                               child: Text(
                                 'Stempel destinasi ini sudah Anda koleksi (tidak memberi XP ganda).',
                                 style: TextStyle(
-                                  fontSize: 10,
+                                  fontSize: 11,
                                   fontWeight: FontWeight.w700,
                                   color: AppColors.forest,
                                 ),
@@ -216,7 +216,7 @@ Future<CheckInResult?> showHybridGpsCheckInDialog(
                         child: Text(
                           gpsStatusNote!,
                           style: TextStyle(
-                            fontSize: 10.5,
+                            fontSize: 11,
                             fontWeight: FontWeight.w700,
                             color: isGpsError
                                 ? const Color(0xFFB91C1C)
@@ -232,7 +232,7 @@ Future<CheckInResult?> showHybridGpsCheckInDialog(
                       const Text(
                         'MODE SIMULASI (KHUSUS DEBUG / DEMO)',
                         style: TextStyle(
-                          fontSize: 9,
+                          fontSize: 11,
                           fontWeight: FontWeight.w800,
                           color: AppColors.muted,
                         ),
@@ -250,7 +250,7 @@ Future<CheckInResult?> showHybridGpsCheckInDialog(
                             icon: const Icon(Icons.gps_fixed_rounded, size: 13),
                             label: const Text(
                               'Simulasi Tiba di Lokasi (Dev)',
-                              style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700),
+                              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
                             ),
                             style: OutlinedButton.styleFrom(
                               foregroundColor: const Color(0xFF15803D),
@@ -266,7 +266,7 @@ Future<CheckInResult?> showHybridGpsCheckInDialog(
                             icon: const Icon(Icons.location_off_rounded, size: 13),
                             label: const Text(
                               'Uji Luar Radius > 200m (Dev)',
-                              style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700),
+                              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
                             ),
                             style: OutlinedButton.styleFrom(
                               foregroundColor: const Color(0xFFB45309),

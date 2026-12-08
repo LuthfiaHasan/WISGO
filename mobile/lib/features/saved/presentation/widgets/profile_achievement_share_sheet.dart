@@ -428,7 +428,7 @@ class _ProfileAchievementShareSheetState
                                                     overflow:
                                                         TextOverflow.ellipsis,
                                                     style: const TextStyle(
-                                                      fontSize: 10,
+                                                      fontSize: 11,
                                                       fontWeight:
                                                           FontWeight.w800,
                                                       letterSpacing: 0.6,
@@ -474,7 +474,7 @@ class _ProfileAchievementShareSheetState
                                                     ? _contributorTierLabel
                                                     : 'Grade ${widget.explorerLevel}/5',
                                                 style: const TextStyle(
-                                                  fontSize: 10,
+                                                  fontSize: 11,
                                                   fontWeight: FontWeight.w800,
                                                   color: Colors.white,
                                                 ),
@@ -493,7 +493,7 @@ class _ProfileAchievementShareSheetState
                                           ? 'PENCAPAIAN KONTRIBUTOR LOKASI'
                                           : 'PENCAPAIAN PENJELAJAH LOKASI',
                                       style: const TextStyle(
-                                        fontSize: 10,
+                                        fontSize: 11,
                                         fontWeight: FontWeight.w800,
                                         letterSpacing: 1.0,
                                         color: AppColors.goldSoft,
@@ -506,7 +506,7 @@ class _ProfileAchievementShareSheetState
                                       overflow: TextOverflow.ellipsis,
                                       style: const TextStyle(
                                         fontSize: 22,
-                                        fontWeight: FontWeight.w900,
+                                        fontWeight: FontWeight.w800,
                                         color: Colors.white,
                                         letterSpacing: -0.4,
                                         height: 1.15,
@@ -605,7 +605,7 @@ class _ProfileAchievementShareSheetState
                                                     overflow:
                                                         TextOverflow.ellipsis,
                                                     style: const TextStyle(
-                                                      fontSize: 10.5,
+                                                      fontSize: 11,
                                                       fontWeight:
                                                           FontWeight.w700,
                                                       color: Colors.white,
@@ -633,7 +633,7 @@ class _ProfileAchievementShareSheetState
                                                     ? 'Ikut berkontribusi memetakan wisata Sumbar'
                                                     : 'Jelajahi ranah Minang tanpa sinyal di WISGO',
                                                 style: const TextStyle(
-                                                  fontSize: 10.5,
+                                                  fontSize: 11,
                                                   fontWeight: FontWeight.w700,
                                                   color: Colors.white,
                                                 ),
@@ -642,7 +642,7 @@ class _ProfileAchievementShareSheetState
                                               const Text(
                                                 'wisgo.sumbar • Sumatera Barat',
                                                 style: TextStyle(
-                                                  fontSize: 10,
+                                                  fontSize: 11,
                                                   color: AppColors.goldSoft,
                                                   fontWeight: FontWeight.w600,
                                                 ),
@@ -859,7 +859,7 @@ class _ProfileAchievementShareSheetState
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: const TextStyle(
-                                        fontSize: 9.5,
+                                        fontSize: 11,
                                         fontWeight: FontWeight.w700,
                                         color: Colors.white,
                                       ),
@@ -1027,7 +1027,7 @@ class _ProfileAchievementShareSheetState
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
                 fontSize: 15,
-                fontWeight: FontWeight.w900,
+                fontWeight: FontWeight.w800,
                 color: Colors.white,
                 fontFeatures: [FontFeature.tabularFigures()],
               ),
@@ -1038,7 +1038,7 @@ class _ProfileAchievementShareSheetState
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
-                fontSize: 9.5,
+                fontSize: 11,
                 fontWeight: FontWeight.w600,
                 color: Color(0xFFDDE5DF),
               ),

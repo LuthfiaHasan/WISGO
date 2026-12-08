@@ -150,7 +150,7 @@ class _NewlyAddedDestinationsSectionState
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
-                        fontSize: 10.8,
+                        fontSize: 11,
                         fontWeight: FontWeight.w500,
                         color: AppColors.muted,
                       ),
@@ -178,7 +178,7 @@ class _NewlyAddedDestinationsSectionState
                     Text(
                       '≤ ${widget.radiusKm.round()} km',
                       style: const TextStyle(
-                        fontSize: 10,
+                        fontSize: 11,
                         fontWeight: FontWeight.w800,
                         color: AppColors.forest,
                       ),
@@ -385,7 +385,7 @@ class _NewlyAddedDestinationsSectionState
                           AppLocale.tr('BARU', 'NEW'),
                           style: const TextStyle(
                             color: Colors.white,
-                            fontSize: 8.5,
+                            fontSize: 11,
                             fontWeight: FontWeight.w800,
                             letterSpacing: 0.4,
                           ),
@@ -422,52 +422,63 @@ class _NewlyAddedDestinationsSectionState
                       right: 6,
                       bottom: 5,
                       child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 5.5,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: Colors.black.withValues(alpha: 0.55),
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Icon(
-                                  Icons.near_me_rounded,
-                                  size: 9.5,
-                                  color: AppColors.goldSoft,
-                                ),
-                                const SizedBox(width: 2.5),
-                                Text(
-                                  distLabel,
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 9,
-                                    fontWeight: FontWeight.w700,
+                          Flexible(
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 5.5,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.black.withValues(alpha: 0.55),
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(
+                                    Icons.near_me_rounded,
+                                    size: 9.5,
+                                    color: AppColors.goldSoft,
                                   ),
-                                ),
-                              ],
+                                  const SizedBox(width: 2.5),
+                                  Flexible(
+                                    child: Text(
+                                      distLabel,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
-                          const Spacer(),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 5,
-                              vertical: 1.8,
-                            ),
-                            decoration: BoxDecoration(
-                              color: Colors.black.withValues(alpha: 0.45),
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                            child: Text(
-                              ageLabel,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 8.5,
-                                fontWeight: FontWeight.w600,
+                          const SizedBox(width: 4),
+                          Flexible(
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 5,
+                                vertical: 1.8,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.black.withValues(alpha: 0.45),
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                ageLabel,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
                             ),
                           ),
@@ -511,7 +522,7 @@ class _NewlyAddedDestinationsSectionState
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
-                                fontSize: 9.8,
+                                fontSize: 11,
                                 fontWeight: FontWeight.w500,
                                 color: AppColors.muted,
                               ),
@@ -526,7 +537,7 @@ class _NewlyAddedDestinationsSectionState
                           Text(
                             item.rating.toStringAsFixed(1),
                             style: const TextStyle(
-                              fontSize: 10,
+                              fontSize: 11,
                               fontWeight: FontWeight.w800,
                               color: AppColors.ink,
                             ),
@@ -541,7 +552,7 @@ class _NewlyAddedDestinationsSectionState
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
-                                fontSize: 10.2,
+                                fontSize: 11,
                                 fontWeight: FontWeight.w800,
                                 color: AppColors.forest,
                               ),
@@ -550,7 +561,7 @@ class _NewlyAddedDestinationsSectionState
                           Text(
                             AppLocale.tr('Lihat →', 'View →'),
                             style: const TextStyle(
-                              fontSize: 9.8,
+                              fontSize: 11,
                               fontWeight: FontWeight.w800,
                               color: AppColors.terracotta,
                             ),

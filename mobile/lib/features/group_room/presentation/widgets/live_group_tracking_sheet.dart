@@ -141,7 +141,7 @@ class _LiveGroupTrackingSheetState extends State<LiveGroupTrackingSheet> {
                     const Text(
                       'PANTAU LOKASI ROMBONGAN',
                       style: TextStyle(
-                        fontSize: 10,
+                        fontSize: 11,
                         fontWeight: FontWeight.w800,
                         letterSpacing: 1.0,
                         color: AppColors.brush,
@@ -196,7 +196,7 @@ class _LiveGroupTrackingSheetState extends State<LiveGroupTrackingSheet> {
                           children: [
                             const Text(
                               'Titik Kumpul Resmi (Meeting Point)',
-                              style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AppColors.muted),
+                              style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.muted),
                             ),
                             Text(
                               _meetingPoint,
@@ -255,7 +255,7 @@ class _LiveGroupTrackingSheetState extends State<LiveGroupTrackingSheet> {
                               SizedBox(width: 4),
                               Text(
                                 'Radius Pemantauan: 500m',
-                                style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: AppColors.forest),
+                                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: AppColors.forest),
                               ),
                             ],
                           ),
@@ -301,7 +301,7 @@ class _LiveGroupTrackingSheetState extends State<LiveGroupTrackingSheet> {
                                   ),
                                   child: Text(
                                     m.name.split(' ').first,
-                                    style: const TextStyle(fontSize: 8.5, fontWeight: FontWeight.bold, color: AppColors.ink),
+                                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.ink),
                                   ),
                                 ),
                               ],
@@ -337,7 +337,7 @@ class _LiveGroupTrackingSheetState extends State<LiveGroupTrackingSheet> {
                 // Member detail cards list
                 const Text(
                   'STATUS ANGGOTA ROMBONGAN (4 ORANG)',
-                  style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 1.2, color: AppColors.muted),
+                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 1.2, color: AppColors.muted),
                 ),
                 const SizedBox(height: 8),
 
@@ -386,7 +386,7 @@ class _LiveGroupTrackingSheetState extends State<LiveGroupTrackingSheet> {
                                         color: AppColors.forest,
                                         borderRadius: BorderRadius.circular(4),
                                       ),
-                                      child: const Text('Ketua', style: TextStyle(fontSize: 8.5, color: Colors.white, fontWeight: FontWeight.bold)),
+                                      child: const Text('Ketua', style: TextStyle(fontSize: 11, color: Colors.white, fontWeight: FontWeight.bold)),
                                     ),
                                   ],
                                 ],
@@ -394,7 +394,7 @@ class _LiveGroupTrackingSheetState extends State<LiveGroupTrackingSheet> {
                               const SizedBox(height: 2),
                               Text(
                                 m.status,
-                                style: const TextStyle(fontSize: 10, color: AppColors.muted),
+                                style: const TextStyle(fontSize: 11, color: AppColors.muted),
                               ),
                             ],
                           ),
@@ -421,7 +421,7 @@ class _LiveGroupTrackingSheetState extends State<LiveGroupTrackingSheet> {
                                 const SizedBox(width: 2),
                                 Text(
                                   '${m.batteryPct}%',
-                                  style: const TextStyle(fontSize: 9.5, fontWeight: FontWeight.bold, color: AppColors.muted),
+                                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.muted),
                                 ),
                               ],
                             ),

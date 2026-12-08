@@ -543,7 +543,7 @@ class _QuickBookingPanelState extends State<QuickBookingPanel> {
                       'Estimasi Rp ${_formatNumber(_totalAmount)}',
                       style: const TextStyle(
                         fontSize: 15,
-                        fontWeight: FontWeight.w900,
+                        fontWeight: FontWeight.w800,
                         color: AppColors.forest,
                       ),
                     ),

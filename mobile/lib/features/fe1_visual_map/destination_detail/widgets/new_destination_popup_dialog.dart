@@ -151,7 +151,7 @@ Future<void> showNewDestinationPopupDialog(
                                                 overflow: TextOverflow.ellipsis,
                                                 style: const TextStyle(
                                                   color: Colors.white,
-                                                  fontSize: 9.2,
+                                                  fontSize: 11,
                                                   fontWeight: FontWeight.w700,
                                                   letterSpacing: 0.3,
                                                 ),
@@ -229,7 +229,7 @@ Future<void> showNewDestinationPopupDialog(
                                     overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
                                       color: Colors.white,
-                                      fontSize: 10,
+                                      fontSize: 11,
                                       fontWeight: FontWeight.w600,
                                     ),
                                   ),
@@ -244,7 +244,7 @@ Future<void> showNewDestinationPopupDialog(
                                   style: const TextStyle(
                                     color: Colors.white,
                                     fontSize: 22,
-                                    fontWeight: FontWeight.w900,
+                                    fontWeight: FontWeight.w800,
                                     height: 1.12,
                                     letterSpacing: -0.4,
                                   ),

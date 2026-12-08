@@ -317,7 +317,7 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
                       : 'Input Kode Plakat QR Manual',
                   style: const TextStyle(
                     fontSize: 12,
-                    fontWeight: FontWeight.w900,
+                    fontWeight: FontWeight.w800,
                     color: AppColors.ink,
                   ),
                 ),
@@ -327,7 +327,7 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
           const SizedBox(height: 4),
           const Text(
             'Ketik kode yang tertera di bawah QR plakat fisik destinasi (contoh: QR-SMBR-LPK-001), lalu sistem akan memvalidasi lokasi GPS ≤ 200m.',
-            style: TextStyle(fontSize: 10.5, color: AppColors.muted, height: 1.35),
+            style: TextStyle(fontSize: 11, color: AppColors.muted, height: 1.35),
           ),
           const SizedBox(height: 10),
           TextField(
@@ -441,7 +441,7 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
                         : 'Arahkan kamera ke plakat QR resmi di lokasi destinasi',
                     textAlign: TextAlign.center,
                     style: const TextStyle(
-                      fontSize: 10.5,
+                      fontSize: 11,
                       fontWeight: FontWeight.w700,
                       color: Colors.white,
                     ),
@@ -832,7 +832,7 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
             step,
             style: const TextStyle(
               fontSize: 12,
-              fontWeight: FontWeight.w900,
+              fontWeight: FontWeight.w800,
               color: AppColors.forest,
             ),
           ),
@@ -906,7 +906,7 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
                                 'Lv.${grade.level} • ${_gamification.currentXp} XP',
                                 style: const TextStyle(
                                   fontSize: 11,
-                                  fontWeight: FontWeight.w900,
+                                  fontWeight: FontWeight.w800,
                                   color: Color(0xFF8C5C1E),
                                 ),
                               ),
@@ -1014,7 +1014,7 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
                             '${_detectedSpot!.name} (${_detectedSpot!.qrPlacardCode.isNotEmpty ? _detectedSpot!.qrPlacardCode : _detectedSpot!.id})',
                             style: const TextStyle(
                               fontSize: 12,
-                              fontWeight: FontWeight.w900,
+                              fontWeight: FontWeight.w800,
                               color: AppColors.ink,
                             ),
                           ),
