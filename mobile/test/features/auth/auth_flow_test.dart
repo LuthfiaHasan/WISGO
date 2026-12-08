@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -595,6 +596,73 @@ void main() {
         expect(capturedBody?['is_profile_complete'], isTrue);
         expect(editResult, isTrue);
         expect(AuthSession.instance.userName, 'Rina Baru');
+      },
+    );
+
+    test(
+      'Avatar state is cleared on logout and isolated across different accounts',
+      () {
+        ApiConfig.useLocalhost();
+
+        // 1. Akun A login & unggah foto lokal + URL server
+        ApiConfig.setAuthSession(
+          token: 'jwt-akun-a',
+          user: const UserProfile(
+            id: 'usr-akun-a',
+            phoneNumber: '6281200000001',
+            fullName: 'Akun A',
+            role: 'tourist',
+          ),
+        );
+        AuthSession.instance.syncFromApiUser(ApiConfig.currentUser!);
+        AuthSession.instance.updateProfile(
+          avatarBytes: Uint8List.fromList([0x89, 0x50, 0x4E, 0x47]),
+          avatarUrl: '/uploads/avatars/avatar_a.png',
+        );
+        expect(AuthSession.instance.usesCustomPhoto, isTrue);
+        expect(
+          AuthSession.instance.avatarUrl,
+          'http://localhost:8080/uploads/avatars/avatar_a.png',
+        );
+
+        // 2. Logout -> seluruh state avatar wajib bersih
+        AuthSession.instance.setGuestMode();
+        expect(AuthSession.instance.avatarBytes, isNull);
+        expect(AuthSession.instance.avatarUrl, isNull);
+        expect(AuthSession.instance.usesDefault3DAvatar, isTrue);
+
+        // 3. Akun B login tanpa foto profil -> tidak mewarisi foto Akun A
+        ApiConfig.setAuthSession(
+          token: 'jwt-akun-b',
+          user: const UserProfile(
+            id: 'usr-akun-b',
+            phoneNumber: '6281200000002',
+            fullName: 'Akun B',
+            role: 'tourist',
+          ),
+        );
+        AuthSession.instance.syncFromApiUser(ApiConfig.currentUser!);
+        expect(AuthSession.instance.avatarBytes, isNull);
+        expect(AuthSession.instance.avatarUrl, isNull);
+        expect(AuthSession.instance.usesDefault3DAvatar, isTrue);
+
+        // 4. Akun A login kembali -> avatarUrl dari backend langsung pulih
+        ApiConfig.setAuthSession(
+          token: 'jwt-akun-a-2',
+          user: const UserProfile(
+            id: 'usr-akun-a',
+            phoneNumber: '6281200000001',
+            fullName: 'Akun A',
+            role: 'tourist',
+            avatarUrl: '/uploads/avatars/avatar_a.png',
+          ),
+        );
+        AuthSession.instance.syncFromApiUser(ApiConfig.currentUser!);
+        expect(AuthSession.instance.usesCustomPhoto, isTrue);
+        expect(
+          AuthSession.instance.avatarUrl,
+          'http://localhost:8080/uploads/avatars/avatar_a.png',
+        );
       },
     );
 

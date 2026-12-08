@@ -7,6 +7,7 @@ import (
 // Service antarmuka logika bisnis ringkasan eksekutif analitik Dispar Sumbar
 type Service interface {
 	GetDisparAnalyticsSummary() (models.DisparAnalyticsSummary, error)
+	GetVisitorOrigins() (models.VisitorOriginsSummary, error)
 }
 
 type service struct {
@@ -20,5 +21,9 @@ func NewService(repo Repository) Service {
 
 func (s *service) GetDisparAnalyticsSummary() (models.DisparAnalyticsSummary, error) {
 	return s.repo.GetSummary()
+}
+
+func (s *service) GetVisitorOrigins() (models.VisitorOriginsSummary, error) {
+	return s.repo.GetVisitorOrigins()
 }
 

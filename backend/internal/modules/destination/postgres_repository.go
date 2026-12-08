@@ -52,6 +52,40 @@ func (r *postgresRepository) ensureSubmissionMetadataColumns() {
 	for _, stmt := range stmts {
 		_, _ = r.db.Exec(stmt)
 	}
+	r.migrateLegacyBase64Covers()
+}
+
+// migrateLegacyBase64Covers memindahkan cover_image legacy berbentuk Base64 Data URI
+// di tabel destinations ke file storage (/api/v1/uploads/destinations/...) sekali jalan.
+func (r *postgresRepository) migrateLegacyBase64Covers() {
+	if r.db == nil {
+		return
+	}
+	rows, err := r.db.Query(`SELECT id, cover_image FROM destinations WHERE cover_image LIKE 'data:image/%' LIMIT 100;`)
+	if err != nil {
+		return
+	}
+	type legacyRow struct {
+		id  string
+		raw string
+	}
+	var pending []legacyRow
+	for rows.Next() {
+		var id, raw string
+		if scanErr := rows.Scan(&id, &raw); scanErr == nil {
+			pending = append(pending, legacyRow{id: id, raw: raw})
+		}
+	}
+	rows.Close()
+	for _, item := range pending {
+		extURL, convErr := common.ExternalizePhotoDataURI("destinations", item.raw)
+		if convErr != nil || extURL == "" || extURL == item.raw {
+			continue
+		}
+		if _, upErr := r.db.Exec(`UPDATE destinations SET cover_image = $1, updated_at = NOW() WHERE id = $2;`, extURL, item.id); upErr == nil {
+			log.Printf("[destination] Migrated legacy base64 cover_image for %s -> %s", item.id, extURL)
+		}
+	}
 }
 
 func (r *postgresRepository) resolveDBCategoryID(canonicalCatID string) string {

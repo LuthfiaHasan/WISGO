@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../../core/network/api_config.dart';
 import '../../../../core/services/api_service.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../auth/services/auth_session.dart';
+import '../../../fair_price/data/models/fair_price_tariff_model.dart';
 import '../../models/open_trip_model.dart';
 import '../../utils/organizer_media_helper.dart';
 
@@ -18,11 +21,21 @@ import '../../utils/organizer_media_helper.dart';
 class OpenTripCreateSheet extends StatefulWidget {
   final Function(OpenTripItem) onTripCreated;
   final bool isOfflineMode;
+  final bool isVerifiedOrganizer;
+  final List<SavedDestinationModel> destinations;
+  final Future<({double lat, double lng})?> Function()? onFetchDeviceGps;
+  final String? initialSocialMedia;
+  final String? initialExperience;
 
   const OpenTripCreateSheet({
     super.key,
     required this.onTripCreated,
     this.isOfflineMode = false,
+    this.isVerifiedOrganizer = false,
+    this.destinations = const <SavedDestinationModel>[],
+    this.onFetchDeviceGps,
+    this.initialSocialMedia,
+    this.initialExperience,
   });
 
   @override
@@ -30,8 +43,8 @@ class OpenTripCreateSheet extends StatefulWidget {
 }
 
 class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
-  // Daftar Destinasi Tunggal Resmi Sumatera Barat (5 Kluster Kategori Induk)
-  final List<String> _availableSingleDestinations = [
+  // Fallback daftar destinasi lokal jika katalog live belum dioper (mis. widget test terisolasi)
+  static const List<String> _fallbackDestinations = [
     'Lembah Harau & Sarasah Bunta',
     'Jam Gadang Bukittinggi',
     'Istano Basa Pagaruyung',
@@ -44,6 +57,23 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
     'Danau Singkarak & Kuliner Ikan Bilih',
   ];
 
+  late final List<String> _availableSingleDestinations;
+
+  SavedDestinationModel? _findLiveDestination(String name) {
+    final target = name.trim().toLowerCase();
+    for (final d in widget.destinations) {
+      if (d.title.trim().toLowerCase() == target) return d;
+    }
+    return null;
+  }
+
+  String _resolvedCoverUrlFor(String destName) {
+    final live = _findLiveDestination(destName);
+    final url = live?.imageUrl.trim() ?? '';
+    if (url.isNotEmpty) return url;
+    return 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=800';
+  }
+
   late String _selectedSingleDestination;
   late String _autoDeterminedCategory;
   final TextEditingController _destinationSearchController = TextEditingController();
@@ -54,7 +84,7 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
 
   final TextEditingController _titleController = TextEditingController();
   final TextEditingController _priceController = TextEditingController();
-  final TextEditingController _quotaMaxController = TextEditingController();
+  final TextEditingController _quotaMaxController = TextEditingController(text: '8');
 
   // Titik Kumpul Terintegrasi Google Maps
   static const Map<String, Map<String, dynamic>> _meetingPointsByDestination = {
@@ -134,7 +164,7 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
   final TextEditingController _hostSocialController = TextEditingController();
   final TextEditingController _hostExperienceController = TextEditingController();
 
-  DateTime _departureDate = DateTime(2026, 12, 12);
+  late DateTime _departureDate;
   TimeOfDay _departureTime = const TimeOfDay(hour: 6, minute: 30);
   int _wizardStep = 0; // 0: Data Diri, 1: Upload KTP, 2: Detail Trip
   bool _hasUploadedKtp = false;
@@ -193,21 +223,91 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
   ];
 
   void _applyGoogleMapsPointFor(String dest) {
-    final preset = _meetingPointsByDestination[dest] ??
-        _meetingPointsByDestination.values.first;
-    _meetingPointName = preset['name'] as String;
-    _meetingAddress = preset['address'] as String;
-    _meetingLat = preset['lat'] as double;
-    _meetingLng = preset['lng'] as double;
+    final preset = _meetingPointsByDestination[dest];
+    if (preset != null) {
+      _meetingPointName = preset['name'] as String;
+      _meetingAddress = preset['address'] as String;
+      _meetingLat = preset['lat'] as double;
+      _meetingLng = preset['lng'] as double;
+      _customMeetingMapsQuery = null;
+      return;
+    }
+    final live = _findLiveDestination(dest);
+    if (live != null &&
+        live.latitude != null &&
+        live.longitude != null &&
+        (live.latitude != 0 || live.longitude != 0)) {
+      _meetingPointName = 'Titik Kumpul ${live.title}';
+      _meetingAddress =
+          live.subRegion.trim().isNotEmpty ? live.subRegion.trim() : 'Sumatera Barat';
+      _meetingLat = live.latitude!;
+      _meetingLng = live.longitude!;
+      _customMeetingMapsQuery = null;
+      return;
+    }
+    final fallback = _meetingPointsByDestination.values.first;
+    _meetingPointName = fallback['name'] as String;
+    _meetingAddress = fallback['address'] as String;
+    _meetingLat = fallback['lat'] as double;
+    _meetingLng = fallback['lng'] as double;
     _customMeetingMapsQuery = null;
   }
+
+  static const Set<String> _placeholderHostNames = <String>{
+    '',
+    'Wisatawan',
+    'Wisatawan WISGO',
+    'Wisatawan Ranah Minang',
+    'Vendor Event Ranah Minang',
+  };
 
   @override
   void initState() {
     super.initState();
+    final defaultDate = DateTime.now().add(const Duration(days: 7));
+    _departureDate = DateTime(defaultDate.year, defaultDate.month, defaultDate.day);
+    if (widget.isVerifiedOrganizer) {
+      _hasUploadedKtp = true;
+    }
+
+    // Auto-prefill Data Diri penyelenggara dari sesi login aktif & riwayat trip sebelumnya
+    final session = AuthSession.instance;
+    final apiUser = ApiConfig.currentUser;
+    final candidateName = !session.isGuest
+        ? session.userName.trim()
+        : (apiUser?.fullName.trim() ?? '');
+    if (!_placeholderHostNames.contains(candidateName)) {
+      _hostNameController.text = candidateName;
+    }
+    final candidatePhone = !session.isGuest
+        ? session.userPhone.trim()
+        : (apiUser?.phoneNumber.trim() ?? '');
+    if (candidatePhone.isNotEmpty) {
+      _hostPhoneController.text = candidatePhone;
+    }
+    final initSocial = widget.initialSocialMedia?.trim() ?? '';
+    if (initSocial.isNotEmpty && initSocial != '@wisgo_host') {
+      _hostSocialController.text = initSocial;
+    }
+    final initExp = widget.initialExperience?.trim() ?? '';
+    if (initExp.isNotEmpty && initExp != 'Pemandu Lokal Sumatera Barat') {
+      _hostExperienceController.text = initExp;
+    }
+
+    final liveNames = widget.destinations
+        .map((d) => d.title.trim())
+        .where((t) => t.isNotEmpty)
+        .toSet()
+        .toList();
+    _availableSingleDestinations =
+        liveNames.isNotEmpty ? liveNames : List<String>.from(_fallbackDestinations);
+
     _selectedSingleDestination = _availableSingleDestinations.first;
     _destinationSearchController.text = _selectedSingleDestination;
-    _autoDeterminedCategory = determineCategoryForDestination(_selectedSingleDestination);
+    final initialLive = _findLiveDestination(_selectedSingleDestination);
+    _autoDeterminedCategory = (initialLive?.categoryTag.trim().isNotEmpty ?? false)
+        ? initialLive!.categoryTag.trim()
+        : determineCategoryForDestination(_selectedSingleDestination);
     _titleController.text = 'Eksplorasi $_selectedSingleDestination';
     _applyGoogleMapsPointFor(_selectedSingleDestination);
 
@@ -898,17 +998,56 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
         lower.contains('jembatan akar');
   }
 
+  void _syncItineraryDefaultLocations({
+    String? oldDest,
+    String? newDest,
+    String? oldMeeting,
+    String? newMeeting,
+  }) {
+    for (var i = 0; i < _itinerarySteps.length; i++) {
+      final step = _itinerarySteps[i];
+      String nextLoc = step.location;
+      if (oldMeeting != null && newMeeting != null && step.location == oldMeeting) {
+        nextLoc = newMeeting;
+      } else if (oldDest != null && newDest != null && step.location == oldDest) {
+        nextLoc = newDest;
+      }
+      if (nextLoc != step.location) {
+        _itinerarySteps[i] = TripItineraryStep(
+          id: step.id,
+          time: step.time,
+          activity: step.activity,
+          location: nextLoc,
+          notes: step.notes,
+          status: step.status,
+          icon: step.icon,
+        );
+      }
+    }
+  }
+
   void _onDestinationChanged(String newDest) {
+    final oldDest = _selectedSingleDestination;
+    final oldMeeting = _meetingPointName;
     setState(() {
       _selectedSingleDestination = newDest;
       _destinationSearchController.text = newDest;
       _destinationFilterQuery = '';
       _isDestinationDropdownOpen = false;
       // Item 2: Kategori otomatis ditentukan berdasarkan destinasi yang dipilih
-      _autoDeterminedCategory = determineCategoryForDestination(newDest);
+      final liveDest = _findLiveDestination(newDest);
+      _autoDeterminedCategory = (liveDest?.categoryTag.trim().isNotEmpty ?? false)
+          ? liveDest!.categoryTag.trim()
+          : determineCategoryForDestination(newDest);
       _difficultyLevel = _detectHardRoute(newDest) ? 'Hard' : 'Medium';
       _titleController.text = 'Eksplorasi $newDest';
       _applyGoogleMapsPointFor(newDest);
+      _syncItineraryDefaultLocations(
+        oldDest: oldDest,
+        newDest: newDest,
+        oldMeeting: oldMeeting,
+        newMeeting: _meetingPointName,
+      );
     });
   }
 
@@ -932,6 +1071,7 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
         presets: _meetingPointsByDestination.entries.toList(),
         currentMeetingPointName: _meetingPointName,
         onOpenMapsUrl: _openGoogleMapsPin,
+        onFetchDeviceGps: widget.onFetchDeviceGps,
         onSelected: ({
           required String name,
           required String address,
@@ -939,12 +1079,17 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
           required double lng,
           String? customMapsQuery,
         }) {
+          final oldMeeting = _meetingPointName;
           setState(() {
             _meetingPointName = name;
             _meetingAddress = address;
             _meetingLat = lat;
             _meetingLng = lng;
             _customMeetingMapsQuery = customMapsQuery;
+            _syncItineraryDefaultLocations(
+              oldMeeting: oldMeeting,
+              newMeeting: name,
+            );
           });
         },
         fallbackLat: _meetingLat,
@@ -954,11 +1099,14 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
   }
 
   Future<void> _pickDate() async {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final initial = _departureDate.isBefore(today) ? today : _departureDate;
     final picked = await showDatePicker(
       context: context,
-      initialDate: _departureDate,
-      firstDate: DateTime(2025),
-      lastDate: DateTime(2030),
+      initialDate: initial,
+      firstDate: today,
+      lastDate: DateTime(now.year + 3, 12, 31),
     );
     if (picked != null) {
       setState(() => _departureDate = picked);
@@ -1015,6 +1163,13 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
       setState(() => _formErrorMessage = result.errorMessage);
       return;
     }
+    if (result.bytes == null || result.bytes!.isEmpty) {
+      setState(() {
+        _formErrorMessage =
+            'Foto e-KTP tidak dapat dibaca. Silakan pilih foto lain.';
+      });
+      return;
+    }
     setState(() {
       _formErrorMessage = null;
       _ktpPhoto = result;
@@ -1031,6 +1186,13 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
       setState(() => _formErrorMessage = result.errorMessage);
       return;
     }
+    if (result.bytes == null || result.bytes!.isEmpty) {
+      setState(() {
+        _formErrorMessage =
+            'Foto lisensi pemandu tidak dapat dibaca. Silakan pilih foto lain.';
+      });
+      return;
+    }
     setState(() {
       _formErrorMessage = null;
       _licensePhoto = result;
@@ -1038,13 +1200,36 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
     });
   }
 
+  String? _validateStep1() {
+    final name = _hostNameController.text.trim();
+    final rawPhone = _hostPhoneController.text.trim();
+    final rawSocial = _hostSocialController.text.trim();
+
+    if (name.isEmpty || rawPhone.isEmpty || rawSocial.isEmpty) {
+      return 'Lengkapi Nama, Nomor WhatsApp, dan Instagram terlebih dahulu.';
+    }
+    if (name.length < 3 || _placeholderHostNames.contains(name)) {
+      return 'Nama lengkap penyelenggara minimal 3 karakter valid.';
+    }
+    final digits = rawPhone.replaceAll(RegExp(r'\D'), '');
+    if (digits.length < 9 || digits.length > 15) {
+      return 'Nomor WhatsApp harus terdiri dari 9–15 digit angka.';
+    }
+    final normalizedHandle = rawSocial.replaceFirst(RegExp(r'^@+'), '').trim();
+    if (!RegExp(r'^[a-zA-Z0-9._]{2,30}$').hasMatch(normalizedHandle)) {
+      return 'Username Instagram hanya boleh huruf, angka, titik, atau underscore (2–30 karakter).';
+    }
+    final formattedSocial = '@$normalizedHandle';
+    if (_hostSocialController.text != formattedSocial) {
+      _hostSocialController.text = formattedSocial;
+    }
+    return null;
+  }
+
   Future<void> _submitTrip() async {
-    if (_hostNameController.text.trim().isEmpty ||
-        _hostPhoneController.text.trim().isEmpty ||
-        _hostSocialController.text.trim().isEmpty) {
-      setState(() {
-        _formErrorMessage = 'Lengkapi Nama, Nomor WhatsApp, dan Instagram di Langkah 1 terlebih dahulu.';
-      });
+    final step1Error = _validateStep1();
+    if (step1Error != null) {
+      setState(() => _formErrorMessage = step1Error);
       return;
     }
 
@@ -1062,6 +1247,22 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
       return;
     }
 
+    final parsedPrice = int.tryParse(_priceController.text.replaceAll(RegExp(r'\D'), ''));
+    if (parsedPrice == null || parsedPrice < 0) {
+      setState(() {
+        _formErrorMessage = 'Tarif Peserta harus berupa angka yang valid (minimal Rp 0).';
+      });
+      return;
+    }
+
+    final parsedQuota = int.tryParse(_quotaMaxController.text.replaceAll(RegExp(r'\D'), ''));
+    if (parsedQuota == null || parsedQuota < 1) {
+      setState(() {
+        _formErrorMessage = 'Kuota Maksimal wajib diisi minimal 1 peserta.';
+      });
+      return;
+    }
+
     if (_isHardRoute && (!_hasUploadedLicense || _hostLicenseController.text.trim().isEmpty)) {
       setState(() {
         _formErrorMessage = 'Rute Level Hard wajib Upload Lisensi dan mengisi Keterangan Lisensi di bagian atas Detail Trip.';
@@ -1071,8 +1272,8 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
 
     setState(() => _formErrorMessage = null);
 
-    final price = int.tryParse(_priceController.text.replaceAll(RegExp(r'\D'), '')) ?? 100000;
-    final quota = int.tryParse(_quotaMaxController.text.replaceAll(RegExp(r'\D'), '')) ?? 8;
+    final price = parsedPrice;
+    final quota = parsedQuota;
 
     var tripId = 'TRIP-${DateTime.now().millisecondsSinceEpoch}';
     var hostId = ApiConfig.currentUserId.isNotEmpty
@@ -1085,6 +1286,15 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
       setState(() => _isSubmitting = true);
       try {
         String? ktpPhotoUrl;
+        if (!widget.isVerifiedOrganizer &&
+            (_ktpPhoto?.bytes == null || _ktpPhoto!.bytes!.isEmpty)) {
+          setState(() {
+            _isSubmitting = false;
+            _formErrorMessage =
+                'Foto e-KTP belum terbaca dengan valid. Silakan pilih ulang foto e-KTP di Langkah 2.';
+          });
+          return;
+        }
         if (_ktpPhoto?.bytes != null && _ktpPhoto!.bytes!.isNotEmpty) {
           final ktpRes = await ApiService.uploadOpenTripKycDocument(
             bytes: _ktpPhoto!.bytes!,
@@ -1108,9 +1318,26 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
             final url = (ktpRes.data['url'] ?? '').toString().trim();
             if (url.isNotEmpty) ktpPhotoUrl = url;
           }
+          if (ktpPhotoUrl == null || ktpPhotoUrl.isEmpty) {
+            setState(() {
+              _isSubmitting = false;
+              _formErrorMessage =
+                  'Server tidak mengembalikan URL foto e-KTP. Silakan coba unggah ulang.';
+            });
+            return;
+          }
         }
 
         String? licensePhotoUrl;
+        if (_isHardRoute &&
+            (_licensePhoto?.bytes == null || _licensePhoto!.bytes!.isEmpty)) {
+          setState(() {
+            _isSubmitting = false;
+            _formErrorMessage =
+                'Foto lisensi pemandu belum terbaca dengan valid untuk rute Hard.';
+          });
+          return;
+        }
         if (_isHardRoute &&
             _licensePhoto?.bytes != null &&
             _licensePhoto!.bytes!.isNotEmpty) {
@@ -1136,6 +1363,14 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
             final url = (licRes.data['url'] ?? '').toString().trim();
             if (url.isNotEmpty) licensePhotoUrl = url;
           }
+          if (licensePhotoUrl == null || licensePhotoUrl.isEmpty) {
+            setState(() {
+              _isSubmitting = false;
+              _formErrorMessage =
+                  'Server tidak mengembalikan URL foto lisensi pemandu. Silakan coba unggah ulang.';
+            });
+            return;
+          }
         }
 
         final departureDateTime = DateTime(
@@ -1145,8 +1380,15 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
           _departureTime.hour,
           _departureTime.minute,
         );
+        final selectedLiveDest = _findLiveDestination(_selectedSingleDestination);
+        final resolvedDestId =
+            (selectedLiveDest?.backendId?.trim().isNotEmpty ?? false)
+                ? selectedLiveDest!.backendId!.trim()
+                : selectedLiveDest?.id;
+        final resolvedCoverUrl = _resolvedCoverUrlFor(_selectedSingleDestination);
         final res = await ApiService.createSharedTrip(
           title: _titleController.text.trim(),
+          destinationId: resolvedDestId,
           destinationRoute: _selectedSingleDestination,
           departureDate: departureDateTime,
           availableSeats: quota,
@@ -1161,8 +1403,7 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
           googleMapsUrl: _googleMapsUrl,
           duration: '1 Hari (Day Trip)',
           difficultyLevel: _difficultyLevel,
-          coverUrl:
-              'https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=800',
+          coverUrl: resolvedCoverUrl,
           includes: List<String>.from(_includes),
           excludes: List<String>.from(_excludes),
           offlineRules: _offlineRules
@@ -1262,15 +1503,17 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
       }
     }
 
+    final selectedDestForModel = _findLiveDestination(_selectedSingleDestination);
     final newTrip = OpenTripItem(
       id: tripId,
       hostUserId: hostId,
+      destinationId: selectedDestForModel?.id ?? '',
       contactWa: _hostPhoneController.text.trim(),
       isLive: isLiveTrip,
       title: _titleController.text.trim(),
       singleDestination: _selectedSingleDestination, // ATURAN 1: 1 Destinasi Tunggal
       category: _autoDeterminedCategory, // ATURAN 2: Kategori Otomatis
-      coverUrl: 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=800',
+      coverUrl: _resolvedCoverUrlFor(_selectedSingleDestination),
       departureDate:
           '${_departureDate.day}/${_departureDate.month}/${_departureDate.year}',
       returnDate:
@@ -1287,16 +1530,18 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
       includes: List<String>.from(_includes),
       excludes: List<String>.from(_excludes),
       quotaMax: quota,
-      quotaFilled: 1, // Host sebagai peserta pertama
+      quotaFilled: 0,
       verificationStatus: TripVerificationStatus.pendingAdmin,
       difficultyLevel: _difficultyLevel,
       isCreatedByCurrentUser: true,
       organizer: VerifiedOrganizer(
         id: hostId,
         name: _hostNameController.text.trim(),
-        isVerified: false,
+        isVerified: widget.isVerifiedOrganizer,
         licenseNumber: _hostLicenseController.text.trim(),
-        ktpStatus: 'Menunggu Verifikasi Admin WISGO',
+        ktpStatus: widget.isVerifiedOrganizer
+            ? 'Terverifikasi e-KTP Dukcapil RI'
+            : 'Menunggu Verifikasi Admin WISGO',
         phone: _hostPhoneController.text.trim(),
         socialMedia: _hostSocialController.text.trim().isEmpty
             ? '@wisgo_host'
@@ -1308,44 +1553,11 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
       ),
       offlineRules: List<OfflineTripRule>.from(_offlineRules),
       readinessChecklist: List<TripReadinessItem>.from(_organizerReadinessItems),
-      jobdeskList: [
-        TripJobdeskItem(
-          id: 'j_1',
-          roleTitle: 'Tour Leader & Pemandu',
-          picName: _hostNameController.text.trim(),
-          picRole: 'Penyelenggara',
-          tasks: ['Memimpin rute', 'Briefing keselamatan'],
-          status: 'Siap',
-          icon: Icons.person_pin_circle_rounded,
-        ),
-      ],
-      packingList: [
-        TripPackingItem(
-          id: 'p_1',
-          category: 'Pakaian & Perlengkapan',
-          itemName: 'Pakaian Ganti & Jaket Windbreaker',
-          isPacked: true,
-        ),
-        TripPackingItem(
-          id: 'p_2',
-          category: 'Dokumen & Ibadah',
-          itemName: 'e-KTP Asli & Alat Sholat',
-          isPacked: true,
-        ),
-      ],
+      jobdeskList: const <TripJobdeskItem>[],
+      packingList: const <TripPackingItem>[],
       itinerary: List<TripItineraryStep>.from(_itinerarySteps),
-      messages: [
-        TripChatMessage(
-          id: 'm_host_init',
-          senderName: '${_hostNameController.text.trim()} (Host)',
-          senderRole: 'Host',
-          message:
-              'Jadwal Trip Go resmi diterbitkan melalui sistem WISGO! Silakan berkoordinasi di sini.',
-          timestamp: 'Baru saja',
-          isPinnedNotice: true,
-        ),
-      ],
-      whatsappGroupLink: 'https://chat.whatsapp.com/WisgoOpenTrip2026',
+      messages: const <TripChatMessage>[],
+      whatsappGroupLink: '',
     );
 
     widget.onTripCreated(newTrip);
@@ -1355,6 +1567,7 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
   @override
   Widget build(BuildContext context) {
     final screenHeight = MediaQuery.of(context).size.height;
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
 
     return Container(
       constraints: BoxConstraints(maxHeight: screenHeight * 0.92),
@@ -1362,7 +1575,7 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
         color: Colors.white,
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
-      padding: const EdgeInsets.fromLTRB(22, 14, 22, 24),
+      padding: EdgeInsets.fromLTRB(22, 14, 22, 24 + bottomInset),
       child: SafeArea(
         top: false,
         child: SingleChildScrollView(
@@ -1445,12 +1658,9 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
                 _buildFormErrorBanner(),
                 ElevatedButton(
                   onPressed: () {
-                    if (_hostNameController.text.trim().isEmpty ||
-                        _hostPhoneController.text.trim().isEmpty ||
-                        _hostSocialController.text.trim().isEmpty) {
-                      setState(() {
-                        _formErrorMessage = 'Lengkapi Nama, Nomor WhatsApp, dan Instagram terlebih dahulu.';
-                      });
+                    final step1Error = _validateStep1();
+                    if (step1Error != null) {
+                      setState(() => _formErrorMessage = step1Error);
                       return;
                     }
                     setState(() {
@@ -1503,14 +1713,18 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                const Text(
-                                  'Upload KTP',
-                                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: AppColors.ink),
+                                Text(
+                                  widget.isVerifiedOrganizer && _ktpPhoto == null
+                                      ? 'e-KTP Sudah Terverifikasi & Tersimpan'
+                                      : 'Upload KTP',
+                                  style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: AppColors.ink),
                                 ),
                                 Text(
                                   _hasUploadedKtp && _ktpPhoto != null
                                       ? '${_ktpPhoto!.name} • ${_ktpPhoto!.formattedSizeKb}'
-                                      : 'Foto JPG, JPEG, PNG, atau gambar lainnya, maksimal 250 KB',
+                                      : (widget.isVerifiedOrganizer
+                                          ? 'e-KTP dari verifikasi sebelumnya otomatis digunakan untuk Open Trip ini.'
+                                          : 'Foto JPG, JPEG, PNG, atau gambar lainnya, maksimal 250 KB'),
                                   style: TextStyle(
                                     fontSize: 11,
                                     color: _hasUploadedKtp ? AppColors.success : AppColors.muted,
@@ -1526,7 +1740,12 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
                               side: const BorderSide(color: AppColors.sageBorder),
                               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                             ),
-                            child: Text(_hasUploadedKtp ? 'Ganti' : 'Upload KTP', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)),
+                            child: Text(
+                              widget.isVerifiedOrganizer && _ktpPhoto == null
+                                  ? 'Perbarui'
+                                  : (_hasUploadedKtp ? 'Ganti' : 'Upload KTP'),
+                              style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
+                            ),
                           ),
                         ],
                       ),
@@ -1720,7 +1939,7 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
                         ),
                       ),
                       const Text(
-                        'Keterangan Lisensi',
+                        'Keterangan Pengalaman',
                         style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.ink),
                       ),
                       const SizedBox(height: 4),
@@ -2475,10 +2694,30 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
                         padding: const EdgeInsets.symmetric(vertical: 14),
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                       ),
-                      child: const Text(
-                        'Ajukan Verifikasi Admin',
-                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
-                      ),
+                      child: _isSubmitting
+                          ? const Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                SizedBox(
+                                  width: 15,
+                                  height: 15,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                                SizedBox(width: 8),
+                                Text(
+                                  'Mengajukan...',
+                                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
+                                ),
+                              ],
+                            )
+                          : const Text(
+                              'Ajukan Verifikasi Admin',
+                              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
+                            ),
                     ),
                   ),
                 ],
@@ -2592,12 +2831,44 @@ class _RupiahThousandsInputFormatter extends TextInputFormatter {
   }
 }
 
+/// Ekstrak pasangan koordinat `(lat, lng)` dari tautan Google Maps atau input koordinat mentah.
+({double lat, double lng})? extractMeetingPointCoordinates(String raw) {
+  final decoded = Uri.decodeFull(raw.trim());
+  if (decoded.isEmpty) return null;
+
+  final patterns = <RegExp>[
+    RegExp(r'!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)'),
+    RegExp(
+      r'(?:@|[?&](?:q|query|ll|center)=|geo:)(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)',
+    ),
+    RegExp(r'(-?\d+\.\d+)\s*[,\s]\s*(-?\d+\.\d+)'),
+  ];
+
+  for (final regex in patterns) {
+    final match = regex.firstMatch(decoded);
+    if (match == null) continue;
+    final lat = double.tryParse(match.group(1) ?? '');
+    final lng = double.tryParse(match.group(2) ?? '');
+    if (lat != null &&
+        lng != null &&
+        lat >= -90 &&
+        lat <= 90 &&
+        lng >= -180 &&
+        lng <= 180 &&
+        !(lat == 0 && lng == 0)) {
+      return (lat: lat, lng: lng);
+    }
+  }
+  return null;
+}
+
 class _GoogleMapsMeetingPointPickerSheet extends StatefulWidget {
   final List<MapEntry<String, Map<String, dynamic>>> presets;
   final String currentMeetingPointName;
   final double fallbackLat;
   final double fallbackLng;
   final Future<void> Function([String? overrideUrl]) onOpenMapsUrl;
+  final Future<({double lat, double lng})?> Function()? onFetchDeviceGps;
   final void Function({
     required String name,
     required String address,
@@ -2612,6 +2883,7 @@ class _GoogleMapsMeetingPointPickerSheet extends StatefulWidget {
     required this.fallbackLat,
     required this.fallbackLng,
     required this.onOpenMapsUrl,
+    this.onFetchDeviceGps,
     required this.onSelected,
   });
 
@@ -2624,11 +2896,65 @@ class _GoogleMapsMeetingPointPickerSheetState
     extends State<_GoogleMapsMeetingPointPickerSheet> {
   final TextEditingController _searchCtrl = TextEditingController();
   String _searchQuery = '';
+  bool _isDetectingGps = false;
+  String? _gpsError;
 
   @override
   void dispose() {
     _searchCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _useCurrentGps() async {
+    if (_isDetectingGps) return;
+    setState(() {
+      _isDetectingGps = true;
+      _gpsError = null;
+    });
+    try {
+      ({double lat, double lng})? coords;
+      if (widget.onFetchDeviceGps != null) {
+        coords = await widget.onFetchDeviceGps!();
+      } else {
+        var permission = await Geolocator.checkPermission();
+        if (permission == LocationPermission.denied) {
+          permission = await Geolocator.requestPermission();
+        }
+        if (permission != LocationPermission.denied &&
+            permission != LocationPermission.deniedForever) {
+          final pos = await Geolocator.getCurrentPosition(
+            locationSettings: const LocationSettings(
+              accuracy: LocationAccuracy.medium,
+              timeLimit: Duration(seconds: 10),
+            ),
+          );
+          coords = (lat: pos.latitude, lng: pos.longitude);
+        }
+      }
+      if (!mounted) return;
+      if (coords == null || (coords.lat == 0 && coords.lng == 0)) {
+        setState(() {
+          _isDetectingGps = false;
+          _gpsError = 'Lokasi GPS tidak tersedia. Aktifkan izin lokasi atau tempel link Google Maps.';
+        });
+        return;
+      }
+      widget.onSelected(
+        name: 'Lokasi GPS Penyelenggara',
+        address:
+            'Koordinat GPS perangkat (${coords.lat.toStringAsFixed(5)}, ${coords.lng.toStringAsFixed(5)})',
+        lat: coords.lat,
+        lng: coords.lng,
+        customMapsQuery: null,
+      );
+      Navigator.pop(context);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _isDetectingGps = false;
+        _gpsError = 'Gagal membaca GPS perangkat. Tempel tautan Google Maps sebagai alternatif.';
+      });
+    }
   }
 
   @override
@@ -2643,6 +2969,7 @@ class _GoogleMapsMeetingPointPickerSheetState
     }).toList();
 
     final rawQuery = _searchQuery.trim();
+    final extractedCoords = extractMeetingPointCoordinates(rawQuery);
     final hasExactPresetMatch = entries.any(
       (e) => (e.value['name'] as String).toLowerCase() == rawQuery.toLowerCase(),
     );
@@ -2700,7 +3027,7 @@ class _GoogleMapsMeetingPointPickerSheetState
                         color: AppColors.ink,
                       ),
                       decoration: InputDecoration(
-                        hintText: 'Cari titik kumpul, jalan, atau kota...',
+                        hintText: 'Cari titik kumpul atau tempel link/koordinat Maps...',
                         hintStyle: const TextStyle(
                           fontSize: 12.5,
                           color: AppColors.muted,
@@ -2732,12 +3059,111 @@ class _GoogleMapsMeetingPointPickerSheetState
                       onChanged: (val) => setState(() => _searchQuery = val),
                     ),
                   ),
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      key: const Key('btn_meeting_point_use_gps'),
+                      onPressed: _isDetectingGps ? null : _useCurrentGps,
+                      icon: _isDetectingGps
+                          ? const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: AppColors.forest,
+                              ),
+                            )
+                          : const Icon(Icons.my_location_rounded, size: 16),
+                      label: Text(
+                        _isDetectingGps
+                            ? 'Mendeteksi Lokasi GPS...'
+                            : 'Gunakan Lokasi GPS Saya',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppColors.forest,
+                        side: const BorderSide(color: AppColors.sageBorder),
+                        padding: const EdgeInsets.symmetric(vertical: 9),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(11),
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (_gpsError != null) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      _gpsError!,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.terracotta,
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 10),
                   Flexible(
                     child: ListView(
                       shrinkWrap: true,
                       children: [
-                        if (rawQuery.isNotEmpty && !hasExactPresetMatch)
+                        if (extractedCoords != null)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: Material(
+                              color: AppColors.successBg,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                                side: const BorderSide(
+                                  color: AppColors.successBorder,
+                                ),
+                              ),
+                              clipBehavior: Clip.antiAlias,
+                              child: ListTile(
+                                key: const Key('tile_meeting_point_extracted_coords'),
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 2,
+                                ),
+                                leading: const Icon(
+                                  Icons.pin_drop_rounded,
+                                  color: AppColors.success,
+                                ),
+                                title: Text(
+                                  'Gunakan Koordinat Maps (${extractedCoords.lat.toStringAsFixed(5)}, ${extractedCoords.lng.toStringAsFixed(5)})',
+                                  style: const TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.forest,
+                                  ),
+                                ),
+                                subtitle: const Text(
+                                  'Koordinat akurat terdeteksi dari tautan/input Google Maps',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: AppColors.muted,
+                                  ),
+                                ),
+                                onTap: () {
+                                  widget.onSelected(
+                                    name:
+                                        'Pin Google Maps (${extractedCoords.lat.toStringAsFixed(4)}, ${extractedCoords.lng.toStringAsFixed(4)})',
+                                    address: 'Koordinat dari tautan Google Maps',
+                                    lat: extractedCoords.lat,
+                                    lng: extractedCoords.lng,
+                                    customMapsQuery: null,
+                                  );
+                                  Navigator.pop(context);
+                                },
+                              ),
+                            ),
+                          ),
+                        if (rawQuery.isNotEmpty &&
+                            extractedCoords == null &&
+                            !hasExactPresetMatch)
                           Padding(
                             padding: const EdgeInsets.only(bottom: 8),
                             child: Material(
@@ -2789,8 +3215,8 @@ class _GoogleMapsMeetingPointPickerSheetState
                                     name: rawQuery,
                                     address:
                                         'Titik kumpul pilihan penyelenggara • Sumatera Barat',
-                                    lat: widget.fallbackLat,
-                                    lng: widget.fallbackLng,
+                                    lat: 0.0,
+                                    lng: 0.0,
                                     customMapsQuery: '$rawQuery Sumatera Barat',
                                   );
                                   Navigator.pop(context);

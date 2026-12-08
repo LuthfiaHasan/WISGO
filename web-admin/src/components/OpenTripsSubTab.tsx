@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Users,
   Search,
@@ -51,8 +51,11 @@ import {
   PackingTemplatesRepo,
 } from '../services/dbRepository';
 import {
+  fetchAdminOpenTripsWithBridge,
+  fetchProtectedKycImageBlobUrl,
   fetchTripChatMessagesWithBridge,
   purgeExpiredTripChatsWithBridge,
+  verifyAdminOpenTripWithBridge,
 } from '../services/api';
 import {
   MASTER_DESTINATION_CATEGORIES,
@@ -74,6 +77,72 @@ type TripGoModuleSubTab =
   | 'transactions_recap'
   | 'packing_templates';
 
+const ProtectedKycPreview: React.FC<{
+  url?: string;
+  alt: string;
+  className?: string;
+  onError?: () => void;
+}> = ({ url, alt, className = 'w-full max-h-64 object-contain bg-white', onError }) => {
+  const [resolvedSrc, setResolvedSrc] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    let objectUrlToRevoke: string | null = null;
+    setResolvedSrc(null);
+    setFailed(false);
+    if (!url || !url.trim()) {
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    fetchProtectedKycImageBlobUrl(url)
+      .then((blobOrUrl) => {
+        if (!active) {
+          if (blobOrUrl && blobOrUrl.startsWith('blob:')) URL.revokeObjectURL(blobOrUrl);
+          return;
+        }
+        if (!blobOrUrl) {
+          setFailed(true);
+          onError?.();
+          return;
+        }
+        if (blobOrUrl.startsWith('blob:')) objectUrlToRevoke = blobOrUrl;
+        setResolvedSrc(blobOrUrl);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+      if (objectUrlToRevoke) URL.revokeObjectURL(objectUrlToRevoke);
+    };
+  }, [url]);
+
+  if (loading) {
+    return (
+      <div className="py-6 text-center text-[11px] font-semibold text-[#5A655A]">
+        Memuat pratinjau dokumen terenkripsi...
+      </div>
+    );
+  }
+  if (failed || !resolvedSrc) {
+    return null;
+  }
+  return (
+    <img
+      src={resolvedSrc}
+      alt={alt}
+      onError={() => {
+        setFailed(true);
+        onError?.();
+      }}
+      className={className}
+    />
+  );
+};
+
 export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
   destinations,
   onTripsChanged,
@@ -86,12 +155,38 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
   const [organizers, setOrganizers] = useState<OpenTripOrganizer[]>(() =>
     OpenTripOrganizersRepo.getAll()
   );
+  const [isLoadingTrips, setIsLoadingTrips] = useState(false);
+  const [backendSynced, setBackendSynced] = useState(false);
+  const [isVerifying, setIsVerifying] = useState(false);
   const [transactions] = useState<OpenTripTransaction[]>(() =>
     OpenTripTransactionsRepo.getAll()
   );
   const [packingTemplates, setPackingTemplates] = useState<PackingTemplate[]>(() =>
     PackingTemplatesRepo.getAll()
   );
+
+  const loadLiveTrips = useCallback(async (showFeedback = false) => {
+    setIsLoadingTrips(true);
+    try {
+      const res = await fetchAdminOpenTripsWithBridge();
+      setTrips(res.trips);
+      setOrganizers(res.organizers);
+      setBackendSynced(res.online);
+      if (showFeedback) {
+        if (res.online) {
+          showToast(`Data Open Trip tersinkron dari PostgreSQL (${res.trips.length} paket).`, 'success');
+        } else {
+          showToast(res.error || 'Backend Go tidak terjangkau, menampilkan cache lokal.', 'warning');
+        }
+      }
+    } finally {
+      setIsLoadingTrips(false);
+    }
+  }, [showToast]);
+
+  useEffect(() => {
+    void loadLiveTrips(false);
+  }, [loadLiveTrips]);
 
   // Filters
   const [searchQuery, setSearchQuery] = useState('');
@@ -448,28 +543,37 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
   const pendingOrganizersCount = organizers.filter((o) => o.status === 'Menunggu').length;
   const pendingTrips = trips.filter((t) => t.verification_status === 'pending_admin');
 
-  const handleVerifyTripSubmission = (decision: 'approved' | 'rejected') => {
-    if (!reviewingTrip) return;
+  const handleVerifyTripSubmission = async (decision: 'approved' | 'rejected') => {
+    if (!reviewingTrip || isVerifying) return;
     if (decision === 'rejected' && !rejectionReason.trim()) {
       showToast('Isi alasan penolakan agar penyelenggara bisa melengkapi berkasnya.', 'warning');
       return;
     }
-    const updated = OpenTripsRepo.verifyTripSubmission(
-      reviewingTrip.id,
-      decision,
-      rejectionReason.trim() || undefined
-    );
-    setTrips(updated);
-    setOrganizers(OpenTripOrganizersRepo.getAll());
-    onTripsChanged?.();
-    showToast(
-      decision === 'approved'
-        ? `Open Trip "${reviewingTrip.title}" disetujui & tayang di Trip Wisatawan! Penyelenggara dapat lanjut ke Langkah 5 (Atur Rencana).`
-        : `Pengajuan "${reviewingTrip.title}" ditolak dan notifikasi alasan dikirim ke penyelenggara.`,
-      decision === 'approved' ? 'success' : 'info'
-    );
-    setReviewingTrip(null);
-    setRejectionReason('');
+    setIsVerifying(true);
+    try {
+      const res = await verifyAdminOpenTripWithBridge(
+        reviewingTrip.id,
+        decision,
+        rejectionReason.trim() || undefined
+      );
+      if (!res.ok) {
+        showToast(res.message, 'error');
+        return;
+      }
+      await loadLiveTrips(false);
+      onTripsChanged?.();
+      showToast(
+        res.message ||
+          (decision === 'approved'
+            ? `Open Trip "${reviewingTrip.title}" disetujui & tayang di Trip Wisatawan!`
+            : `Pengajuan "${reviewingTrip.title}" ditolak dan alasan dikirim ke penyelenggara.`),
+        decision === 'approved' ? 'success' : 'info'
+      );
+      setReviewingTrip(null);
+      setRejectionReason('');
+    } finally {
+      setIsVerifying(false);
+    }
   };
 
   const handleAdvanceReadiness = (trip: OpenTrip, stage: TripReadinessStage) => {
@@ -598,9 +702,23 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
                   Tinjau data penyelenggara, e-KTP, titik kumpul, serta lisensi jalur sebelum paket tayang di aplikasi wisatawan.
                 </p>
               </div>
-              <StatusBadge tone={pendingTrips.length > 0 ? 'warning' : 'success'}>
-                {pendingTrips.length > 0 ? `${pendingTrips.length} Menunggu Persetujuan` : 'Antrean Bersih'}
-              </StatusBadge>
+              <div className="flex items-center gap-2 flex-wrap">
+                <StatusBadge tone={backendSynced ? 'success' : 'neutral'}>
+                  {backendSynced ? 'Live PostgreSQL' : 'Cache Lokal'}
+                </StatusBadge>
+                <StatusBadge tone={pendingTrips.length > 0 ? 'warning' : 'success'}>
+                  {pendingTrips.length > 0 ? `${pendingTrips.length} Menunggu Persetujuan` : 'Antrean Bersih'}
+                </StatusBadge>
+                <button
+                  type="button"
+                  disabled={isLoadingTrips}
+                  onClick={() => void loadLiveTrips(true)}
+                  className="px-3 py-1.5 rounded-lg bg-[#F6F3EC] hover:bg-[#234B24]/10 border border-[#234B24]/15 text-[#234B24] text-xs font-bold inline-flex items-center gap-1.5 transition disabled:opacity-60"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isLoadingTrips ? 'animate-spin' : ''}`} />
+                  <span>{isLoadingTrips ? 'Memuat...' : 'Muat Ulang'}</span>
+                </button>
+              </div>
             </div>
 
             {pendingTrips.length === 0 ? (
@@ -2165,8 +2283,8 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
 
                   <div className="rounded-2xl overflow-hidden border border-[#234B24]/15 bg-[#1B1F1A]/5 min-h-[180px] flex items-center justify-center">
                     {activeDoc.url && !kycImgError ? (
-                      <img
-                        src={activeDoc.url}
+                      <ProtectedKycPreview
+                        url={activeDoc.url}
                         alt={activeDoc.label}
                         onError={() => setKycImgError(true)}
                         className="w-full max-h-64 object-contain bg-white"
@@ -2265,30 +2383,43 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
               </div>
 
               {/* Langkah 2: Upload e-KTP (<=250KB) — Verifikasi wajah dihapus sesuai Frontend-2 */}
-              <div className="p-4 rounded-2xl bg-white border border-[#CFD8BE] flex items-center justify-between gap-3">
-                <div className="space-y-0.5">
-                  <span className="text-[10px] font-black uppercase text-[#234B24] block">
-                    Langkah 2 · Upload e-KTP Penyelenggara (≤250 KB)
-                  </span>
-                  <span className="font-bold text-[#1B1F1A] block">
-                    {reviewingTrip.organizer_ktp_uploaded
-                      ? `Dokumen e-KTP terunggah (${reviewingTrip.organizer_ktp_size_kb ?? 180} KB)`
-                      : 'Belum mengunggah dokumen e-KTP'}
+              <div className="p-4 rounded-2xl bg-white border border-[#CFD8BE] space-y-3">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="space-y-0.5">
+                    <span className="text-[10px] font-black uppercase text-[#234B24] block">
+                      Langkah 2 · Upload e-KTP Penyelenggara (≤250 KB)
+                    </span>
+                    <span className="font-bold text-[#1B1F1A] block">
+                      {reviewingTrip.organizer_ktp_uploaded
+                        ? reviewingTrip.organizer_ktp_size_kb
+                          ? `Dokumen e-KTP terunggah (${reviewingTrip.organizer_ktp_size_kb} KB)`
+                          : 'Dokumen e-KTP terunggah di server privat'
+                        : 'Belum mengunggah dokumen e-KTP'}
+                    </span>
+                  </div>
+                  <span
+                    className={`px-2.5 py-1 rounded-full text-[10px] font-black shrink-0 ${
+                      reviewingTrip.organizer_ktp_uploaded
+                        ? 'bg-emerald-100 text-emerald-800'
+                        : 'bg-red-100 text-red-700'
+                    }`}
+                  >
+                    {reviewingTrip.organizer_ktp_uploaded ? '✓ e-KTP Valid' : '✕ Belum'}
                   </span>
                 </div>
-                <span
-                  className={`px-2.5 py-1 rounded-full text-[10px] font-black shrink-0 ${
-                    reviewingTrip.organizer_ktp_uploaded
-                      ? 'bg-emerald-100 text-emerald-800'
-                      : 'bg-red-100 text-red-700'
-                  }`}
-                >
-                  {reviewingTrip.organizer_ktp_uploaded ? '✓ e-KTP Valid' : '✕ Belum'}
-                </span>
+                {reviewingTrip.organizer_ktp_url && (
+                  <div className="rounded-xl overflow-hidden border border-[#234B24]/15 bg-[#F6F3EC] min-h-[120px] flex items-center justify-center">
+                    <ProtectedKycPreview
+                      url={reviewingTrip.organizer_ktp_url}
+                      alt={`e-KTP ${reviewingTrip.trip_leader_name}`}
+                      className="w-full max-h-56 object-contain bg-white"
+                    />
+                  </div>
+                )}
               </div>
 
               {/* Langkah 3: Lisensi Hard / Pengalaman Umum */}
-              <div className="p-4 rounded-2xl bg-white border border-[#CFD8BE] space-y-1">
+              <div className="p-4 rounded-2xl bg-white border border-[#CFD8BE] space-y-2">
                 <span className="text-[10px] font-black uppercase text-[#234B24] block">
                   Langkah 3 · {reviewingTrip.is_hard_track ? 'Lisensi Pemandu Jalur Hard (Wajib)' : 'Pengalaman Penyelenggara (Tempat Umum)'}
                 </span>
@@ -2300,6 +2431,15 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
                 <p className="text-[#4A5248]">
                   Pengalaman: <strong>{reviewingTrip.organizer_experience || '-'}</strong>
                 </p>
+                {reviewingTrip.organizer_license_photo_url && (
+                  <div className="rounded-xl overflow-hidden border border-[#234B24]/15 bg-[#F6F3EC] min-h-[120px] flex items-center justify-center">
+                    <ProtectedKycPreview
+                      url={reviewingTrip.organizer_license_photo_url}
+                      alt={`Lisensi Pemandu ${reviewingTrip.trip_leader_name}`}
+                      className="w-full max-h-56 object-contain bg-white"
+                    />
+                  </div>
+                )}
               </div>
 
               {/* Include / Exclude & SOP */}
@@ -2354,17 +2494,19 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
             <div className="p-4 border-t border-[#CFD8BE] bg-white flex flex-wrap items-center justify-end gap-2">
               <button
                 type="button"
-                onClick={() => handleVerifyTripSubmission('rejected')}
-                className="min-h-[40px] px-4 py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-xs font-bold"
+                disabled={isVerifying}
+                onClick={() => void handleVerifyTripSubmission('rejected')}
+                className="min-h-[40px] px-4 py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-xs font-bold disabled:opacity-60"
               >
-                Tolak Pengajuan
+                {isVerifying ? 'Memproses...' : 'Tolak Pengajuan'}
               </button>
               <button
                 type="button"
-                onClick={() => handleVerifyTripSubmission('approved')}
-                className="min-h-[40px] px-5 py-2 rounded-xl bg-[#234B24] hover:bg-[#1B3B1C] text-white text-xs font-bold"
+                disabled={isVerifying}
+                onClick={() => void handleVerifyTripSubmission('approved')}
+                className="min-h-[40px] px-5 py-2 rounded-xl bg-[#234B24] hover:bg-[#1B3B1C] text-white text-xs font-bold disabled:opacity-60"
               >
-                Setujui &amp; Aktifkan Manajemen Penyelenggara
+                {isVerifying ? 'Memproses...' : 'Setujui & Aktifkan Manajemen Penyelenggara'}
               </button>
             </div>
           </div>

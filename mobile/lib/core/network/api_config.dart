@@ -8,7 +8,7 @@ import '../models/user_profile.dart';
 
 class ApiConfig {
   // Base URL default untuk pengujian lokal di browser Web / Desktop Windows
-  static String baseUrl = 'http://localhost:8080/api/v1';
+  static String baseUrl = 'http://192.168.100.33:8080/api/v1';
 
   // Token JWT autentikasi wisatawan aktif
   static String? authToken;
@@ -58,6 +58,30 @@ class ApiConfig {
   /// Sakelar Cepat: Gunakan Server Cloud Produksi (Render / Zeabur / VPS)
   static void useProduction(String domain) {
     setBaseUrl('https://$domain');
+  }
+
+  /// Ubah path media relatif dari backend (`/api/v1/uploads/...` atau `/uploads/...`)
+  /// menjadi URL absolut sesuai server aktif (`localhost:8080`, `10.0.2.2:8080`, atau domain produksi).
+  static String resolveMediaUrl(String rawUrl) {
+    final trimmed = rawUrl.trim();
+    if (trimmed.isEmpty) return '';
+    final lower = trimmed.toLowerCase();
+    if (lower.startsWith('http://') ||
+        lower.startsWith('https://') ||
+        lower.startsWith('data:image/') ||
+        lower.startsWith('assets/')) {
+      return trimmed;
+    }
+    if (trimmed.startsWith('/')) {
+      final parsed = Uri.tryParse(baseUrl);
+      if (parsed != null && parsed.hasScheme && parsed.host.isNotEmpty) {
+        final origin = parsed.hasPort
+            ? '${parsed.scheme}://${parsed.host}:${parsed.port}'
+            : '${parsed.scheme}://${parsed.host}';
+        return '$origin$trimmed';
+      }
+    }
+    return trimmed;
   }
 
   /// Simpan atau hapus Token JWT

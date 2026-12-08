@@ -40,6 +40,10 @@ func (r *postgresRepository) ensureUserProfileColumns() {
 	stmts := []string{
 		`ALTER TABLE IF EXISTS users
 			ADD COLUMN IF NOT EXISTS origin VARCHAR(255) NOT NULL DEFAULT '',
+			ADD COLUMN IF NOT EXISTS origin_province_id VARCHAR(16) NOT NULL DEFAULT '',
+			ADD COLUMN IF NOT EXISTS origin_province_name VARCHAR(120) NOT NULL DEFAULT '',
+			ADD COLUMN IF NOT EXISTS origin_city_id VARCHAR(16) NOT NULL DEFAULT '',
+			ADD COLUMN IF NOT EXISTS origin_city_name VARCHAR(150) NOT NULL DEFAULT '',
 			ADD COLUMN IF NOT EXISTS email VARCHAR(255) NOT NULL DEFAULT '',
 			ADD COLUMN IF NOT EXISTS emergency_contact_name VARCHAR(150) NOT NULL DEFAULT '',
 			ADD COLUMN IF NOT EXISTS emergency_contact_phone VARCHAR(50) NOT NULL DEFAULT '',
@@ -101,7 +105,10 @@ func (r *postgresRepository) startCleanupTicker(interval time.Duration) {
 
 const userSelectColumns = `
 	id, phone_number, full_name, role,
-	COALESCE(origin, ''), COALESCE(email, ''),
+	COALESCE(origin, ''),
+	COALESCE(origin_province_id, ''), COALESCE(origin_province_name, ''),
+	COALESCE(origin_city_id, ''), COALESCE(origin_city_name, ''),
+	COALESCE(email, ''),
 	COALESCE(emergency_contact_name, ''), COALESCE(emergency_contact_phone, ''),
 	COALESCE(avatar_url, ''), COALESCE(is_profile_complete, FALSE),
 	created_at
@@ -111,7 +118,10 @@ func scanUserRow(row *sql.Row) (*models.User, error) {
 	var u models.User
 	err := row.Scan(
 		&u.ID, &u.PhoneNumber, &u.FullName, &u.Role,
-		&u.Origin, &u.Email,
+		&u.Origin,
+		&u.OriginProvinceID, &u.OriginProvinceName,
+		&u.OriginCityID, &u.OriginCityName,
+		&u.Email,
 		&u.EmergencyContactName, &u.EmergencyContactPhone,
 		&u.AvatarURL, &u.IsProfileComplete,
 		&u.CreatedAt,
@@ -155,13 +165,19 @@ func (r *postgresRepository) FindUserCredentialsByEmail(email string) (*UserAuth
 		LIMIT 1;
 	`, trimmed).Scan(
 		&cred.User.ID, &cred.User.PhoneNumber, &cred.User.FullName, &cred.User.Role,
-		&cred.User.Origin, &cred.User.Email,
+		&cred.User.Origin,
+		&cred.User.OriginProvinceID, &cred.User.OriginProvinceName,
+		&cred.User.OriginCityID, &cred.User.OriginCityName,
+		&cred.User.Email,
 		&cred.User.EmergencyContactName, &cred.User.EmergencyContactPhone,
 		&cred.User.AvatarURL, &cred.User.IsProfileComplete,
 		&cred.User.CreatedAt,
 		&cred.PasswordHash, &cred.FailedLoginAttempts, &lockedUntil,
 	)
 	if err != nil {
+		if !errors.Is(err, sql.ErrNoRows) {
+			log.Printf("[Auth WARN] FindUserCredentialsByEmail error: %v", err)
+		}
 		return nil, false
 	}
 	if lockedUntil.Valid {
@@ -175,10 +191,11 @@ func (r *postgresRepository) CreateUser(user models.User) error {
 	query := `
 		INSERT INTO users (
 			id, phone_number, full_name, role,
-			origin, email, emergency_contact_name, emergency_contact_phone,
+			origin, origin_province_id, origin_province_name, origin_city_id, origin_city_name,
+			email, emergency_contact_name, emergency_contact_phone,
 			avatar_url, is_profile_complete, created_at
 		)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
 		ON CONFLICT (id) DO UPDATE SET
 			full_name = EXCLUDED.full_name,
 			role = EXCLUDED.role,
@@ -192,7 +209,8 @@ func (r *postgresRepository) CreateUser(user models.User) error {
 	_, err := r.db.Exec(
 		query,
 		user.ID, user.PhoneNumber, user.FullName, user.Role,
-		user.Origin, user.Email, user.EmergencyContactName, user.EmergencyContactPhone,
+		user.Origin, user.OriginProvinceID, user.OriginProvinceName, user.OriginCityID, user.OriginCityName,
+		user.Email, user.EmergencyContactName, user.EmergencyContactPhone,
 		user.AvatarURL, user.IsProfileComplete, user.CreatedAt,
 	)
 	return err
@@ -215,12 +233,16 @@ func (r *postgresRepository) UpdateUserProfile(userID string, req UpdateProfileR
 		UPDATE users
 		SET full_name = COALESCE(NULLIF($2, ''), full_name),
 		    origin = COALESCE($3, origin),
-		    email = COALESCE($4, email),
-		    emergency_contact_name = COALESCE($5, emergency_contact_name),
-		    emergency_contact_phone = COALESCE($6, emergency_contact_phone),
-		    avatar_url = COALESCE($7, avatar_url),
+		    origin_province_id = COALESCE($4, origin_province_id),
+		    origin_province_name = COALESCE($5, origin_province_name),
+		    origin_city_id = COALESCE($6, origin_city_id),
+		    origin_city_name = COALESCE($7, origin_city_name),
+		    email = COALESCE($8, email),
+		    emergency_contact_name = COALESCE($9, emergency_contact_name),
+		    emergency_contact_phone = COALESCE($10, emergency_contact_phone),
+		    avatar_url = COALESCE($11, avatar_url),
 		    is_profile_complete = CASE
-		        WHEN $8::boolean IS NOT NULL THEN $8::boolean
+		        WHEN $12::boolean IS NOT NULL THEN $12::boolean
 		        ELSE (is_profile_complete OR NULLIF($2, '') IS NOT NULL)
 		    END
 		WHERE id = $1
@@ -229,6 +251,10 @@ func (r *postgresRepository) UpdateUserProfile(userID string, req UpdateProfileR
 		userID,
 		strings.TrimSpace(req.FullName),
 		trimmedPtr(req.Origin),
+		trimmedPtr(req.OriginProvinceID),
+		trimmedPtr(req.OriginProvinceName),
+		trimmedPtr(req.OriginCityID),
+		trimmedPtr(req.OriginCityName),
 		trimmedPtr(req.Email),
 		trimmedPtr(req.EmergencyContactName),
 		trimmedPtr(req.EmergencyContactPhone),
