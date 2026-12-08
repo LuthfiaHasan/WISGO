@@ -148,13 +148,12 @@ dialog::backdrop {
   border-collapse: separate;
   border-spacing: 0;
   width: 100%;
-  min-inline-size: 980px;
+  min-inline-size: 920px;
   --label-2: "Wilayah & Kategori";
-  --label-3: "4 Statistik Keputusan";
+  --label-3: "Jarak & Radius GPS";
   --label-4: "4 Indikator Medan";
-  --label-5: "Standar Tarif Perda";
-  --label-6: "Edukasi & Adat";
-  --label-7: "Tindakan";
+  --label-5: "Edukasi & Adat";
+  --label-6: "Tindakan";
 }
 
 .wisgo-table thead {
@@ -274,39 +273,16 @@ dialog::backdrop {
     color: #4A5248;
     margin-bottom: 0.25rem;
   }
-
-  .wisgo-table td:nth-child(7)::before {
-    content: var(--label-7) ": ";
-    font-weight: 700;
-    display: block;
-    font-size: 0.75rem;
-    color: #4A5248;
-    margin-bottom: 0.25rem;
-  }
 }
 
-/* Print stylesheet khusus untuk Cetak Plang Smart QR & Laporan Eksekutif Dispar */
+/* Print stylesheet khusus untuk Laporan Eksekutif */
 @media print {
   body * {
     visibility: hidden;
   }
-  #smart-qr-placard-print,
-  #smart-qr-placard-print *,
   #executive-report-print,
   #executive-report-print * {
     visibility: visible;
-  }
-  #smart-qr-placard-print {
-    position: fixed;
-    inset: 0;
-    width: 100%;
-    max-width: 100%;
-    margin: 0;
-    padding: 24px;
-    box-shadow: none !important;
-    background: #F6F3EC !important;
-    -webkit-print-color-adjust: exact;
-    print-color-adjust: exact;
   }
   #executive-report-print {
     position: absolute;

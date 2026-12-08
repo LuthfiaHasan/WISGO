@@ -1,47 +1,36 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
+  Compass,
   Search,
   MapPin,
-  Car,
-  Mountain,
-  Receipt,
   Sparkles,
   Plus,
   RefreshCw,
   Edit3,
   Trash2,
   Eye,
-  QrCode,
   ArrowUpDown,
   ArrowUp,
   ArrowDown,
-  Clock,
-  Navigation,
-  AlertTriangle,
   X,
-  Volume2,
-  Calendar,
-  TrendingUp,
-  Compass,
-  Inbox,
   MessageSquare,
-  CloudSun,
-  Building2,
-  UserCheck,
   Link2,
   ExternalLink,
   LocateFixed,
   FolderKanban,
   Award,
   Bell,
-  ShieldAlert,
+  Layers,
+  Radar,
+  Image as ImageIcon,
 } from 'lucide-react';
 import {
   Category,
-  CrowdLevel,
   Destination,
   DestinationOperationalStatus,
   DestinationTip,
+  DestinationTrail,
 } from '../types/contract';
 import {
   DEFAULT_NOTIFY_RADIUS_KM,
@@ -53,29 +42,32 @@ import {
 } from '../services/api';
 import { DiscoveryRadiusControl } from '../components/DiscoveryRadiusControl';
 import {
+  DEFAULT_CHECKIN_RADIUS_M,
+  OFFLINE_MAP_RADIUS_PRESETS,
   SUMBAR_REGENCIES,
   getCategorySvgPath,
   getRecommendedPointsForDifficulty,
   inferDifficultyFromTrekking,
+  summarizeFacilitiesList,
   toDestinationSlug,
 } from '../data/mockDestinations';
 import {
   CategoriesRepo,
   DestinationReportsRepo,
+  DestinationTrailsRepo,
+  NewTourRepo,
   NotifikasiRepo,
 } from '../services/dbRepository';
 import { TabCountBadge } from '../components/ui/StatusBadge';
 import { CategoryManagerModal } from '../components/CategoryManagerModal';
 import { DestinationReportsSubTab } from '../components/DestinationReportsSubTab';
-import { DestinationIconPicker } from '../components/DestinationIconPicker';
+import { DestinationTrailsSubTab } from '../components/DestinationTrailsSubTab';
 import {
   getDefaultIconKeyForCategory,
   resolveDestinationIconItem,
 } from '../data/destinationIcons';
-import { ImageDropzone } from '../components/ImageDropzone';
+import { MultiImageGalleryUploader } from '../components/MultiImageGalleryUploader';
 import { MinangDictionarySubTab } from '../components/MinangDictionarySubTab';
-import { CultureCalendarSubTab } from '../components/CultureCalendarSubTab';
-import { GaodeRankingSubTab } from '../components/GaodeRankingSubTab';
 import { UgcSubmissionsSubTab } from '../components/UgcSubmissionsSubTab';
 import { TouristReviewsSubTab } from '../components/TouristReviewsSubTab';
 
@@ -93,37 +85,12 @@ interface DestinationsPageProps {
     dest: Destination,
     toastMessage: string
   ) => Promise<void> | void;
-  onOpenTariffManager: (destId: string) => void;
-  onOpenSmartQRModal: (dest: Destination) => void;
   showToast?: (message: string, type?: 'success' | 'info' | 'warning' | 'error') => void;
 }
 
-type SortColumn = 'name' | 'city_regency' | 'distance' | 'price';
+type SortColumn = 'name' | 'city_regency' | 'checkin_radius';
 type SortDirection = 'ascending' | 'descending';
 type EditorTabKey = 'A' | 'B' | 'C';
-
-const PADANG_CENTER_LAT = -0.9471;
-const PADANG_CENTER_LNG = 100.4172;
-
-// Rumus identik dengan backend/internal/modules/destination/repository.go (faktor jalan berliku Sumbar 1.32x, kecepatan rata-rata 38 km/jam)
-function estimateFromPadang(lat: number, lng: number): { distance_km: number; travel_time_min: number } {
-  if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
-    return { distance_km: 0, travel_time_min: 10 };
-  }
-  const earthRadiusKm = 6371.0;
-  const dLat = ((lat - PADANG_CENTER_LAT) * Math.PI) / 180.0;
-  const dLng = ((lng - PADANG_CENTER_LNG) * Math.PI) / 180.0;
-  const a =
-    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-    Math.cos((PADANG_CENTER_LAT * Math.PI) / 180.0) *
-      Math.cos((lat * Math.PI) / 180.0) *
-      Math.sin(dLng / 2) *
-      Math.sin(dLng / 2);
-  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-  const distance_km = Math.round(earthRadiusKm * c * 1.32 * 10) / 10;
-  const travel_time_min = Math.max(10, Math.round((distance_km / 38.0) * 60));
-  return { distance_km, travel_time_min };
-}
 
 const collator = new Intl.Collator('id', {
   numeric: true,
@@ -132,9 +99,8 @@ const collator = new Intl.Collator('id', {
 
 export type DestinationsSubTab =
   | 'directory'
+  | 'trails'
   | 'minang_dictionary'
-  | 'culture_calendar'
-  | 'gaode_ranking'
   | 'ugc_submissions'
   | 'reviews_moderation'
   | 'closure_reports';
@@ -146,15 +112,12 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
   onRefresh,
   onSaveDestination,
   onDeleteDestination,
-  onOpenTariffManager,
-  onOpenSmartQRModal,
   showToast = () => { },
 }) => {
   const [activeSubTab, setActiveSubTab] = useState<DestinationsSubTab>('directory');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedRegency, setSelectedRegency] = useState<string>('Semua Kab/Kota');
   const [selectedCategory, setSelectedCategory] = useState<string>('Semua Kategori');
-  const [selectedCrowd, setSelectedCrowd] = useState<string>('Semua');
 
   const [sortCol, setSortCol] = useState<SortColumn>('name');
   const [sortDir, setSortDir] = useState<SortDirection>('ascending');
@@ -185,13 +148,35 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
   const [destCategories, setDestCategories] = useState<Category[]>(() =>
     CategoriesRepo.getByModule('destination')
   );
+  const [masterFacilities, setMasterFacilities] = useState<Category[]>(() =>
+    CategoriesRepo.getByModule('facility')
+  );
   const [showCategoryModal, setShowCategoryModal] = useState<boolean>(false);
+  const [categoryModalTab, setCategoryModalTab] = useState<'destination' | 'facility'>('destination');
+  const [trailsList, setTrailsList] = useState<DestinationTrail[]>(() =>
+    DestinationTrailsRepo.getAll()
+  );
   const [sendNewPopupNotif, setSendNewPopupNotif] = useState<boolean>(true);
   const [notifScope, setNotifScope] = useState<'province' | 'radius'>('province');
   const [notifRadiusKm, setNotifRadiusKm] = useState<number>(50);
-  const [highlightDays, setHighlightDays] = useState<number>(14);
+  const NEW_HIGHLIGHT_DAYS = 14;
+  const isDestinationNewActive = (dest: Destination): boolean => {
+    if (!dest.is_new_highlight) return false;
+    if (!dest.new_until) return true;
+    const expiry = new Date(dest.new_until).getTime();
+    return Number.isFinite(expiry) ? expiry > Date.now() : true;
+  };
+  const getRemainingNewDays = (dest: Destination): number | null => {
+    if (!dest.is_new_highlight || !dest.new_until) return null;
+    const diffMs = new Date(dest.new_until).getTime() - Date.now();
+    if (!Number.isFinite(diffMs) || diffMs <= 0) return 0;
+    return Math.ceil(diffMs / (24 * 60 * 60 * 1000));
+  };
   const pendingClosureCount = useMemo(
-    () => DestinationReportsRepo.getAll().filter((r) => r.status === 'pending').length,
+    () =>
+      DestinationReportsRepo.getAll().filter(
+        (r) => r.status === 'pending' || r.status === 'PENDING_REVIEW'
+      ).length,
     [destinations, activeSubTab]
   );
 
@@ -272,10 +257,8 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
         (item.category || '').toLowerCase().includes(q) ||
         item.city_regency.toLowerCase().includes(q) ||
         item.description.toLowerCase().includes(q) ||
-        item.tariffs?.some(
-          (t) =>
-            t.item_name.toLowerCase().includes(q) ||
-            t.regulation_ref.toLowerCase().includes(q)
+        (item.medan_indicator?.facilities_list || []).some((f) =>
+          f.toLowerCase().includes(q)
         );
 
       const matchesRegency =
@@ -284,102 +267,35 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
       const matchesCategory =
         selectedCategory === 'Semua Kategori' || item.category === selectedCategory;
 
-      const matchesCrowd =
-        selectedCrowd === 'Semua' || item.crowd_level === selectedCrowd;
-
-      return matchesSearch && matchesRegency && matchesCategory && matchesCrowd;
+      return matchesSearch && matchesRegency && matchesCategory;
     });
 
     const factor = sortDir === 'ascending' ? 1 : -1;
     return [...filtered].sort((a, b) => {
       if (sortCol === 'name') return factor * collator.compare(a.name, b.name);
       if (sortCol === 'city_regency') return factor * collator.compare(a.city_regency, b.city_regency);
-      if (sortCol === 'distance') return factor * ((a.distance_km ?? 0) - (b.distance_km ?? 0));
-      if (sortCol === 'price') {
-        const priceA = a.tariffs?.[0]?.price ?? a.estimated_cost ?? 0;
-        const priceB = b.tariffs?.[0]?.price ?? b.estimated_cost ?? 0;
-        return factor * (priceA - priceB);
+      if (sortCol === 'checkin_radius') {
+        return factor * ((a.checkin_radius_m ?? DEFAULT_CHECKIN_RADIUS_M) - (b.checkin_radius_m ?? DEFAULT_CHECKIN_RADIUS_M));
       }
       return 0;
     });
-  }, [destinations, searchQuery, selectedRegency, selectedCategory, selectedCrowd, sortCol, sortDir]);
+  }, [destinations, searchQuery, selectedRegency, selectedCategory, sortCol, sortDir]);
 
   const stats = useMemo(() => {
     const total = destinations.length;
-    const weatherSafe = destinations.filter(
-      (d) => (d.weather_status || d.weather?.weather_status || 'Aman') === 'Aman'
-    ).length;
-    const weatherAlert = total - weatherSafe;
     const uniqueRegencies = new Set(destinations.map((d) => d.city_regency)).size;
-    const totalTariffItems = destinations.reduce(
-      (acc, d) => acc + (d.tariffs?.length || 0),
-      0
-    );
-    return { total, weatherSafe, weatherAlert, uniqueRegencies, totalTariffItems };
-  }, [destinations]);
-
-  const formatRupiah = (amount: number) => {
-    if (amount === 0) return 'Gratis (Rp 0)';
-    return new Intl.NumberFormat('id-ID', {
-      style: 'currency',
-      currency: 'IDR',
-      maximumFractionDigits: 0,
-    }).format(amount);
-  };
-
-  const formatDuration = (minutes?: number) => {
-    if (!minutes) return '± 45 menit';
-    const hrs = Math.floor(minutes / 60);
-    const mins = minutes % 60;
-    if (hrs === 0) return `${mins} menit`;
-    if (mins === 0) return `${hrs} jam`;
-    return `${hrs}j ${mins}m`;
-  };
-
-  const renderCrowdBadge = (level: CrowdLevel | string) => {
-    if (level === 'Sepi') {
-      return (
-        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-[#1E9E5A] text-white">
-          <span className="w-1.5 h-1.5 rounded-full bg-white" />
-          Sepi
-        </span>
-      );
-    }
-    if (level === 'Ramai') {
-      return (
-        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-[#F26B4B] text-white">
-          <span className="w-1.5 h-1.5 rounded-full bg-white" />
-          Ramai
-        </span>
-      );
-    }
-    return (
-      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-[#E4E9DA] text-[#1B1F1A] border border-[#234B24]/25">
-        <span className="w-1.5 h-1.5 rounded-full bg-[#234B24]" />
-        Sedang
-      </span>
-    );
-  };
-
-  const renderWeatherBadge = (dest: Destination) => {
-    const status = dest.weather_status || dest.weather?.weather_status || 'Aman';
-    const temp = dest.weather?.temperature_c ?? 26;
-    const cond = dest.weather?.condition || 'Cerah Berawan';
-    const isWarn = status !== 'Aman';
-    return (
-      <span
-        className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full ${isWarn
-            ? 'bg-amber-100 text-amber-800 border border-amber-300'
-            : 'bg-sky-50 text-sky-800 border border-sky-200'
-          }`}
-      >
-        <CloudSun className="w-3 h-3 shrink-0" aria-hidden="true" />
-        <span>
-          {temp}°C · {cond}
-        </span>
-      </span>
-    );
-  };
+    const multiPhotoCount = destinations.filter(
+      (d) => (d.gallery_images?.length || 0) > 0
+    ).length;
+    const guideRequiredTrails = trailsList.filter((t) => t.guide_required).length;
+    return {
+      total,
+      uniqueRegencies,
+      multiPhotoCount,
+      trailsCount: trailsList.length,
+      guideRequiredTrails,
+    };
+  }, [destinations, trailsList]);
 
   const renderSortIcon = (col: SortColumn) => {
     if (sortCol !== col) {
@@ -481,15 +397,12 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
   ) => {
     const lat = Number(rawLat.toFixed(6));
     const lng = Number(rawLng.toFixed(6));
-    const est = estimateFromPadang(lat, lng);
     setEditingDest((prev) =>
       prev
         ? {
             ...prev,
             latitude: lat,
             longitude: lng,
-            distance_km: est.distance_km,
-            travel_time_min: est.travel_time_min,
           }
         : prev
     );
@@ -506,7 +419,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
       );
     }
 
-    const baseMsg = `${opts.prefix}: ${lat}, ${lng} (±${est.distance_km} km / ${est.travel_time_min} mnt dari Padang)`;
+    const baseMsg = `${opts.prefix}: ${lat}, ${lng}`;
     if (warnings.length > 0) {
       setMapsPasteStatus({ type: 'warning', text: `${baseMsg}. Perhatian: ${warnings.join(' ')}` });
     } else {
@@ -524,7 +437,6 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
       });
       return;
     }
-
     let sourceText = raw;
     let parsed = parseCoordinatesFromText(sourceText);
 
@@ -611,17 +523,17 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
     setMapsPasteStatus(null);
     const defaultLat = -0.3056;
     const defaultLng = 100.3692;
-    const defaultEst = estimateFromPadang(defaultLat, defaultLng);
     const firstCat = destCategories[0];
     const defaultIcon = resolveDestinationIconItem(
-      getDefaultIconKeyForCategory(firstCat?.name || 'Alam & Geopark')
+      getDefaultIconKeyForCategory(firstCat?.name || 'Gunung & Alam')
     );
+    const defaultFacilities = ['Area Parkir', 'Toilet Bersih', 'Musholla'];
     setEditingDest({
       id: newId,
       slug: '',
       name: '',
       category_id: firstCat?.id || 'cat-alam-geopark',
-      category: firstCat?.name || 'Alam & Geopark',
+      category: firstCat?.name || 'Gunung & Alam',
       icon_key: defaultIcon.key,
       icon_asset: defaultIcon.mobileAssetPath,
       city_regency: 'Kota Bukittinggi',
@@ -631,22 +543,18 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
       elevation_m: 930,
       cover_image:
         'https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=900&q=80',
-      crowd_level: 'Sepi',
-      distance_km: defaultEst.distance_km,
-      travel_time_min: defaultEst.travel_time_min,
-      estimated_cost: 15000,
-      ticket_price_summary: 'Rp 15.000 / orang',
+      gallery_images: [],
+      checkin_radius_m: DEFAULT_CHECKIN_RADIUS_M,
       is_hidden_gem: false,
-      qr_placard_code: `WISGO-${newId.toUpperCase()}`,
       opening_hours: '08:00 - 18:00 WIB',
       province: 'Sumatera Barat',
       province_code: '13',
       operational_status: 'active',
       is_new_highlight: true,
-      offline_radius_m: 1000,
+      offline_radius_km: 15,
+      offline_radius_m: 15000,
       difficulty: 'Easy',
       checkin_points: 50,
-      weather_status: 'Aman',
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
       medan_indicator: {
@@ -654,25 +562,12 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
         destination_id: newId,
         vehicle_access: 'Mobil OK',
         trekking_level: 'Mudah (Datar)',
-        facilities: 'Toilet, Musala & Parkir Lengkap',
+        facilities_list: defaultFacilities,
+        facilities: summarizeFacilitiesList(defaultFacilities),
         guide_need: 'Mandiri',
         terrain_note: 'Akses jalan beraspal baik, ramah keluarga, mobil pribadi, dan bus pariwisata.',
         readiness_notes: 'Akses jalan beraspal baik, ramah keluarga, mobil pribadi, dan bus pariwisata.',
       },
-      tariffs: [
-        {
-          id: `trf-${newId}-1`,
-          destination_id: newId,
-          category_id: 'cat-trf-tiket',
-          item_name: 'Tiket Masuk Kawasan Dewasa',
-          category: 'Tiket Masuk',
-          price: 15000,
-          fair_price_min: 15000,
-          fair_price_max: 15000,
-          unit: 'per orang',
-          regulation_ref: 'Perda Kab/Kota Tahun 2024',
-        },
-      ],
       tips: [
         {
           id: `tip-${newId}-1`,
@@ -712,6 +607,9 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
       dest.name
     );
     const rules = dest.tips && dest.tips.length > 0 ? dest.tips : dest.aturan_destinasi || [];
+    const existingFacilitiesList = Array.isArray(dest.medan_indicator?.facilities_list)
+      ? dest.medan_indicator.facilities_list
+      : [];
     setEditingDest({
       ...dest,
       category: matchedCat?.name || dest.category,
@@ -720,21 +618,20 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
       icon_asset: resolvedIcon.mobileAssetPath,
       difficulty: resolvedDiff,
       checkin_points: dest.checkin_points ?? getRecommendedPointsForDifficulty(resolvedDiff),
+      checkin_radius_m: dest.checkin_radius_m ?? DEFAULT_CHECKIN_RADIUS_M,
+      gallery_images: dest.gallery_images || [],
       slug: dest.slug || toDestinationSlug(dest.name),
       distance_km: dest.distance_km ?? 30,
-      travel_time_min: dest.travel_time_min ?? 60,
-      estimated_cost: dest.estimated_cost ?? dest.tariffs?.[0]?.price ?? 15000,
-      ticket_price_summary:
-        dest.ticket_price_summary ||
-        (dest.tariffs?.[0]
-          ? `${formatRupiah(dest.tariffs[0].price)} / ${dest.tariffs[0].unit.replace('per ', '')}`
-          : formatRupiah(dest.estimated_cost ?? 0)),
       medan_indicator: {
         id: dest.medan_indicator?.id || `med-${dest.id}`,
         destination_id: dest.id,
         vehicle_access: dest.medan_indicator?.vehicle_access || 'Mobil OK',
         trekking_level: dest.medan_indicator?.trekking_level || 'Mudah (Datar)',
-        facilities: dest.medan_indicator?.facilities || 'Toilet, Musala & Parkir Lengkap',
+        facilities_list: existingFacilitiesList,
+        facilities:
+          existingFacilitiesList.length > 0
+            ? summarizeFacilitiesList(existingFacilitiesList)
+            : dest.medan_indicator?.facilities || 'Belum Ada',
         guide_need: dest.medan_indicator?.guide_need || 'Mandiri',
         terrain_note:
           dest.medan_indicator?.terrain_note ||
@@ -859,8 +756,25 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
         editingDest.is_hidden_gem
       );
     const highlightUntilIso = editingDest.is_new_highlight
-      ? new Date(Date.now() + highlightDays * 24 * 60 * 60 * 1000).toISOString()
+      ? editingDest.new_until && !isNewDest && new Date(editingDest.new_until).getTime() > Date.now()
+        ? editingDest.new_until
+        : new Date(Date.now() + NEW_HIGHLIGHT_DAYS * 24 * 60 * 60 * 1000).toISOString()
       : undefined;
+
+    const finalFacilitiesList = Array.from(
+      new Set((editingDest.medan_indicator?.facilities_list || []).filter(Boolean))
+    );
+    const resolvedRadiusM = Math.min(
+      1000,
+      Math.max(50, Math.round(editingDest.checkin_radius_m || DEFAULT_CHECKIN_RADIUS_M))
+    );
+    const cleanGallery = Array.from(
+      new Set(
+        (editingDest.gallery_images || []).filter(
+          (u) => Boolean(u && u.trim()) && u !== editingDest.cover_image
+        )
+      )
+    );
 
     const finalDest: Destination = {
       ...editingDest,
@@ -872,13 +786,24 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
       operational_status: editingDest.operational_status || 'active',
       is_new_highlight: Boolean(editingDest.is_new_highlight),
       new_until: highlightUntilIso,
-      offline_radius_m: editingDest.offline_radius_m || 1000,
+      checkin_radius_m: resolvedRadiusM,
+      gallery_images: cleanGallery,
+      offline_radius_km: editingDest.offline_radius_km || 15,
+      offline_radius_m:
+        editingDest.offline_radius_m || (editingDest.offline_radius_km || 15) * 1000,
       difficulty: resolvedDiff,
       checkin_points:
         editingDest.checkin_points && editingDest.checkin_points > 0
           ? Math.round(editingDest.checkin_points)
           : getRecommendedPointsForDifficulty(resolvedDiff),
       slug: editingDest.slug || toDestinationSlug(editingDest.name),
+      medan_indicator: editingDest.medan_indicator
+        ? {
+            ...editingDest.medan_indicator,
+            facilities_list: finalFacilitiesList,
+            facilities: summarizeFacilitiesList(finalFacilitiesList),
+          }
+        : undefined,
       aturan_destinasi: editingDest.tips,
       updated_at: new Date().toISOString(),
     };
@@ -965,6 +890,23 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
     setEditingDest({ ...editingDest, tips: updated });
   };
 
+  const handleToggleFacility = (facilityName: string) => {
+    if (!editingDest || !editingDest.medan_indicator) return;
+    const current = editingDest.medan_indicator.facilities_list || [];
+    const exists = current.some((f) => f.toLowerCase() === facilityName.toLowerCase());
+    const nextList = exists
+      ? current.filter((f) => f.toLowerCase() !== facilityName.toLowerCase())
+      : [...current, facilityName];
+    setEditingDest({
+      ...editingDest,
+      medan_indicator: {
+        ...editingDest.medan_indicator,
+        facilities_list: nextList,
+        facilities: summarizeFacilitiesList(nextList),
+      },
+    });
+  };
+
   return (
     <div className="space-y-6 no-print">
       <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
@@ -973,7 +915,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
             Manajemen Destinasi Wisata &amp; Kesiapan Medan
           </h1>
           <p className="text-xs text-[#4A5248] mt-0.5">
-            5 Master Kategori, 4 Indikator Medan, Pantauan Cuaca Open-Meteo, Kamus Minang, Kalender Budaya, dan Gaode Ranking.
+            Master Kategori &amp; Fasilitas, Radius Check-In GPS, Jalur Trekking Peta Offline, Multi-Foto, dan Kamus Audio Minang.
           </p>
         </div>
 
@@ -995,11 +937,25 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
             <>
               <button
                 type="button"
-                onClick={() => setShowCategoryModal(true)}
+                onClick={() => {
+                  setCategoryModalTab('destination');
+                  setShowCategoryModal(true);
+                }}
                 className="min-h-[40px] px-3.5 py-2 rounded-xl bg-white border border-[#234B24]/20 hover:bg-[#F6F3EC] text-[#234B24] font-bold text-xs flex items-center gap-2 shadow-sm transition duration-200"
               >
                 <FolderKanban className="w-3.5 h-3.5 text-[#234B24]" aria-hidden="true" />
-                <span>Kelola Kategori ({destCategories.length})</span>
+                <span>Master Kategori ({destCategories.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setCategoryModalTab('facility');
+                  setShowCategoryModal(true);
+                }}
+                className="min-h-[40px] px-3.5 py-2 rounded-xl bg-white border border-[#234B24]/20 hover:bg-[#F6F3EC] text-[#234B24] font-bold text-xs flex items-center gap-2 shadow-sm transition duration-200"
+              >
+                <Layers className="w-3.5 h-3.5 text-[#234B24]" aria-hidden="true" />
+                <span>Master Fasilitas ({masterFacilities.length})</span>
               </button>
               <button
                 type="button"
@@ -1021,15 +977,14 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
         {(
           [
             { key: 'directory', label: 'Direktori Destinasi', icon: <img src="/assets/icons/ikon-kategori/cat_wisata.png" alt="" className="w-4 h-4 object-contain shrink-0" />, count: destinations.length, highlight: 'none' as const },
+            { key: 'trails', label: 'Jalur Trekking Offline', icon: <Compass className="w-3.5 h-3.5" />, count: trailsList.length, highlight: 'none' as const },
             { key: 'minang_dictionary', label: 'Kamus Audio Minang', icon: <img src="/assets/icons/ikon-kategori/cat_kamus.png" alt="" className="w-4 h-4 object-contain shrink-0" /> },
-            { key: 'culture_calendar', label: 'Kalender Budaya', icon: <img src="/assets/icons/ikon-kategori/cat_event.png" alt="" className="w-4 h-4 object-contain shrink-0" /> },
-            { key: 'gaode_ranking', label: 'Gaode Ranking', icon: <TrendingUp className="w-3.5 h-3.5" /> },
             {
               key: 'ugc_submissions',
               label: 'Usulan Destinasi',
               icon: <img src="/assets/icons/ikon-kategori/cat_usul.png" alt="" className="w-4 h-4 object-contain shrink-0" />,
             },
-            { key: 'reviews_moderation', label: 'Ulasan & Kondisi Lapangan', icon: <MessageSquare className="w-3.5 h-3.5" /> },
+            { key: 'reviews_moderation', label: 'Ulasan Wisatawan', icon: <MessageSquare className="w-3.5 h-3.5" /> },
             {
               key: 'closure_reports',
               label: 'Laporan Penutupan',
@@ -1076,7 +1031,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                   {stats.total}
                 </span>
                 <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#1E9E5A]/15 text-[#1E9E5A]">
-                  5 Master Kategori
+                  {destCategories.length} Kategori
                 </span>
               </div>
               <p className="mt-1 text-xs text-[#4A5248]">
@@ -1086,54 +1041,58 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
 
             <div className="bg-white p-4 sm:p-5 rounded-2xl border border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.05)] flex flex-col justify-between">
               <div className="text-xs font-bold uppercase tracking-wider text-[#4A5248]">
-                Pantauan Cuaca Live
+                Jalur Trekking Offline
               </div>
               <div className="mt-2 flex items-baseline justify-between">
-                <span className="text-2xl sm:text-3xl font-extrabold text-[#0284C7]">
-                  {stats.weatherSafe} Aman
+                <span className="text-2xl sm:text-3xl font-extrabold text-[#234B24]">
+                  {stats.trailsCount} Jalur
                 </span>
-                <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-sky-100 text-sky-800">
-                  Open-Meteo Live
-                </span>
+                <button
+                  type="button"
+                  onClick={() => setActiveSubTab('trails')}
+                  className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#E4E9DA] text-[#234B24] hover:bg-[#CFD8BE] transition"
+                >
+                  Kelola Rute
+                </button>
               </div>
               <p className="mt-1 text-xs text-[#4A5248]">
-                {stats.weatherAlert > 0
-                  ? `${stats.weatherAlert} lokasi berstatus Waspada Hujan / Siaga`
-                  : 'Seluruh kawasan wisata terpantau cerah berawan'}
+                {stats.guideRequiredTrails > 0
+                  ? `${stats.guideRequiredTrails} jalur wajib pemandu · siap navigasi tanpa sinyal`
+                  : 'Rute jalan kaki terkurasi untuk peta offline mobile'}
               </p>
             </div>
 
             <div className="bg-white p-4 sm:p-5 rounded-2xl border border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.05)] flex flex-col justify-between">
               <div className="text-xs font-bold uppercase tracking-wider text-[#4A5248]">
-                Komponen Tarif Resmi Perda
+                Master Fasilitas &amp; Galeri
               </div>
               <div className="mt-2 flex items-baseline justify-between">
                 <span className="text-2xl sm:text-3xl font-extrabold text-[#1B1F1A]">
-                  {stats.totalTariffItems}
+                  {masterFacilities.length}
                 </span>
-                <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#F26B4B]/15 text-[#D95637]">
-                  Fair-Price Barometer
+                <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#E4E9DA] text-[#234B24]">
+                  {stats.multiPhotoCount} Multi-Foto
                 </span>
               </div>
               <p className="mt-1 text-xs text-[#4A5248]">
-                Tercetak pada Plang Smart QR di tiap gerbang kawasan
+                Opsi fasilitas dinamis &amp; galeri multi-foto sinkron mobile
               </p>
             </div>
 
             <div className="bg-white p-4 sm:p-5 rounded-2xl border border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.05)] flex flex-col justify-between">
               <div className="text-xs font-bold uppercase tracking-wider text-[#234B24]">
-                Pemetaan Kesiapan Medan
+                Check-In Berbasis GPS
               </div>
               <div className="mt-2 flex items-baseline justify-between">
                 <span className="text-2xl sm:text-3xl font-extrabold text-[#234B24]">
-                  4 Indikator
+                  Radius GPS
                 </span>
                 <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#234B24] text-[#F6F3EC]">
-                  Standar Lapangan
+                  4 Indikator Medan
                 </span>
               </div>
               <p className="mt-1 text-xs text-[#4A5248]">
-                Kendaraan, Trekking, Fasilitas &amp; Pemandu Lokal
+                Validasi kunjungan &amp; Challenge lokasi terdekat otomatis
               </p>
             </div>
           </section>
@@ -1153,7 +1112,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                   htmlFor="search-destination"
                   className="text-xs font-bold text-[#1B1F1A]"
                 >
-                  Cari Destinasi, Kategori, atau Regulasi Perda
+                  Cari Destinasi, Kategori, atau Fasilitas
                 </label>
                 <div className="relative w-full">
                   <Search
@@ -1166,7 +1125,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                     type="search"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Ketik nama destinasi, kabupaten, atau nomor Perda..."
+                    placeholder="Ketik nama destinasi, kabupaten, kategori, atau fasilitas..."
                     className="w-full min-h-[48px] pl-10 pr-4 py-2.5 rounded-2xl bg-[#F6F3EC] border border-[#CFD8BE] text-sm text-[#1B1F1A] font-medium"
                   />
                 </div>
@@ -1190,9 +1149,9 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                 </select>
               </div>
 
-              <div className="w-full sm:w-48 shrink-0 flex flex-col items-start gap-1.5">
+              <div className="w-full sm:w-52 shrink-0 flex flex-col items-start gap-1.5">
                 <label htmlFor="filter-category" className="text-xs font-bold text-[#1B1F1A]">
-                  5 Master Kategori
+                  Master Kategori
                 </label>
                 <select
                   id="filter-category"
@@ -1207,25 +1166,6 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                     </option>
                   ))}
                 </select>
-              </div>
-
-              <div className="shrink-0 flex flex-col items-start gap-1.5">
-                <span className="text-xs font-bold text-[#1B1F1A]">Keramaian</span>
-                <div className="flex items-center gap-1 bg-[#F6F3EC] p-1 rounded-2xl border border-[#CFD8BE] min-h-[48px]">
-                  {(['Semua', 'Sepi', 'Sedang', 'Ramai'] as const).map((lvl) => (
-                    <button
-                      key={lvl}
-                      type="button"
-                      onClick={() => setSelectedCrowd(lvl)}
-                      className={`shrink-0 whitespace-nowrap py-2 px-3 rounded-xl text-xs font-bold transition min-h-[40px] ${selectedCrowd === lvl
-                          ? 'bg-[#234B24] text-[#F6F3EC] shadow-sm'
-                          : 'text-[#1B1F1A] hover:bg-[#E4E9DA]/60'
-                        }`}
-                    >
-                      {lvl}
-                    </button>
-                  ))}
-                </div>
               </div>
             </form>
 
@@ -1243,15 +1183,13 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
 
                 {(searchQuery ||
                   selectedRegency !== 'Semua Kab/Kota' ||
-                  selectedCategory !== 'Semua Kategori' ||
-                  selectedCrowd !== 'Semua') && (
+                  selectedCategory !== 'Semua Kategori') && (
                     <button
                       type="button"
                       onClick={() => {
                         setSearchQuery('');
                         setSelectedRegency('Semua Kab/Kota');
                         setSelectedCategory('Semua Kategori');
-                        setSelectedCrowd('Semua');
                       }}
                       className="text-xs font-bold text-[#F26B4B] hover:underline"
                     >
@@ -1285,7 +1223,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                 id="destinations-table-caption"
                 className="p-4 lg:px-6 text-left font-bold text-xs uppercase tracking-wider text-[#234B24] bg-[#F6F3EC]/70 border-b border-[#234B24]/8"
               >
-                Direktori Resmi Destinasi Wisata Sumatera Barat — Sinkron 5 Master Kategori &amp; 4 Indikator Medan
+                Direktori Resmi Destinasi Wisata Sumatera Barat — Master Kategori, Fasilitas &amp; Radius Check-In GPS
               </caption>
               <thead className="bg-[#F6F3EC]/90 text-[#234B24] text-[11px] font-extrabold uppercase tracking-wider border-b border-[#234B24]/10">
                 <tr>
@@ -1294,7 +1232,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                       type="button"
                       onClick={() => handleSortClick('name', 'Nama Destinasi')}
                     >
-                      <span>Destinasi Wisata &amp; Cuaca</span>
+                      <span>Destinasi Wisata</span>
                       {renderSortIcon('name')}
                     </button>
                   </th>
@@ -1307,26 +1245,17 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                       {renderSortIcon('city_regency')}
                     </button>
                   </th>
-                  <th scope="col" aria-sort={sortCol === 'distance' ? sortDir : undefined}>
+                  <th scope="col" aria-sort={sortCol === 'checkin_radius' ? sortDir : undefined}>
                     <button
                       type="button"
-                      onClick={() => handleSortClick('distance', '4 Statistik Keputusan')}
+                      onClick={() => handleSortClick('checkin_radius', 'Radius Check-In GPS')}
                     >
-                      <span>4 Statistik Keputusan</span>
-                      {renderSortIcon('distance')}
+                      <span>Check-In &amp; Peta Offline</span>
+                      {renderSortIcon('checkin_radius')}
                     </button>
                   </th>
                   <th scope="col" className="py-3.5 px-4 font-bold">
                     4 Indikator Kesiapan Medan
-                  </th>
-                  <th scope="col" aria-sort={sortCol === 'price' ? sortDir : undefined}>
-                    <button
-                      type="button"
-                      onClick={() => handleSortClick('price', 'Standar Tarif Resmi Perda')}
-                    >
-                      <span>Standar Tarif Perda</span>
-                      {renderSortIcon('price')}
-                    </button>
                   </th>
                   <th scope="col" className="py-3.5 px-4 font-bold">
                     Tips Menjaga Tempat
@@ -1339,8 +1268,8 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
               <tbody className="divide-y divide-[#E4E9DA]">
                 {filteredAndSortedDestinations.map((dest) => {
                   const medan = dest.medan_indicator;
-                  const primaryTariff = dest.tariffs?.[0];
                   const primaryTip = dest.tips?.[0] || dest.aturan_destinasi?.[0];
+                  const extraPhotosCount = dest.gallery_images?.length || 0;
 
                   return (
                     <tr key={dest.id} className="hover:bg-[#FAF8F3] transition-colors align-top">
@@ -1349,12 +1278,19 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                         className="py-5 px-5 font-bold text-[#1B1F1A] min-w-[260px] border-r border-[#234B24]/10/60"
                       >
                         <div className="flex items-start gap-3.5">
-                          <img
-                            src={dest.cover_image}
-                            alt=""
-                            loading="lazy"
-                            className="w-16 h-16 rounded-2xl object-cover shrink-0 bg-[#E4E9DA] shadow-sm"
-                          />
+                          <div className="relative w-16 h-16 shrink-0">
+                            <img
+                              src={dest.cover_image}
+                              alt=""
+                              loading="lazy"
+                              className="w-16 h-16 rounded-2xl object-cover bg-[#E4E9DA] shadow-sm"
+                            />
+                            {extraPhotosCount > 0 && (
+                              <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded-md bg-black/75 text-white text-[9px] font-bold inline-flex items-center gap-0.5">
+                                <ImageIcon className="w-2.5 h-2.5" />+{extraPhotosCount}
+                              </span>
+                            )}
+                          </div>
                           <div className="min-w-0 space-y-1">
                             <div className="flex flex-wrap items-center gap-1.5">
                               <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded bg-[#E4E9DA] text-[#234B24]">
@@ -1368,9 +1304,6 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                             </div>
                             <div className="text-sm font-extrabold text-[#1B1F1A] leading-snug">
                               {dest.name}
-                            </div>
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              {renderWeatherBadge(dest)}
                             </div>
                             {dest.contributors && dest.contributors.length > 0 ? (
                               <div className="text-[10px] font-bold text-[#234B24] bg-[#E4E9DA]/80 border border-[#CFD8BE] rounded-lg px-2 py-0.5 inline-block">
@@ -1392,11 +1325,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                         </div>
                         <div className="mt-1.5 flex items-center gap-1.5">
                           <img
-                            src={
-                              dest.icon_key
-                                ? resolveDestinationIconItem(dest.icon_key, dest.category, dest.name).webPath
-                                : resolveCategoryIcon(dest.category_id, dest.category)
-                            }
+                            src={resolveCategoryIcon(dest.category_id, dest.category)}
                             alt={dest.category}
                             className="w-6 h-6 shrink-0 object-contain"
                           />
@@ -1406,11 +1335,21 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                         </div>
                         <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                           {renderPointsBadge(dest)}
-                          {dest.is_new_highlight && (
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-[#F26B4B]/15 text-[#D95637] border border-[#F26B4B]/30">
-                              Lokasi Baru
-                            </span>
-                          )}
+                          {isDestinationNewActive(dest) && (() => {
+                            const remDays = getRemainingNewDays(dest);
+                            return (
+                              <span
+                                title={
+                                  dest.new_until
+                                    ? `Highlight Lokasi Baru otomatis berakhir pada ${new Date(dest.new_until).toLocaleDateString('id-ID')}`
+                                    : 'Highlight Lokasi Baru (14 hari)'
+                                }
+                                className="px-2 py-0.5 rounded-full text-[10px] font-black bg-[#F26B4B]/15 text-[#D95637] border border-[#F26B4B]/30"
+                              >
+                                Lokasi Baru{remDays ? ` (${remDays} hr)` : ' (14 hr)'}
+                              </span>
+                            );
+                          })()}
                           {dest.operational_status === 'temporarily_closed' && (
                             <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-100 text-amber-900 border border-amber-300">
                               Tutup Sementara
@@ -1429,49 +1368,38 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                         )}
                       </td>
 
-                      <td className="py-5 px-4 min-w-[205px]" data-value={dest.distance_km ?? 0}>
-                        <div className="mb-2 flex items-center gap-1.5">
-                          <img
-                            src="/assets/icons/ikon-detail/det_keramaian.png"
-                            alt=""
-                            className="w-4 h-4 object-contain shrink-0"
-                          />
-                          {renderCrowdBadge(dest.crowd_level)}
-                        </div>
+                      <td className="py-5 px-4 min-w-[200px]" data-value={dest.checkin_radius_m ?? DEFAULT_CHECKIN_RADIUS_M}>
                         <div className="space-y-1.5 text-xs text-[#4A5248]">
                           <div className="flex items-center gap-1.5">
-                            <img
-                              src="/assets/icons/ikon-detail/det_jarak.png"
-                              alt=""
-                              className="w-4 h-4 object-contain shrink-0"
-                            />
+                            <Radar className="w-4 h-4 text-[#234B24] shrink-0" aria-hidden="true" />
                             <span>
-                              Jarak: <strong className="text-[#1B1F1A]">{dest.distance_km} km</strong>
-                            </span>
-                          </div>
-                          <div className="flex items-center gap-1.5">
-                            <img
-                              src="/assets/icons/ikon-detail/det_waktu.png"
-                              alt=""
-                              className="w-4 h-4 object-contain shrink-0"
-                            />
-                            <span>
-                              Tempuh:{' '}
-                              <strong className="text-[#1B1F1A]">
-                                {formatDuration(dest.travel_time_min)}
+                              Radius Check-In:{' '}
+                              <strong className="text-[#234B24]">
+                                {dest.checkin_radius_m || DEFAULT_CHECKIN_RADIUS_M} m
                               </strong>
                             </span>
                           </div>
-                          <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#234B24]">
-                            <img
-                              src="/assets/icons/ikon-detail/det_tiket.png"
-                              alt=""
-                              className="w-4 h-4 object-contain shrink-0"
-                            />
-                            <span>
-                              Tiket: {dest.ticket_price_summary || formatRupiah(dest.estimated_cost)}
-                            </span>
+                          <div className="text-[11px] text-[#5A655A]">
+                            Peta Offline:{' '}
+                            <strong className="text-[#1B1F1A]">
+                              {dest.offline_radius_km || 15} km
+                            </strong>
                           </div>
+                          {dest.opening_hours && (
+                            <div className="text-[11px] text-[#5A655A]">
+                              Jam:{' '}
+                              <strong className="text-[#1B1F1A]">{dest.opening_hours}</strong>
+                            </div>
+                          )}
+                          <a
+                            href={`https://www.google.com/maps/search/?api=1&query=${dest.latitude},${dest.longitude}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 text-[11px] font-bold text-[#234B24] hover:underline"
+                          >
+                            <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                            <span>Buka Peta Lokasi</span>
+                          </a>
                         </div>
                       </td>
 
@@ -1500,7 +1428,9 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                                 alt=""
                                 className="w-4 h-4 object-contain shrink-0"
                               />
-                              {medan.facilities}
+                              {medan.facilities_list && medan.facilities_list.length > 0
+                                ? `${medan.facilities_list.length} Fasilitas`
+                                : medan.facilities}
                             </span>
                             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#E4E9DA] text-[#234B24] font-bold">
                               <img
@@ -1513,38 +1443,6 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                           </div>
                         ) : (
                           <span className="text-xs text-[#4A5248]">Belum ditetapkan</span>
-                        )}
-                      </td>
-
-                      <td
-                        className="py-5 px-4 min-w-[215px]"
-                        data-value={primaryTariff?.price ?? dest.estimated_cost ?? 0}
-                      >
-                        {primaryTariff ? (
-                          <div>
-                            <div className="flex items-center gap-1 text-xs font-extrabold text-[#234B24]">
-                              <Receipt className="w-3.5 h-3.5 text-[#E85D1A]" aria-hidden="true" />
-                              <span>{formatRupiah(primaryTariff.price)}</span>
-                              <span className="font-normal text-[#4A5248]">
-                                / {primaryTariff.unit.replace('per ', '')}
-                              </span>
-                            </div>
-                            <div className="text-xs font-semibold text-[#1B1F1A] mt-0.5">
-                              {primaryTariff.item_name}
-                            </div>
-                            <div className="text-[11px] text-[#4A5248] mt-0.5">
-                              {primaryTariff.regulation_ref}
-                            </div>
-                            {(dest.tariffs?.length || 0) > 1 && (
-                              <span className="inline-block mt-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#E4E9DA] text-[#234B24]">
-                                +{(dest.tariffs?.length || 1) - 1} komponen tarif lainnya
-                              </span>
-                            )}
-                          </div>
-                        ) : (
-                          <div className="text-xs font-bold text-[#234B24]">
-                            {dest.ticket_price_summary || formatRupiah(dest.estimated_cost)}
-                          </div>
                         )}
                       </td>
 
@@ -1586,25 +1484,6 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
 
                           <button
                             type="button"
-                            onClick={() => onOpenTariffManager(dest.id)}
-                            title="Kelola Standar Tarif & Smart QR"
-                            className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#234B24]/5 hover:bg-[#234B24]/10 text-[#234B24] border border-[#234B24]/10 font-bold text-xs inline-flex items-center gap-1.5 transition"
-                          >
-                            <Receipt className="w-3.5 h-3.5 text-[#E85D1A]" aria-hidden="true" />
-                            <span>Tarif &amp; QR</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => onOpenSmartQRModal(dest)}
-                            title="Pratinjau & Cetak Plang Smart QR"
-                            className="min-h-[36px] p-2 rounded-xl bg-white hover:bg-[#1E9E5A]/10 text-[#1E9E5A] border border-[#1E9E5A]/25 transition"
-                          >
-                            <QrCode className="w-3.5 h-3.5" aria-hidden="true" />
-                          </button>
-
-                          <button
-                            type="button"
                             aria-label={`Hapus destinasi ${dest.name}`}
                             onClick={() => {
                               setDeletingOrigin('directory');
@@ -1626,12 +1505,16 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
         </>
       )}
 
-      {activeSubTab === 'minang_dictionary' && (
-        <MinangDictionarySubTab showToast={showToast} />
+      {activeSubTab === 'trails' && (
+        <DestinationTrailsSubTab
+          destinations={destinations}
+          showToast={showToast}
+          onTrailsChanged={(next) => setTrailsList(next)}
+        />
       )}
 
-      {activeSubTab === 'culture_calendar' && (
-        <CultureCalendarSubTab showToast={showToast} />
+      {activeSubTab === 'minang_dictionary' && (
+        <MinangDictionarySubTab showToast={showToast} />
       )}
 
       {activeSubTab === 'closure_reports' && (
@@ -1640,10 +1523,6 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
           onRefreshDestinations={onRefresh}
           showToast={showToast}
         />
-      )}
-
-      {activeSubTab === 'gaode_ranking' && (
-        <GaodeRankingSubTab showToast={showToast} />
       )}
 
       {activeSubTab === 'ugc_submissions' && (
@@ -1711,9 +1590,9 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 {(
                   [
-                    { key: 'A', step: '1', title: 'Profil & 4 Statistik' },
-                    { key: 'B', step: '2', title: '4 Indikator Medan' },
-                    { key: 'C', step: '3', title: 'Edukasi Adat & Media' },
+                    { key: 'A', step: '1', title: 'Profil & Lokasi GPS' },
+                    { key: 'B', step: '2', title: 'Medan & Fasilitas' },
+                    { key: 'C', step: '3', title: 'Edukasi & Multi-Foto' },
                   ] as const
                 ).map((tab) => {
                   const selected = editorTab === tab.key;
@@ -1869,12 +1748,9 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                           if (e.target.value.trim() === '') return;
                           const lat = Number(e.target.value);
                           if (!Number.isFinite(lat)) return;
-                          const est = estimateFromPadang(lat, editingDest.longitude);
                           setEditingDest({
                             ...editingDest,
                             latitude: lat,
-                            distance_km: est.distance_km,
-                            travel_time_min: est.travel_time_min,
                           });
                         }}
                         className="min-h-[48px] px-4 py-2.5 rounded-2xl bg-white border border-[#767676] text-sm font-mono"
@@ -1895,31 +1771,14 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                           if (e.target.value.trim() === '') return;
                           const lng = Number(e.target.value);
                           if (!Number.isFinite(lng)) return;
-                          const est = estimateFromPadang(editingDest.latitude, lng);
                           setEditingDest({
                             ...editingDest,
                             longitude: lng,
-                            distance_km: est.distance_km,
-                            travel_time_min: est.travel_time_min,
                           });
                         }}
                         className="min-h-[48px] px-4 py-2.5 rounded-2xl bg-white border border-[#767676] text-sm font-mono"
                       />
                     </div>
-
-                    {/* Icon Picker 3D Frontend (37 Ikon) */}
-                    <DestinationIconPicker
-                      value={editingDest.icon_key}
-                      categoryName={editingDest.category}
-                      destinationName={editingDest.name}
-                      onChange={(iconItem) =>
-                        setEditingDest({
-                          ...editingDest,
-                          icon_key: iconItem.key,
-                          icon_asset: iconItem.mobileAssetPath,
-                        })
-                      }
-                    />
 
                     {/* Input Manual Poin Check-In Destinasi + Panduan Kecil */}
                     <div className="sm:col-span-3 p-4 rounded-2xl bg-white border border-[#CFD8BE] space-y-3">
@@ -2062,129 +1921,49 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
 
                   <fieldset className="p-5 rounded-3xl bg-white border border-[#CFD8BE]">
                     <legend className="text-xs font-extrabold uppercase tracking-wider text-[#234B24] px-2">
-                      4 Statistik Keputusan Wisatawan (Sinkron Aplikasi Mobile)
+                      Pengaturan Check-In GPS &amp; Operasional Kawasan
                     </legend>
-                    <div className="mt-2 grid grid-cols-1 sm:grid-cols-4 gap-4">
+                    <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <div className="flex flex-col gap-1">
-                        <label htmlFor="stat-distance" className="text-xs font-bold text-[#1B1F1A]">
-                          1. Estimasi Jarak (km)
-                          <span className="block text-[10px] font-medium text-[#5A6657]">Auto GPS · patokan Padang</span>
+                        <label htmlFor="stat-checkin-radius" className="text-xs font-bold text-[#1B1F1A]">
+                          Radius Check-In GPS (m) *
+                          <span className="block text-[10px] font-medium text-[#5A6657]">50–1000 m · Challenge lokasi terdekat</span>
                         </label>
                         <input
-                          id="stat-distance"
+                          id="stat-checkin-radius"
                           type="number"
-                          step="0.1"
-                          min={0}
-                          value={editingDest.distance_km}
-                          onChange={(e) =>
-                            setEditingDest({ ...editingDest, distance_km: Number(e.target.value) })
-                          }
-                          className="min-h-[46px] px-3.5 py-2 rounded-xl bg-[#F6F3EC] border border-[#767676] text-sm font-bold"
-                        />
-                      </div>
-
-                      <div className="flex flex-col gap-1">
-                        <label htmlFor="stat-duration" className="text-xs font-bold text-[#1B1F1A]">
-                          2. Waktu Tempuh (menit)
-                          <span className="block text-[10px] font-medium text-[#5A6657]">Auto GPS · bisa diubah</span>
-                        </label>
-                        <input
-                          id="stat-duration"
-                          type="number"
-                          min={5}
-                          value={editingDest.travel_time_min}
+                          min={50}
+                          max={1000}
+                          step={25}
+                          required
+                          value={editingDest.checkin_radius_m ?? DEFAULT_CHECKIN_RADIUS_M}
                           onChange={(e) =>
                             setEditingDest({
                               ...editingDest,
-                              travel_time_min: Number(e.target.value),
+                              checkin_radius_m: Number(e.target.value) || DEFAULT_CHECKIN_RADIUS_M,
                             })
                           }
-                          className="min-h-[46px] px-3.5 py-2 rounded-xl bg-[#F6F3EC] border border-[#767676] text-sm font-bold"
-                        />
-                      </div>
-
-                      <div className="flex flex-col gap-1">
-                        <label htmlFor="stat-crowd" className="text-xs font-bold text-[#1B1F1A]">
-                          3. Status Keramaian
-                        </label>
-                        <select
-                          id="stat-crowd"
-                          value={editingDest.crowd_level}
-                          onChange={(e) =>
-                            setEditingDest({
-                              ...editingDest,
-                              crowd_level: e.target.value as CrowdLevel,
-                            })
-                          }
-                          className="min-h-[46px] px-3.5 py-2 rounded-xl bg-[#F6F3EC] border border-[#767676] text-sm font-bold"
-                        >
-                          <option value="Sepi">Sepi (Hijau)</option>
-                          <option value="Sedang">Sedang (Sage)</option>
-                          <option value="Ramai">Ramai (Koral)</option>
-                        </select>
-                      </div>
-
-                      <div className="flex flex-col gap-1">
-                        <label htmlFor="stat-cost" className="text-xs font-bold text-[#1B1F1A]">
-                          4. Estimasi Biaya (IDR)
-                        </label>
-                        <input
-                          id="stat-cost"
-                          type="number"
-                          min={0}
-                          step={500}
-                          value={editingDest.estimated_cost}
-                          onChange={(e) => {
-                            const val = Number(e.target.value);
-                            setEditingDest({
-                              ...editingDest,
-                              estimated_cost: val,
-                              ticket_price_summary:
-                                val === 0
-                                  ? 'Gratis'
-                                  : `Rp ${val.toLocaleString('id-ID')} / orang`,
-                            });
-                          }}
                           className="min-h-[46px] px-3.5 py-2 rounded-xl bg-[#F6F3EC] border border-[#767676] text-sm font-bold text-[#234B24]"
+                        />
+                      </div>
+
+                      <div className="flex flex-col gap-1">
+                        <label htmlFor="dest-hours" className="text-xs font-bold text-[#1B1F1A]">
+                          Jam Operasional
+                          <span className="block text-[10px] font-medium text-[#5A6657]">WIB · tampil di detail mobile</span>
+                        </label>
+                        <input
+                          id="dest-hours"
+                          type="text"
+                          value={editingDest.opening_hours || '08:00 - 17:00 WIB'}
+                          onChange={(e) =>
+                            setEditingDest({ ...editingDest, opening_hours: e.target.value })
+                          }
+                          className="min-h-[46px] px-3.5 py-2 rounded-xl bg-[#F6F3EC] border border-[#767676] text-sm font-medium"
                         />
                       </div>
                     </div>
                   </fieldset>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div className="flex flex-col gap-1.5">
-                      <label htmlFor="dest-weather-status" className="text-xs font-bold text-[#1B1F1A]">
-                        Status Cuaca Destinasi (Sinkron Open-Meteo / Override)
-                      </label>
-                      <select
-                        id="dest-weather-status"
-                        value={editingDest.weather_status || 'Aman'}
-                        onChange={(e) =>
-                          setEditingDest({ ...editingDest, weather_status: e.target.value })
-                        }
-                        className="min-h-[46px] px-3.5 py-2 rounded-xl bg-white border border-[#767676] text-sm font-bold"
-                      >
-                        <option value="Aman">Aman (Cerah / Berawan Normal)</option>
-                        <option value="Waspada Hujan">Waspada Hujan / Jalur Licin</option>
-                        <option value="Siaga Cuaca Ekstrem">Siaga Cuaca Ekstrem</option>
-                      </select>
-                    </div>
-
-                    <div className="flex flex-col gap-1.5">
-                      <label htmlFor="dest-hours" className="text-xs font-bold text-[#1B1F1A]">
-                        Jam Operasional Kawasan
-                      </label>
-                      <input
-                        id="dest-hours"
-                        type="text"
-                        value={editingDest.opening_hours || '08:00 - 17:00 WIB'}
-                        onChange={(e) =>
-                          setEditingDest({ ...editingDest, opening_hours: e.target.value })
-                        }
-                        className="min-h-[46px] px-3.5 py-2 rounded-xl bg-white border border-[#767676] text-sm font-medium"
-                      />
-                    </div>
-                  </div>
 
                   <div className="flex flex-col gap-1.5">
                     <label htmlFor="dest-desc" className="text-xs font-bold text-[#1B1F1A]">
@@ -2338,44 +2117,70 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                       </select>
                     </div>
 
-                    <div className="bg-white p-5 rounded-2xl border border-[#CFD8BE] space-y-2">
-                      <label
-                        htmlFor="medan-facilities"
-                        className="text-xs font-extrabold uppercase text-[#234B24] flex items-center gap-2"
-                      >
-                        <img
-                          src="/assets/icons/ikon-fasilitas/fac_gazebo.png"
-                          alt=""
-                          className="w-5 h-5 object-contain shrink-0"
-                        />
-                        3. Ketersediaan Fasilitas Resmi
-                      </label>
-                      <select
-                        id="medan-facilities"
-                        value={
-                          editingDest.medan_indicator?.facilities ||
-                          'Toilet, Musala & Parkir Lengkap'
-                        }
-                        onChange={(e) =>
-                          setEditingDest({
-                            ...editingDest,
-                            medan_indicator: {
-                              ...editingDest.medan_indicator!,
-                              facilities: e.target.value,
-                            },
-                          })
-                        }
-                        className="w-full min-h-[46px] px-3.5 py-2 rounded-xl bg-[#F6F3EC] border border-[#767676] text-sm font-bold"
-                      >
-                        <option value="Toilet, Musala & Parkir Lengkap">
-                          Toilet, Musala &amp; Parkir Lengkap
-                        </option>
-                        <option value="Terbatas">Terbatas (Toilet Dasar / Warung Warga)</option>
-                        <option value="Belum Ada">Belum Ada (Kawasan Alam Murni)</option>
-                      </select>
+                    <div className="bg-white p-5 rounded-2xl border border-[#CFD8BE] space-y-2 md:col-span-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-extrabold uppercase text-[#234B24] flex items-center gap-2">
+                          <img
+                            src="/assets/icons/ikon-fasilitas/fac_gazebo.png"
+                            alt=""
+                            className="w-5 h-5 object-contain shrink-0"
+                          />
+                          3. Ketersediaan Fasilitas (Multi-Select Sinkron Mobile)
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <span className="px-2.5 py-0.5 rounded-full bg-[#E4E9DA] text-[#234B24] text-[11px] font-bold">
+                            {(editingDest.medan_indicator?.facilities_list || []).length} dipilih
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCategoryModalTab('facility');
+                              setShowCategoryModal(true);
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-[#F6F3EC] hover:bg-[#E4E9DA] border border-[#CFD8BE] text-[#234B24] text-[11px] font-bold inline-flex items-center gap-1 transition"
+                          >
+                            <Layers className="w-3 h-3" aria-hidden="true" />
+                            <span>Kelola Master Fasilitas</span>
+                          </button>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        {masterFacilities.map((fac) => {
+                          const selected = (
+                            editingDest.medan_indicator?.facilities_list || []
+                          ).some((f) => f.toLowerCase() === fac.name.toLowerCase());
+                          return (
+                            <button
+                              key={fac.id}
+                              type="button"
+                              onClick={() => handleToggleFacility(fac.name)}
+                              className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition inline-flex items-center gap-1.5 ${
+                                selected
+                                  ? 'bg-[#234B24] text-white border-[#234B24] shadow-sm'
+                                  : 'bg-[#F6F3EC] text-[#1B1F1A] border-[#CFD8BE] hover:border-[#234B24]/50'
+                              }`}
+                            >
+                              {fac.icon_url && (
+                                <img
+                                  src={fac.icon_url}
+                                  alt=""
+                                  className="w-4 h-4 object-contain shrink-0"
+                                />
+                              )}
+                              <span>{fac.name}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <p className="text-[11px] text-[#5A655A]">
+                        Ringkasan otomatis:{' '}
+                        <strong className="text-[#234B24]">
+                          {editingDest.medan_indicator?.facilities || 'Belum Ada'}
+                        </strong>
+                      </p>
                     </div>
 
-                    <div className="bg-white p-5 rounded-2xl border border-[#CFD8BE] space-y-2">
+                    <div className="bg-white p-5 rounded-2xl border border-[#CFD8BE] space-y-2 md:col-span-2">
                       <label
                         htmlFor="medan-guide"
                         className="text-xs font-extrabold uppercase text-[#234B24] flex items-center gap-2"
@@ -2483,31 +2288,38 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                       </div>
 
                       <div className="space-y-1">
-                        <label className="block font-bold text-[#1B1F1A]">Radius Peta Offline (5–50 km)</label>
-                        <input
-                          type="number"
-                          min={5}
-                          max={50}
-                          step={5}
-                          value={
-                            editingDest.offline_radius_km ??
-                            Math.min(50, Math.max(5, Math.round((editingDest.offline_radius_m ?? 10000) / 1000)))
-                          }
+                        <label className="block font-bold text-[#1B1F1A]">
+                          Radius Peta Offline Standar (5–100 km)
+                        </label>
+                        <select
+                          value={(() => {
+                            const rawKm =
+                              editingDest.offline_radius_km ??
+                              Math.round((editingDest.offline_radius_m ?? 15000) / 1000);
+                            const exact = OFFLINE_MAP_RADIUS_PRESETS.find((p) => p.km === rawKm);
+                            return exact ? exact.km : 15;
+                          })()}
                           onChange={(e) => {
-                            const km = Math.min(50, Math.max(5, Number(e.target.value) || 10));
+                            const km = Number(e.target.value) || 15;
                             setEditingDest({
                               ...editingDest,
                               offline_radius_km: km,
                               offline_radius_m: km * 1000,
                             });
                           }}
-                          className="w-full h-10 px-3 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] font-mono font-bold"
-                        />
+                          className="w-full h-10 px-3 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] font-bold"
+                        >
+                          {OFFLINE_MAP_RADIUS_PRESETS.map((preset) => (
+                            <option key={preset.km} value={preset.km}>
+                              {preset.label} — {preset.scope}
+                            </option>
+                          ))}
+                        </select>
                       </div>
                     </div>
 
-                    {/* Detail Tambahan Tab Panduan Mobile (Migrasi 000008) */}
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs pt-1">
+                    {/* Sub-Wilayah / Kecamatan */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs pt-1">
                       <div className="space-y-1">
                         <label className="block font-bold text-[#1B1F1A]">Sub-Wilayah / Kecamatan</label>
                         <input
@@ -2521,25 +2333,18 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                         />
                       </div>
                       <div className="space-y-1">
-                        <label className="block font-bold text-[#1B1F1A]">Estimasi Durasi Tempuh</label>
+                        <label className="block font-bold text-[#1B1F1A]">Elevasi Lokasi (mdpl)</label>
                         <input
-                          type="text"
-                          placeholder="cth: 25 mnt dari Payakumbuh"
-                          value={editingDest.duration_text || ''}
+                          type="number"
+                          min={0}
+                          max={4000}
+                          placeholder="cth: 930"
+                          value={editingDest.elevation_m ?? 0}
                           onChange={(e) =>
-                            setEditingDest({ ...editingDest, duration_text: e.target.value })
-                          }
-                          className="w-full h-10 px-3 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] font-semibold"
-                        />
-                      </div>
-                      <div className="space-y-1">
-                        <label className="block font-bold text-[#1B1F1A]">Referensi Perda Retribusi</label>
-                        <input
-                          type="text"
-                          placeholder="cth: Perda Kab. Lima Puluh Kota"
-                          value={editingDest.perda_ref || ''}
-                          onChange={(e) =>
-                            setEditingDest({ ...editingDest, perda_ref: e.target.value })
+                            setEditingDest({
+                              ...editingDest,
+                              elevation_m: Math.max(0, Number(e.target.value) || 0),
+                            })
                           }
                           className="w-full h-10 px-3 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] font-semibold"
                         />
@@ -2547,17 +2352,43 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                     </div>
 
                     <div className="p-3 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] space-y-2.5 text-xs">
-                      <label className="inline-flex items-center gap-2 font-bold text-[#234B24] cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={Boolean(editingDest.is_new_highlight)}
-                          onChange={(e) =>
-                            setEditingDest({ ...editingDest, is_new_highlight: e.target.checked })
-                          }
-                          className="w-4 h-4 accent-[#234B24]"
-                        />
-                        <span>Tampilkan di Highlight &ldquo;Lokasi Baru&rdquo; Beranda Mobile</span>
-                      </label>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <label className="inline-flex items-center gap-2 font-bold text-[#234B24] cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(editingDest.is_new_highlight)}
+                            onChange={(e) =>
+                              setEditingDest({
+                                ...editingDest,
+                                is_new_highlight: e.target.checked,
+                                new_until: e.target.checked
+                                  ? editingDest.new_until &&
+                                    new Date(editingDest.new_until).getTime() > Date.now()
+                                    ? editingDest.new_until
+                                    : new Date(
+                                        Date.now() + NEW_HIGHLIGHT_DAYS * 24 * 60 * 60 * 1000
+                                      ).toISOString()
+                                  : undefined,
+                              })
+                            }
+                            className="w-4 h-4 accent-[#234B24]"
+                          />
+                          <span>Tampilkan di Highlight &ldquo;Lokasi Baru&rdquo; Beranda Mobile</span>
+                        </label>
+                        {editingDest.is_new_highlight && (
+                          <span className="px-2.5 py-0.5 rounded-full bg-[#F26B4B]/15 text-[#D95637] border border-[#F26B4B]/30 text-[11px] font-extrabold">
+                            Otomatis aktif 14 hari
+                            {editingDest.new_until &&
+                            new Date(editingDest.new_until).getTime() > Date.now()
+                              ? ` · s/d ${new Date(editingDest.new_until).toLocaleDateString('id-ID', {
+                                  day: 'numeric',
+                                  month: 'short',
+                                  year: 'numeric',
+                                })}`
+                              : ''}
+                          </span>
+                        )}
+                      </div>
 
                       {isNewDest && (
                         <div className="pt-2 border-t border-[#CFD8BE] flex flex-wrap items-center gap-3">
@@ -2595,15 +2426,6 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                                   <option value={100}>100 km (Maks Mobile)</option>
                                 </select>
                               )}
-                              <select
-                                value={highlightDays}
-                                onChange={(e) => setHighlightDays(Number(e.target.value))}
-                                className="h-8 px-2.5 rounded-lg bg-white border border-[#CFD8BE] text-xs font-bold"
-                              >
-                                <option value={7}>Highlight 7 hari</option>
-                                <option value={14}>Highlight 14 hari</option>
-                                <option value={30}>Highlight 30 hari</option>
-                              </select>
                             </>
                           )}
                         </div>
@@ -2687,144 +2509,66 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                     </div>
                   </div>
 
-                  <div className="p-4 rounded-2xl bg-white border border-[#234B24]/10 space-y-4">
-                    <h3 className="text-sm font-extrabold text-[#1B1F1A]">
-                      Foto Sampul &amp; Pratinjau Tampilan Wisatawan
-                    </h3>
-                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-                      <div className="space-y-3">
-                        <ImageDropzone
-                          label="Foto Sampul Utama Destinasi"
-                          required
-                          value={editingDest.cover_image}
-                          onChange={(dataUrl) => {
-                            setEditorError('');
-                            setEditingDest({ ...editingDest, cover_image: dataUrl });
-                          }}
-                          onClear={() => setEditingDest({ ...editingDest, cover_image: '' })}
-                          helperText="Unggah foto lanskap (JPG, PNG, WebP)."
-                        />
-                        <div className="p-3.5 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] text-xs text-[#4A5248]">
-                          Slug Smart QR:{' '}
-                          <strong className="text-[#234B24] font-mono">
-                            /qr/{editingDest.slug || toDestinationSlug(editingDest.name || 'destinasi')}
-                          </strong>
-                        </div>
-                      </div>
+                  <div className="p-4 rounded-2xl bg-white border border-[#234B24]/10 space-y-5">
+                    <MultiImageGalleryUploader
+                      label="Galeri Multi-Foto Destinasi & Thumbnail Utama"
+                      helperText="Unggah beberapa foto sekaligus lalu pilih 1 foto sebagai Thumbnail Utama untuk katalog dan detail destinasi mobile."
+                      coverImage={editingDest.cover_image}
+                      galleryImages={editingDest.gallery_images || []}
+                      onChange={(nextCover, nextGallery) => {
+                        setEditorError('');
+                        setEditingDest({
+                          ...editingDest,
+                          cover_image: nextCover,
+                          gallery_images: nextGallery,
+                        });
+                      }}
+                    />
 
-                      <div className="bg-[#F6F3EC] rounded-3xl border border-[#CFD8BE] overflow-hidden shadow-sm">
-                        <div className="relative h-40 bg-[#234B24]/10">
-                          {editingDest.cover_image ? (
-                            <img
-                              src={editingDest.cover_image}
-                              alt={editingDest.name}
-                              className="w-full h-full object-cover"
-                            />
-                          ) : (
-                            <div className="w-full h-full flex items-center justify-center text-xs text-[#4A5248]">
-                              Belum ada foto
-                            </div>
-                          )}
-                          <div className="absolute top-3 left-3 flex gap-1.5">
-                            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#1E9E5A] text-white">
-                              {editingDest.city_regency}
-                            </span>
-                            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#234B24] text-white">
-                              {editingDest.category}
-                            </span>
+                    {/* Pratinjau Kartu Wisatawan Mobile */}
+                    <div className="bg-[#F6F3EC] rounded-3xl border border-[#CFD8BE] overflow-hidden shadow-sm max-w-md">
+                      <div className="relative h-40 bg-[#234B24]/10">
+                        {editingDest.cover_image ? (
+                          <img
+                            src={editingDest.cover_image}
+                            alt={editingDest.name}
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <div className="w-full h-full flex items-center justify-center text-xs text-[#4A5248]">
+                            Belum ada foto thumbnail
                           </div>
+                        )}
+                        <div className="absolute top-3 left-3 flex flex-wrap gap-1.5">
+                          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#1E9E5A] text-white">
+                            {editingDest.city_regency}
+                          </span>
+                          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#234B24] text-white">
+                            {editingDest.category}
+                          </span>
                         </div>
-                        <div className="p-4 space-y-2">
-                          <h4 className="font-extrabold text-[#1B1F1A] text-base">
-                            {editingDest.name || 'Nama Destinasi Wisata'}
-                          </h4>
-                          <p className="text-xs text-[#4A5248] line-clamp-2">
-                            {editingDest.description || 'Deskripsi singkat kawasan wisata.'}
-                          </p>
-                          <div className="pt-2 border-t border-[#CFD8BE]/50 flex items-center justify-between text-xs">
-                            <span className="font-bold text-[#234B24]">
-                              {editingDest.ticket_price_summary || formatRupiah(editingDest.estimated_cost)}
-                            </span>
-                            <span className="text-[#4A5248]">
-                              {editingDest.distance_km} km • ± {formatDuration(editingDest.travel_time_min)}
-                            </span>
-                          </div>
+                        <span className="absolute bottom-3 right-3 px-2 py-0.5 rounded-full text-[10px] font-bold bg-black/65 text-white">
+                          {(editingDest.cover_image ? 1 : 0) + (editingDest.gallery_images?.length || 0)} Foto
+                        </span>
+                      </div>
+                      <div className="p-4 space-y-2">
+                        <h4 className="font-extrabold text-[#1B1F1A] text-base">
+                          {editingDest.name || 'Nama Destinasi Wisata'}
+                        </h4>
+                        <p className="text-xs text-[#4A5248] line-clamp-2">
+                          {editingDest.description || 'Deskripsi singkat kawasan wisata.'}
+                        </p>
+                        <div className="pt-2 border-t border-[#CFD8BE]/50 flex items-center justify-between text-xs">
+                          <span className="font-bold text-[#234B24]">
+                            Radius GPS ≤ {editingDest.checkin_radius_m || DEFAULT_CHECKIN_RADIUS_M} m
+                          </span>
+                          <span className="text-[#4A5248]">
+                            +{editingDest.checkin_points || 50} Poin Check-In
+                          </span>
                         </div>
                       </div>
                     </div>
                   </div>
-
-                  {/* Check Point Lokasi untuk Gamifikasi */}
-                  <details className="group bg-white p-4 rounded-2xl border border-[#234B24]/10">
-                    <summary className="flex items-center justify-between cursor-pointer list-none select-none">
-                      <span className="text-xs font-extrabold uppercase tracking-wider text-[#234B24]">
-                        Pengaturan Lanjutan: Check Point GPS Tantangan (Opsional)
-                      </span>
-                      <span className="text-xs text-[#4A5248] group-open:rotate-180 transition-transform">
-                        ▼
-                      </span>
-                    </summary>
-
-                    <div className="mt-4 pt-4 border-t border-[#CFD8BE]/60 space-y-3">
-                      <div className="flex items-center justify-between">
-                        <p className="text-[11px] text-[#4A5248]">
-                          Spot check-in GPS radius &lt;500m untuk pengumpulan XP &amp; Paspor Digital.
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const currentCps = editingDest.checkpoints || [];
-                            setEditingDest({
-                              ...editingDest,
-                              checkpoints: [
-                                ...currentCps,
-                                {
-                                  id: `cp-${Date.now()}`,
-                                  destination_id: editingDest.id,
-                                  name: `Check Point #${currentCps.length + 1}`,
-                                  latitude: editingDest.latitude,
-                                  longitude: editingDest.longitude,
-                                  is_mandatory_challenge: true,
-                                },
-                              ],
-                            });
-                          }}
-                          className="px-3 py-1.5 rounded-xl bg-[#234B24] text-white text-xs font-bold flex items-center gap-1"
-                        >
-                          <Plus className="w-3 h-3" />
-                          Tambah Check Point
-                        </button>
-                      </div>
-
-                      {(editingDest.checkpoints || []).map((cp, idx) => (
-                        <div
-                          key={cp.id || idx}
-                          className="p-3 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] flex flex-col sm:flex-row sm:items-center gap-2"
-                        >
-                          <input
-                            type="text"
-                            value={cp.name}
-                            onChange={(e) => {
-                              const next = [...(editingDest.checkpoints || [])];
-                              next[idx] = { ...cp, name: e.target.value };
-                              setEditingDest({ ...editingDest, checkpoints: next });
-                            }}
-                            className="flex-1 px-2.5 py-1.5 rounded-lg bg-white border border-[#CFD8BE] text-xs font-bold"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const next = (editingDest.checkpoints || []).filter((_, i) => i !== idx);
-                              setEditingDest({ ...editingDest, checkpoints: next });
-                            }}
-                            className="text-red-600 p-1.5 rounded-lg hover:bg-red-50"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  </details>
                 </div>
               </div>
             </div>
@@ -2936,7 +2680,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                 <div className="flex items-center gap-2.5 mt-1">
                   <div className="w-9 h-9 rounded-xl bg-white/95 p-1 flex items-center justify-center shrink-0 shadow-sm">
                     <img
-                      src={resolveDestinationIconItem(viewingDest.icon_key, viewingDest.category, viewingDest.name).webPath}
+                      src={resolveCategoryIcon(viewingDest.category_id, viewingDest.category)}
                       alt={viewingDest.category}
                       className="w-full h-full object-contain"
                     />
@@ -2986,82 +2730,64 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                       </span>
                     )}
                   </div>
-                  {viewingDest.gallery_images && viewingDest.gallery_images.length > 0 && (
-                    <div className="pt-1">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-[#4A5248] block mb-1.5">
-                        Galeri Tambahan dari Kontributor ({viewingDest.gallery_images.length} Foto)
-                      </span>
-                      <div className="flex gap-2 overflow-x-auto">
-                        {viewingDest.gallery_images.map((imgUrl, idx) => (
-                          <img
-                            key={idx}
-                            src={imgUrl}
-                            alt={`Galeri kontributor ${idx + 1}`}
-                            className="w-24 h-16 rounded-xl object-cover border border-[#CFD8BE] shrink-0"
-                          />
-                        ))}
-                      </div>
-                    </div>
-                  )}
                 </div>
               )}
 
-              {/* Cuaca Open-Meteo Live */}
-              {viewingDest.weather && (
-                <div className="p-4 rounded-2xl bg-sky-50 border border-sky-200 flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-3">
-                    <CloudSun className="w-7 h-7 text-sky-700" />
-                    <div>
-                      <div className="text-xs font-extrabold text-sky-900">
-                        Cuaca Terkini ({viewingDest.weather.source}) · {viewingDest.weather.temperature_c}°C
-                      </div>
-                      <div className="text-[11px] text-sky-800">
-                        {viewingDest.weather.condition} · Kelembapan {viewingDest.weather.humidity_percent}% · Angin {viewingDest.weather.wind_speed_kmh} km/jam · Peluang Hujan {viewingDest.weather.rain_probability}%
-                      </div>
-                    </div>
-                  </div>
-                  <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-white border border-sky-200 text-sky-900">
-                    Status: {viewingDest.weather_status || viewingDest.weather.weather_status}
+              {/* Galeri Multi-Foto Destinasi */}
+              {viewingDest.gallery_images && viewingDest.gallery_images.length > 0 && (
+                <div className="bg-white p-4 rounded-2xl border border-[#CFD8BE] space-y-2">
+                  <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#234B24] block">
+                    Galeri Foto Destinasi ({viewingDest.gallery_images.length} Foto Tambahan)
                   </span>
+                  <div className="flex gap-2.5 overflow-x-auto pb-1">
+                    {viewingDest.gallery_images.map((imgUrl, idx) => (
+                      <img
+                        key={`${imgUrl.slice(0, 48)}-${idx}`}
+                        src={imgUrl}
+                        alt={`Galeri destinasi ${idx + 1}`}
+                        className="w-28 h-20 rounded-xl object-cover border border-[#CFD8BE] shrink-0"
+                      />
+                    ))}
+                  </div>
                 </div>
               )}
 
-              {/* 4 Statistik Keputusan */}
+              {/* Ringkasan Lokasi & Check-In GPS */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div className="bg-white p-3.5 rounded-2xl border border-[#CFD8BE]">
                   <div className="text-[11px] font-bold text-[#4A5248] flex items-center gap-1.5">
-                    <img src="/assets/icons/ikon-detail/det_jarak.png" alt="" className="w-4 h-4 object-contain" />
-                    <span>Estimasi Jarak</span>
+                    <Radar className="w-4 h-4 text-[#234B24]" />
+                    <span>Radius Check-In</span>
+                  </div>
+                  <div className="text-base font-extrabold text-[#234B24] mt-1">
+                    ≤ {viewingDest.checkin_radius_m || DEFAULT_CHECKIN_RADIUS_M} m
+                  </div>
+                </div>
+                <div className="bg-white p-3.5 rounded-2xl border border-[#CFD8BE]">
+                  <div className="text-[11px] font-bold text-[#4A5248] flex items-center gap-1.5">
+                    <MapPin className="w-4 h-4 text-[#F26B4B]" />
+                    <span>Peta Offline</span>
                   </div>
                   <div className="text-base font-extrabold text-[#1B1F1A] mt-1">
-                    {viewingDest.distance_km} km
+                    {viewingDest.offline_radius_km || 15} km
                   </div>
                 </div>
                 <div className="bg-white p-3.5 rounded-2xl border border-[#CFD8BE]">
                   <div className="text-[11px] font-bold text-[#4A5248] flex items-center gap-1.5">
-                    <img src="/assets/icons/ikon-detail/det_waktu.png" alt="" className="w-4 h-4 object-contain" />
-                    <span>Waktu Tempuh</span>
+                    <Sparkles className="w-4 h-4 text-[#234B24]" />
+                    <span>Jam Operasional</span>
                   </div>
-                  <div className="text-base font-extrabold text-[#1B1F1A] mt-1">
-                    {formatDuration(viewingDest.travel_time_min)}
+                  <div className="text-sm font-extrabold text-[#1B1F1A] mt-1.5">
+                    {viewingDest.opening_hours || '08:00 - 17:00 WIB'}
                   </div>
                 </div>
                 <div className="bg-white p-3.5 rounded-2xl border border-[#CFD8BE]">
                   <div className="text-[11px] font-bold text-[#4A5248] flex items-center gap-1.5">
-                    <img src="/assets/icons/ikon-detail/det_keramaian.png" alt="" className="w-4 h-4 object-contain" />
-                    <span>Keramaian</span>
+                    <Award className="w-4 h-4 text-[#234B24]" />
+                    <span>Poin Check-In</span>
                   </div>
-                  <div className="mt-1.5">{renderCrowdBadge(viewingDest.crowd_level)}</div>
-                </div>
-                <div className="bg-white p-3.5 rounded-2xl border border-[#CFD8BE]">
-                  <div className="text-[11px] font-bold text-[#4A5248] flex items-center gap-1.5">
-                    <img src="/assets/icons/ikon-detail/det_tiket.png" alt="" className="w-4 h-4 object-contain" />
-                    <span>Tiket Utama</span>
-                  </div>
-                  <div className="text-sm font-extrabold text-[#234B24] mt-1">
-                    {viewingDest.tariffs?.[0]
-                      ? formatRupiah(viewingDest.tariffs[0].price)
-                      : formatRupiah(viewingDest.estimated_cost)}
+                  <div className="text-base font-extrabold text-[#234B24] mt-1">
+                    +{viewingDest.checkin_points || 50} Poin
                   </div>
                 </div>
               </div>
@@ -3110,6 +2836,19 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                       </strong>
                     </div>
                   </div>
+                  {viewingDest.medan_indicator.facilities_list &&
+                    viewingDest.medan_indicator.facilities_list.length > 0 && (
+                      <div className="pt-1 flex flex-wrap gap-1.5">
+                        {viewingDest.medan_indicator.facilities_list.map((fac) => (
+                          <span
+                            key={fac}
+                            className="px-2.5 py-1 rounded-full bg-[#F6F3EC] border border-[#CFD8BE] text-[11px] font-semibold text-[#234B24]"
+                          >
+                            {fac}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   {(viewingDest.medan_indicator.terrain_note ||
                     viewingDest.medan_indicator.readiness_notes) && (
                       <p className="text-xs text-[#4A5248] pt-1">
@@ -3122,18 +2861,15 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
               )}
 
               <div className="flex flex-wrap items-center justify-end gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const target = viewingDest;
-                    setViewingDest(null);
-                    onOpenSmartQRModal(target);
-                  }}
-                  className="min-h-[46px] px-5 rounded-pill bg-white border border-[#234B24] text-[#234B24] font-bold text-xs inline-flex items-center gap-2"
+                <a
+                  href={`https://www.google.com/maps/search/?api=1&query=${viewingDest.latitude},${viewingDest.longitude}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="min-h-[46px] px-5 rounded-pill bg-white border border-[#234B24]/25 text-[#234B24] font-bold text-xs inline-flex items-center gap-2 hover:bg-[#E4E9DA]/50 transition"
                 >
-                  <QrCode className="w-4 h-4" aria-hidden="true" />
-                  <span>Pratinjau &amp; Cetak Plang Smart QR</span>
-                </button>
+                  <ExternalLink className="w-4 h-4" aria-hidden="true" />
+                  <span>Buka di Google Maps</span>
+                </a>
                 <button
                   type="button"
                   onClick={() => {
@@ -3196,7 +2932,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                   <>
                     Apakah Anda yakin ingin menghapus destinasi{' '}
                     <strong className="text-[#1B1F1A]">{deletingDest.name}</strong> (
-                    {deletingDest.city_regency}) beserta seluruh indikator medan, denah 2D, dan tarif resminya?
+                    {deletingDest.city_regency}) beserta seluruh indikator medan, denah 2D, dan galeri fotonya?
                   </>
                 )}
               </p>
@@ -3259,11 +2995,14 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
       </dialog>
 
       <CategoryManagerModal
+        key={categoryModalTab}
         isOpen={showCategoryModal}
+        initialTab={categoryModalTab}
         onClose={() => setShowCategoryModal(false)}
         destinations={destinations}
         onCategoriesUpdated={(reassignedOrRenamed) => {
           setDestCategories(CategoriesRepo.getByModule('destination'));
+          setMasterFacilities(CategoriesRepo.getByModule('facility'));
           if (reassignedOrRenamed) {
             onRefresh();
           }

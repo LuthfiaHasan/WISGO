@@ -1,11 +1,12 @@
-# Rancak.in Web Admin & Portal Eksekutif Dispar Sumatera Barat
+# WISGO Web Admin & Portal Eksekutif Pariwisata
 
-Portal administrasi berbasis **Vite + React + TypeScript + Tailwind CSS** untuk pengelolaan Ekosistem Wisata Pintar Sumatera Barat (`Rancak.in`):
+Portal administrasi berbasis **Vite + React + TypeScript + Tailwind CSS** untuk pengelolaan Ekosistem Wisata Pintar (**WISGO**):
 
-1. **Manajemen Destinasi & Kesiapan Medan**: CRUD penuh 20+ destinasi unggulan di 19 Kabupaten/Kota Sumatera Barat, 4 Statistik Keputusan, Editor Visual 5 Indikator Medan (skor 1–5), sakelar Kawasan Blank Spot (Offline Pocket), dan panduan adat & kelestarian alam.
-2. **Standar Tarif Perda & Plang Smart QR**: Pengelolaan komponen tarif resmi Peraturan Daerah / Peraturan Nagari (Fair-Price Barometer) lengkap dengan pratinjau dan cetak Plang Fisik Smart QR (`/qr/:destinationSlug`) beridentitas resmi Dinas Pariwisata & peringatan Satgas Saber Pungli.
-3. **Monitoring Mitra UMKM Nagari & Escrow**: Direktori 5 kategori mitra lokal terverifikasi Nagari/Pokdarwis.
-4. **Sinkronisasi Otomatis**: Terhubung dengan API Go Gin (`/api/v1`) dengan persistensi `localStorage` otomatis saat server bekerja pada mode lokal.
+1. **Manajemen Destinasi, Master Kategori/Fasilitas & Kesiapan Medan**: CRUD destinasi lengkap dengan Master Kategori & Master Fasilitas dinamis (multi-select), galeri multi-foto + pemilihan thumbnail utama, Highlight Lokasi Baru otomatis 14 hari, validasi koordinat & radius Check-In GPS, radius peta offline, info cuaca BMKG Nowcast & Open-Meteo, moderasi laporan penutupan destinasi, pemantauan ulasan wisatawan, dan Kamus Audio Minang.
+2. **Trip Go, KYC Penyelenggara & Escrow**: Moderasi paket Trip Go (5 tab terstruktur), verifikasi e-KTP penyelenggara, E-Tiket, titik kumpul peta, dan pemantauan saldo Escrow khusus Trip Go.
+3. **Challenge Lokasi Terdekat, Grading Bintang (1–5 ★) & Paspor Digital**: Pengelolaan misi Check-In GPS radius terdekat, Grading Kontributor berbasis bintang, Paspor Digital 10 Spot Minang, dan riwayat Jejak WISGO.
+4. **Pusat Komando SOS & Kontak Darurat (Direct Call)**: Pengelolaan direktori kontak darurat & pengaduan hal negatif (sinkron menu Search SOS Mobile untuk panggilan langsung 1-ketuk), antrean sinyal darurat SOS GPS, dan Berita Wisata & Bencana.
+5. **Sinkronisasi Otomatis**: Terhubung dengan API Go Gin (`/api/v1`) dengan persistensi `localStorage` otomatis saat server bekerja pada mode lokal.
 
 ## Menjalankan Aplikasi Web Admin
 ```bash

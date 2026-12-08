@@ -1,14 +1,11 @@
 import React, { useState } from 'react';
 import {
-  QrCode,
   LogIn,
   Compass,
   MapPin,
-  CheckCircle2,
   Plus,
   Minus,
   ArrowUp,
-  ArrowRight,
   ShieldCheck,
   Ticket,
 } from 'lucide-react';
@@ -17,14 +14,13 @@ import { Destination } from '../types/contract';
 interface PublicLandingPageProps {
   destinations: Destination[];
   onNavigateToLogin: () => void;
-  onNavigateToQR: (destination?: Destination) => void;
 }
 
 const CORE_FEATURES = [
   {
     title: 'Direktori Destinasi & Budaya Lokal',
     description:
-      'Katalog destinasi terverifikasi dengan 4 indikator medan nyata, Kalender Event Daerah, serta Kamus Bahasa & Etika Lokal.',
+      'Katalog destinasi terverifikasi dengan 4 indikator medan nyata, multi-foto galeri, Kalender Event Daerah, serta Kamus Bahasa & Etika Lokal.',
     icon: '/assets/icons/ikon-kategori/cat_wisata.png',
     tint: 'bg-[#EEF4EE]',
   },
@@ -43,24 +39,24 @@ const CORE_FEATURES = [
     tint: 'bg-[#F8F3E6]',
   },
   {
-    title: 'Challenge Paspor Digital',
+    title: 'Challenge GPS & Grading Kontributor',
     description:
-      'Check-in GPS destinasi, sistem level petualang dan lencana otomatis, hingga klaim E-Sertifikat resmi saat 10/10 stempel.',
+      'Check-in GPS lokasi terdekat sesuai radius destinasi, grading bintang kontributor 1–5 ★, hingga klaim E-Sertifikat resmi.',
     icon: '/assets/icons/ikon-kategori/cat_paspor.png',
     tint: 'bg-[#EEF4EE]',
   },
   {
-    title: 'Komando SOS & Cuaca Real-Time',
+    title: 'Komando SOS & Kontak Darurat',
     description:
-      'Tanggap darurat GPS Online & Offline Fallback 112/115, cuaca Open-Meteo & BMKG live, serta pantauan jalur rawan bencana.',
+      'Tanggap darurat GPS Online & Offline Fallback 112/115, pencarian kontak darurat siap panggil, serta info cuaca destinasi.',
     icon: '/assets/icons/ikon-kategori/cat_darurat.png',
     tint: 'bg-[#FBF0EC]',
   },
   {
-    title: 'Tarif Resmi & Smart QR',
+    title: 'Kontak Pengaduan Direct Call & Laporan Tutup',
     description:
-      'Transparansi tarif resmi tiket, parkir, kapal, dan pemandu berbasis scan QR di lokasi lengkap dengan kanal lapor pungli.',
-    icon: '/assets/icons/ikon-detail/det_tiket.png',
+      'Menu pencarian nomor Polisi, Satpol PP, dan instansi berwenang siap panggil langsung (Direct Call) di SOS, serta moderasi laporan penutupan lokasi.',
+    icon: '/assets/icons/ikon-kategori/cat_shunlu.png',
     tint: 'bg-[#F8F3E6]',
   },
 ];
@@ -71,25 +67,25 @@ const GUIDE_STEPS = {
       step: '01',
       title: 'Cek Destinasi & Panorama 360°',
       description:
-        'Periksa akses kendaraan, tingkat trekking, cuaca live, dan pratinjau Panorama 360° sebelum berangkat.',
+        'Periksa akses kendaraan, tingkat trekking, fasilitas lokasi, cuaca destinasi, dan pratinjau Panorama 360° sebelum berangkat.',
     },
     {
       step: '02',
-      title: 'Scan Plang Smart QR di Lokasi',
+      title: 'Check-In GPS Radius Lokasi',
       description:
-        'Arahkan kamera ponsel ke plang Smart QR untuk memastikan tarif resmi daerah tanpa getok harga.',
+        'Lakukan check-in langsung di lokasi wisata sesuai radius GPS untuk mengumpulkan stempel Paspor Digital dan membuka akses ulasan.',
     },
     {
       step: '03',
-      title: 'Trip Go & Paspor Digital',
+      title: 'Trip Go & Grading Kontributor',
       description:
-        'Daftar open trip ber-Escrow aman dengan Grup Chat In-App serta kumpulkan 10 stempel GPS untuk E-Sertifikat.',
+        'Daftar open trip ber-Escrow aman dengan Grup Chat In-App serta tingkatkan peringkat bintang kontributor (1–5 ★).',
     },
     {
       step: '04',
-      title: 'Siaga SOS Online & Offline',
+      title: 'Siaga SOS & Panggilan Langsung',
       description:
-        'Akses pelacakan GPS darurat, sirene/senter fisik, serta daftar instansi darurat resmi (112/115) kapan saja.',
+        'Cari nomor instansi di menu SOS lalu tekan langsung untuk menelepon Polisi/Satpol PP/BPBD (Direct Call) jika terjadi darurat atau hal negatif.',
     },
   ],
   admin: [
@@ -101,21 +97,21 @@ const GUIDE_STEPS = {
     },
     {
       step: '02',
-      title: 'Kelola Destinasi & Tarif Resmi',
+      title: 'Kelola Destinasi, Kategori & Fasilitas',
       description:
-        'Tambah atau perbarui profil destinasi, ikon peta 3D, 4 indikator medan, serta unduh plang Smart QR siap cetak.',
+        'Tambah atau perbarui profil destinasi, galeri multi-foto + thumbnail utama, master kategori/fasilitas, dan radius check-in GPS.',
     },
     {
       step: '03',
-      title: 'Verifikasi Trip Go & Gamifikasi',
+      title: 'Verifikasi Trip Go & Challenge GPS',
       description:
-        'Validasi KYC penyelenggara open trip, pantau kesiapan rombongan, dan atur progresi level Paspor Digital.',
+        'Validasi KYC penyelenggara open trip, pantau kesiapan rombongan, dan kelola tantangan GPS serta grading bintang kontributor.',
     },
     {
       step: '04',
-      title: 'Tindak Lanjut SOS & Pungli',
+      title: 'Kelola Kontak SOS & Laporan Tutup',
       description:
-        'Pantau laporan pungli, kondisi destinasi, dan peringatan jalur rawan secara real-time dalam satu dasbor.',
+        'Kelola direktori kontak darurat & pengaduan siap-dial di SOS Mobile, pantau sinyal SOS GPS, serta verifikasi laporan penutupan lokasi.',
     },
   ],
 };
@@ -124,12 +120,12 @@ const FAQ_ITEMS = [
   {
     question: 'Siapa yang dapat masuk ke Portal Admin WISGO?',
     answer:
-      'Portal Admin WISGO diperuntukkan bagi operator resmi Dinas Pariwisata daerah, pengelola destinasi terverifikasi, serta tim pemantau Satgas Saber Pungli dan siaga darurat.',
+      'Portal Admin WISGO diperuntukkan bagi operator resmi Dinas Pariwisata daerah, pengelola destinasi terverifikasi, serta tim pemantau keamanan wisata dan siaga darurat.',
   },
   {
-    question: 'Bagaimana wisatawan mengecek tarif resmi melalui Smart QR?',
+    question: 'Bagaimana wisatawan melakukan check-in dan menulis ulasan destinasi?',
     answer:
-      'Wisatawan cukup memindai plang Smart QR di loket atau gerbang destinasi menggunakan kamera ponsel tanpa perlu mengunduh aplikasi, lalu rincian tarif resmi dan cuaca live langsung tampil.',
+      'Wisatawan melakukan check-in berbasis GPS secara otomatis saat berada dalam radius lokasi destinasi (atau setelah menyelesaikan Trip Go), sehingga stempel Paspor Digital tercatat dan akses ulasan terbuka.',
   },
   {
     question: 'Apakah grup koordinasi Trip Go menggunakan WhatsApp?',
@@ -146,7 +142,6 @@ const FAQ_ITEMS = [
 export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
   destinations,
   onNavigateToLogin,
-  onNavigateToQR,
 }) => {
   const sampleDest = destinations[0];
   const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0);
@@ -206,13 +201,6 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => scrollToSection('smart-qr')}
-              className="hover:text-[#234B24] transition-colors"
-            >
-              Smart QR
-            </button>
-            <button
-              type="button"
               onClick={() => scrollToSection('trip-go')}
               className="hover:text-[#234B24] transition-colors"
             >
@@ -263,7 +251,7 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
               <p className="text-sm sm:text-[15px] text-[#4A5248] leading-relaxed max-w-xl">
                 Satu platform terpadu untuk menjelajahi dan mengelola pariwisata secara transparan:
                 direktori destinasi &amp; budaya lokal, Trip Go terverifikasi, Panorama 360°,
-                Paspor Digital, Smart QR Tarif Resmi, hingga Komando SOS real-time.
+                Challenge GPS Lokasi Terdekat, hingga Komando SOS &amp; Kontak Darurat Direct Call.
               </p>
 
               {/* Baris Tombol Aksi */}
@@ -278,19 +266,11 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => onNavigateToQR(sampleDest)}
+                  onClick={onNavigateToLogin}
                   className="px-5 py-2.5 rounded-full bg-white hover:bg-[#F6F3EC] text-[#234B24] border border-[#234B24]/15 text-xs font-bold shadow-sm transition-all inline-flex items-center gap-2"
                 >
-                  <QrCode className="w-3.5 h-3.5" />
-                  <span>Coba Smart QR</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={onNavigateToLogin}
-                  className="px-3.5 py-2.5 text-xs font-bold text-[#234B24] hover:text-[#1B3B1C] transition-colors inline-flex items-center gap-1.5"
-                >
                   <LogIn className="w-3.5 h-3.5" />
-                  <span>Masuk Admin</span>
+                  <span>Masuk Portal Admin</span>
                 </button>
               </div>
 
@@ -361,7 +341,7 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
                       Terverifikasi Resmi
                     </span>
                     <span className="px-3 py-1 rounded-full text-[11px] font-extrabold bg-white/95 text-[#234B24] shadow-sm">
-                      {sampleDest?.ticket_price_summary || 'Rp 15.000 / org'}
+                      {sampleDest?.category || 'Alam & Geopark'}
                     </span>
                   </div>
                   <div className="absolute bottom-4 left-5 right-5 text-white">
@@ -400,9 +380,9 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
                       </span>
                     </div>
                     <div className="py-2.5 flex items-center justify-between">
-                      <span className="text-[#5A655A] font-medium">Plang Smart QR</span>
+                      <span className="text-[#5A655A] font-medium">Radius Check-In GPS</span>
                       <span className="font-bold text-[#1E9E5A]">
-                        {sampleDest?.qr_placard_code || 'Aktif di Loket'}
+                        ≤ {sampleDest?.checkin_radius_m ?? 200} meter
                       </span>
                     </div>
                   </div>
@@ -471,72 +451,20 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
         </div>
       </section>
 
-      {/* 4. SOROTAN LAYANAN: SMART QR & TRIP GO */}
-      <section id="smart-qr" className="py-14 sm:py-16">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 space-y-14">
-          {/* Smart QR Split */}
-          <div className="bg-white rounded-3xl p-6 sm:p-10 border border-[#234B24]/8 shadow-[0_8px_30px_rgba(35,75,36,0.05)] grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-            <div className="lg:col-span-6 space-y-4">
-              <span className="text-[11px] font-extrabold tracking-widest uppercase text-[#B5892B] block">
-                Transparansi Tarif Resmi
-              </span>
-              <h2 className="font-serif text-2xl sm:text-3xl font-bold text-[#1E3B1F] leading-snug">
-                Smart QR Resmi Tanpa Getok Harga
-              </h2>
-              <p className="text-xs sm:text-sm text-[#4A5248] leading-relaxed">
-                Plang QR fisik di gerbang lokasi wisata menampilkan rincian resmi tiket masuk,
-                parkir, sewa kapal, dan jasa pemandu lengkap dengan tombol lapor pungli.
-              </p>
-
-              <div className="space-y-2.5 pt-1 text-xs text-[#1B1F1A]">
-                <div className="flex items-start gap-2.5">
-                  <CheckCircle2 className="w-4 h-4 text-[#1E9E5A] shrink-0 mt-0.5" />
-                  <span>Langsung terbuka lewat kamera ponsel tanpa instalasi aplikasi.</span>
-                </div>
-                <div className="flex items-start gap-2.5">
-                  <CheckCircle2 className="w-4 h-4 text-[#1E9E5A] shrink-0 mt-0.5" />
-                  <span>Terhubung ke hotline darurat 112/115 dan tim pengawasan resmi daerah.</span>
-                </div>
-              </div>
-
-              <div className="pt-2">
-                <button
-                  type="button"
-                  onClick={() => onNavigateToQR(sampleDest)}
-                  className="px-5 py-2.5 rounded-full bg-[#234B24] hover:bg-[#1B3B1C] text-white text-xs font-bold shadow-sm transition-all inline-flex items-center gap-2"
-                >
-                  <span>Lihat Contoh Plang Smart QR</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-
-            <div className="lg:col-span-6 divide-y divide-[#234B24]/10 border-t lg:border-t-0 lg:border-l border-[#234B24]/10 pt-5 lg:pt-0 lg:pl-8 text-xs">
-              <div className="pb-3 flex items-center justify-between">
-                <span className="font-extrabold text-[#234B24]">Barometer Tarif Resmi</span>
-                <span className="text-[11px] font-bold text-[#1E9E5A]">Terverifikasi Daerah</span>
-              </div>
-              <div className="py-3 flex items-center justify-between">
-                <span className="text-[#4A5248]">Tiket Masuk Dewasa</span>
-                <strong className="text-[#1E3B1F]">Rp 15.000 / org</strong>
-              </div>
-              <div className="py-3 flex items-center justify-between">
-                <span className="text-[#4A5248]">Parkir Kendaraan Roda 4</span>
-                <strong className="text-[#1E3B1F]">Rp 5.000 / unit</strong>
-              </div>
-              <div className="py-3 flex items-center justify-between">
-                <span className="text-[#4A5248]">Jasa Pemandu Resmi</span>
-                <strong className="text-[#1E3B1F]">Rp 150.000 / grup</strong>
-              </div>
-              <div className="pt-3 flex items-center justify-between text-[11px] text-[#5A655A]">
-                <span>Hotline Darurat: <strong className="text-[#1B1F1A]">112 / 115</strong></span>
-                <span className="font-bold text-[#D95637]">Anti-Pungli</span>
-              </div>
-            </div>
+      {/* 4. SOROTAN LAYANAN: TRIP GO TERVERIFIKASI */}
+      <section id="trip-go" className="py-14 sm:py-16">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 space-y-8">
+          <div className="max-w-2xl mx-auto text-center space-y-2.5">
+            <span className="text-[11px] font-extrabold tracking-widest uppercase text-[#B5892B] block">
+              Layanan Open Trip Resmi
+            </span>
+            <h2 className="font-serif text-2xl sm:text-3xl font-bold text-[#1E3B1F]">
+              Trip Go Aman dengan KYC &amp; Perlindungan Escrow
+            </h2>
           </div>
 
           {/* Trip Go 2-Column Clean Summary */}
-          <div id="trip-go" className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             <div className="bg-white rounded-2xl p-7 border border-[#234B24]/8 shadow-[0_6px_24px_rgba(35,75,36,0.05)] space-y-4">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-xl bg-[#EEF4EE] text-[#234B24] flex items-center justify-center shrink-0">
@@ -698,8 +626,8 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
               Siap Mengelola Ekosistem Wisata Cerdas?
             </h2>
             <p className="text-xs sm:text-sm text-white/80 max-w-xl mx-auto leading-relaxed">
-              Masuk ke Portal Command Center WISGO untuk memantau destinasi, Trip Go, Smart QR,
-              dan tanggap darurat SOS secara terpadu di berbagai wilayah.
+              Masuk ke Portal Command Center WISGO untuk memantau destinasi, Trip Go, Challenge GPS,
+              direktori kontak darurat Direct Call, dan tanggap darurat SOS secara terpadu.
             </p>
             <div className="pt-2">
               <button
@@ -729,13 +657,6 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
             </div>
 
             <div className="flex items-center gap-5 font-semibold">
-              <button
-                type="button"
-                onClick={() => onNavigateToQR(sampleDest)}
-                className="hover:text-[#234B24] transition-colors"
-              >
-                Smart QR
-              </button>
               <button
                 type="button"
                 onClick={onNavigateToLogin}

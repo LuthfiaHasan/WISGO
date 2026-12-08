@@ -1489,6 +1489,119 @@ class OfflineMapTileService extends ChangeNotifier {
     return null;
   }
 
+  Future<({
+    String? description,
+    String? emergencyTips,
+    CachedTrekkingTrail? trekkingTrail,
+  })> _fetchDestinationOfflineBundleInfo(
+    String areaId,
+    String areaName,
+    double radiusKm,
+  ) async {
+    final fallbackTrail = fallbackCuratedTrail(areaId, areaName);
+    if (NetworkGpsMonitorService.instance.isOffline ||
+        areaId == 'gps-current' ||
+        areaId.trim().isEmpty) {
+      return (
+        description: null,
+        emergencyTips: null,
+        trekkingTrail: fallbackTrail,
+      );
+    }
+    try {
+      final encodedId = Uri.encodeComponent(areaId);
+      final uri = Uri.parse(
+        '${ApiConfig.baseUrl}/destinations/$encodedId/offline-bundle?radius_km=${radiusKm.toStringAsFixed(0)}',
+      );
+      final resp = await http
+          .get(uri, headers: _apiHeaders())
+          .timeout(const Duration(seconds: 4));
+      if (resp.statusCode == 200) {
+        final decoded = jsonDecode(utf8.decode(resp.bodyBytes));
+        if (decoded is Map<String, dynamic>) {
+          final dest = decoded['destination'] as Map<String, dynamic>?;
+          final desc = dest?['description'] as String?;
+          final rawTips = decoded['safety_tips'] ?? decoded['emergency_tips'];
+          String? tips;
+          if (rawTips is List && rawTips.isNotEmpty) {
+            tips = rawTips.take(2).map((e) => e.toString()).join(' • ');
+          } else if (rawTips is String && rawTips.isNotEmpty) {
+            tips = rawTips;
+          }
+          final rawTrail = decoded['trekking_trail'];
+          final parsedTrail = rawTrail is Map<String, dynamic>
+              ? CachedTrekkingTrail.fromJson(rawTrail)
+              : fallbackTrail;
+          return (
+            description: desc,
+            emergencyTips: tips,
+            trekkingTrail: parsedTrail,
+          );
+        }
+      }
+
+      // Coba endpoint langsung /destinations/:id/trail jika bundle belum ketemu
+      final trailUri =
+          Uri.parse('${ApiConfig.baseUrl}/destinations/$encodedId/trail');
+      final trailResp = await http
+          .get(trailUri, headers: _apiHeaders())
+          .timeout(const Duration(seconds: 4));
+      if (trailResp.statusCode == 200) {
+        final decoded = jsonDecode(utf8.decode(trailResp.bodyBytes));
+        if (decoded is Map<String, dynamic> &&
+            decoded['trail'] is Map<String, dynamic>) {
+          return (
+            description: null,
+            emergencyTips: null,
+            trekkingTrail: CachedTrekkingTrail.fromJson(
+              decoded['trail'] as Map<String, dynamic>,
+            ),
+          );
+        }
+      }
+    } catch (_) {}
+    return (
+      description: null,
+      emergencyTips: null,
+      trekkingTrail: fallbackTrail,
+    );
+  }
+
+  /// Ambil & simpan rute OSRM (driving/walking) untuk mode offline.
+  Future<CachedOfflineRoute?> _fetchAndCacheOfflineRoute({
+    required String areaId,
+    required LatLng destination,
+    String profile = 'driving',
+  }) async {
+    if (NetworkGpsMonitorService.instance.isOffline ||
+        areaId == 'gps-current') {
+      return null;
+    }
+    final monitor = NetworkGpsMonitorService.instance;
+    final origin = monitor.currentPosition;
+    final straightDistKm =
+        NetworkGpsMonitorService.distanceKmBetween(origin, destination);
+    final maxDistKm = profile == 'walking' ? 25.0 : 400.0;
+    if (straightDistKm < 0.15 || straightDistKm > maxDistKm) {
+      return null;
+    }
+    try {
+      final routes = await OsrmRouteService.fetchRoutes(
+        origin: origin,
+        destination: destination,
+        profile: profile,
+      ).timeout(const Duration(seconds: 7));
+      if (routes != null && routes.isNotEmpty) {
+        return CachedOfflineRoute.fromRoadRouteOption(
+          origin: origin,
+          destination: destination,
+          option: routes.first,
+        );
+      }
+    } catch (_) {}
+    return null;
+  }
+
   /// Cek apakah sebuah destinasi/area sudah siap offline (tile sudah terunduh di HP ini).
   bool isAreaDownloaded(String areaId, {String? areaName}) {
     final normId = areaId.trim().toLowerCase();

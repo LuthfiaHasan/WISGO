@@ -560,7 +560,7 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
     setLevelFormName(lvl.name);
     setLevelFormTitle(lvl.title);
     setLevelFormTrips(lvl.min_trips);
-    setLevelFormCheckpoints(lvl.min_checkpoints);
+    setLevelFormCheckpoints(lvl.min_contributions ?? lvl.min_trips);
     setLevelFormXp(lvl.min_xp);
     setLevelFormMaxXp(lvl.max_xp);
     setLevelFormBadgeColor(lvl.badge_color || '#234B24');
@@ -1339,9 +1339,9 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
                             </strong>
                           </div>
                           <div className="flex justify-between">
-                            <span className="text-[#767676]">Min. Trip / Check-in:</span>
+                            <span className="text-[#767676]">Min. Trip / Kontribusi:</span>
                             <strong className="font-mono">
-                              {lvl.min_trips} Trip Â· {lvl.min_checkpoints} Titik
+                              {lvl.min_trips} Trip · {lvl.min_contributions ?? lvl.min_trips} Kontribusi
                             </strong>
                           </div>
                         </div>
@@ -1579,10 +1579,10 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
                             </div>
                             <div className="p-2 rounded-xl bg-white border border-[#234B24]/10">
                               <span className="text-[10px] text-[#767676] block">
-                                Check Point GPS
+                                Kunjungan GPS
                               </span>
                               <strong className="text-sm font-black text-[#1B1F1A]">
-                                {user.total_checkpoints}
+                                {user.visited_count}
                               </strong>
                             </div>
                             <div className="p-2 rounded-xl bg-white border border-[#234B24]/10">
@@ -1897,8 +1897,8 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
                               !
                             </h3>
                             <p className="text-[10px] text-white/90">
-                              {previewUser?.visited_count ?? 0} Destinasi Â·{' '}
-                              {previewUser?.total_checkpoints ?? 0} Check Point Â·{' '}
+                              {previewUser?.visited_count ?? 0} Destinasi ·{' '}
+                              {previewUser?.total_trips ?? 0} Trip Go ·{' '}
                               {previewUser?.total_xp ?? 0} XP
                             </p>
                           </div>
