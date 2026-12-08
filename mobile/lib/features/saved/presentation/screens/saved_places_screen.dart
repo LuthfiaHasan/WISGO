@@ -1927,6 +1927,35 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
             final payment = syncedPayments[trip.id];
             if (payment != null && payment.bookingCode.isNotEmpty) {
               trip.paidBookingCode = payment.bookingCode;
+              TripETicketStore.instance.addTicket(
+                TripETicket(
+                  bookingCode: payment.bookingCode,
+                  tripId: trip.id,
+                  tripTitle: trip.title,
+                  singleDestination: trip.singleDestination,
+                  category: trip.category,
+                  departureDate: trip.departureDate,
+                  departureTime: trip.departureTime,
+                  duration: trip.duration,
+                  meetingPointName: trip.meetingPointName,
+                  meetingPointAddress: trip.meetingPointAddress,
+                  organizerName: trip.organizer.name,
+                  organizerPhone: trip.organizer.phone,
+                  participantName: payment.fullName.isNotEmpty
+                      ? payment.fullName
+                      : (ApiConfig.currentUserName.isNotEmpty
+                          ? ApiConfig.currentUserName
+                          : 'Wisatawan WISGO'),
+                  participantCount: payment.seats,
+                  totalAmount: payment.amount > 0
+                      ? payment.amount
+                      : trip.pricePerPerson * payment.seats,
+                  paymentMethod: payment.paymentMethod,
+                  paymentQrCode: payment.qrTicketCode,
+                  issuedAt: payment.paidAt ?? DateTime.now(),
+                ),
+                notify: false,
+              );
             }
             if (ApiConfig.isAuthenticated) {
               final prev = prevById[trip.id];

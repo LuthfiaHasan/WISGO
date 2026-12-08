@@ -63,13 +63,15 @@ class TripETicketStore extends ChangeNotifier {
   List<TripETicket> get tickets => List.unmodifiable(_tickets);
   TripETicket? get lastIssuedTicket => _lastIssuedTicket;
 
-  void addTicket(TripETicket ticket) {
+  void addTicket(TripETicket ticket, {bool notify = true}) {
     final alreadyExists =
         _tickets.any((t) => t.bookingCode == ticket.bookingCode);
     if (alreadyExists) return;
     _tickets.insert(0, ticket);
-    _lastIssuedTicket = ticket;
-    notifyListeners();
+    if (notify) {
+      _lastIssuedTicket = ticket;
+      notifyListeners();
+    }
   }
 
   TripETicket? findByCode(String bookingCode) {

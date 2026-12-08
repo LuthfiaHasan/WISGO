@@ -52,6 +52,7 @@ type Service interface {
 	ConfirmPacking(tripID string, req ConfirmPackingRequest) (*models.OpenTripPackingConfirmation, error)
 	UploadKYCDocument(userID, docType string, data []byte) (*UploadKYCDocumentResponse, error)
 	ListAdminOpenTripsWithKYC(statusFilter string) ([]AdminOpenTripModerationItem, error)
+	ListAdminOpenTripPayments(tripIDFilter, statusFilter string) ([]AdminOpenTripPaymentItem, float64, error)
 	VerifyOpenTrip(tripID string, req VerifyOpenTripRequest) (*models.SharedTrip, *models.OpenTripOrganizerKYC, error)
 }
 
@@ -504,12 +505,28 @@ func (s *service) UpdateSharedTrip(id string, req UpdateSharedTripRequest) (*mod
 
 	if req.AvailableSeats != nil {
 		updated.AvailableSeats = *req.AvailableSeats
+		updated.QuotaMax = *req.AvailableSeats + existing.QuotaFilled
 	}
 	if req.CostPerPerson != nil {
 		updated.CostPerPerson = *req.CostPerPerson
 	}
 	if wa := strings.TrimSpace(req.ContactWA); wa != "" {
 		updated.ContactWA = wa
+	}
+	if req.MeetingPointName != nil {
+		updated.MeetingPointName = strings.TrimSpace(*req.MeetingPointName)
+	}
+	if req.MeetingPointAddress != nil {
+		updated.MeetingPointAddress = strings.TrimSpace(*req.MeetingPointAddress)
+	}
+	if req.MeetingPointLat != nil {
+		updated.MeetingPointLat = *req.MeetingPointLat
+	}
+	if req.MeetingPointLng != nil {
+		updated.MeetingPointLng = *req.MeetingPointLng
+	}
+	if req.GoogleMapsURL != nil {
+		updated.GoogleMapsURL = strings.TrimSpace(*req.GoogleMapsURL)
 	}
 
 	return s.repo.UpdateSharedTrip(updated, uid)
@@ -544,13 +561,15 @@ func (s *service) CreateOpenTripPayment(tripID string, req CreateOpenTripPayment
 	}
 
 	payment := models.OpenTripPayment{
-		TripID:        id,
-		UserID:        uid,
-		FullName:      strings.TrimSpace(req.FullName),
-		PhoneNumber:   strings.TrimSpace(req.PhoneNumber),
-		Seats:         seats,
-		PaymentMethod: method,
-		Status:        PaymentStatusPending,
+		TripID:           id,
+		UserID:           uid,
+		FullName:         strings.TrimSpace(req.FullName),
+		PhoneNumber:      strings.TrimSpace(req.PhoneNumber),
+		EmergencyContact: trimEmergencyContact(req.EmergencyContact),
+		SpecialNotes:     strings.TrimSpace(req.SpecialNotes),
+		Seats:            seats,
+		PaymentMethod:    method,
+		Status:           PaymentStatusPending,
 	}
 
 	return s.repo.CreateOpenTripPayment(id, payment)
@@ -1128,6 +1147,20 @@ func (s *service) UploadKYCDocument(userID, docType string, data []byte) (*Uploa
 
 func (s *service) ListAdminOpenTripsWithKYC(statusFilter string) ([]AdminOpenTripModerationItem, error) {
 	return s.repo.ListAdminOpenTripsWithKYC(statusFilter)
+}
+
+func (s *service) ListAdminOpenTripPayments(tripIDFilter, statusFilter string) ([]AdminOpenTripPaymentItem, float64, error) {
+	items, err := s.repo.ListAllAdminOpenTripPayments(tripIDFilter, statusFilter)
+	if err != nil {
+		return nil, 0, err
+	}
+	var totalRevenue float64
+	for _, p := range items {
+		if p.Status == PaymentStatusEscrowLocked || p.Status == PaymentStatusReleased {
+			totalRevenue += p.Amount
+		}
+	}
+	return items, totalRevenue, nil
 }
 
 func (s *service) VerifyOpenTrip(tripID string, req VerifyOpenTripRequest) (*models.SharedTrip, *models.OpenTripOrganizerKYC, error) {

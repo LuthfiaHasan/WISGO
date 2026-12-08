@@ -848,6 +848,8 @@ class ApiService {
     String? userId,
     String? fullName,
     String? phoneNumber,
+    String? emergencyContact,
+    String? specialNotes,
   }) async {
     final uid = (userId != null && userId.isNotEmpty)
         ? userId
@@ -858,12 +860,16 @@ class ApiService {
     final resolvedPhone = (phoneNumber != null && phoneNumber.trim().isNotEmpty)
         ? phoneNumber.trim()
         : ApiConfig.currentUserPhone;
+    final trimmedEmergency = emergencyContact?.trim() ?? '';
+    final trimmedNotes = specialNotes?.trim() ?? '';
     return await ApiClient.post(
       '/community/shared-trips/$tripId/payments',
       body: {
         'user_id': uid,
         'full_name': resolvedName,
         'phone_number': resolvedPhone,
+        if (trimmedEmergency.isNotEmpty) 'emergency_contact': trimmedEmergency,
+        if (trimmedNotes.isNotEmpty) 'special_notes': trimmedNotes,
         'seats': seats,
         'payment_method': paymentMethod,
       },
@@ -1011,8 +1017,13 @@ class ApiService {
     required int availableSeats,
     required double costPerPerson,
     required String contactWa,
+    String? meetingPointName,
+    String? meetingPointAddress,
+    double? meetingPointLat,
+    double? meetingPointLng,
+    String? googleMapsUrl,
   }) async {
-    return await ApiClient.put('/community/shared-trips/$tripId', body: {
+    final body = <String, dynamic>{
       'user_id': userId,
       'title': title,
       'destination_id': destinationId,
@@ -1020,7 +1031,14 @@ class ApiService {
       'available_seats': availableSeats,
       'cost_per_person': costPerPerson,
       'contact_wa': contactWa,
-    });
+      if (meetingPointName != null) 'meeting_point_name': meetingPointName,
+      if (meetingPointAddress != null)
+        'meeting_point_address': meetingPointAddress,
+      if (meetingPointLat != null) 'meeting_point_lat': meetingPointLat,
+      if (meetingPointLng != null) 'meeting_point_lng': meetingPointLng,
+      if (googleMapsUrl != null) 'google_maps_url': googleMapsUrl,
+    };
+    return await ApiClient.put('/community/shared-trips/$tripId', body: body);
   }
 
   // ============================================================================

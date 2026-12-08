@@ -398,6 +398,8 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
       '17.30 - 19.00 WIB',
     ];
 
+    String? dialogError;
+
     showDialog(
       context: context,
       builder: (ctx) {
@@ -523,6 +525,11 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
                     const SizedBox(height: 4),
                     TextField(
                       controller: activityCtrl,
+                      onChanged: (_) {
+                        if (dialogError != null) {
+                          setDialogState(() => dialogError = null);
+                        }
+                      },
                       decoration: InputDecoration(
                         hintText: 'Kumpul & Briefing / Trekking Air Terjun',
                         hintStyle: const TextStyle(fontSize: 11, color: AppColors.muted),
@@ -532,6 +539,17 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
                         border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide.none),
                       ),
                     ),
+                    if (dialogError != null) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        dialogError!,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.terracotta,
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 10),
 
                     // 3. LOKASI KEGIATAN
@@ -583,9 +601,7 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
                   onPressed: () {
                     final activityText = activityCtrl.text.trim();
                     if (activityText.isEmpty) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Nama kegiatan wajib diisi')),
-                      );
+                      setDialogState(() => dialogError = 'Nama kegiatan wajib diisi');
                       return;
                     }
 

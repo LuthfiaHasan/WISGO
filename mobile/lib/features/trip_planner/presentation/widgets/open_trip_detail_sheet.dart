@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../../core/network/api_config.dart';
 import '../../../../core/services/api_service.dart';
@@ -8,6 +9,7 @@ import '../../../../core/widgets/auth_guard_dialog.dart';
 import '../../../../core/widgets/wisgo_destination_image.dart';
 import '../../../fe1_visual_map/destination_detail/widgets/destination_share_poster_sheet.dart';
 import '../../../reports/services/destination_closure_report_service.dart';
+import '../../../fair_price/data/models/fair_price_tariff_model.dart';
 import '../../models/open_trip_model.dart';
 import '../../services/trip_eticket_store.dart';
 import 'google_maps_meeting_point_sheet.dart';
@@ -50,6 +52,8 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
   final bool _isJoining = false;
   List<OpenTripParticipant> _participants = [];
   int _totalParticipants = 0;
+  String? _actionErrorMessage;
+  String? _copiedEmergencyUserId;
 
   @override
   void initState() {
@@ -98,33 +102,20 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
         final data = response.data as Map<String, dynamic>;
         final tripData = data['trip'];
         if (tripData is Map<String, dynamic>) {
-          final newTitle = tripData['title']?.toString() ?? _currentTrip.title;
-          final newRoute = tripData['destination_route']?.toString() ??
-              _currentTrip.singleDestination;
-          final newCat =
-              tripData['category']?.toString() ?? _currentTrip.category;
-          final newDestId = tripData['destination_id']?.toString() ??
-              _currentTrip.destinationId;
-          final newUserId =
-              tripData['user_id']?.toString() ?? _currentTrip.userId;
-          final newWa =
-              tripData['contact_wa']?.toString() ?? _currentTrip.contactWa;
-          final cost = tripData['cost_per_person'];
-          final newCost =
-              cost is num ? cost.toInt() : _currentTrip.pricePerPerson;
-          final seats = tripData['available_seats'];
-          final newSeats =
-              seats is int ? seats : _currentTrip.availableSeats;
-
-          _currentTrip = _currentTrip.copyWith(
-            title: newTitle,
-            singleDestination: newRoute,
-            category: newCat,
-            destinationId: newDestId,
-            userId: newUserId,
-            contactWa: newWa,
-            pricePerPerson: newCost,
-            quotaFilled: _currentTrip.quotaMax - newSeats,
+          final refreshed = OpenTripItem.fromBackendJson(
+            tripData,
+            destinations: kAllSumbarDestinations,
+            isJoined: _currentTrip.isCurrentUserJoined,
+            isCreatedByCurrentUser: _currentTrip.isCreatedByCurrentUser,
+          );
+          _currentTrip = refreshed.copyWith(
+            paidBookingCode: _currentTrip.paidBookingCode,
+            isScheduleReviewed: _currentTrip.isScheduleReviewed,
+            isReadinessFinalized: _currentTrip.isReadinessFinalized,
+            isTripCompleted: _currentTrip.isTripCompleted,
+            hasReviewedOrganizer: _currentTrip.hasReviewedOrganizer,
+            readinessChecklist: _currentTrip.readinessChecklist,
+            packingList: _currentTrip.packingList,
           );
         }
 
@@ -165,23 +156,22 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
       destinationTitle: _currentTrip.singleDestination,
     );
     if (closure != null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          backgroundColor: AppColors.terracotta,
-          behavior: SnackBarBehavior.floating,
-          content: Text(
-            'Trip Go ditangguhkan: ${closure.destinationTitle} sedang ditutup (${closure.reason}).',
-          ),
-        ),
-      );
+      setState(() {
+        _actionErrorMessage =
+            'Trip Go ditangguhkan: ${closure.destinationTitle} sedang ditutup (${closure.reason}).';
+      });
       return;
     }
 
     if (_isQuotaFull) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Maaf, kuota Trip Go ini sudah penuh.')),
-      );
+      setState(() {
+        _actionErrorMessage = 'Maaf, kuota Trip Go ini sudah penuh.';
+      });
       return;
+    }
+
+    if (_actionErrorMessage != null) {
+      setState(() => _actionErrorMessage = null);
     }
 
     // Pop-up Persetujuan Syarat & Ketentuan Trip Go sebelum bergabung (Poin 4)
@@ -305,14 +295,11 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
       );
       widget.onTripDeleted?.call(_currentTrip.id);
     } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(res.message.isNotEmpty
-              ? res.message
-              : 'Gagal menghapus Trip Go'),
-          backgroundColor: AppColors.terracotta,
-        ),
-      );
+      setState(() {
+        _actionErrorMessage = res.message.isNotEmpty
+            ? res.message
+            : 'Gagal menghapus Trip Go';
+      });
     }
   }
 
@@ -955,9 +942,9 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
                                   Expanded(
                                     child: ElevatedButton.icon(
                                       onPressed: () async {
-                                        final dirUrl =
-                                            'https://www.google.com/maps/dir/?api=1&destination=${_currentTrip.meetingPointLat},${_currentTrip.meetingPointLng}';
-                                        final uri = Uri.tryParse(dirUrl) ??
+                                        final navUrl =
+                                            _currentTrip.effectiveNavigationUrl;
+                                        final uri = Uri.tryParse(navUrl) ??
                                             Uri.parse(_currentTrip.googleMapsUrl);
                                         bool opened = false;
                                         try {
@@ -1148,44 +1135,84 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
                               builder: (_) => VerifiedOrganizerSheet(organizer: _currentTrip.organizer),
                             );
                           },
-                          child: Container(
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                              color: AppColors.successBg,
-                              borderRadius: BorderRadius.circular(14),
-                              border: Border.all(color: AppColors.successBorder),
-                            ),
-                            child: Row(
-                              children: [
-                                const Icon(Icons.verified_rounded, size: 24, color: AppColors.success),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        _currentTrip.organizer.name,
-                                        style: const TextStyle(
-                                          fontSize: 12.5,
-                                          fontWeight: FontWeight.w800,
-                                          color: AppColors.success,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 2),
-                                      Text(
-                                        'Penyelenggara Terverifikasi 7-Poin WISGO • ★ ${_currentTrip.organizer.rating}',
-                                        style: const TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w600,
-                                          color: AppColors.forest,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
+                          child: Builder(
+                            builder: (_) {
+                              final isApproved = _currentTrip.verificationStatus ==
+                                  TripVerificationStatus.approved;
+                              final isRejected = _currentTrip.verificationStatus ==
+                                  TripVerificationStatus.rejected;
+                              final bgColor = isApproved
+                                  ? AppColors.successBg
+                                  : (isRejected
+                                      ? AppColors.dangerBg
+                                      : AppColors.warningBg);
+                              final borderColor = isApproved
+                                  ? AppColors.successBorder
+                                  : (isRejected
+                                      ? AppColors.danger.withValues(alpha: 0.35)
+                                      : AppColors.warning.withValues(alpha: 0.45));
+                              final accentColor = isApproved
+                                  ? AppColors.success
+                                  : (isRejected
+                                      ? AppColors.danger
+                                      : AppColors.warningDark);
+                              final subtitle = isApproved
+                                  ? (_currentTrip.organizer.rating > 0
+                                      ? 'Penyelenggara Terverifikasi WISGO • ★ ${_currentTrip.organizer.rating.toStringAsFixed(1)}'
+                                      : 'Penyelenggara Terverifikasi WISGO')
+                                  : (isRejected
+                                      ? 'Verifikasi Ditolak Admin WISGO'
+                                      : 'Menunggu Verifikasi Admin WISGO');
+                              return Container(
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color: bgColor,
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(color: borderColor),
                                 ),
-                                const Icon(Icons.chevron_right_rounded, color: AppColors.success, size: 20),
-                              ],
-                            ),
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      isApproved
+                                          ? Icons.verified_rounded
+                                          : (isRejected
+                                              ? Icons.cancel_rounded
+                                              : Icons.hourglass_top_rounded),
+                                      size: 24,
+                                      color: accentColor,
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            _currentTrip.organizer.name,
+                                            style: TextStyle(
+                                              fontSize: 12.5,
+                                              fontWeight: FontWeight.w800,
+                                              color: accentColor,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            subtitle,
+                                            style: const TextStyle(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w600,
+                                              color: AppColors.forest,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    Icon(Icons.chevron_right_rounded,
+                                        color: accentColor, size: 20),
+                                  ],
+                                ),
+                              );
+                            },
                           ),
                         ),
 
@@ -1311,6 +1338,92 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
                                                 color: AppColors.muted,
                                               ),
                                             ),
+                                            if (_isHost &&
+                                                p.emergencyContact
+                                                    .trim()
+                                                    .isNotEmpty) ...[
+                                              const SizedBox(height: 6),
+                                              Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                  horizontal: 8,
+                                                  vertical: 5,
+                                                ),
+                                                decoration: BoxDecoration(
+                                                  color: AppColors.coralTint,
+                                                  borderRadius:
+                                                      BorderRadius.circular(8),
+                                                ),
+                                                child: Row(
+                                                  children: [
+                                                    const Icon(
+                                                      Icons.emergency_rounded,
+                                                      size: 13,
+                                                      color:
+                                                          AppColors.terracotta,
+                                                    ),
+                                                    const SizedBox(width: 5),
+                                                    Expanded(
+                                                      child: Text(
+                                                        'Darurat: ${p.emergencyContact}',
+                                                        style: const TextStyle(
+                                                          fontSize: 11,
+                                                          fontWeight:
+                                                              FontWeight.w700,
+                                                          color: AppColors
+                                                              .terracotta,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                    InkWell(
+                                                      onTap: () {
+                                                        Clipboard.setData(
+                                                          ClipboardData(
+                                                            text: p
+                                                                .emergencyContact,
+                                                          ),
+                                                        );
+                                                        setState(() =>
+                                                            _copiedEmergencyUserId =
+                                                                p.userId);
+                                                      },
+                                                      child: Padding(
+                                                        padding:
+                                                            const EdgeInsets
+                                                                .only(left: 6),
+                                                        child: Text(
+                                                          _copiedEmergencyUserId ==
+                                                                  p.userId
+                                                              ? 'Tersalin ✓'
+                                                              : 'Salin',
+                                                          style:
+                                                              const TextStyle(
+                                                            fontSize: 11,
+                                                            fontWeight:
+                                                                FontWeight.w800,
+                                                            color: AppColors
+                                                                .forest,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                            ],
+                                            if (_isHost &&
+                                                p.specialNotes
+                                                    .trim()
+                                                    .isNotEmpty) ...[
+                                              const SizedBox(height: 4),
+                                              Text(
+                                                'Catatan: ${p.specialNotes}',
+                                                style: const TextStyle(
+                                                  fontSize: 11,
+                                                  color: AppColors.ink,
+                                                ),
+                                              ),
+                                            ],
                                           ],
                                         ),
                                       ),
@@ -1437,7 +1550,46 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
               border: Border(top: BorderSide(color: AppColors.warmBorder)),
             ),
             child: SafeArea(
-              child: _isHost
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (_actionErrorMessage != null)
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 10),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 9),
+                      decoration: BoxDecoration(
+                        color: AppColors.coralTint,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: AppColors.terracotta),
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Icon(Icons.error_outline_rounded,
+                              size: 16, color: AppColors.terracotta),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              _actionErrorMessage!,
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.terracotta,
+                                height: 1.35,
+                              ),
+                            ),
+                          ),
+                          GestureDetector(
+                            onTap: () =>
+                                setState(() => _actionErrorMessage = null),
+                            child: const Icon(Icons.close_rounded,
+                                size: 16, color: AppColors.terracotta),
+                          ),
+                        ],
+                      ),
+                    ),
+                  _isHost
                   // Host Controls: Edit & Hapus
                   ? Row(
                       children: [
@@ -1638,6 +1790,8 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
                                   ),
                                 ),
                     ),
+                ],
+              ),
             ),
           ),
         ],
@@ -1720,6 +1874,9 @@ class _EditOpenTripSheetState extends State<_EditOpenTripSheet> {
   late final TextEditingController _seatsController;
   late final TextEditingController _costController;
   late final TextEditingController _waController;
+  late final TextEditingController _meetingNameController;
+  late final TextEditingController _meetingAddrController;
+  late final TextEditingController _mapsUrlController;
 
   late String _selectedDestinationId;
   late String _selectedDestinationName;
@@ -1727,35 +1884,65 @@ class _EditOpenTripSheetState extends State<_EditOpenTripSheet> {
   late DateTime _departureDate;
   late List<Map<String, String>> _availableDestinations;
   bool _isSaving = false;
+  String? _formErrorMessage;
 
-  // Katalog 5 Destinasi Utama BE-1
-  static const List<Map<String, String>> _destCatalog = [
-    {
-      'id': 'dest-001',
-      'name': 'Lembah Harau & Sarasah Bunta',
-      'category': 'Wisata Alam & Pegunungan',
-    },
-    {
-      'id': 'dest-002',
-      'name': 'Jam Gadang Bukittinggi',
-      'category': 'Wisata Sejarah & Budaya',
-    },
-    {
-      'id': 'dest-003',
-      'name': 'Pantai Carocok Painan & Pulau Cingkuak',
-      'category': 'Wisata Bahari & Pantai',
-    },
-    {
-      'id': 'dest-004',
-      'name': 'Danau Maninjau & Kelok 44',
-      'category': 'Wisata Alam & Pegunungan',
-    },
-    {
-      'id': 'dest-005',
-      'name': 'Kawasan Mandeh (Raja Ampat Minang)',
-      'category': 'Wisata Bahari & Pantai',
-    },
-  ];
+  static DateTime _parseInitialDepartureDate(String rawDate, String rawTime) {
+    final trimmed = rawDate.trim();
+    int hour = 7;
+    int minute = 0;
+    final timeMatch = RegExp(r'(\d{1,2})[.:](\d{2})').firstMatch(rawTime);
+    if (timeMatch != null) {
+      hour = int.tryParse(timeMatch.group(1)!) ?? 7;
+      minute = int.tryParse(timeMatch.group(2)!) ?? 0;
+    }
+
+    final iso = DateTime.tryParse(trimmed);
+    if (iso != null) {
+      final local = iso.toLocal();
+      return DateTime(local.year, local.month, local.day,
+          local.hour != 0 || local.minute != 0 ? local.hour : hour,
+          local.hour != 0 || local.minute != 0 ? local.minute : minute);
+    }
+
+    final slash = RegExp(r'^(\d{1,2})/(\d{1,2})/(\d{4})$').firstMatch(trimmed);
+    if (slash != null) {
+      final d = int.tryParse(slash.group(1)!);
+      final m = int.tryParse(slash.group(2)!);
+      final y = int.tryParse(slash.group(3)!);
+      if (d != null && m != null && y != null) {
+        return DateTime(y, m, d, hour, minute);
+      }
+    }
+
+    const monthMap = <String, int>{
+      'jan': 1, 'feb': 2, 'mar': 3, 'apr': 4, 'mei': 5, 'may': 5,
+      'jun': 6, 'jul': 7, 'agu': 8, 'aug': 8, 'sep': 9, 'okt': 10,
+      'oct': 10, 'nov': 11, 'des': 12, 'dec': 12,
+    };
+    final parts = trimmed.split(RegExp(r'\s+'));
+    if (parts.length >= 3) {
+      final d = int.tryParse(parts[0]);
+      final m = monthMap[parts[1].toLowerCase().substring(0, parts[1].length >= 3 ? 3 : parts[1].length)];
+      final y = int.tryParse(parts[2]);
+      if (d != null && m != null && y != null) {
+        return DateTime(y, m, d, hour, minute);
+      }
+    }
+    return DateTime.now().add(const Duration(days: 7));
+  }
+
+  static (double, double)? _extractCoordsFromText(String raw) {
+    final text = raw.trim();
+    if (text.isEmpty) return null;
+    final match = RegExp(r'(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)')
+        .firstMatch(text);
+    if (match == null) return null;
+    final lat = double.tryParse(match.group(1)!);
+    final lng = double.tryParse(match.group(2)!);
+    if (lat == null || lng == null) return null;
+    if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return null;
+    return (lat, lng);
+  }
 
   @override
   void initState() {
@@ -1766,9 +1953,18 @@ class _EditOpenTripSheetState extends State<_EditOpenTripSheet> {
     _costController = TextEditingController(
         text: widget.trip.pricePerPerson.toString());
     _waController = TextEditingController(text: widget.trip.contactWa);
+    _meetingNameController =
+        TextEditingController(text: widget.trip.meetingPointName);
+    _meetingAddrController =
+        TextEditingController(text: widget.trip.meetingPointAddress);
+    _mapsUrlController = TextEditingController(text: widget.trip.googleMapsUrl);
 
-    _availableDestinations = _destCatalog
-        .map((d) => Map<String, String>.from(d))
+    _availableDestinations = kAllSumbarDestinations
+        .map((d) => <String, String>{
+              'id': d.id,
+              'name': d.title,
+              'category': d.categoryTag,
+            })
         .toList();
 
     final hasById = _availableDestinations.any(
@@ -1803,7 +1999,10 @@ class _EditOpenTripSheetState extends State<_EditOpenTripSheet> {
       _selectedDestinationName = widget.trip.singleDestination;
       _category = widget.trip.category;
     }
-    _departureDate = DateTime.now().add(const Duration(days: 7));
+    _departureDate = _parseInitialDepartureDate(
+      widget.trip.departureDate,
+      widget.trip.departureTime,
+    );
   }
 
   @override
@@ -1812,6 +2011,9 @@ class _EditOpenTripSheetState extends State<_EditOpenTripSheet> {
     _seatsController.dispose();
     _costController.dispose();
     _waController.dispose();
+    _meetingNameController.dispose();
+    _meetingAddrController.dispose();
+    _mapsUrlController.dispose();
     super.dispose();
   }
 
@@ -1844,22 +2046,43 @@ class _EditOpenTripSheetState extends State<_EditOpenTripSheet> {
   Future<void> _handleSave() async {
     final title = _titleController.text.trim();
     if (title.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Judul trip tidak boleh kosong')),
-      );
+      setState(() => _formErrorMessage = 'Judul trip tidak boleh kosong');
       return;
     }
 
     final seats = int.tryParse(_seatsController.text.trim()) ?? 0;
     if (seats < 0) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Sisa kuota tidak valid')),
-      );
+      setState(() => _formErrorMessage = 'Sisa kuota tidak valid');
       return;
+    }
+
+    if (_formErrorMessage != null) {
+      setState(() => _formErrorMessage = null);
     }
 
     final cost = double.tryParse(_costController.text.trim()) ?? 0;
     final wa = _waController.text.trim();
+    final meetingName = _meetingNameController.text.trim();
+    final meetingAddr = _meetingAddrController.text.trim();
+    final rawMapsInput = _mapsUrlController.text.trim();
+
+    double resolvedLat = widget.trip.meetingPointLat;
+    double resolvedLng = widget.trip.meetingPointLng;
+    String resolvedMapsUrl = rawMapsInput;
+    final extracted = _extractCoordsFromText(rawMapsInput);
+    if (extracted != null) {
+      resolvedLat = extracted.$1;
+      resolvedLng = extracted.$2;
+      if (!rawMapsInput.startsWith('http://') &&
+          !rawMapsInput.startsWith('https://')) {
+        resolvedMapsUrl =
+            'https://www.google.com/maps/search/?api=1&query=$resolvedLat,$resolvedLng';
+      }
+    } else if (rawMapsInput != widget.trip.googleMapsUrl) {
+      // Link/lokasi berubah ke teks/link baru tanpa koordinat eksplisit -> nolkan koordinat lama
+      resolvedLat = 0.0;
+      resolvedLng = 0.0;
+    }
 
     setState(() => _isSaving = true);
 
@@ -1873,11 +2096,19 @@ class _EditOpenTripSheetState extends State<_EditOpenTripSheet> {
         availableSeats: seats,
         costPerPerson: cost,
         contactWa: wa,
+        meetingPointName: meetingName,
+        meetingPointAddress: meetingAddr,
+        meetingPointLat: resolvedLat,
+        meetingPointLng: resolvedLng,
+        googleMapsUrl: resolvedMapsUrl,
       );
 
       if (!mounted) return;
 
-      if (res.isSuccess || widget.trip.isCreatedByCurrentUser) {
+      if (res.isSuccess || !widget.trip.isLive) {
+        final newQuotaMax = seats + widget.trip.quotaFilled;
+        final hh = _departureDate.hour.toString().padLeft(2, '0');
+        final mm = _departureDate.minute.toString().padLeft(2, '0');
         final updatedTrip = widget.trip.copyWith(
           title: title,
           singleDestination: _selectedDestinationName,
@@ -1885,9 +2116,21 @@ class _EditOpenTripSheetState extends State<_EditOpenTripSheet> {
           destinationId: _selectedDestinationId,
           contactWa: wa,
           pricePerPerson: cost.toInt(),
-          quotaFilled: widget.trip.quotaMax - seats,
+          quotaMax: newQuotaMax,
           departureDate:
               '${_departureDate.day}/${_departureDate.month}/${_departureDate.year}',
+          departureTime: '$hh.$mm WIB',
+          meetingPointName: meetingName.isNotEmpty
+              ? meetingName
+              : widget.trip.meetingPointName,
+          meetingPointAddress: meetingAddr.isNotEmpty
+              ? meetingAddr
+              : widget.trip.meetingPointAddress,
+          meetingPointLat: resolvedLat,
+          meetingPointLng: resolvedLng,
+          googleMapsUrl: resolvedMapsUrl.isNotEmpty
+              ? resolvedMapsUrl
+              : widget.trip.googleMapsUrl,
         );
 
         Navigator.of(context).pop(); // Tutup form edit
@@ -1900,23 +2143,15 @@ class _EditOpenTripSheetState extends State<_EditOpenTripSheet> {
           ),
         );
       } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(res.message.isNotEmpty
-                ? res.message
-                : 'Gagal memperbarui Trip Go (Error ${res.statusCode})'),
-            backgroundColor: AppColors.terracotta,
-          ),
-        );
+        setState(() {
+          _formErrorMessage = res.message.isNotEmpty
+              ? res.message
+              : 'Gagal memperbarui Trip Go (Error ${res.statusCode})';
+        });
       }
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Terjadi kendala: $e'),
-          backgroundColor: AppColors.terracotta,
-        ),
-      );
+      setState(() => _formErrorMessage = 'Terjadi kendala: $e');
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
@@ -2236,7 +2471,126 @@ class _EditOpenTripSheetState extends State<_EditOpenTripSheet> {
                     ),
                   ),
 
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 16),
+
+                  // Titik Kumpul (Nama, Alamat, & Link/Koordinat Maps)
+                  const Text(
+                    'Nama Titik Kumpul',
+                    style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.forest),
+                  ),
+                  const SizedBox(height: 6),
+                  TextField(
+                    controller: _meetingNameController,
+                    decoration: InputDecoration(
+                      filled: true,
+                      fillColor: Colors.white,
+                      hintText: 'Contoh: Masjid Raya Sumbar, Padang',
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: const BorderSide(color: AppColors.sageBorder),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: const BorderSide(color: AppColors.sageBorder),
+                      ),
+                    ),
+                  ),
+
+                  const SizedBox(height: 12),
+
+                  const Text(
+                    'Alamat Titik Kumpul',
+                    style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.forest),
+                  ),
+                  const SizedBox(height: 6),
+                  TextField(
+                    controller: _meetingAddrController,
+                    decoration: InputDecoration(
+                      filled: true,
+                      fillColor: Colors.white,
+                      hintText: 'Contoh: Jl. Khatib Sulaiman, Padang Utara',
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: const BorderSide(color: AppColors.sageBorder),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: const BorderSide(color: AppColors.sageBorder),
+                      ),
+                    ),
+                  ),
+
+                  const SizedBox(height: 12),
+
+                  const Text(
+                    'Link Google Maps atau Koordinat (lat, lng)',
+                    style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.forest),
+                  ),
+                  const SizedBox(height: 6),
+                  TextField(
+                    controller: _mapsUrlController,
+                    decoration: InputDecoration(
+                      filled: true,
+                      fillColor: Colors.white,
+                      hintText: 'https://maps.google.com/... atau -0.9242, 100.3624',
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: const BorderSide(color: AppColors.sageBorder),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: const BorderSide(color: AppColors.sageBorder),
+                      ),
+                    ),
+                  ),
+
+                  const SizedBox(height: 16),
+
+                  if (_formErrorMessage != null)
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 12),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 9),
+                      decoration: BoxDecoration(
+                        color: AppColors.coralTint,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: AppColors.terracotta),
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Icon(Icons.error_outline_rounded,
+                              size: 16, color: AppColors.terracotta),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              _formErrorMessage!,
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.terracotta,
+                                height: 1.35,
+                              ),
+                            ),
+                          ),
+                          GestureDetector(
+                            onTap: () =>
+                                setState(() => _formErrorMessage = null),
+                            child: const Icon(Icons.close_rounded,
+                                size: 16, color: AppColors.terracotta),
+                          ),
+                        ],
+                      ),
+                    ),
 
                   // Tombol Simpan
                   SizedBox(

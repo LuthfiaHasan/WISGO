@@ -68,10 +68,14 @@ func NewPostgresRepository(db *sql.DB) Repository {
 				user_id VARCHAR(100) NOT NULL,
 				full_name VARCHAR(150) DEFAULT '',
 				phone_number VARCHAR(30) DEFAULT '',
+				emergency_contact VARCHAR(50) DEFAULT '',
+				special_notes TEXT DEFAULT '',
 				joined_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
 				UNIQUE(trip_id, user_id)
 			);
 		`)
+		_, _ = db.Exec(`ALTER TABLE open_trip_participants ADD COLUMN IF NOT EXISTS emergency_contact VARCHAR(120) DEFAULT '';`)
+		_, _ = db.Exec(`ALTER TABLE open_trip_participants ADD COLUMN IF NOT EXISTS special_notes TEXT DEFAULT '';`)
 		_, _ = db.Exec(`CREATE INDEX IF NOT EXISTS idx_open_trip_participants_trip_id ON open_trip_participants (trip_id);`)
 		_, _ = db.Exec(`
 			CREATE TABLE IF NOT EXISTS open_trip_rundowns (
@@ -112,6 +116,8 @@ func NewPostgresRepository(db *sql.DB) Repository {
 				user_id VARCHAR(100) NOT NULL,
 				full_name VARCHAR(150) DEFAULT '',
 				phone_number VARCHAR(30) DEFAULT '',
+				emergency_contact VARCHAR(50) DEFAULT '',
+				special_notes TEXT DEFAULT '',
 				seats INT NOT NULL DEFAULT 1,
 				amount DOUBLE PRECISION NOT NULL,
 				payment_method VARCHAR(30) NOT NULL DEFAULT 'QRIS',
@@ -123,6 +129,17 @@ func NewPostgresRepository(db *sql.DB) Repository {
 				created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 			);
 		`)
+		// Pengaman skema terhadap potensi konflik 2 migrasi 000006_* (trip_chat vs payments)
+		_, _ = db.Exec(`ALTER TABLE open_trip_payments ADD COLUMN IF NOT EXISTS phone_number VARCHAR(30) DEFAULT '';`)
+		_, _ = db.Exec(`ALTER TABLE open_trip_payments ADD COLUMN IF NOT EXISTS emergency_contact VARCHAR(120) DEFAULT '';`)
+		_, _ = db.Exec(`ALTER TABLE open_trip_payments ADD COLUMN IF NOT EXISTS special_notes TEXT DEFAULT '';`)
+		_, _ = db.Exec(`ALTER TABLE open_trip_payments ADD COLUMN IF NOT EXISTS seats INT NOT NULL DEFAULT 1;`)
+		_, _ = db.Exec(`ALTER TABLE open_trip_payments ADD COLUMN IF NOT EXISTS amount DOUBLE PRECISION NOT NULL DEFAULT 0;`)
+		_, _ = db.Exec(`ALTER TABLE open_trip_payments ADD COLUMN IF NOT EXISTS status VARCHAR(30) NOT NULL DEFAULT 'PENDING_PAYMENT';`)
+		_, _ = db.Exec(`ALTER TABLE open_trip_payments ADD COLUMN IF NOT EXISTS qr_ticket_code VARCHAR(120) DEFAULT '';`)
+		_, _ = db.Exec(`ALTER TABLE open_trip_payments ADD COLUMN IF NOT EXISTS redeemed_at TIMESTAMP;`)
+		_, _ = db.Exec(`ALTER TABLE open_trip_payments ADD COLUMN IF NOT EXISTS refunded_at TIMESTAMP;`)
+		_, _ = db.Exec(`ALTER TABLE open_trip_payments ADD COLUMN IF NOT EXISTS created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP;`)
 		_, _ = db.Exec(`CREATE INDEX IF NOT EXISTS idx_open_trip_payments_trip_id ON open_trip_payments(trip_id);`)
 		_, _ = db.Exec(`CREATE INDEX IF NOT EXISTS idx_open_trip_payments_user_id ON open_trip_payments(user_id);`)
 		_, _ = db.Exec(`
@@ -895,16 +912,43 @@ func (r *postgresRepository) GetSharedTripByID(id string) (*models.SharedTrip, [
 
 	participants := make([]models.OpenTripParticipant, 0)
 	rows, err := r.db.Query(`
-		SELECT user_id, COALESCE(full_name, ''), COALESCE(phone_number, ''), joined_at
-		FROM open_trip_participants
-		WHERE trip_id = $1
-		ORDER BY joined_at ASC;
+		SELECT p.user_id,
+		       COALESCE(p.full_name, ''),
+		       COALESCE(p.phone_number, ''),
+		       COALESCE(pay.booking_code, ''),
+		       COALESCE(pay.qr_ticket_code, ''),
+		       COALESCE(pay.seats, 1),
+		       COALESCE(pay.payment_method, ''),
+		       COALESCE(pay.amount, 0),
+		       COALESCE(NULLIF(p.emergency_contact, ''), COALESCE(pay.emergency_contact, '')),
+		       COALESCE(NULLIF(p.special_notes, ''), COALESCE(pay.special_notes, '')),
+		       p.joined_at
+		FROM open_trip_participants p
+		LEFT JOIN LATERAL (
+			SELECT booking_code, qr_ticket_code, seats, payment_method, amount, emergency_contact, special_notes
+			FROM open_trip_payments
+			WHERE trip_id = p.trip_id
+			  AND user_id = p.user_id
+			  AND status IN ('ESCROW_LOCKED', 'RELEASED')
+			ORDER BY COALESCE(paid_at, created_at) DESC
+			LIMIT 1
+		) pay ON TRUE
+		WHERE p.trip_id = $1
+		ORDER BY p.joined_at ASC;
 	`, id)
-	if err == nil {
+	if err != nil {
+		log.Printf("[community WARN] GetSharedTripByID(%s) query participants gagal: %v", id, err)
+	} else {
 		defer rows.Close()
 		for rows.Next() {
 			var p models.OpenTripParticipant
-			if scanErr := rows.Scan(&p.UserID, &p.FullName, &p.PhoneNumber, &p.JoinedAt); scanErr == nil {
+			if scanErr := rows.Scan(
+				&p.UserID, &p.FullName, &p.PhoneNumber,
+				&p.BookingCode, &p.QRTicketCode, &p.SeatCount,
+				&p.PaymentMethod, &p.TotalPaid,
+				&p.EmergencyContact, &p.SpecialNotes,
+				&p.JoinedAt,
+			); scanErr == nil {
 				participants = append(participants, p)
 			}
 		}
@@ -934,8 +978,7 @@ func (r *postgresRepository) UpdateSharedTrip(trip models.SharedTrip, userID str
 		return nil, ErrUnauthorizedUpdate
 	}
 
-	var updated models.SharedTrip
-	err = r.db.QueryRow(`
+	updated, err := scanSharedTrip(r.db.QueryRow(`
 		UPDATE open_trips
 		SET title = $2,
 		    destination_id = $3,
@@ -943,24 +986,27 @@ func (r *postgresRepository) UpdateSharedTrip(trip models.SharedTrip, userID str
 		    destination_route = $5,
 		    departure_date = $6,
 		    available_seats = $7,
+		    quota_max = CASE WHEN $15 > 0 THEN $15 ELSE quota_max END,
 		    cost_per_person = $8,
-		    contact_wa = $9
-		WHERE id = $1 AND user_id = $10
-		RETURNING id, user_id, title, COALESCE(destination_id, ''), COALESCE(category, ''), destination_route, departure_date,
-		          available_seats, cost_per_person, contact_wa, created_at;
+		    contact_wa = $9,
+		    meeting_point_name = $10,
+		    meeting_point_address = $11,
+		    meeting_point_lat = $12,
+		    meeting_point_lng = $13,
+		    google_maps_url = $14
+		WHERE id = $1 AND user_id = $16
+		RETURNING `+openTripSelectColumns+`;
 	`, trip.ID, trip.Title, trip.DestinationID, trip.Category, trip.DestinationRoute,
-		trip.DepartureDate, trip.AvailableSeats, trip.CostPerPerson, trip.ContactWA, userID).Scan(
-		&updated.ID, &updated.UserID, &updated.Title, &updated.DestinationID, &updated.Category,
-		&updated.DestinationRoute, &updated.DepartureDate, &updated.AvailableSeats,
-		&updated.CostPerPerson, &updated.ContactWA, &updated.CreatedAt,
-	)
+		trip.DepartureDate, trip.AvailableSeats, trip.CostPerPerson, trip.ContactWA,
+		trip.MeetingPointName, trip.MeetingPointAddress, trip.MeetingPointLat, trip.MeetingPointLng,
+		trip.GoogleMapsURL, trip.QuotaMax, userID))
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrSharedTripNotFound
 		}
 		return nil, err
 	}
-
+	populateTripQuota(&updated)
 	return &updated, nil
 }
 
@@ -968,11 +1014,19 @@ type sqlScanner interface {
 	Scan(dest ...any) error
 }
 
+const openTripPaymentSelectColumns = `
+	id, booking_code, trip_id, user_id, COALESCE(full_name, ''), COALESCE(phone_number, ''),
+	COALESCE(emergency_contact, ''), COALESCE(special_notes, ''),
+	seats, amount, payment_method, status, COALESCE(qr_ticket_code, ''),
+	paid_at, redeemed_at, refunded_at, created_at
+`
+
 func scanOpenTripPayment(s sqlScanner) (models.OpenTripPayment, error) {
 	var p models.OpenTripPayment
 	var paidAt, redeemedAt, refundedAt sql.NullTime
 	err := s.Scan(
 		&p.ID, &p.BookingCode, &p.TripID, &p.UserID, &p.FullName, &p.PhoneNumber,
+		&p.EmergencyContact, &p.SpecialNotes,
 		&p.Seats, &p.Amount, &p.PaymentMethod, &p.Status, &p.QRTicketCode,
 		&paidAt, &redeemedAt, &refundedAt, &p.CreatedAt,
 	)
@@ -1035,46 +1089,66 @@ func (r *postgresRepository) CreateOpenTripPayment(tripID string, payment models
 		return nil, ErrSharedTripFull
 	}
 
-	if payment.FullName == "" || payment.PhoneNumber == "" {
-		var dbFullName, dbPhone string
+	if payment.FullName == "" || payment.PhoneNumber == "" || countDigits(payment.EmergencyContact) < 8 {
+		var dbFullName, dbPhone, dbEmName, dbEmPhone string
 		if uErr := r.db.QueryRow(`
-			SELECT COALESCE(full_name, ''), COALESCE(phone_number, '')
+			SELECT COALESCE(full_name, ''), COALESCE(phone_number, ''),
+			       COALESCE(emergency_contact_name, ''), COALESCE(emergency_contact_phone, '')
 			FROM users
 			WHERE id = $1;
-		`, payment.UserID).Scan(&dbFullName, &dbPhone); uErr == nil {
+		`, payment.UserID).Scan(&dbFullName, &dbPhone, &dbEmName, &dbEmPhone); uErr == nil {
 			if payment.FullName == "" {
 				payment.FullName = dbFullName
 			}
 			if payment.PhoneNumber == "" {
 				payment.PhoneNumber = dbPhone
 			}
+			if countDigits(payment.EmergencyContact) < 8 && countDigits(dbEmPhone) >= 8 {
+				if strings.TrimSpace(dbEmName) != "" {
+					payment.EmergencyContact = trimEmergencyContact(strings.TrimSpace(dbEmName) + " (" + strings.TrimSpace(dbEmPhone) + ")")
+				} else {
+					payment.EmergencyContact = trimEmergencyContact(dbEmPhone)
+				}
+			}
 		}
 	}
+	if countDigits(payment.EmergencyContact) < 8 {
+		return nil, ErrPaymentEmergencyContactRequired
+	}
+	// Sinkronkan 2-arah Kontak Darurat ke profil permanen di tabel users
+	if emName, emPhone := splitEmergencyContact(payment.EmergencyContact); countDigits(emPhone) >= 8 {
+		_, _ = r.db.Exec(`
+			UPDATE users
+			SET emergency_contact_name = CASE WHEN $2 <> '' THEN $2 ELSE emergency_contact_name END,
+			    emergency_contact_phone = $3
+			WHERE id = $1;
+		`, payment.UserID, emName, emPhone)
+	}
 
-	// Reuse record PENDING yang sudah ada untuk user ini agar tidak menumpuk transaksi yatim
+	// Reuse record PENDING_PAYMENT yang sudah ada untuk user ini agar tidak menumpuk transaksi yatim
 	var existingPendingID string
 	pendingErr := r.db.QueryRow(`
 		SELECT id
 		FROM open_trip_payments
-		WHERE trip_id = $1 AND user_id = $2 AND status = 'PENDING'
+		WHERE trip_id = $1 AND user_id = $2 AND status = $3
 		ORDER BY created_at DESC
 		LIMIT 1;
-	`, tripID, payment.UserID).Scan(&existingPendingID)
+	`, tripID, payment.UserID, PaymentStatusPending).Scan(&existingPendingID)
 	if pendingErr == nil && existingPendingID != "" {
 		reusedAmount := costPerPerson * float64(payment.Seats)
 		reused, upErr := scanOpenTripPayment(r.db.QueryRow(`
 			UPDATE open_trip_payments
 			SET full_name = COALESCE(NULLIF($2, ''), full_name),
 			    phone_number = COALESCE(NULLIF($3, ''), phone_number),
-			    seats = $4,
-			    amount = $5,
-			    payment_method = $6,
+			    emergency_contact = COALESCE(NULLIF($4, ''), emergency_contact),
+			    special_notes = COALESCE(NULLIF($5, ''), special_notes),
+			    seats = $6,
+			    amount = $7,
+			    payment_method = $8,
 			    created_at = NOW()
 			WHERE id = $1
-			RETURNING id, booking_code, trip_id, user_id, COALESCE(full_name, ''), COALESCE(phone_number, ''),
-			          seats, amount, payment_method, status, COALESCE(qr_ticket_code, ''),
-			          paid_at, redeemed_at, refunded_at, created_at;
-		`, existingPendingID, payment.FullName, payment.PhoneNumber, payment.Seats, reusedAmount, payment.PaymentMethod))
+			RETURNING `+openTripPaymentSelectColumns+`;
+		`, existingPendingID, payment.FullName, payment.PhoneNumber, payment.EmergencyContact, payment.SpecialNotes, payment.Seats, reusedAmount, payment.PaymentMethod))
 		if upErr != nil {
 			return nil, upErr
 		}
@@ -1095,9 +1169,11 @@ func (r *postgresRepository) CreateOpenTripPayment(tripID string, payment models
 	_, err = r.db.Exec(`
 		INSERT INTO open_trip_payments (
 			id, booking_code, trip_id, user_id, full_name, phone_number,
+			emergency_contact, special_notes,
 			seats, amount, payment_method, status, qr_ticket_code, created_at
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12);
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14);
 	`, payment.ID, payment.BookingCode, payment.TripID, payment.UserID, payment.FullName, payment.PhoneNumber,
+		payment.EmergencyContact, payment.SpecialNotes,
 		payment.Seats, payment.Amount, payment.PaymentMethod, payment.Status, payment.QRTicketCode, payment.CreatedAt)
 	if err != nil {
 		return nil, err
@@ -1132,9 +1208,7 @@ func (r *postgresRepository) ConfirmOpenTripPayment(tripID, paymentID, userID st
 	}
 
 	p, err := scanOpenTripPayment(tx.QueryRow(`
-		SELECT id, booking_code, trip_id, user_id, COALESCE(full_name, ''), COALESCE(phone_number, ''),
-		       seats, amount, payment_method, status, COALESCE(qr_ticket_code, ''),
-		       paid_at, redeemed_at, refunded_at, created_at
+		SELECT `+openTripPaymentSelectColumns+`
 		FROM open_trip_payments
 		WHERE id = $1 AND trip_id = $2
 		FOR UPDATE;
@@ -1179,10 +1253,14 @@ func (r *postgresRepository) ConfirmOpenTripPayment(tripID, paymentID, userID st
 
 	now := time.Now()
 	_, err = tx.Exec(`
-		INSERT INTO open_trip_participants (id, trip_id, user_id, full_name, phone_number, joined_at)
-		VALUES ($1, $2, $3, $4, $5, $6)
-		ON CONFLICT (trip_id, user_id) DO NOTHING;
-	`, generateID("otp"), tripID, p.UserID, p.FullName, p.PhoneNumber, now)
+		INSERT INTO open_trip_participants (id, trip_id, user_id, full_name, phone_number, emergency_contact, special_notes, joined_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+		ON CONFLICT (trip_id, user_id) DO UPDATE SET
+			full_name = COALESCE(NULLIF(EXCLUDED.full_name, ''), open_trip_participants.full_name),
+			phone_number = COALESCE(NULLIF(EXCLUDED.phone_number, ''), open_trip_participants.phone_number),
+			emergency_contact = COALESCE(NULLIF(EXCLUDED.emergency_contact, ''), open_trip_participants.emergency_contact),
+			special_notes = COALESCE(NULLIF(EXCLUDED.special_notes, ''), open_trip_participants.special_notes);
+	`, generateID("otp"), tripID, p.UserID, p.FullName, p.PhoneNumber, p.EmergencyContact, p.SpecialNotes, now)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -1230,9 +1308,7 @@ func (r *postgresRepository) RedeemOpenTripEscrow(tripID, paymentID, userID, qrT
 	}
 
 	p, err := scanOpenTripPayment(tx.QueryRow(`
-		SELECT id, booking_code, trip_id, user_id, COALESCE(full_name, ''), COALESCE(phone_number, ''),
-		       seats, amount, payment_method, status, COALESCE(qr_ticket_code, ''),
-		       paid_at, redeemed_at, refunded_at, created_at
+		SELECT `+openTripPaymentSelectColumns+`
 		FROM open_trip_payments
 		WHERE id = $1 AND trip_id = $2
 		FOR UPDATE;
@@ -1284,14 +1360,14 @@ func (r *postgresRepository) RefundOpenTripPayment(tripID, paymentID, userID, re
 	var trip models.SharedTrip
 	err = tx.QueryRow(`
 		SELECT id, user_id, title, COALESCE(destination_id, ''), COALESCE(category, ''), destination_route, departure_date,
-		       available_seats, cost_per_person, contact_wa, created_at
+		       available_seats, COALESCE(quota_max, 0), cost_per_person, contact_wa, created_at
 		FROM open_trips
 		WHERE id = $1
 		FOR UPDATE;
 	`, tripID).Scan(
 		&trip.ID, &trip.UserID, &trip.Title, &trip.DestinationID, &trip.Category,
 		&trip.DestinationRoute, &trip.DepartureDate, &trip.AvailableSeats,
-		&trip.CostPerPerson, &trip.ContactWA, &trip.CreatedAt,
+		&trip.QuotaMax, &trip.CostPerPerson, &trip.ContactWA, &trip.CreatedAt,
 	)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -1301,9 +1377,7 @@ func (r *postgresRepository) RefundOpenTripPayment(tripID, paymentID, userID, re
 	}
 
 	p, err := scanOpenTripPayment(tx.QueryRow(`
-		SELECT id, booking_code, trip_id, user_id, COALESCE(full_name, ''), COALESCE(phone_number, ''),
-		       seats, amount, payment_method, status, COALESCE(qr_ticket_code, ''),
-		       paid_at, redeemed_at, refunded_at, created_at
+		SELECT `+openTripPaymentSelectColumns+`
 		FROM open_trip_payments
 		WHERE id = $1 AND trip_id = $2
 		FOR UPDATE;
@@ -1328,11 +1402,11 @@ func (r *postgresRepository) RefundOpenTripPayment(tripID, paymentID, userID, re
 			SET available_seats = available_seats + $2
 			WHERE id = $1
 			RETURNING id, user_id, title, COALESCE(destination_id, ''), COALESCE(category, ''), destination_route, departure_date,
-			          available_seats, cost_per_person, contact_wa, created_at;
+			          available_seats, COALESCE(quota_max, 0), cost_per_person, contact_wa, created_at;
 		`, tripID, p.Seats).Scan(
 			&trip.ID, &trip.UserID, &trip.Title, &trip.DestinationID, &trip.Category,
 			&trip.DestinationRoute, &trip.DepartureDate, &trip.AvailableSeats,
-			&trip.CostPerPerson, &trip.ContactWA, &trip.CreatedAt,
+			&trip.QuotaMax, &trip.CostPerPerson, &trip.ContactWA, &trip.CreatedAt,
 		)
 		if err != nil {
 			return nil, nil, err
@@ -1346,6 +1420,7 @@ func (r *postgresRepository) RefundOpenTripPayment(tripID, paymentID, userID, re
 			return nil, nil, err
 		}
 	}
+	populateTripQuota(&trip)
 
 	now := time.Now()
 	_, err = tx.Exec(`
@@ -1380,22 +1455,21 @@ func (r *postgresRepository) ListOpenTripPayments(tripID, userID string) ([]mode
 		}
 		return nil, err
 	}
+	if strings.TrimSpace(userID) == "" {
+		return nil, ErrPaymentUnauthorized
+	}
 
 	var rows *sql.Rows
-	if userID != "" && userID != hostUserID {
+	if userID != hostUserID {
 		rows, err = r.db.Query(`
-			SELECT id, booking_code, trip_id, user_id, COALESCE(full_name, ''), COALESCE(phone_number, ''),
-			       seats, amount, payment_method, status, COALESCE(qr_ticket_code, ''),
-			       paid_at, redeemed_at, refunded_at, created_at
+			SELECT `+openTripPaymentSelectColumns+`
 			FROM open_trip_payments
 			WHERE trip_id = $1 AND user_id = $2
 			ORDER BY created_at ASC;
 		`, tripID, userID)
 	} else {
 		rows, err = r.db.Query(`
-			SELECT id, booking_code, trip_id, user_id, COALESCE(full_name, ''), COALESCE(phone_number, ''),
-			       seats, amount, payment_method, status, COALESCE(qr_ticket_code, ''),
-			       paid_at, redeemed_at, refunded_at, created_at
+			SELECT `+openTripPaymentSelectColumns+`
 			FROM open_trip_payments
 			WHERE trip_id = $1
 			ORDER BY created_at ASC;
@@ -1440,9 +1514,7 @@ func (r *postgresRepository) GetUserOpenTripParticipation(userID string) ([]stri
 	}
 
 	payRows, err := r.db.Query(`
-		SELECT id, booking_code, trip_id, user_id, COALESCE(full_name, ''), COALESCE(phone_number, ''),
-		       seats, amount, payment_method, status, COALESCE(qr_ticket_code, ''),
-		       paid_at, redeemed_at, refunded_at, created_at
+		SELECT `+openTripPaymentSelectColumns+`
 		FROM open_trip_payments
 		WHERE user_id = $1 AND status IN ('ESCROW_LOCKED', 'RELEASED')
 		ORDER BY created_at DESC;
@@ -1599,9 +1671,7 @@ func (r *postgresRepository) ConfirmHostArrival(tripID, userID, fullName string)
 	}
 
 	payRows, err := tx.Query(`
-		SELECT id, booking_code, trip_id, user_id, COALESCE(full_name, ''), COALESCE(phone_number, ''),
-		       seats, amount, payment_method, status, COALESCE(qr_ticket_code, ''),
-		       paid_at, redeemed_at, refunded_at, created_at
+		SELECT `+openTripPaymentSelectColumns+`
 		FROM open_trip_payments
 		WHERE trip_id = $1
 		ORDER BY created_at ASC
@@ -1764,9 +1834,7 @@ func (r *postgresRepository) GetHostArrivalData(tripID string) (*models.SharedTr
 	}
 
 	payRows, err := r.db.Query(`
-		SELECT id, booking_code, trip_id, user_id, COALESCE(full_name, ''), COALESCE(phone_number, ''),
-		       seats, amount, payment_method, status, COALESCE(qr_ticket_code, ''),
-		       paid_at, redeemed_at, refunded_at, created_at
+		SELECT `+openTripPaymentSelectColumns+`
 		FROM open_trip_payments
 		WHERE trip_id = $1
 		ORDER BY created_at ASC;
@@ -2762,6 +2830,7 @@ func (r *postgresRepository) ListAdminOpenTripsWithKYC(statusFilter string) ([]A
 	}
 
 	trips := make([]models.SharedTrip, 0)
+	tripIDs := make([]string, 0)
 	userIDSet := make(map[string]struct{})
 	userIDs := make([]string, 0)
 	for rows.Next() {
@@ -2769,7 +2838,9 @@ func (r *postgresRepository) ListAdminOpenTripsWithKYC(statusFilter string) ([]A
 		if scanErr != nil {
 			continue
 		}
+		populateTripQuota(&trip)
 		trips = append(trips, trip)
+		tripIDs = append(tripIDs, trip.ID)
 		uid := strings.TrimSpace(trip.UserID)
 		if uid != "" {
 			if _, seen := userIDSet[uid]; !seen {
@@ -2811,14 +2882,155 @@ func (r *postgresRepository) ListAdminOpenTripsWithKYC(statusFilter string) ([]A
 		}
 	}
 
+	// Batch load agregasi Escrow & Roster peserta per trip (2 query, Anti N+1)
+	type escrowAgg struct {
+		amount float64
+		status string
+	}
+	escrowByTrip := make(map[string]escrowAgg, len(tripIDs))
+	participantsByTrip := make(map[string][]models.OpenTripParticipant, len(tripIDs))
+	if len(tripIDs) > 0 {
+		eRows, eErr := r.db.Query(`
+			SELECT trip_id,
+			       COALESCE(SUM(CASE WHEN status IN ('ESCROW_LOCKED', 'RELEASED') THEN amount ELSE 0 END), 0),
+			       COALESCE(BOOL_OR(status = 'ESCROW_LOCKED'), FALSE),
+			       COALESCE(BOOL_OR(status = 'RELEASED'), FALSE)
+			FROM open_trip_payments
+			WHERE trip_id = ANY($1)
+			GROUP BY trip_id;
+		`, pq.Array(tripIDs))
+		if eErr != nil {
+			log.Printf("[community WARN] ListAdminOpenTripsWithKYC agregasi escrow gagal: %v", eErr)
+		} else {
+			for eRows.Next() {
+				var tid string
+				var amt float64
+				var hasLocked, hasReleased bool
+				if sErr := eRows.Scan(&tid, &amt, &hasLocked, &hasReleased); sErr == nil {
+					st := "DITAHAN_DI_ESCROW"
+					if !hasLocked && hasReleased {
+						st = "DICAIRKAN_KE_PENYELENGGARA"
+					}
+					escrowByTrip[tid] = escrowAgg{amount: amt, status: st}
+				}
+			}
+			_ = eRows.Close()
+		}
+
+		pRows, pErr := r.db.Query(`
+			SELECT p.trip_id, p.user_id,
+			       COALESCE(p.full_name, ''),
+			       COALESCE(p.phone_number, ''),
+			       COALESCE(pay.booking_code, ''),
+			       COALESCE(pay.qr_ticket_code, ''),
+			       COALESCE(pay.seats, 1),
+			       COALESCE(pay.payment_method, ''),
+			       COALESCE(pay.amount, 0),
+			       COALESCE(NULLIF(p.emergency_contact, ''), COALESCE(pay.emergency_contact, '')),
+			       COALESCE(NULLIF(p.special_notes, ''), COALESCE(pay.special_notes, '')),
+			       p.joined_at
+			FROM open_trip_participants p
+			LEFT JOIN LATERAL (
+				SELECT booking_code, qr_ticket_code, seats, payment_method, amount, emergency_contact, special_notes
+				FROM open_trip_payments
+				WHERE trip_id = p.trip_id
+				  AND user_id = p.user_id
+				  AND status IN ('ESCROW_LOCKED', 'RELEASED')
+				ORDER BY COALESCE(paid_at, created_at) DESC
+				LIMIT 1
+			) pay ON TRUE
+			WHERE p.trip_id = ANY($1)
+			ORDER BY p.joined_at ASC;
+		`, pq.Array(tripIDs))
+		if pErr != nil {
+			log.Printf("[community WARN] ListAdminOpenTripsWithKYC batch participants gagal: %v", pErr)
+		} else {
+			for pRows.Next() {
+				var tid string
+				var p models.OpenTripParticipant
+				if sErr := pRows.Scan(
+					&tid, &p.UserID, &p.FullName, &p.PhoneNumber,
+					&p.BookingCode, &p.QRTicketCode, &p.SeatCount,
+					&p.PaymentMethod, &p.TotalPaid,
+					&p.EmergencyContact, &p.SpecialNotes,
+					&p.JoinedAt,
+				); sErr == nil {
+					participantsByTrip[tid] = append(participantsByTrip[tid], p)
+				}
+			}
+			_ = pRows.Close()
+		}
+	}
+
 	items := make([]AdminOpenTripModerationItem, 0, len(trips))
 	for _, trip := range trips {
+		esc, ok := escrowByTrip[trip.ID]
+		if !ok {
+			esc = escrowAgg{amount: 0, status: "DITAHAN_DI_ESCROW"}
+		}
+		roster := participantsByTrip[trip.ID]
+		if roster == nil {
+			roster = make([]models.OpenTripParticipant, 0)
+		}
 		items = append(items, AdminOpenTripModerationItem{
-			Trip: trip,
-			KYC:  kycByUser[trip.UserID],
+			Trip:            trip,
+			KYC:             kycByUser[trip.UserID],
+			EscrowAmountIDR: esc.amount,
+			EscrowStatus:    esc.status,
+			Participants:    roster,
 		})
 	}
 	return items, nil
+}
+
+func (r *postgresRepository) ListAllAdminOpenTripPayments(tripIDFilter, statusFilter string) ([]AdminOpenTripPaymentItem, error) {
+	tid := strings.TrimSpace(tripIDFilter)
+	st := strings.ToUpper(strings.TrimSpace(statusFilter))
+	rows, err := r.db.Query(`
+		SELECT p.id, p.booking_code, p.trip_id, p.user_id, COALESCE(p.full_name, ''), COALESCE(p.phone_number, ''),
+		       COALESCE(p.emergency_contact, ''), COALESCE(p.special_notes, ''),
+		       p.seats, p.amount, p.payment_method, p.status, COALESCE(p.qr_ticket_code, ''),
+		       p.paid_at, p.redeemed_at, p.refunded_at, p.created_at,
+		       COALESCE(t.title, ''), COALESCE(t.destination_route, '')
+		FROM open_trip_payments p
+		LEFT JOIN open_trips t ON t.id = p.trip_id
+		WHERE ($1 = '' OR p.trip_id = $1)
+		  AND ($2 = '' OR UPPER(p.status) = $2)
+		ORDER BY COALESCE(p.paid_at, p.created_at) DESC;
+	`, tid, st)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	result := make([]AdminOpenTripPaymentItem, 0)
+	for rows.Next() {
+		var item AdminOpenTripPaymentItem
+		var paidAt, redeemedAt, refundedAt sql.NullTime
+		if scanErr := rows.Scan(
+			&item.ID, &item.BookingCode, &item.TripID, &item.UserID, &item.FullName, &item.PhoneNumber,
+			&item.EmergencyContact, &item.SpecialNotes,
+			&item.Seats, &item.Amount, &item.PaymentMethod, &item.Status, &item.QRTicketCode,
+			&paidAt, &redeemedAt, &refundedAt, &item.CreatedAt,
+			&item.TripTitle, &item.DestinationRoute,
+		); scanErr != nil {
+			continue
+		}
+		if paidAt.Valid {
+			t := paidAt.Time
+			item.PaidAt = &t
+		}
+		if redeemedAt.Valid {
+			t := redeemedAt.Time
+			item.RedeemedAt = &t
+		}
+		if refundedAt.Valid {
+			t := refundedAt.Time
+			item.RefundedAt = &t
+		}
+		result = append(result, item)
+	}
+	return result, nil
 }
 
 func (r *postgresRepository) VerifyOpenTrip(tripID, action, rejectionReason, adminID string) (*models.SharedTrip, *models.OpenTripOrganizerKYC, error) {

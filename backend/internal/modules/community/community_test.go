@@ -360,11 +360,12 @@ func joinTripViaPayment(t *testing.T, r *gin.Engine, tripID, userID, fullName, p
 	t.Helper()
 	seats := 1
 	createBody, _ := json.Marshal(CreateOpenTripPaymentRequest{
-		UserID:        userID,
-		FullName:      fullName,
-		PhoneNumber:   phone,
-		Seats:         &seats,
-		PaymentMethod: PaymentMethodQRIS,
+		UserID:           userID,
+		FullName:         fullName,
+		PhoneNumber:      phone,
+		EmergencyContact: "Keluarga (081299990000)",
+		Seats:            &seats,
+		PaymentMethod:    PaymentMethodQRIS,
 	})
 	createReq := httptest.NewRequest(http.MethodPost, "/api/v1/community/shared-trips/"+tripID+"/payments", bytes.NewReader(createBody))
 	createReq.Header.Set("Content-Type", "application/json")
@@ -478,7 +479,7 @@ func TestUnifiedPaymentJoin_RemovedJoinRouteAndHardening(t *testing.T) {
 	// 4. Reuse transaksi PENDING + akurasi quota_max & quota_filled setelah confirm
 	t.Run("reuses PENDING payment and updates quota_max/quota_filled accurately", func(t *testing.T) {
 		seats1 := 1
-		body1, _ := json.Marshal(CreateOpenTripPaymentRequest{UserID: "usr-reuse", Seats: &seats1, PaymentMethod: PaymentMethodQRIS})
+		body1, _ := json.Marshal(CreateOpenTripPaymentRequest{UserID: "usr-reuse", EmergencyContact: "Ibu (081299990011)", Seats: &seats1, PaymentMethod: PaymentMethodQRIS})
 		req1 := httptest.NewRequest(http.MethodPost, "/api/v1/community/shared-trips/st-001/payments", bytes.NewReader(body1))
 		req1.Header.Set("Content-Type", "application/json")
 		w1 := httptest.NewRecorder()
@@ -492,7 +493,7 @@ func TestUnifiedPaymentJoin_RemovedJoinRouteAndHardening(t *testing.T) {
 
 		// Buat lagi dengan 2 kursi -> harus me-reuse payID1 yang sama
 		seats2 := 2
-		body2, _ := json.Marshal(CreateOpenTripPaymentRequest{UserID: "usr-reuse", Seats: &seats2, PaymentMethod: PaymentMethodWisgoPay})
+		body2, _ := json.Marshal(CreateOpenTripPaymentRequest{UserID: "usr-reuse", EmergencyContact: "Ibu (081299990011)", Seats: &seats2, PaymentMethod: PaymentMethodWisgoPay})
 		req2 := httptest.NewRequest(http.MethodPost, "/api/v1/community/shared-trips/st-001/payments", bytes.NewReader(body2))
 		req2.Header.Set("Content-Type", "application/json")
 		w2 := httptest.NewRecorder()
@@ -1340,11 +1341,12 @@ func TestOpenTripPayments_FullEscrowLifecycleAndRedeem(t *testing.T) {
 	var paymentID, bookingCode, qrTicketCode string
 	t.Run("checkout 2 seats creates PENDING_PAYMENT without reducing seats", func(t *testing.T) {
 		body, _ := json.Marshal(CreateOpenTripPaymentRequest{
-			UserID:        "usr-peserta-pay",
-			FullName:      "Andi Saputra",
-			PhoneNumber:   "628123450001",
-			Seats:         intPtr(2),
-			PaymentMethod: "WISGO_PAY",
+			UserID:           "usr-peserta-pay",
+			FullName:         "Andi Saputra",
+			PhoneNumber:      "628123450001",
+			EmergencyContact: "Ayah Andi (081234500099)",
+			Seats:            intPtr(2),
+			PaymentMethod:    "WISGO_PAY",
 		})
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/community/shared-trips/st-001/payments", bytes.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
@@ -1556,7 +1558,7 @@ func TestOpenTripPayments_RefundFromEscrowLockedAndListFiltering(t *testing.T) {
 			t.Fatalf("Expected 404 for missing trip, got %d", w404.Code)
 		}
 
-		req200 := httptest.NewRequest(http.MethodGet, "/api/v1/community/shared-trips/st-001/payments", nil)
+		req200 := httptest.NewRequest(http.MethodGet, "/api/v1/community/shared-trips/st-001/payments?user_id=usr-002", nil)
 		w200 := httptest.NewRecorder()
 		r.ServeHTTP(w200, req200)
 		if w200.Code != http.StatusOK {
@@ -1572,10 +1574,11 @@ func TestOpenTripPayments_RefundFromEscrowLockedAndListFiltering(t *testing.T) {
 	t.Run("participant refunds ESCROW_LOCKED payment restores 2 seats and removes participant", func(t *testing.T) {
 		// Checkout 2 kursi
 		checkoutBody, _ := json.Marshal(CreateOpenTripPaymentRequest{
-			UserID:      "usr-peserta-A",
-			FullName:    "Dina Rahmawati",
-			PhoneNumber: "6281211122233",
-			Seats:       intPtr(2),
+			UserID:           "usr-peserta-A",
+			FullName:         "Dina Rahmawati",
+			PhoneNumber:      "6281211122233",
+			EmergencyContact: "Ibu Dina (081211122299)",
+			Seats:            intPtr(2),
 		})
 		req1 := httptest.NewRequest(http.MethodPost, "/api/v1/community/shared-trips/st-001/payments", bytes.NewReader(checkoutBody))
 		req1.Header.Set("Content-Type", "application/json")
@@ -1660,9 +1663,10 @@ func TestOpenTripPayments_RefundFromEscrowLockedAndListFiltering(t *testing.T) {
 	// 3. Peserta B checkout 1 kursi (default) -> uji filter GET /payments (Peserta B vs Host vs tanpa user_id)
 	t.Run("list payments filters by participant vs host", func(t *testing.T) {
 		checkoutB, _ := json.Marshal(CreateOpenTripPaymentRequest{
-			UserID:        "usr-peserta-B",
-			FullName:      "Fajar Nugraha",
-			PaymentMethod: "VIRTUAL_ACCOUNT",
+			UserID:           "usr-peserta-B",
+			FullName:         "Fajar Nugraha",
+			EmergencyContact: "Kakak Fajar (081244455566)",
+			PaymentMethod:    "VIRTUAL_ACCOUNT",
 		})
 		reqB := httptest.NewRequest(http.MethodPost, "/api/v1/community/shared-trips/st-001/payments", bytes.NewReader(checkoutB))
 		reqB.Header.Set("Content-Type", "application/json")
@@ -1739,11 +1743,12 @@ func TestGetSharedTrips_WithUserID_ReturnsJoinedAndActivePayments(t *testing.T) 
 
 	// 2. Setelah checkout (PENDING_PAYMENT): belum masuk joined_trip_ids / user_payments
 	checkoutBody, _ := json.Marshal(CreateOpenTripPaymentRequest{
-		UserID:        testUserID,
-		FullName:      "Rani Oktavia",
-		PhoneNumber:   "6281277788899",
-		Seats:         intPtr(1),
-		PaymentMethod: PaymentMethodQRIS,
+		UserID:           testUserID,
+		FullName:         "Rani Oktavia",
+		PhoneNumber:      "6281277788899",
+		EmergencyContact: "Ibu Rani (081277788800)",
+		Seats:            intPtr(1),
+		PaymentMethod:    PaymentMethodQRIS,
 	})
 	checkoutReq := httptest.NewRequest(http.MethodPost, "/api/v1/community/shared-trips/st-001/payments", bytes.NewReader(checkoutBody))
 	checkoutReq.Header.Set("Content-Type", "application/json")
@@ -1892,8 +1897,9 @@ func TestHostArrivalAndParticipantConfirm_FullEscrowReleaseLifecycle(t *testing.
 			UserID:        userID,
 			FullName:      fullName,
 			PhoneNumber:   "62812000111",
-			Seats:         intPtr(seats),
-			PaymentMethod: PaymentMethodQRIS,
+			EmergencyContact: "Keluarga (081299998888)",
+			Seats:            intPtr(seats),
+			PaymentMethod:    PaymentMethodQRIS,
 		})
 		coReq := httptest.NewRequest(http.MethodPost, "/api/v1/community/shared-trips/"+tripID+"/payments", bytes.NewReader(coBody))
 		coReq.Header.Set("Content-Type", "application/json")
@@ -1924,7 +1930,7 @@ func TestHostArrivalAndParticipantConfirm_FullEscrowReleaseLifecycle(t *testing.
 
 	// Peserta 3 checkout tapi masih PENDING_PAYMENT (belum bayar)
 	coPendingBody, _ := json.Marshal(CreateOpenTripPaymentRequest{
-		UserID: "usr-pending", FullName: "Belum Bayar", Seats: intPtr(1), PaymentMethod: PaymentMethodQRIS,
+		UserID: "usr-pending", FullName: "Belum Bayar", EmergencyContact: "Keluarga (081299997777)", Seats: intPtr(1), PaymentMethod: PaymentMethodQRIS,
 	})
 	coPendingReq := httptest.NewRequest(http.MethodPost, "/api/v1/community/shared-trips/"+tripID+"/payments", bytes.NewReader(coPendingBody))
 	coPendingReq.Header.Set("Content-Type", "application/json")
@@ -3111,6 +3117,201 @@ func TestAdminCommunityCategoriesEndpoints(t *testing.T) {
 	_ = json.Unmarshal(admGetW.Body.Bytes(), &admGetResp)
 	if int(admGetResp.Data.(map[string]interface{})["total"].(float64)) != 6 {
 		t.Fatalf("Expected 6 total (active+inactive) admin trip_packing categories, got %v", admGetResp.Data.(map[string]interface{})["total"])
+	}
+}
+
+func TestOpenTripJoinHardening_DetailsAndAntiIDOR(t *testing.T) {
+	r, _ := setupTestRouter()
+
+	seats1 := 1
+	body1, _ := json.Marshal(CreateOpenTripPaymentRequest{
+		UserID:           "usr-join-p1",
+		FullName:         "Rina Peserta",
+		PhoneNumber:      "08127770001",
+		EmergencyContact: "08119999888",
+		SpecialNotes:     "Alergi udang",
+		Seats:            &seats1,
+		PaymentMethod:    PaymentMethodQRIS,
+	})
+	req1 := httptest.NewRequest(http.MethodPost, "/api/v1/community/shared-trips/st-001/payments", bytes.NewReader(body1))
+	req1.Header.Set("Content-Type", "application/json")
+	w1 := httptest.NewRecorder()
+	r.ServeHTTP(w1, req1)
+	if w1.Code != http.StatusCreated {
+		t.Fatalf("Expected 201 on first checkout, got %d: %s", w1.Code, w1.Body.String())
+	}
+	var resp1 common.ResponseStandar
+	_ = json.Unmarshal(w1.Body.Bytes(), &resp1)
+	pay1 := resp1.Data.(map[string]interface{})["payment"].(map[string]interface{})
+	firstID := pay1["id"].(string)
+
+	// Re-checkout sebelum confirm harus reuse payment ID yang sama dan perbarui seats/method/notes
+	seats2 := 2
+	body2, _ := json.Marshal(CreateOpenTripPaymentRequest{
+		UserID:           "usr-join-p1",
+		FullName:         "Rina Peserta",
+		PhoneNumber:      "08127770001",
+		EmergencyContact: "08119999888",
+		SpecialNotes:     "Alergi udang",
+		Seats:            &seats2,
+		PaymentMethod:    PaymentMethodVirtualAccount,
+	})
+	req2 := httptest.NewRequest(http.MethodPost, "/api/v1/community/shared-trips/st-001/payments", bytes.NewReader(body2))
+	req2.Header.Set("Content-Type", "application/json")
+	w2 := httptest.NewRecorder()
+	r.ServeHTTP(w2, req2)
+	if w2.Code != http.StatusCreated {
+		t.Fatalf("Expected 201 on re-checkout, got %d: %s", w2.Code, w2.Body.String())
+	}
+	var resp2 common.ResponseStandar
+	_ = json.Unmarshal(w2.Body.Bytes(), &resp2)
+	pay2 := resp2.Data.(map[string]interface{})["payment"].(map[string]interface{})
+	if pay2["id"].(string) != firstID {
+		t.Fatalf("Expected pending payment reused (%s), got %s", firstID, pay2["id"])
+	}
+
+	// Confirm payment
+	cBody, _ := json.Marshal(ConfirmOpenTripPaymentRequest{UserID: "usr-join-p1"})
+	cReq := httptest.NewRequest(http.MethodPost, "/api/v1/community/shared-trips/st-001/payments/"+firstID+"/confirm", bytes.NewReader(cBody))
+	cReq.Header.Set("Content-Type", "application/json")
+	cW := httptest.NewRecorder()
+	r.ServeHTTP(cW, cReq)
+	if cW.Code != http.StatusOK {
+		t.Fatalf("Expected 200 on confirm, got %d: %s", cW.Code, cW.Body.String())
+	}
+
+	// 0. Checkout tanpa emergency_contact -> ditolak 400
+	noEmBody, _ := json.Marshal(CreateOpenTripPaymentRequest{
+		UserID:        "usr-no-em",
+		FullName:      "Tanpa Darurat",
+		Seats:         intPtr(1),
+		PaymentMethod: PaymentMethodQRIS,
+	})
+	noEmReq := httptest.NewRequest(http.MethodPost, "/api/v1/community/shared-trips/st-001/payments", bytes.NewReader(noEmBody))
+	noEmReq.Header.Set("Content-Type", "application/json")
+	noEmW := httptest.NewRecorder()
+	r.ServeHTTP(noEmW, noEmReq)
+	if noEmW.Code != http.StatusBadRequest {
+		t.Fatalf("Expected 400 when emergency_contact is missing, got %d: %s", noEmW.Code, noEmW.Body.String())
+	}
+
+	// GET detail trip oleh publik/anonim: PII & QR ticket code peserta HARUS di-mask
+	dAnonReq := httptest.NewRequest(http.MethodGet, "/api/v1/community/shared-trips/st-001", nil)
+	dAnonW := httptest.NewRecorder()
+	r.ServeHTTP(dAnonW, dAnonReq)
+	if dAnonW.Code != http.StatusOK {
+		t.Fatalf("Expected 200 on anonymous GET detail, got %d", dAnonW.Code)
+	}
+	var dAnonResp common.ResponseStandar
+	_ = json.Unmarshal(dAnonW.Body.Bytes(), &dAnonResp)
+	anonParts := dAnonResp.Data.(map[string]interface{})["participants"].([]interface{})
+	for _, raw := range anonParts {
+		m := raw.(map[string]interface{})
+		if m["user_id"] == "usr-join-p1" {
+			if m["emergency_contact"] != nil || m["special_notes"] != nil || m["booking_code"] != nil || m["qr_ticket_code"] != nil || m["phone_number"] != "" {
+				t.Fatalf("Expected participant PII masked for anonymous viewer, got: %+v", m)
+			}
+		}
+	}
+
+	// GET detail trip oleh Host (usr-002): harus menyertakan detail peserta & kontak darurat asli
+	dReq := httptest.NewRequest(http.MethodGet, "/api/v1/community/shared-trips/st-001?user_id=usr-002", nil)
+	dW := httptest.NewRecorder()
+	r.ServeHTTP(dW, dReq)
+	if dW.Code != http.StatusOK {
+		t.Fatalf("Expected 200 on Host GET detail, got %d", dW.Code)
+	}
+	var dResp common.ResponseStandar
+	_ = json.Unmarshal(dW.Body.Bytes(), &dResp)
+	parts := dResp.Data.(map[string]interface{})["participants"].([]interface{})
+	var foundPart map[string]interface{}
+	for _, raw := range parts {
+		m := raw.(map[string]interface{})
+		if m["user_id"] == "usr-join-p1" {
+			foundPart = m
+			break
+		}
+	}
+	if foundPart == nil {
+		t.Fatalf("Expected usr-join-p1 in participants, got %+v", parts)
+	}
+	if int(foundPart["seat_count"].(float64)) != 2 ||
+		foundPart["payment_method"] != PaymentMethodVirtualAccount ||
+		foundPart["emergency_contact"] != "08119999888" ||
+		foundPart["special_notes"] != "Alergi udang" ||
+		foundPart["booking_code"] == "" ||
+		foundPart["total_paid"].(float64) <= 0 {
+		t.Fatalf("Unexpected enriched participant payload: %+v", foundPart)
+	}
+
+	// Anti-IDOR pada Redeem & Refund & ListOpenTripPayments
+	attackerTok, err := middleware.SignHMACToken(map[string]interface{}{
+		"sub":     "usr-attacker",
+		"user_id": "usr-attacker",
+		"role":    "tourist",
+		"exp":     time.Now().Add(time.Hour).Unix(),
+	}, "")
+	if err != nil {
+		t.Fatalf("SignHMACToken failed: %v", err)
+	}
+
+	redeemSpoofBody, _ := json.Marshal(RedeemOpenTripEscrowRequest{
+		UserID:       "usr-002",
+		QRTicketCode: "WISGO-QR-FAKE",
+	})
+	redeemReq := httptest.NewRequest(http.MethodPost, "/api/v1/community/shared-trips/st-001/payments/"+firstID+"/redeem", bytes.NewReader(redeemSpoofBody))
+	redeemReq.Header.Set("Content-Type", "application/json")
+	redeemReq.Header.Set("Authorization", "Bearer "+attackerTok)
+	redeemW := httptest.NewRecorder()
+	r.ServeHTTP(redeemW, redeemReq)
+	if redeemW.Code != http.StatusForbidden {
+		t.Fatalf("Expected 403 Anti-IDOR on redeem, got %d: %s", redeemW.Code, redeemW.Body.String())
+	}
+
+	refundSpoofBody, _ := json.Marshal(RefundOpenTripPaymentRequest{UserID: "usr-join-p1"})
+	refundReq := httptest.NewRequest(http.MethodPost, "/api/v1/community/shared-trips/st-001/payments/"+firstID+"/refund", bytes.NewReader(refundSpoofBody))
+	refundReq.Header.Set("Content-Type", "application/json")
+	refundReq.Header.Set("Authorization", "Bearer "+attackerTok)
+	refundW := httptest.NewRecorder()
+	r.ServeHTTP(refundW, refundReq)
+	if refundW.Code != http.StatusForbidden {
+		t.Fatalf("Expected 403 Anti-IDOR on refund, got %d: %s", refundW.Code, refundW.Body.String())
+	}
+
+	listSpoofReq := httptest.NewRequest(http.MethodGet, "/api/v1/community/shared-trips/st-001/payments?user_id=usr-join-p1", nil)
+	listSpoofReq.Header.Set("Authorization", "Bearer "+attackerTok)
+	listSpoofW := httptest.NewRecorder()
+	r.ServeHTTP(listSpoofW, listSpoofReq)
+	if listSpoofW.Code != http.StatusForbidden {
+		t.Fatalf("Expected 403 Anti-IDOR on list payments, got %d: %s", listSpoofW.Code, listSpoofW.Body.String())
+	}
+
+	// Anonim GET /payments tanpa user_id & tanpa token tidak boleh membocorkan payment peserta -> 403
+	listAnonReq := httptest.NewRequest(http.MethodGet, "/api/v1/community/shared-trips/st-001/payments", nil)
+	listAnonW := httptest.NewRecorder()
+	r.ServeHTTP(listAnonW, listAnonReq)
+	if listAnonW.Code != http.StatusForbidden {
+		t.Fatalf("Expected 403 for anonymous list payments, got %d: %s", listAnonW.Code, listAnonW.Body.String())
+	}
+
+	// Anti-IDOR pada GET /shared-trips?user_id=korban dengan token attacker -> 403
+	feedSpoofReq := httptest.NewRequest(http.MethodGet, "/api/v1/community/shared-trips?user_id=usr-join-p1", nil)
+	feedSpoofReq.Header.Set("Authorization", "Bearer "+attackerTok)
+	feedSpoofW := httptest.NewRecorder()
+	r.ServeHTTP(feedSpoofW, feedSpoofReq)
+	if feedSpoofW.Code != http.StatusForbidden {
+		t.Fatalf("Expected 403 Anti-IDOR on shared-trips feed query, got %d: %s", feedSpoofW.Code, feedSpoofW.Body.String())
+	}
+
+	// Anti-IDOR pada POST /confirm-host-arrival dengan token attacker -> 403
+	arrSpoofBody, _ := json.Marshal(ConfirmHostArrivalRequest{UserID: "usr-join-p1"})
+	arrSpoofReq := httptest.NewRequest(http.MethodPost, "/api/v1/community/shared-trips/st-001/confirm-host-arrival", bytes.NewReader(arrSpoofBody))
+	arrSpoofReq.Header.Set("Content-Type", "application/json")
+	arrSpoofReq.Header.Set("Authorization", "Bearer "+attackerTok)
+	arrSpoofW := httptest.NewRecorder()
+	r.ServeHTTP(arrSpoofW, arrSpoofReq)
+	if arrSpoofW.Code != http.StatusForbidden {
+		t.Fatalf("Expected 403 Anti-IDOR on confirm-host-arrival, got %d: %s", arrSpoofW.Code, arrSpoofW.Body.String())
 	}
 }
 
