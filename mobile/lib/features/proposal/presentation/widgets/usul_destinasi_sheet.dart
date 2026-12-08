@@ -151,6 +151,7 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
   ];
 
   static const List<String> _trekkingLevelOptions = [
+    'Tidak Perlu / Opsional',
     'Datar / Mudah',
     'Sedang',
     'Curam / Ekstrem',
@@ -191,7 +192,7 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
   late final TextEditingController _descController;
   late final TextEditingController _proposerController;
   late final TextEditingController _gpsController;
-  late final TextEditingController _estimatedCostController;
+  late final TextEditingController _sosContactController;
   late final TextEditingController _tipsMenjagaController;
   late final TextEditingController _tipsAdatController;
   late final TextEditingController _vehicleAccessController;
@@ -200,7 +201,7 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
   String _selectedRegion = 'Kab. Lima Puluh Kota';
   String _selectedCategory = 'Hidden Gem';
   final Set<String> _selectedVehicles = <String>{'Mobil Pribadi'};
-  String _trekkingLevel = 'Sedang';
+  String _trekkingLevel = 'Tidak Perlu / Opsional';
   String _cellularSignal = 'Sinyal Lemah';
   String _guideNeed = 'Disarankan';
   final Set<String> _selectedFacilities = <String>{};
@@ -233,7 +234,7 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
     _nameController = TextEditingController();
     _descController = TextEditingController();
     _gpsController = TextEditingController();
-    _estimatedCostController = TextEditingController();
+    _sosContactController = TextEditingController();
     _tipsMenjagaController = TextEditingController();
     _tipsAdatController = TextEditingController();
     _vehicleAccessController = TextEditingController(
@@ -262,7 +263,7 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
     _descController.dispose();
     _proposerController.dispose();
     _gpsController.dispose();
-    _estimatedCostController.dispose();
+    _sosContactController.dispose();
     _tipsMenjagaController.dispose();
     _tipsAdatController.dispose();
     _vehicleAccessController.dispose();
@@ -982,6 +983,17 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
     if (estimatedCost == null || estimatedCost < 0) {
       return 'Estimasi tiket masuk harus berupa angka nol atau positif.';
     }
+    final sosClean = _sosContactController.text.replaceAll(RegExp(r'[\s\-\(\)]'), '');
+    if (sosClean.isNotEmpty) {
+      final isOfficialHotline =
+          const {'110', '112', '113', '115', '118', '119'}.contains(sosClean);
+      final isValidIndonesianPhone =
+          RegExp(r'^(\+62|62|0)[1-9][0-9]{7,12}$').hasMatch(sosClean);
+      final isRepeatedDummy = RegExp(r'^(\d)\1{6,}$').hasMatch(sosClean);
+      if ((!isOfficialHotline && !isValidIndonesianPhone) || isRepeatedDummy) {
+        return 'Nomor kontak SOS tidak valid. Gunakan nomor aktif Indonesia (08xx / 075x) atau hotline resmi (112, 115, 110, 118, 119).';
+      }
+    }
     return null;
   }
 
@@ -994,12 +1006,11 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
     final tipsMenjaga = _tipsMenjagaController.text.trim();
     final tipsAdat = _tipsAdatController.text.trim();
     final vehicleAccess = _vehicleAccessController.text.trim();
+    final sosContact = _sosContactController.text.trim();
     final proposer = _proposerController.text.trim().isNotEmpty
         ? _proposerController.text.trim()
         : (ApiConfig.isAuthenticated ? ApiConfig.currentUserName : '');
-    final rawCost = _estimatedCostController.text.trim();
-    final double? estimatedCost =
-        rawCost.isEmpty ? 0.0 : double.tryParse(rawCost);
+    const double estimatedCost = 0.0;
     final coords = _parseValidIndonesiaCoordinates(gpsRaw);
 
     final validationError = _validateForm(
@@ -1085,11 +1096,15 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
       category: _selectedCategory,
       estimatedCost: estimatedCost,
       vehicleAccess: vehicleAccess,
-      trekkingLevel: _trekkingLevel,
+      trekkingLevel: _trekkingLevel == 'Tidak Perlu / Opsional'
+          ? null
+          : _trekkingLevel,
       cellularSignal: _cellularSignal,
       guideNeed: _guideNeed,
       facilities: facilitiesText.isNotEmpty ? facilitiesText : null,
-      tipsMenjaga: tipsMenjaga,
+      tipsMenjaga: sosContact.isNotEmpty
+          ? '$tipsMenjaga (Kontak SOS Lokasi: $sosContact)'
+          : tipsMenjaga,
       tipsAdat: tipsAdat.isNotEmpty ? tipsAdat : null,
       contributor: proposer.isNotEmpty ? proposer : null,
       userId: ApiConfig.isAuthenticated ? ApiConfig.currentUserId : null,
@@ -1993,39 +2008,7 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
               ),
               const SizedBox(height: 16),
 
-              // 8. Estimasi Tiket Masuk (Rp)
-              _buildFieldHeader(
-                'Estimasi Tiket Masuk (Rp)',
-                Icons.receipt_long_rounded,
-              ),
-              const SizedBox(height: 3),
-              const Text(
-                'Kosongkan jika gratis atau masukkan estimasi rupiah (contoh: 10000).',
-                style: TextStyle(fontSize: 11, color: AppColors.muted),
-              ),
-              const SizedBox(height: 6),
-              TextField(
-                key: const Key('field_estimated_cost'),
-                controller: _estimatedCostController,
-                keyboardType: TextInputType.number,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                decoration: _inputDecoration('Contoh: 10000 (atau 0 jika gratis)')
-                    .copyWith(
-                  prefixText: 'Rp ',
-                  prefixStyle: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.forest,
-                  ),
-                ),
-                style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 16),
-
-              // 9. Tips Menjaga Kelestarian (Wajib >= 5 char)
+              // 8. Tips Menjaga Kelestarian (Wajib >= 5 char)
               _buildFieldHeader(
                 'Tips Menjaga Kelestarian Alam *',
                 Icons.eco_rounded,
@@ -2047,10 +2030,15 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
               ),
               const SizedBox(height: 16),
 
-              // 10. Etika Adat Minangkabau (Opsional)
+              // 9. Etika Adat Lokasi (Opsional)
               _buildFieldHeader(
-                'Etika Adat Minangkabau (Opsional)',
+                'Etika Adat Lokasi (Opsional)',
                 Icons.handshake_rounded,
+              ),
+              const SizedBox(height: 3),
+              const Text(
+                'Opsional. Aturan berpakaian, sopan santun, atau norma adat setempat.',
+                style: TextStyle(fontSize: 11, color: AppColors.muted),
               ),
               const SizedBox(height: 6),
               TextField(
@@ -2058,9 +2046,34 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
                 controller: _tipsAdatController,
                 maxLines: 2,
                 decoration: _inputDecoration(
-                  'Contoh: Berpakaian sopan dan meminta izin tokoh nagari.',
+                  'Contoh: Berpakaian sopan, melapor ke wali nagari, dan menjaga ketenangan area.',
                 ),
                 style: const TextStyle(fontSize: 12),
+              ),
+              const SizedBox(height: 16),
+
+              // 10. Kontak SOS / Darurat Lokasi (Opsional & Tervalidasi)
+              _buildFieldHeader(
+                'Kontak SOS / Darurat Lokasi (Opsional)',
+                Icons.emergency_rounded,
+              ),
+              const SizedBox(height: 3),
+              const Text(
+                'Masukkan nomor pengelola/posko aktif (08xx / 075x) atau hotline resmi (112, 115, 110, 118, 119) yang dapat dihubungi.',
+                style: TextStyle(fontSize: 11, color: AppColors.muted),
+              ),
+              const SizedBox(height: 6),
+              TextField(
+                key: const Key('field_sos_contact'),
+                controller: _sosContactController,
+                keyboardType: TextInputType.phone,
+                decoration: _inputDecoration(
+                  'Contoh: 112 (BPBD), 115 (Basarnas), atau 0812-xxxx-xxxx',
+                ),
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontFeatures: [FontFeature.tabularFigures()],
+                ),
               ),
               const SizedBox(height: 16),
 
@@ -2128,7 +2141,10 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
               ),
               const SizedBox(height: 16),
 
-              _buildFieldHeader('Tingkat Trekking', Icons.hiking_rounded),
+              _buildFieldHeader(
+                'Level Jalur (Opsional)',
+                Icons.hiking_rounded,
+              ),
               const SizedBox(height: 6),
               _buildElegantDropdown(
                 fieldKey: const Key('dropdown_trekking_level'),

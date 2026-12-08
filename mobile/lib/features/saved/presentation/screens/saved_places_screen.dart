@@ -14,6 +14,8 @@ import '../../../../core/localization/app_locale.dart';
 import '../../../../core/services/api_service.dart';
 import '../../../../core/services/push_notification_service.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/theme/app_tokens.dart';
+import '../../../gamification/models/gamification_model.dart';
 import '../../../../core/widgets/auth_guard_dialog.dart';
 import '../../../../core/widgets/wisgo_destination_image.dart';
 import '../../../../core/widgets/wisgo_facility_icon.dart';
@@ -8721,6 +8723,200 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
 
   // VIEW 3: PROFIL WISATAWAN & PENGATURAN AKUN
   // ===========================================================================
+  void _showGradeScaleGuideSheet(
+    BuildContext context, {
+    required AdventurerGrade currentGrade,
+    required ContributorTier currentContribTier,
+  }) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => Container(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(ctx).height * 0.85,
+        ),
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+        decoration: const BoxDecoration(
+          color: AppColors.cream,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        ),
+        child: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Center(
+                child: Container(
+                  width: 44,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: AppColors.warmBorder,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Panduan Skala Tingkatan WISGO',
+                      style: AppTypography.h2,
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    icon: const Icon(Icons.close_rounded, size: 20),
+                  ),
+                ],
+              ),
+              Text(
+                'Sistem tingkatan dipisahkan antara Penjelajah/Penyelenggara (5 Grade) dan Kontributor (3 Tier).',
+                style: AppTypography.bodySmall,
+              ),
+              const SizedBox(height: 14),
+              Text(
+                '1. Skala Penjelajah / Penyelenggara (Grade 1–5)',
+                style: AppTypography.title.copyWith(color: AppColors.forest),
+              ),
+              const SizedBox(height: 8),
+              ...AdventurerGrade.allGrades.map((g) {
+                final active = g.level == currentGrade.level;
+                final xpLabel =
+                    g.level == 5 ? '${g.minXp}+ XP' : '${g.minXp}–${g.maxXp - 1} XP';
+                return Container(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: active ? AppColors.sage.withValues(alpha: 0.65) : AppColors.bgCard,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: active ? AppColors.forest : AppColors.warmBorder,
+                      width: active ? 1.4 : 1,
+                    ),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(g.icon, size: 18, color: g.primaryColor),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    'Grade ${g.level}/5 • ${g.name}',
+                                    style: AppTypography.title.copyWith(fontSize: 13),
+                                  ),
+                                ),
+                                Text(
+                                  xpLabel,
+                                  style: AppTypography.withTabularFigures(
+                                    AppTypography.caption.copyWith(
+                                      color: AppColors.forest,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              g.description,
+                              style: AppTypography.bodySmall.copyWith(
+                                color: AppColors.ink,
+                              ),
+                            ),
+                            if (g.perks.isNotEmpty) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                'Keuntungan: ${g.perks}',
+                                style: AppTypography.caption.copyWith(
+                                  fontWeight: FontWeight.w500,
+                                  letterSpacing: 0,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }),
+              const SizedBox(height: 12),
+              Text(
+                '2. Skala Khusus Kontributor (3 Tier)',
+                style: AppTypography.title.copyWith(color: AppColors.forest),
+              ),
+              const SizedBox(height: 8),
+              ...ContributorTier.allTiers.map((t) {
+                final active = t.tier == currentContribTier.tier;
+                final rangeLabel = t.nextTierTarget == null
+                    ? '${t.minContributions}+ kontribusi'
+                    : '${t.minContributions}–${t.nextTierTarget! - 1} kontribusi';
+                return Container(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: active ? AppColors.sage.withValues(alpha: 0.65) : AppColors.bgCard,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: active ? AppColors.forest : AppColors.warmBorder,
+                      width: active ? 1.4 : 1,
+                    ),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(t.icon, size: 18, color: t.primaryColor),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    'Tier ${t.tier}/3 • ${t.name}',
+                                    style: AppTypography.title.copyWith(fontSize: 13),
+                                  ),
+                                ),
+                                Text(
+                                  rangeLabel,
+                                  style: AppTypography.withTabularFigures(
+                                    AppTypography.caption.copyWith(
+                                      color: AppColors.forest,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              t.description,
+                              style: AppTypography.bodySmall.copyWith(
+                                color: AppColors.ink,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   void _openProfileAchievementShare({
     required String profileDisplayName,
     ProfileShareMode initialMode = ProfileShareMode.penjelajah,
@@ -9390,7 +9586,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                         const SizedBox(width: 4),
                         Flexible(
                           child: Text(
-                            'Penjelajah • ${grade.title}',
+                            'Penjelajah',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
@@ -9403,36 +9599,44 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                       ],
                     ),
                   ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 9,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: AppColors.sage,
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(
-                          Icons.volunteer_activism_rounded,
-                          size: 12,
-                          color: AppColors.forest,
+                  Builder(
+                    builder: (_) {
+                      final cTier =
+                          ContributorTier.fromContributionCount(contribCount);
+                      return Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 9,
+                          vertical: 4,
                         ),
-                        const SizedBox(width: 4),
-                        Text(
-                          contribCount > 0
-                              ? 'Kontributor • $contribCount Lokasi'
-                              : 'Kontributor WISGO',
-                          style: const TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.forest,
-                          ),
+                        decoration: BoxDecoration(
+                          color: AppColors.sage,
+                          borderRadius: BorderRadius.circular(999),
                         ),
-                      ],
-                    ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              cTier.icon,
+                              size: 12,
+                              color: AppColors.forest,
+                            ),
+                            const SizedBox(width: 4),
+                            Flexible(
+                              child: Text(
+                                '${cTier.name} (Tier ${cTier.tier}/3)',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.forest,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
                   ),
                 ],
               );
@@ -9461,14 +9665,39 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Expanded(
-                          child: Text(
-                            'Grade ${grade.level}/5 • ${grade.name}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.ink,
+                          child: InkWell(
+                            key: const Key('btn_grade_scale_info'),
+                            onTap: () => _showGradeScaleGuideSheet(
+                              context,
+                              currentGrade: grade,
+                              currentContribTier:
+                                  ContributorTier.fromContributionCount(
+                                UsulDestinasiSheet.submittedCount,
+                              ),
+                            ),
+                            borderRadius: BorderRadius.circular(8),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    'Grade ${grade.level}/5 • ${grade.name}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.ink,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 5),
+                                const Icon(
+                                  Icons.info_outline_rounded,
+                                  size: 14,
+                                  color: AppColors.forest,
+                                ),
+                              ],
                             ),
                           ),
                         ),
@@ -9494,6 +9723,57 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                           grade.primaryColor,
                         ),
                         minHeight: 6,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        '${grade.name}: ${grade.description}',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: AppColors.muted,
+                          height: 1.35,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: AdventurerGrade.allGrades.map((g) {
+                          final isCurrent = g.level == grade.level;
+                          return Container(
+                            margin: const EdgeInsets.only(right: 5),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: isCurrent
+                                  ? AppColors.forest
+                                  : Colors.white,
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(
+                                color: isCurrent
+                                    ? AppColors.forest
+                                    : AppColors.warmBorder,
+                              ),
+                            ),
+                            child: Text(
+                              '${g.level}. ${g.name}',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: isCurrent
+                                    ? FontWeight.w800
+                                    : FontWeight.w600,
+                                color: isCurrent
+                                    ? Colors.white
+                                    : AppColors.muted,
+                              ),
+                            ),
+                          );
+                        }).toList(),
                       ),
                     ),
                     const SizedBox(height: 11),
@@ -10265,9 +10545,10 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
             reviews.length +
             reportCount +
             ratingStore.completedTripsAsOrganizer;
-        final tierTitle = totalContrib >= 8
-            ? 'Duta Nagari Sumbar'
-            : (totalContrib >= 3 ? 'Kontributor Aktif' : 'Kontributor Perintis');
+        final contributorTier =
+            ContributorTier.fromContributionCount(totalContrib);
+        final tierTitle =
+            'Tier ${contributorTier.tier}/3 • ${contributorTier.name}';
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,

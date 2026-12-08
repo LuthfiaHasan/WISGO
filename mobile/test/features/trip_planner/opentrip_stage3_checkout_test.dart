@@ -113,6 +113,8 @@ void main() {
             phoneNumber: '628123456789',
             fullName: 'Siti Rahma',
             role: 'tourist',
+            emergencyContactName: 'Ibu Rahma',
+            emergencyContactPhone: '081277776666',
           ),
         );
 
@@ -177,6 +179,12 @@ void main() {
         );
         await tester.pumpAndSettle();
 
+        await tester.enterText(
+          find.byKey(const Key('field_trip_emergency_phone')),
+          '081299998888',
+        );
+        await tester.pumpAndSettle();
+
         final vaOption = find.text('Virtual Account');
         await tester.ensureVisible(vaOption);
         await tester.tap(vaOption);
@@ -215,6 +223,8 @@ void main() {
             phoneNumber: '628123456789',
             fullName: 'Siti Rahma',
             role: 'tourist',
+            emergencyContactName: 'Ibu Rahma',
+            emergencyContactPhone: '081277776666',
           ),
         );
 

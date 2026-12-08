@@ -34,8 +34,11 @@ class _OpenTripPaymentSheetState extends State<OpenTripPaymentSheet> {
 
   final TextEditingController _nameCtrl = TextEditingController();
   final TextEditingController _phoneCtrl = TextEditingController();
+  final TextEditingController _emergencyNameCtrl = TextEditingController();
   final TextEditingController _emergencyCtrl = TextEditingController();
   final TextEditingController _notesCtrl = TextEditingController();
+  bool _emergencyPrefilledFromProfile = false;
+  String? _emergencyValidationError;
 
   @override
   void initState() {
@@ -63,11 +66,18 @@ class _OpenTripPaymentSheetState extends State<OpenTripPaymentSheet> {
     if (candidatePhone.isNotEmpty) {
       _phoneCtrl.text = candidatePhone;
     }
+    final candidateEmergencyName = !session.isGuest
+        ? session.emergencyContactName.trim()
+        : (apiUser?.emergencyContactName.trim() ?? '');
+    if (candidateEmergencyName.isNotEmpty) {
+      _emergencyNameCtrl.text = candidateEmergencyName;
+    }
     final candidateEmergency = !session.isGuest
         ? session.emergencyContactPhone.trim()
         : (apiUser?.emergencyContactPhone.trim() ?? '');
     if (candidateEmergency.isNotEmpty) {
       _emergencyCtrl.text = candidateEmergency;
+      _emergencyPrefilledFromProfile = true;
     }
   }
 
@@ -75,6 +85,7 @@ class _OpenTripPaymentSheetState extends State<OpenTripPaymentSheet> {
   void dispose() {
     _nameCtrl.dispose();
     _phoneCtrl.dispose();
+    _emergencyNameCtrl.dispose();
     _emergencyCtrl.dispose();
     _notesCtrl.dispose();
     super.dispose();
@@ -123,6 +134,16 @@ class _OpenTripPaymentSheetState extends State<OpenTripPaymentSheet> {
     final uid = ApiConfig.currentUserId.isNotEmpty
         ? ApiConfig.currentUserId
         : 'usr-current';
+    final resolvedParticipantName = _nameCtrl.text.trim().isNotEmpty
+        ? _nameCtrl.text.trim()
+        : (ApiConfig.currentUserName.trim().isNotEmpty
+            ? ApiConfig.currentUserName.trim()
+            : (!AuthSession.instance.isGuest &&
+                    AuthSession.instance.userName.trim().isNotEmpty
+                ? AuthSession.instance.userName.trim()
+                : 'Peserta Open Trip'));
+    final qrPayload =
+        'WISGO-ETIKET|$resolvedCode|${widget.trip.id}|$resolvedParticipantName|$_selectedPaymentMethod|RP$_totalAmount|PAID';
     final ticket = TripETicket(
       bookingCode: resolvedCode,
       tripId: widget.trip.id,
@@ -136,9 +157,11 @@ class _OpenTripPaymentSheetState extends State<OpenTripPaymentSheet> {
       meetingPointAddress: widget.trip.meetingPointAddress,
       organizerName: widget.trip.organizer.name,
       organizerPhone: widget.trip.organizer.phone,
+      participantName: resolvedParticipantName,
       participantCount: _participantCount,
       totalAmount: _totalAmount,
       paymentMethod: _selectedPaymentMethod,
+      paymentQrCode: qrPayload,
       issuedAt: DateTime.now(),
     );
     TripETicketStore.instance.addTicket(ticket);
@@ -190,7 +213,33 @@ class _OpenTripPaymentSheetState extends State<OpenTripPaymentSheet> {
 
   Future<void> _processPayment() async {
     if (_isProcessing) return;
-    setState(() => _isProcessing = true);
+
+    final emergencyPhone = _emergencyCtrl.text.trim();
+    final emergencyDigits = emergencyPhone.replaceAll(RegExp(r'[^0-9]'), '');
+    if (emergencyPhone.isEmpty || emergencyDigits.length < 8) {
+      setState(() {
+        _emergencyValidationError =
+            'Kontak Darurat wajib diisi dengan nomor telepon/WhatsApp aktif (minimal 8 digit).';
+      });
+      _showErrorSnackBar(_emergencyValidationError!);
+      return;
+    }
+
+    // Sinkronkan 2-arah ke Profil Kontak Darurat pengguna
+    final emergencyName = _emergencyNameCtrl.text.trim().isNotEmpty
+        ? _emergencyNameCtrl.text.trim()
+        : (AuthSession.instance.emergencyContactName.trim().isNotEmpty
+            ? AuthSession.instance.emergencyContactName.trim()
+            : 'Kontak Darurat Trip Go');
+    AuthSession.instance.updateProfile(
+      emergencyContactName: emergencyName,
+      emergencyContactPhone: emergencyPhone,
+    );
+
+    setState(() {
+      _emergencyValidationError = null;
+      _isProcessing = true;
+    });
 
     if (!widget.isOfflineMode && ApiConfig.isAuthenticated && widget.trip.isLive) {
       try {
@@ -492,15 +541,104 @@ class _OpenTripPaymentSheetState extends State<OpenTripPaymentSheet> {
                         decoration: _fieldDecoration('Nomor WhatsApp'),
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: TextField(
-                        controller: _emergencyCtrl,
-                        keyboardType: TextInputType.phone,
-                        decoration: _fieldDecoration('Kontak darurat'),
-                      ),
-                    ),
                   ],
+                ),
+                const SizedBox(height: 10),
+                // Kontak Darurat (Wajib & Terhubung 2-Arah dengan Profil)
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: _emergencyPrefilledFromProfile
+                        ? AppColors.sage.withValues(alpha: 0.45)
+                        : AppColors.warningBg.withValues(alpha: 0.55),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: _emergencyValidationError != null
+                          ? AppColors.terracotta
+                          : (_emergencyPrefilledFromProfile
+                              ? AppColors.sageBorder
+                              : AppColors.warning.withValues(alpha: 0.45)),
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(
+                            _emergencyPrefilledFromProfile
+                                ? Icons.verified_user_rounded
+                                : Icons.emergency_rounded,
+                            size: 15,
+                            color: _emergencyPrefilledFromProfile
+                                ? AppColors.forest
+                                : AppColors.warningDark,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              'Kontak Darurat (Wajib) *',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                                color: _emergencyPrefilledFromProfile
+                                    ? AppColors.forest
+                                    : AppColors.ink,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        _emergencyPrefilledFromProfile
+                            ? 'Terisi otomatis dari halaman Profil Kontak Darurat Anda.'
+                            : 'Belum diisi di Profil. Wajib diisi di sini & otomatis tersimpan ke Profil Kontak Darurat.',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: AppColors.muted,
+                          height: 1.35,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              key: const Key('field_trip_emergency_name'),
+                              controller: _emergencyNameCtrl,
+                              decoration: _fieldDecoration('Nama keluarga/kerabat'),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: TextField(
+                              key: const Key('field_trip_emergency_phone'),
+                              controller: _emergencyCtrl,
+                              keyboardType: TextInputType.phone,
+                              onChanged: (_) {
+                                if (_emergencyValidationError != null) {
+                                  setState(() => _emergencyValidationError = null);
+                                }
+                              },
+                              decoration: _fieldDecoration('No. HP Darurat *'),
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (_emergencyValidationError != null) ...[
+                        const SizedBox(height: 6),
+                        Text(
+                          _emergencyValidationError!,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.terracotta,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
                 ),
                 const SizedBox(height: 8),
                 TextField(
