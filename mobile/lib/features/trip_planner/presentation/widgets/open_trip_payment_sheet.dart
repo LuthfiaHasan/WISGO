@@ -39,6 +39,7 @@ class _OpenTripPaymentSheetState extends State<OpenTripPaymentSheet> {
   final TextEditingController _notesCtrl = TextEditingController();
   bool _emergencyPrefilledFromProfile = false;
   String? _emergencyValidationError;
+  String? _formErrorMessage;
 
   @override
   void initState() {
@@ -121,11 +122,50 @@ class _OpenTripPaymentSheetState extends State<OpenTripPaymentSheet> {
     return outer;
   }
 
-  void _showErrorSnackBar(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        backgroundColor: AppColors.terracotta,
-        content: Text(message),
+  void _showFormError(String message) {
+    setState(() => _formErrorMessage = message);
+  }
+
+  Widget _buildFormErrorBanner() {
+    if (_formErrorMessage == null) return const SizedBox.shrink();
+    return Container(
+      key: const Key('open_trip_payment_error_banner'),
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+      decoration: BoxDecoration(
+        color: AppColors.coralTint,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.terracotta),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(
+            Icons.error_outline_rounded,
+            size: 17,
+            color: AppColors.terracotta,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              _formErrorMessage!,
+              style: const TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+                color: AppColors.terracotta,
+                height: 1.35,
+              ),
+            ),
+          ),
+          GestureDetector(
+            onTap: () => setState(() => _formErrorMessage = null),
+            child: const Icon(
+              Icons.close_rounded,
+              size: 16,
+              color: AppColors.terracotta,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -182,7 +222,9 @@ class _OpenTripPaymentSheetState extends State<OpenTripPaymentSheet> {
             : _phoneCtrl.text.trim(),
         emergencyContact: _emergencyCtrl.text.trim().isEmpty
             ? '-'
-            : _emergencyCtrl.text.trim(),
+            : (_emergencyNameCtrl.text.trim().isNotEmpty
+                ? '${_emergencyNameCtrl.text.trim()} (${_emergencyCtrl.text.trim()})'
+                : _emergencyCtrl.text.trim()),
         seatCount: _participantCount,
         paymentMethod: _selectedPaymentMethod,
         totalPaid: _totalAmount,
@@ -214,23 +256,51 @@ class _OpenTripPaymentSheetState extends State<OpenTripPaymentSheet> {
   Future<void> _processPayment() async {
     if (_isProcessing) return;
 
-    final emergencyPhone = _emergencyCtrl.text.trim();
-    final emergencyDigits = emergencyPhone.replaceAll(RegExp(r'[^0-9]'), '');
-    if (emergencyPhone.isEmpty || emergencyDigits.length < 8) {
-      setState(() {
-        _emergencyValidationError =
-            'Kontak Darurat wajib diisi dengan nomor telepon/WhatsApp aktif (minimal 8 digit).';
-      });
-      _showErrorSnackBar(_emergencyValidationError!);
+    final participantName = _nameCtrl.text.trim();
+    if (participantName.length < 3) {
+      _showFormError('Nama lengkap peserta wajib diisi minimal 3 karakter.');
+      return;
+    }
+    final phoneDigits = _phoneCtrl.text.replaceAll(RegExp(r'\D'), '');
+    if (phoneDigits.length < 9 || phoneDigits.length > 15) {
+      _showFormError(
+        'Nomor WhatsApp peserta harus terdiri dari 9–15 digit angka.',
+      );
+      return;
+    }
+    if (_availableSlots <= 0 || _participantCount > _availableSlots) {
+      _showFormError(
+        'Jumlah peserta melebihi sisa kuota yang tersedia ($_availableSlots kursi).',
+      );
       return;
     }
 
-    // Sinkronkan 2-arah ke Profil Kontak Darurat pengguna
-    final emergencyName = _emergencyNameCtrl.text.trim().isNotEmpty
+    final emergencyPhone = _emergencyCtrl.text.trim();
+    final emergencyDigits = emergencyPhone.replaceAll(RegExp(r'[^0-9]'), '');
+    if (emergencyPhone.isEmpty || emergencyDigits.length < 8) {
+      const errMsg =
+          'Kontak Darurat wajib diisi dengan nomor telepon/WhatsApp aktif (minimal 8 digit).';
+      setState(() {
+        _emergencyValidationError = errMsg;
+        _formErrorMessage = errMsg;
+      });
+      return;
+    }
+
+    // Format konsisten "Nama Kerabat (No. HP)" <= 120 char untuk backend & Host
+    final rawEmergencyName = _emergencyNameCtrl.text.trim().isNotEmpty
         ? _emergencyNameCtrl.text.trim()
-        : (AuthSession.instance.emergencyContactName.trim().isNotEmpty
-            ? AuthSession.instance.emergencyContactName.trim()
-            : 'Kontak Darurat Trip Go');
+        : AuthSession.instance.emergencyContactName.trim();
+    final emergencyName =
+        rawEmergencyName.isNotEmpty ? rawEmergencyName : 'Kontak Darurat Trip Go';
+    final rawEmergencyPayload = rawEmergencyName.isNotEmpty
+        ? '$rawEmergencyName ($emergencyPhone)'
+        : emergencyPhone;
+    final emergencyPayload = rawEmergencyPayload.length > 120
+        ? rawEmergencyPayload.substring(0, 120).trim()
+        : rawEmergencyPayload;
+
+    // Sinkronkan 2-arah ke Profil Kontak Darurat pengguna (memori/lokal + DB via POST /payments)
     AuthSession.instance.updateProfile(
       emergencyContactName: emergencyName,
       emergencyContactPhone: emergencyPhone,
@@ -238,23 +308,40 @@ class _OpenTripPaymentSheetState extends State<OpenTripPaymentSheet> {
 
     setState(() {
       _emergencyValidationError = null;
+      _formErrorMessage = null;
       _isProcessing = true;
     });
 
-    if (!widget.isOfflineMode && ApiConfig.isAuthenticated && widget.trip.isLive) {
+    if (!widget.isOfflineMode) {
+      if (!ApiConfig.isAuthenticated) {
+        setState(() => _isProcessing = false);
+        _showFormError(
+          'Silakan login terlebih dahulu untuk bergabung Open Trip.',
+        );
+        return;
+      }
+      if (!widget.trip.isLive) {
+        setState(() => _isProcessing = false);
+        _showFormError(
+          'Trip ini belum tersinkron dengan server. Muat ulang halaman lalu coba lagi.',
+        );
+        return;
+      }
       try {
         final createRes = await ApiService.createOpenTripPayment(
           tripId: widget.trip.id,
           seats: _participantCount,
           paymentMethod: _mapPaymentMethodForApi(_selectedPaymentMethod),
           userId: ApiConfig.currentUserId,
-          fullName: _nameCtrl.text.trim(),
+          fullName: participantName,
           phoneNumber: _phoneCtrl.text.trim(),
+          emergencyContact: emergencyPayload,
+          specialNotes: _notesCtrl.text.trim(),
         );
         if (!mounted) return;
         if (!createRes.isSuccess) {
           setState(() => _isProcessing = false);
-          _showErrorSnackBar(
+          _showFormError(
             createRes.message.trim().isNotEmpty
                 ? createRes.message
                 : 'Gagal membuat pembayaran Open Trip.',
@@ -266,7 +353,7 @@ class _OpenTripPaymentSheetState extends State<OpenTripPaymentSheet> {
         final paymentId = (createPay?['id'] ?? '').toString().trim();
         if (paymentId.isEmpty) {
           setState(() => _isProcessing = false);
-          _showErrorSnackBar('ID transaksi pembayaran tidak ditemukan.');
+          _showFormError('ID transaksi pembayaran tidak ditemukan.');
           return;
         }
 
@@ -278,7 +365,7 @@ class _OpenTripPaymentSheetState extends State<OpenTripPaymentSheet> {
         if (!mounted) return;
         if (!confirmRes.isSuccess) {
           setState(() => _isProcessing = false);
-          _showErrorSnackBar(
+          _showFormError(
             confirmRes.message.trim().isNotEmpty
                 ? confirmRes.message
                 : 'Konfirmasi pembayaran Open Trip gagal.',
@@ -287,18 +374,25 @@ class _OpenTripPaymentSheetState extends State<OpenTripPaymentSheet> {
         }
 
         final confirmPay = _extractMap(confirmRes.data, 'payment');
+        final bookingCode = (confirmPay?['booking_code'] ??
+                createPay?['booking_code'] ??
+                '')
+            .toString()
+            .trim();
         final qrTicket = (confirmPay?['qr_ticket_code'] ??
                 createPay?['qr_ticket_code'] ??
                 '')
             .toString()
             .trim();
-        final resolvedCode = qrTicket.isNotEmpty ? qrTicket : _bookingCode;
+        final resolvedCode = bookingCode.isNotEmpty
+            ? bookingCode
+            : (qrTicket.isNotEmpty ? qrTicket : _bookingCode);
         _recordPaymentSuccess(resolvedCode);
         return;
       } catch (e) {
         if (!mounted) return;
         setState(() => _isProcessing = false);
-        _showErrorSnackBar('Gagal memproses pembayaran: $e');
+        _showFormError('Gagal memproses pembayaran: $e');
         return;
       }
     }
@@ -462,26 +556,29 @@ class _OpenTripPaymentSheetState extends State<OpenTripPaymentSheet> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Text(
-                                'Jumlah Peserta',
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w800,
-                                  color: AppColors.ink,
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'Jumlah Peserta',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.ink,
+                                  ),
                                 ),
-                              ),
-                              Text(
-                                'Tersedia $_availableSlots kuota • Rp ${_formatRupiah(widget.trip.pricePerPerson)}/orang',
-                                style: const TextStyle(
-                                  fontSize: 11,
-                                  color: AppColors.muted,
+                                Text(
+                                  'Tersedia $_availableSlots kuota • Rp ${_formatRupiah(widget.trip.pricePerPerson)}/orang',
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    color: AppColors.muted,
+                                  ),
                                 ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
+                          const SizedBox(width: 8),
                           Row(
                             children: [
                               _buildStepButton(
@@ -528,7 +625,13 @@ class _OpenTripPaymentSheetState extends State<OpenTripPaymentSheet> {
                 ),
                 const SizedBox(height: 8),
                 TextField(
+                  key: const Key('field_trip_participant_name'),
                   controller: _nameCtrl,
+                  onChanged: (_) {
+                    if (_formErrorMessage != null) {
+                      setState(() => _formErrorMessage = null);
+                    }
+                  },
                   decoration: _fieldDecoration('Nama lengkap'),
                 ),
                 const SizedBox(height: 8),
@@ -536,8 +639,14 @@ class _OpenTripPaymentSheetState extends State<OpenTripPaymentSheet> {
                   children: [
                     Expanded(
                       child: TextField(
+                        key: const Key('field_trip_participant_phone'),
                         controller: _phoneCtrl,
                         keyboardType: TextInputType.phone,
+                        onChanged: (_) {
+                          if (_formErrorMessage != null) {
+                            setState(() => _formErrorMessage = null);
+                          }
+                        },
                         decoration: _fieldDecoration('Nomor WhatsApp'),
                       ),
                     ),
@@ -617,8 +726,12 @@ class _OpenTripPaymentSheetState extends State<OpenTripPaymentSheet> {
                               controller: _emergencyCtrl,
                               keyboardType: TextInputType.phone,
                               onChanged: (_) {
-                                if (_emergencyValidationError != null) {
-                                  setState(() => _emergencyValidationError = null);
+                                if (_emergencyValidationError != null ||
+                                    _formErrorMessage != null) {
+                                  setState(() {
+                                    _emergencyValidationError = null;
+                                    _formErrorMessage = null;
+                                  });
                                 }
                               },
                               decoration: _fieldDecoration('No. HP Darurat *'),
@@ -666,7 +779,7 @@ class _OpenTripPaymentSheetState extends State<OpenTripPaymentSheet> {
                 _buildPaymentOption(
                   id: 'WISGO_PAY',
                   name: 'WISGO Pay',
-                  desc: 'Saldo tersedia Rp 350.000',
+                  desc: 'Dompet digital WISGO • Simulasi instan',
                   icon: Icons.account_balance_wallet_rounded,
                 ),
                 _buildPaymentOption(
@@ -699,6 +812,7 @@ class _OpenTripPaymentSheetState extends State<OpenTripPaymentSheet> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              _buildFormErrorBanner(),
               InkWell(
                 onTap: () => setState(() => _agreedToTerms = !_agreedToTerms),
                 borderRadius: BorderRadius.circular(8),

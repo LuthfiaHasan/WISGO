@@ -240,20 +240,29 @@ class GoogleMapsMeetingPointSheet extends StatelessWidget {
                   const SizedBox(height: 10),
                   const Divider(height: 1, color: AppColors.successBorder),
                   const SizedBox(height: 8),
-                  const Row(
+                  Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(
-                        'Jarak: ~14.2 km • Estimasi: ~25 mnt',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.forest,
+                      Expanded(
+                        child: Text(
+                          trip.hasMeetingCoordinates
+                              ? 'GPS: ${trip.meetingPointLat.toStringAsFixed(4)}, ${trip.meetingPointLng.toStringAsFixed(4)}'
+                              : 'Titik kumpul kustom (link Maps)',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.forest,
+                          ),
                         ),
                       ),
+                      const SizedBox(width: 8),
                       Text(
-                        'Akses: Jalan Aspal Datar (Hiace/Bus OK)',
-                        style: TextStyle(
+                        trip.hasMeetingCoordinates
+                            ? 'Pin GPS Akurat'
+                            : 'Navigasi Link',
+                        style: const TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w700,
                           color: AppColors.success,
@@ -300,21 +309,29 @@ class GoogleMapsMeetingPointSheet extends StatelessWidget {
                 Expanded(
                   child: OutlinedButton.icon(
                     onPressed: () {
-                      Clipboard.setData(ClipboardData(
-                        text: '${trip.meetingPointLat}, ${trip.meetingPointLng}',
-                      ));
+                      final copyText = trip.hasMeetingCoordinates
+                          ? '${trip.meetingPointLat}, ${trip.meetingPointLng}'
+                          : '${trip.meetingPointName} - ${trip.effectiveNavigationUrl}';
+                      Clipboard.setData(ClipboardData(text: copyText));
                       ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('Koordinat GPS berhasil disalin!'),
+                        SnackBar(
+                          content: Text(
+                            trip.hasMeetingCoordinates
+                                ? 'Koordinat GPS berhasil disalin!'
+                                : 'Tautan titik kumpul berhasil disalin!',
+                          ),
                           backgroundColor: AppColors.forest,
-                          duration: Duration(seconds: 2),
+                          duration: const Duration(seconds: 2),
                         ),
                       );
                     },
                     icon: const Icon(Icons.copy_rounded, size: 16),
-                    label: const Text(
-                      'Salin Koordinat',
-                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                    label: Text(
+                      trip.hasMeetingCoordinates
+                          ? 'Salin Koordinat'
+                          : 'Salin Lokasi',
+                      style: const TextStyle(
+                          fontSize: 12.5, fontWeight: FontWeight.w700),
                     ),
                     style: OutlinedButton.styleFrom(
                       foregroundColor: AppColors.forest,
@@ -328,9 +345,8 @@ class GoogleMapsMeetingPointSheet extends StatelessWidget {
                 Expanded(
                   child: ElevatedButton.icon(
                     onPressed: () async {
-                      final dirUrl =
-                          'https://www.google.com/maps/dir/?api=1&destination=${trip.meetingPointLat},${trip.meetingPointLng}';
-                      final uri = Uri.tryParse(dirUrl) ?? Uri.parse(trip.googleMapsUrl);
+                      final navUrl = trip.effectiveNavigationUrl;
+                      final uri = Uri.tryParse(navUrl) ?? Uri.parse(trip.googleMapsUrl);
                       bool launched = false;
                       try {
                         launched = await launchUrl(
@@ -341,7 +357,7 @@ class GoogleMapsMeetingPointSheet extends StatelessWidget {
                         launched = false;
                       }
                       if (!launched) {
-                        await Clipboard.setData(ClipboardData(text: trip.googleMapsUrl));
+                        await Clipboard.setData(ClipboardData(text: navUrl));
                       }
                       if (!context.mounted) return;
                       ScaffoldMessenger.of(context).showSnackBar(
