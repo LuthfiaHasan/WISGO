@@ -324,7 +324,7 @@ class _OpenTripPaymentSheetState extends State<OpenTripPaymentSheet> {
                           'Pembayaran Open Trip',
                           style: TextStyle(
                             fontSize: 16,
-                            fontWeight: FontWeight.w900,
+                            fontWeight: FontWeight.w800,
                             color: AppColors.ink,
                           ),
                         ),
@@ -448,7 +448,7 @@ class _OpenTripPaymentSheetState extends State<OpenTripPaymentSheet> {
                                   '$_participantCount',
                                   style: const TextStyle(
                                     fontSize: 14,
-                                    fontWeight: FontWeight.w900,
+                                    fontWeight: FontWeight.w800,
                                     color: AppColors.forest,
                                   ),
                                 ),
@@ -615,7 +615,7 @@ class _OpenTripPaymentSheetState extends State<OpenTripPaymentSheet> {
                           'Rp ${_formatRupiah(_totalAmount)}',
                           style: const TextStyle(
                             fontSize: 18,
-                            fontWeight: FontWeight.w900,
+                            fontWeight: FontWeight.w800,
                             color: AppColors.forest,
                           ),
                         ),
@@ -739,7 +739,7 @@ class _OpenTripPaymentSheetState extends State<OpenTripPaymentSheet> {
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: 17,
-              fontWeight: FontWeight.w900,
+              fontWeight: FontWeight.w800,
               color: AppColors.forest,
             ),
           ),

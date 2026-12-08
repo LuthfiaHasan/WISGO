@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:panorama_viewer/panorama_viewer.dart';
+import '../../../../core/network/api_config.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../saved/presentation/widgets/review_photo_helper.dart';
 
 /// Modal Viewer Foto Panorama 360° Realistis Destinasi (Item Pengalaman & Kondisi Nyata)
 /// Menggunakan PanoramaViewer untuk navigasi sudut pandang destinasi secara 360 derajat.
@@ -24,6 +26,57 @@ class DestinationPanoramaSheet extends StatefulWidget {
 
 class _DestinationPanoramaSheetState extends State<DestinationPanoramaSheet> {
   bool _isSensorEnabled = true;
+
+  Image _buildPanoramaImage() {
+    Widget fallbackBuilder(BuildContext _, Object __, StackTrace? ___) {
+      return Container(
+        color: const Color(0xFF1E293B),
+        child: const Center(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                Icons.panorama_photosphere_rounded,
+                size: 64,
+                color: Colors.white38,
+              ),
+              SizedBox(height: 12),
+              Text(
+                'Mode Panorama 360° Aktif',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              SizedBox(height: 4),
+              Text(
+                'Geser layar atau gerakkan HP untuk melihat lanskap',
+                style: TextStyle(
+                  color: Colors.white60,
+                  fontSize: 11,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final memoryBytes = decodeReviewPhotoDataUri(widget.panoramaImageUrl);
+    if (memoryBytes != null) {
+      return Image.memory(
+        memoryBytes,
+        fit: BoxFit.cover,
+        errorBuilder: fallbackBuilder,
+      );
+    }
+    return Image.network(
+      ApiConfig.resolveMediaUrl(widget.panoramaImageUrl),
+      fit: BoxFit.cover,
+      errorBuilder: fallbackBuilder,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -76,7 +129,7 @@ class _DestinationPanoramaSheetState extends State<DestinationPanoramaSheet> {
                           widget.destinationName,
                           style: const TextStyle(
                             fontSize: 15,
-                            fontWeight: FontWeight.w900,
+                            fontWeight: FontWeight.w800,
                             color: Colors.white,
                           ),
                         ),
@@ -112,45 +165,7 @@ class _DestinationPanoramaSheetState extends State<DestinationPanoramaSheet> {
                     sensorControl: _isSensorEnabled
                         ? SensorControl.orientation
                         : SensorControl.none,
-                    child: Image.network(
-                      widget.panoramaImageUrl,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) {
-                        // Fallback jika offline/tidak ada koneksi gambar
-                        return Container(
-                          color: const Color(0xFF1E293B),
-                          child: const Center(
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Icon(
-                                  Icons.panorama_photosphere_rounded,
-                                  size: 64,
-                                  color: Colors.white38,
-                                ),
-                                SizedBox(height: 12),
-                                Text(
-                                  'Mode Panorama 360° Aktif',
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                                SizedBox(height: 4),
-                                Text(
-                                  'Geser layar atau gerakkan HP untuk melihat lanskap',
-                                  style: TextStyle(
-                                    color: Colors.white60,
-                                    fontSize: 11,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        );
-                      },
-                    ),
+                    child: _buildPanoramaImage(),
                   ),
                 ),
 

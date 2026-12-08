@@ -119,7 +119,7 @@ class _CulturalCalendarSheetState extends State<CulturalCalendarSheet> {
                               child: const Text(
                                 'WARISAN & PERAYAAN NAGARI',
                                 style: TextStyle(
-                                  fontSize: 10,
+                                  fontSize: 11,
                                   fontWeight: FontWeight.w800,
                                   letterSpacing: 0.9,
                                   color: AppColors.goldMinang,
@@ -148,7 +148,7 @@ class _CulturalCalendarSheetState extends State<CulturalCalendarSheet> {
                                     Text(
                                       '$activeReminders Pengingat',
                                       style: const TextStyle(
-                                        fontSize: 10,
+                                        fontSize: 11,
                                         fontWeight: FontWeight.w800,
                                         color: AppColors.success,
                                       ),
@@ -276,7 +276,7 @@ class _CulturalCalendarSheetState extends State<CulturalCalendarSheet> {
                 child: Text(
                   '$count',
                   style: TextStyle(
-                    fontSize: 10,
+                    fontSize: 11,
                     fontWeight: FontWeight.w800,
                     color: isSelected ? Colors.white : AppColors.forest,
                   ),
@@ -426,7 +426,7 @@ class _CulturalCalendarSheetState extends State<CulturalCalendarSheet> {
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
-                                  fontSize: 10.5,
+                                  fontSize: 11,
                                   fontWeight: FontWeight.w800,
                                   color: badgeColor,
                                 ),
@@ -471,7 +471,7 @@ class _CulturalCalendarSheetState extends State<CulturalCalendarSheet> {
                                   Text(
                                     isReminded ? 'Pengingat Aktif' : 'Ingatkan',
                                     style: const TextStyle(
-                                      fontSize: 10.5,
+                                      fontSize: 11,
                                       fontWeight: FontWeight.w700,
                                       color: Colors.white,
                                     ),

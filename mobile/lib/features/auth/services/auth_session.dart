@@ -24,6 +24,7 @@ class AuthSession extends ChangeNotifier {
   static const String _prefKeyProfileJson = 'wisgo_session_profile_json';
 
   bool _isGuest = true;
+  String _activeUserId = '';
   DateTime? _deletionScheduledAt;
   String _userName = 'Wisatawan WISGO';
   String _userPhone = '';
@@ -88,6 +89,17 @@ class AuthSession extends ChangeNotifier {
     return '${dt.day} ${months[dt.month - 1]} ${dt.year}';
   }
 
+  static String? _resolveAvatarUrl(String? raw) {
+    final trimmed = (raw ?? '').trim();
+    if (trimmed.isEmpty) return null;
+    if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+      return trimmed;
+    }
+    final origin = ApiConfig.baseUrl.replaceFirst(RegExp(r'/api/v1/?$'), '');
+    final path = trimmed.startsWith('/') ? trimmed : '/$trimmed';
+    return '$origin$path';
+  }
+
   /// Memulihkan sesi login yang tersimpan di memori perangkat agar pengguna yang
   /// sudah pernah login langsung masuk ke Beranda tanpa mengulang onboarding/login.
   Future<bool> restorePersistedSession() async {
@@ -129,6 +141,18 @@ class AuthSession extends ChangeNotifier {
           final restoredEmergencyRelation =
               (map['emergencyContactRelation'] ?? 'Orang Tua').toString();
           final restoredComplete = map['isProfileComplete'] == true;
+          final restoredAvatarUrl =
+              _resolveAvatarUrl(map['avatarUrl']?.toString());
+          final restoredAvatarMode = (map['avatarMode'] ?? '').toString().trim();
+
+          _activeUserId = savedUserId;
+          _avatarBytes = null;
+          _avatarUrl = restoredAvatarUrl;
+          _avatarMode = restoredAvatarUrl != null
+              ? 'custom_photo'
+              : (restoredAvatarMode.isNotEmpty
+                  ? restoredAvatarMode
+                  : 'default_3d');
 
           if (savedToken.isNotEmpty || savedUserId.isNotEmpty) {
             ApiConfig.setAuthSession(
@@ -138,6 +162,7 @@ class AuthSession extends ChangeNotifier {
                 phoneNumber: restoredPhone,
                 fullName: restoredName,
                 role: restoredRole,
+                avatarUrl: restoredAvatarUrl,
                 origin: restoredOrigin,
                 email: restoredEmail,
                 emergencyContactName: restoredEmergencyName,
@@ -191,6 +216,8 @@ class AuthSession extends ChangeNotifier {
         'emergencyContactName': _emergencyContactName,
         'emergencyContactPhone': _emergencyContactPhone,
         'emergencyContactRelation': _emergencyContactRelation,
+        'avatarMode': _avatarMode,
+        'avatarUrl': _avatarUrl ?? '',
         'isProfileComplete': _isProfileComplete,
         'deletionScheduledAt': _deletionScheduledAt?.toIso8601String(),
       };
@@ -231,6 +258,7 @@ class AuthSession extends ChangeNotifier {
 
   void setGuestMode() {
     _isGuest = true;
+    _activeUserId = '';
     _userName = 'Wisatawan WISGO';
     _userPhone = '';
     _userEmail = '';
@@ -238,6 +266,9 @@ class AuthSession extends ChangeNotifier {
     _userOrigin = 'Padang, Sumatera Barat';
     _emergencyContactName = '';
     _emergencyContactPhone = '';
+    _avatarMode = 'default_3d';
+    _avatarBytes = null;
+    _avatarUrl = null;
     _isProfileComplete = false;
     _deletionScheduledAt = null;
     ApiConfig.clearAuth();
@@ -266,6 +297,7 @@ class AuthSession extends ChangeNotifier {
   /// Menghapus data profil & akun lokal secara permanen lalu beralih ke Mode Tamu
   void deleteAccount() {
     _isGuest = true;
+    _activeUserId = '';
     _deletionScheduledAt = null;
     _userName = 'Wisatawan WISGO';
     _userPhone = '';
@@ -295,6 +327,13 @@ class AuthSession extends ChangeNotifier {
     String? phoneFallback,
     bool? isProfileComplete,
   }) {
+    final incomingUserId = user.id.trim();
+    final isAccountChanged =
+        incomingUserId.isNotEmpty && incomingUserId != _activeUserId;
+    if (isAccountChanged) {
+      _avatarBytes = null;
+    }
+    _activeUserId = incomingUserId;
     _isGuest = false;
     _userName = user.fullName.trim().isNotEmpty ? user.fullName.trim() : 'Wisatawan WISGO';
     final resolvedPhone = user.phoneNumber.trim().isNotEmpty
@@ -309,10 +348,21 @@ class AuthSession extends ChangeNotifier {
     _emergencyContactName = user.emergencyContactName.trim();
     _emergencyContactPhone = user.emergencyContactPhone.trim();
     _isProfileComplete = isProfileComplete ?? user.isProfileComplete;
+
+    final resolvedAvatarUrl = _resolveAvatarUrl(user.avatarUrl);
+    if (resolvedAvatarUrl != null) {
+      _avatarUrl = resolvedAvatarUrl;
+      _avatarMode = 'custom_photo';
+    } else if (_avatarBytes == null) {
+      _avatarUrl = null;
+      _avatarMode = 'default_3d';
+    }
+
     ApiConfig.setCurrentUser(
       user.copyWith(
         phoneNumber: _userPhone,
         fullName: _userName,
+        avatarUrl: _avatarUrl,
         origin: _userOrigin,
         email: _userEmail,
         emergencyContactName: _emergencyContactName,
@@ -470,7 +520,10 @@ class AuthSession extends ChangeNotifier {
       _avatarMode = 'custom_photo';
     }
     if (avatarUrl != null && avatarUrl.trim().isNotEmpty) {
-      _avatarUrl = avatarUrl.trim();
+      _avatarUrl = _resolveAvatarUrl(avatarUrl);
+      if (_avatarUrl != null) {
+        _avatarMode = 'custom_photo';
+      }
     }
     if (isProfileComplete != null) {
       _isProfileComplete = isProfileComplete;
@@ -486,7 +539,7 @@ class AuthSession extends ChangeNotifier {
               : (existing?.phoneNumber ?? ''),
           fullName: _userName,
           role: existing?.role ?? 'tourist',
-          avatarUrl: existing?.avatarUrl,
+          avatarUrl: _avatarUrl ?? existing?.avatarUrl,
           createdAt: existing?.createdAt,
           origin: _userOrigin,
           email: _userEmail,
@@ -530,9 +583,19 @@ class AuthSession extends ChangeNotifier {
                   (decoded['data'] is Map ? decoded['data']['avatar_url'] : null))
               ?.toString();
           if (url != null && url.isNotEmpty) {
-            _avatarUrl = url;
+            final resolved = _resolveAvatarUrl(url) ?? url;
+            _avatarUrl = resolved;
+            _avatarMode = 'custom_photo';
+            if (ApiConfig.currentUser != null) {
+              ApiConfig.setCurrentUser(
+                ApiConfig.currentUser!.copyWith(avatarUrl: resolved),
+              );
+            }
+            if (!_isGuest) {
+              unawaited(_persistSessionState());
+            }
             notifyListeners();
-            return url;
+            return resolved;
           }
         }
       }

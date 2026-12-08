@@ -477,7 +477,6 @@ class OfflineRegionPreset {
   });
 }
 
-
 /// Data lengkap 1 lokasi/kawasan peta yang sudah disimpan untuk Mode Offline.
 /// Menyimpan koordinat, radius cakupan (5–100 km), info wisata, rute OSRM offline,
 /// status sinkronisasi Backend Hybrid, jumlah tile, & ukuran byte.
@@ -1951,28 +1950,7 @@ class OfflineMapTileService extends ChangeNotifier {
     _totalInSession = jobs.length;
     notifyListeners();
 
-    // 2. Ambil info bundle & jalur trekking destinasi dari Backend Hybrid (atau kurasi lokal)
-    final bundleInfo = await _fetchDestinationOfflineBundleInfo(
-      areaId,
-      areaName,
-      radiusKm,
-    );
-    final trekkingTrail = bundleInfo.trekkingTrail;
-
-    // 3. Jalankan fetch rute Tahap 1 (Kendaraan ke Posko/Destinasi) & Walking secara paralel
-    final stage1Target = trekkingTrail != null ? trekkingTrail.trailhead : center;
-    final routeFuture = _fetchAndCacheOfflineRoute(
-      areaId: areaId,
-      destination: stage1Target,
-      profile: 'driving',
-    );
-    final walkingFuture = trekkingTrail == null
-        ? _fetchAndCacheOfflineRoute(
-            areaId: areaId,
-            destination: center,
-            profile: 'walking',
-          )
-        : Future<CachedOfflineRoute?>.value(null);
+    final trekkingTrail = fallbackCuratedTrail(areaId, areaName);
 
     int successCount = 0;
     int sessionBytes = 0;
@@ -2036,13 +2014,6 @@ class OfflineMapTileService extends ChangeNotifier {
         final orderedMerged =
             OfflineMapStyle.values.where(mergedStyles.contains).toList();
 
-        final cachedRoute = await routeFuture;
-        final walkingRoute = await walkingFuture;
-        final resolvedDescription =
-            (bundleInfo.description != null && bundleInfo.description!.trim().isNotEmpty)
-                ? bundleInfo.description!.trim()
-                : description;
-
         final newArea = DownloadedMapArea(
           id: areaId,
           name: areaName,
@@ -2050,7 +2021,7 @@ class OfflineMapTileService extends ChangeNotifier {
           category: category,
           imageUrl: imageUrl,
           entryFee: entryFee,
-          description: resolvedDescription,
+          description: description,
           center: center,
           radiusKm: radiusKm,
           minZoom: math.min(7, range.minZoom),
@@ -2061,10 +2032,7 @@ class OfflineMapTileService extends ChangeNotifier {
           downloadedStyles: orderedMerged,
           needsLocalDownload: false,
           syncedToBackend: false,
-          cachedRoute: cachedRoute,
-          walkingRoute: walkingRoute,
           trekkingTrail: trekkingTrail,
-          emergencyTips: bundleInfo.emergencyTips,
         );
 
         _downloadedAreas.removeWhere((a) => a.id == areaId);

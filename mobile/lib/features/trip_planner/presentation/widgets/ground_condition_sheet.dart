@@ -333,7 +333,7 @@ class _GroundConditionSheetState extends State<GroundConditionSheet> {
                                 'Kondisi Nyata di Lokasi',
                                 style: TextStyle(
                                   fontSize: 15,
-                                  fontWeight: FontWeight.w900,
+                                  fontWeight: FontWeight.w800,
                                   color: AppColors.ink,
                                 ),
                               ),
@@ -834,7 +834,7 @@ class _GroundConditionSheetState extends State<GroundConditionSheet> {
                               : 'Laporan Terkini di Lokasi',
                           style: const TextStyle(
                             fontSize: 14,
-                            fontWeight: FontWeight.w900,
+                            fontWeight: FontWeight.w800,
                             color: AppColors.ink,
                           ),
                         ),

@@ -656,7 +656,7 @@ class _DestinationSharePosterSheetState
                         _isOpenTrip ? 'Nama Trip Go' : 'Nama Lokasi',
                         style: TextStyle(
                           color: Colors.white.withValues(alpha: 0.68),
-                          fontSize: 10.5,
+                          fontSize: 11,
                           fontWeight: FontWeight.w500,
                         ),
                       ),
@@ -668,7 +668,7 @@ class _DestinationSharePosterSheetState
                         style: const TextStyle(
                           color: Colors.white,
                           fontSize: 25,
-                          fontWeight: FontWeight.w900,
+                          fontWeight: FontWeight.w800,
                           height: 1.12,
                           letterSpacing: -0.5,
                         ),
@@ -679,7 +679,7 @@ class _DestinationSharePosterSheetState
                         _isOpenTrip ? 'Destinasi & Titik Kumpul' : 'Lokasi',
                         style: TextStyle(
                           color: Colors.white.withValues(alpha: 0.62),
-                          fontSize: 10,
+                          fontSize: 11,
                           fontWeight: FontWeight.w500,
                         ),
                       ),
@@ -714,7 +714,7 @@ class _DestinationSharePosterSheetState
                         _isOpenTrip ? 'Jadwal, Biaya & Kuota' : 'Rating & Aktivitas',
                         style: TextStyle(
                           color: Colors.white.withValues(alpha: 0.62),
-                          fontSize: 10,
+                          fontSize: 11,
                           fontWeight: FontWeight.w500,
                         ),
                       ),
@@ -748,7 +748,7 @@ class _DestinationSharePosterSheetState
                         _isOpenTrip ? 'Fasilitas Termasuk' : 'Fasilitas Tersedia',
                         style: TextStyle(
                           color: Colors.white.withValues(alpha: 0.62),
-                          fontSize: 10,
+                          fontSize: 11,
                           fontWeight: FontWeight.w500,
                         ),
                       ),
@@ -791,7 +791,7 @@ class _DestinationSharePosterSheetState
                                   _shortFacilityLabel(fac),
                                   style: const TextStyle(
                                     color: Colors.white,
-                                    fontSize: 10,
+                                    fontSize: 11,
                                     fontWeight: FontWeight.w700,
                                   ),
                                 ),
@@ -806,7 +806,7 @@ class _DestinationSharePosterSheetState
                         _isOpenTrip ? 'Penyelenggara' : 'Pengusul',
                         style: TextStyle(
                           color: Colors.white.withValues(alpha: 0.62),
-                          fontSize: 10,
+                          fontSize: 11,
                           fontWeight: FontWeight.w500,
                         ),
                       ),
@@ -940,7 +940,7 @@ class _DestinationSharePosterSheetState
                 style: const TextStyle(
                   color: AppColors.goldSoft,
                   fontSize: 11,
-                  fontWeight: FontWeight.w900,
+                  fontWeight: FontWeight.w800,
                   letterSpacing: 1.1,
                 ),
               ),
@@ -1031,7 +1031,7 @@ class _DestinationSharePosterSheetState
             style: const TextStyle(
               color: Colors.white,
               fontSize: 20,
-              fontWeight: FontWeight.w900,
+              fontWeight: FontWeight.w800,
               height: 1.15,
               letterSpacing: -0.3,
             ),
@@ -1082,7 +1082,7 @@ class _DestinationSharePosterSheetState
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: Colors.white.withValues(alpha: 0.85),
-                    fontSize: 10.8,
+                    fontSize: 11,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -1093,7 +1093,7 @@ class _DestinationSharePosterSheetState
                 style: TextStyle(
                   color: AppColors.goldSoft,
                   fontSize: 11,
-                  fontWeight: FontWeight.w900,
+                  fontWeight: FontWeight.w800,
                   letterSpacing: 0.9,
                 ),
               ),
@@ -1121,7 +1121,7 @@ class _DestinationSharePosterSheetState
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                fontSize: 9.5,
+                fontSize: 11,
                 color: AppColors.goldSoft.withValues(alpha: 0.9),
                 fontWeight: FontWeight.w600,
               ),

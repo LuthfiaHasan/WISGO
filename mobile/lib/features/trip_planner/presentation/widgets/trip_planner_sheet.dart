@@ -1142,7 +1142,7 @@ class _TripPlannerSheetState extends State<TripPlannerSheet> with SingleTickerPr
                         ),
                         child: Text(
                           _formatTime(_departureTime),
-                          style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w900, color: AppColors.forest),
+                          style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: AppColors.forest),
                         ),
                       ),
                     ],
@@ -1219,7 +1219,7 @@ class _TripPlannerSheetState extends State<TripPlannerSheet> with SingleTickerPr
                             controller: _minQuotaController,
                             keyboardType: TextInputType.number,
                             decoration: const InputDecoration(isDense: true, border: InputBorder.none),
-                            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w900, color: AppColors.ink),
+                            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: AppColors.ink),
                           ),
                         ],
                       ),
@@ -1242,7 +1242,7 @@ class _TripPlannerSheetState extends State<TripPlannerSheet> with SingleTickerPr
                             controller: _maxQuotaController,
                             keyboardType: TextInputType.number,
                             decoration: const InputDecoration(isDense: true, border: InputBorder.none),
-                            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w900, color: AppColors.ink),
+                            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: AppColors.ink),
                           ),
                         ],
                       ),
@@ -1324,7 +1324,7 @@ class _TripPlannerSheetState extends State<TripPlannerSheet> with SingleTickerPr
           controller: _itineraryController,
           maxLines: 7,
           decoration: _inputDecoration('Day 1\n- 06.00 — Meeting point\n- 07.00 — Berangkat\nDay 2\n- 06.00 — Sunrise'),
-          style: const TextStyle(fontSize: 11, fontFamily: 'monospace', color: AppColors.ink),
+          style: const TextStyle(fontSize: 11, fontFeatures: [FontFeature.tabularFigures()], color: AppColors.ink),
         ),
 
         const SizedBox(height: 16),
@@ -1544,7 +1544,7 @@ class _TripPlannerSheetState extends State<TripPlannerSheet> with SingleTickerPr
                   ),
                   child: Text(
                     _currentTrip.name,
-                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: Colors.white),
+                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: Colors.white),
                   ),
                 ),
               ),
@@ -1667,7 +1667,7 @@ class _TripPlannerSheetState extends State<TripPlannerSheet> with SingleTickerPr
             children: [
               const Text('ITINERARY LENGKAP:', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: AppColors.forest)),
               const SizedBox(height: 6),
-              Text(_currentTrip.itineraryText, style: const TextStyle(fontSize: 11, fontFamily: 'monospace', color: AppColors.ink, height: 1.4)),
+              Text(_currentTrip.itineraryText, style: const TextStyle(fontSize: 11, fontFeatures: [FontFeature.tabularFigures()], color: AppColors.ink, height: 1.4)),
             ],
           ),
         ),
@@ -1743,7 +1743,7 @@ class _TripPlannerSheetState extends State<TripPlannerSheet> with SingleTickerPr
                 SizedBox(width: 8),
                 Text(
                   'PERMINTAAN GABUNG DISETUJUI HOST!',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: AppColors.success),
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: AppColors.success),
                 ),
               ],
             ),

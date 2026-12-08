@@ -474,7 +474,7 @@ class _BerandaWeatherBmkgSectionState extends State<BerandaWeatherBmkgSection> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
-                          fontSize: 10.5,
+                          fontSize: 11,
                           fontWeight: FontWeight.w800,
                           letterSpacing: 0.4,
                           color: Colors.white,
@@ -494,7 +494,7 @@ class _BerandaWeatherBmkgSectionState extends State<BerandaWeatherBmkgSection> {
                       child: Text(
                         levelBadge,
                         style: const TextStyle(
-                          fontSize: 9.5,
+                          fontSize: 11,
                           fontWeight: FontWeight.w800,
                           color: Colors.white,
                         ),
@@ -548,7 +548,7 @@ class _BerandaWeatherBmkgSectionState extends State<BerandaWeatherBmkgSection> {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              fontSize: 10.5,
+                              fontSize: 11,
                               fontWeight: FontWeight.w600,
                               color: const Color(0xFF991B1B)
                                   .withValues(alpha: 0.78),
@@ -609,7 +609,7 @@ class _BerandaWeatherBmkgSectionState extends State<BerandaWeatherBmkgSection> {
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
-            fontSize: 9.5,
+            fontSize: 11,
             fontWeight: FontWeight.w500,
             color: Colors.white.withValues(alpha: 0.68),
           ),

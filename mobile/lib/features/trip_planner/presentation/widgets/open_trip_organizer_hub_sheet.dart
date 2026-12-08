@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/auth_guard_dialog.dart';
+import '../../../fair_price/data/models/fair_price_tariff_model.dart';
 import '../../../saved/services/destination_review_store.dart';
 import '../../models/open_trip_model.dart';
 import 'open_trip_create_sheet.dart';
@@ -12,6 +13,7 @@ import 'trip_planner_detail_sheet.dart';
 /// Hub Khusus Penyelenggara Open Trip (dibuka dari tombol bawah "Open Trip" di Trip Go)
 class OpenTripOrganizerHubSheet extends StatefulWidget {
   final List<OpenTripItem> allTrips;
+  final List<SavedDestinationModel> destinations;
   final bool isOfflineMode;
   final ValueChanged<OpenTripItem> onTripCreated;
   final VoidCallback onTripsChanged;
@@ -19,6 +21,7 @@ class OpenTripOrganizerHubSheet extends StatefulWidget {
   const OpenTripOrganizerHubSheet({
     super.key,
     required this.allTrips,
+    this.destinations = const <SavedDestinationModel>[],
     this.isOfflineMode = false,
     required this.onTripCreated,
     required this.onTripsChanged,
@@ -105,6 +108,13 @@ class _OpenTripOrganizerHubSheetState extends State<OpenTripOrganizerHubSheet> {
   }
 
   void _openCreateForm() {
+    final myTrips = widget.allTrips
+        .where((t) => t.isCreatedByCurrentUser)
+        .toList();
+    final isVerifiedOrganizer = myTrips.any(
+      (t) => t.verificationStatus == TripVerificationStatus.approved,
+    );
+    final latestTrip = myTrips.isNotEmpty ? myTrips.first : null;
     void openCreateSheet() {
       showModalBottomSheet<void>(
         context: context,
@@ -112,6 +122,10 @@ class _OpenTripOrganizerHubSheetState extends State<OpenTripOrganizerHubSheet> {
         backgroundColor: Colors.transparent,
         builder: (_) => OpenTripCreateSheet(
           isOfflineMode: widget.isOfflineMode,
+          isVerifiedOrganizer: isVerifiedOrganizer,
+          destinations: widget.destinations,
+          initialSocialMedia: latestTrip?.organizer.socialMedia,
+          initialExperience: latestTrip?.organizer.experienceYears,
           onTripCreated: (newTrip) {
             if (!widget.allTrips.any((t) => t.id == newTrip.id)) {
               widget.allTrips.insert(0, newTrip);
@@ -301,61 +315,90 @@ class _OpenTripOrganizerHubSheetState extends State<OpenTripOrganizerHubSheet> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            const Text(
-                              'STATUS PENYELENGGARA',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: 0.5,
-                                color: AppColors.brush,
-                              ),
-                            ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 3,
-                              ),
-                              decoration: BoxDecoration(
-                                color: hasApproved
-                                    ? AppColors.successBg
-                                    : (hasPending
-                                        ? AppColors.warningBg
-                                        : AppColors.sage),
-                                borderRadius: BorderRadius.circular(999),
-                              ),
-                              child: Text(
-                                hasApproved
-                                    ? 'Penyelenggara Terverifikasi ✓'
-                                    : (hasPending
-                                        ? 'Menunggu Verifikasi Admin'
-                                        : 'Belum Mengajukan'),
+                        SizedBox(
+                          width: double.infinity,
+                          child: Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            alignment: WrapAlignment.spaceBetween,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              const Text(
+                                'STATUS PENYELENGGARA',
                                 style: TextStyle(
                                   fontSize: 11,
                                   fontWeight: FontWeight.w800,
-                                  color: hasApproved
-                                      ? AppColors.success
-                                      : (hasPending
-                                          ? AppColors.warningDark
-                                          : AppColors.forest),
+                                  letterSpacing: 0.5,
+                                  color: AppColors.brush,
                                 ),
                               ),
-                            ),
-                          ],
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 3,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: hasApproved
+                                      ? AppColors.successBg
+                                      : (hasPending
+                                          ? AppColors.warningBg
+                                          : AppColors.sage),
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  hasApproved
+                                      ? 'Penyelenggara Terverifikasi ✓'
+                                      : (hasPending
+                                          ? 'Menunggu Verifikasi Admin'
+                                          : 'Belum Mengajukan'),
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w800,
+                                    color: hasApproved
+                                        ? AppColors.success
+                                        : (hasPending
+                                            ? AppColors.warningDark
+                                            : AppColors.forest),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
-                        const SizedBox(height: 12),
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            _buildStepDot('1', 'Data Diri', myTrips.isNotEmpty),
-                            _buildStepDot('2', 'Upload KTP', myTrips.isNotEmpty),
-                            _buildStepDot('3', 'Lisensi /\nPengalaman', myTrips.isNotEmpty),
-                            _buildStepDot('4', 'Verifikasi\nAdmin', hasApproved),
-                            _buildStepDot('5', 'Atur &\nKelola', hasApproved),
-                          ],
-                        ),
+                        const SizedBox(height: 10),
+                        if (hasApproved)
+                          const Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Icon(
+                                Icons.verified_user_outlined,
+                                size: 16,
+                                color: AppColors.success,
+                              ),
+                              SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  'Identitas & e-KTP Anda sudah tersimpan. Setiap Open Trip baru tetap ditinjau Admin sebelum tayang.',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: AppColors.muted,
+                                    height: 1.35,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          )
+                        else
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              _buildStepDot('1', 'Data Diri', myTrips.isNotEmpty),
+                              _buildStepDot('2', 'Upload KTP', myTrips.isNotEmpty),
+                              _buildStepDot('3', 'Lisensi /\nPengalaman', myTrips.isNotEmpty),
+                              _buildStepDot('4', 'Verifikasi\nAdmin', false),
+                              _buildStepDot('5', 'Atur &\nKelola', false),
+                            ],
+                          ),
                       ],
                     ),
                   ),
@@ -365,9 +408,11 @@ class _OpenTripOrganizerHubSheetState extends State<OpenTripOrganizerHubSheet> {
                     child: ElevatedButton.icon(
                       onPressed: _openCreateForm,
                       icon: const Icon(Icons.add_circle_outline_rounded, size: 18),
-                      label: const Text(
-                        'Buat Open Trip & Ajukan Verifikasi',
-                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800),
+                      label: Text(
+                        hasApproved
+                            ? 'Buat Open Trip Baru'
+                            : 'Buat Open Trip & Ajukan Verifikasi',
+                        style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800),
                       ),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppColors.forest,

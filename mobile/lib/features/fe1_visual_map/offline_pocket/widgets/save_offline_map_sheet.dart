@@ -165,7 +165,7 @@ class _SaveOfflineMapSheetState extends State<_SaveOfflineMapSheet> {
                                     : MapboxConfig.activeProviderLabel
                                         .toUpperCase(),
                                 style: TextStyle(
-                                  fontSize: 9.5,
+                                  fontSize: 11,
                                   fontWeight: FontWeight.w800,
                                   color: savedArea != null
                                       ? AppColors.success
@@ -384,7 +384,7 @@ class _SaveOfflineMapSheetState extends State<_SaveOfflineMapSheet> {
                           '~${estimate.estimatedMb.toStringAsFixed(1)} MB',
                           style: const TextStyle(
                             fontSize: 12,
-                            fontWeight: FontWeight.w900,
+                            fontWeight: FontWeight.w800,
                             color: AppColors.forest,
                           ),
                         ),
@@ -433,7 +433,7 @@ class _SaveOfflineMapSheetState extends State<_SaveOfflineMapSheet> {
                       '${(_service.downloadProgress * 100).round()}%',
                       style: const TextStyle(
                         fontSize: 11.5,
-                        fontWeight: FontWeight.w900,
+                        fontWeight: FontWeight.w800,
                         color: AppColors.forest,
                       ),
                     ),

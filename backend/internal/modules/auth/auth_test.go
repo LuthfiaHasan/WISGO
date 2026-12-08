@@ -3,6 +3,7 @@ package auth
 import (
 	"bytes"
 	"encoding/json"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -637,5 +638,205 @@ func TestSavedPlaces_ResolvesOTPBearerToken(t *testing.T) {
 	}
 	if !strings.Contains(wList.Body.String(), "dest-09") {
 		t.Fatalf("Expected dest-09 in saved places list for bearer user, got: %s", wList.Body.String())
+	}
+}
+
+func TestUploadProfileAvatar(t *testing.T) {
+	origDir := avatarLocalDir
+	avatarLocalDir = t.TempDir()
+	defer func() { avatarLocalDir = origDir }()
+	t.Setenv("SUPABASE_URL", "")
+	t.Setenv("SUPABASE_SERVICE_ROLE_KEY", "")
+
+	r, _ := setupTestRouter()
+
+	// 1. Tanpa Authorization -> 401
+	wNoAuth := httptest.NewRecorder()
+	r.ServeHTTP(wNoAuth, httptest.NewRequest(http.MethodPost, "/api/v1/auth/profile/avatar", nil))
+	if wNoAuth.Code != http.StatusUnauthorized {
+		t.Fatalf("Expected 401 without token, got %d", wNoAuth.Code)
+	}
+
+	// Login dulu (gunakan nomor whitelist QA dev bypass)
+	verifyBody, _ := json.Marshal(OTPVerifyRequest{
+		PhoneNumber: "628123456789",
+		OTPCode:     "1234",
+		FullName:    "Budi Avatar",
+	})
+	wLogin := httptest.NewRecorder()
+	r.ServeHTTP(wLogin, httptest.NewRequest(http.MethodPost, "/api/v1/auth/verify-otp", bytes.NewReader(verifyBody)))
+	if wLogin.Code != http.StatusOK {
+		t.Fatalf("Expected 200 OK on login, got %d: %s", wLogin.Code, wLogin.Body.String())
+	}
+	var loginResp struct {
+		Data AuthResponse `json:"data"`
+	}
+	_ = json.Unmarshal(wLogin.Body.Bytes(), &loginResp)
+
+	// 2. Non-image payload -> 400
+	var badBuf bytes.Buffer
+	badWriter := multipart.NewWriter(&badBuf)
+	badPart, _ := badWriter.CreateFormFile("avatar", "script.txt")
+	_, _ = badPart.Write([]byte("not an image file"))
+	_ = badWriter.Close()
+
+	reqBad := httptest.NewRequest(http.MethodPost, "/api/v1/auth/profile/avatar", &badBuf)
+	reqBad.Header.Set("Authorization", "Bearer "+loginResp.Data.Token)
+	reqBad.Header.Set("Content-Type", badWriter.FormDataContentType())
+	wBad := httptest.NewRecorder()
+	r.ServeHTTP(wBad, reqBad)
+	if wBad.Code != http.StatusBadRequest {
+		t.Fatalf("Expected 400 for non-image upload, got %d: %s", wBad.Code, wBad.Body.String())
+	}
+
+	// 3. Valid PNG upload -> 200 & tersimpan di GET /auth/me
+	validPNG := []byte{
+		0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+		0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
+		0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+		0x08, 0x02, 0x00, 0x00, 0x00, 0x90, 0x77, 0x53,
+	}
+	var okBuf bytes.Buffer
+	okWriter := multipart.NewWriter(&okBuf)
+	okPart, _ := okWriter.CreateFormFile("avatar", "wisgo_avatar.png")
+	_, _ = okPart.Write(validPNG)
+	_ = okWriter.Close()
+
+	reqOK := httptest.NewRequest(http.MethodPost, "/api/v1/auth/profile/avatar", &okBuf)
+	reqOK.Header.Set("Authorization", "Bearer "+loginResp.Data.Token)
+	reqOK.Header.Set("Content-Type", okWriter.FormDataContentType())
+	wOK := httptest.NewRecorder()
+	r.ServeHTTP(wOK, reqOK)
+	if wOK.Code != http.StatusOK {
+		t.Fatalf("Expected 200 OK for valid avatar upload, got %d: %s", wOK.Code, wOK.Body.String())
+	}
+
+	var uploadResp struct {
+		Data struct {
+			AvatarURL string `json:"avatar_url"`
+		} `json:"data"`
+	}
+	_ = json.Unmarshal(wOK.Body.Bytes(), &uploadResp)
+	if !strings.HasPrefix(uploadResp.Data.AvatarURL, "/uploads/avatars/") || !strings.HasSuffix(uploadResp.Data.AvatarURL, ".png") {
+		t.Fatalf("Unexpected avatar_url: %q", uploadResp.Data.AvatarURL)
+	}
+
+	reqMe := httptest.NewRequest(http.MethodGet, "/api/v1/auth/me", nil)
+	reqMe.Header.Set("Authorization", "Bearer "+loginResp.Data.Token)
+	wMe := httptest.NewRecorder()
+	r.ServeHTTP(wMe, reqMe)
+	if wMe.Code != http.StatusOK || !strings.Contains(wMe.Body.String(), uploadResp.Data.AvatarURL) {
+		t.Fatalf("Expected GET /auth/me to persist avatar_url %s, got %d: %s", uploadResp.Data.AvatarURL, wMe.Code, wMe.Body.String())
+	}
+}
+
+func TestRegionsAndStructuredOriginProfile(t *testing.T) {
+	r, _ := setupTestRouter()
+
+	// 1. GET /regions/provinces -> 38 provinsi, Sumbar (13) di posisi pertama
+	wProv := httptest.NewRecorder()
+	r.ServeHTTP(wProv, httptest.NewRequest(http.MethodGet, "/api/v1/regions/provinces", nil))
+	if wProv.Code != http.StatusOK {
+		t.Fatalf("Expected 200 OK for /regions/provinces, got %d: %s", wProv.Code, wProv.Body.String())
+	}
+	var provResp struct {
+		Data []RegionProvince `json:"data"`
+	}
+	if err := json.Unmarshal(wProv.Body.Bytes(), &provResp); err != nil {
+		t.Fatalf("Failed to parse provinces JSON: %v", err)
+	}
+	if len(provResp.Data) != 38 || provResp.Data[0].ID != "13" || provResp.Data[0].Name != "Sumatera Barat" {
+		t.Fatalf("Unexpected provinces payload: len=%d first=%+v", len(provResp.Data), provResp.Data[0])
+	}
+
+	// 2. GET /regions/cities?province_id=13 -> 19 Kab/Kota Sumbar
+	wCity := httptest.NewRecorder()
+	r.ServeHTTP(wCity, httptest.NewRequest(http.MethodGet, "/api/v1/regions/cities?province_id=13", nil))
+	if wCity.Code != http.StatusOK {
+		t.Fatalf("Expected 200 OK for /regions/cities?province_id=13, got %d", wCity.Code)
+	}
+	var cityResp struct {
+		Data []RegionCity `json:"data"`
+	}
+	_ = json.Unmarshal(wCity.Body.Bytes(), &cityResp)
+	if len(cityResp.Data) != 19 {
+		t.Fatalf("Expected 19 Sumbar cities, got %d", len(cityResp.Data))
+	}
+
+	// 3. Validasi query error -> 400 (kosong) & 404 (tidak ada)
+	wNoParam := httptest.NewRecorder()
+	r.ServeHTTP(wNoParam, httptest.NewRequest(http.MethodGet, "/api/v1/regions/cities", nil))
+	if wNoParam.Code != http.StatusBadRequest {
+		t.Fatalf("Expected 400 without province_id, got %d", wNoParam.Code)
+	}
+	wUnknown := httptest.NewRecorder()
+	r.ServeHTTP(wUnknown, httptest.NewRequest(http.MethodGet, "/api/v1/regions/cities?province_id=99", nil))
+	if wUnknown.Code != http.StatusNotFound {
+		t.Fatalf("Expected 404 for unknown province_id, got %d", wUnknown.Code)
+	}
+
+	// 4. Login & update profil dengan kode wilayah terstruktur (tanpa kirim string origin)
+	verifyBody, _ := json.Marshal(OTPVerifyRequest{
+		PhoneNumber: "628123456789",
+		OTPCode:     "1234",
+		FullName:    "Andi Wilayah",
+	})
+	wLogin := httptest.NewRecorder()
+	r.ServeHTTP(wLogin, httptest.NewRequest(http.MethodPost, "/api/v1/auth/verify-otp", bytes.NewReader(verifyBody)))
+	var loginResp struct {
+		Data AuthResponse `json:"data"`
+	}
+	_ = json.Unmarshal(wLogin.Body.Bytes(), &loginResp)
+
+	structuredBody, _ := json.Marshal(map[string]interface{}{
+		"full_name":          "Andi Wilayah",
+		"origin_province_id": "32",
+		"origin_city_id":     "3273",
+	})
+	reqStruct := httptest.NewRequest(http.MethodPut, "/api/v1/auth/profile", bytes.NewReader(structuredBody))
+	reqStruct.Header.Set("Authorization", "Bearer "+loginResp.Data.Token)
+	wStruct := httptest.NewRecorder()
+	r.ServeHTTP(wStruct, reqStruct)
+	if wStruct.Code != http.StatusOK {
+		t.Fatalf("Expected 200 OK for structured origin update, got %d: %s", wStruct.Code, wStruct.Body.String())
+	}
+	var structResp struct {
+		Data struct {
+			Origin             string `json:"origin"`
+			OriginProvinceID   string `json:"origin_province_id"`
+			OriginProvinceName string `json:"origin_province_name"`
+			OriginCityID       string `json:"origin_city_id"`
+			OriginCityName     string `json:"origin_city_name"`
+		} `json:"data"`
+	}
+	_ = json.Unmarshal(wStruct.Body.Bytes(), &structResp)
+	if structResp.Data.Origin != "Kota Bandung, Jawa Barat" ||
+		structResp.Data.OriginProvinceName != "Jawa Barat" ||
+		structResp.Data.OriginCityName != "Kota Bandung" {
+		t.Fatalf("Unexpected structured origin resolution: %+v", structResp.Data)
+	}
+
+	// 5. Update profil legacy (hanya string origin) -> otomatis terpetakan ke kode Kemendagri
+	legacyBody, _ := json.Marshal(map[string]interface{}{
+		"full_name": "Andi Wilayah",
+		"origin":    "Bukittinggi, Sumatera Barat",
+	})
+	reqLegacy := httptest.NewRequest(http.MethodPut, "/api/v1/auth/profile", bytes.NewReader(legacyBody))
+	reqLegacy.Header.Set("Authorization", "Bearer "+loginResp.Data.Token)
+	wLegacy := httptest.NewRecorder()
+	r.ServeHTTP(wLegacy, reqLegacy)
+	if wLegacy.Code != http.StatusOK {
+		t.Fatalf("Expected 200 OK for legacy origin update, got %d: %s", wLegacy.Code, wLegacy.Body.String())
+	}
+	var legacyResp struct {
+		Data struct {
+			OriginProvinceID string `json:"origin_province_id"`
+			OriginCityID     string `json:"origin_city_id"`
+			OriginCityName   string `json:"origin_city_name"`
+		} `json:"data"`
+	}
+	_ = json.Unmarshal(wLegacy.Body.Bytes(), &legacyResp)
+	if legacyResp.Data.OriginProvinceID != "13" || legacyResp.Data.OriginCityID != "1375" || legacyResp.Data.OriginCityName != "Kota Bukittinggi" {
+		t.Fatalf("Expected legacy origin to resolve to Sumbar/Bukittinggi, got: %+v", legacyResp.Data)
 	}
 }

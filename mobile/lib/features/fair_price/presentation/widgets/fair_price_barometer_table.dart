@@ -117,7 +117,7 @@ class _FairPriceBarometerTableState extends State<FairPriceBarometerTable> {
                             child: Text(
                               dest.region,
                               style: const TextStyle(
-                                fontSize: 10.5,
+                                fontSize: 11,
                                 fontWeight: FontWeight.w800,
                                 color: AppColors.forest,
                               ),
@@ -135,7 +135,7 @@ class _FairPriceBarometerTableState extends State<FairPriceBarometerTable> {
                             child: Text(
                               dest.natureType,
                               style: const TextStyle(
-                                fontSize: 10.5,
+                                fontSize: 11,
                                 fontWeight: FontWeight.w700,
                                 color: AppColors.cream,
                               ),
@@ -164,7 +164,7 @@ class _FairPriceBarometerTableState extends State<FairPriceBarometerTable> {
                           Text(
                             dest.perdaRef,
                             style: const TextStyle(
-                              fontSize: 10.5,
+                              fontSize: 11,
                               fontWeight: FontWeight.w500,
                               color: AppColors.sage,
                             ),
@@ -254,7 +254,7 @@ class _FairPriceBarometerTableState extends State<FairPriceBarometerTable> {
                         const Text(
                           'Susunan Vertikal',
                           style: TextStyle(
-                            fontSize: 10,
+                            fontSize: 11,
                             fontWeight: FontWeight.w600,
                             color: AppColors.muted,
                           ),
@@ -317,7 +317,7 @@ class _FairPriceBarometerTableState extends State<FairPriceBarometerTable> {
                                       child: Text(
                                         'Acuan: ${r.type} • Maks Wajar ${r.fairMax}',
                                         style: const TextStyle(
-                                          fontSize: 9.5,
+                                          fontSize: 11,
                                           fontWeight: FontWeight.w700,
                                           color: AppColors.brush,
                                         ),
@@ -333,7 +333,7 @@ class _FairPriceBarometerTableState extends State<FairPriceBarometerTable> {
                                 const Text(
                                   'TARIF RESMI',
                                   style: TextStyle(
-                                    fontSize: 10,
+                                    fontSize: 11,
                                     fontWeight: FontWeight.w700,
                                     letterSpacing: 0.4,
                                     color: AppColors.muted,

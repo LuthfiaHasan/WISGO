@@ -1,21 +1,24 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'app_colors.dart';
+import 'app_tokens.dart';
 
-/// Tema Global Resmi WISGO (desain.md 06.1)
-/// Menggunakan palet Warm Organic Minangkabau dan font Plus Jakarta Sans.
+/// Tema Global Resmi WISGO (desain.md 03 & 06.1)
+/// Menggunakan palet Warm Organic Minangkabau dan font tunggal Plus Jakarta Sans.
 class AppTheme {
   static ThemeData get lightTheme {
-    final baseTextTheme = GoogleFonts.plusJakartaSansTextTheme().apply(
-      bodyColor: AppColors.ink,
-      displayColor: AppColors.ink,
-    );
+    final resolvedFontFamily = kIsWeb
+        ? AppTypography.fontFamily
+        : GoogleFonts.plusJakartaSans().fontFamily;
+    final textTheme = AppTypography.textTheme;
 
     return ThemeData(
       useMaterial3: true,
       scaffoldBackgroundColor: AppColors.cream,
       primaryColor: AppColors.forest,
-      fontFamily: GoogleFonts.plusJakartaSans().fontFamily,
+      fontFamily: resolvedFontFamily,
+      fontFamilyFallback: AppTypography.fontFamilyFallback,
       colorScheme: ColorScheme.fromSeed(
         seedColor: AppColors.forest,
         primary: AppColors.forest,
@@ -24,29 +27,40 @@ class AppTheme {
         onPrimary: AppColors.cream,
         onSurface: AppColors.ink,
       ),
-      textTheme: baseTextTheme.copyWith(
-        bodyLarge: baseTextTheme.bodyLarge?.copyWith(color: AppColors.ink),
-        bodyMedium: baseTextTheme.bodyMedium?.copyWith(color: AppColors.ink),
-        titleLarge: baseTextTheme.titleLarge?.copyWith(
-          color: AppColors.ink,
-          fontWeight: FontWeight.w800,
-        ),
-      ),
+      textTheme: textTheme,
+      primaryTextTheme: textTheme,
       appBarTheme: AppBarTheme(
         backgroundColor: AppColors.cream,
         elevation: 0,
         scrolledUnderElevation: 0,
         centerTitle: true,
         iconTheme: const IconThemeData(color: AppColors.forest),
-        titleTextStyle: GoogleFonts.plusJakartaSans(
+        titleTextStyle: AppTypography.h2.copyWith(fontSize: 18),
+      ),
+      chipTheme: ChipThemeData(
+        labelStyle: AppTypography.caption.copyWith(color: AppColors.ink),
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        hintStyle: AppTypography.bodySmall.copyWith(color: AppColors.muted),
+        labelStyle: AppTypography.bodySmall.copyWith(
           color: AppColors.ink,
-          fontSize: 18,
-          fontWeight: FontWeight.w800,
+          fontWeight: FontWeight.w600,
         ),
+        errorStyle: AppTypography.caption.copyWith(color: AppColors.danger),
+      ),
+      snackBarTheme: SnackBarThemeData(
+        contentTextStyle: AppTypography.body.copyWith(color: AppColors.cream),
+      ),
+      dialogTheme: DialogThemeData(
+        titleTextStyle: AppTypography.h2,
+        contentTextStyle: AppTypography.body,
       ),
       // Universal Button Hover Effects, Transitions & Cursor Feedback (desain.md 06)
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ButtonStyle(
+          textStyle: WidgetStateProperty.all(
+            AppTypography.title.copyWith(fontWeight: FontWeight.w700),
+          ),
           animationDuration: const Duration(milliseconds: 200),
           mouseCursor: WidgetStateProperty.all(SystemMouseCursors.click),
           elevation: WidgetStateProperty.resolveWith((states) {
@@ -67,6 +81,9 @@ class AppTheme {
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: ButtonStyle(
+          textStyle: WidgetStateProperty.all(
+            AppTypography.bodySmall.copyWith(fontWeight: FontWeight.w700),
+          ),
           animationDuration: const Duration(milliseconds: 200),
           mouseCursor: WidgetStateProperty.all(SystemMouseCursors.click),
           overlayColor: WidgetStateProperty.resolveWith((states) {
@@ -79,6 +96,9 @@ class AppTheme {
       ),
       textButtonTheme: TextButtonThemeData(
         style: ButtonStyle(
+          textStyle: WidgetStateProperty.all(
+            AppTypography.bodySmall.copyWith(fontWeight: FontWeight.w700),
+          ),
           animationDuration: const Duration(milliseconds: 200),
           mouseCursor: WidgetStateProperty.all(SystemMouseCursors.click),
           overlayColor: WidgetStateProperty.resolveWith((states) {

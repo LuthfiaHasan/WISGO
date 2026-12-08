@@ -595,7 +595,7 @@ class AccountActionSection extends StatelessWidget {
                           '7-DAY GRACE PERIOD',
                         ),
                         style: const TextStyle(
-                          fontSize: 10.5,
+                          fontSize: 11,
                           fontWeight: FontWeight.w800,
                           color: AppColors.danger,
                           letterSpacing: 0.6,

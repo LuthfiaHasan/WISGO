@@ -1306,6 +1306,19 @@ class ApiService {
     });
   }
 
+  /// Unggah file foto destinasi ke storage backend (multipart/form-data) agar DB hanya menyimpan URL pendek
+  static Future<ApiResponse<dynamic>> uploadDestinationPhoto({
+    required List<int> bytes,
+    required String fileName,
+  }) async {
+    return await ApiClient.postMultipart(
+      '/destinations/upload-photo',
+      fileField: 'file',
+      fileBytes: bytes,
+      fileName: fileName,
+    );
+  }
+
   /// Ajukan usulan destinasi wisata baru (Hidden Gem) ke antrean kurasi Admin Dispar
   static Future<ApiResponse<dynamic>> submitHiddenGem({
     required String name,

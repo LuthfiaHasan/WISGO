@@ -1965,11 +1965,16 @@ func TestGetDestinations_UsesAdminGlobalDiscoveryRadiusWhenOmitted(t *testing.T)
 }
 
 func TestCMS_UpdateCoverImagePersistenceAndValidation(t *testing.T) {
+	tmpUploadDir := t.TempDir()
+	t.Setenv("PUBLIC_UPLOAD_DIR", tmpUploadDir)
+	t.Setenv("SUPABASE_URL", "")
+	t.Setenv("SUPABASE_SERVICE_ROLE_KEY", "")
+
 	r := setupTestRouter()
 
 	const validWebPDataURI = "data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA="
 
-	// 1. Update cover_image with valid Base64 WebP Data URI persists via GET
+	// 1. Update cover_image with valid Base64 WebP Data URI auto-externalizes to file + short URL
 	updatePayload, _ := json.Marshal(map[string]any{
 		"cover_image": validWebPDataURI,
 	})
@@ -1993,8 +1998,39 @@ func TestCMS_UpdateCoverImagePersistenceAndValidation(t *testing.T) {
 	if err := json.Unmarshal(recGet.Body.Bytes(), &got); err != nil {
 		t.Fatalf("failed to decode destination response: %v", err)
 	}
-	if got.CoverImage != validWebPDataURI {
-		t.Fatalf("expected cover_image to persist %q, got %q", validWebPDataURI, got.CoverImage)
+	if !strings.HasPrefix(got.CoverImage, "/api/v1/uploads/destinations/") || !strings.HasSuffix(got.CoverImage, ".webp") {
+		t.Fatalf("expected cover_image to externalize to /api/v1/uploads/destinations/*.webp, got %q", got.CoverImage)
+	}
+
+	// 1b. Direct multipart upload endpoint POST /api/v1/destinations/upload-photo returns short URL
+	var mpBuf bytes.Buffer
+	mpWriter := multipart.NewWriter(&mpBuf)
+	part, err := mpWriter.CreateFormFile("file", "ruang_riang.png")
+	if err != nil {
+		t.Fatalf("failed to create multipart part: %v", err)
+	}
+	pngBytes, _ := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
+	_, _ = part.Write(pngBytes)
+	_ = mpWriter.Close()
+	reqUpload := httptest.NewRequest(http.MethodPost, "/api/v1/destinations/upload-photo", &mpBuf)
+	reqUpload.Header.Set("Content-Type", mpWriter.FormDataContentType())
+	recUpload := httptest.NewRecorder()
+	r.ServeHTTP(recUpload, reqUpload)
+	if recUpload.Code != http.StatusCreated {
+		t.Fatalf("expected 201 Created from upload-photo, got %d: %s", recUpload.Code, recUpload.Body.String())
+	}
+	var upResp struct {
+		Status string `json:"status"`
+		Data   struct {
+			URL     string `json:"url"`
+			Storage string `json:"storage"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(recUpload.Body.Bytes(), &upResp); err != nil {
+		t.Fatalf("failed to decode upload-photo response: %v", err)
+	}
+	if upResp.Status != "success" || !strings.HasPrefix(upResp.Data.URL, "/api/v1/uploads/destinations/") {
+		t.Fatalf("unexpected upload-photo response: %+v", upResp)
 	}
 
 	// 2. Reject invalid cover_image formats on PUT and POST with 400 Bad Request

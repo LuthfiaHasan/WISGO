@@ -17,6 +17,18 @@ import '../../../auth/services/auth_session.dart';
 import '../../../fair_price/data/models/fair_price_tariff_model.dart';
 import '../../../saved/presentation/widgets/review_photo_helper.dart';
 
+class _DuplicateMatchInfo {
+  final String title;
+  final String proposer;
+  final String detailMessage;
+
+  const _DuplicateMatchInfo({
+    required this.title,
+    required this.proposer,
+    required this.detailMessage,
+  });
+}
+
 /// Formulir Usulan Destinasi Wisata Baru (Hidden Gem) & Riwayat Usulan Saya.
 /// - Menggunakan Geolocator nyata, ImagePicker wajib (<= 2 MB), 5 kategori master,
 ///   19 Kab/Kota Sumbar, 4 indikator medan, serta tips kelestarian & adat.
@@ -163,6 +175,12 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
     (name: 'Jalur Trekking', icon: Icons.hiking_rounded),
     (name: 'Pemandu Lokal', icon: Icons.support_agent_rounded),
     (name: 'Spot Foto Alami', icon: Icons.camera_alt_rounded),
+    (name: 'Sewa Baju Adat', icon: Icons.checkroom_rounded),
+    (name: 'Rakit Bambu / Sampan', icon: Icons.rowing_rounded),
+    (name: 'Dermaga / Kapal', icon: Icons.directions_boat_rounded),
+    (name: 'Pemandian Air Panas', icon: Icons.hot_tub_rounded),
+    (name: 'Rumah Gadang / Cagar', icon: Icons.account_balance_rounded),
+    (name: 'Loket Resmi', icon: Icons.confirmation_number_rounded),
   ];
 
   final ImagePicker _imagePicker = ImagePicker();
@@ -184,9 +202,14 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
   String _guideNeed = 'Disarankan';
   final Set<String> _selectedFacilities = <String>{};
 
+  String? _openDropdownKey;
   String _coverPhotoDataUri = '';
+  Uint8List? _coverPhotoBytes;
   String _coverPhotoLabel = '';
   bool _isPickingPhoto = false;
+  Uint8List? _photo360Bytes;
+  String _photo360Name = '';
+  bool _isPickingPhoto360 = false;
   bool _isDetectingGps = false;
   bool _isSubmitting = false;
 
@@ -660,6 +683,7 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
 
       final mime = _detectImageMime(bytes, file: pickedFile);
       setState(() {
+        _coverPhotoBytes = bytes;
         _coverPhotoDataUri = 'data:$mime;base64,${base64Encode(bytes!)}';
         _coverPhotoLabel = label;
         _photoError = null;
@@ -676,9 +700,55 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
 
   void _removeCoverPhoto() {
     setState(() {
+      _coverPhotoBytes = null;
       _coverPhotoDataUri = '';
       _coverPhotoLabel = '';
       _photoError = null;
+    });
+  }
+
+  Future<void> _pickPhoto360() async {
+    if (_isPickingPhoto360 || _isSubmitting) return;
+    setState(() => _isPickingPhoto360 = true);
+    try {
+      final picked = await _imagePicker.pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 2048,
+        imageQuality: 85,
+      );
+      if (picked == null) return;
+      final bytes = await picked.readAsBytes();
+      if (!mounted) return;
+      if (bytes.length > 2 * 1024 * 1024) {
+        _showSnackBar(
+          'Ukuran foto 360° melebihi batas maksimal 2 MB.',
+          isError: true,
+        );
+        return;
+      }
+      setState(() {
+        _photo360Bytes = bytes;
+        _photo360Name =
+            picked.name.trim().isNotEmpty ? picked.name.trim() : 'panorama_360.jpg';
+      });
+    } catch (_) {
+      if (mounted) {
+        _showSnackBar(
+          'Gagal membuka galeri untuk foto 360°. Coba lagi.',
+          isError: true,
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isPickingPhoto360 = false);
+      }
+    }
+  }
+
+  void _removePhoto360() {
+    setState(() {
+      _photo360Bytes = null;
+      _photo360Name = '';
     });
   }
 
@@ -686,7 +756,7 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
     return input.toLowerCase().replaceAll(RegExp(r'\s+'), ' ').trim();
   }
 
-  String? _checkDuplicateLocation(String rawName) {
+  _DuplicateMatchInfo? _findDuplicateLocation(String rawName) {
     final normName = _normalizeLocationName(rawName);
 
     for (final existing in kAllSumbarDestinations) {
@@ -695,10 +765,167 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
           (normName.length >= 6 &&
               (catalogName.contains(normName) ||
                   normName.contains(catalogName)))) {
-        return 'Lokasi "${existing.title}" sudah terdaftar resmi (Provided by WISGO). Satu lokasi hanya dapat diajukan 1 kali.';
+        return _DuplicateMatchInfo(
+          title: existing.title,
+          proposer: existing.resolvedProposerName,
+          detailMessage:
+              'Lokasi "${existing.title}" sudah terdaftar resmi (Provided by WISGO). Satu lokasi hanya dapat diajukan 1 kali.',
+        );
+      }
+    }
+
+    for (final sub in _mySubmissions) {
+      final subName = _normalizeLocationName(sub.title);
+      if (subName.isNotEmpty &&
+          (subName == normName ||
+              (normName.length >= 6 &&
+                  (subName.contains(normName) || normName.contains(subName))))) {
+        return _DuplicateMatchInfo(
+          title: sub.title,
+          proposer: sub.resolvedProposerName,
+          detailMessage:
+              'Lokasi "${sub.title}" sudah pernah Anda ajukan dan sedang dalam antrean verifikasi.',
+        );
       }
     }
     return null;
+  }
+
+  void _showDuplicateWarningPopup(_DuplicateMatchInfo info) {
+    showDialog<void>(
+      context: context,
+      barrierColor: Colors.black.withValues(alpha: 0.45),
+      builder: (ctx) => Dialog(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 30),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 18),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: AppColors.warmBorder, width: 1.0),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFEE2E2),
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: const Color(0xFFFCA5A5),
+                    width: 1.0,
+                  ),
+                ),
+                alignment: Alignment.center,
+                child: const Icon(
+                  Icons.warning_rounded,
+                  color: Color(0xFFDC2626),
+                  size: 26,
+                ),
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                'Destinasi Sudah Terdaftar',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.ink,
+                  letterSpacing: -0.2,
+                ),
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                'Lokasi ini sudah ada di WISGO. Satu tempat cukup diajukan sekali.',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  color: AppColors.muted,
+                  height: 1.4,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: AppColors.cream,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: AppColors.warmBorder),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.verified_rounded,
+                      color: AppColors.forest,
+                      size: 18,
+                    ),
+                    const SizedBox(width: 9),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            info.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.ink,
+                            ),
+                          ),
+                          Text(
+                            'Oleh ${info.proposer}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: AppColors.muted,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+              SizedBox(
+                width: double.infinity,
+                height: 42,
+                child: ElevatedButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.forest,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  child: const Text(
+                    'Mengerti',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   (double, double)? _parseValidIndonesiaCoordinates(String raw) {
@@ -788,13 +1015,13 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
       return;
     }
 
-    final duplicateMessage = _checkDuplicateLocation(name);
-    if (duplicateMessage != null) {
+    final duplicateInfo = _findDuplicateLocation(name);
+    if (duplicateInfo != null) {
       setState(() {
-        _duplicateError = duplicateMessage;
+        _duplicateError = duplicateInfo.detailMessage;
         _formError = null;
       });
-      _showSnackBar(duplicateMessage, isError: true);
+      _showDuplicateWarningPopup(duplicateInfo);
       return;
     }
 
@@ -809,13 +1036,39 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
     final (lat, lng) = coords!;
     final facilitiesText = _selectedFacilities.join(', ');
 
+    String coverImageToSubmit = _coverPhotoDataUri;
+    if (_coverPhotoBytes != null && _coverPhotoBytes!.isNotEmpty) {
+      final uploadRes = await ApiService.uploadDestinationPhoto(
+        bytes: _coverPhotoBytes!,
+        fileName: _coverPhotoLabel.isNotEmpty
+            ? _coverPhotoLabel
+            : 'foto_destinasi.jpg',
+      );
+      if (!mounted) return;
+      final uploadedUrl = uploadRes.data is Map
+          ? (uploadRes.data['url'] ?? '').toString().trim()
+          : '';
+      if (!uploadRes.isSuccess || uploadedUrl.isEmpty) {
+        final errMsg = uploadRes.message.trim().isNotEmpty
+            ? uploadRes.message.trim()
+            : 'Gagal mengunggah file foto destinasi ke server.';
+        setState(() {
+          _isSubmitting = false;
+          _photoError = errMsg;
+        });
+        _showSnackBar(errMsg, isError: true);
+        return;
+      }
+      coverImageToSubmit = uploadedUrl;
+    }
+
     final response = await ApiService.submitHiddenGem(
       name: name,
       cityRegency: _selectedRegion,
       description: desc,
       latitude: lat,
       longitude: lng,
-      coverImage: _coverPhotoDataUri,
+      coverImage: coverImageToSubmit,
       category: _selectedCategory,
       estimatedCost: estimatedCost,
       vehicleAccess: _vehicleAccess,
@@ -1172,25 +1425,14 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
               // 3. Wilayah Kabupaten / Kota (19 Kab/Kota Sumbar)
               _buildFieldHeader('Wilayah Kabupaten / Kota *', Icons.map_rounded),
               const SizedBox(height: 6),
-              DropdownButtonFormField<String>(
-                key: const Key('dropdown_region'),
-                initialValue: _selectedRegion,
-                decoration: _inputDecoration('Pilih Wilayah'),
-                items: _regions.map((reg) {
-                  return DropdownMenuItem(
-                    value: reg,
-                    child: Text(
-                      reg,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  );
-                }).toList(),
-                onChanged: (val) {
-                  if (val != null) setState(() => _selectedRegion = val);
-                },
+              _buildElegantDropdown(
+                fieldKey: const Key('dropdown_region'),
+                dropdownKey: 'region',
+                value: _selectedRegion,
+                options: _regions,
+                leadingIcon: Icons.map_rounded,
+                maxMenuHeight: 240,
+                onSelected: (val) => setState(() => _selectedRegion = val),
               ),
               const SizedBox(height: 16),
 
@@ -1329,7 +1571,7 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
                 style: const TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
-                  fontFamily: 'monospace',
+                  fontFeatures: [FontFeature.tabularFigures()],
                 ),
               ),
               const SizedBox(height: 8),
@@ -1416,7 +1658,7 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
                   child: Text(
                     _gpsStatusMessage!,
                     style: TextStyle(
-                      fontSize: 10.8,
+                      fontSize: 11,
                       fontWeight: FontWeight.w600,
                       color: _gpsStatusIsError
                           ? AppColors.danger
@@ -1600,6 +1842,144 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
               ],
               const SizedBox(height: 16),
 
+              // 7b. Foto Panorama 360° (Opsional - desain FE-1)
+              Row(
+                children: [
+                  Expanded(
+                    child: _buildFieldHeader(
+                      'Foto Panorama 360°',
+                      Icons.threesixty_rounded,
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.cream,
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: AppColors.warmBorder),
+                    ),
+                    child: const Text(
+                      'Opsional',
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.muted,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Material(
+                color: _photo360Bytes != null
+                    ? AppColors.sage.withValues(alpha: 0.7)
+                    : AppColors.cream,
+                borderRadius: BorderRadius.circular(14),
+                child: InkWell(
+                  key: const Key('btn_pick_photo_360'),
+                  borderRadius: BorderRadius.circular(14),
+                  onTap: _isPickingPhoto360 || _isSubmitting
+                      ? null
+                      : _pickPhoto360,
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
+                    ),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: _photo360Bytes != null
+                            ? AppColors.forest
+                            : AppColors.warmBorder,
+                        width: _photo360Bytes != null ? 1.4 : 1.0,
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        if (_photo360Bytes != null)
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(8),
+                            child: Image.memory(
+                              _photo360Bytes!,
+                              width: 40,
+                              height: 40,
+                              fit: BoxFit.cover,
+                            ),
+                          )
+                        else
+                          Container(
+                            width: 40,
+                            height: 40,
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: AppColors.sageBorder),
+                            ),
+                            child: const Icon(
+                              Icons.add_photo_alternate_rounded,
+                              color: AppColors.forest,
+                              size: 20,
+                            ),
+                          ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                _photo360Bytes != null
+                                    ? 'Foto 360° Terlampir'
+                                    : 'Unggah Foto Panorama 360°',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.forest,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                _photo360Name.isNotEmpty
+                                    ? _photo360Name
+                                    : 'Rasio 2:1 (JPG / PNG, maks. 2 MB)',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  color: AppColors.muted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (_photo360Bytes != null)
+                          IconButton(
+                            key: const Key('btn_remove_photo_360'),
+                            onPressed: _isSubmitting ? null : _removePhoto360,
+                            icon: const Icon(
+                              Icons.close_rounded,
+                              size: 18,
+                              color: AppColors.danger,
+                            ),
+                            tooltip: 'Hapus Foto 360°',
+                          )
+                        else
+                          const Icon(
+                            Icons.upload_rounded,
+                            size: 18,
+                            color: AppColors.forest,
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+
               // 8. Estimasi Tiket Masuk (Rp)
               _buildFieldHeader(
                 'Estimasi Tiket Masuk (Rp)',
@@ -1688,60 +2068,60 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
               const SizedBox(height: 14),
 
               _buildFieldHeader('Tingkat Trekking', Icons.hiking_rounded),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: _trekkingLevelOptions.map((opt) {
-                  return _buildSelectableChip(
-                    label: opt,
-                    isSelected: opt == _trekkingLevel,
-                    onTap: () => setState(() => _trekkingLevel = opt),
-                  );
-                }).toList(),
+              const SizedBox(height: 6),
+              _buildElegantDropdown(
+                fieldKey: const Key('dropdown_trekking_level'),
+                dropdownKey: 'trekking_level',
+                value: _trekkingLevel,
+                options: _trekkingLevelOptions,
+                leadingIcon: Icons.hiking_rounded,
+                onSelected: (val) => setState(() => _trekkingLevel = val),
               ),
               const SizedBox(height: 14),
 
               _buildFieldHeader('Sinyal Seluler', Icons.signal_cellular_alt_rounded),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: _cellularSignalOptions.map((opt) {
-                  return _buildSelectableChip(
-                    label: opt,
-                    isSelected: opt == _cellularSignal,
-                    onTap: () => setState(() => _cellularSignal = opt),
-                  );
-                }).toList(),
+              const SizedBox(height: 6),
+              _buildElegantDropdown(
+                fieldKey: const Key('dropdown_cellular_signal'),
+                dropdownKey: 'cellular_signal',
+                value: _cellularSignal,
+                options: _cellularSignalOptions,
+                leadingIcon: Icons.signal_cellular_alt_rounded,
+                onSelected: (val) => setState(() => _cellularSignal = val),
               ),
               const SizedBox(height: 14),
 
               _buildFieldHeader('Kebutuhan Pemandu', Icons.support_agent_rounded),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: _guideNeedOptions.map((opt) {
-                  return _buildSelectableChip(
-                    label: opt,
-                    isSelected: opt == _guideNeed,
-                    onTap: () => setState(() => _guideNeed = opt),
-                  );
-                }).toList(),
+              const SizedBox(height: 6),
+              _buildElegantDropdown(
+                fieldKey: const Key('dropdown_guide_need'),
+                dropdownKey: 'guide_need',
+                value: _guideNeed,
+                options: _guideNeedOptions,
+                leadingIcon: Icons.support_agent_rounded,
+                onSelected: (val) => setState(() => _guideNeed = val),
               ),
               const SizedBox(height: 16),
 
-              // 12. Fasilitas di Lokasi
+              // 12. Fasilitas di Lokasi (Grid 2 Kolom Simetris 14 Ikon 3D - desain FE-1)
               _buildFieldHeader(
                 'Fasilitas yang Tersedia di Lokasi',
                 Icons.check_circle_outline_rounded,
               ),
               const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: _facilityOptions.map((fac) {
+              GridView.builder(
+                padding: EdgeInsets.zero,
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: _facilityOptions.length,
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 2,
+                  crossAxisSpacing: 8,
+                  mainAxisSpacing: 8,
+                  mainAxisExtent: 42,
+                ),
+                itemBuilder: (context, index) {
+                  final fac = _facilityOptions[index];
                   final bool isChecked =
                       _selectedFacilities.contains(fac.name);
 
@@ -1757,27 +2137,26 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
                           }
                         });
                       },
-                      borderRadius: BorderRadius.circular(999),
+                      borderRadius: BorderRadius.circular(12),
                       child: AnimatedContainer(
                         duration: const Duration(milliseconds: 180),
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
+                          horizontal: 10,
                           vertical: 8,
                         ),
                         decoration: BoxDecoration(
                           color: isChecked
                               ? AppColors.sage.withValues(alpha: 0.9)
                               : AppColors.cream,
-                          borderRadius: BorderRadius.circular(999),
+                          borderRadius: BorderRadius.circular(12),
                           border: Border.all(
                             color: isChecked
-                                ? AppColors.brush.withValues(alpha: 0.55)
+                                ? AppColors.forest.withValues(alpha: 0.55)
                                 : AppColors.warmBorder,
                             width: isChecked ? 1.2 : 1.0,
                           ),
                         ),
                         child: Row(
-                          mainAxisSize: MainAxisSize.min,
                           children: [
                             WisgoFacilityIcon(
                               facilityName: fac.name,
@@ -1785,24 +2164,28 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
                               fallbackIcon: fac.icon,
                             ),
                             const SizedBox(width: 7),
-                            Text(
-                              fac.name,
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: isChecked
-                                    ? FontWeight.w800
-                                    : FontWeight.w600,
-                                color: isChecked
-                                    ? AppColors.forest
-                                    : AppColors.ink,
+                            Expanded(
+                              child: Text(
+                                fac.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: isChecked
+                                      ? FontWeight.w800
+                                      : FontWeight.w600,
+                                  color: isChecked
+                                      ? AppColors.forest
+                                      : AppColors.ink,
+                                ),
                               ),
                             ),
                             if (isChecked) ...[
-                              const SizedBox(width: 5),
+                              const SizedBox(width: 4),
                               const Icon(
                                 Icons.check_circle_rounded,
                                 size: 14,
-                                color: AppColors.brush,
+                                color: AppColors.forest,
                               ),
                             ],
                           ],
@@ -1810,7 +2193,7 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
                       ),
                     ),
                   );
-                }).toList(),
+                },
               ),
             ],
           ),
@@ -2402,6 +2785,36 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
     );
   }
 
+  Widget _buildElegantDropdown({
+    Key? fieldKey,
+    required String dropdownKey,
+    required String value,
+    required List<String> options,
+    required IconData leadingIcon,
+    required ValueChanged<String> onSelected,
+    double? maxMenuHeight,
+  }) {
+    final bool isOpen = _openDropdownKey == dropdownKey;
+    return _SmoothDropdownField(
+      key: fieldKey,
+      value: value,
+      options: options,
+      leadingIcon: leadingIcon,
+      isOpen: isOpen,
+      maxMenuHeight: maxMenuHeight,
+      onToggle: () {
+        FocusScope.of(context).unfocus();
+        setState(() {
+          _openDropdownKey = isOpen ? null : dropdownKey;
+        });
+      },
+      onSelected: (opt) {
+        onSelected(opt);
+        setState(() => _openDropdownKey = null);
+      },
+    );
+  }
+
   InputDecoration _inputDecoration(String hint) {
     return InputDecoration(
       hintText: hint,
@@ -2421,6 +2834,262 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
         borderSide: const BorderSide(color: AppColors.forest, width: 1.6),
       ),
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+    );
+  }
+}
+
+/// Dropdown kustom halus dari FE-1 (`b5b682b`) yang membuka tepat di bawah kotak input.
+class _SmoothDropdownField extends StatefulWidget {
+  final String value;
+  final List<String> options;
+  final IconData leadingIcon;
+  final bool isOpen;
+  final double? maxMenuHeight;
+  final VoidCallback onToggle;
+  final ValueChanged<String> onSelected;
+
+  const _SmoothDropdownField({
+    super.key,
+    required this.value,
+    required this.options,
+    required this.leadingIcon,
+    required this.isOpen,
+    required this.onToggle,
+    required this.onSelected,
+    this.maxMenuHeight,
+  });
+
+  @override
+  State<_SmoothDropdownField> createState() => _SmoothDropdownFieldState();
+}
+
+class _SmoothDropdownFieldState extends State<_SmoothDropdownField>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  late final Animation<double> _sizeCurve;
+  late final Animation<double> _fadeCurve;
+  late final Animation<double> _chevronTurns;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 280),
+      reverseDuration: const Duration(milliseconds: 220),
+      value: widget.isOpen ? 1.0 : 0.0,
+    );
+    _sizeCurve = CurvedAnimation(
+      parent: _controller,
+      curve: Curves.easeOutCubic,
+      reverseCurve: Curves.easeInCubic,
+    );
+    _fadeCurve = CurvedAnimation(
+      parent: _controller,
+      curve: const Interval(0.15, 1.0, curve: Curves.easeOut),
+      reverseCurve: const Interval(0.0, 0.75, curve: Curves.easeIn),
+    );
+    _chevronTurns = Tween<double>(begin: 0.0, end: 0.5).animate(_sizeCurve);
+  }
+
+  @override
+  void didUpdateWidget(covariant _SmoothDropdownField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.isOpen != oldWidget.isOpen) {
+      if (widget.isOpen) {
+        _controller.forward();
+      } else {
+        _controller.reverse();
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bool isOpen = widget.isOpen;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Material(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(14),
+            onTap: widget.onToggle,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 240),
+              curve: Curves.easeOutCubic,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+              decoration: BoxDecoration(
+                color: isOpen
+                    ? AppColors.sage.withValues(alpha: 0.22)
+                    : Colors.white,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: isOpen
+                      ? AppColors.forest.withValues(alpha: 0.55)
+                      : AppColors.warmBorder,
+                  width: isOpen ? 1.3 : 1.1,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: AppColors.forest.withValues(
+                      alpha: isOpen ? 0.07 : 0.0,
+                    ),
+                    blurRadius: 10,
+                    offset: const Offset(0, 3),
+                  ),
+                ],
+              ),
+              child: Row(
+                children: [
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 240),
+                    curve: Curves.easeOutCubic,
+                    width: 28,
+                    height: 28,
+                    decoration: BoxDecoration(
+                      color: isOpen
+                          ? AppColors.forest
+                          : AppColors.sage.withValues(alpha: 0.78),
+                      borderRadius: BorderRadius.circular(9),
+                    ),
+                    child: Icon(
+                      widget.leadingIcon,
+                      size: 15,
+                      color: isOpen ? Colors.white : AppColors.forest,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      widget.value,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.ink,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  RotationTransition(
+                    turns: _chevronTurns,
+                    child: Icon(
+                      Icons.keyboard_arrow_down_rounded,
+                      size: 20,
+                      color: isOpen ? AppColors.forest : AppColors.muted,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        ClipRect(
+          child: SizeTransition(
+            sizeFactor: _sizeCurve,
+            axisAlignment: -1.0,
+            child: FadeTransition(
+              opacity: _fadeCurve,
+              child: Container(
+                margin: const EdgeInsets.only(top: 6),
+                constraints: widget.maxMenuHeight != null
+                    ? BoxConstraints(maxHeight: widget.maxMenuHeight!)
+                    : null,
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: AppColors.warmBorder.withValues(alpha: 0.95),
+                    width: 1.0,
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: AppColors.ink.withValues(alpha: 0.07),
+                      blurRadius: 12,
+                      offset: const Offset(0, 5),
+                    ),
+                  ],
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: SingleChildScrollView(
+                  physics: widget.maxMenuHeight != null
+                      ? const BouncingScrollPhysics()
+                      : const NeverScrollableScrollPhysics(),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: List.generate(widget.options.length, (i) {
+                      final opt = widget.options[i];
+                      final selected = opt == widget.value;
+                      return Material(
+                        color: selected
+                            ? AppColors.sage.withValues(alpha: 0.48)
+                            : Colors.white,
+                        child: InkWell(
+                          onTap: () => widget.onSelected(opt),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 13,
+                              vertical: 11,
+                            ),
+                            decoration: i < widget.options.length - 1
+                                ? BoxDecoration(
+                                    border: Border(
+                                      bottom: BorderSide(
+                                        color: AppColors.warmBorder
+                                            .withValues(alpha: 0.55),
+                                      ),
+                                    ),
+                                  )
+                                : null,
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    opt,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: selected
+                                          ? FontWeight.w800
+                                          : FontWeight.w600,
+                                      color: selected
+                                          ? AppColors.forest
+                                          : AppColors.ink,
+                                    ),
+                                  ),
+                                ),
+                                if (selected) ...[
+                                  const SizedBox(width: 8),
+                                  const Icon(
+                                    Icons.check_circle_rounded,
+                                    size: 16,
+                                    color: AppColors.forest,
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ),
+                      );
+                    }),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

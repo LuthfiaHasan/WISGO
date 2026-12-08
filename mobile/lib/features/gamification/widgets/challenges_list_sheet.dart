@@ -117,7 +117,7 @@ class _ChallengesListSheetState extends State<ChallengesListSheet> {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              fontSize: 10.5,
+                              fontSize: 11,
                               fontWeight: FontWeight.w800,
                               letterSpacing: 1.1,
                               color: AppColors.goldMinang,
@@ -130,7 +130,7 @@ class _ChallengesListSheetState extends State<ChallengesListSheet> {
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               fontSize: 16,
-                              fontWeight: FontWeight.w900,
+                              fontWeight: FontWeight.w800,
                               color: AppColors.ink,
                             ),
                           ),
@@ -305,7 +305,7 @@ class _ChallengesListSheetState extends State<ChallengesListSheet> {
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         fontSize: 14,
-                        fontWeight: FontWeight.w900,
+                        fontWeight: FontWeight.w800,
                         color: Colors.white,
                       ),
                     ),
@@ -333,7 +333,7 @@ class _ChallengesListSheetState extends State<ChallengesListSheet> {
                   '${_service.currentXp} XP',
                   style: const TextStyle(
                     fontSize: 12,
-                    fontWeight: FontWeight.w900,
+                    fontWeight: FontWeight.w800,
                     color: Colors.white,
                   ),
                 ),
@@ -383,7 +383,7 @@ class _ChallengesListSheetState extends State<ChallengesListSheet> {
       child: Text(
         text,
         style: const TextStyle(
-          fontSize: 10.5,
+          fontSize: 11,
           fontWeight: FontWeight.w700,
           color: AppColors.cream,
         ),
@@ -496,7 +496,7 @@ class _ChallengesListSheetState extends State<ChallengesListSheet> {
                 child: Text(
                   c.category.isNotEmpty ? c.category : 'Umum',
                   style: const TextStyle(
-                    fontSize: 10.5,
+                    fontSize: 11,
                     fontWeight: FontWeight.w800,
                     color: AppColors.forest,
                   ),
@@ -518,7 +518,7 @@ class _ChallengesListSheetState extends State<ChallengesListSheet> {
                       overflow: TextOverflow.ellipsis,
                       textAlign: TextAlign.right,
                       style: const TextStyle(
-                        fontSize: 10.5,
+                        fontSize: 11,
                         fontWeight: FontWeight.w800,
                         color: AppColors.warningDark,
                       ),
@@ -533,7 +533,7 @@ class _ChallengesListSheetState extends State<ChallengesListSheet> {
             c.title,
             style: const TextStyle(
               fontSize: 14.5,
-              fontWeight: FontWeight.w900,
+              fontWeight: FontWeight.w800,
               color: AppColors.ink,
             ),
           ),
@@ -577,7 +577,7 @@ class _ChallengesListSheetState extends State<ChallengesListSheet> {
                 '${c.currentCheckpoints}/${c.targetCheckpoints}',
                 style: const TextStyle(
                   fontSize: 11.5,
-                  fontWeight: FontWeight.w900,
+                  fontWeight: FontWeight.w800,
                   color: AppColors.forest,
                 ),
               ),
@@ -601,7 +601,7 @@ class _ChallengesListSheetState extends State<ChallengesListSheet> {
             const Text(
               'SPOT IKONIK TARGET:',
               style: TextStyle(
-                fontSize: 10,
+                fontSize: 11,
                 fontWeight: FontWeight.w800,
                 letterSpacing: 0.8,
                 color: AppColors.muted,
@@ -669,7 +669,7 @@ class _ChallengesListSheetState extends State<ChallengesListSheet> {
                   'Hadiah Diterima',
                   style: TextStyle(
                     fontSize: 12,
-                    fontWeight: FontWeight.w900,
+                    fontWeight: FontWeight.w800,
                     color: AppColors.success,
                   ),
                 ),

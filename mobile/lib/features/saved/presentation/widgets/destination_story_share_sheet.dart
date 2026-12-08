@@ -642,7 +642,7 @@ class _DestinationStoryShareSheetState
                           '𝕏',
                           style: TextStyle(
                             fontSize: 23,
-                            fontWeight: FontWeight.w900,
+                            fontWeight: FontWeight.w800,
                             color: Colors.white,
                           ),
                         ),
@@ -661,7 +661,7 @@ class _DestinationStoryShareSheetState
                           'f',
                           style: TextStyle(
                             fontSize: 28,
-                            fontWeight: FontWeight.w900,
+                            fontWeight: FontWeight.w800,
                             color: Colors.white,
                             height: 1.0,
                           ),
@@ -681,7 +681,7 @@ class _DestinationStoryShareSheetState
                           'in',
                           style: TextStyle(
                             fontSize: 20,
-                            fontWeight: FontWeight.w900,
+                            fontWeight: FontWeight.w800,
                             color: Colors.white,
                             letterSpacing: -0.5,
                           ),
@@ -716,7 +716,7 @@ class _DestinationStoryShareSheetState
                           '@',
                           style: TextStyle(
                             fontSize: 23,
-                            fontWeight: FontWeight.w900,
+                            fontWeight: FontWeight.w800,
                             color: Colors.white,
                           ),
                         ),

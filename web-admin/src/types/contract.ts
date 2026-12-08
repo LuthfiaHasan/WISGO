@@ -878,9 +878,11 @@ export interface OpenTrip {
   organizer_instagram?: string;
   is_hard_track?: boolean;
   organizer_ktp_uploaded?: boolean;
+  organizer_ktp_url?: string;
   organizer_ktp_size_kb?: number;
   organizer_face_verified?: boolean;
   organizer_license_number?: string;
+  organizer_license_photo_url?: string;
   organizer_experience?: string;
   participant_roster?: OpenTripParticipantItem[];
   organizer_reviews?: OrganizerReviewItem[];

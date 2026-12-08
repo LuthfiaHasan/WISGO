@@ -699,7 +699,7 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
                   Expanded(
                     child: Text(
                       isEditing ? 'Ubah Item Rundown' : 'Tambah Rundown Baru',
-                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: AppColors.forest),
+                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.forest),
                     ),
                   ),
                 ],
@@ -972,7 +972,7 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
                             child: Text(
                               'RENCANA & PERSIAPAN',
                               overflow: TextOverflow.ellipsis,
-                              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900, letterSpacing: 0.5, color: AppColors.forest),
+                              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 0.5, color: AppColors.forest),
                             ),
                           ),
                         ],
@@ -2007,7 +2007,7 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
                   child: Text(
                     item.isDone ? 'Siap' : 'Disiapkan',
                     style: TextStyle(
-                      fontSize: 10.5,
+                      fontSize: 11,
                       fontWeight: FontWeight.w700,
                       color: item.isDone ? AppColors.success : AppColors.muted,
                     ),
