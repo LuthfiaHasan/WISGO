@@ -165,13 +165,19 @@ func (r *postgresRepository) FindUserCredentialsByEmail(email string) (*UserAuth
 		LIMIT 1;
 	`, trimmed).Scan(
 		&cred.User.ID, &cred.User.PhoneNumber, &cred.User.FullName, &cred.User.Role,
-		&cred.User.Origin, &cred.User.Email,
+		&cred.User.Origin,
+		&cred.User.OriginProvinceID, &cred.User.OriginProvinceName,
+		&cred.User.OriginCityID, &cred.User.OriginCityName,
+		&cred.User.Email,
 		&cred.User.EmergencyContactName, &cred.User.EmergencyContactPhone,
 		&cred.User.AvatarURL, &cred.User.IsProfileComplete,
 		&cred.User.CreatedAt,
 		&cred.PasswordHash, &cred.FailedLoginAttempts, &lockedUntil,
 	)
 	if err != nil {
+		if !errors.Is(err, sql.ErrNoRows) {
+			log.Printf("[Auth WARN] FindUserCredentialsByEmail error: %v", err)
+		}
 		return nil, false
 	}
 	if lockedUntil.Valid {

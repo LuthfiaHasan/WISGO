@@ -2909,15 +2909,17 @@ func (r *postgresRepository) VerifyOpenTrip(tripID, action, rejectionReason, adm
 	}
 
 	now := time.Now()
-	_, _ = tx.Exec(`
+	if _, err := tx.Exec(`
 		UPDATE open_trip_organizer_kyc
-		SET kyc_status = $2,
-		    rejection_reason = $3,
-		    verified_by = $4,
-		    verified_at = $5,
+		SET kyc_status = CASE WHEN $2 = 'REJECTED' AND kyc_status = 'APPROVED' THEN 'APPROVED' ELSE $2 END,
+		    rejection_reason = CASE WHEN $2 = 'REJECTED' AND kyc_status = 'APPROVED' THEN '' ELSE $3 END,
+		    verified_by = CASE WHEN $2 = 'REJECTED' AND kyc_status = 'APPROVED' THEN verified_by ELSE $4 END,
+		    verified_at = CASE WHEN $2 = 'REJECTED' AND kyc_status = 'APPROVED' THEN verified_at ELSE $5 END,
 		    updated_at = $5
 		WHERE user_id = $1;
-	`, trip.UserID, nextStatus, reason, strings.TrimSpace(adminID), now)
+	`, trip.UserID, nextStatus, reason, strings.TrimSpace(adminID), now); err != nil {
+		return nil, nil, err
+	}
 
 	if err := tx.Commit(); err != nil {
 		return nil, nil, err

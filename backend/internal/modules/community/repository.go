@@ -1648,13 +1648,15 @@ func (r *inMemoryRepository) VerifyOpenTrip(tripID, action, rejectionReason, adm
 
 	var kycPtr *models.OpenTripOrganizerKYC
 	if k, ok := r.organizerKYCByUser[tripCopy.UserID]; ok {
-		now := time.Now()
-		k.KYCStatus = nextStatus
-		k.RejectionReason = reason
-		k.VerifiedBy = strings.TrimSpace(adminID)
-		k.VerifiedAt = &now
-		k.UpdatedAt = now
-		r.organizerKYCByUser[tripCopy.UserID] = k
+		if normAction == "approve" || k.KYCStatus != VerificationStatusApproved {
+			now := time.Now()
+			k.KYCStatus = nextStatus
+			k.RejectionReason = reason
+			k.VerifiedBy = strings.TrimSpace(adminID)
+			k.VerifiedAt = &now
+			k.UpdatedAt = now
+			r.organizerKYCByUser[tripCopy.UserID] = k
+		}
 		kCopy := k
 		kycPtr = &kCopy
 	}

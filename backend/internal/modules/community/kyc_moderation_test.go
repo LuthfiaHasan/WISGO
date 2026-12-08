@@ -350,3 +350,58 @@ func TestGetSharedTripsIncludesSavedRundown(t *testing.T) {
 		t.Fatalf("Expected rundown sorted by sort_order, got %+v", found.Rundown)
 	}
 }
+
+func TestVerifyOpenTrip_RejectDoesNotRevokeApprovedKYC(t *testing.T) {
+	repo := NewRepository()
+	svc := NewService(repo)
+
+	trip1, err := svc.CreateSharedTrip(CreateSharedTripRequest{
+		UserID:           "usr-host-keep",
+		Title:            "Trip Pertama",
+		DestinationRoute: "Lembah Harau",
+		AvailableSeats:   6,
+		CostPerPerson:    120000,
+		ContactWA:        "6281200002222",
+		HostName:         "Andi Host",
+		KTPPhotoURL:      "/api/v1/admin/community/kyc-files/ktp-andi.jpg",
+	})
+	if err != nil {
+		t.Fatalf("CreateSharedTrip #1 failed: %v", err)
+	}
+	if _, kyc1, err := svc.VerifyOpenTrip(trip1.ID, VerifyOpenTripRequest{
+		Action:  "approve",
+		AdminID: "admin-1",
+	}); err != nil || kyc1 == nil || kyc1.KYCStatus != VerificationStatusApproved {
+		t.Fatalf("Expected approve #1 to set KYC APPROVED, err=%v kyc=%+v", err, kyc1)
+	}
+
+	trip2, err := svc.CreateSharedTrip(CreateSharedTripRequest{
+		UserID:           "usr-host-keep",
+		Title:            "Trip Kedua",
+		DestinationRoute: "Air Terjun Nyarai",
+		AvailableSeats:   8,
+		CostPerPerson:    200000,
+		ContactWA:        "6281200002222",
+		HostName:         "Andi Host",
+	})
+	if err != nil {
+		t.Fatalf("CreateSharedTrip #2 failed: %v", err)
+	}
+
+	rejectedTrip, kycAfterReject, err := svc.VerifyOpenTrip(trip2.ID, VerifyOpenTripRequest{
+		Action:          "reject",
+		RejectionReason: "Kuota tidak sesuai SOP",
+		AdminID:         "admin-1",
+	})
+	if err != nil {
+		t.Fatalf("VerifyOpenTrip reject #2 failed: %v", err)
+	}
+	if rejectedTrip.VerificationStatus != VerificationStatusRejected ||
+		rejectedTrip.AdminRejectionReason != "Kuota tidak sesuai SOP" {
+		t.Fatalf("Expected trip2 REJECTED with reason, got status=%s reason=%q",
+			rejectedTrip.VerificationStatus, rejectedTrip.AdminRejectionReason)
+	}
+	if kycAfterReject == nil || kycAfterReject.KYCStatus != VerificationStatusApproved {
+		t.Fatalf("Expected verified host KYC to remain APPROVED when rejecting a later trip, got %+v", kycAfterReject)
+	}
+}
