@@ -1,6 +1,7 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_tokens.dart';
 import '../../../core/widgets/auth_guard_dialog.dart';
 import '../../../core/widgets/wisgo_destination_image.dart';
 import '../../../core/widgets/wisgo_facility_icon.dart';
@@ -1778,65 +1779,85 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
       width: double.infinity,
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.warmBorder),
+        color: AppColors.coralTint,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: AppColors.terracotta.withValues(alpha: 0.32),
+          width: 1.1,
+        ),
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: AppColors.terracotta.withValues(alpha: 0.12),
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(
-              Icons.report_problem_rounded,
-              color: AppColors.terracotta,
-              size: 20,
-            ),
-          ),
-          const SizedBox(width: 10),
-          const Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Lapor Lokasi Hilang / Tutup Permanen',
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.ink,
-                  ),
+          Row(
+            children: [
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: AppColors.terracotta,
+                  borderRadius: BorderRadius.circular(12),
                 ),
-                SizedBox(height: 2),
-                Text(
-                  'Tertimbun galodo, banjir, longsor, atau ditutup adat? Laporkan agar diverifikasi dan ditutup dari WISGO.',
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: AppColors.muted,
-                    height: 1.35,
-                  ),
+                alignment: Alignment.center,
+                child: const Icon(
+                  Icons.report_problem_rounded,
+                  size: 20,
+                  color: Colors.white,
                 ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 6),
-          OutlinedButton(
-            onPressed: _openClosureReportSheet,
-            style: OutlinedButton.styleFrom(
-              foregroundColor: AppColors.terracotta,
-              side: const BorderSide(color: AppColors.terracotta),
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-              minimumSize: Size.zero,
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
               ),
-            ),
-            child: const Text(
-              'Lapor',
-              style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Lapor Lokasi Hilang / Tutup Permanen',
+                      style: AppTypography.title.copyWith(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.ink,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Tertimbun galodo, banjir, longsor, atau ditutup adat? Laporkan agar diverifikasi dan ditutup dari WISGO.',
+                      style: AppTypography.bodySmall.copyWith(
+                        fontSize: 11.5,
+                        color: AppColors.muted,
+                        height: 1.35,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            height: 42,
+            child: ElevatedButton.icon(
+              onPressed: _openClosureReportSheet,
+              icon: const Icon(Icons.campaign_rounded, size: 18),
+              label: Text(
+                'Lapor Lokasi Tutup / Bencana',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTypography.bodySmall.copyWith(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w800,
+                  color: Colors.white,
+                ),
+              ),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.terracotta,
+                foregroundColor: Colors.white,
+                elevation: 0,
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
             ),
           ),
         ],
@@ -2079,22 +2100,22 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                 ),
               ),
               const SizedBox(width: 10),
-              const Expanded(
+              Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
                       'Suara Wisatawan • Lapor Kendala Lapangan',
-                      style: TextStyle(
+                      style: AppTypography.title.copyWith(
                         fontSize: 13.5,
                         fontWeight: FontWeight.w800,
                         color: AppColors.ink,
                       ),
                     ),
-                    SizedBox(height: 2),
+                    const SizedBox(height: 2),
                     Text(
                       'Menemui kendala lapangan, pungli, cuaca ekstrem, atau kondisi darurat? Laporkan langsung melalui Pusat SOS.',
-                      style: TextStyle(
+                      style: AppTypography.bodySmall.copyWith(
                         fontSize: 11.5,
                         color: AppColors.muted,
                         height: 1.35,
@@ -2112,13 +2133,14 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
             child: ElevatedButton.icon(
               onPressed: _openHazardSosScreen,
               icon: const Icon(Icons.sos_rounded, size: 18),
-              label: const Text(
+              label: Text(
                 'Buka Darurat SOS & Laporan',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(
+                style: AppTypography.bodySmall.copyWith(
                   fontSize: 12.5,
                   fontWeight: FontWeight.w800,
+                  color: Colors.white,
                 ),
               ),
               style: ElevatedButton.styleFrom(
