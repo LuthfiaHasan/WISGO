@@ -8,7 +8,7 @@ export default defineConfig({
     host: true,
     proxy: {
       '/api': {
-        target: 'http://localhost:8080',
+        target: 'http://192.168.100.33:8080',
         changeOrigin: true,
         configure: (proxy) => {
           proxy.on('error', () => {
@@ -17,7 +17,7 @@ export default defineConfig({
         },
       },
       '/health': {
-        target: 'http://localhost:8080',
+        target: 'http://192.168.100.33:8080',
         changeOrigin: true,
         configure: (proxy) => {
           proxy.on('error', () => {

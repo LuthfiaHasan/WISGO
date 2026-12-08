@@ -14,6 +14,7 @@ import {
   Users,
   Compass,
   FileSpreadsheet,
+  Globe2,
   RotateCcw,
   CreditCard,
 } from 'lucide-react';
@@ -41,9 +42,11 @@ import {
 } from '../services/dbRepository';
 import { SUMBAR_REGENCIES } from '../data/mockDestinations';
 import { SystemHealthBenchmarkSubTab } from '../components/SystemHealthBenchmarkSubTab';
+import { VisitorOriginsAnalyticsPanel } from '../components/VisitorOriginsAnalyticsPanel';
 
 export type AnalyticsSubTab =
   | 'heatmap_prediction'
+  | 'visitor_origins'
   | 'trip_escrow'
   | 'incident_recap'
   | 'export_report'
@@ -1018,6 +1021,18 @@ export const ExecutiveAnalyticsPage: React.FC<ExecutiveAnalyticsPageProps> = ({
 
         <button
           type="button"
+          onClick={() => setActiveTab('visitor_origins')}
+          className={`h-9 px-3.5 rounded-lg text-xs font-bold transition flex items-center gap-2 ${activeTab === 'visitor_origins'
+              ? 'bg-[#234B24] text-white shadow-sm'
+              : 'text-[#4A5248] hover:text-[#234B24] hover:bg-[#234B24]/5'
+            }`}
+        >
+          <Globe2 className="w-3.5 h-3.5" />
+          <span>Asal Wisatawan</span>
+        </button>
+
+        <button
+          type="button"
           onClick={() => setActiveTab('trip_escrow')}
           className={`h-9 px-3.5 rounded-lg text-xs font-bold transition flex items-center gap-2 ${activeTab === 'trip_escrow'
               ? 'bg-[#234B24] text-white shadow-sm'
@@ -1760,6 +1775,11 @@ export const ExecutiveAnalyticsPage: React.FC<ExecutiveAnalyticsPageProps> = ({
             </div>
           </section>
         </div>
+      )}
+
+      {/* TAB 1B: DISTRIBUSI ASAL WISATAWAN DISPAR (LIVE GET /analytics/dispar/visitor-origins) */}
+      {activeTab === 'visitor_origins' && (
+        <VisitorOriginsAnalyticsPanel showToast={showToast} />
       )}
 
       {/* TAB 5: BENCHMARK SLA SISTEM */}

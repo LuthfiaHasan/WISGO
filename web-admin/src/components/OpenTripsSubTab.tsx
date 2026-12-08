@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertCircle,
   Users,
   Search,
   CheckCircle2,
@@ -127,12 +128,40 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
     };
   }, [selectedPlannerTrip]);
 
-  // Modal KYC Penyelenggara (2-Seksi + Pratinjau Dokumen Inline)
+  // Modal KYC Penyelenggara (2-Kolom Terstruktur + Pratinjau 3 Slot Berkas Eksplisit)
+  const [organizerSearch, setOrganizerSearch] = useState('');
+  const [organizerStatusFilter, setOrganizerStatusFilter] = useState<
+    'all' | 'Menunggu' | 'Terverifikasi' | 'Ditolak'
+  >('all');
   const [selectedOrganizerFor7Points, setSelectedOrganizerFor7Points] =
     useState<OpenTripOrganizer | null>(null);
   const [kycPreviewDoc, setKycPreviewDoc] = useState<'ktp' | 'sk' | 'cert'>('ktp');
   const [kycRejectionNote, setKycRejectionNote] = useState('');
   const [kycImgError, setKycImgError] = useState(false);
+
+  const filteredOrganizers = useMemo(() => {
+    const q = organizerSearch.trim().toLowerCase();
+    return organizers.filter((org) => {
+      const matchesStatus =
+        organizerStatusFilter === 'all' || org.status === organizerStatusFilter;
+      const matchesQuery =
+        !q ||
+        org.name.toLowerCase().includes(q) ||
+        org.agency_name.toLowerCase().includes(q) ||
+        org.phone_number.toLowerCase().includes(q);
+      return matchesStatus && matchesQuery;
+    });
+  }, [organizers, organizerSearch, organizerStatusFilter]);
+
+  const openOrganizerKycModal = (
+    org: OpenTripOrganizer,
+    initialDoc: 'ktp' | 'sk' | 'cert' = 'ktp'
+  ) => {
+    setSelectedOrganizerFor7Points(org);
+    setKycPreviewDoc(initialDoc);
+    setKycImgError(false);
+    setKycRejectionNote('');
+  };
 
   // Create / Edit Trip Go Modal
   const [isTripModalOpen, setIsTripModalOpen] = useState(false);
@@ -347,9 +376,15 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
 
   const handleUpdateOrganizerStatus = (
     id: string,
-    status: 'Menunggu' | 'Terverifikasi' | 'Ditolak'
+    status: 'Menunggu' | 'Terverifikasi' | 'Ditolak',
+    notes?: string
   ) => {
-    const updated = OpenTripOrganizersRepo.updateStatus(id, status);
+    const trimmedNotes = notes?.trim();
+    const updated = OpenTripOrganizersRepo.updateStatus(
+      id,
+      status,
+      trimmedNotes ? trimmedNotes : undefined
+    );
     setOrganizers(updated);
     showToast(
       status === 'Terverifikasi'
@@ -491,13 +526,13 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
       {/* SUB-TAB NAVIGASI MODUL TRIP GO (5 Ruang Kerja Tegas, Kontras Tinggi) */}
       <nav
         aria-label="Sub-tab Trip Go"
-        className="flex overflow-x-auto no-scrollbar whitespace-nowrap shrink-0 items-center justify-between gap-2 p-1.5 bg-white rounded-xl border border-[#234B24]/10 shadow-sm"
+        className="flex flex-wrap items-center justify-between gap-2 p-1.5 bg-white rounded-xl border border-[#234B24]/10 shadow-sm"
       >
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1">
           <button
             type="button"
             onClick={() => setActiveModuleTab('pending_approvals')}
-            className={`h-9 px-3.5 rounded-lg text-xs font-bold transition flex items-center gap-2 shrink-0 ${
+            className={`h-9 px-3 rounded-lg text-xs font-bold transition flex items-center gap-1.5 shrink-0 ${
               activeModuleTab === 'pending_approvals'
                 ? 'bg-[#234B24] text-white shadow-sm'
                 : 'text-[#4A5248] hover:text-[#234B24] hover:bg-[#234B24]/5'
@@ -515,7 +550,7 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
           <button
             type="button"
             onClick={() => setActiveModuleTab('monitoring_cards')}
-            className={`h-9 px-3.5 rounded-lg text-xs font-bold transition flex items-center gap-2 shrink-0 ${
+            className={`h-9 px-3 rounded-lg text-xs font-bold transition flex items-center gap-1.5 shrink-0 ${
               activeModuleTab === 'monitoring_cards'
                 ? 'bg-[#234B24] text-white shadow-sm'
                 : 'text-[#4A5248] hover:text-[#234B24] hover:bg-[#234B24]/5'
@@ -532,7 +567,7 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
           <button
             type="button"
             onClick={() => setActiveModuleTab('organizers_verification')}
-            className={`h-9 px-3.5 rounded-lg text-xs font-bold transition flex items-center gap-2 shrink-0 ${
+            className={`h-9 px-3 rounded-lg text-xs font-bold transition flex items-center gap-1.5 shrink-0 ${
               activeModuleTab === 'organizers_verification'
                 ? 'bg-[#234B24] text-white shadow-sm'
                 : 'text-[#4A5248] hover:text-[#234B24] hover:bg-[#234B24]/5'
@@ -550,7 +585,7 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
           <button
             type="button"
             onClick={() => setActiveModuleTab('transactions_recap')}
-            className={`h-9 px-3.5 rounded-lg text-xs font-bold transition flex items-center gap-2 shrink-0 ${
+            className={`h-9 px-3 rounded-lg text-xs font-bold transition flex items-center gap-1.5 shrink-0 ${
               activeModuleTab === 'transactions_recap'
                 ? 'bg-[#234B24] text-white shadow-sm'
                 : 'text-[#4A5248] hover:text-[#234B24] hover:bg-[#234B24]/5'
@@ -567,7 +602,7 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
           <button
             type="button"
             onClick={() => setActiveModuleTab('packing_templates')}
-            className={`h-9 px-3.5 rounded-lg text-xs font-bold transition flex items-center gap-2 shrink-0 ${
+            className={`h-9 px-3 rounded-lg text-xs font-bold transition flex items-center gap-1.5 shrink-0 ${
               activeModuleTab === 'packing_templates'
                 ? 'bg-[#234B24] text-white shadow-sm'
                 : 'text-[#4A5248] hover:text-[#234B24] hover:bg-[#234B24]/5'
@@ -578,7 +613,7 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
           </button>
         </div>
 
-        <div className="hidden xl:flex items-center gap-2 px-3 py-1 rounded-lg bg-[#F6F3EC] border border-[#234B24]/10 text-[11px] font-semibold text-[#4A5248] shrink-0">
+        <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#F6F3EC] border border-[#234B24]/10 text-[11px] font-semibold text-[#4A5248] shrink-0">
           <Receipt className="w-3.5 h-3.5 text-[#234B24]" />
           <span>Escrow:</span>
           <strong className="text-[#234B24] font-mono">{formatRupiah(totalRevenue)}</strong>
@@ -967,128 +1002,237 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
 
       {/* 2. SUB-TAB: VERIFIKASI PENYELENGGARA TRIP GO */}
       {activeModuleTab === 'organizers_verification' && (
-        <div className="space-y-5">
-          <div className="bg-white p-5 rounded-3xl border border-[#234B24]/10 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div>
-              <h3 className="text-base font-extrabold text-[#234B24] flex items-center gap-2">
-                <ShieldCheck className="w-5 h-5 text-[#1E9E5A]" />
-                Verifikasi &amp; Legalitas Penyelenggara Trip Go
-              </h3>
-              <p className="text-xs text-[#4A5248] mt-0.5">
-                Pemeriksaan legalitas penyelenggara: Upload e-KTP Dukcapil, SK Pokdarwis/Nagari, dan Sertifikat Pemandu HPI/BNSP.
-              </p>
+        <div className="space-y-4">
+          <div className="bg-white p-5 rounded-3xl border border-[#234B24]/10 shadow-sm space-y-4">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+              <div>
+                <h3
+                  id="kyc-organizers-table-heading"
+                  className="text-base font-extrabold text-[#234B24] flex items-center gap-2"
+                >
+                  <ShieldCheck className="w-5 h-5 text-[#1E9E5A]" />
+                  <span>Verifikasi &amp; Legalitas Penyelenggara Trip Go</span>
+                </h3>
+                <p className="text-xs text-[#4A5248] mt-0.5">
+                  Pemeriksaan berkas legalitas penyelenggara: e-KTP Dukcapil (wajib), SK Pokdarwis/Nagari, dan Sertifikat Pemandu HPI/BNSP.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
+                <span className="px-3 py-1.5 rounded-xl bg-[#1E9E5A]/15 text-[#166534]">
+                  {verifiedOrganizersCount} Penyelenggara Resmi
+                </span>
+                {pendingOrganizersCount > 0 && (
+                  <span className="px-3 py-1.5 rounded-xl bg-amber-100 text-amber-800">
+                    {pendingOrganizersCount} Menunggu Pemeriksaan
+                  </span>
+                )}
+              </div>
             </div>
-            <div className="flex items-center gap-2 text-xs font-bold text-[#4A5248]">
-              <span className="px-3 py-1.5 rounded-xl bg-[#1E9E5A]/15 text-[#166534]">
-                {verifiedOrganizersCount} Penyelenggara Resmi
-              </span>
+
+            {/* Filter Status & Pencarian Cepat */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-[#234B24]/8">
+              <div
+                role="group"
+                aria-label="Filter status verifikasi penyelenggara"
+                className="inline-flex items-center p-1 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] gap-1 self-start"
+              >
+                {(
+                  [
+                    { key: 'all', label: `Semua (${organizers.length})` },
+                    { key: 'Menunggu', label: `Menunggu (${pendingOrganizersCount})` },
+                    { key: 'Terverifikasi', label: `Terverifikasi (${verifiedOrganizersCount})` },
+                    {
+                      key: 'Ditolak',
+                      label: `Ditolak (${organizers.filter((o) => o.status === 'Ditolak').length})`,
+                    },
+                  ] as const
+                ).map((item) => (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => setOrganizerStatusFilter(item.key)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${
+                      organizerStatusFilter === item.key
+                        ? 'bg-[#234B24] text-white shadow-xs'
+                        : 'text-[#4A5248] hover:text-[#234B24]'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="relative w-full sm:w-64">
+                <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-[#767676]" />
+                <input
+                  type="search"
+                  value={organizerSearch}
+                  onChange={(e) => setOrganizerSearch(e.target.value)}
+                  placeholder="Cari nama, komunitas, atau telepon..."
+                  aria-label="Cari penyelenggara Trip Go"
+                  className="w-full pl-8 pr-3 py-1.5 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] text-xs text-[#1B1F1A]"
+                />
+              </div>
             </div>
           </div>
 
           <div className="bg-white rounded-3xl border border-[#234B24]/10 shadow-sm overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs">
+            <div
+              tabIndex={0}
+              role="region"
+              aria-labelledby="kyc-organizers-table-heading"
+              className="overflow-x-auto focus:outline-2 focus:outline-[#234B24]"
+            >
+              <table className="w-full text-left border-separate border-spacing-0 text-xs">
+                <caption className="sr-only">
+                  Daftar verifikasi dan kelengkapan dokumen legalitas penyelenggara Trip Go
+                </caption>
                 <thead>
-                  <tr className="bg-[#F6F3EC] border-b border-[#CFD8BE] text-[#4A5248] font-extrabold uppercase tracking-wider">
-                    <th className="py-3.5 px-4">Nama Penyelenggara</th>
-                    <th className="py-3.5 px-4">Komunitas / Asosiasi Pokdarwis</th>
-                    <th className="py-3.5 px-4">Kontak Darurat Host (Internal)</th>
-                    <th className="py-3.5 px-4 text-center">Dokumen Legalitas</th>
-                    <th className="py-3.5 px-4 text-center">Status Verifikasi</th>
-                    <th className="py-3.5 px-4 text-center min-w-[160px]">Tindakan Admin</th>
+                  <tr className="bg-[#F6F3EC] text-[#4A5248] text-[11px] font-extrabold uppercase tracking-wider">
+                    <th scope="col" className="py-3.5 px-5 border-b border-[#CFD8BE]">
+                      Penyelenggara &amp; Komunitas
+                    </th>
+                    <th scope="col" className="py-3.5 px-4 border-b border-[#CFD8BE] whitespace-nowrap">
+                      Kontak Internal
+                    </th>
+                    <th scope="col" className="py-3.5 px-4 border-b border-[#CFD8BE] whitespace-nowrap">
+                      Kelengkapan Berkas (3 Dokumen)
+                    </th>
+                    <th scope="col" className="py-3.5 px-4 border-b border-[#CFD8BE] text-center whitespace-nowrap">
+                      Status
+                    </th>
+                    <th scope="col" className="py-3.5 px-5 border-b border-[#CFD8BE] text-right whitespace-nowrap">
+                      Tindakan Admin
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E4E9DA]">
-                  {organizers.map((org) => (
-                    <tr key={org.id} className="hover:bg-[#F6F3EC]/50 transition">
-                      <td className="py-3.5 px-4 font-bold text-[#1B1F1A]">{org.name}</td>
-                      <td className="py-3.5 px-4 text-[#4A5248]">{org.agency_name}</td>
-                      <td className="py-3.5 px-4 font-mono text-[#234B24]">+{org.phone_number}</td>
-                      <td className="py-3.5 px-4 text-center">
-                        <div className="inline-flex items-center justify-center gap-1.5 flex-wrap">
-                          {org.doc_ktp_url ? (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setSelectedOrganizerFor7Points(org);
-                                setKycPreviewDoc('ktp');
-                                setKycImgError(false);
-                                setKycRejectionNote('');
-                              }}
-                              className="px-2 py-1 rounded-md bg-[#F6F3EC] hover:bg-[#234B24]/10 border border-[#234B24]/15 text-[#234B24] font-bold text-[10px] inline-flex items-center gap-1 transition"
-                            >
-                              <FileText className="w-3 h-3" />
-                              <span>e-KTP</span>
-                            </button>
-                          ) : (
-                            <span className="text-[10px] text-[#767676]">Belum e-KTP</span>
-                          )}
-                          {org.doc_sk_pokdarwis_url && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setSelectedOrganizerFor7Points(org);
-                                setKycPreviewDoc('sk');
-                                setKycImgError(false);
-                                setKycRejectionNote('');
-                              }}
-                              className="px-2 py-1 rounded-md bg-[#F6F3EC] hover:bg-[#234B24]/10 border border-[#234B24]/15 text-[#234B24] font-bold text-[10px] inline-flex items-center gap-1 transition"
-                            >
-                              <FileText className="w-3 h-3" />
-                              <span>SK</span>
-                            </button>
-                          )}
-                          {org.doc_guide_cert_url && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setSelectedOrganizerFor7Points(org);
-                                setKycPreviewDoc('cert');
-                                setKycImgError(false);
-                                setKycRejectionNote('');
-                              }}
-                              className="px-2 py-1 rounded-md bg-[#F6F3EC] hover:bg-[#234B24]/10 border border-[#234B24]/15 text-[#234B24] font-bold text-[10px] inline-flex items-center gap-1 transition"
-                            >
-                              <FileText className="w-3 h-3" />
-                              <span>Sertifikat</span>
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                      <td className="py-3.5 px-4 text-center whitespace-nowrap">
-                        <StatusBadge
-                          tone={
-                            org.status === 'Terverifikasi'
-                              ? 'success'
-                              : org.status === 'Menunggu'
-                                ? 'warning'
-                                : 'danger'
-                          }
-                        >
-                          {org.status}
-                        </StatusBadge>
-                      </td>
-                      <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSelectedOrganizerFor7Points(org);
-                            setKycPreviewDoc('ktp');
-                            setKycImgError(false);
-                            setKycRejectionNote('');
-                          }}
-                          className={`px-3.5 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition ${
-                            org.status === 'Menunggu'
-                              ? 'bg-[#234B24] hover:bg-[#1B3B1C] text-white shadow-xs'
-                              : 'bg-[#F6F3EC] hover:bg-[#234B24]/10 text-[#234B24] border border-[#234B24]/15'
-                          }`}
-                        >
-                          <Eye className="w-3.5 h-3.5" />
-                          <span>{org.status === 'Menunggu' ? 'Periksa KYC' : 'Lihat Berkas'}</span>
-                        </button>
+                  {filteredOrganizers.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="py-10 px-5 text-center text-xs text-[#4A5248]">
+                        Tidak ada data penyelenggara yang cocok dengan filter atau pencarian saat ini.
                       </td>
                     </tr>
-                  ))}
+                  ) : (
+                    filteredOrganizers.map((org) => {
+                      const docSlots: Array<{
+                        key: 'ktp' | 'sk' | 'cert';
+                        shortLabel: string;
+                        fullLabel: string;
+                        url?: string;
+                      }> = [
+                        {
+                          key: 'ktp',
+                          shortLabel: 'e-KTP',
+                          fullLabel: 'e-KTP Dukcapil',
+                          url: org.doc_ktp_url,
+                        },
+                        {
+                          key: 'sk',
+                          shortLabel: 'SK',
+                          fullLabel: 'SK Pokdarwis / Nagari',
+                          url: org.doc_sk_pokdarwis_url,
+                        },
+                        {
+                          key: 'cert',
+                          shortLabel: 'Sertifikat',
+                          fullLabel: 'Sertifikat Pemandu HPI / BNSP',
+                          url: org.doc_guide_cert_url,
+                        },
+                      ];
+                      const uploadedCount = docSlots.filter((d) => Boolean(d.url)).length;
+
+                      return (
+                        <tr key={org.id} className="hover:bg-[#F6F3EC]/50 transition">
+                          <th scope="row" className="py-4 px-5 align-middle font-normal">
+                            <div className="font-bold text-[#1B1F1A] text-[13px] leading-snug">
+                              {org.name}
+                            </div>
+                            <div className="text-[11px] text-[#4A5248] mt-0.5">
+                              {org.agency_name}
+                            </div>
+                          </th>
+                          <td className="py-4 px-4 align-middle whitespace-nowrap">
+                            <div className="font-mono font-semibold text-[#234B24]">
+                              +{org.phone_number}
+                            </div>
+                            {org.experience_years && (
+                              <div className="text-[10px] text-[#767676] mt-0.5">
+                                {org.experience_years}
+                              </div>
+                            )}
+                          </td>
+                          <td className="py-4 px-4 align-middle">
+                            <div className="space-y-1.5">
+                              <div className="flex items-center gap-1.5 flex-nowrap">
+                                {docSlots.map((slot) =>
+                                  slot.url ? (
+                                    <button
+                                      key={slot.key}
+                                      type="button"
+                                      title={`Lihat ${slot.fullLabel}`}
+                                      onClick={() => openOrganizerKycModal(org, slot.key)}
+                                      className="px-2.5 py-1 rounded-lg bg-[#F6F3EC] hover:bg-[#234B24]/10 border border-[#234B24]/20 text-[#234B24] font-bold text-[11px] inline-flex items-center gap-1 whitespace-nowrap transition"
+                                    >
+                                      <CheckCircle2 className="w-3 h-3 text-[#1E9E5A] shrink-0" />
+                                      <span>{slot.shortLabel}</span>
+                                    </button>
+                                  ) : (
+                                    <button
+                                      key={slot.key}
+                                      type="button"
+                                      title={`${slot.fullLabel} belum diunggah`}
+                                      onClick={() => openOrganizerKycModal(org, slot.key)}
+                                      className="px-2.5 py-1 rounded-lg bg-white border border-dashed border-[#CFD8BE] text-[#767676] font-semibold text-[11px] inline-flex items-center gap-1 whitespace-nowrap hover:border-[#234B24]/30 transition"
+                                    >
+                                      <span aria-hidden="true">—</span>
+                                      <span>{slot.shortLabel}</span>
+                                    </button>
+                                  )
+                                )}
+                              </div>
+                              <div className="text-[10px] font-semibold text-[#4A5248]">
+                                {uploadedCount === 3 ? (
+                                  <span className="text-[#166534]">3/3 berkas lengkap</span>
+                                ) : (
+                                  <span className="text-amber-700">
+                                    {uploadedCount}/3 berkas terunggah ({3 - uploadedCount} belum dilengkapi)
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </td>
+                          <td className="py-4 px-4 align-middle text-center whitespace-nowrap">
+                            <StatusBadge
+                              tone={
+                                org.status === 'Terverifikasi'
+                                  ? 'success'
+                                  : org.status === 'Menunggu'
+                                    ? 'warning'
+                                    : 'danger'
+                              }
+                            >
+                              {org.status}
+                            </StatusBadge>
+                          </td>
+                          <td className="py-4 px-5 align-middle text-right whitespace-nowrap">
+                            <button
+                              type="button"
+                              onClick={() => openOrganizerKycModal(org, 'ktp')}
+                              className={`px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition ${
+                                org.status === 'Menunggu'
+                                  ? 'bg-[#234B24] hover:bg-[#1B3B1C] text-white shadow-xs'
+                                  : 'bg-[#F6F3EC] hover:bg-[#234B24]/10 text-[#234B24] border border-[#234B24]/15'
+                              }`}
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                              <span>{org.status === 'Menunggu' ? 'Periksa KYC' : 'Lihat Berkas'}</span>
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
                 </tbody>
               </table>
             </div>
@@ -1979,36 +2123,66 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
         </div>
       )}
 
-      {/* MODAL 7 POIN VERIFIKASI PENYELENGGARA */}
-      {/* MODAL VERIFIKASI KYC PENYELENGGARA (2-SEKSI TERSTRUKTUR + PRATINJAU DOKUMEN INLINE) */}
+      {/* MODAL VERIFIKASI KYC PENYELENGGARA (2-KOLOM TERSTRUKTUR + 3 SLOT BERKAS JELAS) */}
       {selectedOrganizerFor7Points && (() => {
         const org = selectedOrganizerFor7Points;
-        const previewMap: Record<'ktp' | 'sk' | 'cert', { label: string; url?: string }> = {
-          ktp: { label: 'Dokumen e-KTP Asli', url: org.doc_ktp_url },
-          sk: { label: 'SK Pokdarwis / Nagari', url: org.doc_sk_pokdarwis_url },
-          cert: { label: 'Sertifikat Pemandu HPI / BNSP', url: org.doc_guide_cert_url },
-        };
-        const activeDoc = previewMap[kycPreviewDoc];
+        const docItems: Array<{
+          key: 'ktp' | 'sk' | 'cert';
+          stepLabel: string;
+          shortTitle: string;
+          fullTitle: string;
+          requirement: string;
+          url?: string;
+        }> = [
+          {
+            key: 'ktp',
+            stepLabel: 'Berkas 1 · Wajib',
+            shortTitle: 'e-KTP Asli',
+            fullTitle: 'Dokumen e-KTP Dukcapil (≤250 KB)',
+            requirement: 'Wajib diunggah seluruh penyelenggara Trip Go',
+            url: org.doc_ktp_url,
+          },
+          {
+            key: 'sk',
+            stepLabel: 'Berkas 2 · Legalitas',
+            shortTitle: 'SK Pokdarwis',
+            fullTitle: 'SK Pokdarwis / Rekomendasi Nagari',
+            requirement: 'Bukti naungan resmi komunitas atau asosiasi lokal',
+            url: org.doc_sk_pokdarwis_url,
+          },
+          {
+            key: 'cert',
+            stepLabel: 'Berkas 3 · Kompetensi',
+            shortTitle: 'Sertifikat HPI/BNSP',
+            fullTitle: 'Sertifikat Pemandu HPI / BNSP / BST',
+            requirement: 'Wajib untuk jalur berat (hard) & wisata bahari',
+            url: org.doc_guide_cert_url,
+          },
+        ];
+        const activeDoc = docItems.find((d) => d.key === kycPreviewDoc) || docItems[0];
+        const uploadedDocsCount = docItems.filter((d) => Boolean(d.url)).length;
+        const missingDocNames = docItems.filter((d) => !d.url).map((d) => d.shortTitle);
+
         const publicCriteria = [
           {
             no: 1,
             title: 'Lisensi Kepemanduan HPI / Pokdarwis',
-            value: org.license_number || 'SK Lisensi Pramuwisata HPI Aktif',
+            value: org.license_number || 'Belum ada nomor lisensi terverifikasi',
           },
           {
             no: 2,
             title: 'Sertifikasi Kompetensi & P3K BNSP',
-            value: org.special_competency || 'Sertifikasi P3K & Wilderness First Aid BNSP',
+            value: org.special_competency || 'Belum melampirkan sertifikasi kompetensi',
           },
           {
             no: 3,
             title: 'Rating & Rekam Jejak Trip Go Selesai',
-            value: `Rating ${org.rating || 4.95} ★ · ${org.completed_trips || 38} Perjalanan Selesai`,
+            value: `Rating ${org.rating || 4.95} ★ · ${org.completed_trips || 0} Perjalanan Selesai`,
           },
           {
             no: 4,
             title: 'Media Sosial & Jam Terbang Lapangan',
-            value: `${org.social_media || '@wisatapemandu_sumbar'} · ${org.experience_years || '4+ Tahun Pengalaman'}`,
+            value: `${org.social_media || '-'} · ${org.experience_years || '-'}`,
           },
           {
             no: 5,
@@ -2024,7 +2198,7 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
             isOpen={true}
             onClose={() => setSelectedOrganizerFor7Points(null)}
             headerTone="forest"
-            maxWidthClass="max-w-2xl"
+            maxWidthClass="max-w-4xl"
             title={org.name}
             subtitle={`${org.agency_name} · Kontak Internal: +${org.phone_number}`}
             badge={
@@ -2041,7 +2215,7 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
                   {org.status}
                 </StatusBadge>
                 <span className="text-[10px] font-bold uppercase tracking-wider text-white/80">
-                  Pemeriksaan KYC &amp; Profil Penyelenggara
+                  Pemeriksaan Berkas KYC ({uploadedDocsCount}/3 Dokumen)
                 </span>
               </>
             }
@@ -2052,12 +2226,13 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
                     type="text"
                     value={kycRejectionNote}
                     onChange={(e) => setKycRejectionNote(e.target.value)}
-                    placeholder="Catatan penolakan opsional (jika menolak)..."
+                    placeholder="Catatan penolakan atau permintaan kelengkapan berkas (opsional)..."
                     className="flex-1 min-h-[38px] px-3 py-1.5 rounded-xl bg-[#F6F3EC] border border-[#234B24]/15 text-xs text-[#1B1F1A]"
                   />
                 ) : (
-                  <span className="text-xs text-[#5A655A]">
-                    Status saat ini: <strong className="text-[#1B1F1A]">{org.status}</strong>
+                  <span className="text-xs text-[#4A5248]">
+                    Status saat ini: <strong className="text-[#1B1F1A]">{org.status}</strong> ·{' '}
+                    {uploadedDocsCount}/3 berkas terunggah
                   </span>
                 )}
                 <div className="flex items-center justify-end gap-2 shrink-0">
@@ -2072,7 +2247,7 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        handleUpdateOrganizerStatus(org.id, 'Ditolak');
+                        handleUpdateOrganizerStatus(org.id, 'Ditolak', kycRejectionNote);
                         setSelectedOrganizerFor7Points(null);
                       }}
                       className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold transition whitespace-nowrap"
@@ -2096,126 +2271,216 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
               </div>
             }
           >
-            <div className="space-y-6 text-xs">
-              {/* SEKSI 1: VALIDASI KYC INTERNAL (SENSITIF — KHUSUS ADMIN) */}
-              <section className="bg-white rounded-2xl p-4 sm:p-5 border border-amber-300/70 space-y-4">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 text-xs items-start">
+              {/* KOLOM KIRI: PEMERIKSA 3 BERKAS LEGALITAS (SEJAJAR & TIDAK AMBIGU) */}
+              <section className="lg:col-span-7 bg-white rounded-2xl p-4 sm:p-5 border border-[#234B24]/12 space-y-4">
                 <div className="flex items-center justify-between gap-2 flex-wrap border-b border-[#234B24]/8 pb-3">
                   <div>
                     <span className="text-[10px] font-extrabold uppercase tracking-wider text-amber-800 block">
                       Seksi 1 · Rahasia Internal Admin
                     </span>
                     <h4 className="text-sm font-extrabold text-[#1B1F1A]">
-                      Validasi KYC Internal Penyelenggara
+                      Berkas Legalitas Penyelenggara
                     </h4>
                   </div>
-                  <StatusBadge tone="warning">Hanya Tampil di Admin</StatusBadge>
+                  <StatusBadge tone={uploadedDocsCount === 3 ? 'success' : 'warning'}>
+                    {uploadedDocsCount}/3 Berkas Terunggah
+                  </StatusBadge>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="p-3 rounded-xl bg-[#F6F3EC] border border-[#234B24]/10 flex items-start gap-2.5">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                    <div>
-                      <strong className="text-[#1B1F1A] block">1. Status e-KTP Dukcapil</strong>
-                      <span className="text-emerald-700 font-semibold text-[11px]">
-                        {org.ktp_status || 'Terverifikasi e-KTP Dukcapil RI'}
-                      </span>
-                    </div>
-                  </div>
-                  <div className="p-3 rounded-xl bg-[#F6F3EC] border border-[#234B24]/10 flex items-start gap-2.5">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                    <div>
-                      <strong className="text-[#1B1F1A] block">2. Dokumen Fisik e-KTP (≤250 KB)</strong>
-                      <span className="text-[#4A5248] text-[11px]">
-                        {org.ktp_upload_status || 'Dokumen e-KTP terunggah (tanpa verifikasi wajah)'}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Pratinjau Visual Dokumen Langsung di Dalam Modal */}
-                <div className="space-y-2.5">
-                  <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <span className="text-[11px] font-bold text-[#1B1F1A]">
-                      Pratinjau Dokumen Terunggah:
-                    </span>
-                    <div className="flex items-center gap-1.5">
-                      {(['ktp', 'sk', 'cert'] as const).map((docKey) => {
-                        const doc = previewMap[docKey];
-                        if (!doc.url && docKey !== 'ktp') return null;
-                        return (
-                          <button
-                            key={docKey}
-                            type="button"
-                            onClick={() => {
-                              setKycPreviewDoc(docKey);
-                              setKycImgError(false);
-                            }}
-                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${
-                              kycPreviewDoc === docKey
-                                ? 'bg-[#234B24] text-white'
-                                : 'bg-[#F6F3EC] text-[#4A5248] hover:text-[#234B24]'
+                {/* 3 Kartu Pemilih Berkas — Selalu Tampil Ketiganya */}
+                <div className="grid grid-cols-3 gap-2" role="tablist" aria-label="Pilih berkas legalitas">
+                  {docItems.map((doc) => {
+                    const isSelected = kycPreviewDoc === doc.key;
+                    const hasFile = Boolean(doc.url);
+                    return (
+                      <button
+                        key={doc.key}
+                        type="button"
+                        role="tab"
+                        aria-selected={isSelected}
+                        onClick={() => {
+                          setKycPreviewDoc(doc.key);
+                          setKycImgError(false);
+                        }}
+                        className={`p-2.5 rounded-xl border text-left transition space-y-1 ${
+                          isSelected
+                            ? 'bg-[#234B24] text-white border-[#234B24] shadow-xs'
+                            : 'bg-[#F6F3EC] text-[#1B1F1A] border-[#CFD8BE] hover:border-[#234B24]/40'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span
+                            className={`text-[9px] font-bold uppercase tracking-wide ${
+                              isSelected ? 'text-white/75' : 'text-[#4A5248]'
                             }`}
                           >
-                            {docKey === 'ktp' ? 'e-KTP' : docKey === 'sk' ? 'SK Pokdarwis' : 'Sertifikat'}
-                          </button>
-                        );
-                      })}
+                            {doc.stepLabel.split(' · ')[0]}
+                          </span>
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[9px] font-extrabold ${
+                              hasFile
+                                ? isSelected
+                                  ? 'bg-white/20 text-white'
+                                  : 'bg-[#1E9E5A]/15 text-[#166534]'
+                                : isSelected
+                                  ? 'bg-amber-400/25 text-amber-100'
+                                  : 'bg-amber-100 text-amber-800'
+                            }`}
+                          >
+                            {hasFile ? 'Ada' : 'Kosong'}
+                          </span>
+                        </div>
+                        <div className="font-extrabold text-[11px] truncate">{doc.shortTitle}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Header Metadata Berkas Aktif + Tombol Buka Penuh */}
+                <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE]">
+                  <div className="min-w-0">
+                    <div className="font-bold text-[#1B1F1A] truncate">{activeDoc.fullTitle}</div>
+                    <div className="text-[11px] text-[#4A5248] truncate">{activeDoc.requirement}</div>
+                  </div>
+                  {activeDoc.url ? (
+                    <a
+                      href={activeDoc.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-[#234B24]/5 border border-[#234B24]/20 text-[#234B24] text-[11px] font-bold inline-flex items-center gap-1 shrink-0 transition"
+                    >
+                      <ExternalLink className="w-3 h-3" />
+                      <span>Buka Penuh</span>
+                    </a>
+                  ) : (
+                    <span className="px-2.5 py-1 rounded-lg bg-amber-100 text-amber-800 text-[10px] font-bold shrink-0">
+                      Belum Diunggah
+                    </span>
+                  )}
+                </div>
+
+                {/* Kanvas Pratinjau Visual Dokumen */}
+                <div className="rounded-2xl overflow-hidden border border-[#234B24]/15 bg-[#F6F3EC]/60 h-[260px] sm:h-[300px] flex items-center justify-center">
+                  {activeDoc.url && !kycImgError ? (
+                    <img
+                      src={activeDoc.url}
+                      alt={activeDoc.fullTitle}
+                      onError={() => setKycImgError(true)}
+                      className="w-full h-full object-contain bg-white p-2"
+                    />
+                  ) : (
+                    <div className="p-6 text-center space-y-2 max-w-xs">
+                      <div className="w-11 h-11 rounded-2xl bg-white border border-[#CFD8BE] flex items-center justify-center mx-auto">
+                        <FileText className="w-5 h-5 text-[#4A5248]" />
+                      </div>
+                      <p className="text-xs font-extrabold text-[#1B1F1A]">{activeDoc.fullTitle}</p>
+                      <p className="text-[11px] text-[#4A5248] leading-relaxed">
+                        {activeDoc.url
+                          ? 'Pratinjau gambar tidak dapat dimuat langsung di browser. Gunakan tombol "Buka Penuh" di atas untuk memeriksa berkas asli.'
+                          : 'Penyelenggara belum mengunggah berkas ini. Admin dapat meminta kelengkapan sebelum menyetujui.'}
+                      </p>
+                    </div>
+                  )}
+                </div>
+
+                {/* Catatan Pemeriksaan / Kelengkapan KYC */}
+                {org.notes && (
+                  <div className="p-3 rounded-xl bg-[#F6F3EC]/70 border border-[#CFD8BE] flex items-start gap-2.5">
+                    <AlertCircle className="w-4 h-4 text-[#234B24] shrink-0 mt-0.5" />
+                    <div className="min-w-0">
+                      <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#234B24] block">
+                        Catatan Pemeriksaan Berkas
+                      </span>
+                      <p className="text-[11px] text-[#4A5248] mt-0.5 leading-relaxed">
+                        {org.notes}
+                      </p>
                     </div>
                   </div>
-
-                  <div className="rounded-2xl overflow-hidden border border-[#234B24]/15 bg-[#1B1F1A]/5 min-h-[180px] flex items-center justify-center">
-                    {activeDoc.url && !kycImgError ? (
-                      <img
-                        src={activeDoc.url}
-                        alt={activeDoc.label}
-                        onError={() => setKycImgError(true)}
-                        className="w-full max-h-64 object-contain bg-white"
-                      />
-                    ) : (
-                      <div className="p-6 text-center space-y-1.5">
-                        <FileText className="w-8 h-8 text-[#5A655A] mx-auto opacity-60" />
-                        <p className="text-xs font-bold text-[#1B1F1A]">{activeDoc.label}</p>
-                        <p className="text-[11px] text-[#5A655A]">
-                          {activeDoc.url
-                            ? 'Pratinjau gambar tidak dapat dimuat (berkas terarsip di server).'
-                            : 'Dokumen belum diunggah oleh penyelenggara.'}
-                        </p>
-                      </div>
-                    )}
-                  </div>
-                </div>
+                )}
               </section>
 
-              {/* SEKSI 2: 5 INFORMASI PROFIL PUBLIK (BERNOMOR URUT 1-5 TANPA LONCAT) */}
-              <section className="bg-white rounded-2xl p-4 sm:p-5 border border-[#234B24]/10 space-y-3">
-                <div className="flex items-center justify-between gap-2 border-b border-[#234B24]/8 pb-3">
-                  <div>
-                    <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#234B24] block">
-                      Seksi 2 · Profil Terbuka untuk Wisatawan
-                    </span>
-                    <h4 className="text-sm font-extrabold text-[#1B1F1A]">
-                      5 Informasi Profil Publik Penyelenggara
+              {/* KOLOM KANAN: RINGKASAN KELAYAKAN INTERNAL + 5 PROFIL PUBLIK */}
+              <div className="lg:col-span-5 space-y-4">
+                {/* Ringkasan Status Validasi (Jujur sesuai status sebenarnya) */}
+                <section className="bg-white rounded-2xl p-4 border border-[#234B24]/12 space-y-3">
+                  <div className="flex items-center justify-between gap-2 border-b border-[#234B24]/8 pb-2.5">
+                    <h4 className="text-xs font-extrabold uppercase tracking-wider text-[#234B24]">
+                      Ringkasan Kelayakan KYC
                     </h4>
+                    <span className="text-[10px] font-bold text-[#4A5248]">
+                      Khusus Admin
+                    </span>
                   </div>
-                  <StatusBadge tone="brand">5 Kriteria</StatusBadge>
-                </div>
 
-                <ol className="divide-y divide-[#234B24]/8">
-                  {publicCriteria.map((item) => (
-                    <li key={item.no} className="py-2.5 flex items-start gap-3">
-                      <span className="w-6 h-6 rounded-full bg-[#234B24]/10 text-[#234B24] text-[11px] font-extrabold flex items-center justify-center shrink-0 mt-0.5">
-                        {item.no}
-                      </span>
+                  <div className="space-y-2">
+                    <div className="p-2.5 rounded-xl bg-[#F6F3EC] border border-[#234B24]/10 flex items-start gap-2.5">
+                      {org.doc_ktp_url && org.status === 'Terverifikasi' ? (
+                        <CheckCircle2 className="w-4 h-4 text-[#1E9E5A] shrink-0 mt-0.5" />
+                      ) : (
+                        <Clock className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                      )}
                       <div className="min-w-0">
-                        <strong className="text-[#1B1F1A] block">{item.title}</strong>
-                        <span className="text-[#4A5248] text-[11px] leading-relaxed block mt-0.5">
-                          {item.value}
+                        <strong className="text-[#1B1F1A] block">Identitas e-KTP</strong>
+                        <span className="text-[11px] text-[#4A5248] block">
+                          {org.doc_ktp_url
+                            ? org.status === 'Terverifikasi'
+                              ? org.ktp_status || 'e-KTP terverifikasi admin'
+                              : 'Berkas e-KTP terunggah — menunggu verifikasi admin'
+                            : 'Berkas e-KTP belum diunggah'}
                         </span>
                       </div>
-                    </li>
-                  ))}
-                </ol>
-              </section>
+                    </div>
+
+                    <div className="p-2.5 rounded-xl bg-[#F6F3EC] border border-[#234B24]/10 flex items-start gap-2.5">
+                      {missingDocNames.length === 0 ? (
+                        <CheckCircle2 className="w-4 h-4 text-[#1E9E5A] shrink-0 mt-0.5" />
+                      ) : (
+                        <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                      )}
+                      <div className="min-w-0">
+                        <strong className="text-[#1B1F1A] block">Kelengkapan Lampiran</strong>
+                        <span className="text-[11px] text-[#4A5248] block">
+                          {missingDocNames.length === 0
+                            ? 'Semua berkas (e-KTP, SK, Sertifikat) telah diunggah.'
+                            : `Belum melampirkan: ${missingDocNames.join(' & ')}.`}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </section>
+
+                {/* SEKSI 2: 5 INFORMASI PROFIL PUBLIK */}
+                <section className="bg-white rounded-2xl p-4 border border-[#234B24]/12 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 border-b border-[#234B24]/8 pb-2.5">
+                    <div>
+                      <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#234B24] block">
+                        Seksi 2 · Profil Publik Wisatawan
+                      </span>
+                      <h4 className="text-xs font-extrabold text-[#1B1F1A]">
+                        5 Informasi Profil Penyelenggara
+                      </h4>
+                    </div>
+                    <StatusBadge tone="brand">5 Poin</StatusBadge>
+                  </div>
+
+                  <ol className="divide-y divide-[#234B24]/8">
+                    {publicCriteria.map((item) => (
+                      <li key={item.no} className="py-2 flex items-start gap-2.5">
+                        <span className="w-5 h-5 rounded-full bg-[#234B24]/10 text-[#234B24] text-[10px] font-extrabold flex items-center justify-center shrink-0 mt-0.5">
+                          {item.no}
+                        </span>
+                        <div className="min-w-0">
+                          <strong className="text-[#1B1F1A] text-[11px] block">{item.title}</strong>
+                          <span className="text-[#4A5248] text-[11px] leading-snug block mt-0.5">
+                            {item.value}
+                          </span>
+                        </div>
+                      </li>
+                    ))}
+                  </ol>
+                </section>
+              </div>
             </div>
           </ModalShell>
         );

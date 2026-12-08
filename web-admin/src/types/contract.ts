@@ -749,6 +749,10 @@ export interface UserProfileExperience {
   level_name: AdventurerLevelName | string;
   visited_count: number;
   approved_proposals?: number;
+  review_report_count?: number;
+  hosted_trips_count?: number;
+  contributor_tier?: string;
+  origin?: string;
   total_trips: number;
   total_xp: number;
   last_active_at: string;
@@ -1008,6 +1012,31 @@ export interface RegencyHeatmapData {
   wa_leads_count: number;
   personal_visitors_est?: number;
   group_visitors_est?: number;
+}
+
+// Distribusi Asal Wisatawan Dispar Sumbar (GET /api/v1/analytics/dispar/visitor-origins)
+export interface VisitorOriginProvinceItem {
+  id: string;
+  name: string;
+  total_users: number;
+}
+
+export interface VisitorOriginCityItem {
+  id: string;
+  name: string;
+  province_id: string;
+  province_name: string;
+  total_users: number;
+}
+
+export interface DisparVisitorOriginsData {
+  total_registered_users: number;
+  total_with_origin: number;
+  unspecified_count: number;
+  sumbar_count: number;
+  outside_sumbar_count: number;
+  by_province: VisitorOriginProvinceItem[];
+  by_city: VisitorOriginCityItem[];
 }
 
 export interface BenchmarkRunResult {

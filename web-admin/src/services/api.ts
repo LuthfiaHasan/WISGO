@@ -18,6 +18,7 @@ import {
   DestinationClosureReportCategory,
   DestinationReview,
   DestinationTrail,
+  DisparVisitorOriginsData,
   EmergencyContact,
   HazardAlert,
   HazardSeverity,
@@ -43,6 +44,8 @@ import {
   UserProfileExperience,
   UserShareCard,
   VerifyUserXPPayload,
+  VisitorOriginCityItem,
+  VisitorOriginProvinceItem,
 } from '../types/contract';
 import { toDestinationSlug } from '../data/mockDestinations';
 import {
@@ -1845,4 +1848,96 @@ export async function fetchDestinationReviewsWithBridge(): Promise<{
   );
 
   return { reviews: merged, online: onlineAny };
+}
+
+// ============================================================================
+// 13. ANALITIK DISTRIBUSI ASAL WISATAWAN DISPAR (GET /analytics/dispar/visitor-origins)
+// ============================================================================
+export const EMPTY_DISPAR_VISITOR_ORIGINS: DisparVisitorOriginsData = {
+  total_registered_users: 0,
+  total_with_origin: 0,
+  unspecified_count: 0,
+  sumbar_count: 0,
+  outside_sumbar_count: 0,
+  by_province: [],
+  by_city: [],
+};
+
+export async function fetchDisparVisitorOriginsWithBridge(): Promise<{
+  data: DisparVisitorOriginsData;
+  syncedRemote: boolean;
+  message?: string;
+}> {
+  try {
+    const res = await apiClient.get<{
+      status?: string;
+      message?: string;
+      data?: Partial<DisparVisitorOriginsData> | null;
+    }>('/analytics/dispar/visitor-origins', { timeout: 6000 });
+
+    const payload = res.data?.data;
+    if (res.status >= 200 && res.status < 300 && payload && typeof payload === 'object') {
+      const rawProvinces = Array.isArray(payload.by_province) ? payload.by_province : [];
+      const rawCities = Array.isArray(payload.by_city) ? payload.by_city : [];
+
+      const by_province: VisitorOriginProvinceItem[] = rawProvinces
+        .filter((item): item is VisitorOriginProvinceItem => Boolean(item && item.name))
+        .map((item) => ({
+          id: String(item.id ?? ''),
+          name: String(item.name ?? ''),
+          total_users: Math.max(0, Number(item.total_users ?? 0) || 0),
+        }));
+
+      const by_city: VisitorOriginCityItem[] = rawCities
+        .filter((item): item is VisitorOriginCityItem => Boolean(item && item.name))
+        .map((item) => ({
+          id: String(item.id ?? ''),
+          name: String(item.name ?? ''),
+          province_id: String(item.province_id ?? ''),
+          province_name: String(item.province_name ?? ''),
+          total_users: Math.max(0, Number(item.total_users ?? 0) || 0),
+        }));
+
+      const sumbar_count = Math.max(0, Number(payload.sumbar_count ?? 0) || 0);
+      const outside_sumbar_count = Math.max(0, Number(payload.outside_sumbar_count ?? 0) || 0);
+      const total_with_origin = Math.max(
+        0,
+        Number(payload.total_with_origin ?? sumbar_count + outside_sumbar_count) || 0
+      );
+      const unspecified_count = Math.max(0, Number(payload.unspecified_count ?? 0) || 0);
+      const total_registered_users = Math.max(
+        total_with_origin + unspecified_count,
+        Number(payload.total_registered_users ?? 0) || 0
+      );
+
+      return {
+        data: {
+          total_registered_users,
+          total_with_origin,
+          unspecified_count,
+          sumbar_count,
+          outside_sumbar_count,
+          by_province,
+          by_city,
+        },
+        syncedRemote: true,
+        message: res.data?.message,
+      };
+    }
+
+    return {
+      data: { ...EMPTY_DISPAR_VISITOR_ORIGINS },
+      syncedRemote: false,
+      message: 'Respons distribusi asal wisatawan belum tersedia dari server.',
+    };
+  } catch (err) {
+    return {
+      data: { ...EMPTY_DISPAR_VISITOR_ORIGINS },
+      syncedRemote: false,
+      message: extractApiErrorMessage(
+        err,
+        'Endpoint /api/v1/analytics/dispar/visitor-origins belum dapat dijangkau (mode offline).'
+      ),
+    };
+  }
 }
