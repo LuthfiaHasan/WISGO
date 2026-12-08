@@ -316,17 +316,12 @@ void main() {
 
       await fillValidProposalForm(tester);
 
-      // Pilih kategori, estimasi biaya, & indikator medan
+      // Pilih kategori & indikator medan
       final catChip = find.text('Alam & Geopark');
       await tester.ensureVisible(catChip);
       await tester.pumpAndSettle();
       await tester.tap(catChip);
       await tester.pumpAndSettle();
-
-      final costField = find.byKey(const Key('field_estimated_cost'));
-      await tester.ensureVisible(costField);
-      await tester.pumpAndSettle();
-      await tester.enterText(costField, '15000');
 
       // Pilih tambahan pill Akses Kendaraan (multi-select FE-1: default 'Mobil Pribadi' + 'Bus Pariwisata')
       final busPill = find.text('Bus Pariwisata');
@@ -373,7 +368,7 @@ void main() {
         equals('https://cdn.wisgo.id/uploads/talang-asri.png'),
       );
       expect(payload['category'], equals('Alam & Geopark'));
-      expect(payload['estimated_cost'], equals(15000));
+      expect(payload['estimated_cost'], equals(0));
       expect(
         payload['tips_menjaga'],
         equals('Bawa pulang sampah dan jangan merusak ekosistem air terjun.'),
