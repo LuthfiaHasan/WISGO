@@ -63,10 +63,20 @@ type VerifyOpenTripRequest struct {
 	AdminID         string `json:"admin_id"`
 }
 
-// AdminOpenTripModerationItem item daftar moderasi Open Trip + dokumen KYC Host khusus Admin RBAC
+// AdminOpenTripModerationItem item daftar moderasi Open Trip + dokumen KYC Host + ringkasan escrow/peserta khusus Admin RBAC
 type AdminOpenTripModerationItem struct {
-	Trip models.SharedTrip            `json:"trip"`
-	KYC  *models.OpenTripOrganizerKYC `json:"kyc,omitempty"`
+	Trip            models.SharedTrip            `json:"trip"`
+	KYC             *models.OpenTripOrganizerKYC `json:"kyc,omitempty"`
+	EscrowAmountIDR float64                      `json:"escrow_amount_idr"`
+	EscrowStatus    string                       `json:"escrow_status"`
+	Participants    []models.OpenTripParticipant `json:"participants"`
+}
+
+// AdminOpenTripPaymentItem item rekap transaksi pembayaran Open Trip untuk dashboard Web Admin
+type AdminOpenTripPaymentItem struct {
+	models.OpenTripPayment
+	TripTitle        string `json:"trip_title"`
+	DestinationRoute string `json:"destination_route"`
 }
 
 // UploadKYCDocumentResponse respon upload file KTP/Lisensi Host (Supabase Storage / Private Disk)
@@ -84,15 +94,20 @@ type DeleteSharedTripRequest struct {
 
 // UpdateSharedTripRequest payload pembaruan Open Trip oleh Host (PUT /api/v1/community/shared-trips/:id)
 type UpdateSharedTripRequest struct {
-	UserID           string   `json:"user_id"`
-	Title            string   `json:"title"`
-	DestinationID    string   `json:"destination_id"`
-	Category         string   `json:"category"`
-	DestinationRoute string   `json:"destination_route"`
-	DepartureDate    string   `json:"departure_date"`
-	AvailableSeats   *int     `json:"available_seats"`
-	CostPerPerson    *float64 `json:"cost_per_person"`
-	ContactWA        string   `json:"contact_wa"`
+	UserID              string   `json:"user_id"`
+	Title               string   `json:"title"`
+	DestinationID       string   `json:"destination_id"`
+	Category            string   `json:"category"`
+	DestinationRoute    string   `json:"destination_route"`
+	DepartureDate       string   `json:"departure_date"`
+	AvailableSeats      *int     `json:"available_seats"`
+	CostPerPerson       *float64 `json:"cost_per_person"`
+	ContactWA           string   `json:"contact_wa"`
+	MeetingPointName    *string  `json:"meeting_point_name"`
+	MeetingPointAddress *string  `json:"meeting_point_address"`
+	MeetingPointLat     *float64 `json:"meeting_point_lat"`
+	MeetingPointLng     *float64 `json:"meeting_point_lng"`
+	GoogleMapsURL       *string  `json:"google_maps_url"`
 }
 
 // SharedTripDetailResponse payload respon GET /api/v1/community/shared-trips/:id
@@ -249,11 +264,13 @@ type UpdateCommunityCategoryRequest struct {
 
 // CreateOpenTripPaymentRequest payload checkout pembayaran Open Trip (POST /api/v1/community/shared-trips/:id/payments)
 type CreateOpenTripPaymentRequest struct {
-	UserID        string `json:"user_id"`
-	FullName      string `json:"full_name"`
-	PhoneNumber   string `json:"phone_number"`
-	Seats         *int   `json:"seats"`
-	PaymentMethod string `json:"payment_method"`
+	UserID           string `json:"user_id"`
+	FullName         string `json:"full_name"`
+	PhoneNumber      string `json:"phone_number"`
+	EmergencyContact string `json:"emergency_contact"`
+	SpecialNotes     string `json:"special_notes"`
+	Seats            *int   `json:"seats"`
+	PaymentMethod    string `json:"payment_method"`
 }
 
 // ConfirmOpenTripPaymentRequest payload konfirmasi pembayaran simulasi -> ESCROW_LOCKED
