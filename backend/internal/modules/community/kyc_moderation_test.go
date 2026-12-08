@@ -3,6 +3,9 @@ package community
 import (
 	"bytes"
 	"encoding/json"
+	"image"
+	"image/color"
+	"image/jpeg"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -37,8 +40,12 @@ func TestOpenTripKYCUploadCreatePendingAndAdminVerify(t *testing.T) {
 		t.Fatalf("Expected 400 for non-image KYC file, got %d: %s", wBad.Code, wBad.Body.String())
 	}
 
-	// 2. Upload JPEG minimal valid (magic bytes JPEG)
-	validJPEG := []byte{0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 'J', 'F', 'I', 'F', 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0xFF, 0xD9}
+	// 2. Upload JPEG valid asli (terdekode & terkompresi ulang aman tanpa EXIF)
+	img := image.NewRGBA(image.Rect(0, 0, 16, 16))
+	img.SetRGBA(0, 0, color.RGBA{30, 64, 175, 255})
+	var jpegBuf bytes.Buffer
+	_ = jpeg.Encode(&jpegBuf, img, &jpeg.Options{Quality: 85})
+	validJPEG := jpegBuf.Bytes()
 	var goodBuf bytes.Buffer
 	goodW := multipart.NewWriter(&goodBuf)
 	_ = goodW.WriteField("doc_type", "ktp")
@@ -151,8 +158,8 @@ func TestOpenTripKYCUploadCreatePendingAndAdminVerify(t *testing.T) {
 	reqFile.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
 	wFile := httptest.NewRecorder()
 	r.ServeHTTP(wFile, reqFile)
-	if wFile.Code != http.StatusOK || !bytes.Equal(wFile.Body.Bytes(), validJPEG) {
-		t.Fatalf("Expected 200 and matching JPEG bytes on admin KYC file download, got %d (%d bytes)", wFile.Code, wFile.Body.Len())
+	if wFile.Code != http.StatusOK || http.DetectContentType(wFile.Body.Bytes()) != "image/jpeg" {
+		t.Fatalf("Expected 200 and valid re-encoded JPEG bytes on admin KYC file download, got %d (%d bytes, mime=%s)", wFile.Code, wFile.Body.Len(), http.DetectContentType(wFile.Body.Bytes()))
 	}
 
 	// 7. Reject tanpa alasan -> 400; Approve oleh Admin -> 200 APPROVED

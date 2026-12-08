@@ -5,6 +5,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/common"
+	"github.com/LuthfiaHasan/WISGO/backend/internal/middleware"
 )
 
 // Handler menangani request HTTP untuk domain Analitik Eksekutif Dispar Sumbar (Gin Framework)
@@ -19,14 +20,14 @@ func NewHandler(service Service) *Handler {
 
 // RegisterRoutes mendaftarkan rute analitik ke Gin RouterGroup
 func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
-	rg.GET("/analytics/dispar/summary", h.GetDisparAnalyticsSummary)
+	rg.GET("/analytics/dispar/summary", middleware.RequireRoles("admin_dispar", "pokdarwis"), h.GetDisparAnalyticsSummary)
 }
 
 // GetDisparAnalyticsSummary menangani GET /api/v1/analytics/dispar/summary
 func (h *Handler) GetDisparAnalyticsSummary(c *gin.Context) {
 	summary, err := h.service.GetDisparAnalyticsSummary()
 	if err != nil {
-		common.Error(c, http.StatusInternalServerError, err.Error())
+		common.LogAndRespondInternalError(c, "Gagal memuat ringkasan analitik eksekutif.", err)
 		return
 	}
 

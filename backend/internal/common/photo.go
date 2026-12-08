@@ -3,6 +3,7 @@ package common
 import (
 	"encoding/base64"
 	"errors"
+	"net/http"
 	"strings"
 )
 
@@ -22,6 +23,7 @@ var allowedImageDataURIPrefixes = []string{
 }
 
 // ValidatePhotoURL memvalidasi URL publik (http/https/relative) atau Data URI gambar Base64
+// disertai pengecekan magic-byte konten asli (anti SVG/HTML polyglot XSS).
 func ValidatePhotoURL(photoURL string, maxDataURILen int, allowEmpty bool) error {
 	trimmed := strings.TrimSpace(photoURL)
 	if trimmed == "" {
@@ -34,7 +36,10 @@ func ValidatePhotoURL(photoURL string, maxDataURILen int, allowEmpty bool) error
 	lower := strings.ToLower(trimmed)
 	if strings.HasPrefix(lower, "http://") ||
 		strings.HasPrefix(lower, "https://") ||
-		strings.HasPrefix(lower, "/") {
+		(strings.HasPrefix(lower, "/") && !strings.HasPrefix(lower, "//")) {
+		if err := ValidateSafeMediaURL(trimmed); err != nil {
+			return ErrPhotoInvalidFormat
+		}
 		return nil
 	}
 
@@ -52,7 +57,12 @@ func ValidatePhotoURL(photoURL string, maxDataURILen int, allowEmpty bool) error
 				return ErrPhotoInvalidFormat
 			}
 			decoded, err := base64.StdEncoding.DecodeString(encoded)
-			if err != nil || len(decoded) == 0 {
+			if err != nil || len(decoded) < 12 {
+				return ErrPhotoInvalidFormat
+			}
+			// Verifikasi magic bytes asli (menolak SVG/HTML/JS yang menyamar jadi data:image/png)
+			detected := strings.ToLower(http.DetectContentType(decoded))
+			if detected != "image/jpeg" && detected != "image/png" && detected != "image/webp" {
 				return ErrPhotoInvalidFormat
 			}
 			return nil

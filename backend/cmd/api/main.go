@@ -7,6 +7,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/LuthfiaHasan/WISGO/backend/internal/common"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/config"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/database"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/middleware"
@@ -33,9 +34,13 @@ func setupRouter(cfg *config.Config) *gin.Engine {
 	r := gin.Default()
 	r.Use(middleware.CORSMiddleware())
 	r.Use(middleware.SecurityHeadersAndGuardMiddleware())
-	r.Static("/uploads", "./uploads")
+	uploadsGroup := r.Group("/uploads")
+	uploadsGroup.Use(middleware.UploadsSandboxMiddleware())
+	uploadsGroup.Static("/", "./uploads")
 
 	db := database.GetDB()
+	middleware.RefreshTestPresetTokens()
+	common.ConfigureSecureLogger(cfg.LogEncryptionKey, db, "logs/encrypted_errors.log")
 	r.Use(middleware.TelemetryAuditMiddleware(db))
 
 	// Health Check
@@ -161,7 +166,11 @@ func setupRouter(cfg *config.Config) *gin.Engine {
 	} else {
 		authRepo = auth.NewRepository()
 	}
-	authService := auth.NewService(authRepo)
+	authService := auth.NewService(authRepo, cfg.Environment != "production")
+	middleware.SetTokenRevocationChecker(authService.IsTokenJTIRevoked)
+	if err := authService.EnsureBootstrapAdmin(cfg.AdminBootstrapEmail, cfg.AdminBootstrapPassword); err != nil {
+		log.Printf("[Auth WARN] Gagal inisialisasi akun admin bootstrap: %v", err)
+	}
 	authHandler := auth.NewHandler(authService)
 	authHandler.RegisterRoutes(v1)
 

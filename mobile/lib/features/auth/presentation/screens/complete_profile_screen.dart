@@ -1,14 +1,17 @@
 import 'package:flutter/material.dart';
+import '../../../../core/localization/app_locale.dart';
 import '../../../../core/models/user_profile.dart';
 import '../../../../core/services/api_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/wisgo_logo.dart';
 import '../../../saved/presentation/screens/saved_places_screen.dart';
 import '../../services/auth_session.dart';
+import '../../services/indonesia_region_service.dart';
 import '../widgets/emergency_contact_card.dart';
+import '../widgets/indonesia_region_picker.dart';
 
-/// Layar Lengkapi Profil Awal setelah OTP berhasil (Seragam dengan Edit Profil)
-/// Field: Nama Lengkap (wajib), Kota Asal, Email (opsional), Kategori Wisatawan, & Card Kontak Darurat (+62).
+/// Layar Lengkapi Profil Awal setelah OTP berhasil (Seragam dengan Ganti Profil)
+/// Field: Nama Lengkap (wajib), Wilayah Asal (Provinsi -> Kota/Kabupaten), Email (opsional), & Card Kontak Darurat (+62).
 /// Pengguna juga dapat memilih "Lewati dulu" dan melengkapinya sendiri di Tab Profil.
 class CompleteProfileScreen extends StatefulWidget {
   const CompleteProfileScreen({
@@ -26,13 +29,16 @@ class CompleteProfileScreen extends StatefulWidget {
 
 class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
   final TextEditingController _nameController = TextEditingController();
-  final TextEditingController _originController = TextEditingController(
-    text: 'Padang, Sumatera Barat',
-  );
   final TextEditingController _emailController = TextEditingController();
   final TextEditingController _emergencyNameController = TextEditingController();
   final TextEditingController _emergencyPhoneDigitsController =
       TextEditingController();
+
+  late IndonesiaProvince _selectedProvince;
+  late IndonesiaCity _selectedCity;
+  List<IndonesiaProvince> _provinces = const [];
+  List<IndonesiaCity> _cities = const [];
+  bool _isLoadingRegions = false;
 
   String? _errorText;
   bool _isSaving = false;
@@ -41,9 +47,13 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
   void initState() {
     super.initState();
     final session = AuthSession.instance;
-    if (session.userOrigin.trim().isNotEmpty) {
-      _originController.text = session.userOrigin.trim();
-    }
+    final rawOrigin = session.userOrigin.trim().isNotEmpty
+        ? session.userOrigin.trim()
+        : 'Kota Padang, Sumatera Barat';
+    final resolved =
+        IndonesiaRegionService.instance.resolveInitialSelection(rawOrigin);
+    _selectedProvince = resolved.province;
+    _selectedCity = resolved.city;
     if (session.userEmail.trim().isNotEmpty) {
       _emailController.text = session.userEmail.trim();
     }
@@ -54,12 +64,86 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
       _emergencyPhoneDigitsController.text =
           extractIndonesianLocalDigits(session.emergencyContactPhone);
     }
+    _loadInitialRegions();
+  }
+
+  Future<void> _loadInitialRegions() async {
+    setState(() => _isLoadingRegions = true);
+    final provs = await IndonesiaRegionService.instance.getProvinces();
+    final cities =
+        await IndonesiaRegionService.instance.getCities(_selectedProvince.id);
+    if (!mounted) return;
+    setState(() {
+      _provinces = provs;
+      _cities = cities;
+      if (!_cities.any((c) => c.id == _selectedCity.id) && _cities.isNotEmpty) {
+        _selectedCity = _cities.first;
+      }
+      _isLoadingRegions = false;
+    });
+  }
+
+  Future<void> _openProvincePicker() async {
+    final list = _provinces.isNotEmpty
+        ? _provinces
+        : await IndonesiaRegionService.instance.getProvinces();
+    if (!mounted) return;
+
+    final chosen = await showIndonesiaRegionPickerSheet<IndonesiaProvince>(
+      context,
+      title: AppLocale.tr('Pilih Provinsi', 'Select Province'),
+      searchHint: AppLocale.tr('Cari nama provinsi…', 'Search province…'),
+      items: list,
+      selectedId: _selectedProvince.id,
+      idOf: (p) => p.id,
+      labelOf: (p) => p.name,
+      badgeOf: (p) => p.id == '13' ? 'WISGO' : null,
+    );
+
+    if (chosen == null || chosen.id == _selectedProvince.id || !mounted) return;
+
+    setState(() {
+      _selectedProvince = chosen;
+      _isLoadingRegions = true;
+    });
+
+    final nextCities = await IndonesiaRegionService.instance.getCities(chosen.id);
+    if (!mounted) return;
+    setState(() {
+      _cities = nextCities;
+      if (nextCities.isNotEmpty) {
+        _selectedCity = nextCities.first;
+      }
+      _isLoadingRegions = false;
+    });
+  }
+
+  Future<void> _openCityPicker() async {
+    final list = _cities.isNotEmpty
+        ? _cities
+        : await IndonesiaRegionService.instance.getCities(_selectedProvince.id);
+    if (!mounted) return;
+
+    final chosen = await showIndonesiaRegionPickerSheet<IndonesiaCity>(
+      context,
+      title: AppLocale.tr(
+        'Pilih Kota / Kabupaten (${_selectedProvince.name})',
+        'Select City / Regency (${_selectedProvince.name})',
+      ),
+      searchHint: AppLocale.tr('Cari kota atau kabupaten…', 'Search city or regency…'),
+      items: list,
+      selectedId: _selectedCity.id,
+      idOf: (c) => c.id,
+      labelOf: (c) => c.name,
+    );
+
+    if (chosen == null || !mounted) return;
+    setState(() => _selectedCity = chosen);
   }
 
   @override
   void dispose() {
     _nameController.dispose();
-    _originController.dispose();
     _emailController.dispose();
     _emergencyNameController.dispose();
     _emergencyPhoneDigitsController.dispose();
@@ -74,9 +158,7 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
       return;
     }
 
-    final resolvedOrigin = _originController.text.trim().isEmpty
-        ? 'Padang, Sumatera Barat'
-        : _originController.text.trim();
+    final resolvedOrigin = '${_selectedCity.name}, ${_selectedProvince.name}';
     final resolvedEmail = _emailController.text.trim();
     final resolvedEmergencyName = _emergencyNameController.text.trim();
     final formattedEmergencyPhone = formatIndonesianPhone(
@@ -127,6 +209,10 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
       origin: (serverUser?.origin.trim().isNotEmpty ?? false)
           ? serverUser!.origin.trim()
           : resolvedOrigin,
+      provinceId: _selectedProvince.id,
+      provinceName: _selectedProvince.name,
+      cityId: _selectedCity.id,
+      cityName: _selectedCity.name,
       email: (serverUser?.email.trim().isNotEmpty ?? false)
           ? serverUser!.email.trim()
           : resolvedEmail,
@@ -314,12 +400,25 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
                     ),
                     const SizedBox(height: 12),
 
-                    _buildLabel('Kota Asal'),
-                    const SizedBox(height: 5),
-                    _buildInput(
-                      controller: _originController,
-                      hint: 'Masukkan kota asal Anda',
-                      icon: Icons.location_on_outlined,
+                    _buildLabel(AppLocale.tr('Wilayah Asal', 'Home Region')),
+                    const SizedBox(height: 6),
+                    RegionSelectorField(
+                      label: AppLocale.tr('Provinsi', 'Province'),
+                      value: _selectedProvince.name,
+                      icon: Icons.map_outlined,
+                      backgroundColor: AppColors.cream,
+                      compact: true,
+                      onTap: _openProvincePicker,
+                    ),
+                    const SizedBox(height: 8),
+                    RegionSelectorField(
+                      label: AppLocale.tr('Kota / Kabupaten', 'City / Regency'),
+                      value: _selectedCity.name,
+                      icon: Icons.location_city_rounded,
+                      backgroundColor: AppColors.cream,
+                      compact: true,
+                      isLoading: _isLoadingRegions,
+                      onTap: _openCityPicker,
                     ),
                     const SizedBox(height: 12),
 

@@ -116,6 +116,8 @@ func main() {
 		"migrations/000016_lockdown_supabase_rls.sql",
 		"migrations/000017_user_profile_fields.sql",
 		"migrations/000018_open_trip_create_details.sql",
+		"migrations/000019_security_auth_sessions.sql",
+		"migrations/000020_rls_complete_and_least_privilege.sql",
 	}
 
 	for _, fileRel := range migrationFiles {

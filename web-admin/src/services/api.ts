@@ -69,7 +69,8 @@ const USER_STORAGE_KEY = 'wisgo_admin_user';
 
 export const apiClient = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL || '/api/v1',
-  timeout: 8000,
+  timeout: 4000,
+  withCredentials: true,
   headers: { 'Content-Type': 'application/json' },
 });
 
@@ -82,41 +83,20 @@ apiClient.interceptors.request.use((config) => {
 });
 
 // ============================================================================
-// 1. HEALTH & OTENTIKASI ADMINISTRATOR (JWT Kompatibel Middleware BE-1 Go Gin)
+// 1. HEALTH & OTENTIKASI ADMINISTRATOR (Autentikasi Kriptografi HS256 + HttpOnly Cookie Server-Side)
 // ============================================================================
-function toBase64Url(input: string): string {
-  return btoa(unescape(encodeURIComponent(input)))
-    .replace(/\+/g, '-')
-    .replace(/\//g, '_')
-    .replace(/=+$/, '');
-}
-
-function buildBackendCompatibleJWT(claims: {
-  sub: string;
-  name: string;
-  email: string;
-  role: 'admin_dispar' | 'pokdarwis';
-}): string {
-  const header = toBase64Url(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
-  const payload = toBase64Url(
-    JSON.stringify({
-      sub: claims.sub,
-      name: claims.name,
-      email: claims.email,
-      role: claims.role,
-      iat: Math.floor(Date.now() / 1000),
-    })
-  );
-  // Signature prefix 'wisgo_sig_' divalidasi langsung oleh backend/internal/middleware/jwt.go
-  return `${header}.${payload}.wisgo_sig_admin_dispar`;
-}
-
-function isTokenBackendCompatible(token: string): boolean {
+function isRealSignedJWT(token: string): boolean {
   const parts = token.split('.');
-  if (parts.length === 3 && (parts[2].startsWith('wisgo_sig_') || parts[2].startsWith('rancakin_sig_'))) {
-    return true;
+  if (parts.length !== 3) return false;
+  // Tolak keras token lama yang memakai signature tiruan atau prefix tidak terverifikasi
+  if (
+    parts[2].startsWith('wisgo_sig_') ||
+    parts[2].startsWith('rancakin_sig_') ||
+    parts[2].startsWith('wisgo-komando-sig')
+  ) {
+    return false;
   }
-  return token.startsWith('jwt-wisgo-admin-') || token.startsWith('jwt-wisgo-pokdarwis-');
+  return parts[2].length >= 32;
 }
 
 export async function checkBackendHealth(): Promise<{ online: boolean; env?: string; database?: string }> {
@@ -142,52 +122,72 @@ export async function checkBackendHealth(): Promise<{ online: boolean; env?: str
 export async function loginAdminJWT(
   credentials: AdminAuthCredentials
 ): Promise<AdminAuthResponse> {
-  await new Promise((resolve) => setTimeout(resolve, 200));
-
   const emailLower = credentials.email.trim().toLowerCase();
-  if (!emailLower.includes('@') || credentials.password.length < 6) {
-    throw new Error('Alamat email dinas tidak valid atau kata sandi kurang dari 6 karakter.');
+  if (!emailLower.includes('@') || credentials.password.length < 8) {
+    throw new Error('Alamat email dinas tidak valid atau kata sandi kurang dari 8 karakter.');
   }
 
-  const backendRole: 'admin_dispar' | 'pokdarwis' =
-    credentials.role === 'pokdarwis' ? 'pokdarwis' : 'admin_dispar';
-
-  const jwtToken = buildBackendCompatibleJWT({
-    sub: 'usr-admin-dispar-01',
-    name: 'Admin Dispar Sumbar (FS-1)',
-    email: emailLower,
-    role: backendRole,
-  });
-
-  const authResponse: AdminAuthResponse = {
-    token: jwtToken,
-    expires_at: new Date(Date.now() + 12 * 3600 * 1000).toISOString(),
-    user: {
-      id: 'usr-admin-dispar-01',
-      phone_number: '6281166002026',
-      full_name: 'Administrator Utama — Dinas Pariwisata Sumbar',
-      role: backendRole,
-      jenis_input: 'web_admin',
-      email: emailLower,
-      agency: 'Pusat Komando Terpadu WISGO (Dispar Sumbar • FS-1)',
-      created_at: new Date().toISOString(),
-    },
-  };
-
-  localStorage.setItem(TOKEN_STORAGE_KEY, authResponse.token);
-  localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(authResponse.user));
-
-  // Verifikasi sesi secara non-blocking terhadap endpoint admin BE-1 jika server sedang online
   try {
-    await apiClient.get('/admin/destinations/pending', {
-      headers: { Authorization: `Bearer ${jwtToken}` },
-      timeout: 2500,
-    });
-  } catch {
-    // Tetap izinkan login dalam mode lokal offline jika backend belum dinyalakan
-  }
+    const res = await apiClient.post(
+      '/auth/admin/login',
+      {
+        email: emailLower,
+        password: credentials.password,
+      },
+      { timeout: 6000 }
+    );
 
-  return authResponse;
+    const payload = res.data?.data;
+    const token: string = payload?.token || '';
+    const rawUser = payload?.user;
+    if (!token || !rawUser || !isRealSignedJWT(token)) {
+      throw new Error('Respons autentikasi dari server tidak valid.');
+    }
+
+    const expiresInSec = Number(payload?.expires_in || 1800);
+    const backendRole: 'admin_dispar' | 'pokdarwis' =
+      rawUser.role === 'pokdarwis' ? 'pokdarwis' : 'admin_dispar';
+
+    const authResponse: AdminAuthResponse = {
+      token,
+      expires_at: new Date(Date.now() + expiresInSec * 1000).toISOString(),
+      user: {
+        id: rawUser.id,
+        phone_number: rawUser.phone_number || '',
+        full_name: rawUser.full_name || 'Administrator Dinas Pariwisata Sumbar',
+        role: backendRole,
+        jenis_input: 'web_admin',
+        email: rawUser.email || emailLower,
+        agency: 'Pusat Komando Terpadu WISGO (Dispar Sumbar)',
+        created_at: rawUser.created_at || new Date().toISOString(),
+      },
+    };
+
+    saveAdminSession(authResponse);
+    return authResponse;
+  } catch (err: unknown) {
+    if (axios.isAxiosError(err)) {
+      const serverMsg =
+        (err.response?.data as { message?: string } | undefined)?.message;
+      if (serverMsg) {
+        throw new Error(serverMsg);
+      }
+      if (!err.response) {
+        throw new Error(
+          'Tidak dapat terhubung ke server autentikasi WISGO. Pastikan backend aktif.'
+        );
+      }
+    }
+    throw err instanceof Error
+      ? err
+      : new Error('Gagal melakukan autentikasi administrator.');
+  }
+}
+
+export async function loginAdminGoogle(): Promise<AdminAuthResponse> {
+  throw new Error(
+    'Login Google SSO Admin wajib diverifikasi melalui OAuth server-side yang telah dikonfigurasi.'
+  );
 }
 
 export function saveAdminSession(session: AdminAuthResponse): void {
@@ -199,28 +199,53 @@ export function getStoredAdminSession(): AdminAuthResponse | null {
   const token = localStorage.getItem(TOKEN_STORAGE_KEY);
   const rawUser = localStorage.getItem(USER_STORAGE_KEY);
   if (!token || !rawUser) return null;
+  if (!isRealSignedJWT(token)) {
+    logoutAdminJWT();
+    return null;
+  }
   try {
     const user = JSON.parse(rawUser);
-    // Auto-upgrade token lama agar langsung lolos middleware JWT BE-1 tanpa memaksa re-login
-    if (!isTokenBackendCompatible(token)) {
-      const upgradedToken = buildBackendCompatibleJWT({
-        sub: user.id || 'usr-admin-dispar-01',
-        name: user.full_name || 'Admin Dispar Sumbar (FS-1)',
-        email: user.email || 'admin.komando@sumbarprov.go.id',
-        role: user.role === 'pokdarwis' ? 'pokdarwis' : 'admin_dispar',
-      });
-      const upgradedUser = { ...user, role: user.role === 'pokdarwis' ? 'pokdarwis' : 'admin_dispar' };
-      localStorage.setItem(TOKEN_STORAGE_KEY, upgradedToken);
-      localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(upgradedUser));
-      return { token: upgradedToken, expires_at: '', user: upgradedUser };
-    }
     return { token, expires_at: '', user };
   } catch {
     return null;
   }
 }
 
+export async function refreshAdminSession(): Promise<AdminAuthResponse | null> {
+  try {
+    const res = await apiClient.post('/auth/refresh', {}, { timeout: 5000 });
+    const payload = res.data?.data;
+    if (!payload?.token || !payload?.user || !isRealSignedJWT(payload.token)) {
+      return null;
+    }
+    const expiresInSec = Number(payload?.expires_in || 1800);
+    const session: AdminAuthResponse = {
+      token: payload.token,
+      expires_at: new Date(Date.now() + expiresInSec * 1000).toISOString(),
+      user: payload.user,
+    };
+    saveAdminSession(session);
+    return session;
+  } catch {
+    return null;
+  }
+}
+
 export function logoutAdminJWT(): void {
+  const token = localStorage.getItem(TOKEN_STORAGE_KEY);
+  // Cabut sesi di server secara asinkron (JTI revocation + hapus HttpOnly cookie)
+  void apiClient
+    .post(
+      '/auth/logout',
+      {},
+      {
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+        timeout: 3000,
+      }
+    )
+    .catch(() => {
+      // Abaikan error jaringan saat pembersihan sesi lokal
+    });
   localStorage.removeItem(TOKEN_STORAGE_KEY);
   localStorage.removeItem(USER_STORAGE_KEY);
   localStorage.removeItem('wisgo_admin_token');

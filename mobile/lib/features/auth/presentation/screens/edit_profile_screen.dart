@@ -10,6 +10,7 @@ import '../../../../core/theme/app_colors.dart';
 import '../../services/auth_session.dart';
 import '../../services/indonesia_region_service.dart';
 import '../widgets/emergency_contact_card.dart';
+import '../widgets/indonesia_region_picker.dart';
 import '../widgets/profile_photo_crop_dialog.dart';
 
 /// Halaman Penuh Ganti Profil Wisatawan WISGO
@@ -291,9 +292,9 @@ class _EditProfileScreenState extends State<EditProfileScreen>
     try {
       final picked = await _imagePicker.pickImage(
         source: source,
-        maxWidth: 1080,
-        maxHeight: 1080,
-        imageQuality: 84,
+        maxWidth: 1200,
+        maxHeight: 1200,
+        imageQuality: 88,
       );
       if (picked == null) return;
 
@@ -364,7 +365,8 @@ class _EditProfileScreenState extends State<EditProfileScreen>
         : await IndonesiaRegionService.instance.getProvinces();
     if (!mounted) return;
 
-    final chosen = await _showSearchablePickerSheet<IndonesiaProvince>(
+    final chosen = await showIndonesiaRegionPickerSheet<IndonesiaProvince>(
+      context,
       title: AppLocale.tr('Pilih Provinsi', 'Select Province'),
       searchHint: AppLocale.tr('Cari nama provinsi…', 'Search province…'),
       items: list,
@@ -398,7 +400,8 @@ class _EditProfileScreenState extends State<EditProfileScreen>
         : await IndonesiaRegionService.instance.getCities(_selectedProvince.id);
     if (!mounted) return;
 
-    final chosen = await _showSearchablePickerSheet<IndonesiaCity>(
+    final chosen = await showIndonesiaRegionPickerSheet<IndonesiaCity>(
+      context,
       title: AppLocale.tr(
         'Pilih Kota / Kabupaten (${_selectedProvince.name})',
         'Select City / Regency (${_selectedProvince.name})',
@@ -412,221 +415,6 @@ class _EditProfileScreenState extends State<EditProfileScreen>
 
     if (chosen == null || !mounted) return;
     setState(() => _selectedCity = chosen);
-  }
-
-  Future<T?> _showSearchablePickerSheet<T>({
-    required String title,
-    required String searchHint,
-    required List<T> items,
-    required String selectedId,
-    required String Function(T) idOf,
-    required String Function(T) labelOf,
-    String? Function(T)? badgeOf,
-  }) {
-    String query = '';
-    return showModalBottomSheet<T>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (sheetCtx) {
-        return StatefulBuilder(
-          builder: (ctx, setModalState) {
-            final filtered = query.trim().isEmpty
-                ? items
-                : items
-                    .where((item) => labelOf(item)
-                        .toLowerCase()
-                        .contains(query.trim().toLowerCase()))
-                    .toList();
-
-            return Container(
-              height: MediaQuery.of(ctx).size.height * 0.72,
-              decoration: const BoxDecoration(
-                color: AppColors.cream,
-                borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-              ),
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
-              child: SafeArea(
-                top: false,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Center(
-                      child: Container(
-                        width: 42,
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: AppColors.warmBorder,
-                          borderRadius: BorderRadius.circular(99),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            title,
-                            style: const TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w800,
-                              color: AppColors.ink,
-                              letterSpacing: -0.2,
-                            ),
-                          ),
-                        ),
-                        IconButton(
-                          onPressed: () => Navigator.pop(sheetCtx),
-                          icon: const Icon(
-                            Icons.close_rounded,
-                            color: AppColors.muted,
-                            size: 20,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    TextField(
-                      onChanged: (v) => setModalState(() => query = v),
-                      style: const TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.ink,
-                      ),
-                      decoration: InputDecoration(
-                        hintText: searchHint,
-                        hintStyle: const TextStyle(
-                          fontSize: 13,
-                          color: AppColors.muted,
-                        ),
-                        prefixIcon: const Icon(
-                          Icons.search_rounded,
-                          size: 19,
-                          color: AppColors.forest,
-                        ),
-                        filled: true,
-                        fillColor: AppColors.bgCard,
-                        isDense: true,
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 11,
-                        ),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(14),
-                          borderSide: const BorderSide(color: AppColors.warmBorder),
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(14),
-                          borderSide: const BorderSide(color: AppColors.warmBorder),
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(14),
-                          borderSide: const BorderSide(
-                            color: AppColors.forest,
-                            width: 1.4,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Expanded(
-                      child: filtered.isEmpty
-                          ? Center(
-                              child: Text(
-                                AppLocale.tr(
-                                  'Wilayah tidak ditemukan.',
-                                  'Region not found.',
-                                ),
-                                style: const TextStyle(
-                                  fontSize: 13,
-                                  color: AppColors.muted,
-                                ),
-                              ),
-                            )
-                          : ListView.separated(
-                              itemCount: filtered.length,
-                              separatorBuilder: (_, __) => const SizedBox(height: 6),
-                              itemBuilder: (_, idx) {
-                                final item = filtered[idx];
-                                final active = idOf(item) == selectedId;
-                                final badge = badgeOf?.call(item);
-                                return InkWell(
-                                  onTap: () => Navigator.pop(sheetCtx, item),
-                                  borderRadius: BorderRadius.circular(14),
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 14,
-                                      vertical: 12,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: active
-                                          ? AppColors.sage.withValues(alpha: 0.72)
-                                          : AppColors.bgCard,
-                                      borderRadius: BorderRadius.circular(14),
-                                      border: Border.all(
-                                        color: active
-                                            ? AppColors.forest.withValues(alpha: 0.45)
-                                            : AppColors.warmBorder,
-                                      ),
-                                    ),
-                                    child: Row(
-                                      children: [
-                                        Expanded(
-                                          child: Text(
-                                            labelOf(item),
-                                            style: TextStyle(
-                                              fontSize: 13.5,
-                                              fontWeight: active
-                                                  ? FontWeight.w800
-                                                  : FontWeight.w600,
-                                              color: active
-                                                  ? AppColors.forest
-                                                  : AppColors.ink,
-                                            ),
-                                          ),
-                                        ),
-                                        if (badge != null) ...[
-                                          Container(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 7,
-                                              vertical: 2,
-                                            ),
-                                            decoration: BoxDecoration(
-                                              color: AppColors.forest,
-                                              borderRadius: BorderRadius.circular(999),
-                                            ),
-                                            child: Text(
-                                              badge,
-                                              style: const TextStyle(
-                                                fontSize: 11,
-                                                fontWeight: FontWeight.w800,
-                                                color: AppColors.cream,
-                                              ),
-                                            ),
-                                          ),
-                                          const SizedBox(width: 8),
-                                        ],
-                                        if (active)
-                                          const Icon(
-                                            Icons.check_circle_rounded,
-                                            size: 18,
-                                            color: AppColors.forest,
-                                          ),
-                                      ],
-                                    ),
-                                  ),
-                                );
-                              },
-                            ),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-        );
-      },
-    );
   }
 
   void _showHelpDialog() {
@@ -907,73 +695,6 @@ class _EditProfileScreenState extends State<EditProfileScreen>
       phoneDigitsController: _emergencyPhoneDigitsCtrl,
       onChanged: () => setState(() {}),
       onInfoTap: () => showEmergencyContactInfoDialog(context),
-    );
-  }
-
-  Widget _buildRegionSelectorTile({
-    required String label,
-    required String value,
-    required IconData icon,
-    required VoidCallback onTap,
-    bool isLoading = false,
-  }) {
-    return InkWell(
-      onTap: isLoading ? null : onTap,
-      borderRadius: BorderRadius.circular(15),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        decoration: BoxDecoration(
-          color: AppColors.bgCard,
-          borderRadius: BorderRadius.circular(15),
-          border: Border.all(color: AppColors.warmBorder),
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 34,
-              height: 34,
-              decoration: BoxDecoration(
-                color: AppColors.sage.withValues(alpha: 0.78),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              alignment: Alignment.center,
-              child: Icon(icon, size: 17, color: AppColors.forest),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    label,
-                    style: const TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.muted,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    isLoading ? AppLocale.tr('Memuat wilayah…', 'Loading…') : value,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.ink,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const Icon(
-              Icons.keyboard_arrow_down_rounded,
-              color: AppColors.forest,
-              size: 22,
-            ),
-          ],
-        ),
-      ),
     );
   }
 
@@ -1395,14 +1116,14 @@ class _EditProfileScreenState extends State<EditProfileScreen>
                               ),
                             ),
                             const SizedBox(height: 8),
-                            _buildRegionSelectorTile(
+                            RegionSelectorField(
                               label: AppLocale.tr('Provinsi', 'Province'),
                               value: _selectedProvince.name,
                               icon: Icons.map_outlined,
                               onTap: _openProvincePicker,
                             ),
                             const SizedBox(height: 10),
-                            _buildRegionSelectorTile(
+                            RegionSelectorField(
                               label: AppLocale.tr('Kota / Kabupaten', 'City / Regency'),
                               value: _selectedCity.name,
                               icon: Icons.location_city_rounded,

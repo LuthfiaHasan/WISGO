@@ -57,7 +57,7 @@ func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	rg.PUT("/gamification/admin/share-templates/:id", adminOnly, h.UpdateShareTemplate)
 }
 
-// extractBearerUserID mengekstrak user_id dari Bearer token WISGO jika tersedia.
+// extractBearerUserID mengekstrak user_id dari Bearer JWT HS256 yang terverifikasi.
 func extractBearerUserID(authHeader string) string {
 	raw := strings.TrimSpace(authHeader)
 	if !strings.HasPrefix(strings.ToLower(raw), "bearer ") {
@@ -70,20 +70,8 @@ func extractBearerUserID(authHeader string) string {
 	if token == middleware.TokenTourist {
 		return "usr-001"
 	}
-	var rest string
-	switch {
-	case strings.HasPrefix(token, "jwt-wisgo-vendor-"):
-		rest = strings.TrimPrefix(token, "jwt-wisgo-vendor-")
-	case strings.HasPrefix(token, "jwt-wisgo-"):
-		rest = strings.TrimPrefix(token, "jwt-wisgo-")
-	default:
-		if _, uid, ok := middleware.ResolveTokenRole(token); ok {
-			return strings.TrimSpace(uid)
-		}
-		return ""
-	}
-	if idx := strings.LastIndex(rest, "-"); idx > 0 {
-		return strings.TrimSpace(rest[:idx])
+	if _, uid, ok := middleware.ResolveTokenRole(token); ok {
+		return strings.TrimSpace(uid)
 	}
 	return ""
 }
@@ -215,7 +203,7 @@ func (h *Handler) GetDigitalPassport(c *gin.Context) {
 
 	res, err := h.service.GetDigitalPassport(userID)
 	if err != nil {
-		common.Error(c, http.StatusInternalServerError, err.Error())
+		common.LogAndRespondInternalError(c, "Terjadi kesalahan internal saat memproses gamifikasi.", err)
 		return
 	}
 
@@ -283,7 +271,7 @@ func (h *Handler) GetLeaderboard(c *gin.Context) {
 
 	entries, err := h.service.GetLeaderboard(limit)
 	if err != nil {
-		common.Error(c, http.StatusInternalServerError, err.Error())
+		common.LogAndRespondInternalError(c, "Terjadi kesalahan internal saat memproses gamifikasi.", err)
 		return
 	}
 
@@ -432,7 +420,7 @@ func respondChallengeError(c *gin.Context, err error) {
 		common.Error(c, http.StatusBadRequest, err.Error())
 		return
 	}
-	common.Error(c, http.StatusInternalServerError, err.Error())
+	common.LogAndRespondInternalError(c, "Terjadi kesalahan internal saat memproses gamifikasi.", err)
 }
 
 // GetChallenges menangani GET /api/v1/gamification/challenges

@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/common"
@@ -2811,13 +2812,18 @@ func TestReadinessBearerTokenConsistency(t *testing.T) {
 	const tripID = "st-001" // Host = "usr-002"
 
 	// 1. Spoofing: Bearer milik peserta, body user_id milik Host -> 403 Forbidden
+	pesertaToken, _ := middleware.SignHMACToken(map[string]interface{}{
+		"sub":  "usr-peserta",
+		"role": "tourist",
+		"exp":  time.Now().Add(1 * time.Hour).Unix(),
+	}, "")
 	spoofBody, _ := json.Marshal(UpdateReadinessRequest{
 		UserID: "usr-002",
 		Items:  []ReadinessItemInput{{Title: "Coba Spoof", Category: "Logistik"}},
 	})
 	spoofReq := httptest.NewRequest(http.MethodPut, "/api/v1/community/shared-trips/"+tripID+"/readiness", bytes.NewReader(spoofBody))
 	spoofReq.Header.Set("Content-Type", "application/json")
-	spoofReq.Header.Set("Authorization", "Bearer jwt-wisgo-usr-peserta-1700000000")
+	spoofReq.Header.Set("Authorization", "Bearer "+pesertaToken)
 	spoofW := httptest.NewRecorder()
 	r.ServeHTTP(spoofW, spoofReq)
 	if spoofW.Code != http.StatusForbidden {
@@ -2825,12 +2831,17 @@ func TestReadinessBearerTokenConsistency(t *testing.T) {
 	}
 
 	// 2. Bearer Host valid, body user_id kosong -> auto-extract dari Bearer -> 200 OK
+	hostToken, _ := middleware.SignHMACToken(map[string]interface{}{
+		"sub":  "usr-002",
+		"role": "tourist",
+		"exp":  time.Now().Add(1 * time.Hour).Unix(),
+	}, "")
 	validBody, _ := json.Marshal(UpdateReadinessRequest{
 		Items: []ReadinessItemInput{{Title: "Cek Armada via Bearer", Category: "Transportasi", IsDone: true}},
 	})
 	validReq := httptest.NewRequest(http.MethodPut, "/api/v1/community/shared-trips/"+tripID+"/readiness", bytes.NewReader(validBody))
 	validReq.Header.Set("Content-Type", "application/json")
-	validReq.Header.Set("Authorization", "Bearer jwt-wisgo-usr-002-1700000000")
+	validReq.Header.Set("Authorization", "Bearer "+hostToken)
 	validW := httptest.NewRecorder()
 	r.ServeHTTP(validW, validReq)
 	if validW.Code != http.StatusOK {

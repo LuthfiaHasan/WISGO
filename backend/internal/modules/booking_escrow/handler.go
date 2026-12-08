@@ -155,7 +155,7 @@ func (h *Handler) ScanRedeemEscrow(c *gin.Context) {
 func (h *Handler) GetMYRConversionRate(c *gin.Context) {
 	res, err := h.service.GetMYRConversionRate()
 	if err != nil {
-		common.Error(c, http.StatusInternalServerError, err.Error())
+		common.LogAndRespondInternalError(c, "Gagal memuat kurs konversi mata uang.", err)
 		return
 	}
 

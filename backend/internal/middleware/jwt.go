@@ -2,29 +2,153 @@ package middleware
 
 import (
 	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
-	"github.com/gin-gonic/gin"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/common"
+	"github.com/gin-gonic/gin"
 )
 
-const DefaultJWTSecret = "wisgo-sumbar-jwt-secret-2026"
+const (
+	AdminSessionCookieName = "wisgo_admin_session"
+	RefreshTokenCookieName = "wisgo_refresh_token"
+)
+
+var (
+	ephemeralJWTSecret string
+
+	revocationMu      sync.RWMutex
+	revokedJTIs       = make(map[string]int64) // jti -> exp unix
+	revocationChecker func(jti string) bool
+
+	// Token preset pengujian yang ditandatangani secara kriptografis (HMAC-SHA256) saat inisialisasi.
+	// Tidak lagi memakai signature palsu atau bypass string statis.
+	TokenAdminDispar string
+	TokenPokdarwis   string
+	TokenTourist     string
+	TokenVendor      string
+)
+
+func init() {
+	raw := make([]byte, 32)
+	if _, err := rand.Read(raw); err == nil {
+		ephemeralJWTSecret = hex.EncodeToString(raw)
+	} else {
+		ephemeralJWTSecret = fmt.Sprintf("ephemeral-%d", time.Now().UnixNano())
+	}
+	RefreshTestPresetTokens()
+}
+
+// RefreshTestPresetTokens menandatangani ulang preset token pengujian dengan JWT_SECRET aktif.
+func RefreshTestPresetTokens() {
+	now := time.Now()
+	exp := now.Add(24 * time.Hour).Unix()
+	TokenAdminDispar, _ = SignHMACToken(map[string]interface{}{
+		"sub":  "user-admin-dispar-01",
+		"name": "Admin Dispar Sumbar (FS-1)",
+		"role": "admin_dispar",
+		"jti":  "preset-admin-dispar-01",
+		"iat":  now.Unix(),
+		"exp":  exp,
+	}, "")
+	TokenPokdarwis, _ = SignHMACToken(map[string]interface{}{
+		"sub":  "user-pokdarwis-01",
+		"name": "Uda Zul (Pokdarwis Nagari)",
+		"role": "pokdarwis",
+		"jti":  "preset-pokdarwis-01",
+		"iat":  now.Unix(),
+		"exp":  exp,
+	}, "")
+	TokenTourist, _ = SignHMACToken(map[string]interface{}{
+		"sub":  "user-tourist-01",
+		"name": "Rizky Pratama (Wisatawan)",
+		"role": "tourist",
+		"jti":  "preset-tourist-01",
+		"iat":  now.Unix(),
+		"exp":  exp,
+	}, "")
+	TokenVendor, _ = SignHMACToken(map[string]interface{}{
+		"sub":  "user-vendor-01",
+		"name": "Sanggar Budaya Minang (Vendor)",
+		"role": "vendor",
+		"jti":  "preset-vendor-01",
+		"iat":  now.Unix(),
+		"exp":  exp,
+	}, "")
+}
 
 func getJWTSecret() string {
 	if s := strings.TrimSpace(os.Getenv("JWT_SECRET")); s != "" {
 		return s
 	}
-	return DefaultJWTSecret
+	return ephemeralJWTSecret
 }
 
-// SignHMACToken menandatangani klaim JWT menggunakan algoritma standar HMAC-SHA256 (HS256)
+// SetTokenRevocationChecker mendaftarkan callback pengecekan revokasi JTI ke database (user_sessions).
+func SetTokenRevocationChecker(fn func(jti string) bool) {
+	revocationMu.Lock()
+	defer revocationMu.Unlock()
+	revocationChecker = fn
+}
+
+// RevokeTokenJTI memasukkan JTI ke daftar revokasi memori segera saat logout/reset password.
+func RevokeTokenJTI(jti string, expUnix int64) {
+	jti = strings.TrimSpace(jti)
+	if jti == "" {
+		return
+	}
+	if expUnix <= 0 {
+		expUnix = time.Now().Add(24 * time.Hour).Unix()
+	}
+	revocationMu.Lock()
+	defer revocationMu.Unlock()
+	now := time.Now().Unix()
+	// Pembersihan entri kedaluwarsa secara malas
+	for k, v := range revokedJTIs {
+		if v < now {
+			delete(revokedJTIs, k)
+		}
+	}
+	revokedJTIs[jti] = expUnix
+}
+
+// IsTokenRevoked memeriksa apakah JTI telah dicabut (server-side sign-out).
+func IsTokenRevoked(jti string) bool {
+	jti = strings.TrimSpace(jti)
+	if jti == "" {
+		return false
+	}
+	revocationMu.RLock()
+	exp, inMem := revokedJTIs[jti]
+	checker := revocationChecker
+	revocationMu.RUnlock()
+
+	if inMem && exp >= time.Now().Unix() {
+		return true
+	}
+	if checker != nil && checker(jti) {
+		return true
+	}
+	return false
+}
+
+// GenerateTokenJTI membuat ID token unik (JTI) untuk pelacakan & revokasi sesi.
+func GenerateTokenJTI() string {
+	b := make([]byte, 16)
+	_, _ = rand.Read(b)
+	return "jti-" + hex.EncodeToString(b)
+}
+
+// SignHMACToken menandatangani klaim JWT menggunakan algoritma standar HMAC-SHA256 (HS256).
 func SignHMACToken(claims map[string]interface{}, secret string) (string, error) {
 	if strings.TrimSpace(secret) == "" {
 		secret = getJWTSecret()
@@ -59,29 +183,6 @@ func verifyHMACSignature(signingInput, sigSegment, secret string) bool {
 	return hmac.Equal(actualSig, expectedSig)
 }
 
-// Preset Token JWT Bersama untuk Pengujian (BE-1, BE-2, FE-1, FE-2, FS-1)
-// Kompatibel 100% dengan standar kontrak JWT WISGO
-const (
-	TokenAdminDispar = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1c2VyLWFkbWluLWRpc3Bhci0wMSIsIm5hbWUiOiJBZG1pbiBEaXNwYXIgU3VtYmFyIChGUy0xKSIsInJvbGUiOiJhZG1pbl9kaXNwYXIifQ.rancakin_sig_admin"
-	TokenPokdarwis   = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1c2VyLXBva2Rhcndpcy0wMSIsIm5hbWUiOiJVZGEgWnVsIChQb2tkYXJ3aXMgTmFnYXJpKSIsInJvbGUiOiJwb2tkYXJ3aXMifQ.rancakin_sig_pokdarwis"
-	TokenTourist     = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1c2VyLXRvdXJpc3QtMDEiLCJuYW1lIjoiUml6a3kgUHJhdGFtYSAoV2lzYXRhd2FuKSIsInJvbGUiOiJ0b3VyaXN0In0.rancakin_sig_tourist"
-	TokenVendor      = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1c2VyLXZlbmRvci0wMSIsIm5hbWUiOiJTYW5nZ2FyIEJ1ZGF5YSBNaW5hbmcgKFZlbmRvcikiLCJyb2xlIjoidmVuZG9yIn0.rancakin_sig_vendor"
-)
-
-var validTokenRoles = map[string]string{
-	TokenAdminDispar: "admin_dispar",
-	TokenPokdarwis:   "pokdarwis",
-	TokenTourist:     "tourist",
-	TokenVendor:      "vendor",
-}
-
-var validTokenUserIDs = map[string]string{
-	TokenAdminDispar: "user-admin-dispar-01",
-	TokenPokdarwis:   "user-pokdarwis-01",
-	TokenTourist:     "user-tourist-01",
-	TokenVendor:      "user-vendor-01",
-}
-
 func decodeBase64Segment(seg string) ([]byte, error) {
 	if b, err := base64.RawURLEncoding.DecodeString(seg); err == nil {
 		return b, nil
@@ -106,77 +207,143 @@ func normalizeRole(r string) string {
 	case "tourist", "wisatawan", "user":
 		return "tourist"
 	default:
-		return r
+		return strings.TrimSpace(r)
 	}
 }
 
-// ResolveTokenRole memvalidasi token preset pengujian, token Web Admin FS-1 (admin_utama), maupun token sesi dinamis OTP/Google BE-2
-func ResolveTokenRole(token string) (role string, userID string, valid bool) {
+// ResolveTokenClaims memvalidasi JWT secara ketat:
+// - Wajib 3 segmen valid dengan header alg == "HS256"
+// - Wajib lolos verifikasi kriptografi HMAC-SHA256 (tidak ada bypass signature statis/prefix)
+// - Wajib memiliki klaim exp yang belum kedaluwarsa
+// - Wajib tidak berada dalam daftar revokasi server-side (JTI)
+func ResolveTokenClaims(token string) (role string, userID string, jti string, expUnix int64, valid bool) {
 	token = strings.TrimSpace(token)
 	if token == "" {
-		return "", "", false
+		return "", "", "", 0, false
 	}
 
-	// 1. Cek preset token standar
-	if r, ok := validTokenRoles[token]; ok {
-		return r, validTokenUserIDs[token], true
-	}
-
-	// 2. Cek token dinamis yang diterbitkan oleh modul auth BE-2 (format: jwt-wisgo-[role-]<userID>-<timestamp>)
-	if strings.HasPrefix(token, "jwt-wisgo-") {
-		rest := strings.TrimPrefix(token, "jwt-wisgo-")
-		switch {
-		case strings.HasPrefix(rest, "vendor-"):
-			return "vendor", strings.TrimPrefix(rest, "vendor-"), true
-		case strings.HasPrefix(rest, "admin-"):
-			return "admin_dispar", strings.TrimPrefix(rest, "admin-"), true
-		case strings.HasPrefix(rest, "pokdarwis-"):
-			return "pokdarwis", strings.TrimPrefix(rest, "pokdarwis-"), true
-		default:
-			return "tourist", rest, true
-		}
-	}
-
-	// 3. Cek format JWT 3-segmen standar (header.payload.signature)
-	// Mendukung verifikasi kriptografi HMAC-SHA256 (JWT_SECRET) maupun signature ekosistem WISGO (.wisgo_sig_ / .rancakin_sig_)
 	parts := strings.Split(token, ".")
-	if len(parts) == 3 {
-		signingInput := parts[0] + "." + parts[1]
-		isValidSig := strings.HasPrefix(parts[2], "rancakin_sig_") ||
-			strings.HasPrefix(parts[2], "wisgo_sig_") ||
-			strings.HasPrefix(parts[2], "wisgo-komando-sig") ||
-			verifyHMACSignature(signingInput, parts[2], getJWTSecret())
-
-		if isValidSig {
-			if payloadBytes, err := decodeBase64Segment(parts[1]); err == nil {
-				var claims map[string]interface{}
-				if err := json.Unmarshal(payloadBytes, &claims); err == nil {
-					// Validasi klaim masa berlaku token (exp) jika disertakan
-					if expVal, hasExp := claims["exp"]; hasExp {
-						if expFloat, ok := expVal.(float64); ok && expFloat > 0 {
-							if int64(expFloat) < time.Now().Unix() {
-								return "", "", false
-							}
-						}
-					}
-					r, _ := claims["role"].(string)
-					sub, _ := claims["sub"].(string)
-					if r != "" {
-						return normalizeRole(r), sub, true
-					}
-				}
-			}
-		}
+	if len(parts) != 3 {
+		return "", "", "", 0, false
 	}
 
-	return "", "", false
+	// 1. Validasi Header: wajib alg == HS256 (anti alg:none & algorithm confusion)
+	headerBytes, err := decodeBase64Segment(parts[0])
+	if err != nil {
+		return "", "", "", 0, false
+	}
+	var header struct {
+		Alg string `json:"alg"`
+		Typ string `json:"typ"`
+	}
+	if err := json.Unmarshal(headerBytes, &header); err != nil || header.Alg != "HS256" {
+		return "", "", "", 0, false
+	}
+
+	// 2. Verifikasi tanda tangan kriptografi HMAC-SHA256 secara constant-time
+	signingInput := parts[0] + "." + parts[1]
+	if !verifyHMACSignature(signingInput, parts[2], getJWTSecret()) {
+		return "", "", "", 0, false
+	}
+
+	// 3. Parse payload & validasi klaim wajib
+	payloadBytes, err := decodeBase64Segment(parts[1])
+	if err != nil {
+		return "", "", "", 0, false
+	}
+	var claims map[string]interface{}
+	if err := json.Unmarshal(payloadBytes, &claims); err != nil {
+		return "", "", "", 0, false
+	}
+
+	// Wajib memiliki klaim exp dan belum kedaluwarsa
+	expVal, hasExp := claims["exp"]
+	if !hasExp {
+		return "", "", "", 0, false
+	}
+	expFloat, ok := expVal.(float64)
+	if !ok || expFloat <= 0 || int64(expFloat) < time.Now().Unix() {
+		return "", "", "", 0, false
+	}
+	expUnix = int64(expFloat)
+
+	// Periksa revokasi server-side berdasarkan JTI
+	jti, _ = claims["jti"].(string)
+	jti = strings.TrimSpace(jti)
+	if jti != "" && IsTokenRevoked(jti) {
+		return "", "", "", 0, false
+	}
+
+	r, _ := claims["role"].(string)
+	sub, _ := claims["sub"].(string)
+	r = strings.TrimSpace(r)
+	sub = strings.TrimSpace(sub)
+	if r == "" {
+		return "", "", "", 0, false
+	}
+
+	return normalizeRole(r), sub, jti, expUnix, true
 }
 
-// RequireRoles memvalidasi Authorization Bearer JWT dan memeriksa peran (RBAC) pada Gin Framework
+// ResolveTokenRole memvalidasi JWT ketat dan mengembalikan (role, userID, valid).
+func ResolveTokenRole(token string) (role string, userID string, valid bool) {
+	r, sub, _, _, ok := ResolveTokenClaims(token)
+	return r, sub, ok
+}
+
+// ExtractBearerOrCookieToken mengekstrak JWT dari header Authorization Bearer atau HttpOnly cookie sesi admin.
+func ExtractBearerOrCookieToken(c *gin.Context) string {
+	if c == nil {
+		return ""
+	}
+	authHeader := strings.TrimSpace(c.GetHeader("Authorization"))
+	if strings.HasPrefix(authHeader, "Bearer ") {
+		if tok := strings.TrimSpace(strings.TrimPrefix(authHeader, "Bearer ")); tok != "" {
+			return tok
+		}
+	}
+	if cookieVal, err := c.Cookie(AdminSessionCookieName); err == nil {
+		if tok := strings.TrimSpace(cookieVal); tok != "" {
+			return tok
+		}
+	}
+	return ""
+}
+
+// RequireAuth memastikan permintaan membawa JWT HS256 yang sah, belum kedaluwarsa, dan belum dicabut.
+func RequireAuth() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		token := ExtractBearerOrCookieToken(c)
+		if token == "" {
+			common.Error(c, http.StatusUnauthorized, "Autentikasi diperlukan: sertakan Authorization Bearer token yang sah.", gin.H{
+				"code": "UNAUTHORIZED_MISSING_TOKEN",
+			})
+			c.Abort()
+			return
+		}
+
+		role, userID, jti, expUnix, ok := ResolveTokenClaims(token)
+		if !ok || userID == "" {
+			common.Error(c, http.StatusUnauthorized, "Token tidak valid, kedaluwarsa, atau sesi telah berakhir.", gin.H{
+				"code": "UNAUTHORIZED_INVALID_TOKEN",
+			})
+			c.Abort()
+			return
+		}
+
+		c.Set("user_role", role)
+		c.Set("user_id", userID)
+		c.Set("token_jti", jti)
+		c.Set("token_exp", expUnix)
+		c.Next()
+	}
+}
+
+// RequireRoles memvalidasi JWT HS256 (Bearer atau HttpOnly Cookie) dan memeriksa peran (RBAC).
 func RequireRoles(allowedRoles ...string) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		authHeader := c.GetHeader("Authorization")
-		if authHeader == "" || !strings.HasPrefix(authHeader, "Bearer ") {
+		token := ExtractBearerOrCookieToken(c)
+		if token == "" {
 			common.Error(c, http.StatusUnauthorized, "Header Authorization Bearer token wajib disertakan untuk operasi Admin CMS.", gin.H{
 				"code": "UNAUTHORIZED_MISSING_TOKEN",
 			})
@@ -184,10 +351,9 @@ func RequireRoles(allowedRoles ...string) gin.HandlerFunc {
 			return
 		}
 
-		token := strings.TrimSpace(strings.TrimPrefix(authHeader, "Bearer "))
-		role, userID, exists := ResolveTokenRole(token)
+		role, userID, jti, expUnix, exists := ResolveTokenClaims(token)
 		if !exists {
-			common.Error(c, http.StatusUnauthorized, "Token JWT tidak valid atau tidak dikenali oleh server WISGO.", gin.H{
+			common.Error(c, http.StatusUnauthorized, "Token JWT tidak valid, telah kedaluwarsa, atau sesi sudah logout.", gin.H{
 				"code": "UNAUTHORIZED_INVALID_TOKEN",
 			})
 			c.Abort()
@@ -203,7 +369,7 @@ func RequireRoles(allowedRoles ...string) gin.HandlerFunc {
 		}
 
 		if !allowed {
-			common.Error(c, http.StatusForbidden, "Akses ditolak: Role Anda tidak memiliki izin untuk mengubah data destinasi CMS.", gin.H{
+			common.Error(c, http.StatusForbidden, "Akses ditolak: Role Anda tidak memiliki izin untuk operasi ini.", gin.H{
 				"code":           "FORBIDDEN_INSUFFICIENT_ROLE",
 				"current_role":   role,
 				"required_roles": allowedRoles,
@@ -215,6 +381,12 @@ func RequireRoles(allowedRoles ...string) gin.HandlerFunc {
 		c.Set("user_role", role)
 		if userID != "" {
 			c.Set("user_id", userID)
+		}
+		if jti != "" {
+			c.Set("token_jti", jti)
+		}
+		if expUnix > 0 {
+			c.Set("token_exp", expUnix)
 		}
 		c.Next()
 	}

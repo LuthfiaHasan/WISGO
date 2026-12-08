@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"fmt"
 	"log"
+	"os"
 	"strings"
 	"time"
 
@@ -25,7 +26,9 @@ func NewPostgresRepository(db *sql.DB) Repository {
 		db:       db,
 		fallback: NewRepository(),
 	}
-	repo.ensureSubmissionMetadataColumns()
+	if strings.EqualFold(strings.TrimSpace(os.Getenv("ALLOW_RUNTIME_DDL")), "true") {
+		repo.ensureSubmissionMetadataColumns()
+	}
 	return repo
 }
 
@@ -184,8 +187,8 @@ func (r *postgresRepository) FindAllWithSpatial(params SpatialFilterParams) []mo
 	argIdx := 1
 
 	if strings.TrimSpace(params.CityRegency) != "" {
-		whereClause += fmt.Sprintf(" AND LOWER(d.city_regency) LIKE LOWER($%d)", argIdx)
-		args = append(args, "%"+strings.TrimSpace(params.CityRegency)+"%")
+		whereClause += fmt.Sprintf(" AND LOWER(d.city_regency) LIKE LOWER($%d) ESCAPE '\\'", argIdx)
+		args = append(args, "%"+common.EscapeLikePattern(params.CityRegency)+"%")
 		argIdx++
 	}
 
@@ -196,8 +199,8 @@ func (r *postgresRepository) FindAllWithSpatial(params SpatialFilterParams) []mo
 	}
 
 	if strings.TrimSpace(params.SearchQuery) != "" {
-		q := "%" + strings.ToLower(strings.TrimSpace(params.SearchQuery)) + "%"
-		whereClause += fmt.Sprintf(" AND (LOWER(d.name) LIKE $%d OR LOWER(d.city_regency) LIKE $%d OR LOWER(d.description) LIKE $%d)", argIdx, argIdx, argIdx)
+		q := "%" + strings.ToLower(common.EscapeLikePattern(params.SearchQuery)) + "%"
+		whereClause += fmt.Sprintf(" AND (LOWER(d.name) LIKE $%d ESCAPE '\\' OR LOWER(d.city_regency) LIKE $%d ESCAPE '\\' OR LOWER(d.description) LIKE $%d ESCAPE '\\')", argIdx, argIdx, argIdx)
 		args = append(args, q)
 		argIdx++
 	}

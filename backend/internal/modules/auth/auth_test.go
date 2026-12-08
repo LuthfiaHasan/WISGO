@@ -11,6 +11,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/common"
+	"github.com/LuthfiaHasan/WISGO/backend/internal/middleware"
 )
 
 func setupTestRouter() (*gin.Engine, *Handler) {
@@ -291,9 +292,14 @@ func TestGetCurrentUserMeEndpoint(t *testing.T) {
 		t.Fatalf("Expected full_name 'Siti Nurbaya', got %v", meResp.Data["full_name"])
 	}
 
-	// 5. Token dengan user_id yang tidak ada di repository -> 404
+	// 5. Token HS256 sah dengan user_id yang tidak ada di repository -> 404
+	missingToken, _ := middleware.SignHMACToken(map[string]interface{}{
+		"sub":  "usr-tidak-ada",
+		"role": "tourist",
+		"exp":  time.Now().Add(1 * time.Hour).Unix(),
+	}, "")
 	reqMissing := httptest.NewRequest(http.MethodGet, "/api/v1/auth/me", nil)
-	reqMissing.Header.Set("Authorization", "Bearer jwt-wisgo-usr-tidak-ada-1795683000")
+	reqMissing.Header.Set("Authorization", "Bearer "+missingToken)
 	wMissing := httptest.NewRecorder()
 	r.ServeHTTP(wMissing, reqMissing)
 	if wMissing.Code != http.StatusNotFound {

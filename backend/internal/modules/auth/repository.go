@@ -10,7 +10,11 @@ import (
 	"github.com/LuthfiaHasan/WISGO/backend/internal/models"
 )
 
-var ErrUserNotFound = errors.New("pengguna tidak ditemukan")
+var (
+	ErrUserNotFound       = errors.New("pengguna tidak ditemukan")
+	ErrResetTokenInvalid  = errors.New("token reset kata sandi tidak valid atau telah kedaluwarsa")
+	ErrSessionNotFound    = errors.New("sesi tidak ditemukan atau telah dicabut")
+)
 
 // OTPEntry menyimpan kode OTP beserta batas waktu kedaluwarsa (TTL)
 type OTPEntry struct {
@@ -25,27 +29,60 @@ type Repository interface {
 	DeleteOTP(phone string) error
 	FindUserByPhone(phone string) (*models.User, bool)
 	FindUserByID(id string) (*models.User, bool)
+	FindUserCredentialsByEmail(email string) (*UserAuthCredentials, bool)
 	CreateUser(user models.User) error
 	UpdateUserProfile(userID string, req UpdateProfileRequest) (*models.User, error)
+	SetUserPasswordHash(userID, passwordHash string) error
+	RecordFailedLogin(userID string, maxAttempts int, lockDuration time.Duration) (int, *time.Time, error)
+	ResetFailedLogins(userID string) error
+
+	// Sesi & Revokasi Server-Side
+	CreateSession(sess UserSessionRecord) error
+	FindSessionByRefreshHash(refreshHash string) (*UserSessionRecord, bool)
+	RevokeSessionByJTI(jti string) error
+	RevokeSessionByRefreshHash(refreshHash string) error
+	RevokeAllUserSessions(userID string) ([]string, error)
+	IsSessionJTIRevoked(jti string) bool
+
+	// Reset Password Satu Kali Pakai
+	CreatePasswordResetToken(rec PasswordResetTokenRecord) error
+	ConsumePasswordResetToken(tokenHash string) (*PasswordResetTokenRecord, error)
+
 	GetSavedPlaces(userID string) ([]models.SavedPlace, error)
 	ToggleSavedPlace(userID, destinationID string) (bool, int, error)
 }
 
 type inMemoryRepository struct {
-	mu          sync.RWMutex
-	otpStore    map[string]OTPEntry            // key: phone -> OTPEntry
-	users       map[string]models.User         // key: id -> User
-	phoneToID   map[string]string              // key: phone -> id
-	savedPlaces map[string][]models.SavedPlace // key: user_id -> slice
+	mu           sync.RWMutex
+	otpStore     map[string]OTPEntry                    // key: phone -> OTPEntry
+	users        map[string]models.User                 // key: id -> User
+	phoneToID    map[string]string                      // key: phone -> id
+	emailToID    map[string]string                      // key: lower(email) -> id
+	passwords    map[string]string                      // key: user_id -> bcrypt hash
+	failedLogins map[string]int                         // key: user_id -> count
+	lockedUntil  map[string]time.Time                   // key: user_id -> time
+	sessionsByID map[string]*UserSessionRecord          // key: id -> session
+	sessionsJTI  map[string]*UserSessionRecord          // key: jti -> session
+	sessionsRef  map[string]*UserSessionRecord          // key: refresh_hash -> session
+	resetTokens  map[string]*PasswordResetTokenRecord   // key: token_hash -> record
+	savedPlaces  map[string][]models.SavedPlace         // key: user_id -> slice
 }
 
 // NewRepository menginisialisasi repository baru dengan user seeder awal
 func NewRepository() Repository {
 	repo := &inMemoryRepository{
-		otpStore:    make(map[string]OTPEntry),
-		users:       make(map[string]models.User),
-		phoneToID:   make(map[string]string),
-		savedPlaces: make(map[string][]models.SavedPlace),
+		otpStore:     make(map[string]OTPEntry),
+		users:        make(map[string]models.User),
+		phoneToID:    make(map[string]string),
+		emailToID:    make(map[string]string),
+		passwords:    make(map[string]string),
+		failedLogins: make(map[string]int),
+		lockedUntil:  make(map[string]time.Time),
+		sessionsByID: make(map[string]*UserSessionRecord),
+		sessionsJTI:  make(map[string]*UserSessionRecord),
+		sessionsRef:  make(map[string]*UserSessionRecord),
+		resetTokens:  make(map[string]*PasswordResetTokenRecord),
+		savedPlaces:  make(map[string][]models.SavedPlace),
 	}
 
 	// Rutinitas pembersihan otomatis setiap 5 menit untuk mencegah kebocoran memori
@@ -93,7 +130,6 @@ func (r *inMemoryRepository) GetOTP(phone string) (string, bool) {
 	if !exists {
 		return "", false
 	}
-	// Cek TTL kadaluarsa
 	if time.Now().After(entry.ExpiresAt) {
 		delete(r.otpStore, phone)
 		return "", false
@@ -119,6 +155,11 @@ func (r *inMemoryRepository) startCleanupTicker(interval time.Duration) {
 				delete(r.otpStore, phone)
 			}
 		}
+		for hash, rec := range r.resetTokens {
+			if now.After(rec.ExpiresAt) {
+				delete(r.resetTokens, hash)
+			}
+		}
 		r.mu.Unlock()
 	}
 }
@@ -134,7 +175,8 @@ func (r *inMemoryRepository) FindUserByPhone(phone string) (*models.User, bool) 
 	if !exists {
 		return nil, false
 	}
-	return &user, true
+	cp := user
+	return &cp, true
 }
 
 func (r *inMemoryRepository) FindUserByID(id string) (*models.User, bool) {
@@ -144,14 +186,48 @@ func (r *inMemoryRepository) FindUserByID(id string) (*models.User, bool) {
 	if !exists {
 		return nil, false
 	}
-	return &user, true
+	cp := user
+	return &cp, true
+}
+
+func (r *inMemoryRepository) FindUserCredentialsByEmail(email string) (*UserAuthCredentials, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	key := strings.ToLower(strings.TrimSpace(email))
+	if key == "" {
+		return nil, false
+	}
+	id, ok := r.emailToID[key]
+	if !ok {
+		return nil, false
+	}
+	user, exists := r.users[id]
+	if !exists {
+		return nil, false
+	}
+	var locked *time.Time
+	if t, ok := r.lockedUntil[id]; ok && !t.IsZero() {
+		cp := t
+		locked = &cp
+	}
+	return &UserAuthCredentials{
+		User:                user,
+		PasswordHash:        r.passwords[id],
+		FailedLoginAttempts: r.failedLogins[id],
+		LockedUntil:         locked,
+	}, true
 }
 
 func (r *inMemoryRepository) CreateUser(user models.User) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.users[user.ID] = user
-	r.phoneToID[user.PhoneNumber] = user.ID
+	if user.PhoneNumber != "" {
+		r.phoneToID[user.PhoneNumber] = user.ID
+	}
+	if email := strings.ToLower(strings.TrimSpace(user.Email)); email != "" {
+		r.emailToID[email] = user.ID
+	}
 	return nil
 }
 
@@ -170,7 +246,15 @@ func (r *inMemoryRepository) UpdateUserProfile(userID string, req UpdateProfileR
 		user.Origin = strings.TrimSpace(*req.Origin)
 	}
 	if req.Email != nil {
-		user.Email = strings.TrimSpace(*req.Email)
+		oldEmail := strings.ToLower(strings.TrimSpace(user.Email))
+		newEmail := strings.TrimSpace(*req.Email)
+		if oldEmail != "" {
+			delete(r.emailToID, oldEmail)
+		}
+		user.Email = newEmail
+		if newEmail != "" {
+			r.emailToID[strings.ToLower(newEmail)] = userID
+		}
 	}
 	if req.EmergencyContactName != nil {
 		user.EmergencyContactName = strings.TrimSpace(*req.EmergencyContactName)
@@ -189,6 +273,144 @@ func (r *inMemoryRepository) UpdateUserProfile(userID string, req UpdateProfileR
 
 	r.users[userID] = user
 	cp := user
+	return &cp, nil
+}
+
+func (r *inMemoryRepository) SetUserPasswordHash(userID, passwordHash string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, exists := r.users[userID]; !exists {
+		return ErrUserNotFound
+	}
+	r.passwords[userID] = passwordHash
+	r.failedLogins[userID] = 0
+	delete(r.lockedUntil, userID)
+	return nil
+}
+
+func (r *inMemoryRepository) RecordFailedLogin(userID string, maxAttempts int, lockDuration time.Duration) (int, *time.Time, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, exists := r.users[userID]; !exists {
+		return 0, nil, ErrUserNotFound
+	}
+	attempts := r.failedLogins[userID] + 1
+	r.failedLogins[userID] = attempts
+	var locked *time.Time
+	if attempts >= maxAttempts {
+		t := time.Now().Add(lockDuration)
+		r.lockedUntil[userID] = t
+		locked = &t
+	}
+	return attempts, locked, nil
+}
+
+func (r *inMemoryRepository) ResetFailedLogins(userID string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.failedLogins[userID] = 0
+	delete(r.lockedUntil, userID)
+	return nil
+}
+
+func (r *inMemoryRepository) CreateSession(sess UserSessionRecord) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if sess.CreatedAt.IsZero() {
+		sess.CreatedAt = time.Now()
+	}
+	cp := sess
+	r.sessionsByID[cp.ID] = &cp
+	if cp.TokenJTI != "" {
+		r.sessionsJTI[cp.TokenJTI] = &cp
+	}
+	if cp.RefreshTokenHash != "" {
+		r.sessionsRef[cp.RefreshTokenHash] = &cp
+	}
+	return nil
+}
+
+func (r *inMemoryRepository) FindSessionByRefreshHash(refreshHash string) (*UserSessionRecord, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	s, ok := r.sessionsRef[refreshHash]
+	if !ok || s == nil {
+		return nil, false
+	}
+	cp := *s
+	return &cp, true
+}
+
+func (r *inMemoryRepository) RevokeSessionByJTI(jti string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if s, ok := r.sessionsJTI[jti]; ok && s != nil && s.RevokedAt == nil {
+		now := time.Now()
+		s.RevokedAt = &now
+	}
+	return nil
+}
+
+func (r *inMemoryRepository) RevokeSessionByRefreshHash(refreshHash string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if s, ok := r.sessionsRef[refreshHash]; ok && s != nil && s.RevokedAt == nil {
+		now := time.Now()
+		s.RevokedAt = &now
+	}
+	return nil
+}
+
+func (r *inMemoryRepository) RevokeAllUserSessions(userID string) ([]string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	now := time.Now()
+	revokedJTIs := make([]string, 0)
+	for _, s := range r.sessionsByID {
+		if s.UserID == userID && s.RevokedAt == nil {
+			s.RevokedAt = &now
+			if s.TokenJTI != "" {
+				revokedJTIs = append(revokedJTIs, s.TokenJTI)
+			}
+		}
+	}
+	return revokedJTIs, nil
+}
+
+func (r *inMemoryRepository) IsSessionJTIRevoked(jti string) bool {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	s, ok := r.sessionsJTI[jti]
+	if !ok || s == nil {
+		return false
+	}
+	return s.RevokedAt != nil
+}
+
+func (r *inMemoryRepository) CreatePasswordResetToken(rec PasswordResetTokenRecord) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if rec.CreatedAt.IsZero() {
+		rec.CreatedAt = time.Now()
+	}
+	cp := rec
+	r.resetTokens[cp.TokenHash] = &cp
+	return nil
+}
+
+func (r *inMemoryRepository) ConsumePasswordResetToken(tokenHash string) (*PasswordResetTokenRecord, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	rec, ok := r.resetTokens[tokenHash]
+	if !ok || rec == nil {
+		return nil, ErrResetTokenInvalid
+	}
+	if rec.UsedAt != nil || time.Now().After(rec.ExpiresAt) {
+		return nil, ErrResetTokenInvalid
+	}
+	now := time.Now()
+	rec.UsedAt = &now
+	cp := *rec
 	return &cp, nil
 }
 
@@ -216,12 +438,10 @@ func (r *inMemoryRepository) ToggleSavedPlace(userID, destinationID string) (boo
 	}
 
 	if idx >= 0 {
-		// Hapus dari favorit
 		r.savedPlaces[userID] = append(current[:idx], current[idx+1:]...)
 		return false, len(r.savedPlaces[userID]), nil
 	}
 
-	// Tambahkan ke favorit
 	newSaved := models.SavedPlace{
 		ID:            fmt.Sprintf("sp-%d", time.Now().UnixNano()%1000000),
 		UserID:        userID,

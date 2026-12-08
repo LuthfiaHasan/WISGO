@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -24,7 +25,10 @@ func NewPostgresRepository(db *sql.DB) Repository {
 		db:       db,
 		otpStore: make(map[string]OTPEntry),
 	}
-	repo.ensureUserProfileColumns()
+	// Runtime DDL hanya diizinkan bila eksplisit diminta agar role aplikasi least-privilege tidak gagal
+	if strings.EqualFold(strings.TrimSpace(os.Getenv("ALLOW_RUNTIME_DDL")), "true") {
+		repo.ensureUserProfileColumns()
+	}
 	go repo.startCleanupTicker(5 * time.Minute)
 	return repo
 }
@@ -41,16 +45,6 @@ func (r *postgresRepository) ensureUserProfileColumns() {
 			ADD COLUMN IF NOT EXISTS emergency_contact_phone VARCHAR(50) NOT NULL DEFAULT '',
 			ADD COLUMN IF NOT EXISTS avatar_url TEXT NOT NULL DEFAULT '',
 			ADD COLUMN IF NOT EXISTS is_profile_complete BOOLEAN NOT NULL DEFAULT FALSE;`,
-		`UPDATE users
-		 SET is_profile_complete = TRUE
-		 WHERE is_profile_complete = FALSE
-		   AND TRIM(COALESCE(full_name, '')) <> ''
-		   AND LOWER(TRIM(full_name)) NOT IN (
-		       'wisatawan',
-		       'wisatawan wisgo',
-		       'wisatawan ranah minang',
-		       'vendor event ranah minang'
-		   );`,
 	}
 	for _, stmt := range stmts {
 		if _, err := r.db.Exec(stmt); err != nil {
@@ -144,6 +138,39 @@ func (r *postgresRepository) FindUserByID(id string) (*models.User, bool) {
 	return u, true
 }
 
+func (r *postgresRepository) FindUserCredentialsByEmail(email string) (*UserAuthCredentials, bool) {
+	trimmed := strings.ToLower(strings.TrimSpace(email))
+	if trimmed == "" {
+		return nil, false
+	}
+	var cred UserAuthCredentials
+	var lockedUntil sql.NullTime
+	err := r.db.QueryRow(`
+		SELECT `+userSelectColumns+`,
+			COALESCE(password_hash, ''),
+			COALESCE(failed_login_attempts, 0),
+			locked_until
+		FROM users
+		WHERE LOWER(TRIM(COALESCE(email, ''))) = $1
+		LIMIT 1;
+	`, trimmed).Scan(
+		&cred.User.ID, &cred.User.PhoneNumber, &cred.User.FullName, &cred.User.Role,
+		&cred.User.Origin, &cred.User.Email,
+		&cred.User.EmergencyContactName, &cred.User.EmergencyContactPhone,
+		&cred.User.AvatarURL, &cred.User.IsProfileComplete,
+		&cred.User.CreatedAt,
+		&cred.PasswordHash, &cred.FailedLoginAttempts, &lockedUntil,
+	)
+	if err != nil {
+		return nil, false
+	}
+	if lockedUntil.Valid {
+		t := lockedUntil.Time
+		cred.LockedUntil = &t
+	}
+	return &cred, true
+}
+
 func (r *postgresRepository) CreateUser(user models.User) error {
 	query := `
 		INSERT INTO users (
@@ -155,6 +182,7 @@ func (r *postgresRepository) CreateUser(user models.User) error {
 		ON CONFLICT (id) DO UPDATE SET
 			full_name = EXCLUDED.full_name,
 			role = EXCLUDED.role,
+			email = COALESCE(NULLIF(EXCLUDED.email, ''), users.email),
 			is_profile_complete = users.is_profile_complete OR EXCLUDED.is_profile_complete;
 	`
 	now := time.Now()
@@ -216,6 +244,187 @@ func (r *postgresRepository) UpdateUserProfile(userID string, req UpdateProfileR
 	return u, nil
 }
 
+func (r *postgresRepository) SetUserPasswordHash(userID, passwordHash string) error {
+	res, err := r.db.Exec(`
+		UPDATE users
+		SET password_hash = $2,
+		    failed_login_attempts = 0,
+		    locked_until = NULL,
+		    password_updated_at = NOW()
+		WHERE id = $1;
+	`, userID, passwordHash)
+	if err != nil {
+		return err
+	}
+	if rows, _ := res.RowsAffected(); rows == 0 {
+		return ErrUserNotFound
+	}
+	return nil
+}
+
+func (r *postgresRepository) RecordFailedLogin(userID string, maxAttempts int, lockDuration time.Duration) (int, *time.Time, error) {
+	var attempts int
+	var lockedUntil sql.NullTime
+	lockTarget := time.Now().Add(lockDuration)
+	err := r.db.QueryRow(`
+		UPDATE users
+		SET failed_login_attempts = COALESCE(failed_login_attempts, 0) + 1,
+		    locked_until = CASE
+		        WHEN COALESCE(failed_login_attempts, 0) + 1 >= $2 THEN $3
+		        ELSE locked_until
+		    END
+		WHERE id = $1
+		RETURNING failed_login_attempts, locked_until;
+	`, userID, maxAttempts, lockTarget).Scan(&attempts, &lockedUntil)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return 0, nil, ErrUserNotFound
+		}
+		return 0, nil, err
+	}
+	var locked *time.Time
+	if lockedUntil.Valid {
+		t := lockedUntil.Time
+		locked = &t
+	}
+	return attempts, locked, nil
+}
+
+func (r *postgresRepository) ResetFailedLogins(userID string) error {
+	_, err := r.db.Exec(`
+		UPDATE users
+		SET failed_login_attempts = 0,
+		    locked_until = NULL
+		WHERE id = $1;
+	`, userID)
+	return err
+}
+
+func (r *postgresRepository) CreateSession(sess UserSessionRecord) error {
+	if sess.CreatedAt.IsZero() {
+		sess.CreatedAt = time.Now()
+	}
+	_, err := r.db.Exec(`
+		INSERT INTO user_sessions (id, user_id, token_jti, refresh_token_hash, user_agent, ip_address, expires_at, created_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8);
+	`, sess.ID, sess.UserID, sess.TokenJTI, sess.RefreshTokenHash, sess.UserAgent, sess.IPAddress, sess.ExpiresAt, sess.CreatedAt)
+	return err
+}
+
+func (r *postgresRepository) FindSessionByRefreshHash(refreshHash string) (*UserSessionRecord, bool) {
+	var s UserSessionRecord
+	var revokedAt sql.NullTime
+	err := r.db.QueryRow(`
+		SELECT id, user_id, token_jti, refresh_token_hash, user_agent, ip_address, expires_at, revoked_at, created_at
+		FROM user_sessions
+		WHERE refresh_token_hash = $1
+		LIMIT 1;
+	`, refreshHash).Scan(
+		&s.ID, &s.UserID, &s.TokenJTI, &s.RefreshTokenHash,
+		&s.UserAgent, &s.IPAddress, &s.ExpiresAt, &revokedAt, &s.CreatedAt,
+	)
+	if err != nil {
+		return nil, false
+	}
+	if revokedAt.Valid {
+		t := revokedAt.Time
+		s.RevokedAt = &t
+	}
+	return &s, true
+}
+
+func (r *postgresRepository) RevokeSessionByJTI(jti string) error {
+	_, err := r.db.Exec(`
+		UPDATE user_sessions
+		SET revoked_at = COALESCE(revoked_at, NOW())
+		WHERE token_jti = $1;
+	`, jti)
+	return err
+}
+
+func (r *postgresRepository) RevokeSessionByRefreshHash(refreshHash string) error {
+	_, err := r.db.Exec(`
+		UPDATE user_sessions
+		SET revoked_at = COALESCE(revoked_at, NOW())
+		WHERE refresh_token_hash = $1;
+	`, refreshHash)
+	return err
+}
+
+func (r *postgresRepository) RevokeAllUserSessions(userID string) ([]string, error) {
+	rows, err := r.db.Query(`
+		UPDATE user_sessions
+		SET revoked_at = NOW()
+		WHERE user_id = $1 AND revoked_at IS NULL
+		RETURNING token_jti;
+	`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	jtis := make([]string, 0)
+	for rows.Next() {
+		var jti string
+		if err := rows.Scan(&jti); err == nil && jti != "" {
+			jtis = append(jtis, jti)
+		}
+	}
+	return jtis, nil
+}
+
+func (r *postgresRepository) IsSessionJTIRevoked(jti string) bool {
+	var revoked bool
+	err := r.db.QueryRow(`
+		SELECT revoked_at IS NOT NULL
+		FROM user_sessions
+		WHERE token_jti = $1
+		LIMIT 1;
+	`, jti).Scan(&revoked)
+	if err != nil {
+		return false
+	}
+	return revoked
+}
+
+func (r *postgresRepository) CreatePasswordResetToken(rec PasswordResetTokenRecord) error {
+	if rec.CreatedAt.IsZero() {
+		rec.CreatedAt = time.Now()
+	}
+	_, err := r.db.Exec(`
+		INSERT INTO password_reset_tokens (id, user_id, token_hash, expires_at, requested_ip, created_at)
+		VALUES ($1, $2, $3, $4, $5, $6);
+	`, rec.ID, rec.UserID, rec.TokenHash, rec.ExpiresAt, rec.RequestedIP, rec.CreatedAt)
+	return err
+}
+
+func (r *postgresRepository) ConsumePasswordResetToken(tokenHash string) (*PasswordResetTokenRecord, error) {
+	var rec PasswordResetTokenRecord
+	var usedAt sql.NullTime
+	err := r.db.QueryRow(`
+		UPDATE password_reset_tokens
+		SET used_at = NOW()
+		WHERE token_hash = $1
+		  AND used_at IS NULL
+		  AND expires_at > NOW()
+		RETURNING id, user_id, token_hash, expires_at, used_at, requested_ip, created_at;
+	`, tokenHash).Scan(
+		&rec.ID, &rec.UserID, &rec.TokenHash, &rec.ExpiresAt,
+		&usedAt, &rec.RequestedIP, &rec.CreatedAt,
+	)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrResetTokenInvalid
+		}
+		return nil, err
+	}
+	if usedAt.Valid {
+		t := usedAt.Time
+		rec.UsedAt = &t
+	}
+	return &rec, nil
+}
+
 func (r *postgresRepository) GetSavedPlaces(userID string) ([]models.SavedPlace, error) {
 	query := `
 		SELECT id, user_id, destination_id, created_at
@@ -240,7 +449,6 @@ func (r *postgresRepository) GetSavedPlaces(userID string) ([]models.SavedPlace,
 }
 
 func (r *postgresRepository) ToggleSavedPlace(userID, destinationID string) (bool, int, error) {
-	// 1. Cek apakah sudah pernah disimpan
 	var existingID string
 	err := r.db.QueryRow(`
 		SELECT id FROM saved_places
@@ -248,7 +456,6 @@ func (r *postgresRepository) ToggleSavedPlace(userID, destinationID string) (boo
 	`, userID, destinationID).Scan(&existingID)
 
 	if err == nil && existingID != "" {
-		// Hapus bookmark
 		_, delErr := r.db.Exec(`DELETE FROM saved_places WHERE id = $1;`, existingID)
 		if delErr != nil {
 			return false, 0, delErr
@@ -258,7 +465,6 @@ func (r *postgresRepository) ToggleSavedPlace(userID, destinationID string) (boo
 		return false, total, nil
 	}
 
-	// 2. Tambah bookmark baru
 	newID := fmt.Sprintf("sp-%d", time.Now().UnixNano()%1000000)
 	_, insErr := r.db.Exec(`
 		INSERT INTO saved_places (id, user_id, destination_id, created_at)
