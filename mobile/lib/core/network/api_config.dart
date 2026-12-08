@@ -8,7 +8,7 @@ import '../models/user_profile.dart';
 
 class ApiConfig {
   // Base URL default untuk pengujian lokal di browser Web / Desktop Windows
-  static String baseUrl = 'http://localhost:8080/api/v1';
+  static String baseUrl = 'http://192.168.100.33:8080/api/v1';
 
   // Token JWT autentikasi wisatawan aktif
   static String? authToken;
