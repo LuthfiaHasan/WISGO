@@ -48,11 +48,6 @@ class _OfflineAreaMapViewerScreenState
   bool _autoFollowGps = false;
   bool _refreshingGps = false;
   bool _isCardExpanded = true;
-  bool _followUser = false;
-  bool _autoFollowGps = false;
-  bool _showRouteSteps = false;
-  bool _isTrekkingMode = false;
-  bool _isCardExpanded = true;
   bool _isRecordingBreadcrumb = false;
   final List<LatLng> _breadcrumbPoints = <LatLng>[];
   double _breadcrumbDistanceKm = 0.0;
@@ -117,7 +112,6 @@ class _OfflineAreaMapViewerScreenState
     _area = widget.area;
     _activeStyle = widget.area.effectiveStyles.first;
     _autoFollowGps = _isUserCurrentlyInsideRadius;
-    _isTrekkingMode = _effectiveTrail != null || _area.walkingRoute != null;
     _monitor.addListener(_onMonitorChanged);
     _tileService.addListener(_onTileServiceChanged);
     _monitor.ensureStarted();
@@ -1186,46 +1180,6 @@ class _OfflineAreaMapViewerScreenState
                 _buildUnifiedStatusPill(),
                 const SizedBox(height: 6),
                 _buildStyleSwitcherPill(area),
-                if (isOffTrail) ...[
-                  const SizedBox(height: 6),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 6,
-                    ),
-                    decoration: BoxDecoration(
-                      color: AppColors.danger,
-                      borderRadius: BorderRadius.circular(12),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.22),
-                          blurRadius: 6,
-                        ),
-                      ],
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(
-                          Icons.warning_rounded,
-                          color: Colors.white,
-                          size: 14,
-                        ),
-                        const SizedBox(width: 6),
-                        Flexible(
-                          child: Text(
-                            'Anda keluar jalur ${trailDeviation.distanceMeters.round()} m • Kembali ke arah $offTrailReturnDir',
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
                 if (_isRecordingBreadcrumb) ...[
                   const SizedBox(height: 6),
                   GestureDetector(
