@@ -235,7 +235,12 @@ void main() {
       await tester.enterText(find.byType(TextField).at(0), 'Budi Santoso');
       await tester.enterText(find.byType(TextField).at(1), '081234567890');
       await tester.enterText(find.byType(TextField).at(2), '@budisantoso');
-
+      await tester.enterText(
+        find.byKey(const Key('field_host_emergency_phone')),
+        '081299998888',
+      );
+      await tester.pump();
+      await tester.ensureVisible(find.text('Lanjut ke Upload KTP →'));
       await tester.tap(find.text('Lanjut ke Upload KTP →'));
       await tester.pumpAndSettle();
 

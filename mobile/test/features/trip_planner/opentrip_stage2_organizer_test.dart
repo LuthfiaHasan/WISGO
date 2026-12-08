@@ -53,6 +53,10 @@ void main() {
     await tester.enterText(step1Fields.at(0), 'Rahmat Hidayat');
     await tester.enterText(step1Fields.at(1), '08127578953');
     await tester.enterText(step1Fields.at(2), '@rahmathidayat');
+    await tester.enterText(
+      find.byKey(const Key('field_host_emergency_phone')),
+      '081299998888',
+    );
     await tester.pump();
     await tester.ensureVisible(find.text('Lanjut ke Upload KTP →'));
     await tester.tap(find.text('Lanjut ke Upload KTP →'));
@@ -620,6 +624,10 @@ void main() {
         await tester.enterText(step1Fields.at(0), 'Budi Host');
         await tester.enterText(step1Fields.at(1), '08127578953');
         await tester.enterText(step1Fields.at(2), '@budihost');
+        await tester.enterText(
+          find.byKey(const Key('field_host_emergency_phone')),
+          '081299998888',
+        );
         await tester.pump();
         await tester.ensureVisible(find.text('Lanjut ke Upload KTP →'));
         await tester.tap(find.text('Lanjut ke Upload KTP →'));
@@ -684,6 +692,8 @@ void main() {
         await tester.enterText(fields.at(1), '0812');
         await tester.enterText(fields.at(2), 'sitirahma');
         await tester.pump();
+        await tester.ensureVisible(find.text('Lanjut ke Upload KTP →'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Lanjut ke Upload KTP →'));
         await tester.pumpAndSettle();
         expect(find.textContaining('9–15 digit'), findsOneWidget);
@@ -700,6 +710,10 @@ void main() {
 
         // 4. IG tanpa '@' otomatis dinormalisasi jadi '@sitirahma_id' dan lolos ke Langkah 2
         await tester.enterText(fields.at(2), 'sitirahma_id');
+        await tester.enterText(
+          find.byKey(const Key('field_host_emergency_phone')),
+          '081299998888',
+        );
         await tester.pump();
         await tester.ensureVisible(find.text('Lanjut ke Upload KTP →'));
         await tester.pumpAndSettle();
@@ -745,6 +759,10 @@ void main() {
         await tester.enterText(fields.at(0), 'Rahmat Hidayat');
         await tester.enterText(fields.at(1), '08127578953');
         await tester.enterText(fields.at(2), '@rahmat');
+        await tester.enterText(
+          find.byKey(const Key('field_host_emergency_phone')),
+          '081299998888',
+        );
         await tester.pump();
         await tester.ensureVisible(find.text('Lanjut ke Upload KTP →'));
         await tester.tap(find.text('Lanjut ke Upload KTP →'));
@@ -820,6 +838,10 @@ void main() {
         await tester.enterText(step1.at(0), 'Rahmat Hidayat');
         await tester.enterText(step1.at(1), '08127578953');
         await tester.enterText(step1.at(2), '@rahmat');
+        await tester.enterText(
+          find.byKey(const Key('field_host_emergency_phone')),
+          '081299998888',
+        );
         await tester.pump();
         await tester.ensureVisible(find.text('Lanjut ke Upload KTP →'));
         await tester.tap(find.text('Lanjut ke Upload KTP →'));
@@ -949,6 +971,10 @@ void main() {
         await tester.enterText(step1.at(0), 'Rahmat Hidayat');
         await tester.enterText(step1.at(1), '08127578953');
         await tester.enterText(step1.at(2), '@rahmat');
+        await tester.enterText(
+          find.byKey(const Key('field_host_emergency_phone')),
+          '081299998888',
+        );
         await tester.pump();
         await tester.ensureVisible(find.text('Lanjut ke Upload KTP →'));
         await tester.tap(find.text('Lanjut ke Upload KTP →'));
