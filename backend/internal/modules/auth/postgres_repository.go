@@ -29,6 +29,11 @@ func NewPostgresRepository(db *sql.DB) Repository {
 	if strings.EqualFold(strings.TrimSpace(os.Getenv("ALLOW_RUNTIME_DDL")), "true") {
 		repo.ensureUserProfileColumns()
 	}
+	go func() {
+		if finalized := repo.FinalizeExpiredAccountDeletions(); finalized > 0 {
+			log.Printf("[Auth] Finalisasi otomatis %d akun yang melewati masa tenggang 7 hari", finalized)
+		}
+	}()
 	go repo.startCleanupTicker(5 * time.Minute)
 	return repo
 }
@@ -48,7 +53,12 @@ func (r *postgresRepository) ensureUserProfileColumns() {
 			ADD COLUMN IF NOT EXISTS emergency_contact_name VARCHAR(150) NOT NULL DEFAULT '',
 			ADD COLUMN IF NOT EXISTS emergency_contact_phone VARCHAR(50) NOT NULL DEFAULT '',
 			ADD COLUMN IF NOT EXISTS avatar_url TEXT NOT NULL DEFAULT '',
-			ADD COLUMN IF NOT EXISTS is_profile_complete BOOLEAN NOT NULL DEFAULT FALSE;`,
+			ADD COLUMN IF NOT EXISTS is_profile_complete BOOLEAN NOT NULL DEFAULT FALSE,
+			ADD COLUMN IF NOT EXISTS deletion_scheduled_at TIMESTAMPTZ NULL,
+			ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ NULL;`,
+		`CREATE INDEX IF NOT EXISTS idx_users_deletion_scheduled
+			ON users (deletion_scheduled_at)
+			WHERE deletion_scheduled_at IS NOT NULL AND deleted_at IS NULL;`,
 	}
 	for _, stmt := range stmts {
 		if _, err := r.db.Exec(stmt); err != nil {
@@ -100,6 +110,7 @@ func (r *postgresRepository) startCleanupTicker(interval time.Duration) {
 			}
 		}
 		r.mu.Unlock()
+		_ = r.FinalizeExpiredAccountDeletions()
 	}
 }
 
@@ -111,11 +122,13 @@ const userSelectColumns = `
 	COALESCE(email, ''),
 	COALESCE(emergency_contact_name, ''), COALESCE(emergency_contact_phone, ''),
 	COALESCE(avatar_url, ''), COALESCE(is_profile_complete, FALSE),
+	deletion_scheduled_at, deleted_at,
 	created_at
 `
 
 func scanUserRow(row *sql.Row) (*models.User, error) {
 	var u models.User
+	var deletionScheduledAt, deletedAt sql.NullTime
 	err := row.Scan(
 		&u.ID, &u.PhoneNumber, &u.FullName, &u.Role,
 		&u.Origin,
@@ -124,16 +137,25 @@ func scanUserRow(row *sql.Row) (*models.User, error) {
 		&u.Email,
 		&u.EmergencyContactName, &u.EmergencyContactPhone,
 		&u.AvatarURL, &u.IsProfileComplete,
+		&deletionScheduledAt, &deletedAt,
 		&u.CreatedAt,
 	)
 	if err != nil {
 		return nil, err
 	}
+	if deletionScheduledAt.Valid {
+		ts := deletionScheduledAt.Time.UTC()
+		u.DeletionScheduledAt = &ts
+	}
+	if deletedAt.Valid {
+		ts := deletedAt.Time.UTC()
+		u.DeletedAt = &ts
+	}
 	return &u, nil
 }
 
 func (r *postgresRepository) FindUserByPhone(phone string) (*models.User, bool) {
-	u, err := scanUserRow(r.db.QueryRow(`SELECT `+userSelectColumns+` FROM users WHERE phone_number = $1;`, phone))
+	u, err := scanUserRow(r.db.QueryRow(`SELECT `+userSelectColumns+` FROM users WHERE phone_number = $1 AND deleted_at IS NULL;`, phone))
 	if err != nil {
 		return nil, false
 	}
@@ -154,7 +176,7 @@ func (r *postgresRepository) FindUserCredentialsByEmail(email string) (*UserAuth
 		return nil, false
 	}
 	var cred UserAuthCredentials
-	var lockedUntil sql.NullTime
+	var deletionScheduledAt, deletedAt, lockedUntil sql.NullTime
 	err := r.db.QueryRow(`
 		SELECT `+userSelectColumns+`,
 			COALESCE(password_hash, ''),
@@ -162,6 +184,7 @@ func (r *postgresRepository) FindUserCredentialsByEmail(email string) (*UserAuth
 			locked_until
 		FROM users
 		WHERE LOWER(TRIM(COALESCE(email, ''))) = $1
+		  AND deleted_at IS NULL
 		LIMIT 1;
 	`, trimmed).Scan(
 		&cred.User.ID, &cred.User.PhoneNumber, &cred.User.FullName, &cred.User.Role,
@@ -171,6 +194,7 @@ func (r *postgresRepository) FindUserCredentialsByEmail(email string) (*UserAuth
 		&cred.User.Email,
 		&cred.User.EmergencyContactName, &cred.User.EmergencyContactPhone,
 		&cred.User.AvatarURL, &cred.User.IsProfileComplete,
+		&deletionScheduledAt, &deletedAt,
 		&cred.User.CreatedAt,
 		&cred.PasswordHash, &cred.FailedLoginAttempts, &lockedUntil,
 	)
@@ -179,6 +203,14 @@ func (r *postgresRepository) FindUserCredentialsByEmail(email string) (*UserAuth
 			log.Printf("[Auth WARN] FindUserCredentialsByEmail error: %v", err)
 		}
 		return nil, false
+	}
+	if deletionScheduledAt.Valid {
+		t := deletionScheduledAt.Time.UTC()
+		cred.User.DeletionScheduledAt = &t
+	}
+	if deletedAt.Valid {
+		t := deletedAt.Time.UTC()
+		cred.User.DeletedAt = &t
 	}
 	if lockedUntil.Valid {
 		t := lockedUntil.Time
@@ -503,4 +535,151 @@ func (r *postgresRepository) ToggleSavedPlace(userID, destinationID string) (boo
 	var total int
 	_ = r.db.QueryRow(`SELECT COUNT(*) FROM saved_places WHERE user_id = $1;`, userID).Scan(&total)
 	return true, total, nil
+}
+
+func (r *postgresRepository) ScheduleAccountDeletion(userID string, scheduledAt time.Time) (*models.User, error) {
+	res, err := r.db.Exec(`
+		UPDATE users
+		SET deletion_scheduled_at = $1
+		WHERE id = $2 AND deleted_at IS NULL;
+	`, scheduledAt.UTC(), userID)
+	if err != nil {
+		return nil, err
+	}
+	if affected, _ := res.RowsAffected(); affected == 0 {
+		return nil, ErrUserNotFound
+	}
+	u, ok := r.FindUserByID(userID)
+	if !ok {
+		return nil, ErrUserNotFound
+	}
+	return u, nil
+}
+
+func (r *postgresRepository) CancelAccountDeletion(userID string) (*models.User, error) {
+	res, err := r.db.Exec(`
+		UPDATE users
+		SET deletion_scheduled_at = NULL
+		WHERE id = $1 AND deleted_at IS NULL;
+	`, userID)
+	if err != nil {
+		return nil, err
+	}
+	if affected, _ := res.RowsAffected(); affected == 0 {
+		return nil, ErrUserNotFound
+	}
+	u, ok := r.FindUserByID(userID)
+	if !ok {
+		return nil, ErrUserNotFound
+	}
+	return u, nil
+}
+
+func (r *postgresRepository) HasActiveEscrowObligations(userID string) (bool, error) {
+	var count int
+	err := r.db.QueryRow(`
+		SELECT COUNT(*)
+		FROM open_trip_payments p
+		WHERE p.status = 'ESCROW_LOCKED'
+		  AND (
+			p.user_id = $1
+			OR EXISTS (
+				SELECT 1 FROM open_trips t
+				WHERE t.id = p.trip_id AND t.user_id = $1
+			)
+		  );
+	`, userID).Scan(&count)
+	if err != nil {
+		// Graceful fallback jika tabel open_trip_payments belum ada di environment pengujian minimal
+		if strings.Contains(strings.ToLower(err.Error()), "does not exist") {
+			return false, nil
+		}
+		return false, err
+	}
+	return count > 0, nil
+}
+
+func (r *postgresRepository) FinalizeAccountDeletion(userID string) error {
+	tx, err := r.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	anonymizedPhone := "deleted_" + userID
+	res, err := tx.Exec(`
+		UPDATE users
+		SET phone_number = $1,
+			full_name = 'Pengguna Dihapus',
+			email = '',
+			origin = '',
+			origin_province_id = '',
+			origin_province_name = '',
+			origin_city_id = '',
+			origin_city_name = '',
+			emergency_contact_name = '',
+			emergency_contact_phone = '',
+			avatar_url = '',
+			password_hash = '',
+			is_profile_complete = FALSE,
+			deletion_scheduled_at = NULL,
+			deleted_at = NOW()
+		WHERE id = $2 AND deleted_at IS NULL;
+	`, anonymizedPhone, userID)
+	if err != nil {
+		return err
+	}
+	if affected, _ := res.RowsAffected(); affected == 0 {
+		return nil
+	}
+
+	// Bersihkan data personal murni tanpa menyentuh ledger Escrow atau konten publik (new_tour)
+	for _, stmt := range []string{
+		`DELETE FROM saved_places WHERE user_id = $1;`,
+		`DELETE FROM device_tokens WHERE user_id = $1;`,
+		`DELETE FROM notifikasi WHERE user_id = $1;`,
+		`UPDATE user_sessions SET revoked_at = NOW() WHERE user_id = $1 AND revoked_at IS NULL;`,
+	} {
+		if _, execErr := tx.Exec(stmt, userID); execErr != nil {
+			// Abaikan bila tabel opsional belum tersedia di skema DB tertentu
+			if !strings.Contains(strings.ToLower(execErr.Error()), "does not exist") {
+				return execErr
+			}
+		}
+	}
+
+	return tx.Commit()
+}
+
+func (r *postgresRepository) FinalizeExpiredAccountDeletions() int {
+	if r.db == nil {
+		return 0
+	}
+	rows, err := r.db.Query(`
+		SELECT id
+		FROM users
+		WHERE deletion_scheduled_at IS NOT NULL
+		  AND deletion_scheduled_at <= NOW()
+		  AND deleted_at IS NULL
+		LIMIT 100;
+	`)
+	if err != nil {
+		return 0
+	}
+	var ids []string
+	for rows.Next() {
+		var id string
+		if scanErr := rows.Scan(&id); scanErr == nil && id != "" {
+			ids = append(ids, id)
+		}
+	}
+	rows.Close()
+
+	count := 0
+	for _, id := range ids {
+		if err := r.FinalizeAccountDeletion(id); err == nil {
+			count++
+		}
+	}
+	return count
 }

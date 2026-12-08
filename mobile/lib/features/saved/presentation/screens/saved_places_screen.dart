@@ -293,7 +293,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
   String _openTripFilterCategory = 'Semua';
   List<String> _openTripCategories =
       kStandardTravelCategories.map((c) => c.name).toList();
-  List<OpenTripItem> _activeOpenTrips = List<OpenTripItem>.from(kMockOpenTrips);
+  List<OpenTripItem> _activeOpenTrips = <OpenTripItem>[];
   final Set<String> _joinedOpenTripIds = <String>{};
   final Map<String, OpenTripPaymentItem> _userOpenTripPayments =
       <String, OpenTripPaymentItem>{};
@@ -1942,9 +1942,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
           }
         }
         setState(() {
-          if (parsed.isNotEmpty) {
-            _activeOpenTrips = parsed;
-          }
+          _activeOpenTrips = parsed;
           if (hasParticipationSync) {
             _joinedOpenTripIds
               ..clear()
@@ -1961,7 +1959,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
           _showAppToast(
             parsed.isNotEmpty
                 ? 'Daftar Open Trip diperbarui (${parsed.length} trip live)'
-                : 'Belum ada trip di server · Menampilkan daftar lokal',
+                : 'Belum ada Open Trip tersedia saat ini',
           );
         }
       } else {
@@ -6005,6 +6003,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                                           );
                                         }
                                       } else if (type == 'readiness_reminder' && notif['tripId'] != null) {
+                                        if (_activeOpenTrips.isEmpty) return;
                                         final tripId = notif['tripId'] as String;
                                         final matchedTrip = _activeOpenTrips.firstWhere(
                                           (t) => t.id == tripId,
@@ -9269,8 +9268,36 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                       ),
                     );
                   },
-                  onConfirmDeleteAccount: () {
-                    AuthSession.instance.requestAccountDeletion();
+                  onConfirmDeleteAccount: () async {
+                    if (ApiConfig.isAuthenticated) {
+                      final res = await ApiService.requestAccountDeletion();
+                      if (!mounted) return;
+                      if (!res.isSuccess) {
+                        _showAppToast(
+                          res.message.isNotEmpty
+                              ? res.message
+                              : AppLocale.tr(
+                                  'Gagal mengajukan penghapusan akun. Coba lagi.',
+                                  'Failed to schedule account deletion. Please try again.',
+                                ),
+                        );
+                        return;
+                      }
+                      DateTime? serverDue;
+                      if (res.data is Map<String, dynamic>) {
+                        final rawDue =
+                            (res.data as Map<String, dynamic>)['deletion_scheduled_at']
+                                ?.toString();
+                        if (rawDue != null && rawDue.isNotEmpty) {
+                          serverDue = DateTime.tryParse(rawDue);
+                        }
+                      }
+                      AuthSession.instance.requestAccountDeletion(
+                        scheduledAt: serverDue,
+                      );
+                    } else {
+                      AuthSession.instance.requestAccountDeletion();
+                    }
                     final due = AuthSession.instance.formattedDeletionDate.isNotEmpty
                         ? AuthSession.instance.formattedDeletionDate
                         : '7 hari';
@@ -9282,7 +9309,22 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                       ),
                     );
                   },
-                  onCancelDeleteAccount: () {
+                  onCancelDeleteAccount: () async {
+                    if (ApiConfig.isAuthenticated) {
+                      final res = await ApiService.cancelAccountDeletion();
+                      if (!mounted) return;
+                      if (!res.isSuccess) {
+                        _showAppToast(
+                          res.message.isNotEmpty
+                              ? res.message
+                              : AppLocale.tr(
+                                  'Gagal membatalkan pengajuan penghapusan akun.',
+                                  'Failed to cancel account deletion request.',
+                                ),
+                        );
+                        return;
+                      }
+                    }
                     AuthSession.instance.cancelAccountDeletion();
                     setState(() {});
                     _showAppToast(

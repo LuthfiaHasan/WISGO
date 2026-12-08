@@ -139,13 +139,27 @@ func TestCreateAndGetSharedTrips(t *testing.T) {
 		t.Fatalf("Expected 201 Created on CreateSharedTrip, got %d. Body: %s", w.Code, w.Body.String())
 	}
 
-	// 2. Get Shared Trips List
-	getReq := httptest.NewRequest(http.MethodGet, "/api/v1/community/shared-trips", nil)
+	// 2. Get Shared Trips List — publik anonim hanya melihat trip APPROVED (1 seed),
+	// sedangkan Host (usr-003) melihat seed + trip PENDING_ADMIN miliknya sendiri (>= 2).
+	pubReq := httptest.NewRequest(http.MethodGet, "/api/v1/community/shared-trips", nil)
+	pubW := httptest.NewRecorder()
+	r.ServeHTTP(pubW, pubReq)
+	if pubW.Code != http.StatusOK {
+		t.Fatalf("Expected 200 OK on public GetSharedTrips, got %d", pubW.Code)
+	}
+	var pubResp common.ResponseStandar
+	_ = json.Unmarshal(pubW.Body.Bytes(), &pubResp)
+	pubTrips := pubResp.Data.(map[string]interface{})["trips"].([]interface{})
+	if len(pubTrips) != 1 {
+		t.Fatalf("Expected only 1 APPROVED seed trip for anonymous public feed, got %d", len(pubTrips))
+	}
+
+	getReq := httptest.NewRequest(http.MethodGet, "/api/v1/community/shared-trips?user_id=usr-003", nil)
 	getW := httptest.NewRecorder()
 	r.ServeHTTP(getW, getReq)
 
 	if getW.Code != http.StatusOK {
-		t.Fatalf("Expected 200 OK on GetSharedTrips, got %d", getW.Code)
+		t.Fatalf("Expected 200 OK on GetSharedTrips for host, got %d", getW.Code)
 	}
 
 	var resp common.ResponseStandar
@@ -154,7 +168,7 @@ func TestCreateAndGetSharedTrips(t *testing.T) {
 	trips := data["trips"].([]interface{})
 
 	if len(trips) < 2 {
-		t.Fatalf("Expected at least 2 shared trips (1 seed + 1 created), got %d", len(trips))
+		t.Fatalf("Expected at least 2 shared trips for host (1 seed + 1 created PENDING_ADMIN), got %d", len(trips))
 	}
 }
 
@@ -342,127 +356,174 @@ func TestCreateSharedTrip_ValidationErrors(t *testing.T) {
 	}
 }
 
-func TestJoinSharedTrip_SuccessAndEdgeCases(t *testing.T) {
+func joinTripViaPayment(t *testing.T, r *gin.Engine, tripID, userID, fullName, phone string) {
+	t.Helper()
+	seats := 1
+	createBody, _ := json.Marshal(CreateOpenTripPaymentRequest{
+		UserID:        userID,
+		FullName:      fullName,
+		PhoneNumber:   phone,
+		Seats:         &seats,
+		PaymentMethod: PaymentMethodQRIS,
+	})
+	createReq := httptest.NewRequest(http.MethodPost, "/api/v1/community/shared-trips/"+tripID+"/payments", bytes.NewReader(createBody))
+	createReq.Header.Set("Content-Type", "application/json")
+	createW := httptest.NewRecorder()
+	r.ServeHTTP(createW, createReq)
+	if createW.Code != http.StatusCreated {
+		t.Fatalf("joinTripViaPayment create failed (%d): %s", createW.Code, createW.Body.String())
+	}
+	var createResp common.ResponseStandar
+	_ = json.Unmarshal(createW.Body.Bytes(), &createResp)
+	payMap := createResp.Data.(map[string]interface{})["payment"].(map[string]interface{})
+	paymentID := payMap["id"].(string)
+
+	confirmBody, _ := json.Marshal(ConfirmOpenTripPaymentRequest{UserID: userID})
+	confirmReq := httptest.NewRequest(http.MethodPost, "/api/v1/community/shared-trips/"+tripID+"/payments/"+paymentID+"/confirm", bytes.NewReader(confirmBody))
+	confirmReq.Header.Set("Content-Type", "application/json")
+	confirmW := httptest.NewRecorder()
+	r.ServeHTTP(confirmW, confirmReq)
+	if confirmW.Code != http.StatusOK {
+		t.Fatalf("joinTripViaPayment confirm failed (%d): %s", confirmW.Code, confirmW.Body.String())
+	}
+}
+
+func TestUnifiedPaymentJoin_RemovedJoinRouteAndHardening(t *testing.T) {
 	r, _ := setupTestRouter()
 
-	// Seed trip st-001 memiliki UserID = "usr-002" dan AvailableSeats = 3
-
-	// 1. Gagal jika user_id kosong -> 400
-	t.Run("empty user_id returns 400", func(t *testing.T) {
-		body, _ := json.Marshal(map[string]string{"user_id": "   "})
+	// 1. Endpoint lama /join sudah dihapus -> 404 Not Found
+	t.Run("legacy /join endpoint returns 404", func(t *testing.T) {
+		body, _ := json.Marshal(map[string]string{"user_id": "usr-010"})
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/community/shared-trips/st-001/join", bytes.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
 		r.ServeHTTP(w, req)
-
-		if w.Code != http.StatusBadRequest {
-			t.Fatalf("Expected 400 Bad Request, got %d. Body: %s", w.Code, w.Body.String())
-		}
-		var resp common.ResponseStandar
-		_ = json.Unmarshal(w.Body.Bytes(), &resp)
-		if resp.Message != "user_id wajib diisi untuk bergabung ke Open Trip" {
-			t.Fatalf("Unexpected message: %s", resp.Message)
-		}
-	})
-
-	// 2. Gagal jika trip tidak ada -> 404
-	t.Run("trip not found returns 404", func(t *testing.T) {
-		body, _ := json.Marshal(map[string]string{"user_id": "usr-010"})
-		req := httptest.NewRequest(http.MethodPost, "/api/v1/community/shared-trips/st-tidak-ada/join", bytes.NewReader(body))
-		req.Header.Set("Content-Type", "application/json")
-		w := httptest.NewRecorder()
-		r.ServeHTTP(w, req)
-
 		if w.Code != http.StatusNotFound {
-			t.Fatalf("Expected 404 Not Found, got %d. Body: %s", w.Code, w.Body.String())
-		}
-		var resp common.ResponseStandar
-		_ = json.Unmarshal(w.Body.Bytes(), &resp)
-		if resp.Message != "Open Trip tidak ditemukan" {
-			t.Fatalf("Unexpected message: %s", resp.Message)
+			t.Fatalf("Expected 404 for removed /join route, got %d: %s", w.Code, w.Body.String())
 		}
 	})
 
-	// 3. Gagal jika host join ke trip miliknya sendiri -> 400
-	t.Run("host joining own trip returns 400", func(t *testing.T) {
-		body, _ := json.Marshal(map[string]string{"user_id": "usr-002"})
-		req := httptest.NewRequest(http.MethodPost, "/api/v1/community/shared-trips/st-001/join", bytes.NewReader(body))
-		req.Header.Set("Content-Type", "application/json")
-		w := httptest.NewRecorder()
-		r.ServeHTTP(w, req)
-
-		if w.Code != http.StatusBadRequest {
-			t.Fatalf("Expected 400 Bad Request, got %d. Body: %s", w.Code, w.Body.String())
+	// 2. Trip baru berstatus PENDING_ADMIN tidak muncul di feed publik & ditolak 400 saat dibayar
+	t.Run("pending trip hidden from public feed and blocked from payment", func(t *testing.T) {
+		createTripBody, _ := json.Marshal(CreateSharedTripRequest{
+			UserID:           "usr-host-pending",
+			Title:            "Trip Menunggu ACC",
+			DestinationRoute: "Lembah Harau",
+			AvailableSeats:   5,
+			CostPerPerson:    100000,
+			ContactWA:        "6281200001111",
+		})
+		reqCreate := httptest.NewRequest(http.MethodPost, "/api/v1/community/shared-trips", bytes.NewReader(createTripBody))
+		reqCreate.Header.Set("Content-Type", "application/json")
+		wCreate := httptest.NewRecorder()
+		r.ServeHTTP(wCreate, reqCreate)
+		if wCreate.Code != http.StatusCreated {
+			t.Fatalf("Expected 201 create trip, got %d: %s", wCreate.Code, wCreate.Body.String())
 		}
-		var resp common.ResponseStandar
-		_ = json.Unmarshal(w.Body.Bytes(), &resp)
-		if resp.Message != "Host tidak perlu bergabung ke trip miliknya sendiri" {
-			t.Fatalf("Unexpected message: %s", resp.Message)
+		var createResp struct {
+			Data struct {
+				Trip models.SharedTrip `json:"trip"`
+			} `json:"data"`
+		}
+		_ = json.Unmarshal(wCreate.Body.Bytes(), &createResp)
+		pendingTripID := createResp.Data.Trip.ID
+
+		// Feed publik tanpa user_id -> tidak menampilkan trip PENDING_ADMIN
+		wPub := httptest.NewRecorder()
+		r.ServeHTTP(wPub, httptest.NewRequest(http.MethodGet, "/api/v1/community/shared-trips", nil))
+		if strings.Contains(wPub.Body.String(), pendingTripID) {
+			t.Fatalf("Expected PENDING_ADMIN trip %s to be hidden from public feed", pendingTripID)
+		}
+
+		// Feed untuk Host sendiri -> tetap menampilkan trip PENDING_ADMIN miliknya
+		wHost := httptest.NewRecorder()
+		r.ServeHTTP(wHost, httptest.NewRequest(http.MethodGet, "/api/v1/community/shared-trips?user_id=usr-host-pending", nil))
+		if !strings.Contains(wHost.Body.String(), pendingTripID) {
+			t.Fatalf("Expected Host to see own PENDING_ADMIN trip %s", pendingTripID)
+		}
+
+		// Peserta mencoba bayar trip PENDING_ADMIN -> 400 ErrTripNotApproved
+		payBody, _ := json.Marshal(CreateOpenTripPaymentRequest{UserID: "usr-peserta-x", PaymentMethod: PaymentMethodQRIS})
+		reqPay := httptest.NewRequest(http.MethodPost, "/api/v1/community/shared-trips/"+pendingTripID+"/payments", bytes.NewReader(payBody))
+		reqPay.Header.Set("Content-Type", "application/json")
+		wPay := httptest.NewRecorder()
+		r.ServeHTTP(wPay, reqPay)
+		if wPay.Code != http.StatusBadRequest {
+			t.Fatalf("Expected 400 when paying PENDING_ADMIN trip, got %d: %s", wPay.Code, wPay.Body.String())
 		}
 	})
 
-	// 4. Berhasil bergabung -> kursi berkurang 3 -> 2 (via JSON body)
-	t.Run("successful join decrements seats 3 to 2", func(t *testing.T) {
-		body, _ := json.Marshal(map[string]string{"user_id": "usr-010"})
-		req := httptest.NewRequest(http.MethodPost, "/api/v1/community/shared-trips/st-001/join", bytes.NewReader(body))
-		req.Header.Set("Content-Type", "application/json")
-		w := httptest.NewRecorder()
-		r.ServeHTTP(w, req)
-
-		if w.Code != http.StatusOK {
-			t.Fatalf("Expected 200 OK, got %d. Body: %s", w.Code, w.Body.String())
+	// 3. Anti-IDOR Bearer token pada POST /payments -> 403 Forbidden bila user_id body bentrok
+	t.Run("payment enforces Bearer user_id Anti-IDOR", func(t *testing.T) {
+		tok, err := middleware.SignHMACToken(map[string]interface{}{
+			"sub":     "usr-asli",
+			"user_id": "usr-asli",
+			"role":    "tourist",
+			"exp":     time.Now().Add(time.Hour).Unix(),
+		}, "")
+		if err != nil {
+			t.Fatalf("SignHMACToken failed: %v", err)
 		}
-		var resp common.ResponseStandar
-		_ = json.Unmarshal(w.Body.Bytes(), &resp)
-		if resp.Message != "Berhasil bergabung ke Open Trip" {
-			t.Fatalf("Unexpected message: %s", resp.Message)
-		}
-		data := resp.Data.(map[string]interface{})
-		trip := data["trip"].(map[string]interface{})
-		if int(trip["available_seats"].(float64)) != 2 {
-			t.Fatalf("Expected available_seats 2, got %v", trip["available_seats"])
+		spoofBody, _ := json.Marshal(CreateOpenTripPaymentRequest{UserID: "usr-korban", PaymentMethod: PaymentMethodQRIS})
+		reqSpoof := httptest.NewRequest(http.MethodPost, "/api/v1/community/shared-trips/st-001/payments", bytes.NewReader(spoofBody))
+		reqSpoof.Header.Set("Content-Type", "application/json")
+		reqSpoof.Header.Set("Authorization", "Bearer "+tok)
+		wSpoof := httptest.NewRecorder()
+		r.ServeHTTP(wSpoof, reqSpoof)
+		if wSpoof.Code != http.StatusForbidden {
+			t.Fatalf("Expected 403 Forbidden on spoofed user_id, got %d: %s", wSpoof.Code, wSpoof.Body.String())
 		}
 	})
 
-	// 5. Fallback query param user_id: habiskan sisa kursi 2 -> 1 -> 0, lalu gagal saat 0 -> 400
-	t.Run("join until full then fail with 400", func(t *testing.T) {
-		// 2 -> 1 via query param fallback
-		req1 := httptest.NewRequest(http.MethodPost, "/api/v1/community/shared-trips/st-001/join?user_id=usr-011", nil)
+	// 4. Reuse transaksi PENDING + akurasi quota_max & quota_filled setelah confirm
+	t.Run("reuses PENDING payment and updates quota_max/quota_filled accurately", func(t *testing.T) {
+		seats1 := 1
+		body1, _ := json.Marshal(CreateOpenTripPaymentRequest{UserID: "usr-reuse", Seats: &seats1, PaymentMethod: PaymentMethodQRIS})
+		req1 := httptest.NewRequest(http.MethodPost, "/api/v1/community/shared-trips/st-001/payments", bytes.NewReader(body1))
+		req1.Header.Set("Content-Type", "application/json")
 		w1 := httptest.NewRecorder()
 		r.ServeHTTP(w1, req1)
-		if w1.Code != http.StatusOK {
-			t.Fatalf("Expected 200 OK on 2nd join, got %d. Body: %s", w1.Code, w1.Body.String())
+		if w1.Code != http.StatusCreated {
+			t.Fatalf("Expected 201 on first PENDING payment, got %d: %s", w1.Code, w1.Body.String())
 		}
+		var r1 common.ResponseStandar
+		_ = json.Unmarshal(w1.Body.Bytes(), &r1)
+		payID1 := r1.Data.(map[string]interface{})["payment"].(map[string]interface{})["id"].(string)
 
-		// 1 -> 0
-		body2, _ := json.Marshal(map[string]string{"user_id": "usr-012"})
-		req2 := httptest.NewRequest(http.MethodPost, "/api/v1/community/shared-trips/st-001/join", bytes.NewReader(body2))
+		// Buat lagi dengan 2 kursi -> harus me-reuse payID1 yang sama
+		seats2 := 2
+		body2, _ := json.Marshal(CreateOpenTripPaymentRequest{UserID: "usr-reuse", Seats: &seats2, PaymentMethod: PaymentMethodWisgoPay})
+		req2 := httptest.NewRequest(http.MethodPost, "/api/v1/community/shared-trips/st-001/payments", bytes.NewReader(body2))
 		req2.Header.Set("Content-Type", "application/json")
 		w2 := httptest.NewRecorder()
 		r.ServeHTTP(w2, req2)
-		if w2.Code != http.StatusOK {
-			t.Fatalf("Expected 200 OK on 3rd join, got %d. Body: %s", w2.Code, w2.Body.String())
+		if w2.Code != http.StatusCreated {
+			t.Fatalf("Expected 201 on reused PENDING payment, got %d: %s", w2.Code, w2.Body.String())
 		}
-		var resp2 common.ResponseStandar
-		_ = json.Unmarshal(w2.Body.Bytes(), &resp2)
-		trip2 := resp2.Data.(map[string]interface{})["trip"].(map[string]interface{})
-		if int(trip2["available_seats"].(float64)) != 0 {
-			t.Fatalf("Expected available_seats 0, got %v", trip2["available_seats"])
+		var r2 common.ResponseStandar
+		_ = json.Unmarshal(w2.Body.Bytes(), &r2)
+		pay2 := r2.Data.(map[string]interface{})["payment"].(map[string]interface{})
+		if pay2["id"].(string) != payID1 {
+			t.Fatalf("Expected reused payment ID %s, got %s", payID1, pay2["id"].(string))
+		}
+		if int(pay2["seats"].(float64)) != 2 {
+			t.Fatalf("Expected updated seats=2, got %v", pay2["seats"])
 		}
 
-		// Kursi sudah 0 -> 400 Bad Request
-		body3, _ := json.Marshal(map[string]string{"user_id": "usr-013"})
-		req3 := httptest.NewRequest(http.MethodPost, "/api/v1/community/shared-trips/st-001/join", bytes.NewReader(body3))
-		req3.Header.Set("Content-Type", "application/json")
-		w3 := httptest.NewRecorder()
-		r.ServeHTTP(w3, req3)
-		if w3.Code != http.StatusBadRequest {
-			t.Fatalf("Expected 400 Bad Request when seats == 0, got %d. Body: %s", w3.Code, w3.Body.String())
+		// Confirm -> quota_max=3, available_seats=1, quota_filled=2
+		cBody, _ := json.Marshal(ConfirmOpenTripPaymentRequest{UserID: "usr-reuse"})
+		cReq := httptest.NewRequest(http.MethodPost, "/api/v1/community/shared-trips/st-001/payments/"+payID1+"/confirm", bytes.NewReader(cBody))
+		cReq.Header.Set("Content-Type", "application/json")
+		cW := httptest.NewRecorder()
+		r.ServeHTTP(cW, cReq)
+		if cW.Code != http.StatusOK {
+			t.Fatalf("Expected 200 on confirm, got %d: %s", cW.Code, cW.Body.String())
 		}
-		var resp3 common.ResponseStandar
-		_ = json.Unmarshal(w3.Body.Bytes(), &resp3)
-		if resp3.Message != "Kuota kursi Open Trip sudah penuh" {
-			t.Fatalf("Unexpected message: %s", resp3.Message)
+		var cResp common.ResponseStandar
+		_ = json.Unmarshal(cW.Body.Bytes(), &cResp)
+		trip := cResp.Data.(map[string]interface{})["trip"].(map[string]interface{})
+		if int(trip["quota_max"].(float64)) != 3 || int(trip["quota_filled"].(float64)) != 2 || int(trip["available_seats"].(float64)) != 1 {
+			t.Fatalf("Unexpected quota fields: max=%v filled=%v avail=%v", trip["quota_max"], trip["quota_filled"], trip["available_seats"])
 		}
 	})
 }
@@ -563,23 +624,17 @@ func TestDeleteSharedTrip_AuthorizationAndRemoval(t *testing.T) {
 func TestJoinSharedTrip_DuplicateAndParticipantRecorded(t *testing.T) {
 	r, _ := setupTestRouter()
 
-	// 1. User bergabung pertama kali dengan full_name & phone_number -> 200 OK
-	joinBody, _ := json.Marshal(JoinSharedTripRequest{
-		UserID:      "usr-peserta-1",
-		FullName:    "Siti Rahma",
-		PhoneNumber: "6281233344455",
+	// 1. User bergabung pertama kali lewat jalur tunggal /payments + /confirm
+	joinTripViaPayment(t, r, "st-001", "usr-peserta-1", "Siti Rahma", "6281233344455")
+
+	// 2. User yang sama mencoba checkout kedua kali -> 400 ErrAlreadyJoined
+	dupBody, _ := json.Marshal(CreateOpenTripPaymentRequest{
+		UserID:        "usr-peserta-1",
+		FullName:      "Siti Rahma",
+		PhoneNumber:   "6281233344455",
+		PaymentMethod: PaymentMethodQRIS,
 	})
-	req1 := httptest.NewRequest(http.MethodPost, "/api/v1/community/shared-trips/st-001/join", bytes.NewReader(joinBody))
-	req1.Header.Set("Content-Type", "application/json")
-	w1 := httptest.NewRecorder()
-	r.ServeHTTP(w1, req1)
-
-	if w1.Code != http.StatusOK {
-		t.Fatalf("Expected 200 OK on first join, got %d. Body: %s", w1.Code, w1.Body.String())
-	}
-
-	// 2. User yang sama mencoba join kedua kali -> 400 ErrAlreadyJoined
-	req2 := httptest.NewRequest(http.MethodPost, "/api/v1/community/shared-trips/st-001/join", bytes.NewReader(joinBody))
+	req2 := httptest.NewRequest(http.MethodPost, "/api/v1/community/shared-trips/st-001/payments", bytes.NewReader(dupBody))
 	req2.Header.Set("Content-Type", "application/json")
 	w2 := httptest.NewRecorder()
 	r.ServeHTTP(w2, req2)
@@ -660,14 +715,7 @@ func TestUpdateSharedTripRundown_HostOnlyAndValidations(t *testing.T) {
 	r, _ := setupTestRouter()
 
 	// Daftarkan 1 peserta agar dapat menguji peserta tidak bisa PUT rundown
-	joinBody, _ := json.Marshal(JoinSharedTripRequest{UserID: "usr-peserta", FullName: "Budi"})
-	joinReq := httptest.NewRequest(http.MethodPost, "/api/v1/community/shared-trips/st-001/join", bytes.NewReader(joinBody))
-	joinReq.Header.Set("Content-Type", "application/json")
-	joinW := httptest.NewRecorder()
-	r.ServeHTTP(joinW, joinReq)
-	if joinW.Code != http.StatusOK {
-		t.Fatalf("Setup join failed: %d", joinW.Code)
-	}
+	joinTripViaPayment(t, r, "st-001", "usr-peserta", "Budi", "")
 
 	// 1. user_id kosong -> 400
 	t.Run("empty user_id returns 400", func(t *testing.T) {
@@ -813,18 +861,7 @@ func TestRundownProposals_SubmitAndHostReviewWorkflow(t *testing.T) {
 		t.Fatalf("Setup rundown failed: %d", initW.Code)
 	}
 
-	joinBody, _ := json.Marshal(JoinSharedTripRequest{
-		UserID:      "usr-peserta",
-		FullName:    "Randi Pratama",
-		PhoneNumber: "6281377778888",
-	})
-	joinReq := httptest.NewRequest(http.MethodPost, "/api/v1/community/shared-trips/st-001/join", bytes.NewReader(joinBody))
-	joinReq.Header.Set("Content-Type", "application/json")
-	joinW := httptest.NewRecorder()
-	r.ServeHTTP(joinW, joinReq)
-	if joinW.Code != http.StatusOK {
-		t.Fatalf("Setup join failed: %d", joinW.Code)
-	}
+	joinTripViaPayment(t, r, "st-001", "usr-peserta", "Randi Pratama", "6281377778888")
 
 	// 1. Validasi 400 jika user_id atau activity kosong
 	t.Run("propose with missing user_id or activity returns 400", func(t *testing.T) {
@@ -1087,18 +1124,7 @@ func TestGetSharedTripDetail_WithParticipants(t *testing.T) {
 	})
 
 	// 3. Setelah 1 peserta bergabung -> participants berisi data peserta & total_participants == 1
-	joinBody, _ := json.Marshal(JoinSharedTripRequest{
-		UserID:      "usr-peserta-detail",
-		FullName:    "Budi Santoso",
-		PhoneNumber: "628122222222",
-	})
-	joinReq := httptest.NewRequest(http.MethodPost, "/api/v1/community/shared-trips/st-001/join", bytes.NewReader(joinBody))
-	joinReq.Header.Set("Content-Type", "application/json")
-	joinW := httptest.NewRecorder()
-	r.ServeHTTP(joinW, joinReq)
-	if joinW.Code != http.StatusOK {
-		t.Fatalf("Setup join failed: %d %s", joinW.Code, joinW.Body.String())
-	}
+	joinTripViaPayment(t, r, "st-001", "usr-peserta-detail", "Budi Santoso", "628122222222")
 
 	t.Run("existing trip after join returns participant list", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/api/v1/community/shared-trips/st-001", nil)
@@ -1848,6 +1874,17 @@ func TestHostArrivalAndParticipantConfirm_FullEscrowReleaseLifecycle(t *testing.
 	_ = json.Unmarshal(createTripW.Body.Bytes(), &createTripResp)
 	tripID := createTripResp.Data.(map[string]interface{})["trip"].(map[string]interface{})["id"].(string)
 
+	// Approve trip oleh Admin agar siap menerima pembayaran Escrow peserta
+	verifyBody := []byte(`{"action":"approve"}`)
+	verifyReq := httptest.NewRequest(http.MethodPost, "/api/v1/admin/community/shared-trips/"+tripID+"/verify", bytes.NewReader(verifyBody))
+	verifyReq.Header.Set("Content-Type", "application/json")
+	verifyReq.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+	verifyW := httptest.NewRecorder()
+	r.ServeHTTP(verifyW, verifyReq)
+	if verifyW.Code != http.StatusOK {
+		t.Fatalf("Admin approve trip failed: %d %s", verifyW.Code, verifyW.Body.String())
+	}
+
 	// Helper checkout + confirm payment
 	makeEscrowLockedPayment := func(userID, fullName string, seats int) string {
 		t.Helper()
@@ -2585,18 +2622,7 @@ func TestPackingEndpointsFullFlow(t *testing.T) {
 	boolPtr := func(b bool) *bool { return &b }
 
 	// 0. Peserta bergabung ke st-001
-	joinBody, _ := json.Marshal(JoinSharedTripRequest{
-		UserID:      participantID,
-		FullName:    "Budi Santoso",
-		PhoneNumber: "6281234567890",
-	})
-	joinReq := httptest.NewRequest(http.MethodPost, "/api/v1/community/shared-trips/"+tripID+"/join", bytes.NewReader(joinBody))
-	joinReq.Header.Set("Content-Type", "application/json")
-	joinW := httptest.NewRecorder()
-	r.ServeHTTP(joinW, joinReq)
-	if joinW.Code != http.StatusOK {
-		t.Fatalf("Expected 200 on join trip, got %d. Body: %s", joinW.Code, joinW.Body.String())
-	}
+	joinTripViaPayment(t, r, tripID, participantID, "Budi Santoso", "6281234567890")
 
 	// 1. Non-Host PUT .../packing -> 403 Forbidden
 	unauthPut, _ := json.Marshal(UpdatePackingListRequest{

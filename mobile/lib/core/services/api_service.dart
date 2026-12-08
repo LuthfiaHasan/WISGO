@@ -149,6 +149,16 @@ class ApiService {
     ApiConfig.clearAuth();
   }
 
+  /// Ajukan penghapusan akun dengan masa tenggang 7 hari (`POST /api/v1/auth/delete-account`)
+  static Future<ApiResponse<dynamic>> requestAccountDeletion() async {
+    return await ApiClient.post('/auth/delete-account', body: const {});
+  }
+
+  /// Batalkan pengajuan penghapusan akun selama masa tenggang 7 hari (`POST /api/v1/auth/cancel-delete-account`)
+  static Future<ApiResponse<dynamic>> cancelAccountDeletion() async {
+    return await ApiClient.post('/auth/cancel-delete-account', body: const {});
+  }
+
   /// Cek status login saat ini
   static bool isAuthenticated() {
     return ApiConfig.isAuthenticated;

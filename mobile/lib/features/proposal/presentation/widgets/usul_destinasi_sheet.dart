@@ -141,11 +141,13 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
     ),
   ];
 
-  static const List<String> _vehicleAccessOptions = [
-    'Mobil & Bus Pariwisata OK',
-    'Mobil Pribadi OK',
-    'Hanya Motor / Jalan Kaki',
-    'Jalan Kaki Saja',
+  static const List<({String label, IconData icon})> _vehicleAccessOptions = [
+    (label: 'Motor', icon: Icons.two_wheeler_rounded),
+    (label: 'Mobil Pribadi', icon: Icons.directions_car_rounded),
+    (label: 'Minibus / HiAce', icon: Icons.airport_shuttle_rounded),
+    (label: 'Bus Pariwisata', icon: Icons.directions_bus_rounded),
+    (label: 'Jalan Kaki', icon: Icons.directions_walk_rounded),
+    (label: 'Perahu / Boat', icon: Icons.directions_boat_rounded),
   ];
 
   static const List<String> _trekkingLevelOptions = [
@@ -193,11 +195,12 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
   late final TextEditingController _sosContactController;
   late final TextEditingController _tipsMenjagaController;
   late final TextEditingController _tipsAdatController;
+  late final TextEditingController _vehicleAccessController;
 
   int _activeTabIndex = 0;
   String _selectedRegion = 'Kab. Lima Puluh Kota';
   String _selectedCategory = 'Hidden Gem';
-  String _vehicleAccess = 'Mobil Pribadi OK';
+  final Set<String> _selectedVehicles = <String>{'Mobil Pribadi'};
   String _trekkingLevel = 'Tidak Perlu / Opsional';
   String _cellularSignal = 'Sinyal Lemah';
   String _guideNeed = 'Disarankan';
@@ -234,6 +237,9 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
     _sosContactController = TextEditingController();
     _tipsMenjagaController = TextEditingController();
     _tipsAdatController = TextEditingController();
+    _vehicleAccessController = TextEditingController(
+      text: _selectedVehicles.join(', '),
+    );
 
     const placeholders = <String>{
       '',
@@ -260,6 +266,7 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
     _sosContactController.dispose();
     _tipsMenjagaController.dispose();
     _tipsAdatController.dispose();
+    _vehicleAccessController.dispose();
     super.dispose();
   }
 
@@ -951,6 +958,7 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
     required String desc,
     required String gpsRaw,
     required String tipsMenjaga,
+    required String vehicleAccess,
     required (double, double)? coords,
     required double? estimatedCost,
   }) {
@@ -968,6 +976,12 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
     }
     if (tipsMenjaga.length < 5) {
       return 'Tips menjaga kelestarian wajib diisi minimal 5 karakter.';
+    }
+    if (vehicleAccess.isEmpty) {
+      return 'Akses Kendaraan wajib diisi atau dipilih terlebih dahulu.';
+    }
+    if (estimatedCost == null || estimatedCost < 0) {
+      return 'Estimasi tiket masuk harus berupa angka nol atau positif.';
     }
     final sosClean = _sosContactController.text.replaceAll(RegExp(r'[\s\-\(\)]'), '');
     if (sosClean.isNotEmpty) {
@@ -991,6 +1005,7 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
     final gpsRaw = _gpsController.text.trim();
     final tipsMenjaga = _tipsMenjagaController.text.trim();
     final tipsAdat = _tipsAdatController.text.trim();
+    final vehicleAccess = _vehicleAccessController.text.trim();
     final sosContact = _sosContactController.text.trim();
     final proposer = _proposerController.text.trim().isNotEmpty
         ? _proposerController.text.trim()
@@ -1003,6 +1018,7 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
       desc: desc,
       gpsRaw: gpsRaw,
       tipsMenjaga: tipsMenjaga,
+      vehicleAccess: vehicleAccess,
       coords: coords,
       estimatedCost: estimatedCost,
     );
@@ -1079,7 +1095,7 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
       coverImage: coverImageToSubmit,
       category: _selectedCategory,
       estimatedCost: estimatedCost,
-      vehicleAccess: _vehicleAccess,
+      vehicleAccess: vehicleAccess,
       trekkingLevel: _trekkingLevel == 'Tidak Perlu / Opsional'
           ? null
           : _trekkingLevel,
@@ -2062,20 +2078,68 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
               const SizedBox(height: 16),
 
               // 11. 4 Indikator Medan Lapangan
-              _buildFieldHeader('Akses Kendaraan', Icons.directions_car_rounded),
+              _buildFieldHeader(
+                'Akses Kendaraan *',
+                Icons.directions_car_filled_rounded,
+              ),
+              const SizedBox(height: 6),
+              TextField(
+                key: const Key('field_vehicle_access'),
+                controller: _vehicleAccessController,
+                onChanged: (val) {
+                  final tokens = val
+                      .split(',')
+                      .map((e) => e.trim())
+                      .where((e) => e.isNotEmpty)
+                      .toSet();
+                  setState(() {
+                    _selectedVehicles
+                      ..clear()
+                      ..addAll(
+                        _vehicleAccessOptions
+                            .map((o) => o.label)
+                            .where(tokens.contains),
+                      );
+                    _formError = null;
+                  });
+                },
+                decoration: _inputDecoration(
+                  'Pilih beberapa kendaraan di bawah atau ketik akses',
+                ),
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
               const SizedBox(height: 8),
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
                 children: _vehicleAccessOptions.map((opt) {
+                  final isSelected = _selectedVehicles.contains(opt.label);
                   return _buildSelectableChip(
-                    label: opt,
-                    isSelected: opt == _vehicleAccess,
-                    onTap: () => setState(() => _vehicleAccess = opt),
+                    label: opt.label,
+                    leadingIcon: opt.icon,
+                    isSelected: isSelected,
+                    onTap: () {
+                      setState(() {
+                        if (isSelected) {
+                          _selectedVehicles.remove(opt.label);
+                        } else {
+                          _selectedVehicles.add(opt.label);
+                        }
+                        final ordered = _vehicleAccessOptions
+                            .map((o) => o.label)
+                            .where(_selectedVehicles.contains)
+                            .toList();
+                        _vehicleAccessController.text = ordered.join(', ');
+                        _formError = null;
+                      });
+                    },
                   );
                 }).toList(),
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 16),
 
               _buildFieldHeader(
                 'Level Jalur (Opsional)',

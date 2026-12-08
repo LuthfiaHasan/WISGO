@@ -608,9 +608,11 @@ type User struct {
 	Email                 string    `json:"email,omitempty"`
 	EmergencyContactName  string    `json:"emergency_contact_name,omitempty"`
 	EmergencyContactPhone string    `json:"emergency_contact_phone,omitempty"`
-	AvatarURL             string    `json:"avatar_url,omitempty"`
-	IsProfileComplete     bool      `json:"is_profile_complete"`
-	CreatedAt             time.Time `json:"created_at"`
+	AvatarURL             string     `json:"avatar_url,omitempty"`
+	IsProfileComplete     bool       `json:"is_profile_complete"`
+	DeletionScheduledAt   *time.Time `json:"deletion_scheduled_at,omitempty"`
+	DeletedAt             *time.Time `json:"deleted_at,omitempty"`
+	CreatedAt             time.Time  `json:"created_at"`
 }
 
 // VisitorOriginBucket agregasi jumlah wisatawan per provinsi atau kab/kota untuk Dashboard Dispar
@@ -772,6 +774,8 @@ type SharedTrip struct {
 	DestinationRoute     string            `json:"destination_route"`
 	DepartureDate        time.Time         `json:"departure_date"`
 	AvailableSeats       int               `json:"available_seats"`
+	QuotaMax             int               `json:"quota_max,omitempty"`
+	QuotaFilled          int               `json:"quota_filled"`
 	CostPerPerson        float64           `json:"cost_per_person"`
 	ContactWA            string            `json:"contact_wa"`
 	MeetingPointName     string            `json:"meeting_point_name,omitempty"`

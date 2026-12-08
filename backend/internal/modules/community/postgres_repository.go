@@ -25,6 +25,7 @@ func NewPostgresRepository(db *sql.DB) Repository {
 	// di produksi skema dikelola via cmd/migrate agar role DB least-privilege bekerja aman.
 	if db != nil && strings.EqualFold(strings.TrimSpace(os.Getenv("ALLOW_RUNTIME_DDL")), "true") {
 		_, _ = db.Exec(`ALTER TABLE open_trips ADD COLUMN IF NOT EXISTS destination_id VARCHAR(100) DEFAULT '';`)
+		_, _ = db.Exec(`ALTER TABLE open_trips ADD COLUMN IF NOT EXISTS quota_max INTEGER NOT NULL DEFAULT 0;`)
 		_, _ = db.Exec(`ALTER TABLE open_trips ADD COLUMN IF NOT EXISTS category VARCHAR(100) DEFAULT '';`)
 		_, _ = db.Exec(`ALTER TABLE open_trips ADD COLUMN IF NOT EXISTS meeting_point_name VARCHAR(200) NOT NULL DEFAULT '';`)
 		_, _ = db.Exec(`ALTER TABLE open_trips ADD COLUMN IF NOT EXISTS meeting_point_address TEXT NOT NULL DEFAULT '';`)
@@ -349,7 +350,7 @@ func (r *postgresRepository) GetCommunityPlaces() []models.CommunityPlace {
 
 const openTripSelectColumns = `
 	id, user_id, title, COALESCE(destination_id, ''), COALESCE(category, ''), destination_route, departure_date,
-	available_seats, cost_per_person, contact_wa,
+	available_seats, COALESCE(NULLIF(quota_max, 0), available_seats), cost_per_person, contact_wa,
 	COALESCE(meeting_point_name, ''), COALESCE(meeting_point_address, ''),
 	COALESCE(meeting_point_lat, 0), COALESCE(meeting_point_lng, 0), COALESCE(google_maps_url, ''),
 	COALESCE(duration, '1 Hari (Day Trip)'), COALESCE(difficulty_level, 'Medium'), COALESCE(cover_url, ''),
@@ -390,7 +391,7 @@ func scanSharedTrip(scanner rowScanner) (models.SharedTrip, error) {
 	var includesRaw, excludesRaw, rulesRaw []byte
 	err := scanner.Scan(
 		&t.ID, &t.UserID, &t.Title, &t.DestinationID, &t.Category, &t.DestinationRoute, &t.DepartureDate,
-		&t.AvailableSeats, &t.CostPerPerson, &t.ContactWA,
+		&t.AvailableSeats, &t.QuotaMax, &t.CostPerPerson, &t.ContactWA,
 		&t.MeetingPointName, &t.MeetingPointAddress,
 		&t.MeetingPointLat, &t.MeetingPointLng, &t.GoogleMapsURL,
 		&t.Duration, &t.DifficultyLevel, &t.CoverURL,
@@ -411,6 +412,7 @@ func scanSharedTrip(scanner rowScanner) (models.SharedTrip, error) {
 	if len(rulesRaw) > 0 {
 		_ = json.Unmarshal(rulesRaw, &t.OfflineRules)
 	}
+	populateTripQuota(&t)
 	return t, nil
 }
 
@@ -436,11 +438,13 @@ func (r *postgresRepository) SaveSharedTrip(trip models.SharedTrip) error {
 		ON CONFLICT (id) DO NOTHING;
 	`, trip.UserID)
 
-	// Migrated to v2: open_trips (000018 extended details)
+	populateTripQuota(&trip)
+
+	// Migrated to v2: open_trips (000018 extended details + 000022 quota_max)
 	_, err := r.db.Exec(`
 		INSERT INTO open_trips (
 			id, user_id, title, destination_id, category, destination_route, departure_date,
-			available_seats, cost_per_person, contact_wa,
+			available_seats, quota_max, cost_per_person, contact_wa,
 			meeting_point_name, meeting_point_address, meeting_point_lat, meeting_point_lng, google_maps_url,
 			duration, difficulty_level, cover_url,
 			includes, excludes, offline_rules,
@@ -449,18 +453,18 @@ func (r *postgresRepository) SaveSharedTrip(trip models.SharedTrip) error {
 			created_at
 		) VALUES (
 			$1, $2, $3, $4, $5, $6, $7,
-			$8, $9, $10,
-			$11, $12, $13, $14, $15,
-			$16, $17, $18,
-			$19::jsonb, $20::jsonb, $21::jsonb,
-			$22, $23,
-			$24, $25, $26,
-			$27
+			$8, $9, $10, $11,
+			$12, $13, $14, $15, $16,
+			$17, $18, $19,
+			$20::jsonb, $21::jsonb, $22::jsonb,
+			$23, $24,
+			$25, $26, $27,
+			$28
 		)
 		ON CONFLICT (id) DO NOTHING;
 	`,
 		trip.ID, trip.UserID, trip.Title, trip.DestinationID, trip.Category, trip.DestinationRoute, trip.DepartureDate,
-		trip.AvailableSeats, trip.CostPerPerson, trip.ContactWA,
+		trip.AvailableSeats, trip.QuotaMax, trip.CostPerPerson, trip.ContactWA,
 		trip.MeetingPointName, trip.MeetingPointAddress, trip.MeetingPointLat, trip.MeetingPointLng, trip.GoogleMapsURL,
 		trip.Duration, trip.DifficultyLevel, trip.CoverURL,
 		marshalJSONStringSlice(trip.Includes), marshalJSONStringSlice(trip.Excludes), marshalJSONOfflineRules(trip.OfflineRules),
@@ -521,100 +525,6 @@ func (r *postgresRepository) GetSharedTrips() []models.SharedTrip {
 		}
 	}
 	return results
-}
-
-func (r *postgresRepository) JoinSharedTrip(id, userID, fullName, phoneNumber string) (*models.SharedTrip, error) {
-	tx, err := r.db.Begin()
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = tx.Rollback() }()
-
-	var ownerID string
-	var seats int
-	err = tx.QueryRow(`
-		SELECT user_id, available_seats
-		FROM open_trips
-		WHERE id = $1
-		FOR UPDATE;
-	`, id).Scan(&ownerID, &seats)
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, ErrSharedTripNotFound
-		}
-		return nil, err
-	}
-
-	if ownerID == userID {
-		return nil, ErrHostCannotJoinOwnTrip
-	}
-
-	var exists int
-	err = tx.QueryRow(`
-		SELECT 1
-		FROM open_trip_participants
-		WHERE trip_id = $1 AND user_id = $2;
-	`, id, userID).Scan(&exists)
-	if err == nil {
-		return nil, ErrAlreadyJoined
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return nil, err
-	}
-
-	if seats <= 0 {
-		return nil, ErrSharedTripFull
-	}
-
-	// Jika full_name atau phone_number kosong, coba ambil dari tabel users bila ada
-	if fullName == "" || phoneNumber == "" {
-		var dbFullName, dbPhone string
-		if uErr := tx.QueryRow(`
-			SELECT COALESCE(full_name, ''), COALESCE(phone_number, '')
-			FROM users
-			WHERE id = $1;
-		`, userID).Scan(&dbFullName, &dbPhone); uErr == nil {
-			if fullName == "" {
-				fullName = dbFullName
-			}
-			if phoneNumber == "" {
-				phoneNumber = dbPhone
-			}
-		}
-	}
-
-	var updated models.SharedTrip
-	err = tx.QueryRow(`
-		UPDATE open_trips
-		SET available_seats = available_seats - 1
-		WHERE id = $1 AND available_seats > 0
-		RETURNING id, user_id, title, COALESCE(destination_id, ''), COALESCE(category, ''), destination_route, departure_date,
-		          available_seats, cost_per_person, contact_wa, created_at;
-	`, id).Scan(
-		&updated.ID, &updated.UserID, &updated.Title, &updated.DestinationID, &updated.Category,
-		&updated.DestinationRoute, &updated.DepartureDate, &updated.AvailableSeats,
-		&updated.CostPerPerson, &updated.ContactWA, &updated.CreatedAt,
-	)
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, ErrSharedTripFull
-		}
-		return nil, err
-	}
-
-	_, err = tx.Exec(`
-		INSERT INTO open_trip_participants (id, trip_id, user_id, full_name, phone_number, joined_at)
-		VALUES ($1, $2, $3, $4, $5, $6);
-	`, generateID("otp"), id, userID, fullName, phoneNumber, time.Now())
-	if err != nil {
-		return nil, err
-	}
-
-	if err := tx.Commit(); err != nil {
-		return nil, err
-	}
-
-	return &updated, nil
 }
 
 func (r *postgresRepository) DeleteSharedTrip(id, userID string) error {
@@ -1088,16 +998,20 @@ func (r *postgresRepository) CreateOpenTripPayment(tripID string, payment models
 	var ownerID string
 	var availableSeats int
 	var costPerPerson float64
+	var verificationStatus string
 	err := r.db.QueryRow(`
-		SELECT user_id, available_seats, cost_per_person
+		SELECT user_id, available_seats, cost_per_person, COALESCE(verification_status, 'APPROVED')
 		FROM open_trips
 		WHERE id = $1;
-	`, tripID).Scan(&ownerID, &availableSeats, &costPerPerson)
+	`, tripID).Scan(&ownerID, &availableSeats, &costPerPerson, &verificationStatus)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrSharedTripNotFound
 		}
 		return nil, err
+	}
+	if !isTripApproved(verificationStatus) {
+		return nil, ErrTripNotApproved
 	}
 	if ownerID == payment.UserID {
 		return nil, ErrHostCannotPayOwnTrip
@@ -1137,6 +1051,36 @@ func (r *postgresRepository) CreateOpenTripPayment(tripID string, payment models
 		}
 	}
 
+	// Reuse record PENDING yang sudah ada untuk user ini agar tidak menumpuk transaksi yatim
+	var existingPendingID string
+	pendingErr := r.db.QueryRow(`
+		SELECT id
+		FROM open_trip_payments
+		WHERE trip_id = $1 AND user_id = $2 AND status = 'PENDING'
+		ORDER BY created_at DESC
+		LIMIT 1;
+	`, tripID, payment.UserID).Scan(&existingPendingID)
+	if pendingErr == nil && existingPendingID != "" {
+		reusedAmount := costPerPerson * float64(payment.Seats)
+		reused, upErr := scanOpenTripPayment(r.db.QueryRow(`
+			UPDATE open_trip_payments
+			SET full_name = COALESCE(NULLIF($2, ''), full_name),
+			    phone_number = COALESCE(NULLIF($3, ''), phone_number),
+			    seats = $4,
+			    amount = $5,
+			    payment_method = $6,
+			    created_at = NOW()
+			WHERE id = $1
+			RETURNING id, booking_code, trip_id, user_id, COALESCE(full_name, ''), COALESCE(phone_number, ''),
+			          seats, amount, payment_method, status, COALESCE(qr_ticket_code, ''),
+			          paid_at, redeemed_at, refunded_at, created_at;
+		`, existingPendingID, payment.FullName, payment.PhoneNumber, payment.Seats, reusedAmount, payment.PaymentMethod))
+		if upErr != nil {
+			return nil, upErr
+		}
+		return &reused, nil
+	}
+
 	payment.ID = generateID("pay")
 	payment.BookingCode = generateBookingCode()
 	payment.TripID = tripID
@@ -1170,17 +1114,21 @@ func (r *postgresRepository) ConfirmOpenTripPayment(tripID, paymentID, userID st
 	defer func() { _ = tx.Rollback() }()
 
 	var availableSeats int
+	var verificationStatus string
 	err = tx.QueryRow(`
-		SELECT available_seats
+		SELECT available_seats, COALESCE(verification_status, 'APPROVED')
 		FROM open_trips
 		WHERE id = $1
 		FOR UPDATE;
-	`, tripID).Scan(&availableSeats)
+	`, tripID).Scan(&availableSeats, &verificationStatus)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, nil, ErrSharedTripNotFound
 		}
 		return nil, nil, err
+	}
+	if !isTripApproved(verificationStatus) {
+		return nil, nil, ErrTripNotApproved
 	}
 
 	p, err := scanOpenTripPayment(tx.QueryRow(`
@@ -1211,14 +1159,15 @@ func (r *postgresRepository) ConfirmOpenTripPayment(tripID, paymentID, userID st
 	var updatedTrip models.SharedTrip
 	err = tx.QueryRow(`
 		UPDATE open_trips
-		SET available_seats = available_seats - $2
+		SET available_seats = available_seats - $2,
+		    quota_max = CASE WHEN COALESCE(quota_max, 0) <= 0 THEN available_seats ELSE quota_max END
 		WHERE id = $1 AND available_seats >= $2
 		RETURNING id, user_id, title, COALESCE(destination_id, ''), COALESCE(category, ''), destination_route, departure_date,
-		          available_seats, cost_per_person, contact_wa, created_at;
+		          available_seats, COALESCE(NULLIF(quota_max, 0), available_seats + $2), cost_per_person, contact_wa, created_at;
 	`, tripID, p.Seats).Scan(
 		&updatedTrip.ID, &updatedTrip.UserID, &updatedTrip.Title, &updatedTrip.DestinationID, &updatedTrip.Category,
 		&updatedTrip.DestinationRoute, &updatedTrip.DepartureDate, &updatedTrip.AvailableSeats,
-		&updatedTrip.CostPerPerson, &updatedTrip.ContactWA, &updatedTrip.CreatedAt,
+		&updatedTrip.QuotaMax, &updatedTrip.CostPerPerson, &updatedTrip.ContactWA, &updatedTrip.CreatedAt,
 	)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -1226,6 +1175,7 @@ func (r *postgresRepository) ConfirmOpenTripPayment(tripID, paymentID, userID st
 		}
 		return nil, nil, err
 	}
+	populateTripQuota(&updatedTrip)
 
 	now := time.Now()
 	_, err = tx.Exec(`

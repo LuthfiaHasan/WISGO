@@ -1023,45 +1023,7 @@ class OpenTripItem {
     this.hasReviewedOrganizer = false,
     List<OpenTripParticipant>? participants,
   })  : hostUserId = hostUserId ?? userId ?? 'usr-host-01',
-        participants = participants ??
-            [
-              OpenTripParticipant(
-                userId: 'usr-p1',
-                bookingCode: 'TRIP-84210',
-                fullName: 'Siti Rahma',
-                phoneNumber: '0813-6542-1120',
-                emergencyContact: '0812-6611-8890 (Ibu Rahma)',
-                seatCount: 1,
-                paymentMethod: 'QRIS',
-                totalPaid: pricePerPerson,
-                specialNotes: 'Tidak ada alergi makanan',
-                joinedAt: '25 Nov 2026',
-                isScheduleReady: true,
-                readinessDone: 6,
-                readinessTotal: 6,
-                packingDone: 10,
-                packingTotal: 10,
-                isFinalized: true,
-              ),
-              OpenTripParticipant(
-                userId: 'usr-p2',
-                bookingCode: 'TRIP-84219',
-                fullName: 'Doni Pratama',
-                phoneNumber: '0852-7410-3398',
-                emergencyContact: '0811-6620-4411 (Ayah Doni)',
-                seatCount: 2,
-                paymentMethod: 'WISGO_PAY',
-                totalPaid: pricePerPerson * 2,
-                specialNotes: 'Bawa kamera & tripod, butuh jaket ukuran L',
-                joinedAt: '26 Nov 2026',
-                isScheduleReady: true,
-                readinessDone: 4,
-                readinessTotal: 6,
-                packingDone: 7,
-                packingTotal: 10,
-                isFinalized: false,
-              ),
-            ],
+        participants = participants ?? <OpenTripParticipant>[],
         destinationDescription = destinationDescription ??
             'Kawasan cagar alam Lembah Harau dengan formasi tebing batuan vertikal 100-300 meter, akses jalan aspal datar yang mudah dijangkau, serta kolam alami air terjun Sarasah Bunta yang sejuk.',
         includes = includes ??
@@ -1292,8 +1254,27 @@ class OpenTripItem {
       pricePerPerson: price >= 0 ? price : 0,
       includes: parsedIncludes,
       excludes: parsedExcludes,
-      quotaMax: safeSeats,
-      quotaFilled: 0,
+      quotaMax: () {
+        final rawMax = json['quota_max'];
+        final parsedMax = rawMax is num
+            ? rawMax.toInt()
+            : (int.tryParse('${rawMax ?? ''}') ?? 0);
+        return parsedMax > 0 ? parsedMax : safeSeats;
+      }(),
+      quotaFilled: () {
+        final rawFilled = json['quota_filled'];
+        if (rawFilled is num) {
+          return rawFilled.toInt() < 0 ? 0 : rawFilled.toInt();
+        }
+        final rawMax = json['quota_max'];
+        final parsedMax = rawMax is num
+            ? rawMax.toInt()
+            : (int.tryParse('${rawMax ?? ''}') ?? 0);
+        if (parsedMax > safeSeats) {
+          return parsedMax - safeSeats;
+        }
+        return 0;
+      }(),
       verificationStatus: verificationStatus,
       difficultyLevel: rawDifficulty.isNotEmpty ? rawDifficulty : 'Medium',
       adminRejectionReason:

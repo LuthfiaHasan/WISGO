@@ -50,39 +50,48 @@ type Repository interface {
 
 	GetSavedPlaces(userID string) ([]models.SavedPlace, error)
 	ToggleSavedPlace(userID, destinationID string) (bool, int, error)
+
+	// Penghapusan Akun (Grace Period 7 Hari + Soft-Delete & Anonimisasi PII)
+	ScheduleAccountDeletion(userID string, scheduledAt time.Time) (*models.User, error)
+	CancelAccountDeletion(userID string) (*models.User, error)
+	HasActiveEscrowObligations(userID string) (bool, error)
+	FinalizeAccountDeletion(userID string) error
+	FinalizeExpiredAccountDeletions() int
 }
 
 type inMemoryRepository struct {
-	mu           sync.RWMutex
-	otpStore     map[string]OTPEntry                    // key: phone -> OTPEntry
-	users        map[string]models.User                 // key: id -> User
-	phoneToID    map[string]string                      // key: phone -> id
-	emailToID    map[string]string                      // key: lower(email) -> id
-	passwords    map[string]string                      // key: user_id -> bcrypt hash
-	failedLogins map[string]int                         // key: user_id -> count
-	lockedUntil  map[string]time.Time                   // key: user_id -> time
-	sessionsByID map[string]*UserSessionRecord          // key: id -> session
-	sessionsJTI  map[string]*UserSessionRecord          // key: jti -> session
-	sessionsRef  map[string]*UserSessionRecord          // key: refresh_hash -> session
-	resetTokens  map[string]*PasswordResetTokenRecord   // key: token_hash -> record
-	savedPlaces  map[string][]models.SavedPlace         // key: user_id -> slice
+	mu                sync.RWMutex
+	otpStore          map[string]OTPEntry                    // key: phone -> OTPEntry
+	users             map[string]models.User                 // key: id -> User
+	phoneToID         map[string]string                      // key: phone -> id
+	emailToID         map[string]string                      // key: lower(email) -> id
+	passwords         map[string]string                      // key: user_id -> bcrypt hash
+	failedLogins      map[string]int                         // key: user_id -> count
+	lockedUntil       map[string]time.Time                   // key: user_id -> time
+	sessionsByID      map[string]*UserSessionRecord          // key: id -> session
+	sessionsJTI       map[string]*UserSessionRecord          // key: jti -> session
+	sessionsRef       map[string]*UserSessionRecord          // key: refresh_hash -> session
+	resetTokens       map[string]*PasswordResetTokenRecord   // key: token_hash -> record
+	savedPlaces       map[string][]models.SavedPlace         // key: user_id -> slice
+	activeEscrowUsers map[string]bool                        // helper testing guard Escrow aktif
 }
 
 // NewRepository menginisialisasi repository baru dengan user seeder awal
 func NewRepository() Repository {
 	repo := &inMemoryRepository{
-		otpStore:     make(map[string]OTPEntry),
-		users:        make(map[string]models.User),
-		phoneToID:    make(map[string]string),
-		emailToID:    make(map[string]string),
-		passwords:    make(map[string]string),
-		failedLogins: make(map[string]int),
-		lockedUntil:  make(map[string]time.Time),
-		sessionsByID: make(map[string]*UserSessionRecord),
-		sessionsJTI:  make(map[string]*UserSessionRecord),
-		sessionsRef:  make(map[string]*UserSessionRecord),
-		resetTokens:  make(map[string]*PasswordResetTokenRecord),
-		savedPlaces:  make(map[string][]models.SavedPlace),
+		otpStore:          make(map[string]OTPEntry),
+		users:             make(map[string]models.User),
+		phoneToID:         make(map[string]string),
+		emailToID:         make(map[string]string),
+		passwords:         make(map[string]string),
+		failedLogins:      make(map[string]int),
+		lockedUntil:       make(map[string]time.Time),
+		sessionsByID:      make(map[string]*UserSessionRecord),
+		sessionsJTI:       make(map[string]*UserSessionRecord),
+		sessionsRef:       make(map[string]*UserSessionRecord),
+		resetTokens:       make(map[string]*PasswordResetTokenRecord),
+		savedPlaces:       make(map[string][]models.SavedPlace),
+		activeEscrowUsers: make(map[string]bool),
 	}
 
 	// Rutinitas pembersihan otomatis setiap 5 menit untuk mencegah kebocoran memori
@@ -462,4 +471,94 @@ func (r *inMemoryRepository) ToggleSavedPlace(userID, destinationID string) (boo
 	}
 	r.savedPlaces[userID] = append(r.savedPlaces[userID], newSaved)
 	return true, len(r.savedPlaces[userID]), nil
+}
+
+func (r *inMemoryRepository) ScheduleAccountDeletion(userID string, scheduledAt time.Time) (*models.User, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	u, exists := r.users[userID]
+	if !exists {
+		return nil, ErrUserNotFound
+	}
+	ts := scheduledAt.UTC()
+	u.DeletionScheduledAt = &ts
+	r.users[userID] = u
+	cp := u
+	return &cp, nil
+}
+
+func (r *inMemoryRepository) CancelAccountDeletion(userID string) (*models.User, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	u, exists := r.users[userID]
+	if !exists {
+		return nil, ErrUserNotFound
+	}
+	u.DeletionScheduledAt = nil
+	r.users[userID] = u
+	cp := u
+	return &cp, nil
+}
+
+func (r *inMemoryRepository) HasActiveEscrowObligations(userID string) (bool, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.activeEscrowUsers[userID], nil
+}
+
+func (r *inMemoryRepository) FinalizeAccountDeletion(userID string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	u, exists := r.users[userID]
+	if !exists {
+		return ErrUserNotFound
+	}
+	if u.DeletedAt != nil {
+		return nil
+	}
+	if u.PhoneNumber != "" {
+		delete(r.phoneToID, u.PhoneNumber)
+	}
+	if oldEmail := strings.ToLower(strings.TrimSpace(u.Email)); oldEmail != "" {
+		delete(r.emailToID, oldEmail)
+	}
+	now := time.Now().UTC()
+	u.PhoneNumber = "deleted_" + u.ID
+	u.FullName = "Pengguna Dihapus"
+	u.Email = ""
+	u.Origin = ""
+	u.OriginProvinceID = ""
+	u.OriginProvinceName = ""
+	u.OriginCityID = ""
+	u.OriginCityName = ""
+	u.EmergencyContactName = ""
+	u.EmergencyContactPhone = ""
+	u.AvatarURL = ""
+	u.IsProfileComplete = false
+	u.DeletionScheduledAt = nil
+	u.DeletedAt = &now
+	r.users[userID] = u
+	delete(r.savedPlaces, userID)
+	delete(r.passwords, userID)
+	return nil
+}
+
+func (r *inMemoryRepository) FinalizeExpiredAccountDeletions() int {
+	r.mu.RLock()
+	now := time.Now().UTC()
+	var expired []string
+	for id, u := range r.users {
+		if u.DeletedAt == nil && u.DeletionScheduledAt != nil && !now.Before(*u.DeletionScheduledAt) {
+			expired = append(expired, id)
+		}
+	}
+	r.mu.RUnlock()
+
+	count := 0
+	for _, id := range expired {
+		if err := r.FinalizeAccountDeletion(id); err == nil {
+			count++
+		}
+	}
+	return count
 }

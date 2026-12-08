@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_tokens.dart';
@@ -1217,7 +1218,7 @@ class _OpenTripCardState extends State<OpenTripCard> {
                             ),
                           ),
                         ),
-                      ] else if (trip.isReadinessFinalized) ...[
+                      ] else if (kDebugMode && trip.isReadinessFinalized) ...[
                         const SizedBox(height: 4),
                         Align(
                           alignment: Alignment.centerRight,

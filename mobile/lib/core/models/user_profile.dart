@@ -9,6 +9,7 @@ class UserProfile {
   final String emergencyContactPhone;
   final bool isProfileComplete;
   final String? avatarUrl;
+  final DateTime? deletionScheduledAt;
   final DateTime? createdAt;
 
   const UserProfile({
@@ -22,6 +23,7 @@ class UserProfile {
     this.emergencyContactPhone = '',
     this.isProfileComplete = false,
     this.avatarUrl,
+    this.deletionScheduledAt,
     this.createdAt,
   });
 
@@ -37,6 +39,9 @@ class UserProfile {
       emergencyContactPhone: json['emergency_contact_phone']?.toString() ?? '',
       isProfileComplete: json['is_profile_complete'] == true,
       avatarUrl: json['avatar_url']?.toString(),
+      deletionScheduledAt: json['deletion_scheduled_at'] != null
+          ? DateTime.tryParse(json['deletion_scheduled_at'].toString())
+          : null,
       createdAt: json['created_at'] != null
           ? DateTime.tryParse(json['created_at'].toString())
           : null,
@@ -54,6 +59,7 @@ class UserProfile {
     String? emergencyContactPhone,
     bool? isProfileComplete,
     String? avatarUrl,
+    DateTime? deletionScheduledAt,
     DateTime? createdAt,
   }) {
     return UserProfile(
@@ -68,6 +74,7 @@ class UserProfile {
           emergencyContactPhone ?? this.emergencyContactPhone,
       isProfileComplete: isProfileComplete ?? this.isProfileComplete,
       avatarUrl: avatarUrl ?? this.avatarUrl,
+      deletionScheduledAt: deletionScheduledAt ?? this.deletionScheduledAt,
       createdAt: createdAt ?? this.createdAt,
     );
   }
@@ -85,6 +92,8 @@ class UserProfile {
       'emergency_contact_phone': emergencyContactPhone,
     'is_profile_complete': isProfileComplete,
     if (avatarUrl != null) 'avatar_url': avatarUrl,
+    if (deletionScheduledAt != null)
+      'deletion_scheduled_at': deletionScheduledAt!.toIso8601String(),
     if (createdAt != null) 'created_at': createdAt!.toIso8601String(),
   };
 

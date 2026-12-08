@@ -29,6 +29,7 @@ class OpenTripDetailSheet extends StatefulWidget {
   final ValueChanged<OpenTripItem>? onTripUpdated;
   final ValueChanged<String>? onTripDeleted;
   final bool initialOpenEdit;
+  final bool isOfflineMode;
 
   const OpenTripDetailSheet({
     super.key,
@@ -36,6 +37,7 @@ class OpenTripDetailSheet extends StatefulWidget {
     this.onTripUpdated,
     this.onTripDeleted,
     this.initialOpenEdit = false,
+    this.isOfflineMode = false,
   });
 
   @override
@@ -135,25 +137,6 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
         }
         _totalParticipants =
             (data['total_participants'] as int?) ?? _participants.length;
-      } else {
-        // Fallback offline / mock default participants
-        if (_participants.isEmpty && _currentTrip.quotaFilled > 0) {
-          _participants = [
-            OpenTripParticipant(
-              userId: 'usr-peserta-01',
-              fullName: 'Budi Santoso',
-              phoneNumber: '0812-2222-3333',
-              joinedAt: 'Kemarin, 14.30 WIB',
-            ),
-            OpenTripParticipant(
-              userId: 'usr-peserta-02',
-              fullName: 'Siti Rahmawati',
-              phoneNumber: '0813-8888-9999',
-              joinedAt: 'Hari ini, 08.15 WIB',
-            ),
-          ];
-          _totalParticipants = _participants.length;
-        }
       }
     } catch (_) {
       // Fallback rapi jika luring
@@ -212,27 +195,23 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (_) => OpenTripPaymentSheet(trip: _currentTrip),
+      builder: (_) => OpenTripPaymentSheet(
+        trip: _currentTrip,
+        isOfflineMode: widget.isOfflineMode,
+      ),
     );
 
     if (!mounted) return;
 
     if (_currentTrip.isRegisteredAndPaid) {
-      setState(() {
-        if (!_participants.any((p) => p.userId == ApiConfig.currentUserId)) {
-          _participants.add(
-            OpenTripParticipant(
-              userId: ApiConfig.currentUserId,
-              fullName: ApiConfig.currentUserName,
-              phoneNumber: ApiConfig.currentUserPhone.isNotEmpty
-                  ? ApiConfig.currentUserPhone
-                  : '0812-3456-7890',
-              joinedAt: 'Baru saja (LUNAS)',
-            ),
-          );
-          _totalParticipants++;
-        }
-      });
+      if (!widget.isOfflineMode && _currentTrip.isLive) {
+        await _loadTripDetail();
+      } else {
+        setState(() {
+          _participants = List<OpenTripParticipant>.from(_currentTrip.participants);
+          _totalParticipants = _participants.length;
+        });
+      }
       widget.onTripUpdated?.call(_currentTrip);
     }
   }

@@ -103,7 +103,27 @@ var (
 	ErrCategoryNotFound             = errors.New("Kategori tidak ditemukan")
 	ErrCategoryDuplicate            = errors.New("Nama atau slug kategori sudah digunakan")
 	ErrCategoryForbiddenModule      = errors.New("Kategori ini berada di luar cakupan modul BE-2 (Open Trip)")
+	ErrTripNotApproved              = errors.New("Open Trip belum disetujui Admin sehingga belum dapat menerima pendaftaran")
 )
+
+func isTripApproved(status string) bool {
+	s := strings.TrimSpace(status)
+	return s == "" || strings.EqualFold(s, VerificationStatusApproved)
+}
+
+func populateTripQuota(t *models.SharedTrip) {
+	if t == nil {
+		return
+	}
+	if t.QuotaMax <= 0 {
+		t.QuotaMax = t.AvailableSeats
+	}
+	filled := t.QuotaMax - t.AvailableSeats
+	if filled < 0 {
+		filled = 0
+	}
+	t.QuotaFilled = filled
+}
 
 func isAllowedBE2CategoryModule(moduleType string) bool {
 	switch strings.ToLower(strings.TrimSpace(moduleType)) {
@@ -138,7 +158,6 @@ type Repository interface {
 	GetSharedTrips() []models.SharedTrip
 	GetSharedTripByID(id string) (*models.SharedTrip, []models.OpenTripParticipant, error)
 	UpdateSharedTrip(trip models.SharedTrip, userID string) (*models.SharedTrip, error)
-	JoinSharedTrip(id, userID, fullName, phoneNumber string) (*models.SharedTrip, error)
 	DeleteSharedTrip(id, userID string) error
 	GetSharedTripRundownData(tripID string) (*SharedTripRundownResponse, error)
 	ReplaceSharedTripRundown(tripID, userID string, items []models.OpenTripRundown) ([]models.OpenTripRundown, error)
@@ -327,6 +346,7 @@ func (r *inMemoryRepository) SaveSharedTrip(trip models.SharedTrip) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
+	populateTripQuota(&trip)
 	r.sharedTrips = append(r.sharedTrips, trip)
 	return nil
 }
@@ -351,43 +371,10 @@ func (r *inMemoryRepository) GetSharedTrips() []models.SharedTrip {
 	result := make([]models.SharedTrip, len(r.sharedTrips))
 	for i := range r.sharedTrips {
 		result[i] = r.sharedTrips[i]
+		populateTripQuota(&result[i])
 		result[i].Rundown = r.copySortedRundownsLocked(result[i].ID)
 	}
 	return result
-}
-
-func (r *inMemoryRepository) JoinSharedTrip(id, userID, fullName, phoneNumber string) (*models.SharedTrip, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	idx := r.findTripIndexLocked(id)
-	if idx == -1 {
-		return nil, ErrSharedTripNotFound
-	}
-	if r.sharedTrips[idx].UserID == userID {
-		return nil, ErrHostCannotJoinOwnTrip
-	}
-	for _, p := range r.participants[id] {
-		if p.UserID == userID {
-			return nil, ErrAlreadyJoined
-		}
-	}
-	if r.sharedTrips[idx].AvailableSeats <= 0 {
-		return nil, ErrSharedTripFull
-	}
-
-	r.sharedTrips[idx].AvailableSeats--
-	r.participants[id] = append(r.participants[id], models.OpenTripParticipant{
-		ID:          generateID("otp"),
-		TripID:      id,
-		UserID:      userID,
-		FullName:    fullName,
-		PhoneNumber: phoneNumber,
-		JoinedAt:    time.Now(),
-	})
-
-	updated := r.sharedTrips[idx]
-	return &updated, nil
 }
 
 func (r *inMemoryRepository) DeleteSharedTrip(id, userID string) error {
@@ -1162,17 +1149,43 @@ func (r *inMemoryRepository) CreateOpenTripPayment(tripID string, payment models
 		return nil, ErrSharedTripNotFound
 	}
 	trip := r.sharedTrips[tripIdx]
+	if !isTripApproved(trip.VerificationStatus) {
+		return nil, ErrTripNotApproved
+	}
 	if trip.UserID == payment.UserID {
 		return nil, ErrHostCannotPayOwnTrip
 	}
-	for _, existing := range r.payments[tripID] {
-		if existing.UserID == payment.UserID &&
-			(existing.Status == PaymentStatusEscrowLocked || existing.Status == PaymentStatusReleased) {
+	pendingIdx := -1
+	for i, existing := range r.payments[tripID] {
+		if existing.UserID != payment.UserID {
+			continue
+		}
+		if existing.Status == PaymentStatusEscrowLocked || existing.Status == PaymentStatusReleased {
 			return nil, ErrAlreadyJoined
+		}
+		if existing.Status == PaymentStatusPending && pendingIdx == -1 {
+			pendingIdx = i
 		}
 	}
 	if payment.Seats > trip.AvailableSeats {
 		return nil, ErrSharedTripFull
+	}
+
+	// Reuse record PENDING yang sudah ada untuk user ini agar tidak menumpuk transaksi yatim
+	if pendingIdx >= 0 {
+		p := &r.payments[tripID][pendingIdx]
+		if payment.FullName != "" {
+			p.FullName = payment.FullName
+		}
+		if payment.PhoneNumber != "" {
+			p.PhoneNumber = payment.PhoneNumber
+		}
+		p.Seats = payment.Seats
+		p.Amount = trip.CostPerPerson * float64(payment.Seats)
+		p.PaymentMethod = payment.PaymentMethod
+		p.CreatedAt = time.Now()
+		out := *p
+		return &out, nil
 	}
 
 	payment.ID = generateID("pay")
@@ -1199,6 +1212,9 @@ func (r *inMemoryRepository) ConfirmOpenTripPayment(tripID, paymentID, userID st
 	if tripIdx == -1 {
 		return nil, nil, ErrSharedTripNotFound
 	}
+	if !isTripApproved(r.sharedTrips[tripIdx].VerificationStatus) {
+		return nil, nil, ErrTripNotApproved
+	}
 
 	payIdx := -1
 	for i := range r.payments[tripID] {
@@ -1223,7 +1239,11 @@ func (r *inMemoryRepository) ConfirmOpenTripPayment(tripID, paymentID, userID st
 	}
 
 	now := time.Now()
+	if r.sharedTrips[tripIdx].QuotaMax <= 0 {
+		r.sharedTrips[tripIdx].QuotaMax = r.sharedTrips[tripIdx].AvailableSeats
+	}
 	r.sharedTrips[tripIdx].AvailableSeats -= p.Seats
+	populateTripQuota(&r.sharedTrips[tripIdx])
 
 	alreadyParticipant := false
 	for _, part := range r.participants[tripID] {

@@ -37,6 +37,8 @@ func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	rg.PUT("/auth/profile", h.UpdateProfile)
 	rg.PATCH("/auth/me", h.UpdateProfile)
 	rg.POST("/auth/profile/avatar", h.UploadProfileAvatar)
+	rg.POST("/auth/delete-account", h.RequestAccountDeletion)
+	rg.POST("/auth/cancel-delete-account", h.CancelAccountDeletion)
 	rg.GET("/regions/provinces", h.GetRegionProvinces)
 	rg.GET("/regions/cities", h.GetRegionCities)
 	rg.GET("/users/saved", h.GetSavedPlaces)
@@ -317,11 +319,87 @@ func (h *Handler) GetCurrentUser(c *gin.Context) {
 
 	user, err := h.service.GetCurrentUser(rawUserID)
 	if err != nil {
+		if errors.Is(err, ErrAccountDeleted) {
+			clearSessionCookies(c)
+			common.Error(c, http.StatusUnauthorized, err.Error())
+			return
+		}
 		common.Error(c, http.StatusNotFound, "Profil pengguna tidak ditemukan.")
 		return
 	}
 
 	common.Success(c, http.StatusOK, "Profil pengguna berhasil dimuat", *user)
+}
+
+// RequestAccountDeletion menangani POST /api/v1/auth/delete-account (jadwalkan hapus akun dengan masa tenggang 7 hari)
+func (h *Handler) RequestAccountDeletion(c *gin.Context) {
+	rawUserID, ok := resolveAuthenticatedUserID(c, false)
+	if !ok {
+		if middleware.ExtractBearerOrCookieToken(c) == "" {
+			common.Error(c, http.StatusUnauthorized, "Header Authorization Bearer token wajib disertakan.")
+			return
+		}
+		common.Error(c, http.StatusUnauthorized, "Token tidak valid, kedaluwarsa, atau telah logout.")
+		return
+	}
+
+	user, err := h.service.RequestAccountDeletion(rawUserID)
+	if err != nil {
+		switch {
+		case errors.Is(err, ErrUserNotFound):
+			common.Error(c, http.StatusNotFound, err.Error())
+		case errors.Is(err, ErrAccountDeleted):
+			clearSessionCookies(c)
+			common.Error(c, http.StatusUnauthorized, err.Error())
+		case errors.Is(err, ErrAdminDeletionForbidden):
+			common.Error(c, http.StatusForbidden, err.Error())
+		case errors.Is(err, ErrAccountDeletionBlocked):
+			common.Error(c, http.StatusConflict, err.Error())
+		default:
+			common.LogAndRespondInternalError(c, "Gagal mengajukan penghapusan akun.", err)
+		}
+		return
+	}
+
+	common.Success(c, http.StatusOK, "Penghapusan akun telah dijadwalkan dengan masa tenggang 7 hari.", gin.H{
+		"deletion_scheduled_at": user.DeletionScheduledAt,
+		"grace_period_days":     7,
+		"user":                  *user,
+	})
+}
+
+// CancelAccountDeletion menangani POST /api/v1/auth/cancel-delete-account (batalkan jadwal hapus akun selama masa tenggang 7 hari)
+func (h *Handler) CancelAccountDeletion(c *gin.Context) {
+	rawUserID, ok := resolveAuthenticatedUserID(c, false)
+	if !ok {
+		if middleware.ExtractBearerOrCookieToken(c) == "" {
+			common.Error(c, http.StatusUnauthorized, "Header Authorization Bearer token wajib disertakan.")
+			return
+		}
+		common.Error(c, http.StatusUnauthorized, "Token tidak valid, kedaluwarsa, atau telah logout.")
+		return
+	}
+
+	user, err := h.service.CancelAccountDeletion(rawUserID)
+	if err != nil {
+		switch {
+		case errors.Is(err, ErrUserNotFound):
+			common.Error(c, http.StatusNotFound, err.Error())
+		case errors.Is(err, ErrAccountDeleted):
+			clearSessionCookies(c)
+			common.Error(c, http.StatusUnauthorized, err.Error())
+		case errors.Is(err, ErrDeletionNotScheduled):
+			common.Error(c, http.StatusBadRequest, err.Error())
+		default:
+			common.LogAndRespondInternalError(c, "Gagal membatalkan penghapusan akun.", err)
+		}
+		return
+	}
+
+	common.Success(c, http.StatusOK, "Pengajuan penghapusan akun berhasil dibatalkan. Akun Anda tetap aktif.", gin.H{
+		"deletion_scheduled_at": nil,
+		"user":                  *user,
+	})
 }
 
 // UpdateProfile menangani PUT /api/v1/auth/profile dan PATCH /api/v1/auth/me untuk menyimpan profil wisatawan ke database
