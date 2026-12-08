@@ -600,7 +600,7 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
                       Text(
                         'Bisa pilih 1–3 gaya',
                         style: TextStyle(
-                          fontSize: 10.8,
+                          fontSize: 11,
                           fontWeight: FontWeight.w600,
                           color: AppColors.muted,
                         ),
@@ -1023,7 +1023,7 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
                               ? 'Aktif: langsung unduh peta ${downloadKm.toStringAsFixed(0)} km otomatis saat jarak ≤ ${triggerKm.toStringAsFixed(0)} km.'
                               : 'Nonaktif: munculkan konfirmasi 1-klik saat jarak ≤ ${triggerKm.toStringAsFixed(0)} km.',
                           style: const TextStyle(
-                            fontSize: 10.5,
+                            fontSize: 11,
                             color: AppColors.muted,
                           ),
                         ),
@@ -1249,7 +1249,7 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
                                                     ? '✓ Siap • Cloud'
                                                     : '✓ Siap'),
                                             style: TextStyle(
-                                              fontSize: 10,
+                                              fontSize: 11,
                                               fontWeight: FontWeight.w800,
                                               color: area.needsLocalDownload
                                                   ? const Color(0xFFB45309)
@@ -1277,7 +1277,7 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: const TextStyle(
-                                        fontSize: 10.5,
+                                        fontSize: 11,
                                         color: AppColors.muted,
                                       ),
                                     ),

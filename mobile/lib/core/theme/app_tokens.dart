@@ -1,13 +1,55 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'app_colors.dart';
 
 /// Arsitektur Tipografi Resmi WISGO (desain.md 03)
-/// Menggunakan font tunggal Plus Jakarta Sans dan batas lantai minimum >= 11 px.
+/// Menggunakan font tunggal Plus Jakarta Sans (400–800) dan batas lantai minimum >= 11 px.
 class AppTypography {
   AppTypography._();
 
-  static TextStyle get display => GoogleFonts.plusJakartaSans(
+  static const String fontFamily = 'Plus Jakarta Sans';
+  static const List<String> fontFamilyFallback = <String>[
+    'Plus Jakarta Sans',
+    'sans-serif',
+  ];
+
+  static TextStyle style({
+    required double fontSize,
+    FontWeight fontWeight = FontWeight.w500,
+    double? height,
+    double? letterSpacing,
+    Color? color,
+    List<FontFeature>? fontFeatures,
+  }) {
+    final safeSize = fontSize < 11 ? 11.0 : fontSize;
+    final safeWeight =
+        fontWeight == FontWeight.w900 ? FontWeight.w800 : fontWeight;
+
+    if (kIsWeb) {
+      return TextStyle(
+        fontFamily: fontFamily,
+        fontFamilyFallback: fontFamilyFallback,
+        fontSize: safeSize,
+        fontWeight: safeWeight,
+        height: height,
+        letterSpacing: letterSpacing,
+        color: color,
+        fontFeatures: fontFeatures,
+      );
+    }
+
+    return GoogleFonts.plusJakartaSans(
+      fontSize: safeSize,
+      fontWeight: safeWeight,
+      height: height,
+      letterSpacing: letterSpacing,
+      color: color,
+      fontFeatures: fontFeatures,
+    ).copyWith(fontFamilyFallback: fontFamilyFallback);
+  }
+
+  static TextStyle get display => style(
         fontSize: 22,
         fontWeight: FontWeight.w800,
         height: 1.2,
@@ -15,7 +57,7 @@ class AppTypography {
         color: AppColors.ink,
       );
 
-  static TextStyle get h1 => GoogleFonts.plusJakartaSans(
+  static TextStyle get h1 => style(
         fontSize: 19,
         fontWeight: FontWeight.w800,
         height: 1.25,
@@ -23,7 +65,7 @@ class AppTypography {
         color: AppColors.ink,
       );
 
-  static TextStyle get h2 => GoogleFonts.plusJakartaSans(
+  static TextStyle get h2 => style(
         fontSize: 16,
         fontWeight: FontWeight.w800,
         height: 1.3,
@@ -31,7 +73,7 @@ class AppTypography {
         color: AppColors.ink,
       );
 
-  static TextStyle get title => GoogleFonts.plusJakartaSans(
+  static TextStyle get title => style(
         fontSize: 14,
         fontWeight: FontWeight.w700,
         height: 1.35,
@@ -39,7 +81,7 @@ class AppTypography {
         color: AppColors.ink,
       );
 
-  static TextStyle get body => GoogleFonts.plusJakartaSans(
+  static TextStyle get body => style(
         fontSize: 13,
         fontWeight: FontWeight.w500,
         height: 1.45,
@@ -47,7 +89,7 @@ class AppTypography {
         color: AppColors.ink,
       );
 
-  static TextStyle get bodySmall => GoogleFonts.plusJakartaSans(
+  static TextStyle get bodySmall => style(
         fontSize: 12,
         fontWeight: FontWeight.w500,
         height: 1.4,
@@ -56,12 +98,42 @@ class AppTypography {
       );
 
   /// Ukuran terkecil yang diizinkan (Lantai Minimum >= 11 px)
-  static TextStyle get caption => GoogleFonts.plusJakartaSans(
+  static TextStyle get caption => style(
         fontSize: 11,
         fontWeight: FontWeight.w700,
         height: 1.3,
         letterSpacing: 0.2,
         color: AppColors.muted,
+      );
+
+  /// Material 3 TextTheme resmi WISGO yang dipetakan 1:1 ke token desain.md 03.
+  static TextTheme get textTheme => TextTheme(
+        displayLarge: display,
+        displayMedium: display,
+        displaySmall: h1,
+        headlineLarge: h1,
+        headlineMedium: h2,
+        headlineSmall: h2,
+        titleLarge: h2,
+        titleMedium: title,
+        titleSmall: style(
+          fontSize: 13,
+          fontWeight: FontWeight.w700,
+          height: 1.35,
+          letterSpacing: -0.1,
+          color: AppColors.ink,
+        ),
+        bodyLarge: body,
+        bodyMedium: body,
+        bodySmall: bodySmall,
+        labelLarge: title,
+        labelMedium: style(
+          fontSize: 12,
+          fontWeight: FontWeight.w700,
+          height: 1.3,
+          color: AppColors.ink,
+        ),
+        labelSmall: caption,
       );
 
   /// Tabular figures untuk harga, sisa kursi, dan angka kuantitatif

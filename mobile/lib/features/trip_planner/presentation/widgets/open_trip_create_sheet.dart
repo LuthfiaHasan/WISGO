@@ -301,7 +301,7 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
                   Expanded(
                     child: Text(
                       isEditing ? 'Ubah Item Rundown' : 'Tambah Rundown Baru',
-                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: AppColors.forest),
+                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.forest),
                     ),
                   ),
                 ],
@@ -1385,7 +1385,7 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
                 'PENGAJUAN PENYELENGGARA OPEN TRIP',
                 style: TextStyle(
                   fontSize: 16,
-                  fontWeight: FontWeight.w900,
+                  fontWeight: FontWeight.w800,
                   color: AppColors.forest,
                 ),
               ),
@@ -1764,7 +1764,7 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
                             _autoDeterminedCategory,
                             style: const TextStyle(
                               fontSize: 13.5,
-                              fontWeight: FontWeight.w900,
+                              fontWeight: FontWeight.w800,
                               color: AppColors.success,
                             ),
                           ),

@@ -76,7 +76,7 @@ class TravelExperienceDetailSheet extends StatelessWidget {
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 fontSize: 15.5,
-                                fontWeight: FontWeight.w900,
+                                fontWeight: FontWeight.w800,
                                 color: AppColors.ink,
                               ),
                             ),
@@ -114,7 +114,7 @@ class TravelExperienceDetailSheet extends StatelessWidget {
                     experience.title,
                     style: const TextStyle(
                       fontSize: 17,
-                      fontWeight: FontWeight.w900,
+                      fontWeight: FontWeight.w800,
                       color: AppColors.ink,
                       height: 1.25,
                     ),
@@ -303,7 +303,7 @@ class TravelExperienceDetailSheet extends StatelessWidget {
                           'Check Point Kunjungan',
                           style: TextStyle(
                             fontSize: 14,
-                            fontWeight: FontWeight.w900,
+                            fontWeight: FontWeight.w800,
                             color: AppColors.ink,
                           ),
                         ),
@@ -435,7 +435,7 @@ class TravelExperienceDetailSheet extends StatelessWidget {
                       'Pencapaian & Lencana Terbuka',
                       style: TextStyle(
                         fontSize: 14,
-                        fontWeight: FontWeight.w900,
+                        fontWeight: FontWeight.w800,
                         color: AppColors.ink,
                       ),
                     ),
@@ -474,7 +474,7 @@ class TravelExperienceDetailSheet extends StatelessWidget {
                                     ach.title,
                                     style: TextStyle(
                                       fontSize: 12.5,
-                                      fontWeight: FontWeight.w900,
+                                      fontWeight: FontWeight.w800,
                                       color: ach.ribbonColor,
                                     ),
                                   ),
@@ -510,7 +510,7 @@ class TravelExperienceDetailSheet extends StatelessWidget {
                           'Buka Stiker & Kartu Jejak WISGO',
                           style: TextStyle(
                             fontSize: 13.5,
-                            fontWeight: FontWeight.w900,
+                            fontWeight: FontWeight.w800,
                           ),
                         ),
                         style: ElevatedButton.styleFrom(
@@ -553,7 +553,7 @@ class TravelExperienceDetailSheet extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               fontSize: 13,
-              fontWeight: FontWeight.w900,
+              fontWeight: FontWeight.w800,
               color: color,
             ),
           ),

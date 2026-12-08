@@ -76,7 +76,7 @@ class _DestinationPanoramaSheetState extends State<DestinationPanoramaSheet> {
                           widget.destinationName,
                           style: const TextStyle(
                             fontSize: 15,
-                            fontWeight: FontWeight.w900,
+                            fontWeight: FontWeight.w800,
                             color: Colors.white,
                           ),
                         ),

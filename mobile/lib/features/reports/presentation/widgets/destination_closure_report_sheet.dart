@@ -724,7 +724,7 @@ class _DestinationClosureReportSheetState
                     child: Text(
                       '+ $chip',
                       style: const TextStyle(
-                        fontSize: 10.5,
+                        fontSize: 11,
                         fontWeight: FontWeight.w700,
                         color: AppColors.forest,
                       ),

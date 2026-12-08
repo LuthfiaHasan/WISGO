@@ -470,7 +470,7 @@ class _AllDestinationsScreenState extends State<AllDestinationsScreen> {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
-                              fontSize: 10.5,
+                              fontSize: 11,
                               fontWeight: FontWeight.w700,
                               color: Colors.white,
                               fontFeatures: [FontFeature.tabularFigures()],
@@ -559,7 +559,7 @@ class _AllDestinationsScreenState extends State<AllDestinationsScreen> {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
-                                fontSize: 10.5,
+                                fontSize: 11,
                                 fontWeight: FontWeight.w500,
                                 color: AppColors.muted,
                               ),
@@ -596,7 +596,7 @@ class _AllDestinationsScreenState extends State<AllDestinationsScreen> {
                                   child: Text(
                                     AppLocale.tr('Panorama 360°', '360°'),
                                     style: const TextStyle(
-                                      fontSize: 10,
+                                      fontSize: 11,
                                       fontWeight: FontWeight.w700,
                                     ),
                                   ),
@@ -626,7 +626,7 @@ class _AllDestinationsScreenState extends State<AllDestinationsScreen> {
                                   child: Text(
                                     AppLocale.tr('Detail', 'Details'),
                                     style: const TextStyle(
-                                      fontSize: 10.8,
+                                      fontSize: 11,
                                       fontWeight: FontWeight.w800,
                                     ),
                                   ),

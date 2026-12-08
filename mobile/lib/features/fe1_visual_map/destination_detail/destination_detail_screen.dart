@@ -397,7 +397,7 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                     'SOS',
                     style: TextStyle(
                       fontSize: 12,
-                      fontWeight: FontWeight.w900,
+                      fontWeight: FontWeight.w800,
                       letterSpacing: 0.5,
                       color: Colors.white,
                     ),
@@ -888,7 +888,7 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
-                        fontSize: 10.5,
+                        fontSize: 11,
                         fontWeight: FontWeight.w800,
                         color: AppColors.forest,
                       ),
@@ -1036,7 +1036,7 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
               Text(
                 label,
                 style: const TextStyle(
-                  fontSize: 10.5,
+                  fontSize: 11,
                   fontWeight: FontWeight.w700,
                   color: AppColors.muted,
                 ),
@@ -1295,7 +1295,7 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                           fontSize: 16.5,
-                          fontWeight: FontWeight.w900,
+                          fontWeight: FontWeight.w800,
                           color: AppColors.ink,
                           fontFeatures: [FontFeature.tabularFigures()],
                         ),
@@ -1507,7 +1507,7 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
           child: Padding(
             padding: EdgeInsets.only(right: index < items.length - 1 ? 8 : 0),
             child: Container(
-              height: 108,
+              constraints: const BoxConstraints(minHeight: 112),
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
               decoration: BoxDecoration(
                 color: AppColors.bgCard,
@@ -1542,7 +1542,7 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                     overflow: TextOverflow.ellipsis,
                     textAlign: TextAlign.center,
                     style: const TextStyle(
-                      fontSize: 10.5,
+                      fontSize: 11,
                       fontWeight: FontWeight.w600,
                       color: AppColors.muted,
                     ),
@@ -1698,7 +1698,7 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                   'DESTINASI RESMI DITUTUP PERMANEN',
                   style: TextStyle(
                     fontSize: 12.5,
-                    fontWeight: FontWeight.w900,
+                    fontWeight: FontWeight.w800,
                     color: Color(0xFFCF1322),
                     letterSpacing: 0.5,
                   ),
@@ -1733,7 +1733,7 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
-                    fontSize: 10.5,
+                    fontSize: 11,
                     fontWeight: FontWeight.w700,
                     color: Color(0xFFCF1322),
                   ),
@@ -1760,7 +1760,7 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                 child: const Text(
                   'Buka Kembali (Admin)',
                   style: TextStyle(
-                    fontSize: 10.5,
+                    fontSize: 11,
                     fontWeight: FontWeight.w700,
                     color: AppColors.forest,
                   ),
@@ -1947,7 +1947,7 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                   child: Text(
                     '${facilities.length} Tersedia',
                     style: const TextStyle(
-                      fontSize: 10.5,
+                      fontSize: 11,
                       fontWeight: FontWeight.w800,
                       color: AppColors.forest,
                     ),
@@ -2950,7 +2950,7 @@ class _ReviewCommentSheetState extends State<_ReviewCommentSheet> {
                           Text(
                             c['time']!,
                             style: const TextStyle(
-                              fontSize: 10.5,
+                              fontSize: 11,
                               color: AppColors.muted,
                             ),
                           ),

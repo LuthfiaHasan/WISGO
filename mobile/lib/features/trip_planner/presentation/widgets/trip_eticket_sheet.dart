@@ -62,7 +62,7 @@ Future<Uint8List> buildTripETicketPdfBytes(TripETicket ticket) async {
                         'WISGO • EKOSISTEM WISATA PINTAR SUMBAR',
                         style: pw.TextStyle(
                           color: goldColor,
-                          fontSize: 9,
+                          fontSize: 11,
                           fontWeight: pw.FontWeight.bold,
                           letterSpacing: 1.2,
                         ),
@@ -81,7 +81,7 @@ Future<Uint8List> buildTripETicketPdfBytes(TripETicket ticket) async {
                         'Diterbitkan: $issuedStr',
                         style: const pw.TextStyle(
                           color: PdfColors.grey300,
-                          fontSize: 9.5,
+                          fontSize: 11,
                         ),
                       ),
                     ],
@@ -99,7 +99,7 @@ Future<Uint8List> buildTripETicketPdfBytes(TripETicket ticket) async {
                       'LUNAS • ESCROW AKTIF',
                       style: pw.TextStyle(
                         color: forestColor,
-                        fontSize: 9.5,
+                        fontSize: 11,
                         fontWeight: pw.FontWeight.bold,
                       ),
                     ),
@@ -135,7 +135,7 @@ Future<Uint8List> buildTripETicketPdfBytes(TripETicket ticket) async {
                               ticket.category.toUpperCase(),
                               style: pw.TextStyle(
                                 color: brushColor,
-                                fontSize: 9,
+                                fontSize: 11,
                                 fontWeight: pw.FontWeight.bold,
                                 letterSpacing: 0.8,
                               ),
@@ -178,7 +178,7 @@ Future<Uint8List> buildTripETicketPdfBytes(TripETicket ticket) async {
                               'KODE BOOKING',
                               style: pw.TextStyle(
                                 color: mutedColor,
-                                fontSize: 8,
+                                fontSize: 11,
                                 fontWeight: pw.FontWeight.bold,
                               ),
                             ),
@@ -282,7 +282,7 @@ Future<Uint8List> buildTripETicketPdfBytes(TripETicket ticket) async {
                                 'VERIFIKASI KEHADIRAN DI TITIK KUMPUL',
                                 style: pw.TextStyle(
                                   color: forestColor,
-                                  fontSize: 10,
+                                  fontSize: 11,
                                   fontWeight: pw.FontWeight.bold,
                                 ),
                               ),
@@ -291,7 +291,7 @@ Future<Uint8List> buildTripETicketPdfBytes(TripETicket ticket) async {
                                 'Tunjukkan QR Code atau Kode Booking ${ticket.bookingCode} ini kepada penyelenggara (${ticket.organizerName}) saat tiba di titik kumpul.',
                                 style: pw.TextStyle(
                                   color: inkColor,
-                                  fontSize: 9.5,
+                                  fontSize: 11,
                                   lineSpacing: 2,
                                 ),
                               ),
@@ -300,7 +300,7 @@ Future<Uint8List> buildTripETicketPdfBytes(TripETicket ticket) async {
                                 'Dana Anda dilindungi Rekening Penampung (Escrow) WISGO hingga perjalanan selesai dan terkonfirmasi.',
                                 style: pw.TextStyle(
                                   color: mutedColor,
-                                  fontSize: 8.5,
+                                  fontSize: 11,
                                 ),
                               ),
                             ],
@@ -342,7 +342,7 @@ pw.Widget _pdfInfoBox({
           label,
           style: pw.TextStyle(
             color: labelColor,
-            fontSize: 8.5,
+            fontSize: 11,
             fontWeight: pw.FontWeight.bold,
             letterSpacing: 0.6,
           ),
@@ -352,7 +352,7 @@ pw.Widget _pdfInfoBox({
           value,
           style: pw.TextStyle(
             color: valueColor,
-            fontSize: 10.5,
+            fontSize: 11,
             fontWeight: pw.FontWeight.bold,
             lineSpacing: 2.5,
           ),
@@ -485,7 +485,7 @@ void showTripETicketSheet(BuildContext context, TripETicket ticket) {
                                 ticket.bookingCode,
                                 style: const TextStyle(
                                   fontSize: 18,
-                                  fontWeight: FontWeight.w900,
+                                  fontWeight: FontWeight.w800,
                                   color: Colors.white,
                                 ),
                               ),

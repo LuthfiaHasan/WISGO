@@ -186,7 +186,7 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                           children: [
                             Text(
                               'GEODE RANKING PENJELAJAH',
-                              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: AppColors.forest, letterSpacing: 0.8),
+                              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: AppColors.forest, letterSpacing: 0.8),
                             ),
                             Text(
                               'Peringkat Live Database Wisatawan Minang',
@@ -226,7 +226,7 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 const Text('POSISI ANDA SAAT INI', style: TextStyle(fontSize: 11, color: AppColors.sage, fontWeight: FontWeight.w800)),
-                                Text(myRankText, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: Colors.white)),
+                                Text(myRankText, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: Colors.white)),
                               ],
                             ),
                           ),
@@ -236,7 +236,7 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                               color: AppColors.goldMinang,
                               borderRadius: BorderRadius.circular(8),
                             ),
-                            child: Text(myTierText, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: Colors.white)),
+                            child: Text(myTierText, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Colors.white)),
                           ),
                         ],
                       ),
@@ -246,21 +246,21 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                         children: [
                           Column(
                             children: [
-                              Text('$myPoints GP', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: AppColors.goldSoft)),
+                              Text('$myPoints GP', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: AppColors.goldSoft)),
                               const Text('Skor Geode', style: TextStyle(fontSize: 11, color: AppColors.sage)),
                             ],
                           ),
                           Container(width: 1, height: 24, color: Colors.white24),
                           Column(
                             children: [
-                              Text('$_unlockedCount/$_requiredCount', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: Colors.white)),
+                              Text('$_unlockedCount/$_requiredCount', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: Colors.white)),
                               const Text('Ditaklukkan', style: TextStyle(fontSize: 11, color: AppColors.sage)),
                             ],
                           ),
                           Container(width: 1, height: 24, color: Colors.white24),
                           Column(
                             children: [
-                              Text('${_gamification.currentXp} XP', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: Colors.white)),
+                              Text('${_gamification.currentXp} XP', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: Colors.white)),
                               const Text('Total XP', style: TextStyle(fontSize: 11, color: AppColors.sage)),
                             ],
                           ),
@@ -383,7 +383,7 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
               '#$rank',
               style: TextStyle(
                 fontSize: 11,
-                fontWeight: FontWeight.w900,
+                fontWeight: FontWeight.w800,
                 color: rank <= 3 ? Colors.white : AppColors.ink,
               ),
             ),
@@ -400,7 +400,7 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                         name,
                         style: TextStyle(
                           fontSize: 11.5,
-                          fontWeight: isMe ? FontWeight.w900 : FontWeight.bold,
+                          fontWeight: isMe ? FontWeight.w800 : FontWeight.bold,
                           color: isMe ? AppColors.warningDark : AppColors.ink,
                         ),
                         overflow: TextOverflow.ellipsis,
@@ -426,7 +426,7 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
           Column(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              Text(score, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w900, color: AppColors.forest)),
+              Text(score, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: AppColors.forest)),
               Text('Tier $tier', style: const TextStyle(fontSize: 11, color: AppColors.muted)),
             ],
           ),
@@ -448,7 +448,7 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
             Expanded(
               child: Text(
                 'NOTIFIKASI REWARD RESMI ADMIN DISPAR',
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w900, color: AppColors.forest),
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: AppColors.forest),
               ),
             ),
           ],
@@ -568,7 +568,7 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                     SizedBox(width: 8),
                     Text(
                       'SERTIFIKAT DIGITAL RESMI',
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: AppColors.forest),
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: AppColors.forest),
                     ),
                   ],
                 ),
@@ -608,7 +608,7 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                         const Text(
                           'DINAS PARIWISATA',
                           textAlign: TextAlign.center,
-                          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900, letterSpacing: 1.5, color: AppColors.forest),
+                          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, letterSpacing: 1.5, color: AppColors.forest),
                         ),
                         const SizedBox(height: 8),
                         Container(height: 2, width: 80, color: AppColors.goldMinang),
@@ -616,7 +616,7 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                         const Text(
                           'PIAGAM PENGHARGAAN',
                           textAlign: TextAlign.center,
-                          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: AppColors.goldMinang, letterSpacing: 1),
+                          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.goldMinang, letterSpacing: 1),
                         ),
                         Text(
                           'PENAKLUK $totalSpots DESTINASI UNGGULAN RANAH MINANG',
@@ -876,7 +876,7 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: TextStyle(
-                                            fontSize: 10,
+                                            fontSize: 11,
                                             fontWeight: FontWeight.w800,
                                             color: AppColors.cream,
                                             letterSpacing: 0.7,
@@ -900,7 +900,7 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                                   child: Text(
                                     '$_unlockedCount / $_requiredCount Ditaklukkan',
                                     style: const TextStyle(
-                                      fontSize: 10,
+                                      fontSize: 11,
                                       fontWeight: FontWeight.w800,
                                       color: Colors.white,
                                     ),
@@ -912,7 +912,7 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                             Text(
                               'DINAS PARIWISATA PROVINSI SUMATERA BARAT',
                               style: TextStyle(
-                                fontSize: 9.5,
+                                fontSize: 11,
                                 fontWeight: FontWeight.w700,
                                 letterSpacing: 1.3,
                                 color: AppColors.goldSoft.withValues(alpha: 0.92),
@@ -923,7 +923,7 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                               'PENGEMBARA RANAH MINANG',
                               style: TextStyle(
                                 fontSize: 17,
-                                fontWeight: FontWeight.w900,
+                                fontWeight: FontWeight.w800,
                                 color: AppColors.cream,
                                 letterSpacing: 0.7,
                               ),
@@ -959,7 +959,7 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                                     overflow: TextOverflow.ellipsis,
                                     textAlign: TextAlign.end,
                                     style: TextStyle(
-                                      fontSize: 10.5,
+                                      fontSize: 11,
                                       fontWeight: FontWeight.w600,
                                       color: Colors.white.withValues(alpha: 0.78),
                                     ),
@@ -1061,7 +1061,7 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                             Expanded(
                               child: Text(
                                 'TANTANGAN 10/10 TUNTAS: SERTIFIKAT TERBUKA!',
-                                style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w900, color: AppColors.warningDark),
+                                style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: AppColors.warningDark),
                               ),
                             ),
                           ],
@@ -1130,7 +1130,7 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                     Text(
                       'Ketuk stempel',
                       style: TextStyle(
-                        fontSize: 10.5,
+                        fontSize: 11,
                         fontWeight: FontWeight.w600,
                         color: AppColors.forest.withValues(alpha: 0.8),
                       ),
@@ -1309,7 +1309,7 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                         child: Text(
                           serialLabel,
                           style: const TextStyle(
-                            fontSize: 10,
+                            fontSize: 11,
                             fontWeight: FontWeight.w800,
                             color: Colors.white,
                             letterSpacing: 0.4,
@@ -1351,7 +1351,7 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                               Text(
                                 'Terkunci',
                                 style: TextStyle(
-                                  fontSize: 10.5,
+                                  fontSize: 11,
                                   fontWeight: FontWeight.w700,
                                   color: Colors.white,
                                 ),
@@ -1399,7 +1399,7 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
-                                fontSize: 10.5,
+                                fontSize: 11,
                                 fontWeight: FontWeight.w600,
                                 color: AppColors.muted,
                               ),
@@ -1442,7 +1442,7 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
-                                  fontSize: 9.8,
+                                  fontSize: 11,
                                   fontWeight: FontWeight.w800,
                                   color: unlocked
                                       ? AppColors.forest
@@ -1506,7 +1506,7 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                   'DISPAR',
                   style: TextStyle(
                     fontSize: size * 0.14,
-                    fontWeight: FontWeight.w900,
+                    fontWeight: FontWeight.w800,
                     letterSpacing: 0.6,
                     color: AppColors.terracotta,
                     height: 1.0,
@@ -1521,7 +1521,7 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                   'SAH',
                   style: TextStyle(
                     fontSize: size * 0.13,
-                    fontWeight: FontWeight.w900,
+                    fontWeight: FontWeight.w800,
                     letterSpacing: 0.8,
                     color: AppColors.forest,
                     height: 1.0,
@@ -1602,7 +1602,7 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                         child: Text(
                           'STEMPEL #${number.toString().padLeft(2, '0')} • $badgeCode',
                           style: const TextStyle(
-                            fontSize: 10.5,
+                            fontSize: 11,
                             fontWeight: FontWeight.w800,
                             color: Colors.white,
                             letterSpacing: 0.6,

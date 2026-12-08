@@ -1250,7 +1250,7 @@ class _WisgoFilterBottomSheetState extends State<_WisgoFilterBottomSheet>
                                                                       ),
                                                                 style:
                                                                     TextStyle(
-                                                                  fontSize: 10.5,
+                                                                  fontSize: 11,
                                                                   fontWeight:
                                                                       FontWeight
                                                                           .w700,

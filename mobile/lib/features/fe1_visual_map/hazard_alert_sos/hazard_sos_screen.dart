@@ -1672,7 +1672,7 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 color: color,
-                                fontSize: 10.5,
+                                fontSize: 11,
                                 fontWeight: FontWeight.w700,
                               ),
                             ),
@@ -1687,7 +1687,7 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                       overflow: TextOverflow.ellipsis,
                       textAlign: TextAlign.right,
                       style: const TextStyle(
-                        fontSize: 10.5,
+                        fontSize: 11,
                         color: AppColors.muted,
                       ),
                     ),
@@ -1887,7 +1887,7 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                   child: Text(
                     _isRefreshingBmkg ? 'Memuat...' : _bmkgTimeLabel,
                     style: const TextStyle(
-                      fontSize: 10.5,
+                      fontSize: 11,
                       fontWeight: FontWeight.w700,
                       color: Colors.white,
                       fontFeatures: [FontFeature.tabularFigures()],
@@ -1983,7 +1983,7 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                       child: Text(
                         hasAlert ? 'SIAGA' : 'AMAN',
                         style: TextStyle(
-                          fontSize: 10.5,
+                          fontSize: 11,
                           fontWeight: FontWeight.w800,
                           color: primaryColor,
                         ),
@@ -2020,7 +2020,7 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                             const Text(
                               'Wilayah Pantauan',
                               style: TextStyle(
-                                fontSize: 10,
+                                fontSize: 11,
                                 fontWeight: FontWeight.w600,
                                 color: AppColors.muted,
                               ),
@@ -2058,7 +2058,7 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                             const Text(
                               'Alert Nasional',
                               style: TextStyle(
-                                fontSize: 10,
+                                fontSize: 11,
                                 fontWeight: FontWeight.w600,
                                 color: AppColors.muted,
                               ),
@@ -2136,7 +2136,7 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 16,
-                        fontWeight: FontWeight.w900,
+                        fontWeight: FontWeight.w800,
                         color: color,
                         height: 1.05,
                         fontFeatures: const [FontFeature.tabularFigures()],

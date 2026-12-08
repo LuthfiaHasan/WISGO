@@ -598,7 +598,7 @@ class _EditProfileScreenState extends State<EditProfileScreen>
                                             child: Text(
                                               badge,
                                               style: const TextStyle(
-                                                fontSize: 9.5,
+                                                fontSize: 11,
                                                 fontWeight: FontWeight.w800,
                                                 color: AppColors.cream,
                                               ),

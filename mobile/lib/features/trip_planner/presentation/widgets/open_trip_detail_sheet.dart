@@ -403,7 +403,7 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
                               'DETAIL TRIP GO',
                               style: TextStyle(
                                 fontSize: 11,
-                                fontWeight: FontWeight.w900,
+                                fontWeight: FontWeight.w800,
                                 color: AppColors.forest,
                                 letterSpacing: 0.8,
                               ),
@@ -424,7 +424,7 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
                                 'ANDA HOST',
                                 style: TextStyle(
                                   fontSize: 11,
-                                  fontWeight: FontWeight.w900,
+                                  fontWeight: FontWeight.w800,
                                   color: AppColors.terracotta,
                                   letterSpacing: 0.8,
                                 ),
@@ -439,7 +439,7 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                           fontSize: 17,
-                          fontWeight: FontWeight.w900,
+                          fontWeight: FontWeight.w800,
                           color: AppColors.ink,
                           letterSpacing: -0.3,
                         ),
@@ -663,7 +663,7 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
                                                 const Text(
                                                   'Ketuk untuk langsung buka Chat →',
                                                   style: TextStyle(
-                                                    fontSize: 10.5,
+                                                    fontSize: 11,
                                                     fontWeight: FontWeight.w800,
                                                     color: AppColors.success,
                                                   ),
@@ -732,7 +732,7 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
                                               'E-TIKET RESMI TRIP GO',
                                               style: TextStyle(
                                                 fontSize: 11,
-                                                fontWeight: FontWeight.w900,
+                                                fontWeight: FontWeight.w800,
                                                 letterSpacing: 0.5,
                                                 color: AppColors.forest,
                                               ),
@@ -752,7 +752,7 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
                                           child: const Text(
                                             'LUNAS ✓',
                                             style: TextStyle(
-                                              fontSize: 10.5,
+                                              fontSize: 11,
                                               fontWeight: FontWeight.w800,
                                               color: Colors.white,
                                             ),
@@ -765,7 +765,7 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
                                       'Kode Booking: ${ticket.bookingCode}',
                                       style: const TextStyle(
                                         fontSize: 13.5,
-                                        fontWeight: FontWeight.w900,
+                                        fontWeight: FontWeight.w800,
                                         color: AppColors.ink,
                                       ),
                                     ),
@@ -851,7 +851,7 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
                                         const Text(
                                           'TITIK KUMPUL • GOOGLE MAPS',
                                           style: TextStyle(
-                                            fontSize: 10.5,
+                                            fontSize: 11,
                                             fontWeight: FontWeight.w800,
                                             letterSpacing: 0.5,
                                             color: AppColors.danger,
@@ -1171,7 +1171,7 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
                                     fontSize: 14.5,
-                                    fontWeight: FontWeight.w900,
+                                    fontWeight: FontWeight.w800,
                                     color: AppColors.forest,
                                   ),
                                 ),
@@ -1252,7 +1252,7 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
                                               : 'P',
                                           style: const TextStyle(
                                             fontSize: 13,
-                                            fontWeight: FontWeight.w900,
+                                            fontWeight: FontWeight.w800,
                                             color: AppColors.forest,
                                           ),
                                         ),
@@ -1591,7 +1591,7 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
                                           : 'Daftar & Bayar Trip Go',
                                       style: const TextStyle(
                                         fontSize: 13.5,
-                                        fontWeight: FontWeight.w900,
+                                        fontWeight: FontWeight.w800,
                                       ),
                                     ),
                                     style: ElevatedButton.styleFrom(
@@ -1905,7 +1905,7 @@ class _EditOpenTripSheetState extends State<_EditOpenTripSheet> {
                   'Edit Trip Go',
                   style: TextStyle(
                     fontSize: 16.5,
-                    fontWeight: FontWeight.w900,
+                    fontWeight: FontWeight.w800,
                     color: AppColors.ink,
                   ),
                 ),

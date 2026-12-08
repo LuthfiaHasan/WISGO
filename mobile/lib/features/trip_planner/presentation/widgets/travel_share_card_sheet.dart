@@ -252,7 +252,7 @@ class _TravelShareCardSheetState extends State<TravelShareCardSheet>
                     'Ganti Foto Sendiri',
                     style: TextStyle(
                       fontSize: 16,
-                      fontWeight: FontWeight.w900,
+                      fontWeight: FontWeight.w800,
                       color: AppColors.ink,
                     ),
                   ),
@@ -543,7 +543,7 @@ class _TravelShareCardSheetState extends State<TravelShareCardSheet>
                       'Tulis Caption Kampanye Jejak WISGO',
                       style: TextStyle(
                         fontSize: 16,
-                        fontWeight: FontWeight.w900,
+                        fontWeight: FontWeight.w800,
                         color: AppColors.ink,
                       ),
                     ),
@@ -801,7 +801,7 @@ class _TravelShareCardSheetState extends State<TravelShareCardSheet>
                             'Jejak WISGO',
                             style: TextStyle(
                               fontSize: 16.5,
-                              fontWeight: FontWeight.w900,
+                              fontWeight: FontWeight.w800,
                               color: AppColors.ink,
                             ),
                           ),
@@ -1154,7 +1154,7 @@ class _TravelShareCardSheetState extends State<TravelShareCardSheet>
                           Text(
                             'PNG Transparan',
                             style: TextStyle(
-                              fontSize: 10.5,
+                              fontSize: 11,
                               fontWeight: FontWeight.w800,
                               color: AppColors.success,
                             ),
@@ -1192,7 +1192,7 @@ class _TravelShareCardSheetState extends State<TravelShareCardSheet>
                                         'DESTINASI',
                                         style: TextStyle(
                                           fontSize: 11,
-                                          fontWeight: FontWeight.w900,
+                                          fontWeight: FontWeight.w800,
                                           letterSpacing: 0.8,
                                           color: Color(0xFFD1D5DB),
                                         ),
@@ -1204,7 +1204,7 @@ class _TravelShareCardSheetState extends State<TravelShareCardSheet>
                                         overflow: TextOverflow.ellipsis,
                                         style: const TextStyle(
                                           fontSize: 12.5,
-                                          fontWeight: FontWeight.w900,
+                                          fontWeight: FontWeight.w800,
                                           color: Colors.white,
                                         ),
                                       ),
@@ -1238,7 +1238,7 @@ class _TravelShareCardSheetState extends State<TravelShareCardSheet>
                                         'JEJAK SUMBAR',
                                         style: TextStyle(
                                           fontSize: 11,
-                                          fontWeight: FontWeight.w900,
+                                          fontWeight: FontWeight.w800,
                                           letterSpacing: 0.8,
                                           color: Color(0xFFD1D5DB),
                                         ),
@@ -1248,7 +1248,7 @@ class _TravelShareCardSheetState extends State<TravelShareCardSheet>
                                         'Stempel #${exp.stampNumber}',
                                         style: const TextStyle(
                                           fontSize: 12.5,
-                                          fontWeight: FontWeight.w900,
+                                          fontWeight: FontWeight.w800,
                                           color: Color(0xFF4ADE80),
                                         ),
                                       ),
@@ -1279,7 +1279,7 @@ class _TravelShareCardSheetState extends State<TravelShareCardSheet>
                                         'GELAR',
                                         style: TextStyle(
                                           fontSize: 11,
-                                          fontWeight: FontWeight.w900,
+                                          fontWeight: FontWeight.w800,
                                           letterSpacing: 0.8,
                                           color: Color(0xFFD1D5DB),
                                         ),
@@ -1291,7 +1291,7 @@ class _TravelShareCardSheetState extends State<TravelShareCardSheet>
                                         overflow: TextOverflow.ellipsis,
                                         style: const TextStyle(
                                           fontSize: 11.5,
-                                          fontWeight: FontWeight.w900,
+                                          fontWeight: FontWeight.w800,
                                           color: AppColors.goldSoft,
                                         ),
                                       ),
@@ -1400,7 +1400,7 @@ class _TravelShareCardSheetState extends State<TravelShareCardSheet>
                                         'WISGO',
                                         style: TextStyle(
                                           fontSize: 14,
-                                          fontWeight: FontWeight.w900,
+                                          fontWeight: FontWeight.w800,
                                           color: Colors.white,
                                           letterSpacing: 1.2,
                                         ),
@@ -1733,7 +1733,7 @@ class _TravelShareCardSheetState extends State<TravelShareCardSheet>
                           'Nama Lokasi',
                           style: TextStyle(
                             color: Colors.white.withValues(alpha: 0.68),
-                            fontSize: 10.5,
+                            fontSize: 11,
                             fontWeight: FontWeight.w500,
                           ),
                         ),
@@ -1745,7 +1745,7 @@ class _TravelShareCardSheetState extends State<TravelShareCardSheet>
                           style: const TextStyle(
                             color: Colors.white,
                             fontSize: 24,
-                            fontWeight: FontWeight.w900,
+                            fontWeight: FontWeight.w800,
                             height: 1.12,
                             letterSpacing: -0.5,
                           ),
@@ -1755,7 +1755,7 @@ class _TravelShareCardSheetState extends State<TravelShareCardSheet>
                           'Lokasi',
                           style: TextStyle(
                             color: Colors.white.withValues(alpha: 0.62),
-                            fontSize: 10,
+                            fontSize: 11,
                             fontWeight: FontWeight.w500,
                           ),
                         ),
@@ -1787,7 +1787,7 @@ class _TravelShareCardSheetState extends State<TravelShareCardSheet>
                           'Rating & Aktivitas',
                           style: TextStyle(
                             color: Colors.white.withValues(alpha: 0.62),
-                            fontSize: 10,
+                            fontSize: 11,
                             fontWeight: FontWeight.w500,
                           ),
                         ),
@@ -1819,7 +1819,7 @@ class _TravelShareCardSheetState extends State<TravelShareCardSheet>
                           'Fasilitas Tersedia',
                           style: TextStyle(
                             color: Colors.white.withValues(alpha: 0.62),
-                            fontSize: 10,
+                            fontSize: 11,
                             fontWeight: FontWeight.w500,
                           ),
                         ),
@@ -1868,7 +1868,7 @@ class _TravelShareCardSheetState extends State<TravelShareCardSheet>
                                     entry.$2,
                                     style: const TextStyle(
                                       color: Colors.white,
-                                      fontSize: 10,
+                                      fontSize: 11,
                                       fontWeight: FontWeight.w700,
                                     ),
                                   ),
@@ -1882,7 +1882,7 @@ class _TravelShareCardSheetState extends State<TravelShareCardSheet>
                           'Pengusul',
                           style: TextStyle(
                             color: Colors.white.withValues(alpha: 0.62),
-                            fontSize: 10,
+                            fontSize: 11,
                             fontWeight: FontWeight.w500,
                           ),
                         ),

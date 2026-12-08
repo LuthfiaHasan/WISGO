@@ -1329,7 +1329,7 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
                 style: const TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
-                  fontFamily: 'monospace',
+                  fontFeatures: [FontFeature.tabularFigures()],
                 ),
               ),
               const SizedBox(height: 8),
@@ -1416,7 +1416,7 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
                   child: Text(
                     _gpsStatusMessage!,
                     style: TextStyle(
-                      fontSize: 10.8,
+                      fontSize: 11,
                       fontWeight: FontWeight.w600,
                       color: _gpsStatusIsError
                           ? AppColors.danger

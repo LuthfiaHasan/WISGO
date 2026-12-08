@@ -835,7 +835,7 @@ class _JejakPetualangMapViewState extends State<JejakPetualangMapView> {
                                               overflow: TextOverflow.ellipsis,
                                               style: const TextStyle(
                                                 color: Color(0xFFF6D98B),
-                                                fontSize: 10.5,
+                                                fontSize: 11,
                                                 fontWeight: FontWeight.w700,
                                               ),
                                             ),
@@ -1004,7 +1004,7 @@ class _JejakPetualangMapViewState extends State<JejakPetualangMapView> {
                                               : '${_currentZoom.toStringAsFixed(1)}× • Cluster Aktif',
                                           style: const TextStyle(
                                             color: Colors.white,
-                                            fontSize: 9.5,
+                                            fontSize: 11,
                                             fontWeight: FontWeight.w700,
                                           ),
                                         ),
@@ -1112,7 +1112,7 @@ class _JejakPetualangMapViewState extends State<JejakPetualangMapView> {
                                   style: const TextStyle(
                                     color: Colors.white,
                                     fontSize: 24,
-                                    fontWeight: FontWeight.w900,
+                                    fontWeight: FontWeight.w800,
                                     height: 1.05,
                                   ),
                                 ),
@@ -1125,7 +1125,7 @@ class _JejakPetualangMapViewState extends State<JejakPetualangMapView> {
                                   style: const TextStyle(
                                     color: Colors.white,
                                     fontSize: 24,
-                                    fontWeight: FontWeight.w900,
+                                    fontWeight: FontWeight.w800,
                                     height: 1.05,
                                   ),
                                 ),
@@ -1189,7 +1189,7 @@ class _JejakPetualangMapViewState extends State<JejakPetualangMapView> {
                                   textAlign: TextAlign.right,
                                   style: TextStyle(
                                     color: Colors.white.withValues(alpha: 0.85),
-                                    fontSize: 9.8,
+                                    fontSize: 11,
                                     fontWeight: FontWeight.w500,
                                     height: 1.3,
                                   ),
@@ -1278,7 +1278,7 @@ class _JejakPetualangMapViewState extends State<JejakPetualangMapView> {
                                   'PERNAH DIKUNJUNGI',
                                   style: TextStyle(
                                     color: Color(0xFFDC2626),
-                                    fontSize: 9,
+                                    fontSize: 11,
                                     fontWeight: FontWeight.w800,
                                     letterSpacing: 0.4,
                                   ),
@@ -1554,8 +1554,8 @@ class _JejakPetualangMapViewState extends State<JejakPetualangMapView> {
         '$count',
         style: const TextStyle(
           color: Colors.white,
-          fontSize: 10.5,
-          fontWeight: FontWeight.w900,
+          fontSize: 11,
+          fontWeight: FontWeight.w800,
           height: 1.0,
         ),
       ),
@@ -1602,7 +1602,7 @@ class _JejakPetualangMapViewState extends State<JejakPetualangMapView> {
                   child: Text(
                     '${cluster.pins.length} lokasi',
                     style: const TextStyle(
-                      fontSize: 10,
+                      fontSize: 11,
                       fontWeight: FontWeight.w800,
                       color: Color(0xFFB91C1C),
                     ),
@@ -1649,7 +1649,7 @@ class _JejakPetualangMapViewState extends State<JejakPetualangMapView> {
                         Text(
                           'Zoom',
                           style: TextStyle(
-                            fontSize: 10,
+                            fontSize: 11,
                             fontWeight: FontWeight.w800,
                             color: AppColors.forest,
                           ),
@@ -1725,7 +1725,7 @@ class _JejakPetualangMapViewState extends State<JejakPetualangMapView> {
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
-                                    fontSize: 9.8,
+                                    fontSize: 11,
                                     color: AppColors.muted,
                                   ),
                                 ),
@@ -1805,7 +1805,7 @@ class _JejakPetualangMapViewState extends State<JejakPetualangMapView> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
-                      fontSize: 10.5,
+                      fontSize: 11,
                       fontWeight: FontWeight.w600,
                       color: AppColors.muted,
                     ),
@@ -1885,7 +1885,7 @@ class _JejakPetualangMapViewState extends State<JejakPetualangMapView> {
                   AuthSession.instance.userInitials,
                   style: const TextStyle(
                     color: AppColors.forest,
-                    fontWeight: FontWeight.w900,
+                    fontWeight: FontWeight.w800,
                     fontSize: 16,
                   ),
                 ),
@@ -1975,7 +1975,7 @@ class _JejakPetualangMapViewState extends State<JejakPetualangMapView> {
               textAlign: TextAlign.center,
               style: TextStyle(
                 color: Colors.white.withValues(alpha: 0.8),
-                fontSize: 9.5,
+                fontSize: 11,
                 fontWeight: FontWeight.w500,
               ),
             ),
