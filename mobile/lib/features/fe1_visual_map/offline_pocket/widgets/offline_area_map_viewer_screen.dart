@@ -1010,23 +1010,6 @@ class _OfflineAreaMapViewerScreenState
     final compassDir =
         NetworkGpsMonitorService.compassDirectionId(bearingDeg);
 
-    final trail = _effectiveTrail;
-    final trailDeviation = (trail != null && hasFix)
-        ? trail.nearestPointAndDistanceMeters(gpsPos)
-        : null;
-    final isOffTrail = _isTrekkingMode &&
-        trailDeviation != null &&
-        trailDeviation.distanceMeters > 60.0 &&
-        trailDeviation.distanceMeters < 5000.0;
-    final offTrailReturnDir = isOffTrail
-        ? NetworkGpsMonitorService.compassDirectionId(
-            NetworkGpsMonitorService.bearingDegrees(
-              gpsPos,
-              trailDeviation.nearestPoint,
-            ),
-          )
-        : '';
-
     final Color userDotColor = gpsStatus == GpsFixStatus.locked
         ? const Color(0xFF2563EB)
         : gpsStatus == GpsFixStatus.lastKnown
