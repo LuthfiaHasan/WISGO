@@ -3,6 +3,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../../core/network/api_config.dart';
 import '../../../../core/services/api_service.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/theme/app_tokens.dart';
 import '../../../../core/widgets/auth_guard_dialog.dart';
 import '../../../fe1_visual_map/destination_detail/widgets/destination_share_poster_sheet.dart';
 import '../../../reports/services/destination_closure_report_service.dart';
@@ -570,125 +571,169 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
 
                         const SizedBox(height: 16),
 
-                        // Informasi Utama Grid
+                        // Informasi Utama Trip Go (Rata Kiri sesuai desain.md 03, tanpa duplikat Titik Kumpul)
                         Container(
-                          padding: const EdgeInsets.all(16),
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(AppSpacing.lg),
                           decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(16),
-                            border: Border.all(color: AppColors.sageBorder),
+                            color: AppColors.bgCard,
+                            borderRadius: BorderRadius.circular(AppRadius.md),
+                            border: Border.all(color: AppColors.warmBorder),
                           ),
                           child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               _buildInfoRow(
                                 icon: Icons.calendar_today_rounded,
                                 label: 'Tanggal Keberangkatan',
                                 value: _currentTrip.departureDate,
-                                valueColor: AppColors.forest,
+                                valueColor: AppColors.ink,
                               ),
-                              const Divider(height: 16, color: AppColors.creamSubtle),
+                              const Divider(
+                                height: 20,
+                                color: AppColors.creamSubtle,
+                              ),
                               _buildInfoRow(
                                 icon: Icons.payments_rounded,
                                 label: 'Biaya Patungan',
-                                value: 'Rp ${_formatRupiah(_currentTrip.pricePerPerson)} / org',
+                                value:
+                                    'Rp ${_formatRupiah(_currentTrip.pricePerPerson)} / org',
                                 valueColor: AppColors.forest,
                               ),
-                              const Divider(height: 16, color: AppColors.creamSubtle),
-                              _buildInfoRow(
-                                icon: Icons.groups_rounded,
-                                label: 'Sisa Kuota',
-                                value: '$_availableSeats Kuota Tersisa',
-                                valueColor: _isQuotaFull
-                                    ? AppColors.terracotta
-                                    : AppColors.forest,
+                              const Divider(
+                                height: 20,
+                                color: AppColors.creamSubtle,
                               ),
-                              const Divider(height: 16, color: AppColors.creamSubtle),
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Expanded(
+                                    child: _buildInfoRow(
+                                      icon: Icons.groups_rounded,
+                                      label: 'Sisa Kuota',
+                                      value: '$_availableSeats Kuota Tersisa',
+                                      valueColor: _isQuotaFull
+                                          ? AppColors.terracotta
+                                          : AppColors.forest,
+                                    ),
+                                  ),
+                                  const SizedBox(width: AppSpacing.md),
+                                  Expanded(
+                                    child: _buildInfoRow(
+                                      icon: Icons.group_rounded,
+                                      label: 'Total Peserta',
+                                      value: '$_totalParticipants Terdaftar',
+                                      valueColor: AppColors.ink,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const Divider(
+                                height: 20,
+                                color: AppColors.creamSubtle,
+                              ),
                               Material(
                                 color: Colors.transparent,
                                 child: InkWell(
-                                  borderRadius: BorderRadius.circular(8),
+                                  borderRadius:
+                                      BorderRadius.circular(AppRadius.sm),
                                   onTap: () {
                                     if (_hasJoined || _isHost) {
                                       showModalBottomSheet<void>(
                                         context: context,
                                         isScrollControlled: true,
                                         backgroundColor: Colors.transparent,
-                                        builder: (_) =>
-                                            TripGroupChatSheet(trip: _currentTrip),
+                                        builder: (_) => TripGroupChatSheet(
+                                          trip: _currentTrip,
+                                        ),
                                       );
                                     } else {
                                       openTripGroupChatGuarded(
                                         context,
                                         trip: _currentTrip,
-                                        onProceedToDaftarAndBayar: _handleJoinTrip,
+                                        onProceedToDaftarAndBayar:
+                                            _handleJoinTrip,
                                       );
                                     }
                                   },
                                   child: Padding(
-                                    padding: const EdgeInsets.symmetric(vertical: 2),
+                                    padding:
+                                        const EdgeInsets.symmetric(vertical: 2),
                                     child: Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.center,
                                       children: [
-                                        const Icon(
-                                          Icons.forum_rounded,
-                                          size: 18,
-                                          color: AppColors.forest,
-                                        ),
-                                        const SizedBox(width: 10),
-                                        const Text(
-                                          'Kanal Komunikasi',
-                                          style: TextStyle(
-                                            fontSize: 12.5,
-                                            fontWeight: FontWeight.w600,
-                                            color: AppColors.muted,
+                                        Container(
+                                          width: 34,
+                                          height: 34,
+                                          decoration: BoxDecoration(
+                                            color: AppColors.sage
+                                                .withValues(alpha: 0.7),
+                                            borderRadius: BorderRadius.circular(
+                                              10,
+                                            ),
+                                          ),
+                                          alignment: Alignment.center,
+                                          child: const Icon(
+                                            Icons.forum_rounded,
+                                            size: 17,
+                                            color: AppColors.forest,
                                           ),
                                         ),
-                                        const SizedBox(width: 8),
+                                        const SizedBox(width: AppSpacing.md),
                                         Expanded(
                                           child: Column(
                                             crossAxisAlignment:
-                                                CrossAxisAlignment.end,
+                                                CrossAxisAlignment.start,
                                             children: [
                                               Text(
-                                                _currentTrip.communicationChannel,
-                                                textAlign: TextAlign.end,
+                                                'Kanal Komunikasi',
+                                                style: AppTypography.caption
+                                                    .copyWith(
+                                                  fontWeight: FontWeight.w600,
+                                                  letterSpacing: 0,
+                                                  color: AppColors.muted,
+                                                ),
+                                              ),
+                                              const SizedBox(height: 2),
+                                              Text(
+                                                _currentTrip
+                                                    .communicationChannel,
+                                                textAlign: TextAlign.start,
                                                 maxLines: 2,
                                                 overflow: TextOverflow.ellipsis,
-                                                style: const TextStyle(
-                                                  fontSize: 12.5,
-                                                  fontWeight: FontWeight.w800,
+                                                style: AppTypography.title
+                                                    .copyWith(
+                                                  fontSize: 13.5,
+                                                  fontWeight: FontWeight.w700,
                                                   color: AppColors.forest,
                                                 ),
                                               ),
-                                              if (_hasJoined || _isHost)
-                                                const Text(
+                                              if (_hasJoined || _isHost) ...[
+                                                const SizedBox(height: 3),
+                                                Text(
                                                   'Ketuk untuk langsung buka Chat →',
-                                                  style: TextStyle(
-                                                    fontSize: 11,
-                                                    fontWeight: FontWeight.w800,
+                                                  style: AppTypography.caption
+                                                      .copyWith(
+                                                    fontWeight: FontWeight.w700,
+                                                    letterSpacing: 0,
                                                     color: AppColors.success,
                                                   ),
                                                 ),
+                                              ],
                                             ],
                                           ),
+                                        ),
+                                        const SizedBox(width: AppSpacing.xs),
+                                        const Icon(
+                                          Icons.chevron_right_rounded,
+                                          size: 20,
+                                          color: AppColors.muted,
                                         ),
                                       ],
                                     ),
                                   ),
                                 ),
-                              ),
-                              const Divider(height: 16, color: AppColors.creamSubtle),
-                              _buildInfoRow(
-                                icon: Icons.group_rounded,
-                                label: 'Total Peserta',
-                                value: '$_totalParticipants Terdaftar',
-                                valueColor: AppColors.ink,
-                              ),
-                              const Divider(height: 16, color: AppColors.creamSubtle),
-                              _buildInfoRow(
-                                icon: Icons.location_on_rounded,
-                                label: 'Titik Kumpul',
-                                value: _currentTrip.meetingPointName,
-                                valueColor: AppColors.forest,
                               ),
                             ],
                           ),
@@ -1620,29 +1665,48 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
     required Color valueColor,
   }) {
     return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        Icon(icon, size: 18, color: AppColors.forest),
-        const SizedBox(width: 10),
-        Text(
-          label,
-          style: const TextStyle(
-            fontSize: 12.5,
-            fontWeight: FontWeight.w600,
-            color: AppColors.muted,
+        Container(
+          width: 34,
+          height: 34,
+          decoration: BoxDecoration(
+            color: AppColors.sage.withValues(alpha: 0.7),
+            borderRadius: BorderRadius.circular(10),
           ),
+          alignment: Alignment.center,
+          child: Icon(icon, size: 17, color: AppColors.forest),
         ),
-        const SizedBox(width: 8),
+        const SizedBox(width: AppSpacing.md),
         Expanded(
-          child: Text(
-            value,
-            textAlign: TextAlign.end,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w800,
-              color: valueColor,
-            ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTypography.caption.copyWith(
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 0,
+                  color: AppColors.muted,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                value,
+                textAlign: TextAlign.start,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: AppTypography.withTabularFigures(
+                  AppTypography.title.copyWith(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    color: valueColor,
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       ],
