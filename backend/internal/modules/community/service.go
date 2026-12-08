@@ -25,7 +25,6 @@ type Service interface {
 	GetSharedTrips() ([]models.SharedTrip, error)
 	GetSharedTripDetail(id string) (*SharedTripDetailResponse, error)
 	UpdateSharedTrip(id string, req UpdateSharedTripRequest) (*models.SharedTrip, error)
-	JoinSharedTrip(id, userID, fullName, phoneNumber string) (*models.SharedTrip, error)
 	DeleteSharedTrip(id, userID string) error
 	GetSharedTripRundown(tripID string) (*SharedTripRundownResponse, error)
 	UpdateSharedTripRundown(tripID string, req UpdateRundownRequest) ([]models.OpenTripRundown, error)
@@ -271,18 +270,6 @@ func (s *service) CreateSharedTrip(req CreateSharedTripRequest) (*models.SharedT
 
 func (s *service) GetSharedTrips() ([]models.SharedTrip, error) {
 	return s.repo.GetSharedTrips(), nil
-}
-
-func (s *service) JoinSharedTrip(id, userID, fullName, phoneNumber string) (*models.SharedTrip, error) {
-	tripID := strings.TrimSpace(id)
-	uid := strings.TrimSpace(userID)
-	if uid == "" {
-		return nil, ErrJoinUserIDRequired
-	}
-	if tripID == "" {
-		return nil, ErrSharedTripNotFound
-	}
-	return s.repo.JoinSharedTrip(tripID, uid, strings.TrimSpace(fullName), strings.TrimSpace(phoneNumber))
 }
 
 func (s *service) DeleteSharedTrip(id, userID string) error {

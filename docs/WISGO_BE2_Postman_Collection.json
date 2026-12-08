@@ -1554,33 +1554,6 @@
 									"path": ["api", "v1", "community", "shared-trips", "{{tripId}}"]
 								}
 							}
-						},
-						{
-							"name": "Gabung Open Trip Tanpa Escrow (Alternatif Peserta usr-join-02)",
-							"event": [
-								{
-									"listen": "test",
-									"script": {
-										"type": "text/javascript",
-										"exec": [
-											"pm.test('Status 200 OK', function () { pm.response.to.have.status(200); });"
-										]
-									}
-								}
-							],
-							"request": {
-								"method": "POST",
-								"header": [{"key": "Content-Type", "value": "application/json"}],
-								"body": {
-									"mode": "raw",
-									"raw": "{\n  \"user_id\": \"usr-join-02\",\n  \"full_name\": \"Andi Saputra\",\n  \"phone_number\": \"081399887766\"\n}"
-								},
-								"url": {
-									"raw": "{{baseUrl}}/api/v1/community/shared-trips/{{tripId}}/join",
-									"host": ["{{baseUrl}}"],
-									"path": ["api", "v1", "community", "shared-trips", "{{tripId}}", "join"]
-								}
-							}
 						}
 					]
 				},

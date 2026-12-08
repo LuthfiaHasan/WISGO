@@ -278,8 +278,12 @@ class AuthSession extends ChangeNotifier {
 
   /// Mengajukan penghapusan akun dengan masa tenggang 7 hari (Grace Period).
   /// Selama 7 hari pengguna masih dapat membatalkan pengajuan dari Tab Profil.
-  DateTime requestAccountDeletion({int graceDays = deletionGracePeriodDays}) {
-    final scheduled = DateTime.now().add(Duration(days: graceDays));
+  DateTime requestAccountDeletion({
+    int graceDays = deletionGracePeriodDays,
+    DateTime? scheduledAt,
+  }) {
+    final scheduled =
+        scheduledAt?.toLocal() ?? DateTime.now().add(Duration(days: graceDays));
     _deletionScheduledAt = scheduled;
     unawaited(_persistSessionState());
     notifyListeners();
@@ -348,6 +352,7 @@ class AuthSession extends ChangeNotifier {
     _emergencyContactName = user.emergencyContactName.trim();
     _emergencyContactPhone = user.emergencyContactPhone.trim();
     _isProfileComplete = isProfileComplete ?? user.isProfileComplete;
+    _deletionScheduledAt = user.deletionScheduledAt?.toLocal();
 
     final resolvedAvatarUrl = _resolveAvatarUrl(user.avatarUrl);
     if (resolvedAvatarUrl != null) {

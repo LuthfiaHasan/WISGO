@@ -77,13 +77,6 @@ type UploadKYCDocumentResponse struct {
 	UploadedAt string `json:"uploaded_at"`
 }
 
-// JoinSharedTripRequest payload bergabung ke Open Trip
-type JoinSharedTripRequest struct {
-	UserID      string `json:"user_id"`
-	FullName    string `json:"full_name"`
-	PhoneNumber string `json:"phone_number"`
-}
-
 // DeleteSharedTripRequest payload penghapusan Open Trip oleh Host
 type DeleteSharedTripRequest struct {
 	UserID string `json:"user_id"`
