@@ -517,15 +517,38 @@ func (r *inMemoryRepository) SyncLivePortalNews() ([]models.SosNewsItem, int) {
 
 	r.newsLastSyncedAt = time.Now()
 	// Saat online & RSS pariwisata.xml berhasil ditarik: pertahankan berita inputan Admin
-	// di urutan atas, lalu gabungkan dengan berita live asli ANTARA Sumbar.
+	// di urutan atas, lalu gabungkan dengan berita live asli ANTARA Sumbar tanpa duplikasi.
 	if len(liveItems) > 0 {
 		var adminItems []models.SosNewsItem
+		seenKey := make(map[string]bool)
 		for _, n := range r.sosNews {
-			if !strings.HasPrefix(n.ID, "rss-") && !strings.HasPrefix(n.ID, "fallback-") {
-				adminItems = append(adminItems, n)
+			lowID := strings.ToLower(strings.TrimSpace(n.ID))
+			if strings.HasPrefix(lowID, "antara-par-") ||
+				strings.HasPrefix(lowID, "rss-") ||
+				strings.HasPrefix(lowID, "fallback-") {
+				continue
 			}
+			key := strings.ToLower(strings.TrimSpace(n.Title))
+			if key != "" && seenKey[key] {
+				continue
+			}
+			if key != "" {
+				seenKey[key] = true
+			}
+			adminItems = append(adminItems, n)
 		}
-		r.sosNews = append(adminItems, liveItems...)
+		dedupLive := make([]models.SosNewsItem, 0, len(liveItems))
+		for _, item := range liveItems {
+			key := strings.ToLower(strings.TrimSpace(item.Title))
+			if key != "" && seenKey[key] {
+				continue
+			}
+			if key != "" {
+				seenKey[key] = true
+			}
+			dedupLive = append(dedupLive, item)
+		}
+		r.sosNews = append(adminItems, dedupLive...)
 		r.hasLiveRSSNews = true
 	}
 

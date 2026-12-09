@@ -52,8 +52,12 @@ class _HazardSosScreenState extends State<HazardSosScreen>
   // Sirine Darurat & Live Indicator Pulse
   bool _isSirenActive = false;
   AudioPlayer? _audioPlayer;
+  Timer? _sirenHapticTimer;
   late AnimationController _sirenPulseController;
   late AnimationController _liveDotController;
+
+  bool get _isAutomatedWidgetTest =>
+      WidgetsBinding.instance.runtimeType.toString().contains('Test');
 
   @override
   void initState() {
@@ -81,9 +85,20 @@ class _HazardSosScreenState extends State<HazardSosScreen>
   }
 
   @override
+  void deactivate() {
+    if (_isSirenActive) {
+      _stopSirenResources();
+      _isSirenActive = false;
+    }
+    super.deactivate();
+  }
+
+  @override
   void dispose() {
     NetworkGpsMonitorService.instance.removeListener(_onGlobalNetworkChanged);
     _searchController.dispose();
+    _sirenHapticTimer?.cancel();
+    _sirenHapticTimer = null;
     _sirenPulseController.dispose();
     _liveDotController.dispose();
     _audioPlayer?.stop();
@@ -191,15 +206,61 @@ class _HazardSosScreenState extends State<HazardSosScreen>
     );
   }
 
+  Future<void> _stopSirenResources() async {
+    _sirenHapticTimer?.cancel();
+    _sirenHapticTimer = null;
+    _sirenPulseController.stop();
+    _sirenPulseController.reset();
+    try {
+      await _audioPlayer?.stop();
+    } catch (_) {}
+  }
+
   Future<void> _toggleSiren() async {
-    setState(() => _isSirenActive = !_isSirenActive);
-    if (_isSirenActive) {
+    final nextActive = !_isSirenActive;
+    setState(() => _isSirenActive = nextActive);
+    if (nextActive) {
       _sirenPulseController.repeat(reverse: true);
       HapticFeedback.heavyImpact();
+      _sirenHapticTimer?.cancel();
+      _sirenHapticTimer = Timer.periodic(
+        const Duration(milliseconds: 900),
+        (_) {
+          if (mounted && _isSirenActive) {
+            HapticFeedback.heavyImpact();
+          }
+        },
+      );
+
+      if (!_isAutomatedWidgetTest) {
+        try {
+          _audioPlayer ??= AudioPlayer();
+          await _audioPlayer!.setAudioContext(
+            AudioContext(
+              android: const AudioContextAndroid(
+                isSpeakerphoneOn: true,
+                stayAwake: true,
+                contentType: AndroidContentType.sonification,
+                usageType: AndroidUsageType.alarm,
+                audioFocus: AndroidAudioFocus.gainTransientMayDuck,
+              ),
+              iOS: AudioContextIOS(
+                category: AVAudioSessionCategory.playback,
+                options: const {
+                  AVAudioSessionOptions.duckOthers,
+                },
+              ),
+            ),
+          );
+          await _audioPlayer!.setReleaseMode(ReleaseMode.loop);
+          await _audioPlayer!.setVolume(1.0);
+          await _audioPlayer!.play(AssetSource('audio/sos_siren.wav'));
+        } catch (e) {
+          debugPrint('[SirineSOS] Gagal memutar audio sirine: $e');
+        }
+      }
     } else {
-      _sirenPulseController.stop();
-      _sirenPulseController.reset();
-      await _audioPlayer?.stop();
+      await _stopSirenResources();
     }
   }
 
@@ -1428,9 +1489,9 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                             ),
                           ),
                           Text(
-                            _isSirenActive ? 'Volume 110dB' : 'Maksimal',
+                            _isSirenActive ? 'Ketuk untuk matikan' : 'Alarm Offline',
                             style: TextStyle(
-                              fontSize: 12,
+                              fontSize: 11,
                               color: _isSirenActive ? Colors.white70 : AppColors.muted,
                             ),
                           ),
