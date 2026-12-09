@@ -21,6 +21,7 @@ import {
   fetchSosNewsWithBridge,
   saveSosNewsWithBridge,
 } from '../services/api';
+import { wisgoConfirm } from './ui/WisgoDialogHost';
 
 interface SosNewsSubTabProps {
   newsList: SosNewsItem[];
@@ -201,7 +202,13 @@ export const SosNewsSubTab: React.FC<SosNewsSubTabProps> = ({
   };
 
   const handleDelete = async (item: SosNewsItem) => {
-    if (!window.confirm(`Hapus berita "${item.title}"?`)) return;
+    const confirmed = await wisgoConfirm({
+      title: 'Hapus Berita Wisata & Bencana',
+      message: `Hapus berita "${item.title}" dari papan informasi darurat WISGO?`,
+      confirmLabel: 'Ya, Hapus',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
     const { news: updated } = await deleteSosNewsWithBridge(item.id);
     onChangeNews(updated);
     showToast('Berita dihapus.', 'info');

@@ -33,6 +33,7 @@ import {
 } from '../utils/formatters';
 import { StatusBadge, TabCountBadge } from './ui/StatusBadge';
 import { ModalShell } from './ui/ModalShell';
+import { wisgoConfirm } from './ui/WisgoDialogHost';
 import {
   Destination,
   EscrowStatus,
@@ -460,8 +461,14 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
     );
   };
 
-  const handleDeleteTrip = (trip: OpenTrip) => {
-    if (!window.confirm(`Hapus agenda Trip Go "${trip.title}"?`)) return;
+  const handleDeleteTrip = async (trip: OpenTrip) => {
+    const confirmed = await wisgoConfirm({
+      title: 'Hapus Agenda Trip Go',
+      message: `Hapus agenda Trip Go "${trip.title}" dari daftar layanan Trip Go WISGO?`,
+      confirmLabel: 'Ya, Hapus',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
     const updated = OpenTripsRepo.delete(trip.id);
     setTrips(updated);
     onTripsChanged?.();

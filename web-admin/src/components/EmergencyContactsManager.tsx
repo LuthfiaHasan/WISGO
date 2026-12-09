@@ -23,6 +23,7 @@ import {
   fetchEmergencyContacts,
   saveEmergencyContact,
 } from '../services/api';
+import { wisgoConfirm } from './ui/WisgoDialogHost';
 
 interface EmergencyContactsManagerProps {
   showToast?: (message: string, type?: 'success' | 'info' | 'warning' | 'error') => void;
@@ -135,7 +136,13 @@ export const EmergencyContactsManager: React.FC<EmergencyContactsManagerProps> =
   };
 
   const handleDelete = async (contact: EmergencyContact) => {
-    if (!window.confirm(`Hapus kontak darurat "${contact.agency_name}"?`)) return;
+    const confirmed = await wisgoConfirm({
+      title: 'Hapus Kontak Darurat',
+      message: `Hapus kontak darurat "${contact.agency_name}" dari direktori layanan darurat WISGO?`,
+      confirmLabel: 'Ya, Hapus',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
     const updated = await deleteEmergencyContact(contact.id);
     setContacts(updated);
     showToast?.(`Kontak "${contact.agency_name}" dihapus.`, 'info');

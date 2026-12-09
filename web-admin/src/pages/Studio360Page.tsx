@@ -17,6 +17,7 @@ import {
 import { Destination, PanoramaScene } from '../types/contract';
 import { deleteDestinationScene, saveDestinationScene } from '../services/api';
 import { ImageDropzone } from '../components/ImageDropzone';
+import { wisgoConfirm } from '../components/ui/WisgoDialogHost';
 
 interface Studio360PageProps {
   destinations: Destination[];
@@ -230,7 +231,13 @@ export const Studio360Page: React.FC<Studio360PageProps> = ({
 
   const handleDeleteScene = async (scene: PanoramaScene) => {
     if (!selectedDestination) return;
-    if (!window.confirm(`Hapus scene panorama "${scene.title}"?`)) return;
+    const confirmed = await wisgoConfirm({
+      title: 'Hapus Scene Panorama 360°',
+      message: `Hapus scene panorama "${scene.title}" dari destinasi ${selectedDestination.name}?`,
+      confirmLabel: 'Ya, Hapus',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
     const updated = await deleteDestinationScene(selectedDestination.id, scene.id);
     onUpdateDestinations(updated);
     showToast(`Scene "${scene.title}" berhasil dihapus.`, 'info');
