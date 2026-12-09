@@ -468,16 +468,16 @@ func (s *service) SubmitCrimeReport(req CreateCrimeReportRequest, uploadFormat s
 
 	created := s.repo.CreatePungliReport(models.CrimeReport{
 		DestinationID:         req.DestinationID,
-		DestinationName:       destName,
+		DestinationName:       common.SanitizePlainText(destName, 200),
 		UserID:                strings.TrimSpace(req.UserID),
-		ReporterName:          reporterName,
+		ReporterName:          common.SanitizePlainText(reporterName, 120),
 		IsAnonymous:           isAnon,
-		ReporterContact:       strings.TrimSpace(req.ReporterContact),
+		ReporterContact:       common.SanitizePlainText(req.ReporterContact, 80),
 		CrimeCategory:         crimeCat,
 		IncidentCategory:      crimeCat,
 		Severity:              severity,
 		IncidentTime:          parseIncidentTime(req.IncidentTime),
-		LocationDetail:        strings.TrimSpace(req.LocationDetail),
+		LocationDetail:        common.SanitizePlainText(req.LocationDetail, 250),
 		LossAmountIDR:         lossAmount,
 		ChargedAmountIDR:      req.ChargedAmountIDR,
 		OfficialPerdaPriceIDR: officialPrice,
@@ -487,7 +487,7 @@ func (s *service) SubmitCrimeReport(req CreateCrimeReportRequest, uploadFormat s
 		UploadFormat:          uploadFormat,
 		Latitude:              req.Latitude,
 		Longitude:             req.Longitude,
-		Description:           strings.TrimSpace(req.Description),
+		Description:           common.SanitizePlainText(req.Description, 2000),
 		AssignedAuthority:     authority,
 	})
 

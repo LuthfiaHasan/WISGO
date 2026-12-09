@@ -10,10 +10,13 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/LuthfiaHasan/WISGO/backend/internal/common"
 )
 
 const (
 	maxAvatarUploadBytes = 2 * 1024 * 1024 // 2 MB
+	maxAvatarEdgePx      = 800             // 800px tajam untuk avatar Retina & hemat storage
 	defaultAvatarBucket  = "avatars"
 )
 
@@ -24,8 +27,8 @@ var (
 	ErrAvatarStorageFailure = errors.New("gagal menyimpan foto profil ke penyimpanan")
 )
 
-// storeProfileAvatar memvalidasi magic-bytes gambar dan menyimpannya ke Supabase Storage
-// (bila SUPABASE_URL & SUPABASE_SERVICE_ROLE_KEY terkonfigurasi) atau fallback ke ./uploads/avatars/.
+// storeProfileAvatar memvalidasi magic-bytes, mengompresi/membersihkan EXIF via ValidateAndCompressPhoto,
+// dan menyimpannya ke Supabase Storage atau fallback ke ./uploads/avatars/.
 func storeProfileAvatar(userID string, data []byte) (string, error) {
 	if len(data) == 0 {
 		return "", ErrAvatarInvalidImage
@@ -34,16 +37,16 @@ func storeProfileAvatar(userID string, data []byte) (string, error) {
 		return "", ErrAvatarFileTooLarge
 	}
 
-	mimeType := http.DetectContentType(data)
-	var ext string
-	switch mimeType {
-	case "image/jpeg":
-		ext = ".jpg"
-	case "image/png":
-		ext = ".png"
-	case "image/webp":
-		ext = ".webp"
-	default:
+	cleanBytes, mimeType, ext, _, _, err := common.ValidateAndCompressPhoto(
+		data,
+		maxAvatarUploadBytes,
+		maxAvatarEdgePx,
+		common.DefaultPhotoJPEGQuality,
+	)
+	if err != nil {
+		if errors.Is(err, common.ErrMediaTooLarge) {
+			return "", ErrAvatarFileTooLarge
+		}
 		return "", ErrAvatarInvalidImage
 	}
 
@@ -60,7 +63,7 @@ func storeProfileAvatar(userID string, data []byte) (string, error) {
 		objectPath := fmt.Sprintf("%s/%s", safeUser, fileName)
 		uploadEndpoint := fmt.Sprintf("%s/storage/v1/object/%s/%s", supabaseURL, bucket, objectPath)
 
-		req, err := http.NewRequest(http.MethodPost, uploadEndpoint, bytes.NewReader(data))
+		req, err := http.NewRequest(http.MethodPost, uploadEndpoint, bytes.NewReader(cleanBytes))
 		if err != nil {
 			return "", fmt.Errorf("%w: %v", ErrAvatarStorageFailure, err)
 		}
@@ -86,7 +89,7 @@ func storeProfileAvatar(userID string, data []byte) (string, error) {
 		return "", fmt.Errorf("%w: %v", ErrAvatarStorageFailure, err)
 	}
 	destPath := filepath.Join(avatarLocalDir, fileName)
-	if err := os.WriteFile(destPath, data, 0644); err != nil {
+	if err := os.WriteFile(destPath, cleanBytes, 0644); err != nil {
 		return "", fmt.Errorf("%w: %v", ErrAvatarStorageFailure, err)
 	}
 	return "/uploads/avatars/" + fileName, nil

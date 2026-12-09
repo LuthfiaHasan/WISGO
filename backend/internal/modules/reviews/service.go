@@ -71,7 +71,7 @@ func (s *service) CreateReview(destinationID string, req CreateReviewRequest) (m
 		return models.DestinationReview{}, ErrReviewInvalidRating
 	}
 
-	comment := strings.TrimSpace(req.ReviewComment)
+	comment := common.SanitizePlainText(req.ReviewComment, 0)
 	charCount := utf8.RuneCountInString(comment)
 	if charCount < MinReviewCharacters {
 		return models.DestinationReview{}, ErrReviewTooShort
@@ -85,7 +85,7 @@ func (s *service) CreateReview(destinationID string, req CreateReviewRequest) (m
 		return models.DestinationReview{}, err
 	}
 
-	badge := strings.TrimSpace(req.AuthorBadge)
+	badge := common.SanitizePlainText(req.AuthorBadge, 80)
 	if badge == "" {
 		badge = "Wisatawan WISGO"
 	}
@@ -94,7 +94,7 @@ func (s *service) CreateReview(destinationID string, req CreateReviewRequest) (m
 		DestinationID:   destID,
 		DestinationName: destName,
 		UserID:          userID,
-		UserName:        strings.TrimSpace(req.UserName),
+		UserName:        common.SanitizePlainText(req.UserName, 120),
 		AuthorBadge:     badge,
 		Rating:          req.Rating,
 		ReviewComment:   comment,
