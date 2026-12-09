@@ -51,11 +51,6 @@ class _OfflineAreaMapViewerScreenState
   bool _isRecordingBreadcrumb = false;
   final List<LatLng> _breadcrumbPoints = <LatLng>[];
   double _breadcrumbDistanceKm = 0.0;
-  OfflineTrailCheckpoint? _selectedCheckpoint;
-
-  CachedTrekkingTrail? get _effectiveTrail =>
-      _area.trekkingTrail ??
-      OfflineMapTileService.fallbackCuratedTrail(_area.id, _area.name);
 
   double get _initialZoomForRadius {
     final r = _area.radiusKm;
@@ -198,43 +193,6 @@ class _OfflineAreaMapViewerScreenState
           _autoFollowGps
               ? 'Peta mengikuti lokasi Anda secara otomatis.'
               : 'Mode ikuti lokasi dimatikan.',
-          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
-        ),
-      ),
-    );
-  }
-
-  Future<void> _toggleStartWalkingSession() async {
-    final willRecord = !_isRecordingBreadcrumb;
-    setState(() {
-      _isRecordingBreadcrumb = willRecord;
-      if (willRecord) {
-        _autoFollowGps = true;
-        final pos = _monitor.currentPosition;
-        if (_breadcrumbPoints.isEmpty &&
-            (_monitor.hasRealOrCachedFix ||
-                _monitor.gpsStatus == GpsFixStatus.simulated)) {
-          _breadcrumbPoints.add(pos);
-        }
-      }
-    });
-
-    if (willRecord && _monitor.needsGpsAction) {
-      await _monitor.requestLocationPermissionAndStart();
-    }
-    if (!mounted) return;
-
-    ScaffoldMessenger.of(context).clearSnackBars();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        duration: const Duration(seconds: 3),
-        backgroundColor:
-            willRecord ? const Color(0xFF7E22CE) : AppColors.ink,
-        behavior: SnackBarBehavior.floating,
-        content: Text(
-          willRecord
-              ? 'Rekam Jejak Jalan Kaki aktif — garis ungu akan membantu Anda pulang lewat jalur yang sama.'
-              : 'Rekam jejak dihentikan (${NetworkGpsMonitorService.formatDistance(_breadcrumbDistanceKm)} tercatat).',
           style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
         ),
       ),
