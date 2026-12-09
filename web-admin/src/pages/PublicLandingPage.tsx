@@ -111,7 +111,7 @@ const GUIDE_STEPS = {
       step: '04',
       title: 'Kelola Kontak SOS & Laporan Tutup',
       description:
-        'Kelola direktori kontak darurat & pengaduan siap-dial di SOS Mobile, pantau sinyal SOS GPS, serta verifikasi laporan penutupan lokasi.',
+        'Kelola direktori kontak darurat & pengaduan siap-dial di menu SOS, pantau sinyal SOS GPS, serta verifikasi laporan penutupan lokasi.',
     },
   ],
 };

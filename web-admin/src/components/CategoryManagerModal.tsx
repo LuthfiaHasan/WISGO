@@ -291,7 +291,7 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
                 Kelola Master Kategori &amp; Fasilitas
               </h2>
               <p className="text-[11px] text-[#F6F3EC]/80 truncate">
-                {destCount} kategori destinasi · {facCount} fasilitas sinkron dengan aplikasi Mobile
+                {destCount} kategori destinasi · {facCount} fasilitas tersedia
               </p>
             </div>
           </div>

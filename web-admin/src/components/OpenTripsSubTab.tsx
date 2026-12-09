@@ -1682,7 +1682,7 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
               Template Rekomendasi Checklist Barang Bawaan Trip Go
             </h3>
             <p className="text-xs text-[#4A5248] mt-0.5">
-              Kelola barang bawaan default per kategori destinasi WISGO untuk menyuplai tab Barang Bawaan di aplikasi mobile.
+              Kelola barang bawaan default per kategori destinasi WISGO untuk menyuplai tab Barang Bawaan peserta.
             </p>
           </div>
 

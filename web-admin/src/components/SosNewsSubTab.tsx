@@ -194,7 +194,7 @@ export const SosNewsSubTab: React.FC<SosNewsSubTabProps> = ({
     if (syncedRemote) setBackendOnline(true);
     showToast(
       isNew
-        ? `Berita (${domain}) berhasil diterbitkan ke aplikasi Mobile.`
+        ? `Berita (${domain}) berhasil diterbitkan.`
         : 'Berita Wisata & Bencana Sumbar berhasil diperbarui.',
       'success'
     );
@@ -222,7 +222,7 @@ export const SosNewsSubTab: React.FC<SosNewsSubTabProps> = ({
       await saveSosNewsWithBridge(target);
     }
     showToast(
-      item.is_published ? 'Berita diarsipkan dari aplikasi Mobile.' : 'Berita ditayangkan kembali.',
+      item.is_published ? 'Berita diarsipkan.' : 'Berita ditayangkan kembali.',
       'info'
     );
   };
@@ -285,7 +285,7 @@ export const SosNewsSubTab: React.FC<SosNewsSubTabProps> = ({
             Sinkronisasi RSS live &amp; kurasi berita kebencanaan/wisata dari{' '}
             <strong className="text-[#234B24]">sumbarkita.id</strong> &amp;{' '}
             <strong className="text-red-800">sumbar.antaranews.com</strong>. Admin mengatur status tayang,
-            level bahaya, himbauan resmi Dispar, serta rilis darurat manual untuk layar Siaga SOS Mobile.
+            level bahaya, himbauan resmi Dispar, serta rilis darurat manual untuk layar Siaga SOS.
           </p>
         </div>
 

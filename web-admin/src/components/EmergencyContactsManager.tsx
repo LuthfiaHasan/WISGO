@@ -228,7 +228,7 @@ export const EmergencyContactsManager: React.FC<EmergencyContactsManagerProps> =
               <span>Direktori Kontak Darurat &amp; Pengaduan Hal Negatif ({contacts.length} Instansi)</span>
             </h3>
             <p className="text-xs text-[#4A5248] mt-0.5">
-              Tampil pada menu Pencarian (Search) SOS aplikasi Mobile. Saat ditekan wisatawan, langsung menelepon instansi berwenang (Direct Call) tanpa antrean tiket Admin.
+              Tampil pada menu Pencarian (Search) SOS. Saat ditekan wisatawan, langsung menelepon instansi berwenang (Direct Call) tanpa antrean tiket Admin.
             </p>
           </div>
 
@@ -562,7 +562,7 @@ export const EmergencyContactsManager: React.FC<EmergencyContactsManagerProps> =
                     checked={formIsActive}
                     onChange={(e) => setFormIsActive(e.target.checked)}
                   />
-                  <span>Aktif Tampil di Mobile</span>
+                  <span>Aktif Tampil</span>
                 </label>
               </div>
             </div>
