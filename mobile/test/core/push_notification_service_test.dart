@@ -269,7 +269,7 @@ void main() {
           );
         }
         if (request.method == 'POST') {
-          capturedPost = request as http.Request;
+          capturedPost = request;
           return http.Response(
             jsonEncode({
               'status': 'success',

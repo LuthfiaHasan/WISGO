@@ -18,7 +18,6 @@ import '../../../../core/theme/app_tokens.dart';
 import '../../../gamification/models/gamification_model.dart';
 import '../../../../core/widgets/auth_guard_dialog.dart';
 import '../../../../core/widgets/wisgo_destination_image.dart';
-import '../../../../core/widgets/wisgo_facility_icon.dart';
 import '../../../auth/presentation/screens/complete_profile_screen.dart';
 import '../../../auth/presentation/screens/edit_profile_screen.dart';
 import '../../../auth/presentation/screens/login_screen.dart';
@@ -34,7 +33,6 @@ import '../../../trip_planner/presentation/widgets/trip_go_agreement_dialog.dart
 import '../../../trip_planner/presentation/widgets/trip_eticket_sheet.dart';
 import '../../../trip_planner/presentation/widgets/trip_planner_detail_sheet.dart';
 import '../../../trip_planner/services/trip_eticket_store.dart';
-import '../../../reports/presentation/widgets/lapor_pungli_sheet.dart';
 import '../../../reports/services/destination_closure_report_service.dart';
 import '../../../fe1_visual_map/audio_guide_culture/audio_culture_screen.dart';
 import '../../../fe1_visual_map/audio_guide_culture/modals/cultural_calendar_sheet.dart';
@@ -55,7 +53,6 @@ import '../../../fe1_visual_map/offline_pocket/widgets/offline_area_map_viewer_s
 import '../../../fe1_visual_map/virtual_tour_360/virtual_tour_360_gallery_screen.dart';
 import '../../../fe1_visual_map/virtual_tour_360/virtual_tour_360_screen.dart';
 import '../../../booking/presentation/widgets/quick_booking_panel.dart';
-import '../../../group_room/presentation/widgets/live_group_tracking_sheet.dart';
 import '../../../passport/presentation/widgets/digital_passport_sheet.dart';
 import '../../../gamification/presentation/screens/activity_history_screen.dart';
 import '../../../gamification/services/gamification_service.dart';
@@ -7155,114 +7152,6 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
     return const DownloadedOfflineMapsSection();
   }
 
-  // ignore: unused_element
-  Widget _buildJalurCompactCard({
-    required String name,
-    required String route,
-    required String statusLabel,
-    required String note,
-    required String slope,
-    required Color dotColor,
-    required Color badgeBg,
-  }) {
-    return Material(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(16),
-      child: InkWell(
-        onTap: () => Navigator.push(
-          context,
-          MaterialPageRoute(builder: (_) => const HazardSosScreen()),
-        ),
-        borderRadius: BorderRadius.circular(16),
-        child: Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: AppColors.warmBorder),
-            boxShadow: [
-              BoxShadow(
-                color: AppColors.ink.withValues(alpha: 0.03),
-                blurRadius: 8,
-                offset: const Offset(0, 3),
-              ),
-            ],
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 7,
-                      vertical: 3,
-                    ),
-                    decoration: BoxDecoration(
-                      color: badgeBg,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          width: 6,
-                          height: 6,
-                          decoration: BoxDecoration(
-                            color: dotColor,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          statusLabel,
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w800,
-                            color: dotColor,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Text(
-                    slope,
-                    style: const TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.muted,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Text(
-                name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.ink,
-                ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                '$route • $note',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 11,
-                  color: AppColors.muted,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
   Widget _buildDestinationGridCard(SavedDestinationModel place) {
     return ValueListenableBuilder<Map<String, DestinationClosureStatus>>(
       valueListenable: DestinationClosureReportService.instance.closedDestinations,
@@ -8315,28 +8204,6 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
   // ===========================================================================
   // MODAL 5: LAPORAN SATGAS SABER PUNGLI & FASILITAS RUSAK (ITEM 9)
   // ===========================================================================
-  // ignore: unused_element
-  void _openLaporPungliModal({String tab = 'pungli'}) {
-    _runWithAuthGuard(
-      title: 'Masuk untuk Lapor Pungli',
-      description:
-          'Masuk ke akun WISGO agar laporan ketidaksesuaian tarif atau pungli Anda tercatat resmi oleh petugas.',
-      onAllowed: () {
-        showModalBottomSheet(
-          context: context,
-          isScrollControlled: true,
-          backgroundColor: Colors.transparent,
-          builder: (ctx) => LaporPungliSheet(
-            initialTab: tab,
-            onSubmitSuccess: (ticket) {
-              _showAppToast('Laporan Resmi #$ticket berhasil diteruskan ke Satgas!');
-            },
-          ),
-        );
-      },
-    );
-  }
-
   // ===========================================================================
   // MODAL 8: FORMULIR USULAN DESTINASI WISATA BARU (ITEM 13)
   // ===========================================================================
@@ -8452,16 +8319,6 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
   // ===========================================================================
   // MODAL 9: PANTAU LOKASI ROMBONGAN (ITEM 17)
   // ===========================================================================
-  // ignore: unused_element
-  void _openLiveGroupTrackingModal() {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => const LiveGroupTrackingSheet(),
-    );
-  }
-
   // ===========================================================================
   // MODAL 10: PASPOR DIGITAL & VERIFIKASI GPS (ITEM 18)
   // ===========================================================================
@@ -8522,185 +8379,6 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
   // ===========================================================================
   // MODAL 13: DETAIL FASILITAS LINGKUNGAN KAWASAN (DENGAN HOVER & DETAIL)
   // ===========================================================================
-  // ignore: unused_element
-  void _openFacilityDetailSheet(String facName, SavedDestinationModel place) {
-    String detailText;
-    final lower = facName.toLowerCase();
-    if (lower.contains('parkir')) {
-      detailText = 'Kantong parkir resmi terkelola rapi oleh Pokdarwis nagari. Tarif resmi Perda No. 4/2024: Motor Rp 3.000 / Mobil Rp 5.000. Dilarang meminta pungutan tambahan di luar karcis resmi.';
-    } else if (lower.contains('toilet') || lower.contains('bilas')) {
-      detailText = 'Fasilitas sanitasi bersih berstandar CHSE dengan pasokan air alami pegunungan yang jernih dan mengalir lancar. Retribusi pemeliharaan Rp 2.000.';
-    } else if (lower.contains('kuliner') || lower.contains('warung')) {
-      detailText = 'Deretan kedai lokal warga nagari binaan yang menyajikan kopi kawa daun khas Luhak Nan Tuo, teh talua, dan aneka kuliner tradisional dengan daftar harga pasti.';
-    } else if (lower.contains('musholla') || lower.contains('masjid')) {
-      detailText = 'Musala bersih dengan karpet nyaman, perlengkapan salat (mukena & sarung), serta tempat wudu dengan air mata air pegunungan yang sejuk.';
-    } else if (lower.contains('foto') || lower.contains('spot')) {
-      detailText = 'Spot foto panorama alami berupa dek kayu dan jembatan bambu dengan latar lanskap alam yang memukau dan berpagar aman.';
-    } else if (lower.contains('guide') || lower.contains('pemandu')) {
-      detailText = 'Pemandu lokal terlatih dari pemuda nagari yang siap mendampingi trekking jalur alami serta menceritakan sejarah dan kearifan tambo adat Minang.';
-    } else {
-      detailText = 'Fasilitas resmi kawasan yang terawat dan dikelola bersama Pokdarwis nagari sesuai regulasi Perda Prov. Sumbar No. 4/2024.';
-    }
-
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) {
-        return Container(
-          decoration: const BoxDecoration(
-            color: AppColors.cream,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-          ),
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  margin: const EdgeInsets.only(bottom: 12),
-                  decoration: BoxDecoration(
-                    color: AppColors.warmBorder,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Row(
-                    children: [
-                      Container(
-                        width: 40,
-                        height: 40,
-                        decoration: BoxDecoration(
-                          color: AppColors.sage.withValues(alpha: 0.85),
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: AppColors.sageBorder),
-                        ),
-                        alignment: Alignment.center,
-                        child: WisgoFacilityIcon(
-                          facilityName: facName,
-                          size: 24,
-                          fallbackIcon: _getFacilityIcon(facName),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'INFORMASI FASILITAS LINGKUNGAN',
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: 0.8,
-                              color: AppColors.forest,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            facName,
-                            style: const TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w800,
-                              color: AppColors.ink,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                  IconButton(
-                    onPressed: () => Navigator.pop(ctx),
-                    icon: const Icon(Icons.close_rounded, color: AppColors.muted),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: AppColors.sageBorder),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        const Text('Kawasan Wisata:', style: TextStyle(fontSize: 11, color: AppColors.muted)),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: AppColors.sage,
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                          child: const Text('Terverifikasi Perda', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.forest)),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      place.title,
-                      style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: AppColors.ink),
-                    ),
-                    const Divider(height: 16, color: AppColors.warmBorder),
-                    const Text('Keterangan & Standar Layanan:', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: AppColors.forest)),
-                    const SizedBox(height: 4),
-                    Text(
-                      detailText,
-                      style: const TextStyle(fontSize: 11.5, height: 1.4, color: AppColors.ink),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: AppColors.sage,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: const Row(
-                  children: [
-                    Icon(Icons.shield_rounded, size: 16, color: AppColors.forest),
-                    SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'Seluruh fasilitas resmi diawasi Dispar & Satgas Nagari untuk menjamin kenyamanan bebas pungli.',
-                        style: TextStyle(fontSize: 11, color: AppColors.forest, fontWeight: FontWeight.w600),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 14),
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton(
-                  onPressed: () => Navigator.pop(ctx),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.forest,
-                    foregroundColor: AppColors.cream,
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  ),
-                  child: const Text('Pahami & Tutup', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
-                ),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
   // HALAMAN PENUH: GANTI PROFIL WISATAWAN (Navigasi halaman penuh, bukan pop-up)
   Future<void> _openEditProfileModal() async {
     final saved = await Navigator.push<bool>(
@@ -12164,6 +11842,11 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                                   ach.title,
                                   style: TextStyle(
                                     fontSize: 11,
+                                const SizedBox(width: 3),
+                                Text(
+                                  ach.title,
+                                  style: TextStyle(
+                                    fontSize: 11,
                                     fontWeight: FontWeight.w700,
                                     color: ach.ribbonColor,
                                   ),
@@ -14020,23 +13703,5 @@ class _SitePlanPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _SitePlanPainter oldDelegate) => false;
-}
-
-IconData _getFacilityIcon(String name) {
-  final lower = name.toLowerCase();
-  if (lower.contains('parkir')) return Icons.local_parking_rounded;
-  if (lower.contains('toilet') || lower.contains('bilas') || lower.contains('kamar ganti')) return Icons.wc_rounded;
-  if (lower.contains('kuliner') || lower.contains('warung') || lower.contains('makan') || lower.contains('kopi')) return Icons.restaurant_rounded;
-  if (lower.contains('musholla') || lower.contains('masjid')) return Icons.mosque_rounded;
-  if (lower.contains('trekking') || lower.contains('jalur') || lower.contains('hutan')) return Icons.hiking_rounded;
-  if (lower.contains('rakit') || lower.contains('perahu') || lower.contains('boat') || lower.contains('kapal') || lower.contains('dermaga')) return Icons.directions_boat_rounded;
-  if (lower.contains('pemandian') || lower.contains('air panas') || lower.contains('kolam')) return Icons.hot_tub_rounded;
-  if (lower.contains('gardu') || lower.contains('pandang') || lower.contains('panorama')) return Icons.visibility_rounded;
-  if (lower.contains('gazebo') || lower.contains('lesehan')) return Icons.deck_rounded;
-  if (lower.contains('rumah gadang') || lower.contains('istano') || lower.contains('sejarah') || lower.contains('kuno')) return Icons.account_balance_rounded;
-  if (lower.contains('pemandu') || lower.contains('guide')) return Icons.support_agent_rounded;
-  if (lower.contains('foto') || lower.contains('spot')) return Icons.camera_alt_rounded;
-  if (lower.contains('camping') || lower.contains('kemah')) return Icons.cabin_rounded;
-  return Icons.check_circle_outline_rounded;
 }
 
