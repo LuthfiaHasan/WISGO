@@ -113,6 +113,8 @@ void main() {
             phoneNumber: '628123456789',
             fullName: 'Siti Rahma',
             role: 'tourist',
+            emergencyContactName: 'Ibu Rahma',
+            emergencyContactPhone: '081277776666',
           ),
         );
 
@@ -177,6 +179,12 @@ void main() {
         );
         await tester.pumpAndSettle();
 
+        await tester.enterText(
+          find.byKey(const Key('field_trip_emergency_phone')),
+          '081299998888',
+        );
+        await tester.pumpAndSettle();
+
         final vaOption = find.text('Virtual Account');
         await tester.ensureVisible(vaOption);
         await tester.tap(vaOption);
@@ -215,6 +223,8 @@ void main() {
             phoneNumber: '628123456789',
             fullName: 'Siti Rahma',
             role: 'tourist',
+            emergencyContactName: 'Ibu Rahma',
+            emergencyContactPhone: '081277776666',
           ),
         );
 
@@ -267,11 +277,73 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Pembayaran Berhasil'), findsNothing);
+        expect(find.byKey(const Key('open_trip_payment_error_banner')), findsOneWidget);
         expect(find.text('Kursi Open Trip baru saja habis'), findsOneWidget);
         expect(trip.isCurrentUserJoined, isFalse);
         expect(trip.isRegisteredAndPaid, isFalse);
         expect(trip.quotaFilled, 1);
         expect(TripETicketStore.instance.tickets.length, ticketsBefore);
+      },
+    );
+
+    testWidgets(
+      'Validation error renders inline inside modal sheet (not behind SnackBar) and clears on edit',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(430, 900));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final trip = buildLiveTrip(id: 'srv-trip-inline', quotaFilled: 1);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (ctx) => ElevatedButton(
+                  onPressed: () => showModalBottomSheet<void>(
+                    context: ctx,
+                    isScrollControlled: true,
+                    backgroundColor: Colors.transparent,
+                    builder: (_) => OpenTripPaymentSheet(
+                      trip: trip,
+                      isOfflineMode: true,
+                    ),
+                  ),
+                  child: const Text('Buka Modal'),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('Buka Modal'));
+        await tester.pumpAndSettle();
+
+        await tester.enterText(
+          find.byKey(const Key('field_trip_participant_name')),
+          'Ab',
+        );
+        await tester.tap(find.byType(Checkbox));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Bayar Sekarang'));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(SnackBar), findsNothing);
+        expect(
+          find.byKey(const Key('open_trip_payment_error_banner')),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining('Nama lengkap peserta wajib diisi minimal 3 karakter'),
+          findsOneWidget,
+        );
+
+        await tester.enterText(
+          find.byKey(const Key('field_trip_participant_name')),
+          'Abdi Minang',
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('open_trip_payment_error_banner')),
+          findsNothing,
+        );
       },
     );
   });

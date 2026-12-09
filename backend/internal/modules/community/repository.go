@@ -68,8 +68,9 @@ var (
 	ErrProposalAlreadyReviewed    = errors.New("Usulan rundown ini sudah ditinjau sebelumnya")
 	ErrPaymentNotFound            = errors.New("Transaksi pembayaran Open Trip tidak ditemukan")
 	ErrPaymentUserIDRequired      = errors.New("user_id wajib diisi untuk transaksi pembayaran Open Trip")
-	ErrPaymentInvalidSeats        = errors.New("Jumlah kursi (seats) minimal 1")
-	ErrPaymentInvalidMethod       = errors.New("Metode pembayaran tidak valid (gunakan QRIS, WISGO_PAY, atau VIRTUAL_ACCOUNT)")
+	ErrPaymentInvalidSeats             = errors.New("Jumlah kursi (seats) minimal 1")
+	ErrPaymentInvalidMethod            = errors.New("Metode pembayaran tidak valid (gunakan QRIS, WISGO_PAY, atau VIRTUAL_ACCOUNT)")
+	ErrPaymentEmergencyContactRequired = errors.New("Kontak darurat (emergency_contact) wajib diisi minimal 8 digit angka")
 	ErrHostCannotPayOwnTrip       = errors.New("Host tidak dapat melakukan pembayaran pada Open Trip miliknya sendiri")
 	ErrPaymentUnauthorized        = errors.New("Anda tidak memiliki akses untuk memproses pembayaran ini")
 	ErrPaymentAlreadyProcessed    = errors.New("Pembayaran ini sudah diproses sebelumnya")
@@ -103,7 +104,62 @@ var (
 	ErrCategoryNotFound             = errors.New("Kategori tidak ditemukan")
 	ErrCategoryDuplicate            = errors.New("Nama atau slug kategori sudah digunakan")
 	ErrCategoryForbiddenModule      = errors.New("Kategori ini berada di luar cakupan modul BE-2 (Open Trip)")
+	ErrTripNotApproved              = errors.New("Open Trip belum disetujui Admin sehingga belum dapat menerima pendaftaran")
 )
+
+func isTripApproved(status string) bool {
+	s := strings.TrimSpace(status)
+	return s == "" || strings.EqualFold(s, VerificationStatusApproved)
+}
+
+func countDigits(s string) int {
+	n := 0
+	for _, r := range s {
+		if r >= '0' && r <= '9' {
+			n++
+		}
+	}
+	return n
+}
+
+func trimEmergencyContact(s string) string {
+	s = strings.TrimSpace(s)
+	runes := []rune(s)
+	if len(runes) > 120 {
+		return strings.TrimSpace(string(runes[:120]))
+	}
+	return s
+}
+
+// splitEmergencyContact memecah format "Nama Kerabat (0812xxxx)" atau nomor polos untuk sinkronisasi ke tabel users
+func splitEmergencyContact(raw string) (name string, phone string) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return "", ""
+	}
+	if openIdx := strings.LastIndex(s, "("); openIdx > 0 && strings.HasSuffix(s, ")") {
+		candName := strings.TrimSpace(s[:openIdx])
+		candPhone := strings.TrimSpace(s[openIdx+1 : len(s)-1])
+		if countDigits(candPhone) >= 8 {
+			return candName, candPhone
+		}
+	}
+	return "", s
+}
+
+func populateTripQuota(t *models.SharedTrip) {
+	if t == nil {
+		return
+	}
+	if t.QuotaMax <= 0 {
+		t.QuotaMax = t.AvailableSeats
+	}
+	filled := t.QuotaMax - t.AvailableSeats
+	if filled < 0 {
+		filled = 0
+	}
+	t.QuotaFilled = filled
+}
 
 func isAllowedBE2CategoryModule(moduleType string) bool {
 	switch strings.ToLower(strings.TrimSpace(moduleType)) {
@@ -138,7 +194,6 @@ type Repository interface {
 	GetSharedTrips() []models.SharedTrip
 	GetSharedTripByID(id string) (*models.SharedTrip, []models.OpenTripParticipant, error)
 	UpdateSharedTrip(trip models.SharedTrip, userID string) (*models.SharedTrip, error)
-	JoinSharedTrip(id, userID, fullName, phoneNumber string) (*models.SharedTrip, error)
 	DeleteSharedTrip(id, userID string) error
 	GetSharedTripRundownData(tripID string) (*SharedTripRundownResponse, error)
 	ReplaceSharedTripRundown(tripID, userID string, items []models.OpenTripRundown) ([]models.OpenTripRundown, error)
@@ -167,6 +222,7 @@ type Repository interface {
 	UpsertOrganizerKYC(kyc models.OpenTripOrganizerKYC) (*models.OpenTripOrganizerKYC, error)
 	GetOrganizerKYC(userID string) (*models.OpenTripOrganizerKYC, error)
 	ListAdminOpenTripsWithKYC(statusFilter string) ([]AdminOpenTripModerationItem, error)
+	ListAllAdminOpenTripPayments(tripIDFilter, statusFilter string) ([]AdminOpenTripPaymentItem, error)
 	VerifyOpenTrip(tripID, action, rejectionReason, adminID string) (*models.SharedTrip, *models.OpenTripOrganizerKYC, error)
 }
 
@@ -327,6 +383,7 @@ func (r *inMemoryRepository) SaveSharedTrip(trip models.SharedTrip) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
+	populateTripQuota(&trip)
 	r.sharedTrips = append(r.sharedTrips, trip)
 	return nil
 }
@@ -351,43 +408,10 @@ func (r *inMemoryRepository) GetSharedTrips() []models.SharedTrip {
 	result := make([]models.SharedTrip, len(r.sharedTrips))
 	for i := range r.sharedTrips {
 		result[i] = r.sharedTrips[i]
+		populateTripQuota(&result[i])
 		result[i].Rundown = r.copySortedRundownsLocked(result[i].ID)
 	}
 	return result
-}
-
-func (r *inMemoryRepository) JoinSharedTrip(id, userID, fullName, phoneNumber string) (*models.SharedTrip, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	idx := r.findTripIndexLocked(id)
-	if idx == -1 {
-		return nil, ErrSharedTripNotFound
-	}
-	if r.sharedTrips[idx].UserID == userID {
-		return nil, ErrHostCannotJoinOwnTrip
-	}
-	for _, p := range r.participants[id] {
-		if p.UserID == userID {
-			return nil, ErrAlreadyJoined
-		}
-	}
-	if r.sharedTrips[idx].AvailableSeats <= 0 {
-		return nil, ErrSharedTripFull
-	}
-
-	r.sharedTrips[idx].AvailableSeats--
-	r.participants[id] = append(r.participants[id], models.OpenTripParticipant{
-		ID:          generateID("otp"),
-		TripID:      id,
-		UserID:      userID,
-		FullName:    fullName,
-		PhoneNumber: phoneNumber,
-		JoinedAt:    time.Now(),
-	})
-
-	updated := r.sharedTrips[idx]
-	return &updated, nil
 }
 
 func (r *inMemoryRepository) DeleteSharedTrip(id, userID string) error {
@@ -1115,6 +1139,26 @@ func (r *inMemoryRepository) GetSharedTripByID(id string) (*models.SharedTrip, [
 			tripCopy.Rundown = r.copySortedRundownsLocked(id)
 			parts := make([]models.OpenTripParticipant, len(r.participants[id]))
 			copy(parts, r.participants[id])
+			for j := range parts {
+				for k := len(r.payments[id]) - 1; k >= 0; k-- {
+					pay := r.payments[id][k]
+					if pay.UserID == parts[j].UserID &&
+						(pay.Status == PaymentStatusEscrowLocked || pay.Status == PaymentStatusReleased) {
+						parts[j].BookingCode = pay.BookingCode
+						parts[j].QRTicketCode = pay.QRTicketCode
+						parts[j].SeatCount = pay.Seats
+						parts[j].PaymentMethod = pay.PaymentMethod
+						parts[j].TotalPaid = pay.Amount
+						if parts[j].EmergencyContact == "" {
+							parts[j].EmergencyContact = pay.EmergencyContact
+						}
+						if parts[j].SpecialNotes == "" {
+							parts[j].SpecialNotes = pay.SpecialNotes
+						}
+						break
+					}
+				}
+			}
 			return &tripCopy, parts, nil
 		}
 	}
@@ -1146,10 +1190,19 @@ func (r *inMemoryRepository) UpdateSharedTrip(trip models.SharedTrip, userID str
 	r.sharedTrips[idx].DestinationRoute = trip.DestinationRoute
 	r.sharedTrips[idx].DepartureDate = trip.DepartureDate
 	r.sharedTrips[idx].AvailableSeats = trip.AvailableSeats
+	if trip.QuotaMax > 0 {
+		r.sharedTrips[idx].QuotaMax = trip.QuotaMax
+	}
 	r.sharedTrips[idx].CostPerPerson = trip.CostPerPerson
 	r.sharedTrips[idx].ContactWA = trip.ContactWA
+	r.sharedTrips[idx].MeetingPointName = trip.MeetingPointName
+	r.sharedTrips[idx].MeetingPointAddress = trip.MeetingPointAddress
+	r.sharedTrips[idx].MeetingPointLat = trip.MeetingPointLat
+	r.sharedTrips[idx].MeetingPointLng = trip.MeetingPointLng
+	r.sharedTrips[idx].GoogleMapsURL = trip.GoogleMapsURL
 
 	updated := r.sharedTrips[idx]
+	populateTripQuota(&updated)
 	return &updated, nil
 }
 
@@ -1162,17 +1215,52 @@ func (r *inMemoryRepository) CreateOpenTripPayment(tripID string, payment models
 		return nil, ErrSharedTripNotFound
 	}
 	trip := r.sharedTrips[tripIdx]
+	if !isTripApproved(trip.VerificationStatus) {
+		return nil, ErrTripNotApproved
+	}
 	if trip.UserID == payment.UserID {
 		return nil, ErrHostCannotPayOwnTrip
 	}
-	for _, existing := range r.payments[tripID] {
-		if existing.UserID == payment.UserID &&
-			(existing.Status == PaymentStatusEscrowLocked || existing.Status == PaymentStatusReleased) {
+	pendingIdx := -1
+	for i, existing := range r.payments[tripID] {
+		if existing.UserID != payment.UserID {
+			continue
+		}
+		if existing.Status == PaymentStatusEscrowLocked || existing.Status == PaymentStatusReleased {
 			return nil, ErrAlreadyJoined
+		}
+		if existing.Status == PaymentStatusPending && pendingIdx == -1 {
+			pendingIdx = i
 		}
 	}
 	if payment.Seats > trip.AvailableSeats {
 		return nil, ErrSharedTripFull
+	}
+	if countDigits(payment.EmergencyContact) < 8 {
+		return nil, ErrPaymentEmergencyContactRequired
+	}
+
+	// Reuse record PENDING yang sudah ada untuk user ini agar tidak menumpuk transaksi yatim
+	if pendingIdx >= 0 {
+		p := &r.payments[tripID][pendingIdx]
+		if payment.FullName != "" {
+			p.FullName = payment.FullName
+		}
+		if payment.PhoneNumber != "" {
+			p.PhoneNumber = payment.PhoneNumber
+		}
+		if payment.EmergencyContact != "" {
+			p.EmergencyContact = payment.EmergencyContact
+		}
+		if payment.SpecialNotes != "" {
+			p.SpecialNotes = payment.SpecialNotes
+		}
+		p.Seats = payment.Seats
+		p.Amount = trip.CostPerPerson * float64(payment.Seats)
+		p.PaymentMethod = payment.PaymentMethod
+		p.CreatedAt = time.Now()
+		out := *p
+		return &out, nil
 	}
 
 	payment.ID = generateID("pay")
@@ -1199,6 +1287,9 @@ func (r *inMemoryRepository) ConfirmOpenTripPayment(tripID, paymentID, userID st
 	if tripIdx == -1 {
 		return nil, nil, ErrSharedTripNotFound
 	}
+	if !isTripApproved(r.sharedTrips[tripIdx].VerificationStatus) {
+		return nil, nil, ErrTripNotApproved
+	}
 
 	payIdx := -1
 	for i := range r.payments[tripID] {
@@ -1223,7 +1314,11 @@ func (r *inMemoryRepository) ConfirmOpenTripPayment(tripID, paymentID, userID st
 	}
 
 	now := time.Now()
+	if r.sharedTrips[tripIdx].QuotaMax <= 0 {
+		r.sharedTrips[tripIdx].QuotaMax = r.sharedTrips[tripIdx].AvailableSeats
+	}
 	r.sharedTrips[tripIdx].AvailableSeats -= p.Seats
+	populateTripQuota(&r.sharedTrips[tripIdx])
 
 	alreadyParticipant := false
 	for _, part := range r.participants[tripID] {
@@ -1234,12 +1329,14 @@ func (r *inMemoryRepository) ConfirmOpenTripPayment(tripID, paymentID, userID st
 	}
 	if !alreadyParticipant {
 		r.participants[tripID] = append(r.participants[tripID], models.OpenTripParticipant{
-			ID:          generateID("otp"),
-			TripID:      tripID,
-			UserID:      p.UserID,
-			FullName:    p.FullName,
-			PhoneNumber: p.PhoneNumber,
-			JoinedAt:    now,
+			ID:               generateID("otp"),
+			TripID:           tripID,
+			UserID:           p.UserID,
+			FullName:         p.FullName,
+			PhoneNumber:      p.PhoneNumber,
+			EmergencyContact: p.EmergencyContact,
+			SpecialNotes:     p.SpecialNotes,
+			JoinedAt:         now,
 		})
 	}
 
@@ -1337,6 +1434,7 @@ func (r *inMemoryRepository) RefundOpenTripPayment(tripID, paymentID, userID, re
 
 	payCopy := *p
 	tripCopy := r.sharedTrips[tripIdx]
+	populateTripQuota(&tripCopy)
 	return &payCopy, &tripCopy, nil
 }
 
@@ -1348,11 +1446,14 @@ func (r *inMemoryRepository) ListOpenTripPayments(tripID, userID string) ([]mode
 	if tripIdx == -1 {
 		return nil, ErrSharedTripNotFound
 	}
+	if strings.TrimSpace(userID) == "" {
+		return nil, ErrPaymentUnauthorized
+	}
 
-	isHost := userID != "" && r.sharedTrips[tripIdx].UserID == userID
+	isHost := r.sharedTrips[tripIdx].UserID == userID
 	result := make([]models.OpenTripPayment, 0)
 	for _, p := range r.payments[tripID] {
-		if userID == "" || isHost || p.UserID == userID {
+		if isHost || p.UserID == userID {
 			result = append(result, p)
 		}
 	}
@@ -1591,6 +1692,26 @@ func (r *inMemoryRepository) GetOrganizerKYC(userID string) (*models.OpenTripOrg
 	return &out, nil
 }
 
+func resolveTripEscrowSummary(payments []models.OpenTripPayment) (float64, string) {
+	var total float64
+	hasLocked := false
+	hasReleased := false
+	for _, p := range payments {
+		switch p.Status {
+		case PaymentStatusEscrowLocked:
+			total += p.Amount
+			hasLocked = true
+		case PaymentStatusReleased:
+			total += p.Amount
+			hasReleased = true
+		}
+	}
+	if !hasLocked && hasReleased {
+		return total, "DICAIRKAN_KE_PENYELENGGARA"
+	}
+	return total, "DITAHAN_DI_ESCROW"
+}
+
 func (r *inMemoryRepository) ListAdminOpenTripsWithKYC(statusFilter string) ([]AdminOpenTripModerationItem, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -1605,17 +1726,96 @@ func (r *inMemoryRepository) ListAdminOpenTripsWithKYC(statusFilter string) ([]A
 		if filter != "" && status != filter {
 			continue
 		}
+		populateTripQuota(&trip)
 		var kycPtr *models.OpenTripOrganizerKYC
 		if k, ok := r.organizerKYCByUser[trip.UserID]; ok {
 			kCopy := k
 			kycPtr = &kCopy
 		}
+		escrowAmount, escrowStatus := resolveTripEscrowSummary(r.payments[trip.ID])
+		roster := make([]models.OpenTripParticipant, len(r.participants[trip.ID]))
+		copy(roster, r.participants[trip.ID])
+		for i := range roster {
+			for j := len(r.payments[trip.ID]) - 1; j >= 0; j-- {
+				pay := r.payments[trip.ID][j]
+				if pay.UserID == roster[i].UserID &&
+					(pay.Status == PaymentStatusEscrowLocked || pay.Status == PaymentStatusReleased) {
+					if roster[i].BookingCode == "" {
+						roster[i].BookingCode = pay.BookingCode
+					}
+					if roster[i].QRTicketCode == "" {
+						roster[i].QRTicketCode = pay.QRTicketCode
+					}
+					if roster[i].SeatCount <= 0 {
+						roster[i].SeatCount = pay.Seats
+					}
+					if roster[i].PaymentMethod == "" {
+						roster[i].PaymentMethod = pay.PaymentMethod
+					}
+					if roster[i].TotalPaid <= 0 {
+						roster[i].TotalPaid = pay.Amount
+					}
+					if roster[i].EmergencyContact == "" {
+						roster[i].EmergencyContact = pay.EmergencyContact
+					}
+					if roster[i].SpecialNotes == "" {
+						roster[i].SpecialNotes = pay.SpecialNotes
+					}
+					break
+				}
+			}
+		}
 		items = append(items, AdminOpenTripModerationItem{
-			Trip: trip,
-			KYC:  kycPtr,
+			Trip:            trip,
+			KYC:             kycPtr,
+			EscrowAmountIDR: escrowAmount,
+			EscrowStatus:    escrowStatus,
+			Participants:    roster,
 		})
 	}
 	return items, nil
+}
+
+func (r *inMemoryRepository) ListAllAdminOpenTripPayments(tripIDFilter, statusFilter string) ([]AdminOpenTripPaymentItem, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	tripByID := make(map[string]models.SharedTrip, len(r.sharedTrips))
+	for _, t := range r.sharedTrips {
+		tripByID[t.ID] = t
+	}
+
+	tidFilter := strings.TrimSpace(tripIDFilter)
+	stFilter := strings.ToUpper(strings.TrimSpace(statusFilter))
+	result := make([]AdminOpenTripPaymentItem, 0)
+	for tripID, list := range r.payments {
+		if tidFilter != "" && tripID != tidFilter {
+			continue
+		}
+		trip := tripByID[tripID]
+		for _, pay := range list {
+			if stFilter != "" && strings.ToUpper(strings.TrimSpace(pay.Status)) != stFilter {
+				continue
+			}
+			result = append(result, AdminOpenTripPaymentItem{
+				OpenTripPayment:  pay,
+				TripTitle:        trip.Title,
+				DestinationRoute: trip.DestinationRoute,
+			})
+		}
+	}
+	sort.SliceStable(result, func(i, j int) bool {
+		ti := result[i].CreatedAt
+		if result[i].PaidAt != nil {
+			ti = *result[i].PaidAt
+		}
+		tj := result[j].CreatedAt
+		if result[j].PaidAt != nil {
+			tj = *result[j].PaidAt
+		}
+		return ti.After(tj)
+	})
+	return result, nil
 }
 
 func (r *inMemoryRepository) VerifyOpenTrip(tripID, action, rejectionReason, adminID string) (*models.SharedTrip, *models.OpenTripOrganizerKYC, error) {

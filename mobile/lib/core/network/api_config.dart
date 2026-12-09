@@ -8,7 +8,17 @@ import '../models/user_profile.dart';
 
 class ApiConfig {
   // Base URL default untuk pengujian lokal di browser Web / Desktop Windows
-  static String baseUrl = 'http://192.168.100.33:8080/api/v1';
+  static const String _envBaseUrl = String.fromEnvironment('API_BASE_URL');
+
+ // Default aman ke lokal, bisa di-override saat run tanpa ubah kode
+  static String baseUrl = _envBaseUrl.isNotEmpty
+      ? _envBaseUrl
+      : 'http://localhost:8080/api/v1';
+  // Opsional: tambah preset WiFi kantor di sebelah useLocalhost()
+  static void useOfficeWifi() {
+    baseUrl = 'http://192.168.100.33:8080/api/v1';
+  }
+
 
   // Token JWT autentikasi wisatawan aktif
   static String? authToken;

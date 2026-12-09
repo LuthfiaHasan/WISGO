@@ -21,16 +21,21 @@ var (
 	ErrProfileUserIDMissing = errors.New("user_id wajib diisi")
 	ErrInvalidCredentials   = errors.New("email atau kata sandi salah")
 	ErrAccountLocked        = errors.New("akun sementara dikunci karena terlalu banyak percobaan gagal. Coba lagi nanti")
-	ErrAdminRoleRequired    = errors.New("akses ditolak: akun ini tidak memiliki hak akses panel admin")
-	ErrRefreshTokenInvalid  = errors.New("refresh token tidak valid atau sesi telah berakhir")
+	ErrAdminRoleRequired      = errors.New("akses ditolak: akun ini tidak memiliki hak akses panel admin")
+	ErrRefreshTokenInvalid    = errors.New("refresh token tidak valid atau sesi telah berakhir")
+	ErrAccountDeleted         = errors.New("akun Anda telah dihapus secara permanen")
+	ErrAccountDeletionBlocked = errors.New("akun tidak dapat dihapus karena masih memiliki transaksi Escrow Open Trip yang aktif")
+	ErrAdminDeletionForbidden = errors.New("akun administrator tidak dapat dihapus melalui aplikasi wisatawan")
+	ErrDeletionNotScheduled   = errors.New("tidak ada pengajuan penghapusan akun yang aktif")
 )
 
 const (
-	maxAdminFailedAttempts = 5
-	adminLockoutDuration   = 15 * time.Minute
-	defaultAccessTokenTTL  = 30 * time.Minute
-	defaultRefreshTokenTTL = 7 * 24 * time.Hour
-	passwordResetTokenTTL  = 15 * time.Minute
+	maxAdminFailedAttempts     = 5
+	adminLockoutDuration       = 15 * time.Minute
+	defaultAccessTokenTTL      = 30 * time.Minute
+	defaultRefreshTokenTTL     = 7 * 24 * time.Hour
+	passwordResetTokenTTL      = 15 * time.Minute
+	accountDeletionGracePeriod = 7 * 24 * time.Hour
 )
 
 // Service antarmuka logika bisnis murni untuk Autentikasi, Sesi, & Profil
@@ -50,6 +55,8 @@ type Service interface {
 
 	GetCurrentUser(userID string) (*models.User, error)
 	UpdateProfile(userID string, req UpdateProfileRequest) (*models.User, error)
+	RequestAccountDeletion(userID string) (*models.User, error)
+	CancelAccountDeletion(userID string) (*models.User, error)
 	GetSavedPlaces(userID string) ([]models.SavedPlace, error)
 	ToggleSavedPlace(userID, destinationID string) (*ToggleSavedResponse, error)
 }
@@ -229,6 +236,13 @@ func (s *authService) VerifyOTPSession(phone, code string, options ...string) (*
 	}
 
 	user, userExists := s.repo.FindUserByPhone(normalizedPhone)
+	// Lazy finalization: jika akun lama sudah melewati masa tenggang 7 hari,
+	// finalisasi permanen lalu perlakukan nomor HP sebagai pendaftaran baru yang bersih.
+	if userExists && user != nil && user.DeletionScheduledAt != nil && !time.Now().UTC().Before(*user.DeletionScheduledAt) {
+		_ = s.finalizeAndRevokeUser(user.ID)
+		user = nil
+		userExists = false
+	}
 	isNewUser := !userExists
 	if !userExists {
 		newUser := models.User{
@@ -496,6 +510,23 @@ func (s *authService) IsTokenJTIRevoked(jti string) bool {
 	return s.repo.IsSessionJTIRevoked(jti)
 }
 
+func (s *authService) finalizeAndRevokeUser(userID string) error {
+	if err := s.repo.FinalizeAccountDeletion(userID); err != nil {
+		return err
+	}
+	_ = s.LogoutAll(userID)
+	return nil
+}
+
+func isProtectedAdminRole(role string) bool {
+	switch strings.ToLower(strings.TrimSpace(role)) {
+	case "admin_dispar", "pokdarwis", "admin_utama", "super_admin", "satgas_pungli":
+		return true
+	default:
+		return false
+	}
+}
+
 func (s *authService) GetCurrentUser(userID string) (*models.User, error) {
 	id := strings.TrimSpace(userID)
 	if id == "" {
@@ -505,7 +536,66 @@ func (s *authService) GetCurrentUser(userID string) (*models.User, error) {
 	if !ok || user == nil {
 		return nil, ErrUserNotFound
 	}
+	if user.DeletedAt != nil {
+		return nil, ErrAccountDeleted
+	}
+	if user.DeletionScheduledAt != nil && !time.Now().UTC().Before(*user.DeletionScheduledAt) {
+		_ = s.finalizeAndRevokeUser(user.ID)
+		return nil, ErrAccountDeleted
+	}
 	return user, nil
+}
+
+func (s *authService) RequestAccountDeletion(userID string) (*models.User, error) {
+	id := strings.TrimSpace(userID)
+	if id == "" {
+		return nil, ErrProfileUserIDMissing
+	}
+	user, ok := s.repo.FindUserByID(id)
+	if !ok || user == nil {
+		return nil, ErrUserNotFound
+	}
+	if user.DeletedAt != nil {
+		return nil, ErrAccountDeleted
+	}
+	if isProtectedAdminRole(user.Role) {
+		return nil, ErrAdminDeletionForbidden
+	}
+	hasEscrow, err := s.repo.HasActiveEscrowObligations(id)
+	if err != nil {
+		return nil, err
+	}
+	if hasEscrow {
+		return nil, ErrAccountDeletionBlocked
+	}
+	// Idempotent jika pengajuan sudah aktif dan belum jatuh tempo
+	if user.DeletionScheduledAt != nil && time.Now().UTC().Before(*user.DeletionScheduledAt) {
+		return user, nil
+	}
+	scheduledAt := time.Now().UTC().Add(accountDeletionGracePeriod)
+	return s.repo.ScheduleAccountDeletion(id, scheduledAt)
+}
+
+func (s *authService) CancelAccountDeletion(userID string) (*models.User, error) {
+	id := strings.TrimSpace(userID)
+	if id == "" {
+		return nil, ErrProfileUserIDMissing
+	}
+	user, ok := s.repo.FindUserByID(id)
+	if !ok || user == nil {
+		return nil, ErrUserNotFound
+	}
+	if user.DeletedAt != nil {
+		return nil, ErrAccountDeleted
+	}
+	if user.DeletionScheduledAt == nil {
+		return nil, ErrDeletionNotScheduled
+	}
+	if !time.Now().UTC().Before(*user.DeletionScheduledAt) {
+		_ = s.finalizeAndRevokeUser(user.ID)
+		return nil, ErrAccountDeleted
+	}
+	return s.repo.CancelAccountDeletion(id)
 }
 
 func (s *authService) UpdateProfile(userID string, req UpdateProfileRequest) (*models.User, error) {

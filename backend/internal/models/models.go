@@ -608,9 +608,11 @@ type User struct {
 	Email                 string    `json:"email,omitempty"`
 	EmergencyContactName  string    `json:"emergency_contact_name,omitempty"`
 	EmergencyContactPhone string    `json:"emergency_contact_phone,omitempty"`
-	AvatarURL             string    `json:"avatar_url,omitempty"`
-	IsProfileComplete     bool      `json:"is_profile_complete"`
-	CreatedAt             time.Time `json:"created_at"`
+	AvatarURL             string     `json:"avatar_url,omitempty"`
+	IsProfileComplete     bool       `json:"is_profile_complete"`
+	DeletionScheduledAt   *time.Time `json:"deletion_scheduled_at,omitempty"`
+	DeletedAt             *time.Time `json:"deleted_at,omitempty"`
+	CreatedAt             time.Time  `json:"created_at"`
 }
 
 // VisitorOriginBucket agregasi jumlah wisatawan per provinsi atau kab/kota untuk Dashboard Dispar
@@ -772,6 +774,8 @@ type SharedTrip struct {
 	DestinationRoute     string            `json:"destination_route"`
 	DepartureDate        time.Time         `json:"departure_date"`
 	AvailableSeats       int               `json:"available_seats"`
+	QuotaMax             int               `json:"quota_max,omitempty"`
+	QuotaFilled          int               `json:"quota_filled"`
 	CostPerPerson        float64           `json:"cost_per_person"`
 	ContactWA            string            `json:"contact_wa"`
 	MeetingPointName     string            `json:"meeting_point_name,omitempty"`
@@ -796,12 +800,19 @@ type SharedTrip struct {
 
 // OpenTripParticipant peserta terdaftar pada Open Trip
 type OpenTripParticipant struct {
-	ID          string    `json:"-"`
-	TripID      string    `json:"-"`
-	UserID      string    `json:"user_id"`
-	FullName    string    `json:"full_name"`
-	PhoneNumber string    `json:"phone_number"`
-	JoinedAt    time.Time `json:"joined_at"`
+	ID               string    `json:"-"`
+	TripID           string    `json:"-"`
+	UserID           string    `json:"user_id"`
+	FullName         string    `json:"full_name"`
+	PhoneNumber      string    `json:"phone_number"`
+	BookingCode      string    `json:"booking_code,omitempty"`
+	QRTicketCode     string    `json:"qr_ticket_code,omitempty"`
+	SeatCount        int       `json:"seat_count,omitempty"`
+	PaymentMethod    string    `json:"payment_method,omitempty"`
+	TotalPaid        float64   `json:"total_paid,omitempty"`
+	EmergencyContact string    `json:"emergency_contact,omitempty"`
+	SpecialNotes     string    `json:"special_notes,omitempty"`
+	JoinedAt         time.Time `json:"joined_at"`
 }
 
 // OpenTripRundown item jadwal rundown resmi pada Open Trip (dikelola Host)
@@ -835,21 +846,23 @@ type OpenTripRundownProposal struct {
 
 // OpenTripPayment transaksi pembayaran & ledger escrow Open Trip
 type OpenTripPayment struct {
-	ID            string     `json:"id"`
-	BookingCode   string     `json:"booking_code"`
-	TripID        string     `json:"trip_id"`
-	UserID        string     `json:"user_id"`
-	FullName      string     `json:"full_name"`
-	PhoneNumber   string     `json:"phone_number"`
-	Seats         int        `json:"seats"`
-	Amount        float64    `json:"amount"`
-	PaymentMethod string     `json:"payment_method"`
-	Status        string     `json:"status"`
-	QRTicketCode  string     `json:"qr_ticket_code"`
-	PaidAt        *time.Time `json:"paid_at,omitempty"`
-	RedeemedAt    *time.Time `json:"redeemed_at,omitempty"`
-	RefundedAt    *time.Time `json:"refunded_at,omitempty"`
-	CreatedAt     time.Time  `json:"created_at"`
+	ID               string     `json:"id"`
+	BookingCode      string     `json:"booking_code"`
+	TripID           string     `json:"trip_id"`
+	UserID           string     `json:"user_id"`
+	FullName         string     `json:"full_name"`
+	PhoneNumber      string     `json:"phone_number"`
+	EmergencyContact string     `json:"emergency_contact,omitempty"`
+	SpecialNotes     string     `json:"special_notes,omitempty"`
+	Seats            int        `json:"seats"`
+	Amount           float64    `json:"amount"`
+	PaymentMethod    string     `json:"payment_method"`
+	Status           string     `json:"status"`
+	QRTicketCode     string     `json:"qr_ticket_code"`
+	PaidAt           *time.Time `json:"paid_at,omitempty"`
+	RedeemedAt       *time.Time `json:"redeemed_at,omitempty"`
+	RefundedAt       *time.Time `json:"refunded_at,omitempty"`
+	CreatedAt        time.Time  `json:"created_at"`
 }
 
 // OpenTripArrivalReport laporan lokasi kedatangan Host & konfirmasi peserta untuk pencairan 100% dana Escrow

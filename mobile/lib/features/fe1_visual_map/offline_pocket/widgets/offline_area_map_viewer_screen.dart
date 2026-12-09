@@ -1014,7 +1014,7 @@ class _OfflineAreaMapViewerScreenState
     final trailDeviation = (trail != null && hasFix)
         ? trail.nearestPointAndDistanceMeters(gpsPos)
         : null;
-    final isOffTrail = _isTrekkingMode &&
+    final isOffTrail = _isRecordingBreadcrumb &&
         trailDeviation != null &&
         trailDeviation.distanceMeters > 60.0 &&
         trailDeviation.distanceMeters < 5000.0;

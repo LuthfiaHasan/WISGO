@@ -17,6 +17,8 @@ import 'package:rancakin_mobile/features/trip_planner/models/open_trip_model.dar
 import 'package:rancakin_mobile/features/trip_planner/presentation/widgets/open_trip_card.dart';
 import 'package:rancakin_mobile/features/trip_planner/presentation/widgets/open_trip_create_sheet.dart';
 import 'package:rancakin_mobile/features/trip_planner/presentation/widgets/open_trip_organizer_hub_sheet.dart';
+import 'package:rancakin_mobile/features/trip_planner/presentation/widgets/open_trip_payment_sheet.dart';
+import 'package:rancakin_mobile/features/trip_planner/services/trip_eticket_store.dart';
 import 'package:rancakin_mobile/features/trip_planner/utils/organizer_media_helper.dart';
 
 final Uint8List _kValidTestKtpPng = Uint8List.fromList(const <int>[
@@ -53,6 +55,10 @@ void main() {
     await tester.enterText(step1Fields.at(0), 'Rahmat Hidayat');
     await tester.enterText(step1Fields.at(1), '08127578953');
     await tester.enterText(step1Fields.at(2), '@rahmathidayat');
+    await tester.enterText(
+      find.byKey(const Key('field_host_emergency_phone')),
+      '081299998888',
+    );
     await tester.pump();
     await tester.ensureVisible(find.text('Lanjut ke Upload KTP →'));
     await tester.tap(find.text('Lanjut ke Upload KTP →'));
@@ -620,6 +626,10 @@ void main() {
         await tester.enterText(step1Fields.at(0), 'Budi Host');
         await tester.enterText(step1Fields.at(1), '08127578953');
         await tester.enterText(step1Fields.at(2), '@budihost');
+        await tester.enterText(
+          find.byKey(const Key('field_host_emergency_phone')),
+          '081299998888',
+        );
         await tester.pump();
         await tester.ensureVisible(find.text('Lanjut ke Upload KTP →'));
         await tester.tap(find.text('Lanjut ke Upload KTP →'));
@@ -684,6 +694,8 @@ void main() {
         await tester.enterText(fields.at(1), '0812');
         await tester.enterText(fields.at(2), 'sitirahma');
         await tester.pump();
+        await tester.ensureVisible(find.text('Lanjut ke Upload KTP →'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Lanjut ke Upload KTP →'));
         await tester.pumpAndSettle();
         expect(find.textContaining('9–15 digit'), findsOneWidget);
@@ -700,6 +712,10 @@ void main() {
 
         // 4. IG tanpa '@' otomatis dinormalisasi jadi '@sitirahma_id' dan lolos ke Langkah 2
         await tester.enterText(fields.at(2), 'sitirahma_id');
+        await tester.enterText(
+          find.byKey(const Key('field_host_emergency_phone')),
+          '081299998888',
+        );
         await tester.pump();
         await tester.ensureVisible(find.text('Lanjut ke Upload KTP →'));
         await tester.pumpAndSettle();
@@ -745,6 +761,10 @@ void main() {
         await tester.enterText(fields.at(0), 'Rahmat Hidayat');
         await tester.enterText(fields.at(1), '08127578953');
         await tester.enterText(fields.at(2), '@rahmat');
+        await tester.enterText(
+          find.byKey(const Key('field_host_emergency_phone')),
+          '081299998888',
+        );
         await tester.pump();
         await tester.ensureVisible(find.text('Lanjut ke Upload KTP →'));
         await tester.tap(find.text('Lanjut ke Upload KTP →'));
@@ -820,6 +840,10 @@ void main() {
         await tester.enterText(step1.at(0), 'Rahmat Hidayat');
         await tester.enterText(step1.at(1), '08127578953');
         await tester.enterText(step1.at(2), '@rahmat');
+        await tester.enterText(
+          find.byKey(const Key('field_host_emergency_phone')),
+          '081299998888',
+        );
         await tester.pump();
         await tester.ensureVisible(find.text('Lanjut ke Upload KTP →'));
         await tester.tap(find.text('Lanjut ke Upload KTP →'));
@@ -949,6 +973,10 @@ void main() {
         await tester.enterText(step1.at(0), 'Rahmat Hidayat');
         await tester.enterText(step1.at(1), '08127578953');
         await tester.enterText(step1.at(2), '@rahmat');
+        await tester.enterText(
+          find.byKey(const Key('field_host_emergency_phone')),
+          '081299998888',
+        );
         await tester.pump();
         await tester.ensureVisible(find.text('Lanjut ke Upload KTP →'));
         await tester.tap(find.text('Lanjut ke Upload KTP →'));
@@ -1051,6 +1079,163 @@ void main() {
           ),
           findsOneWidget,
         );
+      },
+    );
+
+    testWidgets(
+      'Paket A Join: participant parsing has no dummy defaults, payment validates form, sends emergency/notes, and keeps booking_code consistent',
+      (tester) async {
+        // 1. OpenTripParticipant.fromJson tidak lagi mengisi dummy 135000 / TRIP-RESMI
+        final emptyPart = OpenTripParticipant.fromJson(const {});
+        expect(emptyPart.bookingCode, '');
+        expect(emptyPart.paymentMethod, '');
+        expect(emptyPart.totalPaid, 0);
+
+        final richPart = OpenTripParticipant.fromJson(const {
+          'user_id': 'usr-p-join',
+          'full_name': 'Rina Peserta',
+          'phone_number': '08127770001',
+          'booking_code': 'WG-JOIN-01',
+          'seat_count': 2,
+          'payment_method': 'VIRTUAL_ACCOUNT',
+          'total_paid': 300000,
+          'emergency_contact': '08119999888',
+          'special_notes': 'Alergi udang',
+        });
+        expect(richPart.bookingCode, 'WG-JOIN-01');
+        expect(richPart.seatCount, 2);
+        expect(richPart.totalPaid, 300000);
+        expect(richPart.emergencyContact, '08119999888');
+        expect(richPart.specialNotes, 'Alergi udang');
+
+        // 2. OpenTripPaymentSheet menolak nama/WA tidak valid, lalu mengirim emergency_contact & special_notes saat valid
+        ApiConfig.setAuthSession(
+          token: 'jwt-join-p1',
+          user: const UserProfile(
+            id: 'usr-p-join',
+            phoneNumber: '08127770001',
+            fullName: 'Rina Peserta',
+            role: 'tourist',
+          ),
+        );
+
+        Map<String, dynamic>? capturedPaymentBody;
+        var confirmCalls = 0;
+        ApiClient.testHttpClient = MockClient((request) async {
+          if (request.method == 'POST' &&
+              request.url.path == '/api/v1/community/shared-trips/st-join-1/payments') {
+            capturedPaymentBody =
+                jsonDecode(request.body) as Map<String, dynamic>;
+            return http.Response(
+              jsonEncode({
+                'status': 'success',
+                'data': {
+                  'payment': {
+                    'id': 'pay-join-99',
+                    'booking_code': 'WG-998877',
+                    'trip_id': 'st-join-1',
+                    'user_id': 'usr-p-join',
+                    'seats': capturedPaymentBody!['seats'],
+                    'amount': 150000,
+                    'payment_method': capturedPaymentBody!['payment_method'],
+                    'status': 'PENDING_PAYMENT',
+                  },
+                },
+              }),
+              201,
+            );
+          }
+          if (request.method == 'POST' &&
+              request.url.path ==
+                  '/api/v1/community/shared-trips/st-join-1/payments/pay-join-99/confirm') {
+            confirmCalls++;
+            return http.Response(
+              jsonEncode({
+                'status': 'success',
+                'data': {
+                  'payment': {
+                    'id': 'pay-join-99',
+                    'booking_code': 'WG-998877',
+                    'qr_ticket_code': 'WISGO-QR-STJOIN1-WG998877',
+                    'status': 'ESCROW_LOCKED',
+                  },
+                },
+              }),
+              200,
+            );
+          }
+          return http.Response(jsonEncode({'status': 'success', 'data': {}}), 200);
+        });
+
+        final liveTrip = OpenTripItem.fromBackendJson({
+          'id': 'st-join-1',
+          'user_id': 'usr-host-other',
+          'title': 'Eksplorasi Danau Kembar',
+          'destination_route': 'Danau Kembar',
+          'available_seats': 5,
+          'quota_max': 5,
+          'cost_per_person': 150000,
+          'verification_status': 'APPROVED',
+        });
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: OpenTripPaymentSheet(
+                trip: liveTrip,
+                isOfflineMode: false,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Pastikan teks dummy saldo tidak lagi muncul
+        expect(find.text('Saldo tersedia Rp 350.000'), findsNothing);
+
+        // Centang persetujuan S&K
+        await tester.tap(
+          find.text('Saya menyetujui ketentuan perjalanan Open Trip ini.'),
+        );
+        await tester.pump();
+
+        // Kosongkan nama -> harus ditolak sebelum memanggil API
+        final fields = find.byType(TextField);
+        await tester.enterText(fields.at(0), 'A');
+        await tester.pump();
+        await tester.tap(find.text('Bayar Sekarang'));
+        await tester.pumpAndSettle();
+        expect(capturedPaymentBody, isNull);
+
+        // Isi data valid + kontak darurat + catatan -> sukses create + confirm
+        await tester.enterText(fields.at(0), 'Rina Peserta');
+        await tester.enterText(fields.at(1), '08127770001');
+        final emergencyNameField =
+            find.byKey(const Key('field_trip_emergency_name'));
+        await tester.ensureVisible(emergencyNameField);
+        await tester.enterText(emergencyNameField, 'Ibu Rina');
+        final emergencyPhoneField =
+            find.byKey(const Key('field_trip_emergency_phone'));
+        await tester.ensureVisible(emergencyPhoneField);
+        await tester.enterText(emergencyPhoneField, '08119999888');
+        final notesField = find.byWidgetPredicate(
+          (w) =>
+              w is TextField &&
+              (w.decoration?.hintText ?? '').toLowerCase().contains('catatan'),
+        );
+        await tester.ensureVisible(notesField.first);
+        await tester.enterText(notesField.first, 'Alergi udang');
+        await tester.pump();
+
+        await tester.tap(find.text('Bayar Sekarang'));
+        await tester.pumpAndSettle();
+
+        expect(capturedPaymentBody, isNotNull);
+        expect(confirmCalls, 1);
+        expect(capturedPaymentBody!['emergency_contact'], 'Ibu Rina (08119999888)');
+        expect(capturedPaymentBody!['special_notes'], 'Alergi udang');
+        expect(liveTrip.paidBookingCode, 'WG-998877');
+        expect(TripETicketStore.instance.findByCode('WG-998877'), isNotNull);
       },
     );
   });

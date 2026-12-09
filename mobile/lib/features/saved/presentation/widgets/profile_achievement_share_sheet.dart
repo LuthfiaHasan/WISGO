@@ -4,12 +4,32 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/theme/app_tokens.dart';
 import '../../../../core/widgets/wisgo_logo.dart';
+import '../../../fair_price/data/models/fair_price_tariff_model.dart';
 import '../../../fe1_visual_map/destination_detail/utils/poster_share_helper.dart';
+import '../../../gamification/models/gamification_model.dart';
 import '../../../trip_planner/presentation/widgets/travel_share_card_sheet.dart'
     show WisgoQrCodePainter;
 
 enum ProfileShareMode { penjelajah, kontributor }
+
+/// Satu entri foto unggahan Kontributor (wajib diinput per foto dengan destinasi & catatan sendiri).
+class _ContributorPhotoItem {
+  final Uint8List bytes;
+  final String fileName;
+  final String destinationName;
+  final TextEditingController captionController;
+
+  _ContributorPhotoItem({
+    required this.bytes,
+    required this.fileName,
+    required this.destinationName,
+    String initialCaption = '',
+  }) : captionController = TextEditingController(text: initialCaption);
+
+  void dispose() => captionController.dispose();
+}
 
 /// Bottom sheet untuk membagikan Pencapaian Profil WISGO (Penjelajah & Kontributor).
 /// Menggunakan latar belakang FOTO (foto pribadi pengguna dari Galeri/Kamera atau
@@ -102,6 +122,10 @@ class _ProfileAchievementShareSheetState
   Uint8List? _customPhotoBytes;
   String? _customPhotoName;
   int _selectedPresetIndex = 0;
+  late String _selectedDestination;
+  late List<String> _destinationOptions;
+  final List<_ContributorPhotoItem> _contributorPhotos = [];
+  int _activeContributorPhotoIndex = 0;
   bool _isExporting = false;
   String? _statusMessage;
 
@@ -128,18 +152,37 @@ class _ProfileAchievementShareSheetState
   void initState() {
     super.initState();
     _mode = widget.initialMode;
+    final optionsSet = <String>{
+      ...widget.contributedLocations,
+      ...widget.visitedLocations,
+      ...kAllSumbarDestinations.map((d) => d.title),
+    };
+    _destinationOptions = optionsSet.toList();
+    _selectedDestination = _destinationOptions.isNotEmpty
+        ? _destinationOptions.first
+        : 'Lembah Harau';
+  }
+
+  @override
+  void dispose() {
+    for (final item in _contributorPhotos) {
+      item.dispose();
+    }
+    super.dispose();
   }
 
   bool get _isContributor => _mode == ProfileShareMode.kontributor;
 
-  String get _contributorTierLabel {
+  ContributorTier get _contributorTier {
     final total = widget.proposedCount +
         widget.reviewAndReportCount +
-        widget.hostedTripsCount;
-    if (total >= 8) return 'Duta Nagari Sumbar';
-    if (total >= 3) return 'Kontributor Aktif';
-    return 'Kontributor Perintis';
+        widget.hostedTripsCount +
+        _contributorPhotos.length;
+    return ContributorTier.fromContributionCount(total);
   }
+
+  String get _contributorTierLabel =>
+      'Tier ${_contributorTier.tier}/3 • ${_contributorTier.name}';
 
   Future<void> _pickCustomPhoto(ImageSource source) async {
     try {
@@ -152,9 +195,24 @@ class _ProfileAchievementShareSheetState
       final bytes = await picked.readAsBytes();
       if (!mounted) return;
       setState(() {
-        _customPhotoBytes = bytes;
-        _customPhotoName = picked.name;
-        _statusMessage = 'Foto pribadi terpasang pada kartu pencapaian ✓';
+        if (_isContributor) {
+          _contributorPhotos.add(
+            _ContributorPhotoItem(
+              bytes: bytes,
+              fileName: picked.name,
+              destinationName: _selectedDestination,
+            ),
+          );
+          _activeContributorPhotoIndex = _contributorPhotos.length - 1;
+          _customPhotoBytes = bytes;
+          _customPhotoName = picked.name;
+          _statusMessage =
+              'Foto #${_contributorPhotos.length} untuk "$_selectedDestination" ditambahkan (input per foto) ✓';
+        } else {
+          _customPhotoBytes = bytes;
+          _customPhotoName = picked.name;
+          _statusMessage = 'Foto pribadi terpasang pada kartu pencapaian ✓';
+        }
       });
     } catch (_) {
       if (!mounted) return;
@@ -325,6 +383,116 @@ class _ProfileAchievementShareSheetState
                       active: _isContributor,
                       onTap: () =>
                           setState(() => _mode = ProfileShareMode.kontributor),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+
+            const SizedBox(height: 10),
+
+            // Penjelasan Perbedaan Fungsi Mode Penjelajah vs Kontributor
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 18),
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                decoration: BoxDecoration(
+                  color: _isContributor
+                      ? AppColors.coralTint
+                      : AppColors.sage.withValues(alpha: 0.65),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: _isContributor
+                        ? AppColors.terracotta.withValues(alpha: 0.3)
+                        : AppColors.sageBorder,
+                  ),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      _isContributor
+                          ? Icons.add_photo_alternate_rounded
+                          : Icons.workspace_premium_rounded,
+                      size: 16,
+                      color: _isContributor
+                          ? AppColors.terracotta
+                          : AppColors.forest,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        _isContributor
+                            ? 'Mode Kontributor: Pilih destinasi lalu unggah foto kontribusi satu per satu (per foto dengan keterangan sendiri).'
+                            : 'Mode Penjelajah: Bagikan pencapaian kunjungan, stempel Paspor Digital, & Grade Penjelajah dengan foto pribadimu.',
+                        style: AppTypography.caption.copyWith(
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: 0,
+                          color: _isContributor
+                              ? AppColors.terracotta
+                              : AppColors.forest,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+
+            const SizedBox(height: 10),
+
+            // Dropdown Pilih Destinasi yang Ingin Diunggah / Dibagikan
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 18),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: AppColors.warmBorder),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.place_rounded,
+                      size: 17,
+                      color: AppColors.forest,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: DropdownButtonHideUnderline(
+                        child: DropdownButton<String>(
+                          key: const Key('dropdown_share_destination'),
+                          value: _selectedDestination,
+                          isExpanded: true,
+                          isDense: true,
+                          icon: const Icon(
+                            Icons.keyboard_arrow_down_rounded,
+                            color: AppColors.forest,
+                          ),
+                          style: AppTypography.bodySmall.copyWith(
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.ink,
+                          ),
+                          items: _destinationOptions
+                              .map(
+                                (dest) => DropdownMenuItem<String>(
+                                  value: dest,
+                                  child: Text(
+                                    dest,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              )
+                              .toList(),
+                          onChanged: (val) {
+                            if (val == null) return;
+                            setState(() => _selectedDestination = val);
+                          },
+                        ),
+                      ),
                     ),
                   ],
                 ),
@@ -698,9 +866,11 @@ class _ProfileAchievementShareSheetState
                               size: 16,
                             ),
                             label: Text(
-                              _customPhotoBytes != null
-                                  ? 'Ganti Foto Sendiri'
-                                  : 'Pilih Foto Sendiri',
+                              _isContributor
+                                  ? '+ Tambah Foto Kontribusi'
+                                  : (_customPhotoBytes != null
+                                      ? 'Ganti Foto Sendiri'
+                                      : 'Pilih Foto Sendiri'),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
@@ -748,6 +918,211 @@ class _ProfileAchievementShareSheetState
                         ),
                       ],
                     ),
+
+                    if (_isContributor) ...[
+                      const SizedBox(height: 12),
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: AppColors.warmBorder),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                const Icon(
+                                  Icons.collections_rounded,
+                                  size: 16,
+                                  color: AppColors.forest,
+                                ),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(
+                                    'Daftar Unggahan Kontributor (Input Per Foto)',
+                                    style: AppTypography.bodySmall.copyWith(
+                                      fontWeight: FontWeight.w800,
+                                      color: AppColors.ink,
+                                    ),
+                                  ),
+                                ),
+                                Text(
+                                  '${_contributorPhotos.length} Foto',
+                                  style: AppTypography.withTabularFigures(
+                                    AppTypography.caption.copyWith(
+                                      color: AppColors.forest,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            if (_contributorPhotos.isEmpty)
+                              Text(
+                                'Belum ada foto kontribusi untuk "$_selectedDestination". Ketuk "+ Tambah Foto Kontribusi" atau "Kamera" untuk mengunggah satu per satu per foto.',
+                                style: AppTypography.caption.copyWith(
+                                  fontWeight: FontWeight.w500,
+                                  letterSpacing: 0,
+                                ),
+                              )
+                            else
+                              ...List.generate(_contributorPhotos.length, (i) {
+                                final item = _contributorPhotos[i];
+                                final isActive =
+                                    i == _activeContributorPhotoIndex;
+                                return Container(
+                                  margin: const EdgeInsets.only(top: 8),
+                                  padding: const EdgeInsets.all(10),
+                                  decoration: BoxDecoration(
+                                    color: isActive
+                                        ? AppColors.sage.withValues(alpha: 0.45)
+                                        : AppColors.cream,
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(
+                                      color: isActive
+                                          ? AppColors.forest
+                                          : AppColors.warmBorder,
+                                    ),
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          GestureDetector(
+                                            onTap: () => setState(() {
+                                              _activeContributorPhotoIndex = i;
+                                              _customPhotoBytes = item.bytes;
+                                              _customPhotoName = item.fileName;
+                                            }),
+                                            child: ClipRRect(
+                                              borderRadius:
+                                                  BorderRadius.circular(8),
+                                              child: Image.memory(
+                                                item.bytes,
+                                                width: 48,
+                                                height: 48,
+                                                fit: BoxFit.cover,
+                                              ),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 10),
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                Text(
+                                                  'Foto #${i + 1} • ${item.destinationName}',
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: AppTypography.bodySmall
+                                                      .copyWith(
+                                                    fontWeight: FontWeight.w800,
+                                                    color: AppColors.ink,
+                                                  ),
+                                                ),
+                                                Text(
+                                                  item.fileName,
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: AppTypography.caption
+                                                      .copyWith(
+                                                    fontWeight: FontWeight.w500,
+                                                    letterSpacing: 0,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                          IconButton(
+                                            tooltip: 'Hapus foto ini',
+                                            onPressed: () {
+                                              setState(() {
+                                                item.dispose();
+                                                _contributorPhotos.removeAt(i);
+                                                if (_contributorPhotos
+                                                    .isEmpty) {
+                                                  _customPhotoBytes = null;
+                                                  _customPhotoName = null;
+                                                  _activeContributorPhotoIndex =
+                                                      0;
+                                                } else {
+                                                  _activeContributorPhotoIndex =
+                                                      _activeContributorPhotoIndex
+                                                          .clamp(
+                                                            0,
+                                                            _contributorPhotos
+                                                                    .length -
+                                                                1,
+                                                          );
+                                                  final cur = _contributorPhotos[
+                                                      _activeContributorPhotoIndex];
+                                                  _customPhotoBytes = cur.bytes;
+                                                  _customPhotoName =
+                                                      cur.fileName;
+                                                }
+                                              });
+                                            },
+                                            icon: const Icon(
+                                              Icons.delete_outline_rounded,
+                                              size: 18,
+                                              color: AppColors.terracotta,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 6),
+                                      TextField(
+                                        controller: item.captionController,
+                                        style: AppTypography.bodySmall.copyWith(
+                                          color: AppColors.ink,
+                                        ),
+                                        decoration: InputDecoration(
+                                          hintText:
+                                              'Keterangan khusus foto #${i + 1} (opsional)...',
+                                          hintStyle: AppTypography.caption
+                                              .copyWith(
+                                            fontWeight: FontWeight.w500,
+                                            letterSpacing: 0,
+                                          ),
+                                          filled: true,
+                                          fillColor: Colors.white,
+                                          isDense: true,
+                                          contentPadding:
+                                              const EdgeInsets.symmetric(
+                                            horizontal: 10,
+                                            vertical: 8,
+                                          ),
+                                          border: OutlineInputBorder(
+                                            borderRadius:
+                                                BorderRadius.circular(8),
+                                            borderSide: const BorderSide(
+                                              color: AppColors.warmBorder,
+                                            ),
+                                          ),
+                                          enabledBorder: OutlineInputBorder(
+                                            borderRadius:
+                                                BorderRadius.circular(8),
+                                            borderSide: const BorderSide(
+                                              color: AppColors.warmBorder,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                              }),
+                          ],
+                        ),
+                      ),
+                    ],
 
                     if (_customPhotoName != null) ...[
                       const SizedBox(height: 6),

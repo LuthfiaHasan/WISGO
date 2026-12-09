@@ -257,8 +257,19 @@ void main() {
 
       http.Request? capturedPost;
       ApiClient.testHttpClient = MockClient((request) async {
+        if (request.method == 'POST' &&
+            request.url.path == '/api/v1/destinations/upload-photo') {
+          return http.Response(
+            jsonEncode({
+              'status': 'success',
+              'data': {'url': 'https://cdn.wisgo.id/uploads/talang-asri.png'},
+            }),
+            201,
+            headers: {'content-type': 'application/json'},
+          );
+        }
         if (request.method == 'POST') {
-          capturedPost = request;
+          capturedPost = request as http.Request;
           return http.Response(
             jsonEncode({
               'status': 'success',
@@ -305,28 +316,36 @@ void main() {
 
       await fillValidProposalForm(tester);
 
-      // Pilih kategori, estimasi biaya, & indikator medan
+      // Pilih kategori & indikator medan
       final catChip = find.text('Alam & Geopark');
       await tester.ensureVisible(catChip);
       await tester.pumpAndSettle();
       await tester.tap(catChip);
       await tester.pumpAndSettle();
 
-      final costField = find.byKey(const Key('field_estimated_cost'));
-      await tester.ensureVisible(costField);
+      // Pilih tambahan pill Akses Kendaraan (multi-select FE-1: default 'Mobil Pribadi' + 'Bus Pariwisata')
+      final busPill = find.text('Bus Pariwisata');
+      await tester.ensureVisible(busPill);
       await tester.pumpAndSettle();
-      await tester.enterText(costField, '15000');
+      await tester.tap(busPill);
+      await tester.pumpAndSettle();
 
-      for (final chipLabel in [
-        'Mobil & Bus Pariwisata OK',
-        'Curam / Ekstrem',
-        'Blank Spot',
-        'Wajib Pemandu',
+      // Pilih 3 indikator medan melalui _SmoothDropdownField
+      for (final entry in [
+        (key: const Key('dropdown_trekking_level'), option: 'Curam / Ekstrem'),
+        (key: const Key('dropdown_cellular_signal'), option: 'Blank Spot'),
+        (key: const Key('dropdown_guide_need'), option: 'Wajib Pemandu'),
       ]) {
-        final finder = find.text(chipLabel);
-        await tester.ensureVisible(finder);
+        final dropdown = find.byKey(entry.key);
+        await tester.ensureVisible(dropdown);
         await tester.pumpAndSettle();
-        await tester.tap(finder);
+        await tester.tap(dropdown);
+        await tester.pumpAndSettle();
+
+        final optFinder = find.text(entry.option).last;
+        await tester.ensureVisible(optFinder);
+        await tester.pumpAndSettle();
+        await tester.tap(optFinder);
         await tester.pumpAndSettle();
       }
 
@@ -344,9 +363,12 @@ void main() {
       expect(payload['name'], equals('Air Terjun Talang Asri'));
       expect(payload['latitude'], closeTo(-0.3055, 0.0001));
       expect(payload['longitude'], closeTo(100.3692, 0.0001));
-      expect(payload['cover_image'].toString(), startsWith('data:image/png;base64,'));
+      expect(
+        payload['cover_image'],
+        equals('https://cdn.wisgo.id/uploads/talang-asri.png'),
+      );
       expect(payload['category'], equals('Alam & Geopark'));
-      expect(payload['estimated_cost'], equals(15000));
+      expect(payload['estimated_cost'], equals(0));
       expect(
         payload['tips_menjaga'],
         equals('Bawa pulang sampah dan jangan merusak ekosistem air terjun.'),
@@ -355,7 +377,10 @@ void main() {
         payload['tips_adat'],
         equals('Berpakaian sopan dan minta izin warga sekitar.'),
       );
-      expect(payload['vehicle_access'], equals('Mobil & Bus Pariwisata OK'));
+      expect(
+        payload['vehicle_access'],
+        equals('Mobil Pribadi, Bus Pariwisata'),
+      );
       expect(payload['trekking_level'], equals('Curam / Ekstrem'));
       expect(payload['cellular_signal'], equals('Blank Spot'));
       expect(payload['guide_need'], equals('Wajib Pemandu'));
@@ -511,6 +536,17 @@ void main() {
         ApiConfig.setAuthSession(token: 'mock-jwt', user: user);
 
         ApiClient.testHttpClient = MockClient((request) async {
+          if (request.method == 'POST' &&
+              request.url.path == '/api/v1/destinations/upload-photo') {
+            return http.Response(
+              jsonEncode({
+                'status': 'success',
+                'data': {'url': 'https://cdn.wisgo.id/uploads/dup-test.png'},
+              }),
+              201,
+              headers: {'content-type': 'application/json'},
+            );
+          }
           return http.Response(
             jsonEncode({
               'status': 'error',
