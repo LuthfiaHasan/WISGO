@@ -11524,6 +11524,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
 
   Widget _buildTravelExperienceProfileSection() {
     final jejakTrips = ApiConfig.isAuthenticated ? kSampleTravelExperiences : <TravelExperience>[];
+    final latestTrip = jejakTrips.isNotEmpty ? jejakTrips.first : null;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -11588,7 +11589,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
           ),
         ),
 
-        // Summary Stats Banner Jejak WISGO (Tanpa Pace, Kalori, Elevasi)
+        // Compact Summary Card Jejak WISGO + tombol Lihat Semua
         Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
@@ -11603,319 +11604,443 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
               ),
             ],
           ),
-          child: Row(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _buildAggregatedStatItem(
-                jejakTrips.isNotEmpty ? '${jejakTrips.first.visitedCount}/${jejakTrips.first.totalDestinations}' : '0/20',
-                '',
-                'Destinasi',
-                Icons.explore_rounded,
-                AppColors.forest,
-              ),
-              _buildAggregatedDivider(),
-              _buildAggregatedStatItem(
-                jejakTrips.isNotEmpty ? '#${jejakTrips.first.stampNumber}' : '#0',
-                '',
-                'Stempel',
-                Icons.verified_rounded,
-                AppColors.success,
-              ),
-              _buildAggregatedDivider(),
-              _buildAggregatedStatItem(
-                jejakTrips.isNotEmpty ? jejakTrips.first.levelTitle : 'Pemula',
-                '',
-                'Gelar',
-                Icons.military_tech_rounded,
-                AppColors.warning,
-              ),
-              _buildAggregatedDivider(),
-              _buildAggregatedStatItem(
-                jejakTrips.isNotEmpty ? '450' : '0',
-                'XP',
-                'Poin Wisata',
-                Icons.stars_rounded,
-                AppColors.info,
-              ),
-            ],
-          ),
-        ),
-
-        const SizedBox(height: 12),
-
-        // Empty State Jujur atau Daftar Jejak WISGO
-        if (jejakTrips.isEmpty)
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 18),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: AppColors.warmBorder),
-            ),
-            child: Column(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: AppColors.forest.withValues(alpha: 0.09),
-                    shape: BoxShape.circle,
+              Row(
+                children: [
+                  _buildAggregatedStatItem(
+                    latestTrip != null ? '${latestTrip.visitedCount}/${latestTrip.totalDestinations}' : '0/20',
+                    '',
+                    'Destinasi',
+                    Icons.explore_rounded,
+                    AppColors.forest,
                   ),
-                  child: const Icon(
-                    Icons.travel_explore_rounded,
-                    size: 36,
-                    color: AppColors.forest,
+                  _buildAggregatedDivider(),
+                  _buildAggregatedStatItem(
+                    latestTrip != null ? '#${latestTrip.stampNumber}' : '#0',
+                    '',
+                    'Stempel',
+                    Icons.verified_rounded,
+                    AppColors.success,
                   ),
-                ),
-                const SizedBox(height: 10),
+                  _buildAggregatedDivider(),
+                  _buildAggregatedStatItem(
+                    latestTrip != null ? latestTrip.levelTitle : 'Pemula',
+                    '',
+                    'Gelar',
+                    Icons.military_tech_rounded,
+                    AppColors.warning,
+                  ),
+                  _buildAggregatedDivider(),
+                  _buildAggregatedStatItem(
+                    latestTrip != null ? '450' : '0',
+                    'XP',
+                    'Poin Wisata',
+                    Icons.stars_rounded,
+                    AppColors.info,
+                  ),
+                ],
+              ),
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 12),
+                child: Divider(height: 1, color: AppColors.warmBorder),
+              ),
+              if (latestTrip == null) ...[
                 const Text(
-                  'Belum Ada Jejak WISGO',
+                  'Belum ada jejak wisata. Check-in GPS atau ikuti Trip Go untuk menorehkan jejak pertamamu.',
                   style: TextStyle(
-                    fontSize: 14.5,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.ink,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                const Text(
-                  'Kunjungi destinasi wisata di Sumatera Barat, lakukan check-in GPS atau ikuti Trip Go untuk menorehkan jejak pertamamu dan membagikannya ke media sosial!',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 11,
+                    fontSize: 11.5,
                     color: AppColors.muted,
                     height: 1.4,
                   ),
                 ),
-                const SizedBox(height: 14),
-                MouseRegion(
-                  cursor: SystemMouseCursors.click,
-                  child: ElevatedButton.icon(
-                    onPressed: () {
-                      setState(() => _activeTabIndex = 0);
-                    },
-                    icon: const Icon(Icons.explore_rounded, size: 15),
-                    label: const Text(
-                      'Jelajahi Destinasi Sekarang',
-                      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  child: MouseRegion(
+                    cursor: SystemMouseCursors.click,
+                    child: ElevatedButton.icon(
+                      onPressed: () {
+                        setState(() => _activeTabIndex = 0);
+                      },
+                      icon: const Icon(Icons.explore_rounded, size: 15),
+                      label: const Text(
+                        'Jelajahi Destinasi Sekarang',
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.forest,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 11),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
                     ),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.forest,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+              ] else ...[
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
+                  decoration: BoxDecoration(
+                    color: AppColors.cream,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(7),
+                        decoration: BoxDecoration(
+                          color: AppColors.forest.withValues(alpha: 0.1),
+                          borderRadius: BorderRadius.circular(9),
+                        ),
+                        child: const Icon(
+                          Icons.place_rounded,
+                          size: 16,
+                          color: AppColors.forest,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Jejak Terbaru • ${latestTrip.tripDate}',
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.muted,
+                              ),
+                            ),
+                            const SizedBox(height: 1),
+                            Text(
+                              latestTrip.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.ink,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  child: MouseRegion(
+                    cursor: SystemMouseCursors.click,
+                    child: ElevatedButton.icon(
+                      key: const Key('btn_lihat_semua_jejak_wisgo'),
+                      onPressed: () => _showAllJejakWisgoSheet(jejakTrips),
+                      icon: const Icon(Icons.collections_bookmark_rounded, size: 16),
+                      label: Text(
+                        'Lihat Semua Jejak WISGO (${jejakTrips.length})',
+                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.forest,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 11),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  void _showAllJejakWisgoSheet(List<TravelExperience> jejakTrips) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetCtx) {
+        return Container(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.of(sheetCtx).size.height * 0.85,
+          ),
+          decoration: const BoxDecoration(
+            color: AppColors.cream,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SizedBox(height: 10),
+              Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: AppColors.ink.withValues(alpha: 0.18),
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 12, 10, 10),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.travel_explore_rounded,
+                      color: AppColors.forest,
+                      size: 20,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Semua Jejak WISGO (${jejakTrips.length})',
+                            style: const TextStyle(
+                              fontSize: 15.5,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.ink,
+                            ),
+                          ),
+                          Text(
+                            'Pilih jejak untuk lihat detail atau bagikan stiker & kartu',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: AppColors.ink.withValues(alpha: 0.65),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: () => Navigator.of(sheetCtx).pop(),
+                      icon: const Icon(Icons.close_rounded, color: AppColors.ink),
+                      tooltip: 'Tutup',
+                    ),
+                  ],
+                ),
+              ),
+              const Divider(height: 1, color: AppColors.warmBorder),
+              Flexible(
+                child: ListView.builder(
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
+                  itemCount: jejakTrips.length,
+                  itemBuilder: (_, index) => _buildTravelExperienceCard(jejakTrips[index]),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildTravelExperienceCard(TravelExperience exp) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppColors.warmBorder),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.ink.withValues(alpha: 0.03),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Top tag & Date
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: AppColors.forest.withValues(alpha: 0.09),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    exp.category,
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.forest,
+                    ),
+                  ),
+                ),
+                Text(
+                  exp.tripDate,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    color: AppColors.muted,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          // Title & Destination
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 6, 14, 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  exp.title,
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.ink,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Row(
+                  children: [
+                    const Icon(Icons.place_rounded, size: 12, color: AppColors.forest),
+                    const SizedBox(width: 3),
+                    Expanded(
+                      child: Text(
+                        '${exp.destinationName}, ${exp.cityRegency}',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: AppColors.forest,
+                          fontWeight: FontWeight.w600,
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+
+          // 3 Blok Info Jejak WISGO
+          Container(
+            margin: const EdgeInsets.symmetric(horizontal: 14),
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: AppColors.cream,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceAround,
+              children: [
+                _buildMiniExpMetric('Stempel', '#${exp.stampNumber}'),
+                _buildMiniExpDivider(),
+                _buildMiniExpMetric('Progres', '${exp.visitedCount}/${exp.totalDestinations} Destinasi'),
+                _buildMiniExpDivider(),
+                _buildMiniExpMetric('Gelar', exp.levelTitle),
+              ],
+            ),
+          ),
+
+          // Lencana Pills
+          if (exp.achievements.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 8, 14, 0),
+              child: Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                children: exp.achievements.map((ach) {
+                  return Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: ach.ribbonColor.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(color: ach.ribbonColor.withValues(alpha: 0.3)),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(ach.icon, size: 11, color: ach.ribbonColor),
+                        const SizedBox(width: 3),
+                        Text(
+                          ach.title,
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: ach.ribbonColor,
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                }).toList(),
+              ),
+            ),
+
+          const SizedBox(height: 10),
+
+          // 2 Action Buttons
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+            child: Row(
+              children: [
+                Expanded(
+                  child: MouseRegion(
+                    cursor: SystemMouseCursors.click,
+                    child: OutlinedButton.icon(
+                      onPressed: () => _openTravelExperienceDetailModal(exp),
+                      icon: const Icon(Icons.info_outline_rounded, size: 14),
+                      label: const Text(
+                        'Detail Jejak',
+                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppColors.forest,
+                        side: const BorderSide(color: AppColors.forest),
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: MouseRegion(
+                    cursor: SystemMouseCursors.click,
+                    child: ElevatedButton.icon(
+                      onPressed: () => _openTravelShareCardModal(exp),
+                      icon: const Icon(Icons.share_rounded, size: 14),
+                      label: const Text(
+                        'Stiker & Kartu',
+                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800),
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.forest,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
                       ),
                     ),
                   ),
                 ),
               ],
             ),
-          )
-        else
-          ...jejakTrips.map((exp) {
-            return Container(
-              margin: const EdgeInsets.only(bottom: 12),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: AppColors.warmBorder),
-                boxShadow: [
-                  BoxShadow(
-                    color: AppColors.ink.withValues(alpha: 0.03),
-                    blurRadius: 8,
-                    offset: const Offset(0, 2),
-                  ),
-                ],
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Top tag & Date
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                          decoration: BoxDecoration(
-                            color: AppColors.forest.withValues(alpha: 0.09),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Text(
-                            exp.category,
-                            style: const TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.forest,
-                            ),
-                          ),
-                        ),
-                        Text(
-                          exp.tripDate,
-                          style: const TextStyle(
-                            fontSize: 11,
-                            color: AppColors.muted,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-
-                  // Title & Destination
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(14, 6, 14, 8),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          exp.title,
-                          style: const TextStyle(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.ink,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Row(
-                          children: [
-                            const Icon(Icons.place_rounded, size: 12, color: AppColors.forest),
-                            const SizedBox(width: 3),
-                            Expanded(
-                              child: Text(
-                                '${exp.destinationName}, ${exp.cityRegency}',
-                                style: const TextStyle(
-                                  fontSize: 11,
-                                  color: AppColors.forest,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-
-                  // 3 Blok Info Jejak WISGO
-                  Container(
-                    margin: const EdgeInsets.symmetric(horizontal: 14),
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: AppColors.cream,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceAround,
-                      children: [
-                        _buildMiniExpMetric('Stempel', '#${exp.stampNumber}'),
-                        _buildMiniExpDivider(),
-                        _buildMiniExpMetric('Progres', '${exp.visitedCount}/${exp.totalDestinations} Destinasi'),
-                        _buildMiniExpDivider(),
-                        _buildMiniExpMetric('Gelar', exp.levelTitle),
-                      ],
-                    ),
-                  ),
-
-                  // Lencana Pills
-                  if (exp.achievements.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(14, 8, 14, 0),
-                      child: Wrap(
-                        spacing: 6,
-                        runSpacing: 4,
-                        children: exp.achievements.map((ach) {
-                          return Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                            decoration: BoxDecoration(
-                              color: ach.ribbonColor.withValues(alpha: 0.1),
-                              borderRadius: BorderRadius.circular(6),
-                              border: Border.all(color: ach.ribbonColor.withValues(alpha: 0.3)),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(ach.icon, size: 11, color: ach.ribbonColor),
-                                const SizedBox(width: 3),
-                                Text(
-                                  ach.title,
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                const SizedBox(width: 3),
-                                Text(
-                                  ach.title,
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w700,
-                                    color: ach.ribbonColor,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          );
-                        }).toList(),
-                      ),
-                    ),
-
-                  const SizedBox(height: 10),
-
-                  // 2 Action Buttons
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: MouseRegion(
-                            cursor: SystemMouseCursors.click,
-                            child: OutlinedButton.icon(
-                              onPressed: () => _openTravelExperienceDetailModal(exp),
-                              icon: const Icon(Icons.info_outline_rounded, size: 14),
-                              label: const Text(
-                                'Detail Jejak',
-                                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800),
-                              ),
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: AppColors.forest,
-                                side: const BorderSide(color: AppColors.forest),
-                                padding: const EdgeInsets.symmetric(vertical: 8),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: MouseRegion(
-                            cursor: SystemMouseCursors.click,
-                            child: ElevatedButton.icon(
-                              onPressed: () => _openTravelShareCardModal(exp),
-                              icon: const Icon(Icons.share_rounded, size: 14),
-                              label: const Text(
-                                'Stiker & Kartu',
-                                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800),
-                              ),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: AppColors.forest,
-                                foregroundColor: Colors.white,
-                                padding: const EdgeInsets.symmetric(vertical: 8),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            );
-          }),
-      ],
+          ),
+        ],
+      ),
     );
   }
 
