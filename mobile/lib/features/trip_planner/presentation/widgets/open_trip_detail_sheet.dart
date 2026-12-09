@@ -69,11 +69,7 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
     }
   }
 
-  bool get _isHost {
-    return _currentTrip.isCreatedByCurrentUser ||
-        (ApiConfig.isAuthenticated &&
-            _currentTrip.userId == ApiConfig.currentUserId);
-  }
+  bool get _isHost => _currentTrip.isCurrentUserHost;
 
   bool get _hasJoined {
     return _currentTrip.isCurrentUserJoined ||

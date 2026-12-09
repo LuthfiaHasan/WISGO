@@ -262,14 +262,6 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
       'eventId': 'ev_harau',
     },
     {
-      'id': 'notif_2',
-      'title': 'Permintaan Trip Go Disetujui!',
-      'message': 'Host telah menerima permohonan Anda untuk bergabung di Eksplor Harau Camp. Tautan WhatsApp Group kini dapat diakses.',
-      'time': '1 jam lalu',
-      'isRead': false,
-      'type': 'opentrip',
-    },
-    {
       'id': 'notif_3',
       'title': 'Lencana Paspor Digital Terbuka',
       'message': 'Selamat! Anda telah melakukan check-in GPS di Nagari Pariangan dan mendapatkan Lencana Resmi.',
@@ -1202,22 +1194,27 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
         if (_activeTabIndex == 4) {
           _activeTabIndex = 0;
         }
-        // Sembunyikan daftar simpanan di tampilan Mode Tamu; data di database cloud tetap utuh
+        // Sembunyikan daftar simpanan & seluruh state sesi lama di Mode Tamu; data cloud tetap utuh
         _savedIds.clear();
         _joinedOpenTripIds.clear();
         _userOpenTripPayments.clear();
+        TripETicketStore.instance.clear();
+        _appNotifications.removeWhere(
+          (n) => n['type'] == 'eticket' || n['type'] == 'readiness',
+        );
         _activeOpenTrips = [
           for (final trip in _activeOpenTrips)
-            trip.copyWith(
-              isCurrentUserJoined: false,
-              isRegisteredAndPaid: false,
-              paidBookingCode: '',
-              isCreatedByCurrentUser: false,
-              isScheduleReviewed: false,
-              isReadinessFinalized: false,
-              isTripCompleted: false,
-              hasReviewedOrganizer: false,
-            ),
+            if (trip.verificationStatus == TripVerificationStatus.approved)
+              trip.copyWith(
+                isCurrentUserJoined: false,
+                isRegisteredAndPaid: false,
+                paidBookingCode: '',
+                isCreatedByCurrentUser: false,
+                isScheduleReviewed: false,
+                isReadinessFinalized: false,
+                isTripCompleted: false,
+                hasReviewedOrganizer: false,
+              ),
         ];
       }
     });
@@ -1952,6 +1949,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                       : trip.pricePerPerson * payment.seats,
                   paymentMethod: payment.paymentMethod,
                   paymentQrCode: payment.qrTicketCode,
+                  escrowStatus: payment.status,
                   issuedAt: payment.paidAt ?? DateTime.now(),
                 ),
                 notify: false,
@@ -1982,6 +1980,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
           } else if (!ApiConfig.isAuthenticated) {
             _joinedOpenTripIds.clear();
             _userOpenTripPayments.clear();
+            TripETicketStore.instance.clear();
           }
         });
         if (showFeedback) {
@@ -4067,7 +4066,12 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
             }
           });
         },
-        onTripsChanged: () => setState(() {}),
+        onTripsChanged: () {
+          if (mounted) setState(() {});
+          if (!_isOfflineMode && ApiConfig.isAuthenticated) {
+            unawaited(_fetchOpenTripsFromBackend());
+          }
+        },
       ),
     );
   }
@@ -4200,30 +4204,6 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                                   ),
                                 ),
                               ],
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          Tooltip(
-                            message: 'Atur & Kelola Open Trip',
-                            child: InkWell(
-                              mouseCursor: SystemMouseCursors.click,
-                              onTap: _openOrganizerHubModal,
-                              borderRadius: BorderRadius.circular(20),
-                              child: Container(
-                                width: 32,
-                                height: 32,
-                                decoration: BoxDecoration(
-                                  color: AppColors.forest,
-                                  shape: BoxShape.circle,
-                                  border: Border.all(color: AppColors.sageBorder),
-                                ),
-                                alignment: Alignment.center,
-                                child: const Icon(
-                                  Icons.manage_accounts_rounded,
-                                  size: 16,
-                                  color: AppColors.cream,
-                                ),
-                              ),
                             ),
                           ),
                         ],
@@ -4364,6 +4344,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                       return OpenTripCard(
                         trip: trip,
                         isOrganizerView: true,
+                        isOfflineMode: _isOfflineMode,
                         onTripEdited: (updated) {
                           setState(() {
                             final idx = _activeOpenTrips
@@ -4380,18 +4361,20 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                             _activeOpenTrips.removeWhere((t) => t.id == deletedId);
                           });
                         },
-                        onSimulateAdminApprove: () {
-                          setState(() {
-                            trip.verificationStatus =
-                                TripVerificationStatus.approved;
-                          });
-                          OrganizerNotificationBridge.emit(
-                            tripId: trip.id,
-                            tripTitle: trip.title,
-                            approved: true,
-                          );
-                          _syncReadinessReminderNotifications();
-                        },
+                        onSimulateAdminApprove: (kDebugMode && _isOfflineMode)
+                            ? () {
+                                setState(() {
+                                  trip.verificationStatus =
+                                      TripVerificationStatus.approved;
+                                });
+                                OrganizerNotificationBridge.emit(
+                                  tripId: trip.id,
+                                  tripTitle: trip.title,
+                                  approved: true,
+                                );
+                                _syncReadinessReminderNotifications();
+                              }
+                            : null,
                         onOpenDestination360: () {
                           final matched =
                               _findDestinationForTrip(trip.singleDestination);
@@ -11268,15 +11251,19 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                                     vertical: 2,
                                   ),
                                   decoration: BoxDecoration(
-                                    color: AppColors.successBg,
+                                    color: t.normalizedEscrowStatus == 'REFUNDED'
+                                        ? AppColors.dangerBg
+                                        : AppColors.successBg,
                                     borderRadius: BorderRadius.circular(999),
                                   ),
-                                  child: const Text(
-                                    'LUNAS',
+                                  child: Text(
+                                    t.shortStatusLabel,
                                     style: TextStyle(
                                       fontSize: 11,
                                       fontWeight: FontWeight.w800,
-                                      color: AppColors.success,
+                                      color: t.normalizedEscrowStatus == 'REFUNDED'
+                                          ? AppColors.danger
+                                          : AppColors.success,
                                     ),
                                   ),
                                 ),

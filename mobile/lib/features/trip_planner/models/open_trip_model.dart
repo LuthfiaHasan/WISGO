@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/network/api_config.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../fair_price/data/models/fair_price_tariff_model.dart';
 
@@ -910,6 +911,12 @@ class OpenTripItem {
   final String id;
   final String hostUserId;
   String get userId => hostUserId;
+
+  bool get isCurrentUserHost =>
+      isCreatedByCurrentUser ||
+      (ApiConfig.isAuthenticated &&
+          hostUserId.isNotEmpty &&
+          hostUserId == ApiConfig.currentUserId);
   final String destinationId;
   final String contactWa;
   final bool isLive;
@@ -1267,7 +1274,7 @@ class OpenTripItem {
       id: tripId,
       hostUserId: hostId,
       destinationId: destId.isNotEmpty ? destId : (matchedDest?.id ?? ''),
-      contactWa: contactWa.isNotEmpty ? contactWa : '0812-7578-953',
+      contactWa: contactWa,
       isLive: true,
       isCurrentUserJoined: effectiveJoined,
       isRegisteredAndPaid: effectiveJoined,

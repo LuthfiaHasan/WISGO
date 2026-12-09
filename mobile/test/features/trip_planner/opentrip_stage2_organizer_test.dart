@@ -106,7 +106,13 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(find.text('Buat Open Trip & Ajukan Verifikasi'));
+        // Guest tidak boleh melihat status menyesatkan "Belum Mengajukan" atau "(0)"
+        expect(find.text('MODE TAMU'), findsOneWidget);
+        expect(find.text('Kelola atau Buat Open Trip'), findsOneWidget);
+        expect(find.text('Belum Mengajukan'), findsNothing);
+        expect(find.textContaining('Daftar Open Trip yang Anda Kelola'), findsNothing);
+
+        await tester.tap(find.text('Masuk untuk Kelola / Buat Open Trip'));
         await tester.pumpAndSettle();
 
         expect(find.byType(AuthGuardDialog), findsOneWidget);
@@ -573,6 +579,16 @@ void main() {
           jobdeskList: const [],
           packingList: const [],
           messages: const [],
+        );
+
+        ApiConfig.setAuthSession(
+          token: 'jwt-verified-host',
+          user: const UserProfile(
+            id: 'usr-host-verified',
+            phoneNumber: '628127578953',
+            fullName: 'Rahmat Hidayat',
+            role: 'tourist',
+          ),
         );
 
         await tester.pumpWidget(

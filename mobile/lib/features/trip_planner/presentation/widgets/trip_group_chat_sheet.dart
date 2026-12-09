@@ -3,17 +3,16 @@ import '../../../../core/network/api_client.dart';
 import '../../../../core/network/api_config.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_tokens.dart';
+import '../../../../core/widgets/auth_guard_dialog.dart';
 import '../../models/open_trip_model.dart';
 
 /// Cek apakah user saat ini berhak mengakses Grup Chat Trip Go (Sudah Daftar & Bayar atau Host)
 bool canUserAccessTripGroupChat(OpenTripItem trip) {
-  final isHost =
-      ApiConfig.isAuthenticated && trip.userId == ApiConfig.currentUserId;
-  return trip.isRegisteredAndPaid || isHost;
+  return trip.isRegisteredAndPaid || trip.isCurrentUserHost;
 }
 
 /// Gatekeeper: Membuka Grup Chat HANYA jika sudah Daftar & Bayar (atau Host).
-/// Jika belum, menampilkan Pop-up Kunci & tombol langsung menuju "Daftar & Bayar".
+/// Jika belum login, arahkan ke AuthGuard lebih dulu (bukan langsung menyuruh Daftar & Bayar).
 Future<void> openTripGroupChatGuarded(
   BuildContext context, {
   required OpenTripItem trip,
@@ -25,6 +24,28 @@ Future<void> openTripGroupChatGuarded(
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (_) => TripGroupChatSheet(trip: trip),
+    );
+    return;
+  }
+
+  if (!ApiConfig.isAuthenticated) {
+    AuthGuard.check(
+      context,
+      featureName: 'Grup Chat Trip Go',
+      requireCompleteProfile: false,
+      onAuthenticated: () {
+        if (!context.mounted) return;
+        if (canUserAccessTripGroupChat(trip)) {
+          showModalBottomSheet(
+            context: context,
+            isScrollControlled: true,
+            backgroundColor: Colors.transparent,
+            builder: (_) => TripGroupChatSheet(trip: trip),
+          );
+        } else {
+          onProceedToDaftarAndBayar();
+        }
+      },
     );
     return;
   }
