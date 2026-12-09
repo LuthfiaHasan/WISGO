@@ -92,6 +92,28 @@ type SortColumn = 'name' | 'city_regency' | 'checkin_radius';
 type SortDirection = 'ascending' | 'descending';
 type EditorTabKey = 'A' | 'B' | 'C';
 
+// 6 Opsi Multi-Pilih Akses Kendaraan (Sinkron 1:1 dengan Mobile usul_destinasi_sheet.dart commit 1dc58b0)
+const MOBILE_VEHICLE_ACCESS_OPTIONS = [
+  'Motor',
+  'Mobil Pribadi',
+  'Minibus / HiAce',
+  'Bus Pariwisata',
+  'Jalan Kaki',
+  'Perahu / Boat',
+] as const;
+
+function parseVehicleAccessTokens(raw?: string): string[] {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return [];
+  const lower = trimmed.toLowerCase();
+  if (lower === 'mobil ok') return ['Motor', 'Mobil Pribadi', 'Minibus / HiAce'];
+  if (lower === 'hanya motor') return ['Motor'];
+  return trimmed
+    .split(',')
+    .map((part) => part.trim())
+    .filter(Boolean);
+}
+
 const collator = new Intl.Collator('id', {
   numeric: true,
   sensitivity: 'base',
@@ -560,7 +582,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
       medan_indicator: {
         id: `med-${newId}`,
         destination_id: newId,
-        vehicle_access: 'Mobil OK',
+        vehicle_access: 'Motor, Mobil Pribadi',
         trekking_level: 'Mudah (Datar)',
         facilities_list: defaultFacilities,
         facilities: summarizeFacilitiesList(defaultFacilities),
@@ -2053,7 +2075,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                   </div>
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div className="bg-white p-5 rounded-2xl border border-[#CFD8BE] space-y-2">
+                    <div className="bg-white p-5 rounded-2xl border border-[#CFD8BE] space-y-2.5">
                       <label
                         htmlFor="medan-vehicle"
                         className="text-xs font-extrabold uppercase text-[#234B24] flex items-center gap-2"
@@ -2063,26 +2085,70 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                           alt=""
                           className="w-5 h-5 object-contain shrink-0"
                         />
-                        1. Akses Kendaraan
+                        1. Akses Kendaraan (Multi-Pilih Sinkron Mobile)
                       </label>
-                      <select
-                        id="medan-vehicle"
-                        value={editingDest.medan_indicator?.vehicle_access || 'Mobil OK'}
-                        onChange={(e) =>
+                      {(() => {
+                        const currentRaw = editingDest.medan_indicator?.vehicle_access || '';
+                        const selectedTokens = parseVehicleAccessTokens(currentRaw);
+                        const toggleOption = (opt: string) => {
+                          const hasOpt = selectedTokens.some(
+                            (t) => t.toLowerCase() === opt.toLowerCase()
+                          );
+                          const nextTokens = hasOpt
+                            ? selectedTokens.filter((t) => t.toLowerCase() !== opt.toLowerCase())
+                            : [...selectedTokens, opt];
                           setEditingDest({
                             ...editingDest,
                             medan_indicator: {
                               ...editingDest.medan_indicator!,
-                              vehicle_access: e.target.value,
+                              vehicle_access: nextTokens.join(', '),
                             },
-                          })
-                        }
-                        className="w-full min-h-[46px] px-3.5 py-2 rounded-xl bg-[#F6F3EC] border border-[#767676] text-sm font-bold"
-                      >
-                        <option value="Mobil OK">Mobil OK (Roda Empat &amp; Bus Pariwisata)</option>
-                        <option value="Hanya Motor">Hanya Motor (Jalur Sempit / Tanjakan)</option>
-                        <option value="Jalan Kaki">Jalan Kaki (Trek Khusus)</option>
-                      </select>
+                          });
+                        };
+                        return (
+                          <>
+                            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Pilih akses kendaraan">
+                              {MOBILE_VEHICLE_ACCESS_OPTIONS.map((opt) => {
+                                const isActive = selectedTokens.some(
+                                  (t) => t.toLowerCase() === opt.toLowerCase()
+                                );
+                                return (
+                                  <button
+                                    key={opt}
+                                    type="button"
+                                    aria-pressed={isActive}
+                                    onClick={() => toggleOption(opt)}
+                                    className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition ${
+                                      isActive
+                                        ? 'bg-[#234B24] text-white border-[#234B24] shadow-xs'
+                                        : 'bg-[#F6F3EC] text-[#4A5248] border-[#CFD8BE] hover:border-[#234B24]/40'
+                                    }`}
+                                  >
+                                    {isActive ? '✓ ' : '+ '}
+                                    {opt}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                            <input
+                              id="medan-vehicle"
+                              type="text"
+                              value={currentRaw}
+                              onChange={(e) =>
+                                setEditingDest({
+                                  ...editingDest,
+                                  medan_indicator: {
+                                    ...editingDest.medan_indicator!,
+                                    vehicle_access: e.target.value,
+                                  },
+                                })
+                              }
+                              placeholder="Contoh: Motor, Mobil Pribadi, Minibus / HiAce"
+                              className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] text-xs font-bold text-[#1B1F1A]"
+                            />
+                          </>
+                        );
+                      })()}
                     </div>
 
                     <div className="bg-white p-5 rounded-2xl border border-[#CFD8BE] space-y-2">

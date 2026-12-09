@@ -98,6 +98,34 @@ const SUMBAR_SHARE_PRESET_PHOTOS = [
   },
 ] as const;
 
+// 3 Tingkatan Tier Kontributor WISGO (Sinkron 1:1 dengan FE-2 gamification_model.dart commit 9786560)
+const CONTRIBUTOR_TIERS_3 = [
+  {
+    tier: 1,
+    name: 'Kontributor Pemula',
+    rangeLabel: '0 – 2 Kontribusi',
+    badgeColor: '#234B24',
+    description:
+      'Baru mulai berkontribusi mengusulkan lokasi, foto destinasi, atau info kondisi lapangan.',
+  },
+  {
+    tier: 2,
+    name: 'Kontributor Aktif',
+    rangeLabel: '3 – 7 Kontribusi',
+    badgeColor: '#2563EB',
+    description:
+      'Rutin memperkaya foto per destinasi, usulan hidden gem, dan laporan lapangan terverifikasi.',
+  },
+  {
+    tier: 3,
+    name: 'Kontributor Utama',
+    rangeLabel: '8+ Kontribusi',
+    badgeColor: '#D97706',
+    description:
+      'Kontributor terpercaya & kurator utama rekomendasi wisata Sumatera Barat.',
+  },
+] as const;
+
 function getContributorMetrics(user: UserProfileExperience | null) {
   const proposedCount = Math.max(0, Number(user?.approved_proposals ?? 0) || 0);
   const reviewAndReportCount = Math.max(0, Number(user?.review_report_count ?? 0) || 0);
@@ -109,10 +137,10 @@ function getContributorMetrics(user: UserProfileExperience | null) {
   const tierLabel =
     user?.contributor_tier ||
     (totalContrib >= 8
-      ? 'Duta Nagari Sumbar'
+      ? 'Kontributor Utama'
       : totalContrib >= 3
       ? 'Kontributor Aktif'
-      : 'Kontributor Perintis');
+      : 'Kontributor Pemula');
   return {
     proposedCount,
     reviewAndReportCount,
@@ -1505,6 +1533,43 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
                     </div>
                   ))}
                 </div>
+
+                {/* 3 TIER KONTRIBUTOR WISGO (Sistem Tier 5+3 Sinkron FE-2 9786560) */}
+                <div className="pt-4 border-t border-[#234B24]/10 space-y-3">
+                  <div>
+                    <h3 className="text-sm font-extrabold text-[#1B1F1A] flex items-center gap-2">
+                      <HeartHandshake className="w-4 h-4 text-[#F26B4B]" />
+                      <span>3 Tingkatan Tier Kontributor (Sistem Tier 5+3 Mobile)</span>
+                    </h3>
+                    <p className="text-xs text-[#4A5248] mt-0.5">
+                      Terpisah dari 5 Level Penjelajah: dihitung dari total usulan destinasi, ulasan/laporan lapangan, dan foto kontribusi terverifikasi.
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                    {CONTRIBUTOR_TIERS_3.map((ct) => (
+                      <div
+                        key={ct.tier}
+                        className="p-4 rounded-2xl border border-[#CFD8BE] bg-[#F6F3EC]/70 space-y-2"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span
+                            className="px-2.5 py-0.5 rounded-full text-[10px] font-black text-white"
+                            style={{ backgroundColor: ct.badgeColor }}
+                          >
+                            TIER {ct.tier}
+                          </span>
+                          <span className="font-mono text-[11px] font-extrabold text-[#234B24]">
+                            {ct.rangeLabel}
+                          </span>
+                        </div>
+                        <div className="text-sm font-black text-[#1B1F1A]">{ct.name}</div>
+                        <p className="text-[11px] text-[#4A5248] leading-relaxed">
+                          {ct.description}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
               </section>
 
               {/* PANEL PASPOR DIGITAL MINANG (10 SPOT RESMI) */}
@@ -1716,6 +1781,11 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
                                 {user.is_google_auth && (
                                   <span className="px-1.5 py-0.5 rounded text-[9px] font-black bg-blue-100 text-blue-700 inline-flex items-center gap-0.5">
                                     <Shield className="w-2.5 h-2.5" /> Terverifikasi
+                                  </span>
+                                )}
+                                {user.deletion_scheduled_at && (
+                                  <span className="px-1.5 py-0.5 rounded text-[9px] font-black bg-amber-100 text-amber-800">
+                                    Jadwal Hapus 7 Hari
                                   </span>
                                 )}
                               </div>

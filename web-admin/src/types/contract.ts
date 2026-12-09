@@ -152,7 +152,16 @@ export interface Category {
 // ============================================================================
 // 2. KESIAPAN MEDAN 4 INDIKATOR (indikator_medan — Sinkron FE-1 & FE-2)
 // ============================================================================
-export type VehicleAccessLevel = 'Mobil OK' | 'Hanya Motor' | 'Jalan Kaki' | string;
+export type VehicleAccessLevel =
+  | 'Motor'
+  | 'Mobil Pribadi'
+  | 'Minibus / HiAce'
+  | 'Bus Pariwisata'
+  | 'Jalan Kaki'
+  | 'Perahu / Boat'
+  | 'Mobil OK'
+  | 'Hanya Motor'
+  | string;
 export type TrekkingLevel = 'Mudah (Datar)' | 'Sedang' | 'Ekstrem (Curam)' | string;
 export type FacilitiesLevel = 'Toilet, Musala & Parkir Lengkap' | 'Terbatas' | 'Belum Ada' | string;
 export type GuideNeedLevel = 'Mandiri' | 'Disarankan' | 'Wajib Pemandu Lokal' | string;
@@ -753,6 +762,8 @@ export interface UserProfileExperience {
   hosted_trips_count?: number;
   contributor_tier?: string;
   origin?: string;
+  deletion_scheduled_at?: string | null;
+  deleted_at?: string | null;
   total_trips: number;
   total_xp: number;
   last_active_at: string;
