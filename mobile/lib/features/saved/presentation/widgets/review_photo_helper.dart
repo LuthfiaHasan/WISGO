@@ -24,15 +24,26 @@ bool isReviewPhotoDataUri(String? raw) {
   return false;
 }
 
+/// Cache LRU kecil agar data URI base64 tidak di-decode ulang setiap rebuild UI.
+final Map<String, Uint8List> _decodedReviewPhotoCache = <String, Uint8List>{};
+const int _kMaxDecodedReviewPhotoCacheEntries = 30;
+
 /// Mendekode data URI gambar (JPEG/PNG/WebP) secara aman; mengembalikan null bila tidak valid/korup
 Uint8List? decodeReviewPhotoDataUri(String? raw) {
   if (!isReviewPhotoDataUri(raw)) return null;
   final trimmed = raw!.trim();
+  final cached = _decodedReviewPhotoCache[trimmed];
+  if (cached != null) return cached;
   final commaIndex = trimmed.indexOf(',');
   if (commaIndex < 0 || commaIndex + 1 >= trimmed.length) return null;
   try {
     final bytes = base64Decode(trimmed.substring(commaIndex + 1).trim());
-    return bytes.isEmpty ? null : bytes;
+    if (bytes.isEmpty) return null;
+    if (_decodedReviewPhotoCache.length >= _kMaxDecodedReviewPhotoCacheEntries) {
+      _decodedReviewPhotoCache.remove(_decodedReviewPhotoCache.keys.first);
+    }
+    _decodedReviewPhotoCache[trimmed] = bytes;
+    return bytes;
   } catch (_) {
     return null;
   }

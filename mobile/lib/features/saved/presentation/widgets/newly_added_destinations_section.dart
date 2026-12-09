@@ -67,6 +67,7 @@ class _NewlyAddedDestinationsSectionState
     if (_isAutomatedWidgetTest || widget.items.length <= 1) return;
     _autoSlideTimer = Timer.periodic(const Duration(seconds: 4), (_) {
       if (!mounted ||
+          !TickerMode.of(context) ||
           _isUserInteracting ||
           !_pageController.hasClients ||
           widget.items.length <= 1) {

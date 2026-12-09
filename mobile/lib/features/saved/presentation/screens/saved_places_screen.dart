@@ -178,6 +178,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
   // 0 = Daerah (Explore), 1 = Tersimpan (Saved), 2 = Tarif Resmi (Barometer)
   late int _activeTabIndex;
   int _profileSubTabIndex = 0;
+  final Set<int> _mountedTabs = <int>{};
   late bool _isOfflineMode;
 
   // View 0: Explore Region, Nature Type, Search & Sort
@@ -2097,22 +2098,43 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                     onRetry: () => setState(() => _isOfflineMode = false),
                   ),
 
-                // Active Main View (5 Tabs: Beranda, Trip Go, Check-In, Peta, Profil)
+                // Active Main View (Lazy-mounted 5 Tabs: Beranda, Trip Go, Check-In, Peta, Profil)
                 Expanded(
-                  child: IndexedStack(
-                    index: _activeTabIndex.clamp(0, _navItems.length - 1),
-                    children: [
-                      _buildExploreView(),
-                      _buildOpenTripView(),
-                      QrScannerSheet(
-                        embedded: true,
-                        onNavigateToProfile: () {
-                          setState(() => _activeTabIndex = 4);
-                        },
-                      ),
-                      _buildPetaView(),
-                      _buildProfileView(),
-                    ],
+                  child: Builder(
+                    builder: (_) {
+                      final safeTabIndex =
+                          _activeTabIndex.clamp(0, _navItems.length - 1);
+                      _mountedTabs.add(safeTabIndex);
+                      return IndexedStack(
+                        index: safeTabIndex,
+                        children: [
+                          TickerMode(
+                            enabled: safeTabIndex == 0,
+                            child: _mountedTabs.contains(0)
+                                ? _buildExploreView()
+                                : const SizedBox.shrink(),
+                          ),
+                          _mountedTabs.contains(1)
+                              ? _buildOpenTripView()
+                              : const SizedBox.shrink(),
+                          // Mount QrScannerSheet only while active so camera stops off-tab.
+                          safeTabIndex == 2
+                              ? QrScannerSheet(
+                                  embedded: true,
+                                  onNavigateToProfile: () {
+                                    setState(() => _activeTabIndex = 4);
+                                  },
+                                )
+                              : const SizedBox.shrink(),
+                          _mountedTabs.contains(3)
+                              ? _buildPetaView()
+                              : const SizedBox.shrink(),
+                          _mountedTabs.contains(4)
+                              ? _buildProfileView()
+                              : const SizedBox.shrink(),
+                        ],
+                      );
+                    },
                   ),
                 ),
               ],
@@ -2613,9 +2635,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
             final item = items[idx];
             return ClipRRect(
               borderRadius: BorderRadius.circular(16),
-              child: BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-                child: Material(
+              child: Material(
                   color: Colors.transparent,
                   child: InkWell(
                     onTap: () {
@@ -2688,7 +2708,6 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                     ),
                   ),
                 ),
-              ),
             );
           },
         ),
@@ -2765,9 +2784,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                           children: [
                         ClipRRect(
                           borderRadius: BorderRadius.circular(18),
-                          child: BackdropFilter(
-                            filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-                            child: Container(
+                          child: Container(
                               width: 54,
                               height: 54,
                               decoration: BoxDecoration(
@@ -2795,7 +2812,6 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                               alignment: Alignment.center,
                               child: _buildServiceCategoryIcon(item, size: 36),
                             ),
-                          ),
                         ),
                             if (item['showDotBadge'] == true)
                               Positioned(
@@ -3370,9 +3386,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
               toolbarHeight: 64,
               titleSpacing: 16,
               flexibleSpace: ClipRect(
-                child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-                  child: Container(
+                child: Container(
                     decoration: BoxDecoration(
                       color: AppColors.cream.withValues(alpha: 0.82),
                       border: Border(
@@ -3383,7 +3397,6 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                       ),
                     ),
                   ),
-                ),
               ),
               title: Row(
                 children: [
@@ -3984,9 +3997,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
             ),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(18),
-              child: BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-                child: Material(
+              child: Material(
                   color: AppColors.forest.withValues(alpha: 0.78),
                   child: InkWell(
                     mouseCursor: SystemMouseCursors.click,
@@ -4027,7 +4038,6 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                     ),
                   ),
                 ),
-              ),
             ),
           ),
         ),
@@ -4487,9 +4497,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
             ),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(18),
-              child: BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-                child: Material(
+              child: Material(
                   color: AppColors.forest.withValues(alpha: 0.78),
                   child: InkWell(
                     mouseCursor: SystemMouseCursors.click,
@@ -4534,7 +4542,6 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                     ),
                   ),
                 ),
-              ),
             ),
           ),
         ),
@@ -6661,9 +6668,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
           children: [
             ClipRRect(
               borderRadius: BorderRadius.circular(18),
-              child: BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-                child: Container(
+              child: Container(
                   width: 54,
                   height: 54,
                   decoration: BoxDecoration(
@@ -6700,7 +6705,6 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                         )
                       : fallbackIcon(),
                 ),
-              ),
             ),
             const SizedBox(height: 6),
             Text(
