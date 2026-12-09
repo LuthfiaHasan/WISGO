@@ -85,20 +85,6 @@ func ValidatePhotoURL(photoURL string, maxDataURILen int, allowEmpty bool) error
 	return ErrPhotoInvalidFormat
 }
 
-func detectPublicImageType(data []byte) (string, string, error) {
-	mime := http.DetectContentType(data)
-	switch mime {
-	case "image/jpeg":
-		return mime, ".jpg", nil
-	case "image/png":
-		return mime, ".png", nil
-	case "image/webp":
-		return mime, ".webp", nil
-	default:
-		return "", "", ErrPhotoInvalidFormat
-	}
-}
-
 func sanitizeSubDir(raw string) string {
 	var b strings.Builder
 	for _, r := range strings.ToLower(strings.TrimSpace(raw)) {
@@ -112,8 +98,8 @@ func sanitizeSubDir(raw string) string {
 	return b.String()
 }
 
-// StorePublicPhoto menyimpan file gambar publik ke Supabase Storage (jika env dikonfigurasi)
-// atau fallback ke folder lokal `./uploads/<subDir>/` dan mengembalikan URL publik yang ringan.
+// StorePublicPhoto memvalidasi & mengompresi gambar publik (resize proporsional Catmull-Rom <=1600px,
+// hapus EXIF/GPS, tolak polyglot/SVG/bomb) lalu menyimpannya ke Supabase Storage atau `./uploads/<subDir>/`.
 func StorePublicPhoto(subDir string, rawBytes []byte) (url string, storage string, err error) {
 	if len(rawBytes) == 0 {
 		return "", "", ErrPhotoEmpty
@@ -122,9 +108,20 @@ func StorePublicPhoto(subDir string, rawBytes []byte) (url string, storage strin
 		return "", "", ErrPhotoTooLarge
 	}
 
-	mime, ext, err := detectPublicImageType(rawBytes)
-	if err != nil {
-		return "", "", err
+	cleanBytes, mime, ext, _, _, valErr := ValidateAndCompressPhoto(
+		rawBytes,
+		MaxPublicPhotoBytes,
+		DefaultMaxPhotoEdgePx,
+		DefaultPhotoJPEGQuality,
+	)
+	if valErr != nil {
+		if errors.Is(valErr, ErrMediaEmpty) {
+			return "", "", ErrPhotoEmpty
+		}
+		if errors.Is(valErr, ErrMediaTooLarge) {
+			return "", "", ErrPhotoTooLarge
+		}
+		return "", "", ErrPhotoInvalidFormat
 	}
 
 	cleanSub := sanitizeSubDir(subDir)
@@ -142,7 +139,7 @@ func StorePublicPhoto(subDir string, rawBytes []byte) (url string, storage strin
 		objectPath := fmt.Sprintf("%s/%s", cleanSub, fileName)
 		uploadURL := fmt.Sprintf("%s/storage/v1/object/%s/%s", supaURL, bucket, objectPath)
 
-		req, reqErr := http.NewRequest(http.MethodPost, uploadURL, bytes.NewReader(rawBytes))
+		req, reqErr := http.NewRequest(http.MethodPost, uploadURL, bytes.NewReader(cleanBytes))
 		if reqErr != nil {
 			return "", "", fmt.Errorf("gagal membuat request Supabase Storage: %w", reqErr)
 		}
@@ -173,7 +170,7 @@ func StorePublicPhoto(subDir string, rawBytes []byte) (url string, storage strin
 		return "", "", fmt.Errorf("gagal menyiapkan direktori upload publik: %w", mkErr)
 	}
 	fullPath := filepath.Join(targetDir, fileName)
-	if wErr := os.WriteFile(fullPath, rawBytes, 0o644); wErr != nil {
+	if wErr := os.WriteFile(fullPath, cleanBytes, 0o644); wErr != nil {
 		return "", "", fmt.Errorf("gagal menyimpan file foto publik: %w", wErr)
 	}
 

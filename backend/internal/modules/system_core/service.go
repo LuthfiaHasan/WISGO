@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/LuthfiaHasan/WISGO/backend/internal/common"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/database"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/middleware"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/models"
@@ -102,6 +103,7 @@ type Service interface {
 	ListTripChatMessages(tripID string) ([]models.TripChatMessage, int)
 	CreateTripChatMessage(tripID string, req CreateTripChatRequest) (models.TripChatMessage, SystemNotificationItem, int)
 	PurgeExpiredTripChatMessages() int
+	IsTripHost(tripID, userID string) bool
 	IsUserAuthorizedForTripChat(tripID, userID, senderRole string) bool
 	RegisterAndPayTrip(tripID string, req TripPaymentRegistrationRequest) TripPaymentRegistrationResult
 }
@@ -788,10 +790,11 @@ func (s *service) CreateTripChatMessage(tripID string, req CreateTripChatRequest
 	if role == "" {
 		role = "Peserta"
 	}
-	name := strings.TrimSpace(req.SenderName)
+	name := common.SanitizePlainText(req.SenderName, 120)
 	if name == "" {
 		name = "Wisatawan Peserta Trip"
 	}
+	cleanMessage := common.SanitizePlainText(req.Message, 2000)
 
 	createdAt := time.Now()
 	if req.CreatedAt != nil && !req.CreatedAt.IsZero() {
@@ -805,7 +808,7 @@ func (s *service) CreateTripChatMessage(tripID string, req CreateTripChatRequest
 		UserID:         uid,
 		SenderName:     name,
 		SenderRole:     role,
-		Message:        strings.TrimSpace(req.Message),
+		Message:        cleanMessage,
 		IsPinnedNotice: req.IsPinnedNotice,
 		CreatedAt:      createdAt,
 		ExpiresAt:      expiresAt,
@@ -854,11 +857,34 @@ func (s *service) CreateTripChatMessage(tripID string, req CreateTripChatRequest
 	return chatMsg, notifItem, purged
 }
 
-// IsUserAuthorizedForTripChat memvalidasi apakah user adalah Host atau Peserta yang SUDAH Daftar & Bayar (LUNAS)
-func (s *service) IsUserAuthorizedForTripChat(tripID, userID, senderRole string) bool {
-	if strings.EqualFold(strings.TrimSpace(senderRole), "Host") {
-		return true
+// IsTripHost memeriksa apakah userID adalah penyelenggara (Host) resmi trip berdasarkan database atau seed in-memory.
+func (s *service) IsTripHost(tripID, userID string) bool {
+	uid := strings.ToLower(strings.TrimSpace(userID))
+	if uid == "" {
+		return false
 	}
+	_, aliases := resolveTripChatAliases(tripID)
+
+	if db := database.GetDB(); db != nil && database.IsConnected() {
+		var hostCount int
+		err := db.QueryRow(`
+			SELECT COUNT(1)
+			FROM open_trips
+			WHERE LOWER(id) IN ($1, $2, $3)
+			  AND LOWER(user_id) = $4;
+		`, aliases[0], aliases[len(aliases)/2], aliases[len(aliases)-1], uid).Scan(&hostCount)
+		if err == nil && hostCount > 0 {
+			return true
+		}
+		return false
+	}
+
+	return uid == "usr-partner-02" || uid == "usr-host-01"
+}
+
+// IsUserAuthorizedForTripChat memvalidasi apakah user adalah Host resmi atau Peserta yang SUDAH Daftar & Bayar (LUNAS).
+// Parameter senderRole tidak lagi dipercaya mentah-mentah untuk mencegah bypass spoofing "Host".
+func (s *service) IsUserAuthorizedForTripChat(tripID, userID, _ string) bool {
 	uid := strings.ToLower(strings.TrimSpace(userID))
 	if uid == "" {
 		return false
@@ -880,7 +906,7 @@ func (s *service) IsUserAuthorizedForTripChat(tripID, userID, senderRole string)
 			FROM open_trip_payments
 			WHERE LOWER(trip_id) IN ($1, $2, $3)
 			  AND LOWER(user_id) = $4
-			  AND UPPER(payment_status) IN ('PAID', 'LUNAS', 'SETTLED', 'ESCROW_LOCKED');
+			  AND UPPER(status) IN ('PAID', 'LUNAS', 'SETTLED', 'ESCROW_LOCKED', 'RELEASED');
 		`, aliases[0], aliases[len(aliases)/2], aliases[len(aliases)-1], uid).Scan(&count)
 		if err == nil && count > 0 {
 			s.mu.Lock()
@@ -892,15 +918,20 @@ func (s *service) IsUserAuthorizedForTripChat(tripID, userID, senderRole string)
 			return true
 		}
 
-		// Cek juga apakah user adalah Host pemilik trip di open_trips
-		var hostCount int
+		// Cek apakah user tercatat di roster peserta resmi open_trip_participants
+		var partCount int
 		err = db.QueryRow(`
 			SELECT COUNT(1)
-			FROM open_trips
-			WHERE LOWER(id) IN ($1, $2, $3)
+			FROM open_trip_participants
+			WHERE LOWER(trip_id) IN ($1, $2, $3)
 			  AND LOWER(user_id) = $4;
-		`, aliases[0], aliases[len(aliases)/2], aliases[len(aliases)-1], uid).Scan(&hostCount)
-		if err == nil && hostCount > 0 {
+		`, aliases[0], aliases[len(aliases)/2], aliases[len(aliases)-1], uid).Scan(&partCount)
+		if err == nil && partCount > 0 {
+			return true
+		}
+
+		// Cek juga apakah user adalah Host pemilik trip di open_trips
+		if s.IsTripHost(tripID, uid) {
 			return true
 		}
 	}

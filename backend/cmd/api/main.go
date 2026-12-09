@@ -34,6 +34,8 @@ func setupRouter(cfg *config.Config) *gin.Engine {
 	}
 
 	r := gin.Default()
+	// Hanya percayai header proxy (X-Forwarded-For / X-Real-IP) dari reverse proxy lokal (Nginx aaPanel)
+	_ = r.SetTrustedProxies([]string{"127.0.0.1", "::1"})
 	r.Use(middleware.CORSMiddleware())
 	r.Use(middleware.SecurityHeadersAndGuardMiddleware())
 	uploadDir := strings.TrimSpace(os.Getenv("PUBLIC_UPLOAD_DIR"))

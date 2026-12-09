@@ -18,6 +18,18 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+func signTestChatToken(userID, role string) string {
+	now := time.Now()
+	tok, _ := middleware.SignHMACToken(map[string]interface{}{
+		"sub":  userID,
+		"role": role,
+		"jti":  "test-chat-" + userID,
+		"iat":  now.Unix(),
+		"exp":  now.Add(1 * time.Hour).Unix(),
+	}, "")
+	return tok
+}
+
 func setupTestRouter() *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
@@ -157,22 +169,40 @@ func TestSystemCoreSuite(t *testing.T) {
 		}
 	})
 
-	t.Run("TC-S7-07: Tabel trip_chat_messages menyimpan pesan, membuat notifikasi, dan Auto-Delete pesan > 90 hari", func(t *testing.T) {
-		// 1. Kirim pesan baru (aktif < 90 hari)
+	t.Run("TC-S7-07: Tabel trip_chat_messages menyimpan pesan, sanitasi XSS, membuat notifikasi, dan Auto-Delete pesan > 90 hari", func(t *testing.T) {
+		tokTourist1 := signTestChatToken("usr-tourist-01", "tourist")
+		tokTourist2 := signTestChatToken("usr-tourist-02", "tourist")
+
+		// 1. Kirim pesan baru (aktif < 90 hari) dengan Bearer JWT valid & payload XSS + percobaan spoof Host
 		newChatPayload := []byte(`{
 			"user_id": "usr-tourist-01",
-			"sender_name": "Doni Pratama",
-			"sender_role": "Peserta",
-			"message": "Saya sudah sampai di titik kumpul Simpang Harau!",
-			"is_pinned_notice": false
+			"sender_name": "Doni <b>Pratama</b>",
+			"sender_role": "Host",
+			"message": "Saya sudah sampai di titik kumpul <script>alert(1)</script>Simpang Harau!",
+			"is_pinned_notice": true
 		}`)
 		reqSend := httptest.NewRequest(http.MethodPost, "/api/v1/trips/trp-001/chat", bytes.NewBuffer(newChatPayload))
 		reqSend.Header.Set("Content-Type", "application/json")
+		reqSend.Header.Set("Authorization", "Bearer "+tokTourist1)
 		recSend := httptest.NewRecorder()
 		r.ServeHTTP(recSend, reqSend)
 
 		if recSend.Code != http.StatusCreated {
 			t.Fatalf("expected 201 Created on POST /trips/trp-001/chat, got %d: %s", recSend.Code, recSend.Body.String())
+		}
+		var sendRes struct {
+			ChatMessage struct {
+				SenderRole     string `json:"sender_role"`
+				Message        string `json:"message"`
+				IsPinnedNotice bool   `json:"is_pinned_notice"`
+			} `json:"chat_message"`
+		}
+		_ = json.Unmarshal(recSend.Body.Bytes(), &sendRes)
+		if sendRes.ChatMessage.SenderRole != "Peserta" || sendRes.ChatMessage.IsPinnedNotice {
+			t.Fatalf("expected non-host spoof downgraded to Peserta/unpinned, got %+v", sendRes.ChatMessage)
+		}
+		if bytes.Contains([]byte(sendRes.ChatMessage.Message), []byte("<script>")) {
+			t.Fatalf("expected XSS script tag stripped from chat message, got %q", sendRes.ChatMessage.Message)
 		}
 
 		// 2. Kirim pesan simulasi yang berumur 95 hari lalu (> 90 hari) -> harus otomatis terhapus oleh Auto-Delete 90 Hari!
@@ -186,11 +216,12 @@ func TestSystemCoreSuite(t *testing.T) {
 		}`)
 		reqExp := httptest.NewRequest(http.MethodPost, "/api/v1/trips/trp-001/chat", bytes.NewBuffer(expiredPayload))
 		reqExp.Header.Set("Content-Type", "application/json")
+		reqExp.Header.Set("Authorization", "Bearer "+tokTourist2)
 		recExp := httptest.NewRecorder()
 		r.ServeHTTP(recExp, reqExp)
 
 		if recExp.Code != http.StatusCreated {
-			t.Fatalf("expected 201 Created, got %d", recExp.Code)
+			t.Fatalf("expected 201 Created, got %d: %s", recExp.Code, recExp.Body.String())
 		}
 
 		var expRes struct {
@@ -214,55 +245,76 @@ func TestSystemCoreSuite(t *testing.T) {
 		}
 	})
 
-	t.Run("TC-S7-08: Proteksi Grup Chat hanya bagi peserta yang sudah Daftar & Bayar (403 Forbidden jika belum bayar)", func(t *testing.T) {
-		// 1. User yang BELUM daftar & bayar mencoba kirim pesan -> wajib ditolak 403 Forbidden
+	t.Run("TC-S7-08: Proteksi JWT, Anti-Spoofing Host, dan penutupan bypass /pay-and-join pada Grup Chat", func(t *testing.T) {
 		unpaidChatPayload := []byte(`{
 			"user_id": "usr-belum-bayar-99",
 			"sender_name": "Tamu Belum Bayar",
-			"sender_role": "Peserta",
+			"sender_role": "Host",
 			"message": "Halo apakah saya bisa ikut chat sebelum bayar?"
 		}`)
+
+		// 1. Tanpa Authorization Bearer -> wajib 401 Unauthorized
+		reqNoAuth := httptest.NewRequest(http.MethodPost, "/api/v1/trips/st1/chat", bytes.NewBuffer(unpaidChatPayload))
+		reqNoAuth.Header.Set("Content-Type", "application/json")
+		recNoAuth := httptest.NewRecorder()
+		r.ServeHTTP(recNoAuth, reqNoAuth)
+		if recNoAuth.Code != http.StatusUnauthorized {
+			t.Fatalf("expected 401 Unauthorized without JWT, got %d: %s", recNoAuth.Code, recNoAuth.Body.String())
+		}
+
+		// 2. JWT valid tetapi user BELUM bayar & mencoba spoof sender_role="Host" -> wajib ditolak 403 Forbidden
+		tokUnpaid := signTestChatToken("usr-belum-bayar-99", "tourist")
 		reqUnpaid := httptest.NewRequest(http.MethodPost, "/api/v1/trips/st1/chat", bytes.NewBuffer(unpaidChatPayload))
 		reqUnpaid.Header.Set("Content-Type", "application/json")
+		reqUnpaid.Header.Set("Authorization", "Bearer "+tokUnpaid)
 		recUnpaid := httptest.NewRecorder()
 		r.ServeHTTP(recUnpaid, reqUnpaid)
-
 		if recUnpaid.Code != http.StatusForbidden {
-			t.Fatalf("expected 403 Forbidden for unpaid user, got %d: %s", recUnpaid.Code, recUnpaid.Body.String())
+			t.Fatalf("expected 403 Forbidden for unpaid user spoofing Host, got %d: %s", recUnpaid.Code, recUnpaid.Body.String())
 		}
 
-		// 2. User melakukan Daftar & Bayar via POST /api/v1/trips/st1/pay-and-join
-		payPayload := []byte(`{
-			"user_id": "usr-belum-bayar-99",
-			"full_name": "Fauzan Akbar",
-			"participant_count": 1,
-			"payment_method": "QRIS",
-			"total_amount": 135000,
-			"booking_code": "TRIP-HARAU-999"
+		// 3. JWT user lain mencoba impersonate usr-tourist-01 di body -> wajib ditolak 403 Forbidden
+		spoofPayload := []byte(`{
+			"user_id": "usr-tourist-01",
+			"sender_name": "Impersonator",
+			"sender_role": "Peserta",
+			"message": "Saya menyamar jadi peserta lunas"
 		}`)
-		reqPay := httptest.NewRequest(http.MethodPost, "/api/v1/trips/st1/pay-and-join", bytes.NewBuffer(payPayload))
-		reqPay.Header.Set("Content-Type", "application/json")
-		recPay := httptest.NewRecorder()
-		r.ServeHTTP(recPay, reqPay)
-
-		if recPay.Code != http.StatusCreated {
-			t.Fatalf("expected 201 Created on POST /trips/st1/pay-and-join, got %d: %s", recPay.Code, recPay.Body.String())
+		reqSpoof := httptest.NewRequest(http.MethodPost, "/api/v1/trips/st1/chat", bytes.NewBuffer(spoofPayload))
+		reqSpoof.Header.Set("Content-Type", "application/json")
+		reqSpoof.Header.Set("Authorization", "Bearer "+tokUnpaid)
+		recSpoof := httptest.NewRecorder()
+		r.ServeHTTP(recSpoof, reqSpoof)
+		if recSpoof.Code != http.StatusForbidden {
+			t.Fatalf("expected 403 Forbidden for mismatched user_id, got %d: %s", recSpoof.Code, recSpoof.Body.String())
 		}
 
-		// 3. Setelah LUNAS, user yang sama mengirim pesan ke Grup Chat -> wajib berhasil 201 Created
+		// 4. Jalur bypass legacy POST /api/v1/trips/st1/pay-and-join & /community/shared-trips/st1/pay-and-join harus sudah ditutup (404)
+		for _, path := range []string{"/api/v1/trips/st1/pay-and-join", "/api/v1/community/shared-trips/st1/pay-and-join"} {
+			reqBypass := httptest.NewRequest(http.MethodPost, path, bytes.NewBufferString(`{"user_id":"usr-belum-bayar-99"}`))
+			reqBypass.Header.Set("Content-Type", "application/json")
+			recBypass := httptest.NewRecorder()
+			r.ServeHTTP(recBypass, reqBypass)
+			if recBypass.Code != http.StatusNotFound {
+				t.Fatalf("expected 404 Not Found on removed bypass route %s, got %d: %s", path, recBypass.Code, recBypass.Body.String())
+			}
+		}
+
+		// 5. Peserta lunas (usr-tourist-01) dengan JWT valid -> wajib berhasil 201 Created
+		tokPaid := signTestChatToken("usr-tourist-01", "tourist")
 		paidChatPayload := []byte(`{
-			"user_id": "usr-belum-bayar-99",
-			"sender_name": "Fauzan Akbar (Saya)",
+			"user_id": "usr-tourist-01",
+			"sender_name": "Doni Pratama (Saya)",
 			"sender_role": "Peserta",
 			"message": "Alhamdulillah saya sudah daftar dan bayar, siap hadir di titik kumpul!"
 		}`)
 		reqPaid := httptest.NewRequest(http.MethodPost, "/api/v1/trips/st1/chat", bytes.NewBuffer(paidChatPayload))
 		reqPaid.Header.Set("Content-Type", "application/json")
+		reqPaid.Header.Set("Authorization", "Bearer "+tokPaid)
 		recPaid := httptest.NewRecorder()
 		r.ServeHTTP(recPaid, reqPaid)
-
 		if recPaid.Code != http.StatusCreated {
-			t.Fatalf("expected 201 Created after payment, got %d: %s", recPaid.Code, recPaid.Body.String())
+			t.Fatalf("expected 201 Created for paid user with JWT, got %d: %s", recPaid.Code, recPaid.Body.String())
 		}
 	})
 }

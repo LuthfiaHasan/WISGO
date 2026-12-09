@@ -245,8 +245,10 @@ func (s *authService) VerifyOTPSession(phone, code string, options ...string) (*
 	}
 	isNewUser := !userExists
 	if !userExists {
+		idBuf := make([]byte, 6)
+		_, _ = rand.Read(idBuf)
 		newUser := models.User{
-			ID:                fmt.Sprintf("usr-%d", time.Now().UnixNano()%1000000),
+			ID:                fmt.Sprintf("usr-%x", idBuf),
 			PhoneNumber:       normalizedPhone,
 			FullName:          finalName,
 			Role:              role,

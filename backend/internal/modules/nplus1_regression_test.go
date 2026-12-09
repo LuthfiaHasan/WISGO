@@ -469,7 +469,7 @@ func TestNoNPlus1_CommunityListAdminOpenTripsWithKYC(t *testing.T) {
 				rows = append(rows, []driver.Value{
 					fmt.Sprintf("trip-%d", i), fmt.Sprintf("usr-host-%d", i), fmt.Sprintf("Open Trip %d", i),
 					"dest-001", "Alam", "Padang - Harau", now,
-					int64(8), float64(250000), "6281200000001",
+					int64(8), int64(10), float64(250000), "6281200000001",
 					"Padang", "Jl. Sudirman", -0.94, 100.41, "https://maps.google.com",
 					"1 Hari", "Medium", "https://img",
 					[]byte("[]"), []byte("[]"), []byte("[]"),
@@ -478,7 +478,7 @@ func TestNoNPlus1_CommunityListAdminOpenTripsWithKYC(t *testing.T) {
 					now,
 				})
 			}
-			return stubResult{cols: make([]string, 27), rows: rows}
+			return stubResult{cols: make([]string, 28), rows: rows}
 		}
 		if strings.Contains(q, "from open_trip_organizer_kyc") {
 			rows := make([][]driver.Value, 0, N)
@@ -490,6 +490,27 @@ func TestNoNPlus1_CommunityListAdminOpenTripsWithKYC(t *testing.T) {
 				})
 			}
 			return stubResult{cols: make([]string, 14), rows: rows}
+		}
+		if strings.Contains(q, "from open_trip_participants") {
+			rows := make([][]driver.Value, 0, N)
+			for i := 1; i <= N; i++ {
+				rows = append(rows, []driver.Value{
+					fmt.Sprintf("trip-%d", i), fmt.Sprintf("usr-peserta-%d", i), fmt.Sprintf("Peserta %d", i),
+					"081200000001", fmt.Sprintf("OT-BK-%d", i), fmt.Sprintf("WISGO-QR-%d", i),
+					int64(1), "QRIS", float64(250000),
+					"Ibu (081299998888)", "", now,
+				})
+			}
+			return stubResult{cols: make([]string, 12), rows: rows}
+		}
+		if strings.Contains(q, "from open_trip_payments") {
+			rows := make([][]driver.Value, 0, N)
+			for i := 1; i <= N; i++ {
+				rows = append(rows, []driver.Value{
+					fmt.Sprintf("trip-%d", i), float64(250000), true, false,
+				})
+			}
+			return stubResult{cols: make([]string, 4), rows: rows}
 		}
 		t.Fatalf("query tak terduga pada ListAdminOpenTripsWithKYC: %s", query)
 		return stubResult{}
@@ -507,9 +528,12 @@ func TestNoNPlus1_CommunityListAdminOpenTripsWithKYC(t *testing.T) {
 		if item.KYC == nil || item.KYC.UserID != item.Trip.UserID {
 			t.Fatalf("item[%d] gagal mencocokkan KYC batch untuk host %s", i, item.Trip.UserID)
 		}
+		if item.EscrowAmountIDR != 250000 || len(item.Participants) != 1 {
+			t.Fatalf("item[%d] gagal mencocokkan batch escrow/participants: escrow=%.0f participants=%d", i, item.EscrowAmountIDR, len(item.Participants))
+		}
 	}
-	if got := st.count(); got != 2 {
-		t.Fatalf("N+1 terdeteksi! ListAdminOpenTripsWithKYC(N=%d) menjalankan %d query, diharapkan tepat 2 query (1 trips + 1 batch KYC)", N, got)
+	if got := st.count(); got != 4 {
+		t.Fatalf("N+1 terdeteksi! ListAdminOpenTripsWithKYC(N=%d) menjalankan %d query, diharapkan tepat 4 query O(1) (trips + batch KYC + batch escrow + batch participants)", N, got)
 	}
 	if maxC := st.maxConcurrentCursors(); maxC > 1 {
 		t.Fatalf("terdeteksi %d cursor terbuka bersamaan; diharapkan <= 1", maxC)

@@ -136,10 +136,10 @@ func (s *service) GetCommunityPlaces() ([]models.CommunityPlace, error) {
 }
 
 func (s *service) CreateSharedTrip(req CreateSharedTripRequest) (*models.SharedTrip, error) {
-	title := strings.TrimSpace(req.Title)
+	title := common.SanitizePlainText(req.Title, 200)
 	destID := strings.TrimSpace(req.DestinationID)
-	destRoute := strings.TrimSpace(req.DestinationRoute)
-	category := strings.TrimSpace(req.Category)
+	destRoute := common.SanitizePlainText(req.DestinationRoute, 250)
+	category := common.SanitizePlainText(req.Category, 100)
 
 	if title == "" {
 		return nil, errors.New("Payload tidak valid: title wajib diisi")
@@ -222,22 +222,22 @@ func (s *service) CreateSharedTrip(req CreateSharedTripRequest) (*models.SharedT
 		DepartureDate:       depDate,
 		AvailableSeats:      seats,
 		CostPerPerson:       req.CostPerPerson,
-		ContactWA:           strings.TrimSpace(req.ContactWA),
-		MeetingPointName:    strings.TrimSpace(req.MeetingPointName),
-		MeetingPointAddress: strings.TrimSpace(req.MeetingPointAddress),
+		ContactWA:           common.SanitizePlainText(req.ContactWA, 40),
+		MeetingPointName:    common.SanitizePlainText(req.MeetingPointName, 200),
+		MeetingPointAddress: common.SanitizePlainText(req.MeetingPointAddress, 500),
 		MeetingPointLat:     req.MeetingPointLat,
 		MeetingPointLng:     req.MeetingPointLng,
 		GoogleMapsURL:       strings.TrimSpace(req.GoogleMapsURL),
-		Duration:            duration,
+		Duration:            common.SanitizePlainText(duration, 80),
 		DifficultyLevel:     diffLevel,
 		CoverURL:            coverURL,
 		Includes:            req.Includes,
 		Excludes:            req.Excludes,
 		OfflineRules:        req.OfflineRules,
 		VerificationStatus:  VerificationStatusPendingAdmin,
-		HostName:            strings.TrimSpace(req.HostName),
-		HostSocialMedia:     strings.TrimSpace(req.HostSocialMedia),
-		HostExperience:      strings.TrimSpace(req.HostExperience),
+		HostName:            common.SanitizePlainText(req.HostName, 150),
+		HostSocialMedia:     common.SanitizePlainText(req.HostSocialMedia, 120),
+		HostExperience:      common.SanitizePlainText(req.HostExperience, 500),
 		CreatedAt:           time.Now(),
 	}
 
@@ -424,7 +424,7 @@ func (s *service) GetSharedTripDetail(id string) (*SharedTripDetailResponse, err
 func (s *service) UpdateSharedTrip(id string, req UpdateSharedTripRequest) (*models.SharedTrip, error) {
 	tripID := strings.TrimSpace(id)
 	uid := strings.TrimSpace(req.UserID)
-	title := strings.TrimSpace(req.Title)
+	title := common.SanitizePlainText(req.Title, 200)
 
 	if uid == "" {
 		return nil, ErrUpdateUserIDRequired
@@ -514,10 +514,10 @@ func (s *service) UpdateSharedTrip(id string, req UpdateSharedTripRequest) (*mod
 		updated.ContactWA = wa
 	}
 	if req.MeetingPointName != nil {
-		updated.MeetingPointName = strings.TrimSpace(*req.MeetingPointName)
+		updated.MeetingPointName = common.SanitizePlainText(*req.MeetingPointName, 200)
 	}
 	if req.MeetingPointAddress != nil {
-		updated.MeetingPointAddress = strings.TrimSpace(*req.MeetingPointAddress)
+		updated.MeetingPointAddress = common.SanitizePlainText(*req.MeetingPointAddress, 500)
 	}
 	if req.MeetingPointLat != nil {
 		updated.MeetingPointLat = *req.MeetingPointLat
@@ -563,10 +563,10 @@ func (s *service) CreateOpenTripPayment(tripID string, req CreateOpenTripPayment
 	payment := models.OpenTripPayment{
 		TripID:           id,
 		UserID:           uid,
-		FullName:         strings.TrimSpace(req.FullName),
-		PhoneNumber:      strings.TrimSpace(req.PhoneNumber),
-		EmergencyContact: trimEmergencyContact(req.EmergencyContact),
-		SpecialNotes:     strings.TrimSpace(req.SpecialNotes),
+		FullName:         common.SanitizePlainText(req.FullName, 150),
+		PhoneNumber:      common.SanitizePlainText(req.PhoneNumber, 40),
+		EmergencyContact: trimEmergencyContact(common.SanitizePlainText(req.EmergencyContact, 120)),
+		SpecialNotes:     common.SanitizePlainText(req.SpecialNotes, 500),
 		Seats:            seats,
 		PaymentMethod:    method,
 		Status:           PaymentStatusPending,
