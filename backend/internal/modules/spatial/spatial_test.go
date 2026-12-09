@@ -588,3 +588,21 @@ func TestSpatialSuite(t *testing.T) {
 		}
 	})
 }
+
+func TestAntaraRSS_NoDuplicateItemsOnRepeatedParse(t *testing.T) {
+	dupXML := []byte(`<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0"><channel>
+  <title>Antara Sumatera Barat</title>
+  <item><title>Festival Danau Singkarak 2026</title><link>https://sumbar.antaranews.com/berita/1</link><description>Acara wisata Sumbar.</description></item>
+  <item><title>Festival Danau Singkarak 2026</title><link>https://sumbar.antaranews.com/berita/1</link><description>Acara wisata Sumbar.</description></item>
+  <item><title>Wisata Lembah Harau Ramai Pengunjung</title><link>https://sumbar.antaranews.com/berita/2</link><description>Kunjungan meningkat.</description></item>
+</channel></rss>`)
+
+	items, err := ParseAntaraPariwisataRSS(dupXML)
+	if err != nil {
+		t.Fatalf("ParseAntaraPariwisataRSS error: %v", err)
+	}
+	if len(items) != 2 {
+		t.Fatalf("expected 2 deduplicated RSS items, got %d", len(items))
+	}
+}

@@ -1892,7 +1892,7 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
                     child: const Text(
                       'Opsional',
                       style: TextStyle(
-                        fontSize: 10.5,
+                        fontSize: 11,
                         fontWeight: FontWeight.w700,
                         color: AppColors.muted,
                       ),
