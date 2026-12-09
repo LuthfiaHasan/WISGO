@@ -1,5 +1,4 @@
-import 'dart:ui';
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../../../core/localization/app_locale.dart';
@@ -368,7 +367,7 @@ class _EditProfileScreenState extends State<EditProfileScreen>
     final chosen = await showIndonesiaRegionPickerSheet<IndonesiaProvince>(
       context,
       title: AppLocale.tr('Pilih Provinsi', 'Select Province'),
-      searchHint: AppLocale.tr('Cari nama provinsi…', 'Search province…'),
+      searchHint: AppLocale.tr('Cari nama provinsiâ€¦', 'Search provinceâ€¦'),
       items: list,
       selectedId: _selectedProvince.id,
       idOf: (p) => p.id,
@@ -406,7 +405,7 @@ class _EditProfileScreenState extends State<EditProfileScreen>
         'Pilih Kota / Kabupaten (${_selectedProvince.name})',
         'Select City / Regency (${_selectedProvince.name})',
       ),
-      searchHint: AppLocale.tr('Cari kota atau kabupaten…', 'Search city or regency…'),
+      searchHint: AppLocale.tr('Cari kota atau kabupatenâ€¦', 'Search city or regencyâ€¦'),
       items: list,
       selectedId: _selectedCity.id,
       idOf: (c) => c.id,
@@ -998,7 +997,7 @@ class _EditProfileScreenState extends State<EditProfileScreen>
 
                 const SizedBox(height: 24),
 
-                // 4. EMAIL (OPSIONAL — TANPA BADGE TERVERIFIKASI)
+                // 4. EMAIL (OPSIONAL â€” TANPA BADGE TERVERIFIKASI)
                 Text(
                   AppLocale.tr('Email (Opsional)', 'Email (Optional)'),
                   style: const TextStyle(
@@ -1026,8 +1025,8 @@ class _EditProfileScreenState extends State<EditProfileScreen>
                 const SizedBox(height: 6),
                 Text(
                   AppLocale.tr(
-                    'Opsional — untuk bukti transaksi & keamanan akun.',
-                    'Optional — for receipts & account security.',
+                    'Opsional â€” untuk bukti transaksi & keamanan akun.',
+                    'Optional â€” for receipts & account security.',
                   ),
                   style: const TextStyle(
                     fontSize: 12,
@@ -1042,7 +1041,7 @@ class _EditProfileScreenState extends State<EditProfileScreen>
 
                 const SizedBox(height: 22),
 
-                // 6. DETAIL LAINNYA (WILAYAH ASAL BERJENJANG — SMOOTH TANPA GLITCH)
+                // 6. DETAIL LAINNYA (WILAYAH ASAL BERJENJANG â€” SMOOTH TANPA GLITCH)
                 Material(
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(16),
@@ -1158,9 +1157,7 @@ class _EditProfileScreenState extends State<EditProfileScreen>
             right: 0,
             bottom: 0,
             child: ClipRect(
-              child: BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-                child: Container(
+              child: Container(
                   decoration: BoxDecoration(
                     color: AppColors.cream.withValues(alpha: 0.84),
                     border: Border(
@@ -1233,7 +1230,6 @@ class _EditProfileScreenState extends State<EditProfileScreen>
                     ),
                   ),
                 ),
-              ),
             ),
           ),
         ],
@@ -1355,8 +1351,7 @@ class WisgoProfileAvatar extends StatelessWidget {
           height: size,
           fit: BoxFit.cover,
           filterQuality: FilterQuality.medium,
-          errorBuilder: (_, __, ___) => _buildFallback3DSilhouette(),
-        ),
+          errorBuilder: (_, __, ___) => _buildFallback3DSilhouette(), cacheWidth: 800),
       ),
     );
   }

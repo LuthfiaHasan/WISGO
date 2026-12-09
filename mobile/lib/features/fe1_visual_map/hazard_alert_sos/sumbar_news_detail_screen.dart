@@ -1,5 +1,4 @@
-import 'dart:convert';
-import 'dart:ui';
+﻿import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
@@ -111,15 +110,15 @@ class _SumbarNewsDetailScreenState extends State<SumbarNewsDetailScreen> {
         .replaceAll('&amp;', '&')
         .replaceAll('&quot;', '"')
         .replaceAll('&#34;', '"')
-        .replaceAll('&ldquo;', '“')
-        .replaceAll('&rdquo;', '”')
-        .replaceAll('&lsquo;', '‘')
-        .replaceAll('&rsquo;', '’')
+        .replaceAll('&ldquo;', 'â€œ')
+        .replaceAll('&rdquo;', 'â€')
+        .replaceAll('&lsquo;', 'â€˜')
+        .replaceAll('&rsquo;', 'â€™')
         .replaceAll('&#39;', "'")
         .replaceAll('&apos;', "'")
-        .replaceAll('&ndash;', '–')
-        .replaceAll('&mdash;', '—')
-        .replaceAll('&hellip;', '…')
+        .replaceAll('&ndash;', 'â€“')
+        .replaceAll('&mdash;', 'â€”')
+        .replaceAll('&hellip;', 'â€¦')
         .replaceAll('&lt;', '<')
         .replaceAll('&gt;', '>');
   }
@@ -211,8 +210,8 @@ class _SumbarNewsDetailScreenState extends State<SumbarNewsDetailScreen> {
     if (raw.isEmpty) return const [];
 
     // Jika pratinjau RSS terpotong di tengah kalimat ("..."), rapikan agar tidak tampak rusak
-    if (raw.endsWith('...') || raw.endsWith('…')) {
-      final cleaned = raw.replaceFirst(RegExp(r'(\.\.\.|…)+\s*$'), '').trim();
+    if (raw.endsWith('...') || raw.endsWith('â€¦')) {
+      final cleaned = raw.replaceFirst(RegExp(r'(\.\.\.|â€¦)+\s*$'), '').trim();
       final lastPeriod = cleaned.lastIndexOf('.');
       if (lastPeriod > 40) {
         raw = cleaned.substring(0, lastPeriod + 1);
@@ -262,7 +261,7 @@ class _SumbarNewsDetailScreenState extends State<SumbarNewsDetailScreen> {
   }
 
   String _formatPublishedTime(String publishedAt) {
-    final cleaned = publishedAt.split('•').first.trim();
+    final cleaned = publishedAt.split('â€¢').first.trim();
     if (cleaned.isEmpty) return 'Hari ini';
     if (cleaned.contains('lalu') ||
         cleaned.toLowerCase().contains('hari ini') ||
@@ -359,12 +358,7 @@ class _SumbarNewsDetailScreenState extends State<SumbarNewsDetailScreen> {
         elevation: 0,
         scrolledUnderElevation: 0,
         flexibleSpace: ClipRect(
-          child: BackdropFilter(
-            filter: ImageFilter.blur(
-              sigmaX: _isScrolled ? 16 : 0,
-              sigmaY: _isScrolled ? 16 : 0,
-            ),
-            child: AnimatedContainer(
+          child: AnimatedContainer(
               duration: const Duration(milliseconds: 180),
               decoration: BoxDecoration(
                 color: _isScrolled
@@ -380,7 +374,6 @@ class _SumbarNewsDetailScreenState extends State<SumbarNewsDetailScreen> {
                 ),
               ),
             ),
-          ),
         ),
         leading: IconButton(
           onPressed: () => Navigator.pop(context),
@@ -503,7 +496,7 @@ class _SumbarNewsDetailScreenState extends State<SumbarNewsDetailScreen> {
                         ),
                       ),
                       Text(
-                        '$timeLabel • $readMinutes mnt baca',
+                        '$timeLabel â€¢ $readMinutes mnt baca',
                         style: const TextStyle(
                           fontSize: 11.5,
                           fontWeight: FontWeight.w600,
@@ -610,7 +603,7 @@ class _SumbarNewsDetailScreenState extends State<SumbarNewsDetailScreen> {
               padding: const EdgeInsets.fromLTRB(18, 7, 18, 0),
               child: Text(
                 _fetchedCaption ??
-                    'Dokumentasi kawasan $regionLabel • Sumber: $portalLabel',
+                    'Dokumentasi kawasan $regionLabel â€¢ Sumber: $portalLabel',
                 style: const TextStyle(
                   fontSize: 11.5,
                   fontStyle: FontStyle.italic,
@@ -828,7 +821,7 @@ class _SumbarNewsDetailScreenState extends State<SumbarNewsDetailScreen> {
                                           CrossAxisAlignment.start,
                                       children: [
                                         Text(
-                                          '${_portalLabel(item.portalDomain)} • ${_formatPublishedTime(item.publishedAt)}',
+                                          '${_portalLabel(item.portalDomain)} â€¢ ${_formatPublishedTime(item.publishedAt)}',
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: const TextStyle(

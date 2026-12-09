@@ -2457,8 +2457,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
         height: size,
         fit: BoxFit.contain,
         filterQuality: FilterQuality.high,
-        errorBuilder: (_, __, ___) => fallbackIcon(),
-      ),
+        errorBuilder: (_, __, ___) => fallbackIcon(), cacheWidth: 800),
     );
   }
 
@@ -3044,8 +3043,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                                         cacheWidth: 480,
                                         fallback: Image.asset(
                                           'assets/images/splash_bg_1.jpg',
-                                          fit: BoxFit.cover,
-                                        ),
+                                          fit: BoxFit.cover, cacheWidth: 800),
                                       ),
                                       // Gradasi bawah halus untuk keterbacaan kategori tanpa stiker blok mencolok
                                       Positioned.fill(
@@ -3411,8 +3409,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                         Icons.explore_rounded,
                         size: 22,
                         color: AppColors.forest,
-                      ),
-                    ),
+                      ), cacheWidth: 800),
                   ),
                   const SizedBox(width: 9),
                   Expanded(
@@ -6337,8 +6334,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                                         color: active
                                             ? AppColors.forest
                                             : AppColors.forest,
-                                      ),
-                                    ),
+                                      ), cacheWidth: 800),
                                   ),
                                   const SizedBox(width: 5),
                                   Text(
@@ -6701,8 +6697,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                           height: 36,
                           fit: BoxFit.contain,
                           filterQuality: FilterQuality.high,
-                          errorBuilder: (_, __, ___) => fallbackIcon(),
-                        )
+                          errorBuilder: (_, __, ___) => fallbackIcon(), cacheWidth: 800)
                       : fallbackIcon(),
                 ),
             ),
@@ -6906,8 +6901,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                                     cacheWidth: 520,
                                     fallback: Image.asset(
                                       'assets/images/splash_bg_1.jpg',
-                                      fit: BoxFit.cover,
-                                    ),
+                                      fit: BoxFit.cover, cacheWidth: 800),
                                   ),
                                   ShaderMask(
                                     shaderCallback: (rect) => const LinearGradient(
@@ -6937,8 +6931,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                                         filterQuality: FilterQuality.low,
                                         fallback: Image.asset(
                                           'assets/images/splash_bg_1.jpg',
-                                          fit: BoxFit.cover,
-                                        ),
+                                          fit: BoxFit.cover, cacheWidth: 800),
                                       ),
                                     ),
                                   ),
@@ -9961,8 +9954,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                       errorBuilder: (_, __, ___) => Image.asset(
                         'assets/images/splash_bg_1.jpg',
                         fit: BoxFit.cover,
-                      ),
-                    ),
+                      ), cacheWidth: 800),
                   ),
                   const Positioned.fill(
                     child: DecoratedBox(
@@ -10408,8 +10400,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                                             size: 28,
                                             color: item.iconColor,
                                           ),
-                                        ),
-                                      ),
+                                        ), cacheWidth: 800),
                                       const DecoratedBox(
                                         decoration: BoxDecoration(
                                           gradient: LinearGradient(
@@ -10581,8 +10572,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                       errorBuilder: (_, __, ___) => Image.asset(
                         'assets/images/splash_bg_2.jpg',
                         fit: BoxFit.cover,
-                      ),
-                    ),
+                      ), cacheWidth: 800),
                   ),
                   const Positioned.fill(
                     child: DecoratedBox(
@@ -13037,8 +13027,7 @@ class _Explore360AndDenahSheetState extends State<_Explore360AndDenahSheet> {
                       },
                       child: Image.asset(
                         'assets/images/panorama_sumbar_default.jpg',
-                        fit: BoxFit.cover,
-                      ),
+                        fit: BoxFit.cover, cacheWidth: 800),
                     ),
                   ),
           ),
@@ -13384,8 +13373,7 @@ class _Explore360AndDenahSheetState extends State<_Explore360AndDenahSheet> {
                       photoUrl: widget.place.imageUrl,
                       fit: BoxFit.cover,
                       alignment: Alignment(alignX, 0),
-                    ),
-                  ),
+                    ), cacheWidth: 800),
                 ),
               ),
 

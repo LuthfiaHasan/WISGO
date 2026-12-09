@@ -1273,8 +1273,7 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                       Icons.route_outlined,
                       size: 20,
                       color: AppColors.forest,
-                    ),
-                  ),
+                    ), cacheWidth: 800),
                 ),
                 const SizedBox(width: 11),
                 Expanded(
@@ -1533,8 +1532,7 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                       fit: BoxFit.contain,
                       filterQuality: FilterQuality.medium,
                       errorBuilder: (_, __, ___) =>
-                          Icon(item.icon, size: 17, color: item.color),
-                    ),
+                          Icon(item.icon, size: 17, color: item.color), cacheWidth: 800),
                   ),
                   const SizedBox(height: 7),
                   Text(

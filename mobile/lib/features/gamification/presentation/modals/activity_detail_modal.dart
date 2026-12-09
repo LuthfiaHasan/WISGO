@@ -53,8 +53,7 @@ Future<void> showActivityDetailModal({
                         errorBuilder: (_, __, ___) => Container(
                           color: activity.iconColor.withValues(alpha: 0.12),
                           child: Icon(activity.icon, color: activity.iconColor, size: 36),
-                        ),
-                      ),
+                        ), cacheWidth: 800),
                       const DecoratedBox(
                         decoration: BoxDecoration(
                           gradient: LinearGradient(

@@ -137,7 +137,6 @@ class WisgoFacilityIcon extends StatelessWidget {
       fit: BoxFit.contain,
       filterQuality: FilterQuality.medium,
       errorBuilder: (_, __, ___) =>
-          Icon(_defaultFallback(), size: size * 0.82, color: fallbackColor),
-    );
+          Icon(_defaultFallback(), size: size * 0.82, color: fallbackColor), cacheWidth: 800);
   }
 }

@@ -613,8 +613,7 @@ class WisgoQuickFilterStrip extends StatelessWidget {
                             cat.fallbackIcon,
                             size: 13.5,
                             color: active ? Colors.white : AppColors.forest,
-                          ),
-                        ),
+                          ), cacheWidth: 800),
                         const SizedBox(width: 5),
                       ] else if (cat.key != 'ALL') ...[
                         Icon(
@@ -1390,8 +1389,7 @@ class _WisgoFilterBottomSheetState extends State<_WisgoFilterBottomSheet>
                                                       cat.fallbackIcon,
                                                       size: 15,
                                                       color: AppColors.forest,
-                                                    ),
-                                                  )
+                                                    ), cacheWidth: 800)
                                                 : Icon(
                                                     cat.fallbackIcon,
                                                     size: 16,

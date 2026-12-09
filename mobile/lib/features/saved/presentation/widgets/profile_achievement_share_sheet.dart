@@ -531,8 +531,7 @@ class _ProfileAchievementShareSheetState
                                   errorBuilder: (_, __, ___) => Image.asset(
                                     'assets/images/splash_bg_1.jpg',
                                     fit: BoxFit.cover,
-                                  ),
-                                ),
+                                  ), cacheWidth: 800),
 
                               // 2. Subtle Scrim Vignette so text stays crisp over ANY user photo
                               const DecoratedBox(
@@ -1214,8 +1213,7 @@ class _ProfileAchievementShareSheetState
                                 children: [
                                   Image.asset(
                                     preset['asset']!,
-                                    fit: BoxFit.cover,
-                                  ),
+                                    fit: BoxFit.cover, cacheWidth: 800),
                                   Container(
                                     alignment: Alignment.bottomLeft,
                                     padding: const EdgeInsets.all(4),

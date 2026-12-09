@@ -1,5 +1,4 @@
-import 'dart:ui' as ui;
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 import '../../../../core/services/api_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/wisgo_logo.dart';
@@ -376,7 +375,7 @@ class _LoginScreenState extends State<LoginScreen> {
             const SizedBox(width: 12),
             Expanded(
               child: Text(
-                'Masuk dengan Apple ID ($userName)…',
+                'Masuk dengan Apple ID ($userName)â€¦',
                 style: const TextStyle(
                   fontWeight: FontWeight.w600,
                   color: Colors.white,
@@ -449,8 +448,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       'assets/images/google_logo.png',
                       width: 24,
                       height: 24,
-                      fit: BoxFit.contain,
-                    ),
+                      fit: BoxFit.contain, cacheWidth: 800),
                     const SizedBox(width: 12),
                     const Expanded(
                       child: Text(
@@ -670,7 +668,7 @@ class _LoginScreenState extends State<LoginScreen> {
             const SizedBox(width: 12),
             Expanded(
               child: Text(
-                'Masuk sebagai $userName ($userEmail)…',
+                'Masuk sebagai $userName ($userEmail)â€¦',
                 style: const TextStyle(
                   fontWeight: FontWeight.w600,
                   color: Colors.white,
@@ -720,8 +718,7 @@ class _LoginScreenState extends State<LoginScreen> {
             child: Image.asset(
               'assets/images/splash_bg_1.jpg',
               fit: BoxFit.cover,
-              alignment: Alignment.center,
-            ),
+              alignment: Alignment.center, cacheWidth: 800),
           ),
 
           // 2. Gradiasi Ivory Ambient Halus
@@ -828,9 +825,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 padding: EdgeInsets.fromLTRB(22, 56, 22, 24 + bottomInset),
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(28),
-                  child: BackdropFilter(
-                    filter: ui.ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-                    child: Container(
+                  child: Container(
                       padding: const EdgeInsets.fromLTRB(22, 22, 22, 20),
                       decoration: BoxDecoration(
                         color: Colors.white.withValues(alpha: 0.82),
@@ -1263,8 +1258,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                               'assets/images/google_logo.png',
                                               width: 19,
                                               height: 19,
-                                              fit: BoxFit.contain,
-                                            ),
+                                              fit: BoxFit.contain, cacheWidth: 800),
                                             const SizedBox(width: 10),
                                             const Text(
                                               'Lanjutkan dengan Google',
@@ -1315,7 +1309,6 @@ class _LoginScreenState extends State<LoginScreen> {
                         ],
                       ),
                     ),
-                  ),
                 ),
               ),
             ),

@@ -1,5 +1,4 @@
-import 'dart:ui';
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 import '../../../core/localization/app_locale.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/wisgo_destination_image.dart';
@@ -153,7 +152,7 @@ class _AllSumbarNewsScreenState extends State<AllSumbarNewsScreen> {
   }
 
   String _formatTime(String publishedAt) {
-    final cleaned = publishedAt.split('•').first.trim();
+    final cleaned = publishedAt.split('â€¢').first.trim();
     if (cleaned.isEmpty) return 'Hari ini';
     if (cleaned.contains('lalu') ||
         cleaned.toLowerCase().contains('hari ini') ||
@@ -200,12 +199,7 @@ class _AllSumbarNewsScreenState extends State<AllSumbarNewsScreen> {
         elevation: 0,
         scrolledUnderElevation: 0,
         flexibleSpace: ClipRect(
-          child: BackdropFilter(
-            filter: ImageFilter.blur(
-              sigmaX: _isScrolled ? 16 : 0,
-              sigmaY: _isScrolled ? 16 : 0,
-            ),
-            child: AnimatedContainer(
+          child: AnimatedContainer(
               duration: const Duration(milliseconds: 180),
               decoration: BoxDecoration(
                 color: _isScrolled
@@ -221,7 +215,6 @@ class _AllSumbarNewsScreenState extends State<AllSumbarNewsScreen> {
                 ),
               ),
             ),
-          ),
         ),
         leading: IconButton(
           onPressed: () => Navigator.pop(context),
@@ -523,7 +516,7 @@ class _AllSumbarNewsScreenState extends State<AllSumbarNewsScreen> {
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: Text(
-                        'TERKINI • $portalLabel',
+                        'TERKINI â€¢ $portalLabel',
                         style: const TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w800,
@@ -553,7 +546,7 @@ class _AllSumbarNewsScreenState extends State<AllSumbarNewsScreen> {
                               borderRadius: BorderRadius.circular(7),
                             ),
                             child: Text(
-                              '${article.category} • ${article.severity}',
+                              '${article.category} â€¢ ${article.severity}',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
@@ -620,7 +613,7 @@ class _AllSumbarNewsScreenState extends State<AllSumbarNewsScreen> {
                           ),
                         ),
                         const Text(
-                          'Baca selengkapnya →',
+                          'Baca selengkapnya â†’',
                           style: TextStyle(
                             fontSize: 11.5,
                             fontWeight: FontWeight.w800,
@@ -708,7 +701,7 @@ class _AllSumbarNewsScreenState extends State<AllSumbarNewsScreen> {
                             ),
                           ),
                           Text(
-                            '$portalLabel • ${_formatTime(article.publishedAt)}',
+                            '$portalLabel â€¢ ${_formatTime(article.publishedAt)}',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(

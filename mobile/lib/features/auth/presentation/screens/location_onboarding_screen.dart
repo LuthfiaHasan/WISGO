@@ -1,5 +1,4 @@
-import 'dart:ui' as ui;
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 import '../widgets/location_waterfall_360_bg.dart';
 import '../../../../core/services/network_gps_monitor_service.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -66,8 +65,7 @@ class _LocationOnboardingScreenState extends State<LocationOnboardingScreen> {
             child: Image.asset(
               'assets/images/onboarding_location_bg.jpg',
               fit: BoxFit.cover,
-              alignment: Alignment.center,
-            ),
+              alignment: Alignment.center, cacheWidth: 800),
           ),
 
           // 2. Gradiasi Ivory Ambient Halus (menjaga pemandangan air terjun tetap terlihat)
@@ -96,9 +94,7 @@ class _LocationOnboardingScreenState extends State<LocationOnboardingScreen> {
                 padding: const EdgeInsets.fromLTRB(22, 64, 22, 28),
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(28),
-                  child: BackdropFilter(
-                    filter: ui.ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-                    child: Container(
+                  child: Container(
                       padding: const EdgeInsets.fromLTRB(24, 26, 24, 24),
                       decoration: BoxDecoration(
                         color: Colors.white.withValues(alpha: 0.80),
@@ -124,7 +120,7 @@ class _LocationOnboardingScreenState extends State<LocationOnboardingScreen> {
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          // Lingkaran 3D Three.js Air Terjun Pagi 360° langsung di dalam Kartu Kaca
+                          // Lingkaran 3D Three.js Air Terjun Pagi 360Â° langsung di dalam Kartu Kaca
                           Center(
                             child: Container(
                               width: 210,
@@ -223,7 +219,7 @@ class _LocationOnboardingScreenState extends State<LocationOnboardingScreen> {
                                             SizedBox(width: 10),
                                             Flexible(
                                               child: Text(
-                                                'Menyesuaikan Titik Lokasi Sumatera Barat…',
+                                                'Menyesuaikan Titik Lokasi Sumatera Baratâ€¦',
                                                 overflow: TextOverflow.ellipsis,
                                                 style: TextStyle(
                                                   fontSize: 13.5,
@@ -250,13 +246,12 @@ class _LocationOnboardingScreenState extends State<LocationOnboardingScreen> {
                         ],
                       ),
                     ),
-                  ),
                 ),
               ),
             ),
           ),
 
-          // 4. Tombol Lewati (Pojok Kanan Atas — Selaras Pill Kembali di LoginScreen)
+          // 4. Tombol Lewati (Pojok Kanan Atas â€” Selaras Pill Kembali di LoginScreen)
           Positioned(
             top: 0,
             right: 0,

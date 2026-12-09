@@ -1,5 +1,4 @@
-import 'dart:async';
-import 'dart:ui' as ui;
+﻿import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../../../core/network/api_config.dart';
@@ -404,8 +403,7 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
             child: Image.asset(
               'assets/images/splash_bg_1.jpg',
               fit: BoxFit.cover,
-              alignment: Alignment.center,
-            ),
+              alignment: Alignment.center, cacheWidth: 800),
           ),
 
           // 2. Gradiasi Ivory Ambient Halus agar kartu OTP tetap tajam & nyaman dibaca
@@ -487,9 +485,7 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
                 padding: EdgeInsets.fromLTRB(20, 64, 20, 24 + bottomInset),
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(28),
-                  child: BackdropFilter(
-                    filter: ui.ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-                    child: Container(
+                  child: Container(
                       padding: const EdgeInsets.fromLTRB(22, 24, 22, 22),
                       decoration: BoxDecoration(
                         color: Colors.white.withValues(alpha: 0.84),
@@ -798,7 +794,6 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
                         ],
                       ),
                     ),
-                  ),
                 ),
               ),
             ),
@@ -850,7 +845,7 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               const Text(
-                                'WhatsApp • Resmi WISGO',
+                                'WhatsApp â€¢ Resmi WISGO',
                                 style: TextStyle(
                                   color: Colors.white70,
                                   fontSize: 12,
