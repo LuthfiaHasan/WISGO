@@ -292,7 +292,7 @@ export const MinangDictionarySubTab: React.FC<MinangDictionarySubTabProps> = ({
               Kamus Saku Audio Minang ({filteredPhrases.length} Frasa)
             </h3>
             <p className="text-xs text-[#4A5248] mt-0.5">
-              Sinkron dengan AudioCultureScreen aplikasi mobile WISGO — pelafalan TTS instan.
+              Daftar frasa bahasa Minangkabau untuk wisatawan dengan pelafalan audio TTS instan.
             </p>
           </div>
           <span className="text-xs font-bold px-3 py-1 rounded-full bg-[#E4E9DA] text-[#234B24]">
