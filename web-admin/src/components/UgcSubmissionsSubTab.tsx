@@ -1,4 +1,4 @@
-﻿import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Bell,
@@ -20,6 +20,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { Destination } from '../types/contract';
+import { wisgoPrompt } from './ui/WisgoDialogHost';
 import { SUMBAR_REGENCIES } from '../data/mockDestinations';
 import {
   AdminSubmissionCounts,
@@ -169,10 +170,15 @@ export const UgcSubmissionsSubTab: React.FC<UgcSubmissionsSubTabProps> = ({
   };
 
   const handleRejectSubmission = async (dest: Destination) => {
-    const reason = window.prompt(
-      `Masukkan alasan penolakan untuk usulan "${dest.name}" (wajib diisi):`,
-      dest.admin_notes || ''
-    );
+    const reason = await wisgoPrompt({
+      title: 'Tolak Usulan Destinasi',
+      message: `Masukkan alasan penolakan untuk usulan "${dest.name}" (wajib diisi agar pengusul mendapat catatan jelas):`,
+      defaultValue: dest.admin_notes || '',
+      placeholder: 'Contoh: Titik koordinat kurang akurat atau foto lokasi belum jelas...',
+      confirmLabel: 'Tolak Usulan',
+      required: true,
+      tone: 'danger',
+    });
     if (reason === null) return;
 
     const trimmed = reason.trim();

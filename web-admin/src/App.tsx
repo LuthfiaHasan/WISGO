@@ -36,6 +36,7 @@ import { CommandCenterPage } from './pages/CommandCenterPage';
 import { TripGoPage } from './pages/TripGoPage';
 import { PublicLandingPage } from './pages/PublicLandingPage';
 import { ExecutiveAnalyticsPage } from './pages/ExecutiveAnalyticsPage';
+import { WisgoDialogHost } from './components/ui/WisgoDialogHost';
 
 function computeLiveEmergencyBadge(): number {
   const activeSos = SosSignalsRepo.getAll().filter(
@@ -81,20 +82,25 @@ export const App: React.FC = () => {
   const [loading, setLoading] = useState<boolean>(false);
   const [toastMessage, setToastMessage] = useState<string>('');
   const [toastType, setToastType] = useState<'success' | 'info' | 'warning' | 'error'>('info');
+  const [toastPaused, setToastPaused] = useState<boolean>(false);
 
   const showToast = useCallback(
     (msg: string, type: 'success' | 'info' | 'warning' | 'error' = 'success') => {
       setToastMessage(msg);
       setToastType(type);
+      const navDoc = document as Document & { ariaNotify?: (text: string) => void };
+      if (typeof navDoc.ariaNotify === 'function') {
+        navDoc.ariaNotify(msg);
+      }
     },
     []
   );
 
   useEffect(() => {
-    if (!toastMessage) return;
+    if (!toastMessage || toastPaused) return;
     const timer = setTimeout(() => setToastMessage(''), 4500);
     return () => clearTimeout(timer);
-  }, [toastMessage]);
+  }, [toastMessage, toastPaused]);
 
   const loadSystemData = useCallback(
     async (notify = false) => {
@@ -205,22 +211,34 @@ export const App: React.FC = () => {
     );
   }
 
-  const toastStyles: Record<'success' | 'info' | 'warning' | 'error', { bg: string; icon: React.ReactNode }> = {
+  // Tema Toast Resmi WISGO (Hijau Hutan #234B24, Krem Hangat #F6F3EC, Sage #CFD8BE, Coral #F26B4B)
+  const toastStyles: Record<
+    'success' | 'info' | 'warning' | 'error',
+    { bg: string; badge: string; closeBtn: string; icon: React.ReactNode }
+  > = {
     success: {
-      bg: 'bg-[#234B24] border-[#1E9E5A] text-[#F6F3EC]',
-      icon: <CheckCircle2 className="w-5 h-5 text-[#1E9E5A] shrink-0" aria-hidden="true" />,
+      bg: 'bg-[#234B24] border-[#1E9E5A]/60 text-[#F6F3EC]',
+      badge: 'bg-[#1E9E5A]/25 text-[#A7F3D0]',
+      closeBtn: 'hover:bg-white/15 text-[#F6F3EC]',
+      icon: <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />,
     },
     info: {
-      bg: 'bg-[#1E3A5F] border-[#38BDF8] text-white',
-      icon: <Info className="w-5 h-5 text-[#38BDF8] shrink-0" aria-hidden="true" />,
+      bg: 'bg-[#F6F3EC] border-[#234B24]/30 text-[#1B1F1A]',
+      badge: 'bg-[#234B24] text-[#F6F3EC]',
+      closeBtn: 'hover:bg-[#234B24]/10 text-[#234B24]',
+      icon: <Info className="w-4 h-4 shrink-0" aria-hidden="true" />,
     },
     warning: {
-      bg: 'bg-[#78350F] border-[#F59E0B] text-[#FFFBEB]',
-      icon: <AlertTriangle className="w-5 h-5 text-[#FBBF24] shrink-0" aria-hidden="true" />,
+      bg: 'bg-[#FFF9ED] border-[#D97706]/45 text-[#78350F]',
+      badge: 'bg-[#F59E0B]/20 text-[#B45309]',
+      closeBtn: 'hover:bg-[#D97706]/15 text-[#78350F]',
+      icon: <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />,
     },
     error: {
-      bg: 'bg-[#7F1D1D] border-[#F26B4B] text-white',
-      icon: <XCircle className="w-5 h-5 text-[#FCA5A5] shrink-0" aria-hidden="true" />,
+      bg: 'bg-[#FFF3EE] border-[#F26B4B]/60 text-[#7F1D1D]',
+      badge: 'bg-[#F26B4B]/20 text-[#C2410C]',
+      closeBtn: 'hover:bg-[#F26B4B]/15 text-[#7F1D1D]',
+      icon: <XCircle className="w-4 h-4 shrink-0" aria-hidden="true" />,
     },
   };
 
@@ -375,24 +393,43 @@ export const App: React.FC = () => {
           </div>
         </header>
 
-        {toastMessage && (
-          <div
-            role="status"
-            aria-live="polite"
-            className={`no-print fixed bottom-6 right-6 z-50 max-w-md px-5 py-3.5 rounded-2xl shadow-xl border flex items-center gap-3 ${toastStyles[toastType].bg}`}
-          >
-            {toastStyles[toastType].icon}
-            <span className="text-xs font-bold leading-snug">{toastMessage}</span>
-            <button
-              type="button"
-              aria-label="Tutup pemberitahuan"
-              onClick={() => setToastMessage('')}
-              className="ml-2 p-1 rounded-lg hover:bg-white/10 text-current opacity-80 hover:opacity-100"
+        {/* Kontainer Toast Konsisten Bertema WISGO */}
+        <div
+          role="region"
+          aria-label="Pemberitahuan WISGO"
+          aria-live="polite"
+          className="no-print fixed bottom-6 right-6 z-50 max-w-md pointer-events-none"
+        >
+          {toastMessage && (
+            <div
+              onMouseEnter={() => setToastPaused(true)}
+              onMouseLeave={() => setToastPaused(false)}
+              onFocusCapture={() => setToastPaused(true)}
+              onBlurCapture={() => setToastPaused(false)}
+              className={`pointer-events-auto px-4 py-3 rounded-2xl shadow-[0_14px_34px_rgba(35,75,36,0.18)] border flex items-center gap-3 ${toastStyles[toastType].bg}`}
             >
-              <X className="w-4 h-4" aria-hidden="true" />
-            </button>
-          </div>
-        )}
+              <span
+                className={`w-7 h-7 rounded-xl flex items-center justify-center shrink-0 ${toastStyles[toastType].badge}`}
+              >
+                {toastStyles[toastType].icon}
+              </span>
+              <span className="text-xs font-bold leading-snug">{toastMessage}</span>
+              <button
+                type="button"
+                aria-label="Tutup pemberitahuan"
+                onClick={() => {
+                  setToastPaused(false);
+                  setToastMessage('');
+                }}
+                className={`ml-1 p-1.5 rounded-lg opacity-80 hover:opacity-100 transition ${toastStyles[toastType].closeBtn}`}
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+          )}
+        </div>
+
+        <WisgoDialogHost />
 
         <div className="flex-1">{renderMainContent()}</div>
       </main>
