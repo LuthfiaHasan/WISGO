@@ -178,11 +178,17 @@ func ParseAntaraPariwisataRSS(xmlBytes []byte) ([]models.SosNewsItem, error) {
 	}
 
 	results := make([]models.SosNewsItem, 0, len(parsed.Channel.Items))
+	seenKeys := make(map[string]bool, len(parsed.Channel.Items))
 	for idx, item := range parsed.Channel.Items {
 		cleanTitle := cleanRSSHTML(item.Title)
 		if cleanTitle == "" {
 			continue
 		}
+		dedupKey := strings.ToLower(strings.TrimSpace(cleanTitle))
+		if seenKeys[dedupKey] {
+			continue
+		}
+		seenKeys[dedupKey] = true
 
 		// Prioritaskan content:encoded (bersih tanpa tag <img>), fallback ke description
 		rawText := strings.TrimSpace(item.ContentEncoded)

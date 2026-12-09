@@ -376,10 +376,17 @@ class DestinationRepository {
                 ? decoded['news'] as List<dynamic>
                 : <dynamic>[]);
         if (list.isNotEmpty) {
-          return list
-              .map((item) => SumbarNewsModel.fromJson(item as Map<String, dynamic>))
-              .where((item) => item.isPublished)
-              .toList();
+          final seenTitles = <String>{};
+          final deduped = <SumbarNewsModel>[];
+          for (final raw in list) {
+            final item = SumbarNewsModel.fromJson(raw as Map<String, dynamic>);
+            if (!item.isPublished) continue;
+            final key = item.title.trim().toLowerCase();
+            if (key.isEmpty || seenTitles.contains(key)) continue;
+            seenTitles.add(key);
+            deduped.add(item);
+          }
+          return deduped;
         }
       }
     } catch (_) {}
