@@ -405,3 +405,172 @@ func TestVerifyOpenTrip_RejectDoesNotRevokeApprovedKYC(t *testing.T) {
 		t.Fatalf("Expected verified host KYC to remain APPROVED when rejecting a later trip, got %+v", kycAfterReject)
 	}
 }
+
+func TestAdminOpenTripPaymentsAndEscrowSummary(t *testing.T) {
+	r, h := setupTestRouter()
+	svc := h.service
+	intPtr := func(v int) *int { return &v }
+
+	trip, err := svc.CreateSharedTrip(CreateSharedTripRequest{
+		UserID:           "usr-host-escrow",
+		Title:            "Eksplorasi Harau Escrow",
+		DestinationRoute: "Lembah Harau",
+		AvailableSeats:   6,
+		CostPerPerson:    150000,
+		ContactWA:        "6281200009999",
+		HostName:         "Host Harau",
+	})
+	if err != nil {
+		t.Fatalf("CreateSharedTrip failed: %v", err)
+	}
+	if _, _, err := svc.VerifyOpenTrip(trip.ID, VerifyOpenTripRequest{
+		Action:  "approve",
+		AdminID: "adm-01",
+	}); err != nil {
+		t.Fatalf("VerifyOpenTrip approve failed: %v", err)
+	}
+
+	// Peserta 1: 1 kursi QRIS -> confirm (ESCROW_LOCKED)
+	pay1, err := svc.CreateOpenTripPayment(trip.ID, CreateOpenTripPaymentRequest{
+		UserID:           "usr-p1",
+		FullName:         "Siti Rahma",
+		PhoneNumber:      "081211112222",
+		EmergencyContact: "081299990001",
+		SpecialNotes:     "Tidak alergi",
+		Seats:            intPtr(1),
+		PaymentMethod:    PaymentMethodQRIS,
+	})
+	if err != nil {
+		t.Fatalf("CreateOpenTripPayment #1 failed: %v", err)
+	}
+	if _, _, err := svc.ConfirmOpenTripPayment(trip.ID, pay1.ID, "usr-p1"); err != nil {
+		t.Fatalf("ConfirmOpenTripPayment #1 failed: %v", err)
+	}
+
+	// Peserta 2: 2 kursi VIRTUAL_ACCOUNT -> confirm (ESCROW_LOCKED)
+	pay2, err := svc.CreateOpenTripPayment(trip.ID, CreateOpenTripPaymentRequest{
+		UserID:           "usr-p2",
+		FullName:         "Budi Santoso",
+		PhoneNumber:      "081233334444",
+		EmergencyContact: "081299990002",
+		SpecialNotes:     "Bawa tripod",
+		Seats:            intPtr(2),
+		PaymentMethod:    PaymentMethodVirtualAccount,
+	})
+	if err != nil {
+		t.Fatalf("CreateOpenTripPayment #2 failed: %v", err)
+	}
+	if _, _, err := svc.ConfirmOpenTripPayment(trip.ID, pay2.ID, "usr-p2"); err != nil {
+		t.Fatalf("ConfirmOpenTripPayment #2 failed: %v", err)
+	}
+
+	// Peserta 3: 1 kursi masih PENDING_PAYMENT (tidak boleh masuk total_revenue / escrow_amount_idr)
+	if _, err := svc.CreateOpenTripPayment(trip.ID, CreateOpenTripPaymentRequest{
+		UserID:           "usr-p3",
+		FullName:         "Rina Pending",
+		PhoneNumber:      "081255556666",
+		EmergencyContact: "Ibu Rina (081299990003)",
+		Seats:            intPtr(1),
+		PaymentMethod:    PaymentMethodWisgoPay,
+	}); err != nil {
+		t.Fatalf("CreateOpenTripPayment #3 failed: %v", err)
+	}
+
+	// 1. GET /admin/community/shared-trips menyertakan escrow_amount_idr, escrow_status, dan participants
+	reqTrips := httptest.NewRequest(http.MethodGet, "/api/v1/admin/community/shared-trips", nil)
+	reqTrips.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+	wTrips := httptest.NewRecorder()
+	r.ServeHTTP(wTrips, reqTrips)
+	if wTrips.Code != http.StatusOK {
+		t.Fatalf("Expected 200 on admin shared-trips, got %d: %s", wTrips.Code, wTrips.Body.String())
+	}
+	var tripsResp struct {
+		Data struct {
+			Items []AdminOpenTripModerationItem `json:"items"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(wTrips.Body.Bytes(), &tripsResp); err != nil {
+		t.Fatalf("Failed to unmarshal admin shared-trips: %v", err)
+	}
+	var found *AdminOpenTripModerationItem
+	for i := range tripsResp.Data.Items {
+		if tripsResp.Data.Items[i].Trip.ID == trip.ID {
+			found = &tripsResp.Data.Items[i]
+			break
+		}
+	}
+	if found == nil {
+		t.Fatalf("Trip %s not found in admin shared-trips", trip.ID)
+	}
+	if found.EscrowAmountIDR != 450000 || found.EscrowStatus != "DITAHAN_DI_ESCROW" {
+		t.Fatalf("Expected escrow 450000/DITAHAN_DI_ESCROW, got %.0f/%s", found.EscrowAmountIDR, found.EscrowStatus)
+	}
+	if len(found.Participants) != 2 {
+		t.Fatalf("Expected 2 confirmed participants in roster, got %d", len(found.Participants))
+	}
+	if found.Participants[0].BookingCode == "" || found.Participants[0].EmergencyContact == "" {
+		t.Fatalf("Expected enriched booking_code & emergency_contact in roster, got %+v", found.Participants[0])
+	}
+
+	// 2. GET /admin/community/payments: tanpa token -> 401, tourist -> 403
+	reqUnauth := httptest.NewRequest(http.MethodGet, "/api/v1/admin/community/payments", nil)
+	wUnauth := httptest.NewRecorder()
+	r.ServeHTTP(wUnauth, reqUnauth)
+	if wUnauth.Code != http.StatusUnauthorized {
+		t.Fatalf("Expected 401 without token, got %d", wUnauth.Code)
+	}
+
+	reqTourist := httptest.NewRequest(http.MethodGet, "/api/v1/admin/community/payments", nil)
+	reqTourist.Header.Set("Authorization", "Bearer "+middleware.TokenTourist)
+	wTourist := httptest.NewRecorder()
+	r.ServeHTTP(wTourist, reqTourist)
+	if wTourist.Code != http.StatusForbidden {
+		t.Fatalf("Expected 403 for tourist role, got %d", wTourist.Code)
+	}
+
+	// 3. GET /admin/community/payments dengan token Admin
+	reqPay := httptest.NewRequest(http.MethodGet, "/api/v1/admin/community/payments?trip_id="+trip.ID, nil)
+	reqPay.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+	wPay := httptest.NewRecorder()
+	r.ServeHTTP(wPay, reqPay)
+	if wPay.Code != http.StatusOK {
+		t.Fatalf("Expected 200 on admin payments, got %d: %s", wPay.Code, wPay.Body.String())
+	}
+	var payResp struct {
+		Data struct {
+			Total        int                        `json:"total"`
+			TotalRevenue float64                    `json:"total_revenue"`
+			Payments     []AdminOpenTripPaymentItem `json:"payments"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(wPay.Body.Bytes(), &payResp); err != nil {
+		t.Fatalf("Failed to unmarshal admin payments: %v", err)
+	}
+	if payResp.Data.Total != 3 || payResp.Data.TotalRevenue != 450000 {
+		t.Fatalf("Expected total=3 and total_revenue=450000 (excluding pending), got total=%d revenue=%.0f",
+			payResp.Data.Total, payResp.Data.TotalRevenue)
+	}
+	if payResp.Data.Payments[0].TripTitle != "Eksplorasi Harau Escrow" {
+		t.Fatalf("Expected trip_title populated, got %q", payResp.Data.Payments[0].TripTitle)
+	}
+
+	// 4. Filter status=ESCROW_LOCKED -> hanya 2 transaksi
+	reqFiltered := httptest.NewRequest(http.MethodGet, "/api/v1/admin/community/payments?trip_id="+trip.ID+"&status=ESCROW_LOCKED", nil)
+	reqFiltered.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+	wFiltered := httptest.NewRecorder()
+	r.ServeHTTP(wFiltered, reqFiltered)
+	if wFiltered.Code != http.StatusOK {
+		t.Fatalf("Expected 200 on filtered admin payments, got %d", wFiltered.Code)
+	}
+	var filtResp struct {
+		Data struct {
+			Total int `json:"total"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(wFiltered.Body.Bytes(), &filtResp); err != nil {
+		t.Fatalf("Failed to unmarshal filtered admin payments: %v", err)
+	}
+	if filtResp.Data.Total != 2 {
+		t.Fatalf("Expected 2 ESCROW_LOCKED payments, got %d", filtResp.Data.Total)
+	}
+}

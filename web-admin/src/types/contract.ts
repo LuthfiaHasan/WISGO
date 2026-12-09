@@ -152,7 +152,16 @@ export interface Category {
 // ============================================================================
 // 2. KESIAPAN MEDAN 4 INDIKATOR (indikator_medan — Sinkron FE-1 & FE-2)
 // ============================================================================
-export type VehicleAccessLevel = 'Mobil OK' | 'Hanya Motor' | 'Jalan Kaki' | string;
+export type VehicleAccessLevel =
+  | 'Motor'
+  | 'Mobil Pribadi'
+  | 'Minibus / HiAce'
+  | 'Bus Pariwisata'
+  | 'Jalan Kaki'
+  | 'Perahu / Boat'
+  | 'Mobil OK'
+  | 'Hanya Motor'
+  | string;
 export type TrekkingLevel = 'Mudah (Datar)' | 'Sedang' | 'Ekstrem (Curam)' | string;
 export type FacilitiesLevel = 'Toilet, Musala & Parkir Lengkap' | 'Terbatas' | 'Belum Ada' | string;
 export type GuideNeedLevel = 'Mandiri' | 'Disarankan' | 'Wajib Pemandu Lokal' | string;
@@ -749,6 +758,12 @@ export interface UserProfileExperience {
   level_name: AdventurerLevelName | string;
   visited_count: number;
   approved_proposals?: number;
+  review_report_count?: number;
+  hosted_trips_count?: number;
+  contributor_tier?: string;
+  origin?: string;
+  deletion_scheduled_at?: string | null;
+  deleted_at?: string | null;
   total_trips: number;
   total_xp: number;
   last_active_at: string;
@@ -817,11 +832,17 @@ export interface TripChatMessageItem {
 
 export interface OpenTripParticipantItem {
   id: string;
+  user_id?: string;
   name: string;
+  phone_number?: string;
   booking_code: string;
+  qr_ticket_code?: string;
   seat_count: number;
   payment_method: string;
   total_paid: number;
+  emergency_contact?: string;
+  special_notes?: string;
+  joined_at?: string;
   is_schedule_ready?: boolean;
   readiness_done?: number;
   readiness_total?: number;
@@ -853,6 +874,7 @@ export interface OpenTrip {
   travel_category: MasterDestinationCategory;
   departure_date: string;
   available_seats: number;
+  quota_max?: number;
   quota_filled?: number;
   cost_per_person: number;
   contact_wa: string;
@@ -934,15 +956,22 @@ export interface OpenTripTransaction {
   transaction_code: string;
   trip_id: string;
   trip_title: string;
+  destination_route?: string;
+  user_id?: string;
   participant_name: string;
   participant_phone: string;
+  emergency_contact?: string;
+  special_notes?: string;
   seats_booked: number;
   amount_idr: number;
   payment_channel: 'QRIS' | 'WISGO_PAY' | 'VIRTUAL_ACCOUNT' | string;
   status: 'BERHASIL' | 'MENUNGGU' | 'REFUND';
+  raw_status?: 'PENDING_PAYMENT' | 'ESCROW_LOCKED' | 'RELEASED' | 'REFUNDED' | string;
   eticket_code?: string;
   eticket_issued_at?: string;
   paid_at: string;
+  redeemed_at?: string | null;
+  refunded_at?: string | null;
 }
 
 export interface PackingTemplate {
@@ -1010,6 +1039,31 @@ export interface RegencyHeatmapData {
   wa_leads_count: number;
   personal_visitors_est?: number;
   group_visitors_est?: number;
+}
+
+// Distribusi Asal Wisatawan Dispar Sumbar (GET /api/v1/analytics/dispar/visitor-origins)
+export interface VisitorOriginProvinceItem {
+  id: string;
+  name: string;
+  total_users: number;
+}
+
+export interface VisitorOriginCityItem {
+  id: string;
+  name: string;
+  province_id: string;
+  province_name: string;
+  total_users: number;
+}
+
+export interface DisparVisitorOriginsData {
+  total_registered_users: number;
+  total_with_origin: number;
+  unspecified_count: number;
+  sumbar_count: number;
+  outside_sumbar_count: number;
+  by_province: VisitorOriginProvinceItem[];
+  by_city: VisitorOriginCityItem[];
 }
 
 export interface BenchmarkRunResult {

@@ -35,12 +35,10 @@ func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 
 	// Grup Chat Trip Go (Tabel trip_chat_messages — Auto-Delete > 90 Hari, Sinkron Tabel notifikasi, & Proteksi Peserta Lunas)
 	rg.GET("/trips/:tripId/chat", h.GetTripChatMessages)
-	rg.POST("/trips/:tripId/chat", h.PostTripChatMessage)
+	rg.POST("/trips/:tripId/chat", middleware.RequireAuth(), h.PostTripChatMessage)
 	rg.GET("/trips/:tripId/access-status", h.GetTripChatAccessStatus)
-	rg.POST("/trips/:tripId/pay-and-join", h.PostPayAndJoinTrip)
 	rg.GET("/community/shared-trips/:id/chat", h.GetTripChatMessages)
-	rg.POST("/community/shared-trips/:id/chat", h.PostTripChatMessage)
-	rg.POST("/community/shared-trips/:id/pay-and-join", h.PostPayAndJoinTrip)
+	rg.POST("/community/shared-trips/:id/chat", middleware.RequireAuth(), h.PostTripChatMessage)
 	rg.DELETE("/trips/chat/purge-expired", middleware.RequireRoles("admin_dispar"), h.DeleteExpiredTripChats)
 
 	// Admin: Proteksi RBAC JWT (admin_dispar, admin_utama & pokdarwis)
@@ -229,7 +227,21 @@ func (h *Handler) PostTripChatMessage(c *gin.Context) {
 		return
 	}
 
-	if !h.service.IsUserAuthorizedForTripChat(tripID, req.UserID, req.SenderRole) {
+	authUserID := strings.TrimSpace(c.GetString("user_id"))
+	authRole := strings.TrimSpace(c.GetString("user_role"))
+	if bodyUID := strings.TrimSpace(req.UserID); bodyUID != "" && !strings.EqualFold(bodyUID, authUserID) {
+		c.JSON(http.StatusForbidden, gin.H{
+			"status":  "error",
+			"code":    "CHAT_USER_ID_MISMATCH",
+			"message": "Akses ditolak: identitas pengirim tidak sesuai dengan sesi login Anda.",
+		})
+		return
+	}
+	req.UserID = authUserID
+
+	isAdmin := authRole == "admin_dispar" || authRole == "pokdarwis"
+	isHost := h.service.IsTripHost(tripID, authUserID)
+	if !isAdmin && !isHost && !h.service.IsUserAuthorizedForTripChat(tripID, authUserID, "") {
 		c.JSON(http.StatusForbidden, gin.H{
 			"status":        "error",
 			"code":          "CHAT_REQUIRES_PAID_REGISTRATION",
@@ -237,6 +249,18 @@ func (h *Handler) PostTripChatMessage(c *gin.Context) {
 			"message":       "Akses ditolak: Grup Chat hanya dapat diakses oleh peserta yang sudah mendaftar dan melunasi pembayaran Trip Go.",
 		})
 		return
+	}
+
+	// Anti-spoofing peran: hanya Host terverifikasi atau Admin yang boleh memakai peran Host / pin pengumuman
+	if isHost {
+		req.SenderRole = "Host"
+	} else if isAdmin {
+		if strings.TrimSpace(req.SenderRole) == "" {
+			req.SenderRole = "Admin"
+		}
+	} else {
+		req.SenderRole = "Peserta"
+		req.IsPinnedNotice = false
 	}
 
 	chatMsg, notifItem, purgedCount := h.service.CreateTripChatMessage(tripID, req)
@@ -261,22 +285,6 @@ func (h *Handler) GetTripChatAccessStatus(c *gin.Context) {
 		"trip_id":       tripID,
 		"user_id":       userID,
 		"chat_unlocked": unlocked,
-	})
-}
-
-// PostPayAndJoinTrip POST /api/v1/trips/:tripId/pay-and-join
-func (h *Handler) PostPayAndJoinTrip(c *gin.Context) {
-	tripID := strings.TrimSpace(c.Param("tripId"))
-	if tripID == "" {
-		tripID = strings.TrimSpace(c.Param("id"))
-	}
-	var req TripPaymentRegistrationRequest
-	_ = c.ShouldBindJSON(&req)
-	res := h.service.RegisterAndPayTrip(tripID, req)
-	c.JSON(http.StatusCreated, gin.H{
-		"status":  "paid",
-		"message": "Pendaftaran & pembayaran Trip Go berhasil dilunasi. Akses Grup Chat telah dibuka.",
-		"data":    res,
 	})
 }
 

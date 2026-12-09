@@ -689,12 +689,17 @@ func TestUploadProfileAvatar(t *testing.T) {
 		t.Fatalf("Expected 400 for non-image upload, got %d: %s", wBad.Code, wBad.Body.String())
 	}
 
-	// 3. Valid PNG upload -> 200 & tersimpan di GET /auth/me
+	// 3. Valid PNG upload (1x1 transparent PNG lengkap agar lolos decode & kompresi) -> 200 & tersimpan di GET /auth/me
 	validPNG := []byte{
 		0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
 		0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
 		0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
-		0x08, 0x02, 0x00, 0x00, 0x00, 0x90, 0x77, 0x53,
+		0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4,
+		0x89, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x44, 0x41,
+		0x54, 0x78, 0xDA, 0x63, 0xFC, 0xCF, 0xC0, 0x50,
+		0x0F, 0x00, 0x04, 0x85, 0x01, 0x80, 0x84, 0xA9,
+		0x8C, 0x21, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45,
+		0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
 	}
 	var okBuf bytes.Buffer
 	okWriter := multipart.NewWriter(&okBuf)
@@ -838,5 +843,131 @@ func TestRegionsAndStructuredOriginProfile(t *testing.T) {
 	_ = json.Unmarshal(wLegacy.Body.Bytes(), &legacyResp)
 	if legacyResp.Data.OriginProvinceID != "13" || legacyResp.Data.OriginCityID != "1375" || legacyResp.Data.OriginCityName != "Kota Bukittinggi" {
 		t.Fatalf("Expected legacy origin to resolve to Sumbar/Bukittinggi, got: %+v", legacyResp.Data)
+	}
+}
+
+func TestAccountDeletion_GracePeriodEscrowGuardCancelAndFinalization(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	repo := NewRepository().(*inMemoryRepository)
+	svc := NewService(repo)
+	handler := NewHandler(svc)
+	r := gin.New()
+	handler.RegisterRoutes(r.Group("/api/v1"))
+
+	// 1. Tanpa Bearer -> 401
+	wNoAuth := httptest.NewRecorder()
+	r.ServeHTTP(wNoAuth, httptest.NewRequest(http.MethodPost, "/api/v1/auth/delete-account", nil))
+	if wNoAuth.Code != http.StatusUnauthorized {
+		t.Fatalf("Expected 401 without bearer token, got %d", wNoAuth.Code)
+	}
+
+	// 2. Login wisatawan via OTP
+	verifyBody, _ := json.Marshal(OTPVerifyRequest{
+		PhoneNumber: "6281275789530",
+		OTPCode:     "1234",
+		FullName:    "Budi Hapus Akun",
+	})
+	wLogin := httptest.NewRecorder()
+	r.ServeHTTP(wLogin, httptest.NewRequest(http.MethodPost, "/api/v1/auth/verify-otp", bytes.NewReader(verifyBody)))
+	if wLogin.Code != http.StatusOK {
+		t.Fatalf("Expected 200 on login, got %d: %s", wLogin.Code, wLogin.Body.String())
+	}
+	var loginResp struct {
+		Data AuthResponse `json:"data"`
+	}
+	_ = json.Unmarshal(wLogin.Body.Bytes(), &loginResp)
+	userID := loginResp.Data.User.ID
+	token := loginResp.Data.Token
+
+	// Tambah 1 saved place untuk verifikasi pembersihan saat finalisasi
+	_, _, _ = repo.ToggleSavedPlace(userID, "dest-001")
+
+	// 3. Guard Escrow aktif -> 409 Conflict
+	repo.mu.Lock()
+	repo.activeEscrowUsers[userID] = true
+	repo.mu.Unlock()
+	reqEscrow := httptest.NewRequest(http.MethodPost, "/api/v1/auth/delete-account", nil)
+	reqEscrow.Header.Set("Authorization", "Bearer "+token)
+	wEscrow := httptest.NewRecorder()
+	r.ServeHTTP(wEscrow, reqEscrow)
+	if wEscrow.Code != http.StatusConflict {
+		t.Fatalf("Expected 409 when user has active escrow, got %d: %s", wEscrow.Code, wEscrow.Body.String())
+	}
+	repo.mu.Lock()
+	delete(repo.activeEscrowUsers, userID)
+	repo.mu.Unlock()
+
+	// 4. Ajukan penghapusan akun -> 200 OK dengan masa tenggang 7 hari
+	reqDel := httptest.NewRequest(http.MethodPost, "/api/v1/auth/delete-account", nil)
+	reqDel.Header.Set("Authorization", "Bearer "+token)
+	wDel := httptest.NewRecorder()
+	r.ServeHTTP(wDel, reqDel)
+	if wDel.Code != http.StatusOK {
+		t.Fatalf("Expected 200 on delete-account, got %d: %s", wDel.Code, wDel.Body.String())
+	}
+	var delResp struct {
+		Data struct {
+			DeletionScheduledAt *time.Time `json:"deletion_scheduled_at"`
+			GracePeriodDays     int        `json:"grace_period_days"`
+		} `json:"data"`
+	}
+	_ = json.Unmarshal(wDel.Body.Bytes(), &delResp)
+	if delResp.Data.DeletionScheduledAt == nil || delResp.Data.GracePeriodDays != 7 {
+		t.Fatalf("Expected 7-day deletion_scheduled_at, got %+v", delResp.Data)
+	}
+
+	// 5. GET /auth/me mengembalikan deletion_scheduled_at yang sama
+	reqMe := httptest.NewRequest(http.MethodGet, "/api/v1/auth/me", nil)
+	reqMe.Header.Set("Authorization", "Bearer "+token)
+	wMe := httptest.NewRecorder()
+	r.ServeHTTP(wMe, reqMe)
+	if wMe.Code != http.StatusOK || !bytes.Contains(wMe.Body.Bytes(), []byte("deletion_scheduled_at")) {
+		t.Fatalf("Expected /auth/me to include deletion_scheduled_at, got %d: %s", wMe.Code, wMe.Body.String())
+	}
+
+	// 6. Batalkan penghapusan akun -> 200 OK, deletion_scheduled_at kembali null
+	reqCancel := httptest.NewRequest(http.MethodPost, "/api/v1/auth/cancel-delete-account", nil)
+	reqCancel.Header.Set("Authorization", "Bearer "+token)
+	wCancel := httptest.NewRecorder()
+	r.ServeHTTP(wCancel, reqCancel)
+	if wCancel.Code != http.StatusOK {
+		t.Fatalf("Expected 200 on cancel-delete-account, got %d: %s", wCancel.Code, wCancel.Body.String())
+	}
+	if u, ok := repo.FindUserByID(userID); !ok || u.DeletionScheduledAt != nil {
+		t.Fatalf("Expected DeletionScheduledAt to be nil after cancel, got %+v", u)
+	}
+
+	// 7. Simulasi masa tenggang 7 hari sudah terlewati -> lazy finalization saat GET /auth/me
+	past := time.Now().UTC().Add(-1 * time.Hour)
+	_, _ = repo.ScheduleAccountDeletion(userID, past)
+	reqMeExpired := httptest.NewRequest(http.MethodGet, "/api/v1/auth/me", nil)
+	reqMeExpired.Header.Set("Authorization", "Bearer "+token)
+	wMeExpired := httptest.NewRecorder()
+	r.ServeHTTP(wMeExpired, reqMeExpired)
+	if wMeExpired.Code != http.StatusUnauthorized {
+		t.Fatalf("Expected 401 after grace period expired, got %d: %s", wMeExpired.Code, wMeExpired.Body.String())
+	}
+
+	// Verifikasi PII ter-anonymize & saved_places dibersihkan
+	uFinal, ok := repo.FindUserByID(userID)
+	if !ok || uFinal.DeletedAt == nil || uFinal.FullName != "Pengguna Dihapus" || uFinal.PhoneNumber != "deleted_"+userID {
+		t.Fatalf("Expected anonymized deleted user, got %+v", uFinal)
+	}
+	if saved, _ := repo.GetSavedPlaces(userID); len(saved) != 0 {
+		t.Fatalf("Expected saved_places to be cleared on finalization, got %d", len(saved))
+	}
+
+	// 8. Nomor HP lama bisa mendaftar ulang sebagai akun baru yang bersih
+	wRelogin := httptest.NewRecorder()
+	r.ServeHTTP(wRelogin, httptest.NewRequest(http.MethodPost, "/api/v1/auth/verify-otp", bytes.NewReader(verifyBody)))
+	if wRelogin.Code != http.StatusOK {
+		t.Fatalf("Expected 200 when re-registering freed phone number, got %d: %s", wRelogin.Code, wRelogin.Body.String())
+	}
+	var reloginResp struct {
+		Data AuthResponse `json:"data"`
+	}
+	_ = json.Unmarshal(wRelogin.Body.Bytes(), &reloginResp)
+	if !reloginResp.Data.IsNewUser || reloginResp.Data.User.ID == userID {
+		t.Fatalf("Expected brand-new user after previous account deleted, got isNew=%v id=%s", reloginResp.Data.IsNewUser, reloginResp.Data.User.ID)
 	}
 }

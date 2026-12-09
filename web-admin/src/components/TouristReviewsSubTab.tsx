@@ -17,6 +17,7 @@ import { Destination, DestinationReview } from '../types/contract';
 import { DestinationReviewsRepo } from '../services/dbRepository';
 import { fetchDestinationReviewsWithBridge } from '../services/api';
 import { StatusBadge } from './ui/StatusBadge';
+import { wisgoConfirm, wisgoPrompt } from './ui/WisgoDialogHost';
 import { formatDateIndo } from '../utils/formatters';
 
 interface TouristReviewsSubTabProps {
@@ -69,13 +70,18 @@ export const TouristReviewsSubTab: React.FC<TouristReviewsSubTabProps> = ({
   const [destFilter, setDestFilter] = useState<string>('ALL');
   const [tagFilter, setTagFilter] = useState<string>('ALL');
 
-  const handleToggleTakeDown = (rev: DestinationReview) => {
+  const handleToggleTakeDown = async (rev: DestinationReview) => {
     const nextHidden = !rev.is_hidden;
     const reason = nextHidden
-      ? window.prompt(
-          'Tuliskan alasan take down ulasan ini (spam, ujaran kebencian, atau melanggar panduan):',
-          'Melanggar panduan komunitas WISGO.'
-        )
+      ? await wisgoPrompt({
+          title: 'Take Down Ulasan Wisatawan',
+          message:
+            'Tuliskan alasan take down ulasan ini (spam, ujaran kebencian, atau melanggar panduan komunitas WISGO):',
+          defaultValue: 'Melanggar panduan komunitas WISGO.',
+          placeholder: 'Masukkan alasan moderasi...',
+          confirmLabel: 'Turunkan Ulasan',
+          tone: 'danger',
+        })
       : undefined;
     if (nextHidden && reason === null) return;
 
@@ -96,8 +102,14 @@ export const TouristReviewsSubTab: React.FC<TouristReviewsSubTabProps> = ({
     );
   };
 
-  const handleDeleteReview = (id: string) => {
-    if (!window.confirm('Hapus ulasan ini secara permanen karena pelanggaran?')) return;
+  const handleDeleteReview = async (id: string) => {
+    const confirmed = await wisgoConfirm({
+      title: 'Hapus Ulasan Permanen',
+      message: 'Hapus ulasan wisatawan ini secara permanen karena pelanggaran panduan komunitas?',
+      confirmLabel: 'Ya, Hapus Permanen',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
     const updated = DestinationReviewsRepo.deleteWithNotice(
       id,
       'Dihapus permanen oleh Admin karena pelanggaran panduan komunitas.'

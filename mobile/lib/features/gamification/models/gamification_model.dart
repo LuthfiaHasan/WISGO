@@ -268,6 +268,75 @@ class AdventurerGrade {
   }
 }
 
+/// 3 Tingkatan (Tier) Khusus Kontributor WISGO (Terpisah dari Penjelajah/Penyelenggara):
+/// Tier 1 – Kontributor Pemula: 0–2 kontribusi
+/// Tier 2 – Kontributor Aktif: 3–7 kontribusi
+/// Tier 3 – Kontributor Utama: 8+ kontribusi
+class ContributorTier {
+  final int tier;
+  final String name;
+  final int minContributions;
+  final int? nextTierTarget;
+  final IconData icon;
+  final Color primaryColor;
+  final String description;
+
+  const ContributorTier({
+    required this.tier,
+    required this.name,
+    required this.minContributions,
+    required this.nextTierTarget,
+    required this.icon,
+    required this.primaryColor,
+    required this.description,
+  });
+
+  static const ContributorTier tier1Pemula = ContributorTier(
+    tier: 1,
+    name: 'Kontributor Pemula',
+    minContributions: 0,
+    nextTierTarget: 3,
+    icon: Icons.volunteer_activism_rounded,
+    primaryColor: AppColors.forest,
+    description:
+        'Baru mulai berkontribusi mengusulkan lokasi, foto destinasi, atau info kondisi lapangan.',
+  );
+
+  static const ContributorTier tier2Aktif = ContributorTier(
+    tier: 2,
+    name: 'Kontributor Aktif',
+    minContributions: 3,
+    nextTierTarget: 8,
+    icon: Icons.auto_awesome_rounded,
+    primaryColor: AppColors.pinNavigasiBiru,
+    description:
+        'Rutin memperkaya foto per destinasi, usulan hidden gem, dan laporan lapangan terverifikasi.',
+  );
+
+  static const ContributorTier tier3Utama = ContributorTier(
+    tier: 3,
+    name: 'Kontributor Utama',
+    minContributions: 8,
+    nextTierTarget: null,
+    icon: Icons.workspace_premium_rounded,
+    primaryColor: AppColors.goldMinang,
+    description:
+        'Kontributor terpercaya & kurator utama rekomendasi wisata Sumatera Barat.',
+  );
+
+  static const List<ContributorTier> allTiers = [
+    tier1Pemula,
+    tier2Aktif,
+    tier3Utama,
+  ];
+
+  static ContributorTier fromContributionCount(int count) {
+    if (count >= 8) return tier3Utama;
+    if (count >= 3) return tier2Aktif;
+    return tier1Pemula;
+  }
+}
+
 /// Model Lencana (Badge) Gamifikasi
 class GamificationBadge {
   final String id;

@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/models/user_profile.dart';
 import '../../../core/network/api_config.dart';
 import '../../../core/services/api_service.dart';
+import '../../trip_planner/services/trip_eticket_store.dart';
 
 /// Pengelola status sesi autentikasi pengguna WISGO (Singleton ChangeNotifier)
 /// Tersinkronisasi atomik dengan ApiConfig.authNotifier agar Tab Profil & seluruh
@@ -271,6 +272,7 @@ class AuthSession extends ChangeNotifier {
     _avatarUrl = null;
     _isProfileComplete = false;
     _deletionScheduledAt = null;
+    TripETicketStore.instance.clear();
     ApiConfig.clearAuth();
     unawaited(_persistSessionState());
     notifyListeners();
@@ -278,8 +280,12 @@ class AuthSession extends ChangeNotifier {
 
   /// Mengajukan penghapusan akun dengan masa tenggang 7 hari (Grace Period).
   /// Selama 7 hari pengguna masih dapat membatalkan pengajuan dari Tab Profil.
-  DateTime requestAccountDeletion({int graceDays = deletionGracePeriodDays}) {
-    final scheduled = DateTime.now().add(Duration(days: graceDays));
+  DateTime requestAccountDeletion({
+    int graceDays = deletionGracePeriodDays,
+    DateTime? scheduledAt,
+  }) {
+    final scheduled =
+        scheduledAt?.toLocal() ?? DateTime.now().add(Duration(days: graceDays));
     _deletionScheduledAt = scheduled;
     unawaited(_persistSessionState());
     notifyListeners();
@@ -315,6 +321,7 @@ class AuthSession extends ChangeNotifier {
     _avatarBytes = null;
     _avatarUrl = null;
     _isProfileComplete = false;
+    TripETicketStore.instance.clear();
     ApiConfig.clearAuth();
     unawaited(_persistSessionState());
     notifyListeners();
@@ -332,6 +339,7 @@ class AuthSession extends ChangeNotifier {
         incomingUserId.isNotEmpty && incomingUserId != _activeUserId;
     if (isAccountChanged) {
       _avatarBytes = null;
+      TripETicketStore.instance.clear();
     }
     _activeUserId = incomingUserId;
     _isGuest = false;
@@ -348,6 +356,7 @@ class AuthSession extends ChangeNotifier {
     _emergencyContactName = user.emergencyContactName.trim();
     _emergencyContactPhone = user.emergencyContactPhone.trim();
     _isProfileComplete = isProfileComplete ?? user.isProfileComplete;
+    _deletionScheduledAt = user.deletionScheduledAt?.toLocal();
 
     final resolvedAvatarUrl = _resolveAvatarUrl(user.avatarUrl);
     if (resolvedAvatarUrl != null) {

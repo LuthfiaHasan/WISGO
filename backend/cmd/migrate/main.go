@@ -118,6 +118,10 @@ func main() {
 		"migrations/000018_open_trip_create_details.sql",
 		"migrations/000019_security_auth_sessions.sql",
 		"migrations/000020_rls_complete_and_least_privilege.sql",
+		"migrations/000021_user_origin_region_columns.sql",
+		"migrations/000022_open_trip_quota_max.sql",
+		"migrations/000023_user_account_deletion.sql",
+		"migrations/000024_open_trip_payment_contact_notes.sql",
 	}
 
 	for _, fileRel := range migrationFiles {

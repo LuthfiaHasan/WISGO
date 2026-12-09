@@ -1,4 +1,6 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import '../../../../core/network/api_config.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/auth_guard_dialog.dart';
 import '../../../fair_price/data/models/fair_price_tariff_model.dart';
@@ -35,6 +37,37 @@ class OpenTripOrganizerHubSheet extends StatefulWidget {
 class _OpenTripOrganizerHubSheetState extends State<OpenTripOrganizerHubSheet> {
   String? _hubBannerMessage;
   bool _hubBannerIsError = false;
+
+  bool get _isGuestMode => !widget.isOfflineMode && !ApiConfig.isAuthenticated;
+
+  @override
+  void initState() {
+    super.initState();
+    ApiConfig.authNotifier.addListener(_onAuthChanged);
+  }
+
+  @override
+  void dispose() {
+    ApiConfig.authNotifier.removeListener(_onAuthChanged);
+    super.dispose();
+  }
+
+  void _onAuthChanged() {
+    if (!mounted) return;
+    setState(() {});
+  }
+
+  void _handleGuestLogin() {
+    AuthGuard.check(
+      context,
+      featureName: 'Panel Penyelenggara Open Trip',
+      requireCompleteProfile: false,
+      onAuthenticated: () {
+        widget.onTripsChanged();
+        if (mounted) setState(() {});
+      },
+    );
+  }
 
   void _approveTripForTesting(OpenTripItem trip) {
     setState(() {
@@ -75,33 +108,50 @@ class _OpenTripOrganizerHubSheetState extends State<OpenTripOrganizerHubSheet> {
           ],
         ),
         content: Text(
-          'Open Trip "${newTrip.title}" (${newTrip.singleDestination}) berhasil diajukan dengan status Menunggu Admin.\n\nUntuk pengujian prototype, Anda bisa langsung menyetujuinya sekarang agar seluruh fitur Trip Go langsung berjalan.',
+          kDebugMode && widget.isOfflineMode
+              ? 'Open Trip "${newTrip.title}" (${newTrip.singleDestination}) berhasil diajukan dengan status Menunggu Admin.\n\nMode luring (debug): Anda dapat mensimulasikan persetujuan Admin untuk pengujian lokal.'
+              : 'Open Trip "${newTrip.title}" (${newTrip.singleDestination}) berhasil diajukan dan sedang ditinjau oleh Admin WISGO. Anda akan menerima notifikasi setelah pengajuan disetujui.',
           style: const TextStyle(fontSize: 12.5, color: AppColors.ink, height: 1.45),
         ),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text(
-              'Nanti (Menunggu Admin)',
-              style: TextStyle(color: AppColors.muted, fontWeight: FontWeight.w700),
+          if (kDebugMode && widget.isOfflineMode) ...[
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text(
+                'Nanti (Menunggu Admin)',
+                style: TextStyle(color: AppColors.muted, fontWeight: FontWeight.w700),
+              ),
             ),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              Navigator.pop(ctx);
-              _approveTripForTesting(newTrip);
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.forest,
-              foregroundColor: AppColors.cream,
-              elevation: 0,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            ElevatedButton(
+              onPressed: () {
+                Navigator.pop(ctx);
+                _approveTripForTesting(newTrip);
+              },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.forest,
+                foregroundColor: AppColors.cream,
+                elevation: 0,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              ),
+              child: const Text(
+                'ACC Admin (Debug)',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+              ),
             ),
-            child: const Text(
-              'ACC Admin Sekarang (Uji)',
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+          ] else
+            ElevatedButton(
+              onPressed: () => Navigator.pop(ctx),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.forest,
+                foregroundColor: AppColors.cream,
+                elevation: 0,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              ),
+              child: const Text(
+                'Mengerti',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+              ),
             ),
-          ),
         ],
       ),
     );
@@ -203,8 +253,10 @@ class _OpenTripOrganizerHubSheetState extends State<OpenTripOrganizerHubSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final myTrips =
-        widget.allTrips.where((t) => t.isCreatedByCurrentUser).toList();
+    final isGuest = _isGuestMode;
+    final myTrips = isGuest
+        ? const <OpenTripItem>[]
+        : widget.allTrips.where((t) => t.isCurrentUserHost).toList();
     final hasApproved = myTrips
         .any((t) => t.verificationStatus == TripVerificationStatus.approved);
     final hasPending = myTrips
@@ -303,6 +355,103 @@ class _OpenTripOrganizerHubSheetState extends State<OpenTripOrganizerHubSheet> {
                       ),
                     ),
                   ],
+                  if (isGuest) ...[
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      margin: const EdgeInsets.only(bottom: 14),
+                      decoration: BoxDecoration(
+                        color: AppColors.bgCard,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: AppColors.warmBorder),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 9,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.sage,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: const Text(
+                              'MODE TAMU',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0.4,
+                                color: AppColors.forest,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          const Text(
+                            'Kelola atau Buat Open Trip',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.ink,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          const Text(
+                            'Sudah jadi Penyelenggara? Masuk untuk memantau trip & peserta Anda. Baru ingin membuka Open Trip? Masuk untuk mengajukan verifikasi KTP.',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: AppColors.muted,
+                              height: 1.45,
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                          const Text(
+                            'ALUR PENYELENGGARA RESMI',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 0.5,
+                              color: AppColors.brush,
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              _buildStepDot('1', 'Data Diri', false),
+                              _buildStepDot('2', 'Upload KTP', false),
+                              _buildStepDot('3', 'Lisensi /\nPengalaman', false),
+                              _buildStepDot('4', 'Verifikasi\nAdmin', false),
+                              _buildStepDot('5', 'Atur &\nKelola', false),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                    SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton.icon(
+                        onPressed: _handleGuestLogin,
+                        icon: const Icon(Icons.login_rounded, size: 18),
+                        label: const Text(
+                          'Masuk untuk Kelola / Buat Open Trip',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppColors.forest,
+                          foregroundColor: AppColors.cream,
+                          elevation: 0,
+                          padding: const EdgeInsets.symmetric(vertical: 13),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ] else ...[
                   // Kartu Status Penyelenggara 5 Langkah
                   Container(
                     padding: const EdgeInsets.all(14),
@@ -573,14 +722,15 @@ class _OpenTripOrganizerHubSheetState extends State<OpenTripOrganizerHubSheet> {
                                 ),
                               ),
                             ] else if (!isApproved) ...[
-                              Row(
-                                children: [
+                              if (kDebugMode && widget.isOfflineMode)
+                                Row(
+                                  children: [
                                     Expanded(
                                       child: ElevatedButton.icon(
                                         onPressed: () => _approveTripForTesting(trip),
                                         icon: const Icon(Icons.verified_rounded, size: 15),
                                         label: const Text(
-                                          'ACC Admin (Uji)',
+                                          'ACC Admin (Debug)',
                                           style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
                                         ),
                                         style: ElevatedButton.styleFrom(
@@ -603,7 +753,7 @@ class _OpenTripOrganizerHubSheetState extends State<OpenTripOrganizerHubSheet> {
                                                 'Foto KTP kurang jelas atau nomor lisensi tidak valid.';
                                             _hubBannerIsError = true;
                                             _hubBannerMessage =
-                                                'Notifikasi terkirim: Pengajuan "${trip.title}" ditolak Admin (uji).';
+                                                'Notifikasi terkirim: Pengajuan "${trip.title}" ditolak Admin (debug).';
                                           });
                                           OrganizerNotificationBridge.emit(
                                             tripId: trip.id,
@@ -613,22 +763,52 @@ class _OpenTripOrganizerHubSheetState extends State<OpenTripOrganizerHubSheet> {
                                           );
                                           widget.onTripsChanged();
                                         },
-                                      icon: const Icon(Icons.close_rounded, size: 15),
-                                      label: const Text(
-                                        'Tolak (Uji)',
-                                        style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
-                                      ),
-                                      style: OutlinedButton.styleFrom(
-                                        foregroundColor: AppColors.danger,
-                                        side: const BorderSide(color: AppColors.danger),
-                                        shape: RoundedRectangleBorder(
-                                          borderRadius: BorderRadius.circular(10),
+                                        icon: const Icon(Icons.close_rounded, size: 15),
+                                        label: const Text(
+                                          'Tolak (Debug)',
+                                          style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
+                                        ),
+                                        style: OutlinedButton.styleFrom(
+                                          foregroundColor: AppColors.danger,
+                                          side: const BorderSide(color: AppColors.danger),
+                                          shape: RoundedRectangleBorder(
+                                            borderRadius: BorderRadius.circular(10),
+                                          ),
                                         ),
                                       ),
                                     ),
+                                  ],
+                                )
+                              else
+                                Container(
+                                  width: double.infinity,
+                                  padding: const EdgeInsets.all(10),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.warningBg,
+                                    borderRadius: BorderRadius.circular(10),
                                   ),
-                                ],
-                              ),
+                                  child: const Row(
+                                    children: [
+                                      Icon(
+                                        Icons.hourglass_top_rounded,
+                                        size: 15,
+                                        color: AppColors.warningDark,
+                                      ),
+                                      SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          'Pengajuan sedang ditinjau Admin WISGO. Menu pengelolaan otomatis terbuka setelah disetujui.',
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.w600,
+                                            color: AppColors.warningDark,
+                                            height: 1.35,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
                             ] else ...[
                               Row(
                                 children: [
@@ -802,6 +982,7 @@ class _OpenTripOrganizerHubSheetState extends State<OpenTripOrganizerHubSheet> {
                         ),
                       );
                     }),
+                  ],
                 ],
               ),
             ),

@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/theme/app_tokens.dart';
 import '../../services/trip_eticket_store.dart';
 
 /// Membuat file PDF e-Tiket Trip Go WISGO bergaya Boarding Pass yang siap di-print / unduh.
@@ -92,13 +94,17 @@ Future<Uint8List> buildTripETicketPdfBytes(TripETicket ticket) async {
                       vertical: 6,
                     ),
                     decoration: pw.BoxDecoration(
-                      color: sageColor,
+                      color: ticket.normalizedEscrowStatus == 'REFUNDED'
+                          ? PdfColor.fromHex('#FEE2E2')
+                          : sageColor,
                       borderRadius: pw.BorderRadius.circular(20),
                     ),
                     child: pw.Text(
-                      'LUNAS • ESCROW AKTIF',
+                      ticket.statusBadgeLabel,
                       style: pw.TextStyle(
-                        color: forestColor,
+                        color: ticket.normalizedEscrowStatus == 'REFUNDED'
+                            ? PdfColor.fromHex('#B91C1C')
+                            : forestColor,
                         fontSize: 11,
                         fontWeight: pw.FontWeight.bold,
                       ),
@@ -242,9 +248,9 @@ Future<Uint8List> buildTripETicketPdfBytes(TripETicket ticket) async {
                       pw.SizedBox(width: 12),
                       pw.Expanded(
                         child: _pdfInfoBox(
-                          label: 'RINCIAN PEMBAYARAN',
+                          label: 'PEMESAN & RINCIAN PEMBAYARAN',
                           value:
-                              '${ticket.participantCount} Peserta • ${ticket.paymentMethod}\nTotal: Rp ${formatRupiah(ticket.totalAmount)} (LUNAS)',
+                              'Pemesan: ${ticket.participantName} (${ticket.participantCount} Peserta)\n${ticket.paymentMethod} • Rp ${formatRupiah(ticket.totalAmount)} (${ticket.shortStatusLabel})',
                           labelColor: brushColor,
                           valueColor: forestColor,
                           borderColor: borderColor,
@@ -497,15 +503,23 @@ void showTripETicketSheet(BuildContext context, TripETicket ticket) {
                               vertical: 4,
                             ),
                             decoration: BoxDecoration(
-                              color: AppColors.sage,
+                              color: ticket.normalizedEscrowStatus == 'REFUNDED'
+                                  ? AppColors.dangerBg
+                                  : (ticket.normalizedEscrowStatus == 'RELEASED'
+                                      ? AppColors.successBg
+                                      : AppColors.sage),
                               borderRadius: BorderRadius.circular(999),
                             ),
-                            child: const Text(
-                              'LUNAS',
+                            child: Text(
+                              ticket.shortStatusLabel,
                               style: TextStyle(
                                 fontSize: 11,
                                 fontWeight: FontWeight.w800,
-                                color: AppColors.forest,
+                                color: ticket.normalizedEscrowStatus == 'REFUNDED'
+                                    ? AppColors.danger
+                                    : (ticket.normalizedEscrowStatus == 'RELEASED'
+                                        ? AppColors.success
+                                        : AppColors.forest),
                               ),
                             ),
                           ),
@@ -513,7 +527,7 @@ void showTripETicketSheet(BuildContext context, TripETicket ticket) {
                       ),
                     ),
 
-                    // Isi e-Tiket
+                    // Isi e-Tiket (Rata Kiri & Terstruktur sesuai desain.md)
                     Padding(
                       padding: const EdgeInsets.all(16),
                       child: Column(
@@ -521,68 +535,223 @@ void showTripETicketSheet(BuildContext context, TripETicket ticket) {
                         children: [
                           Text(
                             ticket.tripTitle,
-                            style: const TextStyle(
-                              fontSize: 15.5,
-                              fontWeight: FontWeight.w800,
-                              color: AppColors.ink,
-                            ),
+                            style: AppTypography.h2,
                           ),
                           const SizedBox(height: 4),
-                          Text(
-                            'Destinasi Tunggal: ${ticket.singleDestination}',
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.brush,
-                            ),
+                          Row(
+                            children: [
+                              const Icon(
+                                Icons.place_rounded,
+                                size: 14,
+                                color: AppColors.forest,
+                              ),
+                              const SizedBox(width: 4),
+                              Expanded(
+                                child: Text(
+                                  ticket.singleDestination,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTypography.bodySmall.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.brush,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                           const Divider(height: 22, color: AppColors.divider),
-                          _ticketRow(
-                            'Jadwal',
-                            '${ticket.departureDate} • ${ticket.departureTime}',
-                          ),
-                          const SizedBox(height: 6),
-                          _ticketRow('Titik Kumpul', ticket.meetingPointName),
-                          const SizedBox(height: 6),
-                          _ticketRow(
-                            'Penyelenggara',
-                            '${ticket.organizerName} (${ticket.organizerPhone})',
-                          ),
-                          const SizedBox(height: 6),
-                          _ticketRow(
-                            'Peserta & Metode',
-                            '${ticket.participantCount} Orang • ${ticket.paymentMethod}',
-                          ),
-                          const SizedBox(height: 6),
-                          _ticketRow(
-                            'Total Terbayar',
-                            'Rp ${formatRupiah(ticket.totalAmount)}',
-                            valueColor: AppColors.success,
-                          ),
-                          const SizedBox(height: 14),
+
+                          // Nama Pemesan / Peserta (Wajib Tampil Jelas)
                           Container(
+                            width: double.infinity,
                             padding: const EdgeInsets.all(12),
                             decoration: BoxDecoration(
-                              color: AppColors.creamSubtle,
+                              color: AppColors.sage.withValues(alpha: 0.45),
                               borderRadius: BorderRadius.circular(12),
-                              border: Border.all(color: AppColors.warmBorder),
+                              border: Border.all(color: AppColors.sageBorder),
                             ),
                             child: Row(
                               children: [
-                                const Icon(
-                                  Icons.qr_code_2_rounded,
-                                  size: 38,
-                                  color: AppColors.forest,
+                                Container(
+                                  width: 34,
+                                  height: 34,
+                                  decoration: BoxDecoration(
+                                    color: AppColors.forest,
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  alignment: Alignment.center,
+                                  child: const Icon(
+                                    Icons.person_rounded,
+                                    size: 18,
+                                    color: Colors.white,
+                                  ),
                                 ),
                                 const SizedBox(width: 10),
                                 Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'Nama Pemesan / Peserta',
+                                        style: AppTypography.caption.copyWith(
+                                          fontWeight: FontWeight.w600,
+                                          letterSpacing: 0,
+                                          color: AppColors.muted,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        ticket.participantName,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: AppTypography.title.copyWith(
+                                          color: AppColors.ink,
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 4,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white,
+                                    borderRadius: BorderRadius.circular(999),
+                                    border: Border.all(
+                                      color: AppColors.sageBorder,
+                                    ),
+                                  ),
                                   child: Text(
-                                    'Tunjukkan e-Tiket ini kepada ${ticket.organizerName} saat kumpul di titik Google Maps.',
-                                    style: const TextStyle(
-                                      fontSize: 11.5,
-                                      fontWeight: FontWeight.w600,
+                                    '${ticket.participantCount} Orang',
+                                    style: AppTypography.withTabularFigures(
+                                      AppTypography.caption.copyWith(
+                                        color: AppColors.forest,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+
+                          _ticketRow(
+                            'Jadwal Keberangkatan',
+                            '${ticket.departureDate} • ${ticket.departureTime}',
+                            icon: Icons.calendar_today_rounded,
+                          ),
+                          const SizedBox(height: 10),
+                          _ticketRow(
+                            'Titik Kumpul (Google Maps)',
+                            ticket.meetingPointName,
+                            icon: Icons.location_on_rounded,
+                          ),
+                          const SizedBox(height: 10),
+                          _ticketRow(
+                            'Penyelenggara / Pemandu',
+                            '${ticket.organizerName} (${ticket.organizerPhone})',
+                            icon: Icons.support_agent_rounded,
+                          ),
+                          const SizedBox(height: 10),
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(
+                                child: _ticketRow(
+                                  'Metode Bayar',
+                                  ticket.paymentMethod,
+                                  icon: Icons.payments_rounded,
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: _ticketRow(
+                                  'Total Terbayar',
+                                  'Rp ${formatRupiah(ticket.totalAmount)}',
+                                  icon: Icons.verified_rounded,
+                                  valueColor: AppColors.success,
+                                ),
+                              ),
+                            ],
+                          ),
+
+                          const Divider(height: 24, color: AppColors.divider),
+
+                          // Kode QR Terintegrasi Langsung dari Proses Pembayaran
+                          Container(
+                            key: const Key('eticket_payment_qr'),
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: AppColors.creamSubtle,
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(color: AppColors.warmBorder),
+                            ),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.center,
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.all(6),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white,
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(
+                                      color: AppColors.sageBorder,
+                                    ),
+                                  ),
+                                  child: QrImageView(
+                                    data: ticket.resolvedQrPayload,
+                                    version: QrVersions.auto,
+                                    size: 92,
+                                    backgroundColor: Colors.white,
+                                    eyeStyle: const QrEyeStyle(
+                                      eyeShape: QrEyeShape.square,
+                                      color: AppColors.forest,
+                                    ),
+                                    dataModuleStyle: const QrDataModuleStyle(
+                                      dataModuleShape:
+                                          QrDataModuleShape.square,
                                       color: AppColors.ink,
                                     ),
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'QR VERIFIKASI PEMBAYARAN',
+                                        style: AppTypography.caption.copyWith(
+                                          color: AppColors.forest,
+                                          letterSpacing: 0.6,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 3),
+                                      Text(
+                                        ticket.bookingCode,
+                                        style: AppTypography.withTabularFigures(
+                                          AppTypography.title.copyWith(
+                                            color: AppColors.ink,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        'Terintegrasi dengan pembayaran ${ticket.paymentMethod} (${ticket.shortStatusLabel}). Tunjukkan QR ini kepada ${ticket.organizerName} saat kumpul.',
+                                        style: AppTypography.caption.copyWith(
+                                          fontWeight: FontWeight.w500,
+                                          letterSpacing: 0,
+                                          color: AppColors.muted,
+                                          height: 1.35,
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
                               ],
@@ -622,25 +791,50 @@ void showTripETicketSheet(BuildContext context, TripETicket ticket) {
   );
 }
 
-Widget _ticketRow(String label, String value, {Color? valueColor}) {
+Widget _ticketRow(
+  String label,
+  String value, {
+  IconData? icon,
+  Color? valueColor,
+}) {
   return Row(
     crossAxisAlignment: CrossAxisAlignment.start,
-    mainAxisAlignment: MainAxisAlignment.spaceBetween,
     children: [
-      Text(
-        label,
-        style: const TextStyle(fontSize: 12, color: AppColors.muted),
-      ),
-      const SizedBox(width: 12),
+      if (icon != null) ...[
+        Padding(
+          padding: const EdgeInsets.only(top: 2),
+          child: Icon(icon, size: 15, color: AppColors.forest),
+        ),
+        const SizedBox(width: 8),
+      ],
       Expanded(
-        child: Text(
-          value,
-          textAlign: TextAlign.end,
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w700,
-            color: valueColor ?? AppColors.ink,
-          ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTypography.caption.copyWith(
+                fontWeight: FontWeight.w600,
+                letterSpacing: 0,
+                color: AppColors.muted,
+              ),
+            ),
+            const SizedBox(height: 1),
+            Text(
+              value,
+              textAlign: TextAlign.start,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: AppTypography.withTabularFigures(
+                AppTypography.body.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: valueColor ?? AppColors.ink,
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     ],

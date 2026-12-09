@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/network/api_config.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../fair_price/data/models/fair_price_tariff_model.dart';
 
@@ -477,6 +478,7 @@ class OpenTripPaymentItem {
   final String paymentMethod;
   String status; // 'PENDING_PAYMENT', 'ESCROW_LOCKED', 'RELEASED', 'REFUNDED'
   final String qrTicketCode;
+  final DateTime? paidAt;
 
   OpenTripPaymentItem({
     required this.id,
@@ -490,6 +492,7 @@ class OpenTripPaymentItem {
     this.paymentMethod = 'QRIS',
     this.status = 'PENDING_PAYMENT',
     this.qrTicketCode = '',
+    this.paidAt,
   });
 
   factory OpenTripPaymentItem.fromJson(Map<String, dynamic> json) {
@@ -503,6 +506,7 @@ class OpenTripPaymentItem {
         : (double.tryParse('${rawAmount ?? ''}')?.round() ?? 0);
     final rawStatus = (json['status'] ?? '').toString().trim().toUpperCase();
     final rawMethod = (json['payment_method'] ?? '').toString().trim().toUpperCase();
+    final rawPaidAt = (json['paid_at'] ?? json['created_at'] ?? '').toString().trim();
 
     return OpenTripPaymentItem(
       id: (json['id'] ?? '').toString().trim(),
@@ -516,6 +520,7 @@ class OpenTripPaymentItem {
       paymentMethod: rawMethod.isNotEmpty ? rawMethod : 'QRIS',
       status: rawStatus.isNotEmpty ? rawStatus : 'PENDING_PAYMENT',
       qrTicketCode: (json['qr_ticket_code'] ?? '').toString().trim(),
+      paidAt: rawPaidAt.isNotEmpty ? DateTime.tryParse(rawPaidAt)?.toLocal() : null,
     );
   }
 }
@@ -799,16 +804,26 @@ class OpenTripParticipant {
   });
 
   factory OpenTripParticipant.fromJson(Map<String, dynamic> json) {
+    final rawSeats = json['seat_count'] ?? json['seats'];
+    final parsedSeats = rawSeats is num
+        ? rawSeats.toInt()
+        : (int.tryParse('${rawSeats ?? ''}') ?? 1);
+    final rawPaid = json['total_paid'] ?? json['amount'];
+    final parsedPaid = rawPaid is num
+        ? rawPaid.round()
+        : (double.tryParse('${rawPaid ?? ''}')?.round() ?? 0);
     return OpenTripParticipant(
-      userId: json['user_id']?.toString() ?? '',
-      bookingCode: json['booking_code']?.toString() ?? 'TRIP-RESMI',
-      fullName: json['full_name']?.toString() ?? 'Peserta',
-      phoneNumber: json['phone_number']?.toString() ?? '',
-      emergencyContact: json['emergency_contact']?.toString() ?? '-',
-      seatCount: (json['seat_count'] as num?)?.toInt() ?? 1,
-      paymentMethod: json['payment_method']?.toString() ?? 'WISGO_PAY',
-      totalPaid: (json['total_paid'] as num?)?.toInt() ?? 135000,
-      specialNotes: json['special_notes']?.toString() ?? '',
+      userId: json['user_id']?.toString().trim() ?? '',
+      bookingCode: json['booking_code']?.toString().trim() ?? '',
+      fullName: json['full_name']?.toString().trim() ?? 'Peserta',
+      phoneNumber: json['phone_number']?.toString().trim() ?? '',
+      emergencyContact: (json['emergency_contact']?.toString().trim().isNotEmpty ?? false)
+          ? json['emergency_contact'].toString().trim()
+          : '-',
+      seatCount: parsedSeats >= 1 ? parsedSeats : 1,
+      paymentMethod: json['payment_method']?.toString().trim() ?? '',
+      totalPaid: parsedPaid >= 0 ? parsedPaid : 0,
+      specialNotes: json['special_notes']?.toString().trim() ?? '',
       joinedAt: json['joined_at']?.toString() ?? '',
     );
   }
@@ -896,6 +911,12 @@ class OpenTripItem {
   final String id;
   final String hostUserId;
   String get userId => hostUserId;
+
+  bool get isCurrentUserHost =>
+      isCreatedByCurrentUser ||
+      (ApiConfig.isAuthenticated &&
+          hostUserId.isNotEmpty &&
+          hostUserId == ApiConfig.currentUserId);
   final String destinationId;
   final String contactWa;
   final bool isLive;
@@ -1023,45 +1044,7 @@ class OpenTripItem {
     this.hasReviewedOrganizer = false,
     List<OpenTripParticipant>? participants,
   })  : hostUserId = hostUserId ?? userId ?? 'usr-host-01',
-        participants = participants ??
-            [
-              OpenTripParticipant(
-                userId: 'usr-p1',
-                bookingCode: 'TRIP-84210',
-                fullName: 'Siti Rahma',
-                phoneNumber: '0813-6542-1120',
-                emergencyContact: '0812-6611-8890 (Ibu Rahma)',
-                seatCount: 1,
-                paymentMethod: 'QRIS',
-                totalPaid: pricePerPerson,
-                specialNotes: 'Tidak ada alergi makanan',
-                joinedAt: '25 Nov 2026',
-                isScheduleReady: true,
-                readinessDone: 6,
-                readinessTotal: 6,
-                packingDone: 10,
-                packingTotal: 10,
-                isFinalized: true,
-              ),
-              OpenTripParticipant(
-                userId: 'usr-p2',
-                bookingCode: 'TRIP-84219',
-                fullName: 'Doni Pratama',
-                phoneNumber: '0852-7410-3398',
-                emergencyContact: '0811-6620-4411 (Ayah Doni)',
-                seatCount: 2,
-                paymentMethod: 'WISGO_PAY',
-                totalPaid: pricePerPerson * 2,
-                specialNotes: 'Bawa kamera & tripod, butuh jaket ukuran L',
-                joinedAt: '26 Nov 2026',
-                isScheduleReady: true,
-                readinessDone: 4,
-                readinessTotal: 6,
-                packingDone: 7,
-                packingTotal: 10,
-                isFinalized: false,
-              ),
-            ],
+        participants = participants ?? <OpenTripParticipant>[],
         destinationDescription = destinationDescription ??
             'Kawasan cagar alam Lembah Harau dengan formasi tebing batuan vertikal 100-300 meter, akses jalan aspal datar yang mudah dijangkau, serta kolam alami air terjun Sarasah Bunta yang sejuk.',
         includes = includes ??
@@ -1080,6 +1063,25 @@ class OpenTripItem {
         escrowPayments = escrowPayments ?? <OpenTripPaymentItem>[];
 
   int get availableSeats => quotaMax - quotaFilled;
+
+  bool get hasMeetingCoordinates =>
+      meetingPointLat != 0.0 || meetingPointLng != 0.0;
+
+  String get effectiveNavigationUrl => hasMeetingCoordinates
+      ? 'https://www.google.com/maps/dir/?api=1&destination=$meetingPointLat,$meetingPointLng'
+      : (googleMapsUrl.trim().isNotEmpty
+          ? googleMapsUrl.trim()
+          : 'https://www.google.com/maps/search/?api=1&query=${Uri.encodeComponent(meetingPointName)}');
+
+  static String _formatBackendTime(String raw) {
+    final parsed = DateTime.tryParse(raw);
+    if (parsed == null) return 'Sesuai jadwal';
+    final local = parsed.toLocal();
+    if (local.hour == 0 && local.minute == 0) return 'Sesuai jadwal';
+    final hh = local.hour.toString().padLeft(2, '0');
+    final mm = local.minute.toString().padLeft(2, '0');
+    return '$hh.$mm WIB';
+  }
 
   static String _formatBackendDate(String raw) {
     final parsed = DateTime.tryParse(raw);
@@ -1262,38 +1264,63 @@ class OpenTripItem {
     final isApprovedHost = verificationStatus == TripVerificationStatus.approved;
     final meetingName =
         rawMeetingName.isNotEmpty ? rawMeetingName : 'Titik Kumpul $singleDest';
+    final depRaw = (json['departure_date'] ?? '').toString();
+    final depTimeLabel = _formatBackendTime(depRaw);
+    final resolvedDesc = (matchedDest?.terrainNote.trim().isNotEmpty ?? false)
+        ? matchedDest!.terrainNote.trim()
+        : 'Perjalanan wisata bersama menuju $singleDest, Sumatera Barat.';
 
     return OpenTripItem(
       id: tripId,
       hostUserId: hostId,
       destinationId: destId.isNotEmpty ? destId : (matchedDest?.id ?? ''),
-      contactWa: contactWa.isNotEmpty ? contactWa : '0812-7578-953',
+      contactWa: contactWa,
       isLive: true,
       isCurrentUserJoined: effectiveJoined,
       isRegisteredAndPaid: effectiveJoined,
       isCreatedByCurrentUser: effectiveCreatedByMe,
       title: (json['title'] ?? 'Open Trip Sumbar').toString(),
       singleDestination: singleDest,
+      destinationDescription: resolvedDesc,
       category: resolvedCategory,
       coverUrl: cover,
       departureDate: depLabel,
       returnDate: depLabel,
-      departureTime: '06.30 WIB',
+      departureTime: depTimeLabel,
       duration: rawDuration.isNotEmpty ? rawDuration : '1 Hari (Day Trip)',
       meetingPointName: meetingName,
       meetingPointAddress: rawMeetingAddr.isNotEmpty
           ? rawMeetingAddr
           : (matchedDest?.subRegion ?? 'Sumatera Barat'),
-      meetingPointLat: parsedLat != 0.0 ? parsedLat : -0.3055,
-      meetingPointLng: parsedLng != 0.0 ? parsedLng : 100.3692,
+      meetingPointLat: parsedLat,
+      meetingPointLng: parsedLng,
       googleMapsUrl: rawMapsUrl.isNotEmpty
           ? rawMapsUrl
-          : 'https://www.google.com/maps/search/?api=1&query=${Uri.encodeComponent(singleDest)}',
+          : 'https://www.google.com/maps/search/?api=1&query=${Uri.encodeComponent(meetingName)}',
       pricePerPerson: price >= 0 ? price : 0,
       includes: parsedIncludes,
       excludes: parsedExcludes,
-      quotaMax: safeSeats,
-      quotaFilled: 0,
+      quotaMax: () {
+        final rawMax = json['quota_max'];
+        final parsedMax = rawMax is num
+            ? rawMax.toInt()
+            : (int.tryParse('${rawMax ?? ''}') ?? 0);
+        return parsedMax > 0 ? parsedMax : safeSeats;
+      }(),
+      quotaFilled: () {
+        final rawFilled = json['quota_filled'];
+        if (rawFilled is num) {
+          return rawFilled.toInt() < 0 ? 0 : rawFilled.toInt();
+        }
+        final rawMax = json['quota_max'];
+        final parsedMax = rawMax is num
+            ? rawMax.toInt()
+            : (int.tryParse('${rawMax ?? ''}') ?? 0);
+        if (parsedMax > safeSeats) {
+          return parsedMax - safeSeats;
+        }
+        return 0;
+      }(),
       verificationStatus: verificationStatus,
       difficultyLevel: rawDifficulty.isNotEmpty ? rawDifficulty : 'Medium',
       adminRejectionReason:
@@ -1302,18 +1329,28 @@ class OpenTripItem {
         id: hostId.isNotEmpty ? hostId : 'ORG-LIVE',
         name: hostName.isNotEmpty ? hostName : 'Host Komunitas WISGO',
         isVerified: isApprovedHost,
-        licenseNumber: 'WISGO-HOST-VERIFIED',
+        verificationBadge: isApprovedHost
+            ? 'Penyelenggara Terverifikasi WISGO'
+            : (verificationStatus == TripVerificationStatus.rejected
+                ? 'Verifikasi Ditolak Admin'
+                : 'Menunggu Verifikasi Admin'),
+        licenseNumber: isApprovedHost
+            ? 'Terverifikasi Admin WISGO'
+            : 'Menunggu Verifikasi',
         ktpStatus: isApprovedHost
             ? 'Terverifikasi Akun WISGO'
             : (verificationStatus == TripVerificationStatus.rejected
                 ? 'Perlu Perbaikan Dokumen KYC'
                 : 'Menunggu Verifikasi Admin WISGO'),
+        rating: 0.0,
+        completedTrips: 0,
         phone: contactWa.isNotEmpty ? contactWa : '0812-7578-953',
-        socialMedia: hostSocial.isNotEmpty ? hostSocial : '@wisgo_host',
+        socialMedia: hostSocial.isNotEmpty ? hostSocial : '-',
         experienceYears: hostExperience.isNotEmpty
             ? hostExperience
-            : 'Pemandu Lokal Sumatera Barat',
-        organizationName: 'Komunitas Wisatawan Sumbar',
+            : 'Penyelenggara Komunitas WISGO',
+        organizationName:
+            hostName.isNotEmpty ? hostName : 'Penyelenggara Open Trip',
       ),
       offlineRules: parsedOfflineRules,
       itinerary: parsedItinerary,
@@ -1322,7 +1359,7 @@ class OpenTripItem {
         TripJobdeskItem(
           id: 'live_job_1',
           roleTitle: 'Host & Koordinator Trip',
-          picName: 'Host Komunitas WISGO',
+          picName: hostName.isNotEmpty ? hostName : 'Host Komunitas WISGO',
           picRole: 'Penyelenggara',
           tasks: ['Koordinasi peserta', 'Panduan rute lokasi'],
           status: 'Siap',
@@ -1330,16 +1367,7 @@ class OpenTripItem {
         ),
       ],
       packingList: <TripPackingItem>[],
-      messages: [
-        TripChatMessage(
-          id: 'live_msg_1',
-          senderName: 'Host WISGO',
-          senderRole: 'Host',
-          message: 'Selamat bergabung di Open Trip $singleDest! Koordinasi lengkap via grup WA.',
-          timestamp: 'Baru saja',
-          isPinnedNotice: true,
-        ),
-      ],
+      messages: <TripChatMessage>[],
       whatsappGroupLink: contactWa.isNotEmpty
           ? 'https://wa.me/${contactWa.replaceAll(RegExp(r'\D'), '')}'
           : 'https://chat.whatsapp.com/WisgoOpenTrip2026',

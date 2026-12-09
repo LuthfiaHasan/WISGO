@@ -31,7 +31,6 @@ func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	rg.POST("/community/shared-trips", h.CreateSharedTrip)
 	rg.GET("/community/shared-trips/:id", h.GetSharedTripDetail)
 	rg.PUT("/community/shared-trips/:id", h.UpdateSharedTrip)
-	rg.POST("/community/shared-trips/:id/join", h.JoinSharedTrip)
 	rg.DELETE("/community/shared-trips/:id", h.DeleteSharedTrip)
 	rg.GET("/community/shared-trips/:id/rundown", h.GetSharedTripRundown)
 	rg.PUT("/community/shared-trips/:id/rundown", h.UpdateSharedTripRundown)
@@ -63,6 +62,7 @@ func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 		adminCat.DELETE("/categories/:id", h.DeleteCommunityCategory)
 		adminCat.GET("/shared-trips", h.ListAdminSharedTrips)
 		adminCat.POST("/shared-trips/:id/verify", h.VerifySharedTrip)
+		adminCat.GET("/payments", h.ListAdminOpenTripPayments)
 		adminCat.GET("/kyc-files/:filename", h.ServePrivateKYCFile)
 	}
 }
@@ -107,11 +107,28 @@ func (h *Handler) CreateCommunityPlace(c *gin.Context) {
 }
 
 // GetSharedTrips menangani GET /api/v1/community/shared-trips
+// Feed publik hanya menampilkan Open Trip berstatus APPROVED (serta trip PENDING_ADMIN/REJECTED milik Host sendiri).
 func (h *Handler) GetSharedTrips(c *gin.Context) {
-	list, err := h.service.GetSharedTrips()
+	rawList, err := h.service.GetSharedTrips()
 	if err != nil {
 		common.LogAndRespondInternalError(c, "Terjadi kesalahan internal saat memproses data komunitas.", err)
 		return
+	}
+
+	userID := strings.TrimSpace(c.Query("user_id"))
+	if tokenUID := extractUserIDFromBearer(c.GetHeader("Authorization")); tokenUID != "" {
+		if userID != "" && userID != tokenUID {
+			common.Error(c, http.StatusForbidden, "User ID pada query tidak cocok dengan sesi token aktif.")
+			return
+		}
+		userID = tokenUID
+	}
+
+	list := make([]models.SharedTrip, 0, len(rawList))
+	for _, t := range rawList {
+		if isTripApproved(t.VerificationStatus) || (userID != "" && t.UserID == userID) {
+			list = append(list, t)
+		}
 	}
 
 	data := map[string]interface{}{
@@ -119,7 +136,6 @@ func (h *Handler) GetSharedTrips(c *gin.Context) {
 		"trips": list,
 	}
 
-	userID := strings.TrimSpace(c.Query("user_id"))
 	if userID != "" {
 		joinedTripIDs, activePayments, err := h.service.GetUserOpenTripParticipation(userID)
 		if err != nil {
@@ -163,51 +179,6 @@ func (h *Handler) CreateSharedTrip(c *gin.Context) {
 
 	common.Success(c, http.StatusCreated, "Postingan cari barengan berhasil diterbitkan di papan komunitas", map[string]interface{}{
 		"trip": trip,
-	})
-}
-
-// JoinSharedTrip menangani POST /api/v1/community/shared-trips/:id/join
-func (h *Handler) JoinSharedTrip(c *gin.Context) {
-	id := strings.TrimSpace(c.Param("id"))
-
-	var req JoinSharedTripRequest
-	_ = c.ShouldBindJSON(&req)
-	userID := strings.TrimSpace(req.UserID)
-	if userID == "" {
-		userID = strings.TrimSpace(c.Query("user_id"))
-	}
-	if userID == "" {
-		common.Error(c, http.StatusBadRequest, ErrJoinUserIDRequired.Error())
-		return
-	}
-
-	fullName := strings.TrimSpace(req.FullName)
-	if fullName == "" {
-		fullName = strings.TrimSpace(c.Query("full_name"))
-	}
-	phoneNumber := strings.TrimSpace(req.PhoneNumber)
-	if phoneNumber == "" {
-		phoneNumber = strings.TrimSpace(c.Query("phone_number"))
-	}
-
-	updatedTrip, err := h.service.JoinSharedTrip(id, userID, fullName, phoneNumber)
-	if err != nil {
-		switch {
-		case errors.Is(err, ErrSharedTripNotFound):
-			common.Error(c, http.StatusNotFound, err.Error())
-		case errors.Is(err, ErrHostCannotJoinOwnTrip),
-			errors.Is(err, ErrAlreadyJoined),
-			errors.Is(err, ErrSharedTripFull),
-			errors.Is(err, ErrJoinUserIDRequired):
-			common.Error(c, http.StatusBadRequest, err.Error())
-		default:
-			common.LogAndRespondInternalError(c, "Terjadi kesalahan internal saat memproses data komunitas.", err)
-		}
-		return
-	}
-
-	common.Success(c, http.StatusOK, "Berhasil bergabung ke Open Trip", map[string]interface{}{
-		"trip": updatedTrip,
 	})
 }
 
@@ -364,8 +335,20 @@ func (h *Handler) ReviewRundownProposal(c *gin.Context) {
 }
 
 // GetSharedTripDetail menangani GET /api/v1/community/shared-trips/:id
+// GetSharedTripDetail menangani GET /api/v1/community/shared-trips/:id
+// PII peserta (phone_number, emergency_contact, special_notes, booking_code, qr_ticket_code)
+// hanya ditampilkan ke Host trip atau peserta pemilik baris tersebut.
 func (h *Handler) GetSharedTripDetail(c *gin.Context) {
 	id := c.Param("id")
+	viewerUID := strings.TrimSpace(c.Query("user_id"))
+	if tokenUID := extractUserIDFromBearer(c.GetHeader("Authorization")); tokenUID != "" {
+		if viewerUID != "" && viewerUID != tokenUID {
+			common.Error(c, http.StatusForbidden, "User ID pada query tidak cocok dengan sesi token aktif.")
+			return
+		}
+		viewerUID = tokenUID
+	}
+
 	res, err := h.service.GetSharedTripDetail(id)
 	if err != nil {
 		if errors.Is(err, ErrSharedTripNotFound) {
@@ -374,6 +357,21 @@ func (h *Handler) GetSharedTripDetail(c *gin.Context) {
 		}
 		common.LogAndRespondInternalError(c, "Terjadi kesalahan internal saat memproses data komunitas.", err)
 		return
+	}
+
+	isHost := viewerUID != "" && viewerUID == res.Trip.UserID
+	if !isHost {
+		for i := range res.Participants {
+			if viewerUID == "" || res.Participants[i].UserID != viewerUID {
+				res.Participants[i].PhoneNumber = ""
+				res.Participants[i].EmergencyContact = ""
+				res.Participants[i].SpecialNotes = ""
+				res.Participants[i].BookingCode = ""
+				res.Participants[i].QRTicketCode = ""
+				res.Participants[i].PaymentMethod = ""
+				res.Participants[i].TotalPaid = 0
+			}
+		}
 	}
 
 	common.Success(c, http.StatusOK, "Detail Open Trip berhasil dimuat", res)
@@ -416,8 +414,16 @@ func (h *Handler) CreateOpenTripPayment(c *gin.Context) {
 
 	var req CreateOpenTripPaymentRequest
 	_ = c.ShouldBindJSON(&req)
-	if strings.TrimSpace(req.UserID) == "" {
+	req.UserID = strings.TrimSpace(req.UserID)
+	if req.UserID == "" {
 		req.UserID = strings.TrimSpace(c.Query("user_id"))
+	}
+	if tokenUID := extractUserIDFromBearer(c.GetHeader("Authorization")); tokenUID != "" {
+		if req.UserID != "" && req.UserID != tokenUID {
+			common.Error(c, http.StatusForbidden, "User ID pada payload tidak cocok dengan sesi token aktif.")
+			return
+		}
+		req.UserID = tokenUID
 	}
 
 	payment, err := h.service.CreateOpenTripPayment(id, req)
@@ -428,7 +434,9 @@ func (h *Handler) CreateOpenTripPayment(c *gin.Context) {
 		case errors.Is(err, ErrPaymentUserIDRequired),
 			errors.Is(err, ErrPaymentInvalidSeats),
 			errors.Is(err, ErrPaymentInvalidMethod),
+			errors.Is(err, ErrPaymentEmergencyContactRequired),
 			errors.Is(err, ErrHostCannotPayOwnTrip),
+			errors.Is(err, ErrTripNotApproved),
 			errors.Is(err, ErrSharedTripFull),
 			errors.Is(err, ErrAlreadyJoined):
 			common.Error(c, http.StatusBadRequest, err.Error())
@@ -454,6 +462,13 @@ func (h *Handler) ConfirmOpenTripPayment(c *gin.Context) {
 	if userID == "" {
 		userID = strings.TrimSpace(c.Query("user_id"))
 	}
+	if tokenUID := extractUserIDFromBearer(c.GetHeader("Authorization")); tokenUID != "" {
+		if userID != "" && userID != tokenUID {
+			common.Error(c, http.StatusForbidden, "User ID pada payload tidak cocok dengan sesi token aktif.")
+			return
+		}
+		userID = tokenUID
+	}
 
 	payment, trip, err := h.service.ConfirmOpenTripPayment(id, paymentID, userID)
 	if err != nil {
@@ -465,6 +480,7 @@ func (h *Handler) ConfirmOpenTripPayment(c *gin.Context) {
 			common.Error(c, http.StatusForbidden, err.Error())
 		case errors.Is(err, ErrPaymentUserIDRequired),
 			errors.Is(err, ErrPaymentAlreadyProcessed),
+			errors.Is(err, ErrTripNotApproved),
 			errors.Is(err, ErrSharedTripFull):
 			common.Error(c, http.StatusBadRequest, err.Error())
 		default:
@@ -486,6 +502,17 @@ func (h *Handler) RedeemOpenTripEscrow(c *gin.Context) {
 
 	var req RedeemOpenTripEscrowRequest
 	_ = c.ShouldBindJSON(&req)
+	req.UserID = strings.TrimSpace(req.UserID)
+	if req.UserID == "" {
+		req.UserID = strings.TrimSpace(c.Query("user_id"))
+	}
+	if tokenUID := extractUserIDFromBearer(c.GetHeader("Authorization")); tokenUID != "" {
+		if req.UserID != "" && req.UserID != tokenUID {
+			common.Error(c, http.StatusForbidden, "User ID pada payload tidak cocok dengan sesi token aktif.")
+			return
+		}
+		req.UserID = tokenUID
+	}
 
 	payment, err := h.service.RedeemOpenTripEscrow(id, paymentID, req)
 	if err != nil {
@@ -517,8 +544,16 @@ func (h *Handler) RefundOpenTripPayment(c *gin.Context) {
 
 	var req RefundOpenTripPaymentRequest
 	_ = c.ShouldBindJSON(&req)
-	if strings.TrimSpace(req.UserID) == "" {
+	req.UserID = strings.TrimSpace(req.UserID)
+	if req.UserID == "" {
 		req.UserID = strings.TrimSpace(c.Query("user_id"))
+	}
+	if tokenUID := extractUserIDFromBearer(c.GetHeader("Authorization")); tokenUID != "" {
+		if req.UserID != "" && req.UserID != tokenUID {
+			common.Error(c, http.StatusForbidden, "User ID pada payload tidak cocok dengan sesi token aktif.")
+			return
+		}
+		req.UserID = tokenUID
 	}
 
 	payment, trip, err := h.service.RefundOpenTripPayment(id, paymentID, req)
@@ -548,14 +583,24 @@ func (h *Handler) RefundOpenTripPayment(c *gin.Context) {
 func (h *Handler) ListOpenTripPayments(c *gin.Context) {
 	id := strings.TrimSpace(c.Param("id"))
 	userID := strings.TrimSpace(c.Query("user_id"))
+	if tokenUID := extractUserIDFromBearer(c.GetHeader("Authorization")); tokenUID != "" {
+		if userID != "" && userID != tokenUID {
+			common.Error(c, http.StatusForbidden, "User ID pada query tidak cocok dengan sesi token aktif.")
+			return
+		}
+		userID = tokenUID
+	}
 
 	payments, err := h.service.ListOpenTripPayments(id, userID)
 	if err != nil {
-		if errors.Is(err, ErrSharedTripNotFound) {
+		switch {
+		case errors.Is(err, ErrSharedTripNotFound):
 			common.Error(c, http.StatusNotFound, err.Error())
-			return
+		case errors.Is(err, ErrPaymentUnauthorized):
+			common.Error(c, http.StatusForbidden, err.Error())
+		default:
+			common.LogAndRespondInternalError(c, "Terjadi kesalahan internal saat memproses data komunitas.", err)
 		}
-		common.LogAndRespondInternalError(c, "Terjadi kesalahan internal saat memproses data komunitas.", err)
 		return
 	}
 
@@ -577,6 +622,13 @@ func (h *Handler) SubmitHostArrival(c *gin.Context) {
 	}
 	if strings.TrimSpace(req.UserID) == "" {
 		req.UserID = strings.TrimSpace(c.Query("user_id"))
+	}
+	if tokenUID := extractUserIDFromBearer(c.GetHeader("Authorization")); tokenUID != "" {
+		if strings.TrimSpace(req.UserID) != "" && strings.TrimSpace(req.UserID) != tokenUID {
+			common.Error(c, http.StatusForbidden, "User ID pada payload tidak cocok dengan sesi token aktif.")
+			return
+		}
+		req.UserID = tokenUID
 	}
 
 	res, err := h.service.SubmitHostArrival(id, req)
@@ -609,6 +661,13 @@ func (h *Handler) ConfirmHostArrival(c *gin.Context) {
 	_ = c.ShouldBindJSON(&req)
 	if strings.TrimSpace(req.UserID) == "" {
 		req.UserID = strings.TrimSpace(c.Query("user_id"))
+	}
+	if tokenUID := extractUserIDFromBearer(c.GetHeader("Authorization")); tokenUID != "" {
+		if strings.TrimSpace(req.UserID) != "" && strings.TrimSpace(req.UserID) != tokenUID {
+			common.Error(c, http.StatusForbidden, "User ID pada payload tidak cocok dengan sesi token aktif.")
+			return
+		}
+		req.UserID = tokenUID
 	}
 	if strings.TrimSpace(req.FullName) == "" {
 		req.FullName = strings.TrimSpace(c.Query("full_name"))
@@ -1051,6 +1110,23 @@ func (h *Handler) VerifySharedTrip(c *gin.Context) {
 	common.Success(c, http.StatusOK, msg, map[string]interface{}{
 		"trip": trip,
 		"kyc":  kyc,
+	})
+}
+
+// ListAdminOpenTripPayments menangani GET /api/v1/admin/community/payments?trip_id=&status= (Khusus Admin RBAC)
+func (h *Handler) ListAdminOpenTripPayments(c *gin.Context) {
+	tripIDFilter := strings.TrimSpace(c.Query("trip_id"))
+	statusFilter := strings.TrimSpace(c.Query("status"))
+	payments, totalRevenue, err := h.service.ListAdminOpenTripPayments(tripIDFilter, statusFilter)
+	if err != nil {
+		common.LogAndRespondInternalError(c, "Terjadi kesalahan internal saat memproses data transaksi Open Trip.", err)
+		return
+	}
+
+	common.Success(c, http.StatusOK, "Daftar transaksi pembayaran Open Trip berhasil dimuat", map[string]interface{}{
+		"total":         len(payments),
+		"total_revenue": totalRevenue,
+		"payments":      payments,
 	})
 }
 

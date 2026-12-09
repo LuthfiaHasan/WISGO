@@ -481,10 +481,21 @@ func TestSpatialSuite(t *testing.T) {
 			t.Fatalf("expected standard heavy rain classified as Siaga/IsEmergency=false, got sev=%s emerg=%v", sevNorm, isEmergNorm)
 		}
 
-		// Pastikan override bersih sebelum uji
+		// Pastikan override & cache BMKG bersih deterministik (tidak bergantung kondisi cuaca live eksternal saat CI/test)
+		bmkgCacheMu.Lock()
+		prevAlerts := bmkgCachedAlerts
+		prevSynced := bmkgLastSyncedAt
+		bmkgCachedAlerts = []BMKGNowcastAlert{}
+		bmkgLastSyncedAt = time.Now()
+		bmkgCacheMu.Unlock()
+
 		SetBMKGEmergencyOverride(BMKGEmergencyOverrideRequest{Active: false})
 		t.Cleanup(func() {
 			SetBMKGEmergencyOverride(BMKGEmergencyOverrideRequest{Active: false})
+			bmkgCacheMu.Lock()
+			bmkgCachedAlerts = prevAlerts
+			bmkgLastSyncedAt = prevSynced
+			bmkgCacheMu.Unlock()
 		})
 
 		// 2. Uji kondisi normal/non-Darurat pada /spatial/bmkg-alerts/home-banner -> tetap di hazard_sos

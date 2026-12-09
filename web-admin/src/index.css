@@ -69,7 +69,7 @@ dialog:modal {
 dialog::backdrop {
   overflow: hidden;
   overscroll-behavior: contain;
-  background-color: rgba(0, 0, 0, 0.58);
+  background-color: rgba(15, 31, 16, 0.58);
   backdrop-filter: blur(4px);
 }
 

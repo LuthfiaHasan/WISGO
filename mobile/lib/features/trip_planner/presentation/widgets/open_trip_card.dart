@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_tokens.dart';
@@ -828,35 +829,39 @@ class _OpenTripCardState extends State<OpenTripCard> {
                         ),
                         Row(
                           children: [
-                            Expanded(
-                              flex: 3,
-                              child: SizedBox(
-                                height: 42,
-                                child: ElevatedButton.icon(
-                                  onPressed: widget.onSimulateAdminApprove,
-                                  icon: const Icon(Icons.verified_rounded, size: 16),
-                                  label: const Text(
-                                    'ACC Admin (Uji)',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w800,
+                            if (kDebugMode &&
+                                widget.isOfflineMode &&
+                                widget.onSimulateAdminApprove != null) ...[
+                              Expanded(
+                                flex: 3,
+                                child: SizedBox(
+                                  height: 42,
+                                  child: ElevatedButton.icon(
+                                    onPressed: widget.onSimulateAdminApprove,
+                                    icon: const Icon(Icons.verified_rounded, size: 16),
+                                    label: const Text(
+                                      'ACC Admin (Debug)',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w800,
+                                      ),
                                     ),
-                                  ),
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: AppColors.forest,
-                                    foregroundColor: AppColors.cream,
-                                    elevation: 0,
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius:
-                                          BorderRadius.circular(AppRadius.sm),
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: AppColors.forest,
+                                      foregroundColor: AppColors.cream,
+                                      elevation: 0,
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius:
+                                            BorderRadius.circular(AppRadius.sm),
+                                      ),
                                     ),
                                   ),
                                 ),
                               ),
-                            ),
-                            const SizedBox(width: AppSpacing.sm),
+                              const SizedBox(width: AppSpacing.sm),
+                            ],
                             Expanded(
                               flex: 2,
                               child: SizedBox(
@@ -1217,7 +1222,7 @@ class _OpenTripCardState extends State<OpenTripCard> {
                             ),
                           ),
                         ),
-                      ] else if (trip.isReadinessFinalized) ...[
+                      ] else if (kDebugMode && trip.isReadinessFinalized) ...[
                         const SizedBox(height: 4),
                         Align(
                           alignment: Alignment.centerRight,

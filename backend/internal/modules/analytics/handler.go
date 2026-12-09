@@ -39,7 +39,7 @@ func (h *Handler) GetDisparAnalyticsSummary(c *gin.Context) {
 func (h *Handler) GetVisitorOrigins(c *gin.Context) {
 	origins, err := h.service.GetVisitorOrigins()
 	if err != nil {
-		common.Error(c, http.StatusInternalServerError, err.Error())
+		common.LogAndRespondInternalError(c, "Gagal memuat distribusi asal wisatawan.", err)
 		return
 	}
 

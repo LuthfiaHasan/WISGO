@@ -1,4 +1,6 @@
 import 'package:flutter/foundation.dart';
+import '../../../core/network/api_config.dart';
+import '../../auth/services/auth_session.dart';
 import '../models/open_trip_model.dart';
 
 /// Model e-Tiket Resmi Trip Go WISGO yang tersimpan di Riwayat & Notifikasi
@@ -15,9 +17,12 @@ class TripETicket {
   final String meetingPointAddress;
   final String organizerName;
   final String organizerPhone;
+  final String participantName;
   final int participantCount;
   final int totalAmount;
   final String paymentMethod;
+  final String paymentQrCode;
+  final String escrowStatus;
   final DateTime issuedAt;
 
   const TripETicket({
@@ -33,11 +38,53 @@ class TripETicket {
     required this.meetingPointAddress,
     required this.organizerName,
     required this.organizerPhone,
+    this.participantName = 'Peserta WISGO',
     required this.participantCount,
     required this.totalAmount,
     required this.paymentMethod,
+    this.paymentQrCode = '',
+    this.escrowStatus = 'ESCROW_LOCKED',
     required this.issuedAt,
   });
+
+  String get normalizedEscrowStatus {
+    final norm = escrowStatus.trim().toUpperCase();
+    return norm.isEmpty ? 'ESCROW_LOCKED' : norm;
+  }
+
+  String get statusBadgeLabel {
+    switch (normalizedEscrowStatus) {
+      case 'RELEASED':
+        return 'SELESAI • DANA DICAIRKAN';
+      case 'REFUNDED':
+        return 'DIBATALKAN • REFUND';
+      case 'PENDING_PAYMENT':
+        return 'MENUNGGU PEMBAYARAN';
+      case 'ESCROW_LOCKED':
+      default:
+        return 'LUNAS • ESCROW AKTIF';
+    }
+  }
+
+  String get shortStatusLabel {
+    switch (normalizedEscrowStatus) {
+      case 'RELEASED':
+        return 'SELESAI';
+      case 'REFUNDED':
+        return 'REFUND';
+      case 'PENDING_PAYMENT':
+        return 'PENDING';
+      case 'ESCROW_LOCKED':
+      default:
+        return 'LUNAS';
+    }
+  }
+
+  /// Payload QR terintegrasi pembayaran untuk verifikasi host di titik kumpul.
+  String get resolvedQrPayload {
+    if (paymentQrCode.trim().isNotEmpty) return paymentQrCode.trim();
+    return 'WISGO-ETIKET|$bookingCode|$tripId|$participantName|$paymentMethod|RP$totalAmount|PAID';
+  }
 }
 
 /// Penyimpanan terpusat e-Tiket Trip Go (terhubung ke Riwayat, Notifikasi & PDF Print)
@@ -51,12 +98,28 @@ class TripETicketStore extends ChangeNotifier {
   List<TripETicket> get tickets => List.unmodifiable(_tickets);
   TripETicket? get lastIssuedTicket => _lastIssuedTicket;
 
-  void addTicket(TripETicket ticket) {
-    final alreadyExists =
-        _tickets.any((t) => t.bookingCode == ticket.bookingCode);
-    if (alreadyExists) return;
+  void addTicket(TripETicket ticket, {bool notify = true}) {
+    final existingIdx =
+        _tickets.indexWhere((t) => t.bookingCode == ticket.bookingCode);
+    if (existingIdx >= 0) {
+      _tickets[existingIdx] = ticket;
+      if (notify) {
+        _lastIssuedTicket = ticket;
+      }
+      notifyListeners();
+      return;
+    }
     _tickets.insert(0, ticket);
-    _lastIssuedTicket = ticket;
+    if (notify) {
+      _lastIssuedTicket = ticket;
+    }
+    notifyListeners();
+  }
+
+  void clear() {
+    if (_tickets.isEmpty && _lastIssuedTicket == null) return;
+    _tickets.clear();
+    _lastIssuedTicket = null;
     notifyListeners();
   }
 
@@ -84,10 +147,18 @@ class TripETicketStore extends ChangeNotifier {
     final byTrip = findByTripId(trip.id);
     if (byTrip != null) return byTrip;
 
+    final resolvedName = !AuthSession.instance.isGuest &&
+            AuthSession.instance.userName.trim().isNotEmpty
+        ? AuthSession.instance.userName.trim()
+        : (ApiConfig.currentUserName.trim().isNotEmpty
+            ? ApiConfig.currentUserName.trim()
+            : 'Peserta WISGO');
+    final resolvedCode = trip.paidBookingCode.isNotEmpty
+        ? trip.paidBookingCode
+        : 'TRIP-${trip.id.hashCode.abs().toString().padLeft(5, '0')}';
+
     return TripETicket(
-      bookingCode: trip.paidBookingCode.isNotEmpty
-          ? trip.paidBookingCode
-          : 'TRIP-${trip.id.hashCode.abs().toString().padLeft(5, '0')}',
+      bookingCode: resolvedCode,
       tripId: trip.id,
       tripTitle: trip.title,
       singleDestination: trip.singleDestination,
@@ -99,9 +170,12 @@ class TripETicketStore extends ChangeNotifier {
       meetingPointAddress: trip.meetingPointAddress,
       organizerName: trip.organizer.name,
       organizerPhone: trip.organizer.phone,
+      participantName: resolvedName,
       participantCount: 1,
       totalAmount: trip.pricePerPerson,
       paymentMethod: 'QRIS',
+      paymentQrCode:
+          'WISGO-ETIKET|$resolvedCode|${trip.id}|$resolvedName|QRIS|RP${trip.pricePerPerson}|PAID',
       issuedAt: DateTime.now(),
     );
   }

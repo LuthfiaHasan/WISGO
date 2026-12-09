@@ -162,6 +162,11 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
   final TextEditingController _hostLicenseController = TextEditingController();
   final TextEditingController _hostPhoneController = TextEditingController();
   final TextEditingController _hostSocialController = TextEditingController();
+  final TextEditingController _hostEmergencyNameController =
+      TextEditingController();
+  final TextEditingController _hostEmergencyPhoneController =
+      TextEditingController();
+  bool _emergencyPrefilledFromProfile = false;
   final TextEditingController _hostExperienceController = TextEditingController();
 
   late DateTime _departureDate;
@@ -285,6 +290,19 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
     if (candidatePhone.isNotEmpty) {
       _hostPhoneController.text = candidatePhone;
     }
+    final candidateEmergencyName = !session.isGuest
+        ? session.emergencyContactName.trim()
+        : (apiUser?.emergencyContactName.trim() ?? '');
+    if (candidateEmergencyName.isNotEmpty) {
+      _hostEmergencyNameController.text = candidateEmergencyName;
+    }
+    final candidateEmergencyPhone = !session.isGuest
+        ? session.emergencyContactPhone.trim()
+        : (apiUser?.emergencyContactPhone.trim() ?? '');
+    if (candidateEmergencyPhone.isNotEmpty) {
+      _hostEmergencyPhoneController.text = candidateEmergencyPhone;
+      _emergencyPrefilledFromProfile = true;
+    }
     final initSocial = widget.initialSocialMedia?.trim() ?? '';
     if (initSocial.isNotEmpty && initSocial != '@wisgo_host') {
       _hostSocialController.text = initSocial;
@@ -379,6 +397,8 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
       '16.00 - 17.30 WIB',
       '17.30 - 19.00 WIB',
     ];
+
+    String? dialogError;
 
     showDialog(
       context: context,
@@ -505,6 +525,11 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
                     const SizedBox(height: 4),
                     TextField(
                       controller: activityCtrl,
+                      onChanged: (_) {
+                        if (dialogError != null) {
+                          setDialogState(() => dialogError = null);
+                        }
+                      },
                       decoration: InputDecoration(
                         hintText: 'Kumpul & Briefing / Trekking Air Terjun',
                         hintStyle: const TextStyle(fontSize: 11, color: AppColors.muted),
@@ -514,6 +539,17 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
                         border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide.none),
                       ),
                     ),
+                    if (dialogError != null) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        dialogError!,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.terracotta,
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 10),
 
                     // 3. LOKASI KEGIATAN
@@ -565,9 +601,7 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
                   onPressed: () {
                     final activityText = activityCtrl.text.trim();
                     if (activityText.isEmpty) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Nama kegiatan wajib diisi')),
-                      );
+                      setDialogState(() => dialogError = 'Nama kegiatan wajib diisi');
                       return;
                     }
 
@@ -738,6 +772,8 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
     _hostLicenseController.dispose();
     _hostPhoneController.dispose();
     _hostSocialController.dispose();
+    _hostEmergencyNameController.dispose();
+    _hostEmergencyPhoneController.dispose();
     _hostExperienceController.dispose();
     super.dispose();
   }
@@ -1223,6 +1259,22 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
     if (_hostSocialController.text != formattedSocial) {
       _hostSocialController.text = formattedSocial;
     }
+    final emergencyPhone = _hostEmergencyPhoneController.text.trim();
+    final emergencyDigits = emergencyPhone.replaceAll(RegExp(r'\D'), '');
+    if (emergencyPhone.isEmpty ||
+        emergencyDigits.length < 8 ||
+        emergencyDigits.length > 15) {
+      return 'Kontak Darurat wajib diisi dengan nomor aktif (8–15 digit angka).';
+    }
+    final emergencyName = _hostEmergencyNameController.text.trim().isNotEmpty
+        ? _hostEmergencyNameController.text.trim()
+        : (AuthSession.instance.emergencyContactName.trim().isNotEmpty
+            ? AuthSession.instance.emergencyContactName.trim()
+            : 'Kontak Darurat Penyelenggara');
+    AuthSession.instance.updateProfile(
+      emergencyContactName: emergencyName,
+      emergencyContactPhone: emergencyPhone,
+    );
     return null;
   }
 
@@ -1653,6 +1705,86 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
                 TextField(
                   controller: _hostSocialController,
                   decoration: _inputDecoration('@username'),
+                ),
+                const SizedBox(height: 12),
+                // Kontak Darurat Penyelenggara (Wajib & Sinkron 2-Arah ke Profil)
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: _emergencyPrefilledFromProfile
+                        ? AppColors.sage.withValues(alpha: 0.45)
+                        : AppColors.warningBg.withValues(alpha: 0.55),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: _emergencyPrefilledFromProfile
+                          ? AppColors.sageBorder
+                          : AppColors.warning.withValues(alpha: 0.45),
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(
+                            _emergencyPrefilledFromProfile
+                                ? Icons.verified_user_rounded
+                                : Icons.emergency_rounded,
+                            size: 15,
+                            color: _emergencyPrefilledFromProfile
+                                ? AppColors.forest
+                                : AppColors.warningDark,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              'Kontak Darurat (Wajib) *',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                                color: _emergencyPrefilledFromProfile
+                                    ? AppColors.forest
+                                    : AppColors.ink,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        _emergencyPrefilledFromProfile
+                            ? 'Terisi otomatis dari halaman Profil Kontak Darurat Anda.'
+                            : 'Belum diisi di Profil. Wajib diisi di sini & otomatis tersimpan ke Profil Kontak Darurat.',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: AppColors.muted,
+                          height: 1.35,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              key: const Key('field_host_emergency_name'),
+                              controller: _hostEmergencyNameController,
+                              decoration:
+                                  _inputDecoration('Nama keluarga/kerabat'),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: TextField(
+                              key: const Key('field_host_emergency_phone'),
+                              controller: _hostEmergencyPhoneController,
+                              keyboardType: TextInputType.phone,
+                              decoration: _inputDecoration('No. HP Darurat *'),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
                 const SizedBox(height: 18),
                 _buildFormErrorBanner(),
