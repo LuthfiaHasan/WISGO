@@ -1080,7 +1080,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
               <p className="mt-1 text-xs text-[#4A5248]">
                 {stats.guideRequiredTrails > 0
                   ? `${stats.guideRequiredTrails} jalur wajib pemandu · siap navigasi tanpa sinyal`
-                  : 'Rute jalan kaki terkurasi untuk peta offline mobile'}
+                  : 'Rute jalan kaki terkurasi untuk peta offline'}
               </p>
             </div>
 
@@ -1097,7 +1097,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                 </span>
               </div>
               <p className="mt-1 text-xs text-[#4A5248]">
-                Opsi fasilitas dinamis &amp; galeri multi-foto sinkron mobile
+                Opsi fasilitas dinamis &amp; galeri multi-foto destinasi
               </p>
             </div>
 
@@ -1972,7 +1972,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                       <div className="flex flex-col gap-1">
                         <label htmlFor="dest-hours" className="text-xs font-bold text-[#1B1F1A]">
                           Jam Operasional
-                          <span className="block text-[10px] font-medium text-[#5A6657]">WIB · tampil di detail mobile</span>
+                          <span className="block text-[10px] font-medium text-[#5A6657]">WIB · tampil di detail destinasi</span>
                         </label>
                         <input
                           id="dest-hours"
@@ -2085,7 +2085,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                           alt=""
                           className="w-5 h-5 object-contain shrink-0"
                         />
-                        1. Akses Kendaraan (Multi-Pilih Sinkron Mobile)
+                        1. Akses Kendaraan (Multi-Pilih)
                       </label>
                       {(() => {
                         const currentRaw = editingDest.medan_indicator?.vehicle_access || '';
@@ -2191,7 +2191,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                             alt=""
                             className="w-5 h-5 object-contain shrink-0"
                           />
-                          3. Ketersediaan Fasilitas (Multi-Select Sinkron Mobile)
+                          3. Ketersediaan Fasilitas (Multi-Pilih)
                         </span>
                         <div className="flex items-center gap-2">
                           <span className="px-2.5 py-0.5 rounded-full bg-[#E4E9DA] text-[#234B24] text-[11px] font-bold">
@@ -2347,7 +2347,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                           }
                           className="w-full h-10 px-3 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] font-bold"
                         >
-                          <option value="active">Aktif (Tayang di Mobile)</option>
+                          <option value="active">Aktif (Tayang di Aplikasi)</option>
                           <option value="temporarily_closed">Tutup Sementara (Bencana/Pemulihan)</option>
                           <option value="permanently_closed">Tutup Permanen / Arsipkan</option>
                         </select>
@@ -2439,7 +2439,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                             }
                             className="w-4 h-4 accent-[#234B24]"
                           />
-                          <span>Tampilkan di Highlight &ldquo;Lokasi Baru&rdquo; Beranda Mobile</span>
+                          <span>Tampilkan di Highlight &ldquo;Lokasi Baru&rdquo; Beranda</span>
                         </label>
                         {editingDest.is_new_highlight && (
                           <span className="px-2.5 py-0.5 rounded-full bg-[#F26B4B]/15 text-[#D95637] border border-[#F26B4B]/30 text-[11px] font-extrabold">
@@ -2489,7 +2489,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                                   <option value={25}>25 km</option>
                                   <option value={50}>50 km</option>
                                   <option value={75}>75 km</option>
-                                  <option value={100}>100 km (Maks Mobile)</option>
+                                  <option value={100}>100 km (Maksimal)</option>
                                 </select>
                               )}
                             </>
@@ -2578,7 +2578,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                   <div className="p-4 rounded-2xl bg-white border border-[#234B24]/10 space-y-5">
                     <MultiImageGalleryUploader
                       label="Galeri Multi-Foto Destinasi & Thumbnail Utama"
-                      helperText="Unggah beberapa foto sekaligus lalu pilih 1 foto sebagai Thumbnail Utama untuk katalog dan detail destinasi mobile."
+                      helperText="Unggah beberapa foto sekaligus lalu pilih 1 foto sebagai Thumbnail Utama untuk katalog dan detail destinasi."
                       coverImage={editingDest.cover_image}
                       galleryImages={editingDest.gallery_images || []}
                       onChange={(nextCover, nextGallery) => {
@@ -2985,14 +2985,14 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                   <>
                     Apakah Anda yakin ingin menghapus permanen riwayat usulan{' '}
                     <strong className="text-[#1B1F1A]">{deletingDest.name}</strong> (
-                    {deletingDest.city_regency}) dari database? Data ini juga akan hilang dari daftar riwayat usulan pengaju di aplikasi mobile.
+                    {deletingDest.city_regency}) dari database? Data ini juga akan hilang dari daftar riwayat usulan pengaju.
                   </>
                 ) : isApprovedSub ? (
                   <>
                     Apakah Anda yakin ingin menghapus permanen{' '}
                     <strong className="text-[#1B1F1A]">{deletingDest.name}</strong> (
                     {deletingDest.city_regency})? Karena usulan ini sudah disetujui, penghapusan permanen akan sekaligus menghapus destinasi ini dari{' '}
-                    <strong>Direktori Destinasi</strong>, aplikasi mobile wisatawan, dan riwayat pengusul.
+                    <strong>Direktori Destinasi</strong>, aplikasi wisatawan, dan riwayat pengusul.
                   </>
                 ) : (
                   <>

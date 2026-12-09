@@ -101,7 +101,7 @@ export const CommandCenterPage: React.FC<CommandCenterPageProps> = ({
             Pusat Komando SOS &amp; Direktori Kontak Darurat
           </h1>
           <p className="text-xs text-[#4A5248] mt-0.5">
-            Kelola direktori nomor darurat &amp; pengaduan hal negatif (Direct Call dari menu Search SOS Mobile), antrean sinyal SOS GPS, serta berita bencana.
+            Kelola direktori nomor darurat &amp; pengaduan (Direct Call dari pencarian SOS), antrean sinyal SOS GPS, serta berita bencana.
           </p>
         </div>
         <div className="flex items-center gap-2 text-xs font-semibold text-[#234B24] bg-white px-3 py-1.5 rounded-xl border border-[#234B24]/10 shadow-sm shrink-0">

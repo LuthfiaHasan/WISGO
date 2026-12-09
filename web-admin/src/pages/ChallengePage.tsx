@@ -1472,7 +1472,7 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
                   <div>
                     <h2 className="text-base font-extrabold text-[#1B1F1A] flex items-center gap-2">
                       <Award className="w-5 h-5 text-[#F59E0B]" />
-                      <span>5 Tingkatan Level Petualang (Sinkron AdventurerGrade Mobile)</span>
+                      <span>5 Tingkatan Level Petualang</span>
                     </h2>
                     <p className="text-xs text-[#4A5248] mt-0.5">
                       Cukup 1 kali atur rentang Level 1 — seluruh level dari Beginner sampai Wanderer otomatis menyesuaikan kelipatannya di database.
@@ -1539,7 +1539,7 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
                   <div>
                     <h3 className="text-sm font-extrabold text-[#1B1F1A] flex items-center gap-2">
                       <HeartHandshake className="w-4 h-4 text-[#F26B4B]" />
-                      <span>3 Tingkatan Tier Kontributor (Sistem Tier 5+3 Mobile)</span>
+                      <span>3 Tingkatan Tier Kontributor</span>
                     </h3>
                     <p className="text-xs text-[#4A5248] mt-0.5">
                       Terpisah dari 5 Level Penjelajah: dihitung dari total usulan destinasi, ulasan/laporan lapangan, dan foto kontribusi terverifikasi.
@@ -1689,7 +1689,7 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
                     <span>Direktori Profil (+Penjelajah &amp; +Kontributor) &amp; Verifikasi XP</span>
                   </h2>
                   <p className="text-xs text-[#4A5248] mt-0.5">
-                    Sinkron dengan 3 tab peran profil mobile (+Penjelajah, +Kontributor, Tiket &amp; Akun), status tier kontributor, riwayat Check-in GPS, dan verifikasi XP manual.
+                    Data profil peran wisatawan (+Penjelajah &amp; +Kontributor), status tier kontributor, riwayat Check-in GPS, dan verifikasi XP manual.
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -1905,7 +1905,7 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
                     <span>Template Share Pencapaian Lokasi Berbasis Foto (+Penjelajah &amp; +Kontributor)</span>
                   </h2>
                   <p className="text-xs text-[#4A5248] mt-0.5">
-                    Sinkron dengan <code>profile_achievement_share_sheet.dart</code> di mobile: latar foto sendiri atau 4 preset destinasi asli Sumbar dengan vignette halus, panel statistik transparan, chip lokasi, dan QR verifikasi WISGO.
+                    Pratinjau dan pengaturan branding kartu pencapaian 4:5 berbasis foto sendiri atau 4 preset destinasi asli Sumbar, panel statistik transparan, chip lokasi, dan QR verifikasi WISGO.
                   </p>
                 </div>
 
@@ -2322,7 +2322,7 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
                     </div>
 
                     <p className="text-[11px] text-[#4A5248] text-center max-w-sm">
-                      Konsep 4:5 Berbasis Foto (Sinkron Mobile) · Latar:{' '}
+                      Kartu 4:5 Berbasis Foto · Latar:{' '}
                       <strong>
                         {customPreviewPhotoUrl
                           ? 'Foto Sendiri (Galeri Lokal)'
@@ -2617,32 +2617,37 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
         isOpen={isLevelEditorOpen}
         onClose={() => !isSavingLevel && setIsLevelEditorOpen(false)}
         headerTone="forest"
-        maxWidthClass="max-w-lg"
+        maxWidthClass="max-w-xl"
         title="Atur Kriteria 5 Level Otomatis"
-        subtitle="Ubah 1 kali batas Level 1 — Level 2 sampai Level 5 otomatis menghitung kelipatannya dan tersimpan ke database."
+        subtitle="Atur batas Level 1 sekali — Level 2 hingga Level 5 otomatis menghitung kelipatannya dan tersimpan ke database."
         footer={
-          <div className="w-full flex items-center justify-end gap-2">
-            <button
-              type="button"
-              disabled={isSavingLevel}
-              onClick={() => setIsLevelEditorOpen(false)}
-              className="min-h-[40px] px-4 py-2 rounded-xl bg-[#F6F3EC] hover:bg-[#ECE6D8] border border-[#CFD8BE] text-xs font-bold text-[#1B1F1A]"
-            >
-              Batal
-            </button>
-            <button
-              type="submit"
-              form="unified-5-level-form"
-              disabled={isSavingLevel}
-              className="min-h-[40px] px-5 py-2 rounded-xl bg-[#234B24] hover:bg-[#1B3B1C] text-white text-xs font-bold flex items-center gap-1.5 disabled:opacity-60 shadow-xs"
-            >
-              {isSavingLevel && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-              <span>{isSavingLevel ? 'Menyimpan 5 Level...' : 'Simpan Semua 5 Level'}</span>
-            </button>
+          <div className="w-full flex items-center justify-between gap-3">
+            <span className="hidden sm:inline text-[11px] font-medium text-[#4A5248]">
+              Berlaku serentak untuk Level 1 – Level 5
+            </span>
+            <div className="flex items-center justify-end gap-2 ml-auto">
+              <button
+                type="button"
+                disabled={isSavingLevel}
+                onClick={() => setIsLevelEditorOpen(false)}
+                className="min-h-[38px] px-4 py-2 rounded-xl bg-[#F6F3EC] hover:bg-[#ECE6D8] border border-[#CFD8BE] text-xs font-bold text-[#1B1F1A] transition"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                form="unified-5-level-form"
+                disabled={isSavingLevel}
+                className="min-h-[38px] px-5 py-2 rounded-xl bg-[#234B24] hover:bg-[#1B3B1C] text-white text-xs font-bold flex items-center gap-1.5 disabled:opacity-60 shadow-xs transition"
+              >
+                {isSavingLevel && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>{isSavingLevel ? 'Menyimpan 5 Level...' : 'Simpan Semua 5 Level'}</span>
+              </button>
+            </div>
           </div>
         }
       >
-        <form id="unified-5-level-form" onSubmit={handleSaveAllLevelsAuto} className="space-y-4 text-xs">
+        <form id="unified-5-level-form" onSubmit={handleSaveAllLevelsAuto} className="space-y-3 text-xs">
           {levelModalError && (
             <div
               role="alert"
@@ -2653,82 +2658,112 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
             </div>
           )}
 
+          {/* Panel Input Kelipatan */}
           <div className="p-4 rounded-2xl bg-white border border-[#CFD8BE] space-y-3">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block font-bold text-[#1B1F1A] mb-1">
-                  Batas Atas XP Level 1 (Kelipatan XP)
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 items-end">
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="level-xp-step-input"
+                  className="block text-[11px] font-extrabold text-[#1B1F1A]"
+                >
+                  Batas Atas XP Level 1
                 </label>
-                <input
-                  type="number"
-                  min={2}
-                  required
-                  value={levelXpStepInput}
-                  onChange={(e) => setLevelXpStepInput(Number(e.target.value))}
-                  className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] font-mono font-bold text-[#234B24]"
-                />
+                <div className="relative">
+                  <input
+                    id="level-xp-step-input"
+                    type="number"
+                    min={2}
+                    required
+                    value={levelXpStepInput}
+                    onChange={(e) => setLevelXpStepInput(Number(e.target.value))}
+                    className="w-full h-10 pl-3.5 pr-12 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] focus:border-[#234B24] focus:bg-white focus:outline-none font-mono text-sm font-bold text-[#234B24] transition"
+                  />
+                  <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-bold text-[#4A5248]">
+                    XP
+                  </span>
+                </div>
               </div>
-              <div>
-                <label className="block font-bold text-[#1B1F1A] mb-1">
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="level-trip-step-input"
+                  className="block text-[11px] font-extrabold text-[#1B1F1A]"
+                >
                   Kelipatan Min. Trip &amp; Kontribusi
                 </label>
-                <input
-                  type="number"
-                  min={1}
-                  required
-                  value={levelTripStepInput}
-                  onChange={(e) => setLevelTripStepInput(Number(e.target.value))}
-                  className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] font-mono font-bold text-[#234B24]"
-                />
+                <div className="relative">
+                  <input
+                    id="level-trip-step-input"
+                    type="number"
+                    min={1}
+                    required
+                    value={levelTripStepInput}
+                    onChange={(e) => setLevelTripStepInput(Number(e.target.value))}
+                    className="w-full h-10 pl-3.5 pr-16 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] focus:border-[#234B24] focus:bg-white focus:outline-none font-mono text-sm font-bold text-[#234B24] transition"
+                  />
+                  <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-bold text-[#4A5248]">
+                    / level
+                  </span>
+                </div>
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5 pt-1">
-              <span className="text-[11px] font-semibold text-[#4A5248] mr-1">Preset cepat XP:</span>
-              {[20, 50, 100, 300].map((preset) => (
-                <button
-                  key={preset}
-                  type="button"
-                  onClick={() => setLevelXpStepInput(preset)}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition ${
-                    levelXpStepInput === preset
-                      ? 'bg-[#234B24] text-white border-[#234B24]'
-                      : 'bg-[#F6F3EC] text-[#234B24] border-[#CFD8BE] hover:border-[#234B24]/40'
-                  }`}
-                >
-                  0 – {preset} XP
-                </button>
-              ))}
+            <div className="pt-2.5 border-t border-[#E4E9DA] flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold text-[#4A5248]">Preset cepat XP:</span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {[20, 50, 100, 300].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setLevelXpStepInput(preset)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition ${
+                      levelXpStepInput === preset
+                        ? 'bg-[#234B24] text-white border-[#234B24] shadow-xs'
+                        : 'bg-[#F6F3EC] text-[#234B24] border-[#CFD8BE] hover:border-[#234B24]/40'
+                    }`}
+                  >
+                    0 – {preset} XP
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
 
           {/* Pratinjau Otomatis Semua 5 Level */}
-          <div className="p-4 rounded-2xl bg-white border border-[#CFD8BE] space-y-2.5">
-            <div className="flex items-center justify-between">
+          <div className="rounded-2xl bg-white border border-[#CFD8BE] overflow-hidden">
+            <div className="px-4 py-2.5 bg-[#FAF9F5] border-b border-[#E4E9DA] flex items-center justify-between gap-2">
               <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#234B24]">
                 Pratinjau Otomatis (Level 1 – Level 5)
               </span>
-              <span className="text-[10px] font-semibold text-[#4A5248]">Otomatis tersinkron</span>
+              <span className="px-2 py-0.5 rounded-full bg-[#E4E9DA] text-[10px] font-bold text-[#234B24]">
+                Otomatis tersinkron
+              </span>
             </div>
-            <div className="divide-y divide-[#234B24]/8">
+
+            <div className="divide-y divide-[#E4E9DA]/80">
               {previewScaledLevels.map((lvl) => (
-                <div key={lvl.level} className="py-2 flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
+                <div
+                  key={lvl.level}
+                  className="px-4 py-2.5 grid grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 hover:bg-[#FAF9F5]/70 transition-colors"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
                     <span
-                      className="px-2 py-0.5 rounded-full text-[10px] font-extrabold text-white shrink-0"
+                      className="w-11 text-center py-0.5 rounded-full text-[10px] font-extrabold text-white shrink-0"
                       style={{ backgroundColor: lvl.badge_color }}
                     >
                       Lv.{lvl.level}
                     </span>
                     <span className="font-bold text-[#1B1F1A] truncate">{lvl.name}</span>
                   </div>
-                  <div className="text-right shrink-0 font-mono">
-                    <span className="font-extrabold text-[#234B24]">
+
+                  <div className="text-right sm:text-left">
+                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-md bg-[#F6F3EC] border border-[#E4E9DA] font-mono text-[11px] font-extrabold text-[#234B24] tabular-nums">
                       {lvl.level === 5 ? `${lvl.min_xp}+ XP` : `${lvl.min_xp} – ${lvl.max_xp} XP`}
                     </span>
-                    <span className="text-[10px] text-[#4A5248] block">
-                      {lvl.min_trips} Trip · {lvl.min_contributions} Kontribusi
-                    </span>
+                  </div>
+
+                  <div className="col-span-2 sm:col-span-1 text-right font-mono text-[11px] font-medium text-[#4A5248] tabular-nums">
+                    {lvl.min_trips} Trip · {lvl.min_contributions} Kontribusi
                   </div>
                 </div>
               ))}
