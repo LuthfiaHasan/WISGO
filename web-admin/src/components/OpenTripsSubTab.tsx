@@ -49,7 +49,6 @@ import {
 import {
   OpenTripsRepo,
   OpenTripOrganizersRepo,
-  OpenTripTransactionsRepo,
   PackingTemplatesRepo,
 } from '../services/dbRepository';
 import {
@@ -161,14 +160,12 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
   const [isLoadingTrips, setIsLoadingTrips] = useState(false);
   const [backendSynced, setBackendSynced] = useState(false);
   const [isVerifying, setIsVerifying] = useState(false);
-  const [transactions, setTransactions] = useState<OpenTripTransaction[]>(() =>
-    OpenTripTransactionsRepo.getAll()
-  );
+  const [transactions, setTransactions] = useState<OpenTripTransaction[]>([]);
   const [paymentsSynced, setPaymentsSynced] = useState(false);
   const [liveTotalRevenue, setLiveTotalRevenue] = useState<number | null>(null);
-  const [txStatusFilter, setTxStatusFilter] = useState<'all' | 'BERHASIL' | 'MENUNGGU' | 'REFUND'>(
-    'all'
-  );
+  const [txStatusFilter, setTxStatusFilter] = useState<
+    'all' | 'ESCROW_LOCKED' | 'RELEASED' | 'PENDING_PAYMENT' | 'REFUNDED'
+  >('all');
   const [txSearch, setTxSearch] = useState('');
   const [packingTemplates, setPackingTemplates] = useState<PackingTemplate[]>(() =>
     PackingTemplatesRepo.getAll()
@@ -606,10 +603,45 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
       .reduce((sum, t) => sum + t.amount_idr, 0);
   }, [transactions, paymentsSynced, liveTotalRevenue]);
 
+  const getNormalizedTxRawStatus = (
+    tx: OpenTripTransaction
+  ): 'ESCROW_LOCKED' | 'RELEASED' | 'PENDING_PAYMENT' | 'REFUNDED' => {
+    const raw = (tx.raw_status || '').toUpperCase();
+    if (
+      raw === 'ESCROW_LOCKED' ||
+      raw === 'RELEASED' ||
+      raw === 'PENDING_PAYMENT' ||
+      raw === 'REFUNDED'
+    ) {
+      return raw;
+    }
+    if (tx.status === 'BERHASIL') return 'ESCROW_LOCKED';
+    if (tx.status === 'REFUND') return 'REFUNDED';
+    return 'PENDING_PAYMENT';
+  };
+
+  const getEscrowPaymentBadge = (
+    tx: OpenTripTransaction
+  ): { tone: 'success' | 'info' | 'danger' | 'warning'; label: string } => {
+    const status = getNormalizedTxRawStatus(tx);
+    switch (status) {
+      case 'ESCROW_LOCKED':
+        return { tone: 'success', label: 'Lunas · Escrow Aktif' };
+      case 'RELEASED':
+        return { tone: 'info', label: 'Selesai · Dana Dicairkan' };
+      case 'REFUNDED':
+        return { tone: 'danger', label: 'Dibatalkan · Refund' };
+      case 'PENDING_PAYMENT':
+      default:
+        return { tone: 'warning', label: 'Menunggu Bayar' };
+    }
+  };
+
   const filteredTransactions = useMemo(() => {
     const q = txSearch.trim().toLowerCase();
     return transactions.filter((tx) => {
-      const matchStatus = txStatusFilter === 'all' || tx.status === txStatusFilter;
+      const normalizedStatus = getNormalizedTxRawStatus(tx);
+      const matchStatus = txStatusFilter === 'all' || normalizedStatus === txStatusFilter;
       const matchQuery =
         !q ||
         tx.transaction_code.toLowerCase().includes(q) ||
@@ -1443,7 +1475,7 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
                   </StatusBadge>
                 </h3>
                 <p className="text-xs text-[#4A5248] mt-0.5">
-                  Pembayaran kuota Trip Go melalui kanal QRIS, WISGO Pay, dan Virtual Account dari endpoint admin <code>/api/v1/admin/community/payments</code>.
+                  Audit pembayaran kuota Trip Go (QRIS, WISGO Pay, Virtual Account) mode baca-saja dari <code>/api/v1/admin/community/payments</code> — hanya menampilkan <strong>booking_code</strong> tanpa QR mentah demi keamanan e-Tiket.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-3">
@@ -1478,16 +1510,20 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
                   [
                     { key: 'all', label: `Semua (${transactions.length})` },
                     {
-                      key: 'BERHASIL',
-                      label: `Berhasil (${transactions.filter((t) => t.status === 'BERHASIL').length})`,
+                      key: 'ESCROW_LOCKED',
+                      label: `Escrow Aktif (${transactions.filter((t) => getNormalizedTxRawStatus(t) === 'ESCROW_LOCKED').length})`,
                     },
                     {
-                      key: 'MENUNGGU',
-                      label: `Menunggu (${transactions.filter((t) => t.status === 'MENUNGGU').length})`,
+                      key: 'RELEASED',
+                      label: `Dana Dicairkan (${transactions.filter((t) => getNormalizedTxRawStatus(t) === 'RELEASED').length})`,
                     },
                     {
-                      key: 'REFUND',
-                      label: `Refund (${transactions.filter((t) => t.status === 'REFUND').length})`,
+                      key: 'PENDING_PAYMENT',
+                      label: `Menunggu Bayar (${transactions.filter((t) => getNormalizedTxRawStatus(t) === 'PENDING_PAYMENT').length})`,
+                    },
+                    {
+                      key: 'REFUNDED',
+                      label: `Refund (${transactions.filter((t) => getNormalizedTxRawStatus(t) === 'REFUNDED').length})`,
                     },
                   ] as const
                 ).map((item) => (
@@ -1539,13 +1575,19 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
                     <th scope="col" className="py-3.5 px-4 border-b border-[#CFD8BE] text-center">Kuota</th>
                     <th scope="col" className="py-3.5 px-4 border-b border-[#CFD8BE] text-right">Nominal (IDR)</th>
                     <th scope="col" className="py-3.5 px-4 border-b border-[#CFD8BE]">Kanal</th>
-                    <th scope="col" className="py-3.5 px-4 border-b border-[#CFD8BE]">e-Tiket QR</th>
-                    <th scope="col" className="py-3.5 px-4 border-b border-[#CFD8BE] text-center">Status</th>
+                    <th scope="col" className="py-3.5 px-4 border-b border-[#CFD8BE]">Kode e-Tiket (Audit)</th>
+                    <th scope="col" className="py-3.5 px-4 border-b border-[#CFD8BE] text-center">Status Escrow</th>
                     <th scope="col" className="py-3.5 px-4 border-b border-[#CFD8BE] text-center">Waktu Bayar</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E4E9DA]">
-                  {filteredTransactions.length === 0 ? (
+                  {isLoadingTrips && transactions.length === 0 ? (
+                    <tr>
+                      <td colSpan={9} className="py-10 px-5 text-center text-xs text-[#4A5248]">
+                        Memuat daftar transaksi pembayaran Open Trip dari PostgreSQL...
+                      </td>
+                    </tr>
+                  ) : filteredTransactions.length === 0 ? (
                     <tr>
                       <td colSpan={9} className="py-10 px-5 text-center text-xs text-[#4A5248]">
                         {transactions.length === 0
@@ -1560,6 +1602,11 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
                           ? tx.participant_phone
                           : `+${tx.participant_phone}`
                         : '-';
+                      const badge = getEscrowPaymentBadge(tx);
+                      const auditBookingCode = tx.eticket_code || tx.transaction_code;
+                      const isPaid =
+                        getNormalizedTxRawStatus(tx) === 'ESCROW_LOCKED' ||
+                        getNormalizedTxRawStatus(tx) === 'RELEASED';
                       return (
                         <tr key={tx.id} className="hover:bg-[#F6F3EC]/50 transition">
                           <th scope="row" className="py-3.5 px-4 font-mono font-bold text-[#234B24] align-top">
@@ -1597,33 +1644,20 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
                             {tx.payment_channel}
                           </td>
                           <td className="py-3.5 px-4 whitespace-nowrap align-top">
-                            {tx.eticket_code ? (
+                            {isPaid && auditBookingCode ? (
                               <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#E4E9DA] text-[#234B24] font-mono font-bold text-[10px]">
-                                ✓ {tx.eticket_code}
+                                ✓ {auditBookingCode}
                               </span>
                             ) : (
-                              <span className="text-[10px] text-[#767676]">Menunggu lunas</span>
+                              <span className="text-[10px] text-[#767676]">
+                                {getNormalizedTxRawStatus(tx) === 'REFUNDED'
+                                  ? 'Tiket dibatalkan'
+                                  : 'Menunggu lunas'}
+                              </span>
                             )}
                           </td>
                           <td className="py-3.5 px-4 text-center whitespace-nowrap align-top">
-                            <div className="flex flex-col items-center gap-1">
-                              <StatusBadge
-                                tone={
-                                  tx.status === 'BERHASIL'
-                                    ? 'success'
-                                    : tx.status === 'MENUNGGU'
-                                      ? 'warning'
-                                      : 'danger'
-                                }
-                              >
-                                {tx.status}
-                              </StatusBadge>
-                              {tx.raw_status && (
-                                <span className="text-[9px] font-mono text-[#767676]">
-                                  {tx.raw_status}
-                                </span>
-                              )}
-                            </div>
+                            <StatusBadge tone={badge.tone}>{badge.label}</StatusBadge>
                           </td>
                           <td className="py-3.5 px-4 text-center text-[11px] text-[#5A655A] whitespace-nowrap align-top">
                             {formatDateIndo(tx.paid_at, { withTime: true })}
@@ -2335,7 +2369,7 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
                               </span>
                             </div>
                             <div className="text-[10px] font-mono text-[#234B24] flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                              <span>{p.qr_ticket_code || p.booking_code || '-'}</span>
+                              <span>{p.booking_code || '-'}</span>
                               <span>·</span>
                               <span>{p.seat_count} kursi</span>
                               <span>·</span>

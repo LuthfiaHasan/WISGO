@@ -1040,7 +1040,6 @@ function mapBackendParticipantsToRoster(
   return rawParticipants.map((p, idx) => {
     const userId = String(p.user_id || '').trim();
     const bookingCode = String(p.booking_code || '').trim();
-    const qrTicketCode = String(p.qr_ticket_code || '').trim() || undefined;
     const seatCount = Math.max(1, Number(p.seat_count ?? 1) || 1);
     const totalPaid = Math.max(0, Number(p.total_paid ?? 0) || 0);
     return {
@@ -1049,7 +1048,6 @@ function mapBackendParticipantsToRoster(
       name: String(p.full_name || 'Peserta Open Trip').trim(),
       phone_number: String(p.phone_number || '').trim() || undefined,
       booking_code: bookingCode,
-      qr_ticket_code: qrTicketCode,
       seat_count: seatCount,
       payment_method: normalizeBackendPaymentChannel(p.payment_method),
       total_paid: totalPaid,
@@ -1360,6 +1358,7 @@ export async function fetchAdminOpenTripPaymentsWithBridge(filters?: {
       const rawList = Array.isArray(data.payments) ? data.payments : [];
       const payments: OpenTripTransaction[] = rawList.map((p, idx) => {
         const rawStatus = String(p.status || 'PENDING_PAYMENT').trim().toUpperCase();
+        const bookingCode = String(p.booking_code || p.id || '').trim();
         const paidAtRaw = p.paid_at ? String(p.paid_at) : '';
         const createdAtRaw = p.created_at ? String(p.created_at) : new Date().toISOString();
         const tripTitle =
@@ -1368,7 +1367,7 @@ export async function fetchAdminOpenTripPaymentsWithBridge(filters?: {
           'Open Trip WISGO';
         return {
           id: String(p.id || `pay-${idx + 1}`),
-          transaction_code: String(p.booking_code || p.id || ''),
+          transaction_code: bookingCode,
           trip_id: String(p.trip_id || ''),
           trip_title: tripTitle,
           destination_route: String(p.destination_route || '').trim() || undefined,
@@ -1382,7 +1381,8 @@ export async function fetchAdminOpenTripPaymentsWithBridge(filters?: {
           payment_channel: normalizeBackendPaymentChannel(p.payment_method),
           status: mapBackendPaymentStatus(rawStatus),
           raw_status: rawStatus,
-          eticket_code: String(p.qr_ticket_code || '').trim() || undefined,
+          // Keamanan Read-Only Audit: gunakan booking_code (JANGAN tampilkan qr_ticket_code mentah di Web Admin)
+          eticket_code: bookingCode || undefined,
           eticket_issued_at: paidAtRaw || undefined,
           paid_at: paidAtRaw || createdAtRaw,
           redeemed_at: p.redeemed_at ? String(p.redeemed_at) : null,
@@ -1401,8 +1401,18 @@ export async function fetchAdminOpenTripPaymentsWithBridge(filters?: {
       return { payments, totalRevenue, online: true };
     }
   } catch (err) {
+    // Jika server merespons (mode live aktif namun 401/403/500), JANGAN fallback ke data dummy mockDatabaseV2
+    if (axios.isAxiosError(err) && err.response) {
+      const serverMsg = (err.response.data as { message?: string } | undefined)?.message;
+      return {
+        payments: [],
+        totalRevenue: 0,
+        online: true,
+        error: serverMsg || `Gagal memuat transaksi (HTTP ${err.response.status}).`,
+      };
+    }
     const message = axios.isAxiosError(err)
-      ? String((err.response?.data as { message?: string } | undefined)?.message || err.message)
+      ? err.message
       : 'Gagal memuat transaksi pembayaran Open Trip dari Backend Go';
     const fallback = OpenTripTransactionsRepo.getAll();
     const fallbackRevenue = fallback
@@ -1416,14 +1426,10 @@ export async function fetchAdminOpenTripPaymentsWithBridge(filters?: {
     };
   }
 
-  const fallback = OpenTripTransactionsRepo.getAll();
-  const fallbackRevenue = fallback
-    .filter((tx) => tx.status === 'BERHASIL')
-    .reduce((sum, tx) => sum + tx.amount_idr, 0);
   return {
-    payments: fallback,
-    totalRevenue: fallbackRevenue,
-    online: false,
+    payments: [],
+    totalRevenue: 0,
+    online: true,
     error: 'Format respons transaksi pembayaran Open Trip tidak valid',
   };
 }
