@@ -94,13 +94,17 @@ Future<Uint8List> buildTripETicketPdfBytes(TripETicket ticket) async {
                       vertical: 6,
                     ),
                     decoration: pw.BoxDecoration(
-                      color: sageColor,
+                      color: ticket.normalizedEscrowStatus == 'REFUNDED'
+                          ? PdfColor.fromHex('#FEE2E2')
+                          : sageColor,
                       borderRadius: pw.BorderRadius.circular(20),
                     ),
                     child: pw.Text(
-                      'LUNAS • ESCROW AKTIF',
+                      ticket.statusBadgeLabel,
                       style: pw.TextStyle(
-                        color: forestColor,
+                        color: ticket.normalizedEscrowStatus == 'REFUNDED'
+                            ? PdfColor.fromHex('#B91C1C')
+                            : forestColor,
                         fontSize: 11,
                         fontWeight: pw.FontWeight.bold,
                       ),
@@ -246,7 +250,7 @@ Future<Uint8List> buildTripETicketPdfBytes(TripETicket ticket) async {
                         child: _pdfInfoBox(
                           label: 'PEMESAN & RINCIAN PEMBAYARAN',
                           value:
-                              'Pemesan: ${ticket.participantName} (${ticket.participantCount} Peserta)\n${ticket.paymentMethod} • Rp ${formatRupiah(ticket.totalAmount)} (LUNAS)',
+                              'Pemesan: ${ticket.participantName} (${ticket.participantCount} Peserta)\n${ticket.paymentMethod} • Rp ${formatRupiah(ticket.totalAmount)} (${ticket.shortStatusLabel})',
                           labelColor: brushColor,
                           valueColor: forestColor,
                           borderColor: borderColor,
@@ -499,15 +503,23 @@ void showTripETicketSheet(BuildContext context, TripETicket ticket) {
                               vertical: 4,
                             ),
                             decoration: BoxDecoration(
-                              color: AppColors.sage,
+                              color: ticket.normalizedEscrowStatus == 'REFUNDED'
+                                  ? AppColors.dangerBg
+                                  : (ticket.normalizedEscrowStatus == 'RELEASED'
+                                      ? AppColors.successBg
+                                      : AppColors.sage),
                               borderRadius: BorderRadius.circular(999),
                             ),
-                            child: const Text(
-                              'LUNAS',
+                            child: Text(
+                              ticket.shortStatusLabel,
                               style: TextStyle(
                                 fontSize: 11,
                                 fontWeight: FontWeight.w800,
-                                color: AppColors.forest,
+                                color: ticket.normalizedEscrowStatus == 'REFUNDED'
+                                    ? AppColors.danger
+                                    : (ticket.normalizedEscrowStatus == 'RELEASED'
+                                        ? AppColors.success
+                                        : AppColors.forest),
                               ),
                             ),
                           ),
@@ -731,7 +743,7 @@ void showTripETicketSheet(BuildContext context, TripETicket ticket) {
                                       ),
                                       const SizedBox(height: 4),
                                       Text(
-                                        'Terintegrasi dengan pembayaran ${ticket.paymentMethod} (LUNAS). Tunjukkan QR ini kepada ${ticket.organizerName} saat kumpul.',
+                                        'Terintegrasi dengan pembayaran ${ticket.paymentMethod} (${ticket.shortStatusLabel}). Tunjukkan QR ini kepada ${ticket.organizerName} saat kumpul.',
                                         style: AppTypography.caption.copyWith(
                                           fontWeight: FontWeight.w500,
                                           letterSpacing: 0,

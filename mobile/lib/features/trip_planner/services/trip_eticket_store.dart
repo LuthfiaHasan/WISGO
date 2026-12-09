@@ -22,6 +22,7 @@ class TripETicket {
   final int totalAmount;
   final String paymentMethod;
   final String paymentQrCode;
+  final String escrowStatus;
   final DateTime issuedAt;
 
   const TripETicket({
@@ -42,8 +43,42 @@ class TripETicket {
     required this.totalAmount,
     required this.paymentMethod,
     this.paymentQrCode = '',
+    this.escrowStatus = 'ESCROW_LOCKED',
     required this.issuedAt,
   });
+
+  String get normalizedEscrowStatus {
+    final norm = escrowStatus.trim().toUpperCase();
+    return norm.isEmpty ? 'ESCROW_LOCKED' : norm;
+  }
+
+  String get statusBadgeLabel {
+    switch (normalizedEscrowStatus) {
+      case 'RELEASED':
+        return 'SELESAI • DANA DICAIRKAN';
+      case 'REFUNDED':
+        return 'DIBATALKAN • REFUND';
+      case 'PENDING_PAYMENT':
+        return 'MENUNGGU PEMBAYARAN';
+      case 'ESCROW_LOCKED':
+      default:
+        return 'LUNAS • ESCROW AKTIF';
+    }
+  }
+
+  String get shortStatusLabel {
+    switch (normalizedEscrowStatus) {
+      case 'RELEASED':
+        return 'SELESAI';
+      case 'REFUNDED':
+        return 'REFUND';
+      case 'PENDING_PAYMENT':
+        return 'PENDING';
+      case 'ESCROW_LOCKED':
+      default:
+        return 'LUNAS';
+    }
+  }
 
   /// Payload QR terintegrasi pembayaran untuk verifikasi host di titik kumpul.
   String get resolvedQrPayload {
@@ -64,14 +99,28 @@ class TripETicketStore extends ChangeNotifier {
   TripETicket? get lastIssuedTicket => _lastIssuedTicket;
 
   void addTicket(TripETicket ticket, {bool notify = true}) {
-    final alreadyExists =
-        _tickets.any((t) => t.bookingCode == ticket.bookingCode);
-    if (alreadyExists) return;
+    final existingIdx =
+        _tickets.indexWhere((t) => t.bookingCode == ticket.bookingCode);
+    if (existingIdx >= 0) {
+      _tickets[existingIdx] = ticket;
+      if (notify) {
+        _lastIssuedTicket = ticket;
+      }
+      notifyListeners();
+      return;
+    }
     _tickets.insert(0, ticket);
     if (notify) {
       _lastIssuedTicket = ticket;
-      notifyListeners();
     }
+    notifyListeners();
+  }
+
+  void clear() {
+    if (_tickets.isEmpty && _lastIssuedTicket == null) return;
+    _tickets.clear();
+    _lastIssuedTicket = null;
+    notifyListeners();
   }
 
   TripETicket? findByCode(String bookingCode) {

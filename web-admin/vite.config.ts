@@ -1,30 +1,19 @@
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 
-export default defineConfig({
-  plugins: [react()],
-  server: {
-    port: 3000,
-    host: true,
-    proxy: {
-      '/api': {
-        target: 'http://192.168.100.33:8080',
-        changeOrigin: true,
-        configure: (proxy) => {
-          proxy.on('error', () => {
-            // Silently handle connection error when Go backend is not running
-          });
-        },
-      },
-      '/health': {
-        target: 'http://192.168.100.33:8080',
-        changeOrigin: true,
-        configure: (proxy) => {
-          proxy.on('error', () => {
-            // Silently handle connection error when Go backend is not running
-          });
-        },
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, process.cwd(), '');
+  const backendTarget = env.VITE_PROXY_TARGET || 'http://localhost:8080';
+
+  return {
+    plugins: [react()],
+    server: {
+      port: 3000,
+      host: true,
+      proxy: {
+        '/api': { target: backendTarget, changeOrigin: true },
+        '/health': { target: backendTarget, changeOrigin: true },
       },
     },
-  },
+  };
 });

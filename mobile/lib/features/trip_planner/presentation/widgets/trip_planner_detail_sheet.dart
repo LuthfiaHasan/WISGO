@@ -2042,6 +2042,34 @@ class _TripPlannerDetailSheetState extends State<TripPlannerDetailSheet>
           ],
         ),
         const SizedBox(height: 6),
+        if (!widget.isOrganizerMode && !widget.isJoinedParticipant) ...[
+          Container(
+            margin: const EdgeInsets.only(bottom: 10),
+            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+            decoration: BoxDecoration(
+              color: AppColors.sage.withValues(alpha: 0.45),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: AppColors.sageBorder),
+            ),
+            child: const Row(
+              children: [
+                Icon(Icons.visibility_outlined, size: 15, color: AppColors.forest),
+                SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Mode Pratinjau — Masuk & daftar Open Trip untuk mencentang barang bawaan Anda.',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.forest,
+                      height: 1.35,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
 
         ...widget.trip.packingList.map((pack) {
           final canToggle = !widget.isOrganizerMode && widget.isJoinedParticipant;
