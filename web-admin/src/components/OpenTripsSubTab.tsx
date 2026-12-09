@@ -53,6 +53,7 @@ import {
   PackingTemplatesRepo,
 } from '../services/dbRepository';
 import {
+  fetchAdminOpenTripPaymentsWithBridge,
   fetchAdminOpenTripsWithBridge,
   fetchProtectedKycImageBlobUrl,
   fetchTripChatMessagesWithBridge,
@@ -160,9 +161,15 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
   const [isLoadingTrips, setIsLoadingTrips] = useState(false);
   const [backendSynced, setBackendSynced] = useState(false);
   const [isVerifying, setIsVerifying] = useState(false);
-  const [transactions] = useState<OpenTripTransaction[]>(() =>
+  const [transactions, setTransactions] = useState<OpenTripTransaction[]>(() =>
     OpenTripTransactionsRepo.getAll()
   );
+  const [paymentsSynced, setPaymentsSynced] = useState(false);
+  const [liveTotalRevenue, setLiveTotalRevenue] = useState<number | null>(null);
+  const [txStatusFilter, setTxStatusFilter] = useState<'all' | 'BERHASIL' | 'MENUNGGU' | 'REFUND'>(
+    'all'
+  );
+  const [txSearch, setTxSearch] = useState('');
   const [packingTemplates, setPackingTemplates] = useState<PackingTemplate[]>(() =>
     PackingTemplatesRepo.getAll()
   );
@@ -170,15 +177,32 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
   const loadLiveTrips = useCallback(async (showFeedback = false) => {
     setIsLoadingTrips(true);
     try {
-      const res = await fetchAdminOpenTripsWithBridge();
-      setTrips(res.trips);
-      setOrganizers(res.organizers);
-      setBackendSynced(res.online);
+      const [tripsRes, paymentsRes] = await Promise.all([
+        fetchAdminOpenTripsWithBridge(),
+        fetchAdminOpenTripPaymentsWithBridge(),
+      ]);
+      setTrips(tripsRes.trips);
+      setOrganizers(tripsRes.organizers);
+      setBackendSynced(tripsRes.online);
+      setTransactions(paymentsRes.payments);
+      setPaymentsSynced(paymentsRes.online);
+      setLiveTotalRevenue(paymentsRes.online ? paymentsRes.totalRevenue : null);
+      setSelectedPlannerTrip((prev) =>
+        prev ? tripsRes.trips.find((t) => t.id === prev.id) || prev : null
+      );
       if (showFeedback) {
-        if (res.online) {
-          showToast(`Data Open Trip tersinkron dari PostgreSQL (${res.trips.length} paket).`, 'success');
+        if (tripsRes.online || paymentsRes.online) {
+          showToast(
+            `Data Open Trip & Escrow tersinkron dari PostgreSQL (${tripsRes.trips.length} paket · ${paymentsRes.payments.length} transaksi).`,
+            'success'
+          );
         } else {
-          showToast(res.error || 'Backend Go tidak terjangkau, menampilkan cache lokal.', 'warning');
+          showToast(
+            tripsRes.error ||
+              paymentsRes.error ||
+              'Backend Go tidak terjangkau, menampilkan cache lokal.',
+            'warning'
+          );
         }
       }
     } finally {
@@ -573,13 +597,30 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
     });
   }, [trips, searchQuery, statusFilter, categoryFilter]);
 
-  const totalRevenue = useMemo(
-    () =>
-      transactions
-        .filter((t) => t.status === 'BERHASIL')
-        .reduce((sum, t) => sum + t.amount_idr, 0),
-    [transactions]
-  );
+  const totalRevenue = useMemo(() => {
+    if (paymentsSynced && liveTotalRevenue !== null) {
+      return liveTotalRevenue;
+    }
+    return transactions
+      .filter((t) => t.status === 'BERHASIL')
+      .reduce((sum, t) => sum + t.amount_idr, 0);
+  }, [transactions, paymentsSynced, liveTotalRevenue]);
+
+  const filteredTransactions = useMemo(() => {
+    const q = txSearch.trim().toLowerCase();
+    return transactions.filter((tx) => {
+      const matchStatus = txStatusFilter === 'all' || tx.status === txStatusFilter;
+      const matchQuery =
+        !q ||
+        tx.transaction_code.toLowerCase().includes(q) ||
+        tx.trip_title.toLowerCase().includes(q) ||
+        tx.participant_name.toLowerCase().includes(q) ||
+        tx.participant_phone.toLowerCase().includes(q) ||
+        (tx.eticket_code || '').toLowerCase().includes(q) ||
+        (tx.emergency_contact || '').toLowerCase().includes(q);
+      return matchStatus && matchQuery;
+    });
+  }, [transactions, txStatusFilter, txSearch]);
 
   const verifiedOrganizersCount = organizers.filter((o) => o.status === 'Terverifikasi').length;
   const pendingOrganizersCount = organizers.filter((o) => o.status === 'Menunggu').length;
@@ -1064,7 +1105,15 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
                       <div className="flex items-center justify-between text-[11px] font-mono text-[#4A5248]">
                         <span>Dana Escrow:</span>
                         <strong className="text-[#234B24]">
-                          Rp {(trip.escrow_amount_idr || trip.cost_per_person * 4).toLocaleString('id-ID')}
+                          Rp {Math.max(0, Number(trip.escrow_amount_idr ?? 0)).toLocaleString('id-ID')}
+                        </strong>
+                      </div>
+                      <div className="flex items-center justify-between text-[11px] text-[#4A5248]">
+                        <span>Peserta Terkonfirmasi:</span>
+                        <strong className="font-mono text-[#1B1F1A]">
+                          {trip.participant_roster
+                            ? `${trip.participant_roster.length} pendaftar · ${trip.quota_filled ?? 0}${trip.quota_max ? `/${trip.quota_max}` : ''} kursi`
+                            : `${trip.quota_filled ?? 0} kursi terisi`}
                         </strong>
                       </div>
                       <div className="flex items-center gap-1.5 pt-0.5">
@@ -1379,90 +1428,210 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
 
       {/* 3. SUB-TAB: TRANSAKSI ESCROW TRIP GO */}
       {activeModuleTab === 'transactions_recap' && (
-        <div className="space-y-5">
-          <div className="bg-white p-5 rounded-3xl border border-[#234B24]/10 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div>
-              <h3 className="text-base font-extrabold text-[#234B24] flex items-center gap-2">
-                <Receipt className="w-5 h-5 text-[#F26B4B]" />
-                Rekap Transaksi Escrow Khusus Trip Go
-              </h3>
-              <p className="text-xs text-[#4A5248] mt-0.5">
-                Pembayaran kuota Trip Go melalui kanal QRIS, WISGO Pay, dan Virtual Account yang terlindungi rekening Escrow.
-              </p>
+        <div className="space-y-4">
+          <div className="bg-white p-5 rounded-3xl border border-[#234B24]/10 shadow-sm space-y-4">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div>
+                <h3
+                  id="escrow-transactions-heading"
+                  className="text-base font-extrabold text-[#234B24] flex items-center gap-2 flex-wrap"
+                >
+                  <Receipt className="w-5 h-5 text-[#F26B4B]" />
+                  <span>Rekap Transaksi Escrow Khusus Trip Go</span>
+                  <StatusBadge tone={paymentsSynced ? 'success' : 'neutral'}>
+                    {paymentsSynced ? 'Live PostgreSQL' : 'Cache Lokal'}
+                  </StatusBadge>
+                </h3>
+                <p className="text-xs text-[#4A5248] mt-0.5">
+                  Pembayaran kuota Trip Go melalui kanal QRIS, WISGO Pay, dan Virtual Account dari endpoint admin <code>/api/v1/admin/community/payments</code>.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  disabled={isLoadingTrips}
+                  onClick={() => void loadLiveTrips(true)}
+                  className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#F6F3EC] hover:bg-[#234B24]/10 border border-[#234B24]/15 text-[#234B24] text-xs font-bold inline-flex items-center gap-1.5 transition disabled:opacity-60"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isLoadingTrips ? 'animate-spin' : ''}`} />
+                  <span>{isLoadingTrips ? 'Memuat...' : 'Muat Ulang'}</span>
+                </button>
+                <div className="px-4 py-2.5 rounded-2xl bg-[#F6F3EC] border border-[#CFD8BE] text-right">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#767676] block">
+                    Total Penerimaan Escrow
+                  </span>
+                  <strong className="text-lg font-black text-[#234B24] font-mono">
+                    Rp {totalRevenue.toLocaleString('id-ID')}
+                  </strong>
+                </div>
+              </div>
             </div>
-            <div className="p-3 rounded-2xl bg-[#F6F3EC] border border-[#CFD8BE] text-right">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-[#767676] block">
-                Total Penerimaan Escrow
-              </span>
-              <strong className="text-lg font-black text-[#234B24] font-mono">
-                Rp {totalRevenue.toLocaleString('id-ID')}
-              </strong>
+
+            {/* Filter Status & Pencarian Transaksi */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-[#234B24]/8">
+              <div
+                role="group"
+                aria-label="Filter status transaksi escrow"
+                className="inline-flex flex-wrap items-center p-1 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] gap-1 self-start"
+              >
+                {(
+                  [
+                    { key: 'all', label: `Semua (${transactions.length})` },
+                    {
+                      key: 'BERHASIL',
+                      label: `Berhasil (${transactions.filter((t) => t.status === 'BERHASIL').length})`,
+                    },
+                    {
+                      key: 'MENUNGGU',
+                      label: `Menunggu (${transactions.filter((t) => t.status === 'MENUNGGU').length})`,
+                    },
+                    {
+                      key: 'REFUND',
+                      label: `Refund (${transactions.filter((t) => t.status === 'REFUND').length})`,
+                    },
+                  ] as const
+                ).map((item) => (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => setTxStatusFilter(item.key)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${
+                      txStatusFilter === item.key
+                        ? 'bg-[#234B24] text-white shadow-xs'
+                        : 'text-[#4A5248] hover:text-[#234B24]'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="relative w-full sm:w-64">
+                <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-[#767676]" />
+                <input
+                  type="search"
+                  value={txSearch}
+                  onChange={(e) => setTxSearch(e.target.value)}
+                  placeholder="Cari kode booking, peserta, trip..."
+                  aria-label="Cari transaksi pembayaran escrow"
+                  className="w-full pl-8 pr-3 py-1.5 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] text-xs text-[#1B1F1A]"
+                />
+              </div>
             </div>
           </div>
 
           <div className="bg-white rounded-3xl border border-[#234B24]/10 shadow-sm overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs">
+            <div
+              tabIndex={0}
+              role="region"
+              aria-labelledby="escrow-transactions-heading"
+              className="overflow-x-auto focus:outline-2 focus:outline-[#234B24]"
+            >
+              <table className="w-full text-left border-separate border-spacing-0 text-xs">
+                <caption className="sr-only">
+                  Daftar transaksi pembayaran dan dana Escrow Open Trip WISGO
+                </caption>
                 <thead>
-                  <tr className="bg-[#F6F3EC] border-b border-[#CFD8BE] text-[#4A5248] font-extrabold uppercase tracking-wider">
-                    <th className="py-3.5 px-4">Kode Transaksi</th>
-                    <th className="py-3.5 px-4 min-w-[200px]">Agenda Trip Go</th>
-                    <th className="py-3.5 px-4">Nama Peserta</th>
-                    <th className="py-3.5 px-4 text-center">Kuota</th>
-                    <th className="py-3.5 px-4 text-right">Nominal (IDR)</th>
-                    <th className="py-3.5 px-4">Kanal Pembayaran</th>
-                    <th className="py-3.5 px-4">e-Tiket Boarding Pass</th>
-                    <th className="py-3.5 px-4 text-center">Status</th>
-                    <th className="py-3.5 px-4 text-center">Waktu Bayar</th>
+                  <tr className="bg-[#F6F3EC] text-[#4A5248] text-[11px] font-extrabold uppercase tracking-wider">
+                    <th scope="col" className="py-3.5 px-4 border-b border-[#CFD8BE]">Kode Transaksi</th>
+                    <th scope="col" className="py-3.5 px-4 border-b border-[#CFD8BE] min-w-[190px]">Agenda Trip Go</th>
+                    <th scope="col" className="py-3.5 px-4 border-b border-[#CFD8BE] min-w-[200px]">Peserta &amp; Kontak Darurat</th>
+                    <th scope="col" className="py-3.5 px-4 border-b border-[#CFD8BE] text-center">Kuota</th>
+                    <th scope="col" className="py-3.5 px-4 border-b border-[#CFD8BE] text-right">Nominal (IDR)</th>
+                    <th scope="col" className="py-3.5 px-4 border-b border-[#CFD8BE]">Kanal</th>
+                    <th scope="col" className="py-3.5 px-4 border-b border-[#CFD8BE]">e-Tiket QR</th>
+                    <th scope="col" className="py-3.5 px-4 border-b border-[#CFD8BE] text-center">Status</th>
+                    <th scope="col" className="py-3.5 px-4 border-b border-[#CFD8BE] text-center">Waktu Bayar</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E4E9DA]">
-                  {transactions.map((tx) => (
-                    <tr key={tx.id} className="hover:bg-[#F6F3EC]/50 transition">
-                      <td className="py-3.5 px-4 font-mono font-bold text-[#234B24]">
-                        {tx.transaction_code}
-                      </td>
-                      <td className="py-3.5 px-4 font-semibold text-[#1B1F1A]">{tx.trip_title}</td>
-                      <td className="py-3.5 px-4 text-[#4A5248]">
-                        <div className="font-bold text-[#1B1F1A]">{tx.participant_name}</div>
-                        <div className="text-[10px] font-mono text-[#767676]">
-                          +{tx.participant_phone}
-                        </div>
-                      </td>
-                      <td className="py-3.5 px-4 text-center font-bold">{tx.seats_booked} Pax</td>
-                      <td className="py-3.5 px-4 text-right font-mono font-bold text-[#234B24] whitespace-nowrap">
-                        {formatRupiah(tx.amount_idr)}
-                      </td>
-                      <td className="py-3.5 px-4 font-mono font-semibold text-[#4A5248] whitespace-nowrap">
-                        {tx.payment_channel}
-                      </td>
-                      <td className="py-3.5 px-4 whitespace-nowrap">
-                        {tx.eticket_code ? (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#E4E9DA] text-[#234B24] font-mono font-bold text-[10px]">
-                            ✓ {tx.eticket_code}
-                          </span>
-                        ) : (
-                          <span className="text-[10px] text-[#767676]">Menunggu lunas</span>
-                        )}
-                      </td>
-                      <td className="py-3.5 px-4 text-center whitespace-nowrap">
-                        <StatusBadge
-                          tone={
-                            tx.status === 'BERHASIL'
-                              ? 'success'
-                              : tx.status === 'MENUNGGU'
-                                ? 'warning'
-                                : 'danger'
-                          }
-                        >
-                          {tx.status}
-                        </StatusBadge>
-                      </td>
-                      <td className="py-3.5 px-4 text-center text-[11px] text-[#5A655A] whitespace-nowrap">
-                        {formatDateIndo(tx.paid_at, { withTime: true })}
+                  {filteredTransactions.length === 0 ? (
+                    <tr>
+                      <td colSpan={9} className="py-10 px-5 text-center text-xs text-[#4A5248]">
+                        {transactions.length === 0
+                          ? 'Belum ada transaksi pembayaran Open Trip tercatat di database.'
+                          : 'Tidak ada transaksi yang cocok dengan filter atau pencarian saat ini.'}
                       </td>
                     </tr>
-                  ))}
+                  ) : (
+                    filteredTransactions.map((tx) => {
+                      const displayPhone = tx.participant_phone
+                        ? tx.participant_phone.startsWith('+') || tx.participant_phone.startsWith('0')
+                          ? tx.participant_phone
+                          : `+${tx.participant_phone}`
+                        : '-';
+                      return (
+                        <tr key={tx.id} className="hover:bg-[#F6F3EC]/50 transition">
+                          <th scope="row" className="py-3.5 px-4 font-mono font-bold text-[#234B24] align-top">
+                            {tx.transaction_code}
+                          </th>
+                          <td className="py-3.5 px-4 align-top">
+                            <div className="font-semibold text-[#1B1F1A]">{tx.trip_title}</div>
+                            {tx.destination_route && tx.destination_route !== tx.trip_title && (
+                              <div className="text-[10px] text-[#767676] mt-0.5">
+                                {tx.destination_route}
+                              </div>
+                            )}
+                          </td>
+                          <td className="py-3.5 px-4 text-[#4A5248] align-top">
+                            <div className="font-bold text-[#1B1F1A]">{tx.participant_name}</div>
+                            <div className="text-[10px] font-mono text-[#767676]">{displayPhone}</div>
+                            {tx.emergency_contact && (
+                              <div className="text-[10px] text-[#234B24] mt-1 font-semibold">
+                                Darurat: {tx.emergency_contact}
+                              </div>
+                            )}
+                            {tx.special_notes && (
+                              <div className="text-[10px] text-amber-800 mt-0.5">
+                                Catatan: {tx.special_notes}
+                              </div>
+                            )}
+                          </td>
+                          <td className="py-3.5 px-4 text-center font-bold align-top whitespace-nowrap">
+                            {tx.seats_booked} Pax
+                          </td>
+                          <td className="py-3.5 px-4 text-right font-mono font-bold text-[#234B24] whitespace-nowrap align-top">
+                            {formatRupiah(tx.amount_idr)}
+                          </td>
+                          <td className="py-3.5 px-4 font-mono font-semibold text-[#4A5248] whitespace-nowrap align-top">
+                            {tx.payment_channel}
+                          </td>
+                          <td className="py-3.5 px-4 whitespace-nowrap align-top">
+                            {tx.eticket_code ? (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#E4E9DA] text-[#234B24] font-mono font-bold text-[10px]">
+                                ✓ {tx.eticket_code}
+                              </span>
+                            ) : (
+                              <span className="text-[10px] text-[#767676]">Menunggu lunas</span>
+                            )}
+                          </td>
+                          <td className="py-3.5 px-4 text-center whitespace-nowrap align-top">
+                            <div className="flex flex-col items-center gap-1">
+                              <StatusBadge
+                                tone={
+                                  tx.status === 'BERHASIL'
+                                    ? 'success'
+                                    : tx.status === 'MENUNGGU'
+                                      ? 'warning'
+                                      : 'danger'
+                                }
+                              >
+                                {tx.status}
+                              </StatusBadge>
+                              {tx.raw_status && (
+                                <span className="text-[9px] font-mono text-[#767676]">
+                                  {tx.raw_status}
+                                </span>
+                              )}
+                            </div>
+                          </td>
+                          <td className="py-3.5 px-4 text-center text-[11px] text-[#5A655A] whitespace-nowrap align-top">
+                            {formatDateIndo(tx.paid_at, { withTime: true })}
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
                 </tbody>
               </table>
             </div>
@@ -2101,43 +2270,94 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
                 </div>
               </div>
 
-              {/* 4B. Roster Kesiapan Peserta (Sinkron origin/dev faa16e0) */}
+              {/* 4B. Roster Peserta Terkonfirmasi & Kontak Darurat (Sinkron BE-2 000024) */}
               {(() => {
-                const paidTxs = transactions.filter(
-                  (tx) => tx.trip_id === selectedPlannerTrip.id && tx.status === 'BERHASIL'
-                );
-                if (paidTxs.length === 0) return null;
+                const rosterFromTrip = Array.isArray(selectedPlannerTrip.participant_roster)
+                  ? selectedPlannerTrip.participant_roster
+                  : [];
+                const fallbackFromTx = transactions
+                  .filter(
+                    (tx) => tx.trip_id === selectedPlannerTrip.id && tx.status === 'BERHASIL'
+                  )
+                  .map((tx) => ({
+                    id: tx.id,
+                    name: tx.participant_name,
+                    phone_number: tx.participant_phone,
+                    booking_code: tx.transaction_code,
+                    qr_ticket_code: tx.eticket_code,
+                    seat_count: tx.seats_booked,
+                    payment_method: tx.payment_channel,
+                    total_paid: tx.amount_idr,
+                    emergency_contact: tx.emergency_contact,
+                    special_notes: tx.special_notes,
+                  }));
+                const roster = rosterFromTrip.length > 0 ? rosterFromTrip : fallbackFromTx;
                 return (
                   <div className="space-y-2.5 p-4 rounded-2xl bg-[#F6F3EC] border border-[#CFD8BE]">
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
                       <h4 className="text-xs font-black uppercase tracking-wider text-[#234B24] flex items-center gap-1.5">
                         <Users className="w-4 h-4 text-[#234B24]" />
-                        Roster Peserta Lunas &amp; Kesiapan ({paidTxs.length} Pendaftar)
+                        Roster Peserta Lunas &amp; Kontak Darurat ({roster.length} Pendaftar)
                       </h4>
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#1E9E5A]/15 text-[#166534]">
-                        Chat Terbuka
-                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-white border border-[#CFD8BE] text-[#234B24] font-mono">
+                          Escrow: {formatRupiah(selectedPlannerTrip.escrow_amount_idr ?? 0)}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#1E9E5A]/15 text-[#166534]">
+                          {roster.length > 0 ? 'Chat Terbuka' : 'Belum Ada Peserta'}
+                        </span>
+                      </div>
                     </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      {paidTxs.map((tx) => (
-                        <div
-                          key={tx.id}
-                          className="p-2.5 rounded-xl bg-white border border-[#CFD8BE] flex items-center justify-between gap-2 text-[11px]"
-                        >
-                          <div className="min-w-0">
-                            <div className="font-extrabold text-[#1B1F1A] truncate">
-                              {tx.participant_name}
+                    {roster.length === 0 ? (
+                      <p className="text-[11px] text-[#5A655A] italic">
+                        Belum ada peserta terkonfirmasi lunas pada paket Trip Go ini.
+                      </p>
+                    ) : (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        {roster.map((p) => (
+                          <div
+                            key={p.id}
+                            className="p-3 rounded-xl bg-white border border-[#CFD8BE] space-y-1.5 text-[11px]"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <div className="font-extrabold text-[#1B1F1A] truncate">
+                                  {p.name}
+                                </div>
+                                {p.phone_number && (
+                                  <div className="text-[10px] font-mono text-[#5A655A]">
+                                    {p.phone_number}
+                                  </div>
+                                )}
+                              </div>
+                              <span className="px-2 py-0.5 rounded-full text-[9px] font-black bg-[#E4E9DA] text-[#234B24] shrink-0">
+                                {selectedPlannerTrip.is_finalized ? 'Siap Berangkat' : 'Terdaftar'}
+                              </span>
                             </div>
-                            <div className="text-[10px] font-mono text-[#5A655A]">
-                              {tx.eticket_code || tx.transaction_code} · {tx.seats_booked} kuota
+                            <div className="text-[10px] font-mono text-[#234B24] flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                              <span>{p.qr_ticket_code || p.booking_code || '-'}</span>
+                              <span>·</span>
+                              <span>{p.seat_count} kursi</span>
+                              <span>·</span>
+                              <span>
+                                {formatRupiah(p.total_paid)} ({p.payment_method})
+                              </span>
                             </div>
+                            {p.emergency_contact && (
+                              <div className="px-2 py-1 rounded-lg bg-[#F6F3EC] text-[10px] text-[#1B1F1A]">
+                                <strong className="text-[#234B24]">Kontak Darurat:</strong>{' '}
+                                {p.emergency_contact}
+                              </div>
+                            )}
+                            {p.special_notes && (
+                              <div className="px-2 py-1 rounded-lg bg-amber-50 border border-amber-200/70 text-[10px] text-amber-900">
+                                <strong>Catatan Khusus:</strong> {p.special_notes}
+                              </div>
+                            )}
                           </div>
-                          <span className="px-2 py-0.5 rounded-full text-[9px] font-black bg-[#E4E9DA] text-[#234B24] shrink-0">
-                            {selectedPlannerTrip.is_finalized ? 'Siap Berangkat' : 'Terdaftar'}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 );
               })()}

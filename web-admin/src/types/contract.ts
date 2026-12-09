@@ -821,11 +821,17 @@ export interface TripChatMessageItem {
 
 export interface OpenTripParticipantItem {
   id: string;
+  user_id?: string;
   name: string;
+  phone_number?: string;
   booking_code: string;
+  qr_ticket_code?: string;
   seat_count: number;
   payment_method: string;
   total_paid: number;
+  emergency_contact?: string;
+  special_notes?: string;
+  joined_at?: string;
   is_schedule_ready?: boolean;
   readiness_done?: number;
   readiness_total?: number;
@@ -857,6 +863,7 @@ export interface OpenTrip {
   travel_category: MasterDestinationCategory;
   departure_date: string;
   available_seats: number;
+  quota_max?: number;
   quota_filled?: number;
   cost_per_person: number;
   contact_wa: string;
@@ -938,15 +945,22 @@ export interface OpenTripTransaction {
   transaction_code: string;
   trip_id: string;
   trip_title: string;
+  destination_route?: string;
+  user_id?: string;
   participant_name: string;
   participant_phone: string;
+  emergency_contact?: string;
+  special_notes?: string;
   seats_booked: number;
   amount_idr: number;
   payment_channel: 'QRIS' | 'WISGO_PAY' | 'VIRTUAL_ACCOUNT' | string;
   status: 'BERHASIL' | 'MENUNGGU' | 'REFUND';
+  raw_status?: 'PENDING_PAYMENT' | 'ESCROW_LOCKED' | 'RELEASED' | 'REFUNDED' | string;
   eticket_code?: string;
   eticket_issued_at?: string;
   paid_at: string;
+  redeemed_at?: string | null;
+  refunded_at?: string | null;
 }
 
 export interface PackingTemplate {
