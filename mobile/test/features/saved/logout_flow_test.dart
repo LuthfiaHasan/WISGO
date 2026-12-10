@@ -131,21 +131,24 @@ void main() {
 
         expect(find.text('Jelajah Sumbar'), findsOneWidget);
 
-        // Ketuk tab Profil di bottom navigation bar
+        // Ketuk tab Profil di bottom navigation bar -> tampilkan Guest Profile
         await tester.tap(find.text('Profil'));
         await tester.pumpAndSettle();
 
-        // Langsung ke LoginScreen tanpa modal AuthGuard
+        // Ketuk tombol Masuk / Buat Akun Sekarang -> buka LoginScreen tanpa modal AuthGuard
+        await tester.tap(find.text('Masuk / Buat Akun Sekarang'));
+        await tester.pumpAndSettle();
+
         expect(find.byType(LoginScreen), findsOneWidget);
         expect(find.text('Masuk dengan WhatsApp'), findsNothing);
 
-        // Kembali ke SavedPlacesScreen -> tetap di tab Beranda
+        // Kembali ke SavedPlacesScreen -> tetap di tab Profil (Mode Tamu) tanpa crash
         await tester.tap(find.text('Kembali').first);
         await tester.pumpAndSettle();
 
         expect(find.byType(LoginScreen), findsNothing);
         expect(find.byType(SavedPlacesScreen), findsOneWidget);
-        expect(find.text('Jelajah Sumbar'), findsOneWidget);
+        expect(find.text('Masuk / Buat Akun Sekarang'), findsOneWidget);
       },
     );
 

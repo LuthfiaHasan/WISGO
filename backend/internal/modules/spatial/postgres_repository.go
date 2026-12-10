@@ -340,13 +340,25 @@ func (r *postgresRepository) ListSosNews(portalFilter, categoryFilter string, on
 		_ = rows.Close()
 	}
 
-	// Gabungkan dengan Live RSS ANTARA Sumbar (tanpa menduplikasi item Admin yang sudah ada di DB)
+	// Gabungkan dengan Live RSS ANTARA Sumbar (tanpa menduplikasi item Admin berdasarkan ID maupun judul/URL)
 	rssList := r.fallback.ListSosNews(portalFilter, categoryFilter, onlyPublished)
 	merged := make([]models.SosNewsItem, 0, len(adminList)+len(rssList))
-	merged = append(merged, adminList...)
+	seenTitles := make(map[string]bool, len(adminList))
+	for _, item := range adminList {
+		merged = append(merged, item)
+		if t := strings.ToLower(strings.TrimSpace(item.Title)); t != "" {
+			seenTitles[t] = true
+		}
+	}
 	for _, item := range rssList {
-		if seenIDs[strings.ToLower(item.ID)] {
+		lowID := strings.ToLower(strings.TrimSpace(item.ID))
+		lowTitle := strings.ToLower(strings.TrimSpace(item.Title))
+		if seenIDs[lowID] || (lowTitle != "" && seenTitles[lowTitle]) {
 			continue
+		}
+		seenIDs[lowID] = true
+		if lowTitle != "" {
+			seenTitles[lowTitle] = true
 		}
 		merged = append(merged, item)
 	}

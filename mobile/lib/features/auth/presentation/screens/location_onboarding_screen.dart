@@ -1,4 +1,3 @@
-import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import '../widgets/location_waterfall_360_bg.dart';
 import '../../../../core/services/network_gps_monitor_service.dart';
@@ -66,8 +65,7 @@ class _LocationOnboardingScreenState extends State<LocationOnboardingScreen> {
             child: Image.asset(
               'assets/images/onboarding_location_bg.jpg',
               fit: BoxFit.cover,
-              alignment: Alignment.center,
-            ),
+              alignment: Alignment.center, cacheWidth: 800),
           ),
 
           // 2. Gradiasi Ivory Ambient Halus (menjaga pemandangan air terjun tetap terlihat)
@@ -96,9 +94,7 @@ class _LocationOnboardingScreenState extends State<LocationOnboardingScreen> {
                 padding: const EdgeInsets.fromLTRB(22, 64, 22, 28),
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(28),
-                  child: BackdropFilter(
-                    filter: ui.ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-                    child: Container(
+                  child: Container(
                       padding: const EdgeInsets.fromLTRB(24, 26, 24, 24),
                       decoration: BoxDecoration(
                         color: Colors.white.withValues(alpha: 0.80),
@@ -250,7 +246,6 @@ class _LocationOnboardingScreenState extends State<LocationOnboardingScreen> {
                         ],
                       ),
                     ),
-                  ),
                 ),
               ),
             ),

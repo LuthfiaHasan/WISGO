@@ -236,7 +236,7 @@ export const DestinationTrailsSubTab: React.FC<DestinationTrailsSubTabProps> = (
     setIsModalOpen(false);
     showToast?.(
       syncedRemote
-        ? `Jalur "${formTrailName.trim()}" tersimpan dan tersinkron ke peta offline mobile.`
+        ? `Jalur "${formTrailName.trim()}" tersimpan dan tersinkron ke peta offline.`
         : `Jalur "${formTrailName.trim()}" disimpan di cache lokal (siap disinkronkan saat server aktif).`,
       syncedRemote ? 'success' : 'info'
     );
@@ -281,7 +281,7 @@ export const DestinationTrailsSubTab: React.FC<DestinationTrailsSubTabProps> = (
           </div>
           <p className="text-xs text-[#4A5248] max-w-2xl">
             Rute jalan kaki dari posko parkir terakhir hingga titik destinasi untuk navigasi
-            peta offline mobile beserta peringatan keluar jalur (&gt;60 m).
+            peta offline beserta peringatan keluar jalur (&gt;60 m).
           </p>
         </div>
 
@@ -472,7 +472,7 @@ export const DestinationTrailsSubTab: React.FC<DestinationTrailsSubTabProps> = (
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
         title="Kelola Jalur Trekking Offline"
-        subtitle="Rute jalan kaki yang disinkronkan ke peta offline aplikasi mobile"
+        subtitle="Rute jalan kaki yang disinkronkan ke peta offline"
         maxWidthClass="max-w-2xl"
         footer={
           <div className="flex items-center justify-end gap-2">

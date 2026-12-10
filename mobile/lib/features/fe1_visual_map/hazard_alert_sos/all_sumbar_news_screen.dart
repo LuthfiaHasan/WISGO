@@ -1,4 +1,3 @@
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import '../../../core/localization/app_locale.dart';
 import '../../../core/theme/app_colors.dart';
@@ -73,13 +72,14 @@ class _AllSumbarNewsScreenState extends State<AllSumbarNewsScreen> {
     try {
       final fetched = await _repository.getSumbarDisasterNews(refresh: refresh);
       if (mounted && fetched.isNotEmpty) {
-        // Gabungkan berita live tanpa duplikasi judul
-        final merged = <SumbarNewsModel>[...fetched];
-        for (final existing in widget.initialArticles) {
-          final dup = merged.any(
-            (m) => m.title.toLowerCase() == existing.title.toLowerCase(),
-          );
-          if (!dup) merged.add(existing);
+        // Deduplikasi berdasarkan judul & URL agar tidak pernah tampil ganda di UI
+        final seen = <String>{};
+        final merged = <SumbarNewsModel>[];
+        for (final item in [...fetched, ...widget.initialArticles]) {
+          final key = item.title.trim().toLowerCase();
+          if (key.isEmpty || seen.contains(key)) continue;
+          seen.add(key);
+          merged.add(item);
         }
         setState(() => _articles = merged);
       }
@@ -199,12 +199,7 @@ class _AllSumbarNewsScreenState extends State<AllSumbarNewsScreen> {
         elevation: 0,
         scrolledUnderElevation: 0,
         flexibleSpace: ClipRect(
-          child: BackdropFilter(
-            filter: ImageFilter.blur(
-              sigmaX: _isScrolled ? 16 : 0,
-              sigmaY: _isScrolled ? 16 : 0,
-            ),
-            child: AnimatedContainer(
+          child: AnimatedContainer(
               duration: const Duration(milliseconds: 180),
               decoration: BoxDecoration(
                 color: _isScrolled
@@ -220,7 +215,6 @@ class _AllSumbarNewsScreenState extends State<AllSumbarNewsScreen> {
                 ),
               ),
             ),
-          ),
         ),
         leading: IconButton(
           onPressed: () => Navigator.pop(context),

@@ -65,8 +65,7 @@ class ActivityTimelineCard extends StatelessWidget {
                               ),
                             ),
                             child: Icon(activity.icon, color: activity.iconColor, size: 22),
-                          ),
-                        ),
+                          ), cacheWidth: 800),
                       ),
                       Positioned(
                         right: -3,

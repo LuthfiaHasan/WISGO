@@ -34,8 +34,7 @@ class WisgoLogo extends StatelessWidget {
           colorBlendMode: color != null ? BlendMode.srcIn : null,
           fit: BoxFit.contain,
           filterQuality: FilterQuality.medium,
-          isAntiAlias: true,
-        ),
+          isAntiAlias: true, cacheWidth: 800),
       ),
     );
   }

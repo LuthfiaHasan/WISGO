@@ -251,8 +251,7 @@ class _RenderedPosterPreviewDialogState
                         child: _previewOnStoryPhoto
                             ? Image.asset(
                                 'assets/images/gambar_asli/03_lembah_harau_sarasah_bunta.jpg',
-                                fit: BoxFit.cover,
-                              )
+                                fit: BoxFit.cover, cacheWidth: 800)
                             : const CustomPaint(
                                 painter: TransparencyCheckerboardPainter(
                                   tileSize: 12,

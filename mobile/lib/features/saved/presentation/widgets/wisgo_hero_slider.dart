@@ -97,6 +97,7 @@ class _WisgoHeroSliderState extends State<WisgoHeroSlider> {
 
   void _advanceAutoSlide() {
     if (!mounted ||
+        !TickerMode.of(context) ||
         _isPointerDown ||
         _isUserDragging ||
         widget.slides.length <= 1 ||

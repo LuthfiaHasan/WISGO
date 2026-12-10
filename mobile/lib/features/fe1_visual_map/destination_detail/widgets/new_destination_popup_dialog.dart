@@ -1,4 +1,3 @@
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import '../../../../core/localization/app_locale.dart';
 import '../../../../core/services/new_destination_alert_service.dart';
@@ -111,12 +110,7 @@ Future<void> showNewDestinationPopupDialog(
                                 Flexible(
                                   child: ClipRRect(
                                     borderRadius: BorderRadius.circular(999),
-                                    child: BackdropFilter(
-                                      filter: ImageFilter.blur(
-                                        sigmaX: 12,
-                                        sigmaY: 12,
-                                      ),
-                                      child: Container(
+                                    child: Container(
                                         padding: const EdgeInsets.symmetric(
                                           horizontal: 10,
                                           vertical: 5,
@@ -160,17 +154,11 @@ Future<void> showNewDestinationPopupDialog(
                                           ],
                                         ),
                                       ),
-                                    ),
                                   ),
                                 ),
                                 const SizedBox(width: 8),
                                 ClipOval(
-                                  child: BackdropFilter(
-                                    filter: ImageFilter.blur(
-                                      sigmaX: 10,
-                                      sigmaY: 10,
-                                    ),
-                                    child: Material(
+                                  child: Material(
                                       color:
                                           Colors.black.withValues(alpha: 0.30),
                                       shape: CircleBorder(
@@ -193,7 +181,6 @@ Future<void> showNewDestinationPopupDialog(
                                         ),
                                       ),
                                     ),
-                                  ),
                                 ),
                               ],
                             ),

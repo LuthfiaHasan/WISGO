@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:ui';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
@@ -359,12 +358,7 @@ class _SumbarNewsDetailScreenState extends State<SumbarNewsDetailScreen> {
         elevation: 0,
         scrolledUnderElevation: 0,
         flexibleSpace: ClipRect(
-          child: BackdropFilter(
-            filter: ImageFilter.blur(
-              sigmaX: _isScrolled ? 16 : 0,
-              sigmaY: _isScrolled ? 16 : 0,
-            ),
-            child: AnimatedContainer(
+          child: AnimatedContainer(
               duration: const Duration(milliseconds: 180),
               decoration: BoxDecoration(
                 color: _isScrolled
@@ -380,7 +374,6 @@ class _SumbarNewsDetailScreenState extends State<SumbarNewsDetailScreen> {
                 ),
               ),
             ),
-          ),
         ),
         leading: IconButton(
           onPressed: () => Navigator.pop(context),

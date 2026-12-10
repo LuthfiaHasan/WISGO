@@ -17,7 +17,7 @@ export const MultiImageGalleryUploader: React.FC<MultiImageGalleryUploaderProps>
   onChange,
   maxPhotos = 8,
   label = 'Galeri Multi-Foto & Thumbnail Utama',
-  helperText = 'Unggah beberapa foto sekaligus. Pilih 1 foto sebagai Thumbnail Utama untuk kartu katalog & halaman detail mobile.',
+  helperText = 'Unggah beberapa foto sekaligus. Pilih 1 foto sebagai Thumbnail Utama untuk kartu katalog & halaman detail destinasi.',
 }) => {
   const inputRef = useRef<HTMLInputElement>(null);
   const [urlDraft, setUrlDraft] = useState('');
@@ -143,7 +143,7 @@ export const MultiImageGalleryUploader: React.FC<MultiImageGalleryUploaderProps>
                   : 'Tarik & lepas beberapa foto di sini, atau pilih dari perangkat'}
               </div>
               <div className="text-[11px] text-[#5A655A]">
-                JPG, PNG, WebP · Otomatis dioptimalkan agar ringan di Mobile
+                JPG, PNG, WebP · Otomatis dioptimalkan agar ringan dimuat
               </div>
             </div>
           </div>

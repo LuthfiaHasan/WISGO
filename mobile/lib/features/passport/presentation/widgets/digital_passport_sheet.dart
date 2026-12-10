@@ -1277,8 +1277,7 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                             color: AppColors.forest,
                             size: 28,
                           ),
-                        ),
-                      ),
+                        ), cacheWidth: 800),
                     ),
                     DecoratedBox(
                       decoration: BoxDecoration(
@@ -1573,8 +1572,7 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                       fit: BoxFit.cover,
                       errorBuilder: (_, __, ___) => Container(
                         color: AppColors.forest,
-                      ),
-                    ),
+                      ), cacheWidth: 800),
                     DecoratedBox(
                       decoration: BoxDecoration(
                         gradient: LinearGradient(

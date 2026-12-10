@@ -1966,7 +1966,7 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
                     child: const Text(
                       'Opsional',
                       style: TextStyle(
-                        fontSize: 10.5,
+                        fontSize: 11,
                         fontWeight: FontWeight.w700,
                         color: AppColors.muted,
                       ),
@@ -2889,8 +2889,7 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
                     leadingIcon ?? Icons.terrain_rounded,
                     size: 15,
                     color: isSelected ? AppColors.forest : AppColors.muted,
-                  ),
-                ),
+                  ), cacheWidth: 800),
                 const SizedBox(width: 6),
               ] else if (leadingIcon != null) ...[
                 Icon(

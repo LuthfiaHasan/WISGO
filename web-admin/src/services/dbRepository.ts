@@ -86,7 +86,9 @@ import {
   calculateContributorStarGrade,
   getCategorySvgPath,
   getRecommendedPointsForDifficulty,
+  inferDefaultRequiresTrekking,
   inferDifficultyFromTrekking,
+  normalizeCanonicalTrekkingLevel,
   normalizeDestinationCategory,
   normalizeHazardSeverity,
   summarizeFacilitiesList,
@@ -297,7 +299,10 @@ function stripLegacyMedanFields(raw: IndikatorMedan & Record<string, unknown>, d
     id: raw.id || `med-${destId}`,
     destination_id: destId,
     vehicle_access: raw.vehicle_access || 'Mobil OK',
-    trekking_level: raw.trekking_level || 'Mudah (Datar)',
+    trekking_level:
+      typeof raw.trekking_level === 'string'
+        ? normalizeCanonicalTrekkingLevel(raw.trekking_level)
+        : '',
     facilities: summaryFacilities,
     facilities_list: rawList,
     guide_need: raw.guide_need || 'Mandiri',
@@ -426,15 +431,56 @@ function stripLegacyDestinationFields(raw: Destination & Record<string, unknown>
 // ============================================================================
 export const CategoriesRepo = {
   getAll: (): Category[] =>
-    readTable<Category>(DB_KEYS.CATEGORIES, SEED_CATEGORIES).map((c) =>
-      c.module_type === 'destination' && !c.icon_url
-        ? { ...c, icon_url: getCategorySvgPath(c.name) }
-        : c
-    ),
+    readTable<Category>(DB_KEYS.CATEGORIES, SEED_CATEGORIES).map((c) => {
+      if (c.module_type !== 'destination') return c;
+      return {
+        ...c,
+        icon_url: c.icon_url || getCategorySvgPath(c.name),
+        requires_trekking:
+          typeof c.requires_trekking === 'boolean'
+            ? c.requires_trekking
+            : inferDefaultRequiresTrekking(c.name || c.slug),
+        is_active: c.is_active !== false,
+      };
+    }),
   getByModule: (moduleType: string): Category[] =>
     CategoriesRepo.getAll().filter((c) => c.module_type === moduleType),
+  getActiveByModule: (moduleType: string): Category[] =>
+    CategoriesRepo.getAll().filter(
+      (c) => c.module_type === moduleType && c.is_active !== false
+    ),
   getById: (id: string): Category | undefined =>
     CategoriesRepo.getAll().find((c) => c.id === id),
+  syncDestinationCategoriesFromBackend: (remoteCats: Category[]): Category[] => {
+    const others = CategoriesRepo.getAll().filter((c) => c.module_type !== 'destination');
+    const existingDest = CategoriesRepo.getAll().filter((c) => c.module_type === 'destination');
+    const normalizedRemote: Category[] = remoteCats.map((cat) => {
+      const existing = existingDest.find(
+        (e) =>
+          e.id === cat.id ||
+          (cat.slug && e.slug && e.slug.toLowerCase() === cat.slug.toLowerCase())
+      );
+      return {
+        ...existing,
+        ...cat,
+        module_type: 'destination',
+        slug: cat.slug || existing?.slug || toDestinationSlug(cat.name),
+        icon_url: cat.icon_url || existing?.icon_url || getCategorySvgPath(cat.name),
+        requires_trekking:
+          typeof cat.requires_trekking === 'boolean'
+            ? cat.requires_trekking
+            : inferDefaultRequiresTrekking(cat.name || cat.slug),
+        is_active: cat.is_active !== false,
+        destination_count:
+          typeof cat.destination_count === 'number'
+            ? cat.destination_count
+            : existing?.destination_count,
+      };
+    });
+    const combined = [...normalizedRemote, ...others];
+    writeTable(DB_KEYS.CATEGORIES, combined);
+    return normalizedRemote;
+  },
   resolveIconForDestination: (categoryId?: string, categoryName?: string): string => {
     const destCats = CategoriesRepo.getByModule('destination');
     const matched = destCats.find(
@@ -449,13 +495,21 @@ export const CategoriesRepo = {
     const trimmedName = cat.name.trim();
     const slug = (cat.slug || toDestinationSlug(trimmedName) || `cat-${Date.now()}`).trim();
     const id = cat.id?.trim() || `cat-${slug}`;
+    const moduleType = cat.module_type || 'destination';
     const normalized: Category = {
       ...cat,
       id,
       slug,
       name: trimmedName,
       icon_url: cat.icon_url || '/assets/synced/cat_alam_geopark.svg',
-      module_type: cat.module_type || 'destination',
+      module_type: moduleType,
+      requires_trekking:
+        moduleType === 'destination'
+          ? typeof cat.requires_trekking === 'boolean'
+            ? cat.requires_trekking
+            : inferDefaultRequiresTrekking(trimmedName || slug)
+          : cat.requires_trekking,
+      is_active: cat.is_active !== false,
       created_at: cat.created_at || new Date().toISOString(),
     };
     const idx = list.findIndex((c) => c.id === id);
@@ -868,7 +922,7 @@ export const DestinationsRepo = {
             id: `med-${d.id}`,
             destination_id: d.id,
             vehicle_access: 'Mobil OK',
-            trekking_level: 'Mudah (Datar)',
+            trekking_level: 'Datar / Mudah',
             facilities: 'Toilet, Musala & Parkir Lengkap',
             facilities_list: ['Area Parkir', 'Toilet Bersih', 'Musholla'],
             guide_need: 'Mandiri',
@@ -1320,7 +1374,7 @@ export const NewTourRepo = {
         vehicle_access:
           tour.vehicle_access || (facilitiesList.includes('Area Parkir') ? 'Mobil OK' : 'Hanya Motor'),
         trekking_level:
-          tour.trail_level || (facilitiesList.includes('Jalur Trekking') ? 'Sedang' : 'Mudah (Datar)'),
+          tour.trail_level || (facilitiesList.includes('Jalur Trekking') ? 'Sedang' : 'Datar / Mudah'),
         facilities: facilitiesLevel,
         facilities_list: facilitiesList,
         guide_need:
@@ -1471,7 +1525,7 @@ export const NewTourRepo = {
         vehicle_access:
           primarySub.vehicle_access || (mergedFacilities.includes('Area Parkir') ? 'Mobil OK' : 'Hanya Motor'),
         trekking_level:
-          primarySub.trail_level || (mergedFacilities.includes('Jalur Trekking') ? 'Sedang' : 'Mudah (Datar)'),
+          primarySub.trail_level || (mergedFacilities.includes('Jalur Trekking') ? 'Sedang' : 'Datar / Mudah'),
         facilities: facilitiesLevel,
         facilities_list: mergedFacilities,
         guide_need:
@@ -2050,6 +2104,10 @@ export const ApiTelemetryLogsRepo = {
 
 export const MinangPhrasesRepo = {
   getAll: (): MinangPhrase[] => readTable<MinangPhrase>(DB_KEYS.MINANG_PHRASES, SEED_MINANG_PHRASES),
+  replaceAll: (items: MinangPhrase[]): MinangPhrase[] => {
+    writeTable(DB_KEYS.MINANG_PHRASES, items);
+    return items;
+  },
   save: (phrase: MinangPhrase): MinangPhrase[] => {
     const list = MinangPhrasesRepo.getAll();
     const idx = list.findIndex((p) => p.id === phrase.id);

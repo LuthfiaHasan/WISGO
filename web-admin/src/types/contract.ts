@@ -146,6 +146,9 @@ export interface Category {
     | 'minang_phrase'
     | string;
   description?: string | null;
+  requires_trekking?: boolean;
+  is_active?: boolean;
+  destination_count?: number;
   created_at?: string | null;
 }
 
@@ -162,7 +165,8 @@ export type VehicleAccessLevel =
   | 'Mobil OK'
   | 'Hanya Motor'
   | string;
-export type TrekkingLevel = 'Mudah (Datar)' | 'Sedang' | 'Ekstrem (Curam)' | string;
+export type CanonicalTrekkingLevel = 'Datar / Mudah' | 'Sedang' | 'Curam / Ekstrem';
+export type TrekkingLevel = CanonicalTrekkingLevel | '' | string;
 export type FacilitiesLevel = 'Toilet, Musala & Parkir Lengkap' | 'Terbatas' | 'Belum Ada' | string;
 export type GuideNeedLevel = 'Mandiri' | 'Disarankan' | 'Wajib Pemandu Lokal' | string;
 
