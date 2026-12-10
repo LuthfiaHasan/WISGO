@@ -40,6 +40,10 @@ type Service interface {
 	FindAllWithSpatial(params SpatialFilterParams) []models.Destination
 	FindByID(idOrSlugOrQR string, hasUserGPS bool, userLat, userLng float64) (*models.Destination, error)
 	GetCategories() *CategoriesResponse
+	ListAdminCategories() *CategoriesResponse
+	CreateCategoryAdmin(req CreateCategoryRequest) (*models.Category, error)
+	UpdateCategoryAdmin(id string, req UpdateCategoryRequest) (*models.Category, error)
+	DeleteCategoryAdmin(id string) error
 	GetTariffs(idOrSlug string) (*TariffsResponse, error)
 	GetOfflineBundle(idOrSlug string) (*OfflineBundleResponse, error)
 	GetOfflineBundleWithRadius(idOrSlug string, radiusKm float64) (*OfflineBundleResponse, error)
@@ -190,6 +194,183 @@ func (s *service) GetCategories() *CategoriesResponse {
 	}
 }
 
+func (s *service) ListAdminCategories() *CategoriesResponse {
+	categories := s.repo.ListAllCategories()
+	return &CategoriesResponse{
+		Status:     "success",
+		Total:      len(categories),
+		Categories: categories,
+	}
+}
+
+func slugifyCategoryName(raw string) string {
+	var b strings.Builder
+	prevDash := false
+	for _, r := range strings.ToLower(strings.TrimSpace(raw)) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+			prevDash = false
+		} else if !prevDash && b.Len() > 0 {
+			b.WriteByte('-')
+			prevDash = true
+		}
+	}
+	return strings.Trim(b.String(), "-")
+}
+
+func (s *service) CreateCategoryAdmin(req CreateCategoryRequest) (*models.Category, error) {
+	name := common.SanitizePlainText(req.Name, 120)
+	if len(name) < 2 {
+		return nil, fmt.Errorf("%w: Nama kategori minimal 2 karakter", ErrInvalidCMSPayload)
+	}
+	slug := slugifyCategoryName(req.Slug)
+	if slug == "" {
+		slug = slugifyCategoryName(name)
+	}
+	if slug == "" {
+		return nil, fmt.Errorf("%w: Slug kategori tidak valid", ErrInvalidCMSPayload)
+	}
+	iconURL := strings.TrimSpace(req.IconURL)
+	if iconURL != "" {
+		if err := common.ValidateSafeMediaURL(iconURL); err != nil {
+			return nil, fmt.Errorf("%w: icon_url tidak valid", ErrInvalidCMSPayload)
+		}
+	}
+	cat := models.Category{
+		ID:               "cat-" + slug,
+		Name:             name,
+		Slug:             slug,
+		Description:      common.SanitizePlainText(req.Description, 400),
+		IconURL:          iconURL,
+		RequiresTrekking: req.RequiresTrekking,
+		IsActive:         true,
+		CreatedAt:        time.Now(),
+	}
+	created, err := s.repo.CreateCategory(cat)
+	if err != nil {
+		return nil, err
+	}
+	return &created, nil
+}
+
+func (s *service) UpdateCategoryAdmin(id string, req UpdateCategoryRequest) (*models.Category, error) {
+	targetID := strings.TrimSpace(id)
+	if targetID == "" {
+		return nil, fmt.Errorf("%w: ID kategori wajib diisi", ErrInvalidCMSPayload)
+	}
+	var current *models.Category
+	for _, c := range s.repo.ListAllCategories() {
+		if strings.EqualFold(c.ID, targetID) || strings.EqualFold(c.Slug, targetID) {
+			cp := c
+			current = &cp
+			break
+		}
+	}
+	if current == nil {
+		return nil, fmt.Errorf("Kategori '%s' tidak ditemukan", targetID)
+	}
+	updated := *current
+	if req.Name != nil {
+		cleanName := common.SanitizePlainText(*req.Name, 120)
+		if len(cleanName) < 2 {
+			return nil, fmt.Errorf("%w: Nama kategori minimal 2 karakter", ErrInvalidCMSPayload)
+		}
+		updated.Name = cleanName
+	}
+	if req.Slug != nil {
+		if cleanSlug := slugifyCategoryName(*req.Slug); cleanSlug != "" {
+			updated.Slug = cleanSlug
+		}
+	}
+	if req.Description != nil {
+		updated.Description = common.SanitizePlainText(*req.Description, 400)
+	}
+	if req.IconURL != nil {
+		iconURL := strings.TrimSpace(*req.IconURL)
+		if iconURL != "" {
+			if err := common.ValidateSafeMediaURL(iconURL); err != nil {
+				return nil, fmt.Errorf("%w: icon_url tidak valid", ErrInvalidCMSPayload)
+			}
+		}
+		updated.IconURL = iconURL
+	}
+	if req.RequiresTrekking != nil {
+		updated.RequiresTrekking = *req.RequiresTrekking
+	}
+	if req.IsActive != nil {
+		updated.IsActive = *req.IsActive
+	}
+	return s.repo.UpdateCategory(current.ID, updated)
+}
+
+func (s *service) DeleteCategoryAdmin(id string) error {
+	targetID := strings.TrimSpace(id)
+	if targetID == "" {
+		return fmt.Errorf("%w: ID kategori wajib diisi", ErrInvalidCMSPayload)
+	}
+	return s.repo.DeleteCategory(targetID)
+}
+
+// NormalizeTrekkingLevel menyeragamkan variasi label trekking ke 3 standar kanonis WISGO.
+func NormalizeTrekkingLevel(raw string) (string, bool) {
+	v := strings.ToLower(strings.TrimSpace(raw))
+	switch v {
+	case "", "tidak perlu / opsional", "tidak perlu", "tidak ada", "none", "-":
+		return "", true
+	case "datar / mudah", "mudah (datar)", "mudah", "sangat mudah", "datar", "mudah (akses aspal)", "mudah (jalan aspal)":
+		return "Datar / Mudah", true
+	case "sedang", "menengah", "medium":
+		return "Sedang", true
+	case "curam / ekstrem", "ekstrem (curam)", "ekstrem", "curam", "sulit", "hard":
+		return "Curam / Ekstrem", true
+	default:
+		return "", false
+	}
+}
+
+func (s *service) resolveCategoryMeta(categoryID, categoryName string) (models.Category, bool) {
+	all := s.repo.ListAllCategories()
+	qID := strings.ToLower(strings.TrimSpace(categoryID))
+	qName := strings.ToLower(strings.TrimSpace(categoryName))
+	for _, c := range all {
+		if qID != "" && (strings.EqualFold(c.ID, qID) || strings.EqualFold(c.Slug, qID)) {
+			return c, true
+		}
+		if qName != "" && (strings.EqualFold(c.Name, qName) || strings.EqualFold(c.Slug, qName) || strings.EqualFold(c.ID, qName)) {
+			return c, true
+		}
+	}
+	// Fallback pencocokan nama kategori legacy (mis. "Kuliner Legendaris", "Alam & Tebing")
+	if qName != "" {
+		mappedID := mapCategoryNameToID(qName, "", false)
+		for _, c := range all {
+			if strings.EqualFold(c.ID, mappedID) {
+				return c, true
+			}
+		}
+	}
+	return models.Category{}, false
+}
+
+func (s *service) resolveTrekkingLevel(categoryID, categoryName, raw string, strictRequired bool) (string, error) {
+	cat, found := s.resolveCategoryMeta(categoryID, categoryName)
+	if !found || !cat.RequiresTrekking {
+		return "", nil
+	}
+	norm, ok := NormalizeTrekkingLevel(raw)
+	if !ok {
+		return "", fmt.Errorf("%w: Level Jalur tidak valid; pilih 'Datar / Mudah', 'Sedang', atau 'Curam / Ekstrem'", ErrInvalidCMSPayload)
+	}
+	if norm == "" && strictRequired {
+		label := strings.TrimSpace(categoryName)
+		if label == "" {
+			label = cat.Name
+		}
+		return "", fmt.Errorf("%w: Kategori '%s' mewajibkan pengisian Level Jalur (Datar / Mudah, Sedang, atau Curam / Ekstrem)", ErrInvalidCMSPayload, label)
+	}
+	return norm, nil
+}
+
 func (s *service) GetTariffs(idOrSlug string) (*TariffsResponse, error) {
 	dest, err := s.repo.FindByID(idOrSlug, false, 0, 0)
 	if err != nil {
@@ -288,6 +469,13 @@ func (s *service) CreateCMSWithNotify(input models.Destination, notifyNearby boo
 		coverImage = extURL
 	}
 	input.CoverImage = coverImage
+	if input.MedanIndicator != nil {
+		trek, err := s.resolveTrekkingLevel(input.CategoryID, input.Category, input.MedanIndicator.TrekkingLevel, true)
+		if err != nil {
+			return models.Destination{}, err
+		}
+		input.MedanIndicator.TrekkingLevel = trek
+	}
 	if input.VerificationStatus == "" {
 		input.VerificationStatus = "verified"
 	}
@@ -317,6 +505,30 @@ func (s *service) UpdateCMS(id string, payload models.Destination) (*models.Dest
 			return nil, fmt.Errorf("%w: Koordinat GPS tidak valid", ErrInvalidCMSPayload)
 		}
 	}
+
+	effCatID, effCatName := strings.TrimSpace(payload.CategoryID), strings.TrimSpace(payload.Category)
+	var existingDest *models.Destination
+	if existing, err := s.repo.FindByID(id, false, 0, 0); err == nil && existing != nil {
+		existingDest = existing
+		if effCatID == "" && effCatName == "" {
+			effCatID = existing.CategoryID
+			effCatName = existing.Category
+		}
+	}
+	if payload.MedanIndicator != nil {
+		trek, err := s.resolveTrekkingLevel(effCatID, effCatName, payload.MedanIndicator.TrekkingLevel, true)
+		if err != nil {
+			return nil, err
+		}
+		payload.MedanIndicator.TrekkingLevel = trek
+	} else if (payload.Category != "" || payload.CategoryID != "") && existingDest != nil && existingDest.MedanIndicator != nil {
+		if cat, found := s.resolveCategoryMeta(effCatID, effCatName); found && !cat.RequiresTrekking && existingDest.MedanIndicator.TrekkingLevel != "" {
+			cpMedan := *existingDest.MedanIndicator
+			cpMedan.TrekkingLevel = ""
+			payload.MedanIndicator = &cpMedan
+		}
+	}
+
 	return s.repo.UpdateCMS(id, payload)
 }
 
@@ -474,19 +686,22 @@ func (s *service) CreateHiddenGem(input CreateHiddenGemInput) (models.Destinatio
 	}
 	dest.Tips = tips
 
+	// Validasi Level Jalur kontekstual berdasarkan flag requires_trekking pada kategori terpilih
+	resolvedTrekking, err := s.resolveTrekkingLevel(categoryID, category, input.TrekkingLevel, true)
+	if err != nil {
+		return models.Destination{}, err
+	}
+
 	// 5 Indikator Medan Lapangan
 	medan := &models.MedanIndicator{
 		VehicleAccess:  "Hanya Motor / Jalan Kaki",
-		TrekkingLevel:  "Sedang",
+		TrekkingLevel:  resolvedTrekking,
 		CellularSignal: "Blank Spot",
 		Facilities:     "Belum Ada",
 		GuideNeed:      "Disarankan",
 	}
 	if strings.TrimSpace(input.VehicleAccess) != "" {
 		medan.VehicleAccess = input.VehicleAccess
-	}
-	if strings.TrimSpace(input.TrekkingLevel) != "" {
-		medan.TrekkingLevel = input.TrekkingLevel
 	}
 	if strings.TrimSpace(input.CellularSignal) != "" {
 		medan.CellularSignal = input.CellularSignal
@@ -501,12 +716,20 @@ func (s *service) CreateHiddenGem(input CreateHiddenGemInput) (models.Destinatio
 
 	created := s.repo.CreateCMS(dest)
 	// Sinkronkan juga ke tabel new_tour agar langsung tampil di Meja Kurasi UgcSubmissionsSubTab.tsx
+	newTourCatID := created.CategoryID
+	if newTourCatID == "" {
+		newTourCatID = "cat-hidden-gem"
+	}
+	newTourCat := created.Category
+	if newTourCat == "" {
+		newTourCat = "Hidden Gem"
+	}
 	_ = s.repo.UpsertNewTour(models.NewTour{
 		ID:             fmt.Sprintf("nt-%s", created.ID),
 		UserID:         input.UserID,
 		Name:           created.Name,
-		CategoryID:     "cat-hidden-gem",
-		Category:       "Hidden Gem",
+		CategoryID:     newTourCatID,
+		Category:       newTourCat,
 		CityRegency:    created.CityRegency,
 		Description:    created.Description,
 		Latitude:       created.Latitude,

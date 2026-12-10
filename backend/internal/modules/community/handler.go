@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -50,6 +51,8 @@ func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	rg.PUT("/community/shared-trips/:id/packing", h.UpdateSharedTripPacking)
 	rg.PUT("/community/shared-trips/:id/packing/checks", h.TogglePackingCheck)
 	rg.POST("/community/shared-trips/:id/packing/confirm", h.ConfirmPacking)
+	rg.POST("/community/shared-trips/:id/organizer-review", h.CreateOrganizerReview)
+	rg.GET("/community/organizers/:user_id/reviews", h.GetOrganizerReviews)
 	rg.POST("/community/open-trip/kyc/upload", h.UploadOpenTripKYCDocument)
 
 	// Admin CMS & Moderasi Open Trip (Diproteksi JWT RBAC: admin_dispar & pokdarwis)
@@ -137,7 +140,7 @@ func (h *Handler) GetSharedTrips(c *gin.Context) {
 	}
 
 	if userID != "" {
-		joinedTripIDs, activePayments, err := h.service.GetUserOpenTripParticipation(userID)
+		joinedTripIDs, rawPayments, err := h.service.GetUserOpenTripParticipation(userID)
 		if err != nil {
 			common.LogAndRespondInternalError(c, "Terjadi kesalahan internal saat memproses data komunitas.", err)
 			return
@@ -145,11 +148,29 @@ func (h *Handler) GetSharedTrips(c *gin.Context) {
 		if joinedTripIDs == nil {
 			joinedTripIDs = make([]string, 0)
 		}
-		if activePayments == nil {
-			activePayments = make([]models.OpenTripPayment, 0)
+		activePayments := make([]models.OpenTripPayment, 0, len(rawPayments))
+		refundedPayments := make([]models.OpenTripPayment, 0)
+		for _, p := range rawPayments {
+			if p.Status == PaymentStatusRefunded {
+				refundedPayments = append(refundedPayments, p)
+			} else {
+				activePayments = append(activePayments, p)
+			}
 		}
 		data["joined_trip_ids"] = joinedTripIDs
 		data["user_payments"] = activePayments
+		data["refunded_payments"] = refundedPayments
+
+		finalizedTripIDs, finErr := h.service.GetUserFinalizedTripIDs(userID)
+		if finErr != nil {
+			finalizedTripIDs = make([]string, 0)
+		}
+		reviewedTripIDs, revErr := h.service.GetUserReviewedTripIDs(userID)
+		if revErr != nil {
+			reviewedTripIDs = make([]string, 0)
+		}
+		data["finalized_trip_ids"] = finalizedTripIDs
+		data["reviewed_trip_ids"] = reviewedTripIDs
 	}
 
 	common.Success(c, http.StatusOK, "Papan cari barengan berhasil dimuat", data)
@@ -242,6 +263,11 @@ func (h *Handler) UpdateSharedTripRundown(c *gin.Context) {
 		common.Error(c, http.StatusBadRequest, "Payload rundown tidak valid")
 		return
 	}
+	actorUID, ok := resolveActorUserID(c, req.UserID)
+	if !ok {
+		return
+	}
+	req.UserID = actorUID
 
 	rundown, err := h.service.UpdateSharedTripRundown(id, req)
 	if err != nil {
@@ -377,15 +403,45 @@ func (h *Handler) GetSharedTripDetail(c *gin.Context) {
 	common.Success(c, http.StatusOK, "Detail Open Trip berhasil dimuat", res)
 }
 
+// resolveActorUserID menegakkan Anti-IDOR berbasis Bearer JWT:
+// - Bila header Authorization hadir, wajib JWT HS256 sah dan harus cocok dengan payload user_id.
+// - Di mode production (APP_ENV=production), header Authorization Bearer wajib ada.
+func resolveActorUserID(c *gin.Context, payloadUID string) (string, bool) {
+	uid := strings.TrimSpace(payloadUID)
+	if uid == "" {
+		uid = strings.TrimSpace(c.Query("user_id"))
+	}
+	authHeader := strings.TrimSpace(c.GetHeader("Authorization"))
+	if authHeader != "" {
+		tokenUID := extractUserIDFromBearer(authHeader)
+		if tokenUID == "" {
+			common.Error(c, http.StatusUnauthorized, "Token autentikasi tidak valid atau sesi telah berakhir.")
+			return "", false
+		}
+		if uid != "" && uid != tokenUID {
+			common.Error(c, http.StatusForbidden, "User ID pada payload tidak cocok dengan sesi token aktif.")
+			return "", false
+		}
+		return tokenUID, true
+	}
+	if strings.EqualFold(strings.TrimSpace(os.Getenv("APP_ENV")), "production") {
+		common.Error(c, http.StatusUnauthorized, "Autentikasi Bearer token wajib disertakan.")
+		return "", false
+	}
+	return uid, true
+}
+
 // UpdateSharedTrip menangani PUT /api/v1/community/shared-trips/:id (Khusus Host)
 func (h *Handler) UpdateSharedTrip(c *gin.Context) {
 	id := c.Param("id")
 
 	var req UpdateSharedTripRequest
 	_ = c.ShouldBindJSON(&req)
-	if strings.TrimSpace(req.UserID) == "" {
-		req.UserID = strings.TrimSpace(c.Query("user_id"))
+	actorUID, ok := resolveActorUserID(c, req.UserID)
+	if !ok {
+		return
 	}
+	req.UserID = actorUID
 
 	trip, err := h.service.UpdateSharedTrip(id, req)
 	if err != nil {
@@ -911,9 +967,11 @@ func (h *Handler) UpdateSharedTripPacking(c *gin.Context) {
 		common.Error(c, http.StatusBadRequest, "Payload barang bawaan Open Trip tidak valid")
 		return
 	}
-	if strings.TrimSpace(req.UserID) == "" {
-		req.UserID = strings.TrimSpace(c.Query("user_id"))
+	actorUID, ok := resolveActorUserID(c, req.UserID)
+	if !ok {
+		return
 	}
+	req.UserID = actorUID
 
 	res, err := h.service.UpdateSharedTripPacking(id, req)
 	if err != nil {
@@ -1138,4 +1196,57 @@ func (h *Handler) ServePrivateKYCFile(c *gin.Context) {
 		return
 	}
 	c.File(fullPath)
+}
+
+// CreateOrganizerReview menangani POST /api/v1/community/shared-trips/:id/organizer-review
+func (h *Handler) CreateOrganizerReview(c *gin.Context) {
+	tripID := strings.TrimSpace(c.Param("id"))
+
+	var req CreateOrganizerReviewRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		common.Error(c, http.StatusBadRequest, "Payload ulasan penyelenggara tidak valid")
+		return
+	}
+
+	if tokenUID := extractUserIDFromBearer(c.GetHeader("Authorization")); tokenUID != "" {
+		if strings.TrimSpace(req.UserID) != "" && strings.TrimSpace(req.UserID) != tokenUID {
+			common.Error(c, http.StatusForbidden, "User ID pada payload tidak cocok dengan sesi token aktif.")
+			return
+		}
+		req.UserID = tokenUID
+	}
+
+	review, err := h.service.CreateOrganizerReview(tripID, req)
+	if err != nil {
+		switch {
+		case errors.Is(err, ErrSharedTripNotFound):
+			common.Error(c, http.StatusNotFound, err.Error())
+		case errors.Is(err, ErrOrganizerReviewInvalid):
+			common.Error(c, http.StatusBadRequest, err.Error())
+		case errors.Is(err, ErrHostCannotReviewSelf),
+			errors.Is(err, ErrOrganizerReviewNotEligible):
+			common.Error(c, http.StatusForbidden, err.Error())
+		case errors.Is(err, ErrOrganizerReviewDuplicate):
+			common.Error(c, http.StatusConflict, err.Error())
+		default:
+			common.LogAndRespondInternalError(c, "Terjadi kesalahan internal saat menyimpan ulasan penyelenggara.", err)
+		}
+		return
+	}
+
+	common.Success(c, http.StatusCreated, "Ulasan penyelenggara berhasil disimpan", map[string]interface{}{
+		"review": review,
+	})
+}
+
+// GetOrganizerReviews menangani GET /api/v1/community/organizers/:user_id/reviews
+func (h *Handler) GetOrganizerReviews(c *gin.Context) {
+	orgID := strings.TrimSpace(c.Param("user_id"))
+	res, err := h.service.GetOrganizerReviews(orgID)
+	if err != nil {
+		common.LogAndRespondInternalError(c, "Terjadi kesalahan internal saat memuat ulasan penyelenggara.", err)
+		return
+	}
+
+	common.Success(c, http.StatusOK, "Ulasan penyelenggara berhasil dimuat", res)
 }

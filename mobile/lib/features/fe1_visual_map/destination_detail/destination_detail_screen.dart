@@ -1470,16 +1470,18 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
   }
 
   Widget _buildThreeMedanRow(MedanIndicatorModel medan) {
+    final trimmedTrekking = medan.trekkingLevel.trim();
     final items = [
-      (
-        asset: 'assets/images/ikon-fasilitas/fac_trekking.png',
-        icon: Icons.nordic_walking_outlined,
-        title: 'Level Jalur',
-        value: medan.trekkingLevel,
-        color: medan.trekkingLevel.contains('Ekstrem')
-            ? AppColors.terracotta
-            : AppColors.forest,
-      ),
+      if (trimmedTrekking.isNotEmpty)
+        (
+          asset: 'assets/images/ikon-fasilitas/fac_trekking.png',
+          icon: Icons.nordic_walking_outlined,
+          title: 'Level Jalur',
+          value: trimmedTrekking,
+          color: trimmedTrekking.contains('Ekstrem')
+              ? AppColors.terracotta
+              : AppColors.forest,
+        ),
       (
         asset: 'assets/images/ikon-detail/det_sinyal.png',
         icon: Icons.cell_tower_rounded,

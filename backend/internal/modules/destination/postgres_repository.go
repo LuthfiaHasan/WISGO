@@ -1070,40 +1070,194 @@ func (r *postgresRepository) populateRelationsBatch(dests []models.Destination) 
 	}
 }
 
-func (r *postgresRepository) GetCategories() []models.Category {
-	categories := models.GetDefaultCategories()
-
-	rows, err := r.db.Query(`
-		SELECT COALESCE(category_id, ''), COALESCE(category, ''), COALESCE(name, ''), COALESCE(is_hidden_gem, FALSE)
-		FROM destinations
-		WHERE COALESCE(verification_status, 'verified') = 'verified' OR verification_status = '';
-	`)
-	if err != nil {
-		return r.fallback.GetCategories()
+func (r *postgresRepository) queryDestinationCategories(includeInactive bool) []models.Category {
+	defaults := models.GetDefaultCategories()
+	canonicalBySlug := make(map[string]int, len(defaults))
+	categories := make([]models.Category, len(defaults))
+	copy(categories, defaults)
+	for i, c := range categories {
+		canonicalBySlug[strings.ToLower(c.Slug)] = i
 	}
-	defer rows.Close()
 
-	counts := make(map[string]int)
-	total := 0
-	for rows.Next() {
-		var catID, catName, name string
-		var isHiddenGem bool
-		if err := rows.Scan(&catID, &catName, &name, &isHiddenGem); err == nil {
-			if catID == "" || !strings.HasPrefix(catID, "cat-") {
-				catID = mapCategoryNameToID(catName, name, isHiddenGem)
+	if r.db != nil {
+		catRows, err := r.db.Query(`
+			SELECT id, COALESCE(slug, ''), COALESCE(name, ''), COALESCE(description, ''),
+			       COALESCE(icon_url, ''), COALESCE(requires_trekking, FALSE), COALESCE(is_active, TRUE), created_at
+			FROM categories
+			WHERE module_type = 'destination'
+			ORDER BY sort_order ASC, name ASC;
+		`)
+		if err == nil {
+			defer catRows.Close()
+			seenIDs := make(map[string]bool, len(categories))
+			for _, c := range categories {
+				seenIDs[strings.ToLower(c.ID)] = true
 			}
-			counts[catID]++
-			total++
+			for catRows.Next() {
+				var c models.Category
+				if sErr := catRows.Scan(&c.ID, &c.Slug, &c.Name, &c.Description, &c.IconURL, &c.RequiresTrekking, &c.IsActive, &c.CreatedAt); sErr != nil {
+					continue
+				}
+				slugKey := strings.ToLower(strings.TrimSpace(c.Slug))
+				if idx, isCanonical := canonicalBySlug[slugKey]; isCanonical {
+					// Pertahankan ID kanonis (cat-alam-geopark, dll.) namun sinkronkan nilai live dari DB
+					categories[idx].Name = strings.TrimSpace(c.Name)
+					if strings.TrimSpace(c.Description) != "" {
+						categories[idx].Description = strings.TrimSpace(c.Description)
+					}
+					if strings.TrimSpace(c.IconURL) != "" {
+						categories[idx].IconURL = strings.TrimSpace(c.IconURL)
+					}
+					categories[idx].RequiresTrekking = c.RequiresTrekking
+					categories[idx].IsActive = c.IsActive
+					continue
+				}
+				// Abaikan baris legacy cat_dst_* yang sudah digantikan kategori induk kanonis
+				if strings.HasPrefix(strings.ToLower(c.ID), "cat_dst_") {
+					continue
+				}
+				if seenIDs[strings.ToLower(c.ID)] {
+					continue
+				}
+				seenIDs[strings.ToLower(c.ID)] = true
+				categories = append(categories, c)
+			}
+		}
+
+		rows, err := r.db.Query(`
+			SELECT COALESCE(category_id, ''), COALESCE(category, ''), COALESCE(name, ''), COALESCE(is_hidden_gem, FALSE)
+			FROM destinations
+			WHERE COALESCE(verification_status, 'verified') = 'verified' OR verification_status = '';
+		`)
+		if err == nil {
+			defer rows.Close()
+			countsByID := make(map[string]int)
+			countsByName := make(map[string]int)
+			total := 0
+			for rows.Next() {
+				var catID, catName, name string
+				var isHiddenGem bool
+				if err := rows.Scan(&catID, &catName, &name, &isHiddenGem); err == nil {
+					if catID == "" || (!strings.HasPrefix(catID, "cat-") && !strings.HasPrefix(catID, "cat_")) {
+						catID = mapCategoryNameToID(catName, name, isHiddenGem)
+					}
+					countsByID[strings.ToLower(catID)]++
+					if cn := strings.ToLower(strings.TrimSpace(catName)); cn != "" {
+						countsByName[cn]++
+					}
+					total++
+				}
+			}
+			if total > 0 {
+				for i := range categories {
+					if cnt, ok := countsByID[strings.ToLower(categories[i].ID)]; ok {
+						categories[i].DestinationCount = cnt
+					} else if cnt, ok := countsByName[strings.ToLower(categories[i].Name)]; ok {
+						categories[i].DestinationCount = cnt
+					} else {
+						categories[i].DestinationCount = 0
+					}
+				}
+			}
 		}
 	}
-	if total == 0 {
+
+	if includeInactive {
+		return categories
+	}
+	active := make([]models.Category, 0, len(categories))
+	for _, c := range categories {
+		if c.IsActive {
+			active = append(active, c)
+		}
+	}
+	return active
+}
+
+func (r *postgresRepository) GetCategories() []models.Category {
+	if r.db == nil {
 		return r.fallback.GetCategories()
 	}
+	return r.queryDestinationCategories(false)
+}
 
-	for i := range categories {
-		categories[i].DestinationCount = counts[categories[i].ID]
+func (r *postgresRepository) ListAllCategories() []models.Category {
+	if r.db == nil {
+		return r.fallback.ListAllCategories()
 	}
-	return categories
+	return r.queryDestinationCategories(true)
+}
+
+func (r *postgresRepository) CreateCategory(cat models.Category) (models.Category, error) {
+	if r.db == nil {
+		return r.fallback.CreateCategory(cat)
+	}
+	_, err := r.db.Exec(`
+		INSERT INTO categories (id, slug, name, module_type, description, icon_url, color_hex, sort_order, is_active, requires_trekking)
+		VALUES ($1, $2, $3, 'destination', $4, $5, '#2E7D32',
+		        COALESCE((SELECT MAX(sort_order) + 1 FROM categories WHERE module_type = 'destination'), 10),
+		        $6, $7);
+	`, cat.ID, cat.Slug, cat.Name, cat.Description, cat.IconURL, cat.IsActive, cat.RequiresTrekking)
+	if err != nil {
+		if strings.Contains(strings.ToLower(err.Error()), "unique") || strings.Contains(strings.ToLower(err.Error()), "duplicate") {
+			return models.Category{}, fmt.Errorf("Kategori '%s' sudah terdaftar", cat.Name)
+		}
+		return models.Category{}, err
+	}
+	return cat, nil
+}
+
+func (r *postgresRepository) UpdateCategory(id string, cat models.Category) (*models.Category, error) {
+	if r.db == nil {
+		return r.fallback.UpdateCategory(id, cat)
+	}
+	// Cocokkan baik lewat ID langsung maupun slug kanonis (mis. cat-alam-geopark -> slug alam-geopark pada row cat_dst_alam)
+	slugLookup := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(id)), "cat-")
+	res, err := r.db.Exec(`
+		UPDATE categories
+		SET name = $1,
+		    slug = $2,
+		    description = $3,
+		    icon_url = $4,
+		    requires_trekking = $5,
+		    is_active = $6,
+		    updated_at = CURRENT_TIMESTAMP
+		WHERE module_type = 'destination'
+		  AND (LOWER(id) = LOWER($7) OR LOWER(slug) = LOWER($8));
+	`, cat.Name, cat.Slug, cat.Description, cat.IconURL, cat.RequiresTrekking, cat.IsActive, id, slugLookup)
+	if err != nil {
+		if strings.Contains(strings.ToLower(err.Error()), "unique") || strings.Contains(strings.ToLower(err.Error()), "duplicate") {
+			return nil, fmt.Errorf("Kategori '%s' sudah terdaftar", cat.Name)
+		}
+		return nil, err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return nil, fmt.Errorf("Kategori '%s' tidak ditemukan", id)
+	}
+	cp := cat
+	return &cp, nil
+}
+
+func (r *postgresRepository) DeleteCategory(id string) error {
+	if r.db == nil {
+		return r.fallback.DeleteCategory(id)
+	}
+	slugLookup := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(id)), "cat-")
+	res, err := r.db.Exec(`
+		UPDATE categories
+		SET is_active = FALSE, updated_at = CURRENT_TIMESTAMP
+		WHERE module_type = 'destination'
+		  AND (LOWER(id) = LOWER($1) OR LOWER(slug) = LOWER($2));
+	`, id, slugLookup)
+	if err != nil {
+		return err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return fmt.Errorf("Kategori '%s' tidak ditemukan", id)
+	}
+	return nil
 }
 
 func (r *postgresRepository) FindPending() []models.Destination {

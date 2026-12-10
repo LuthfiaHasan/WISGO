@@ -1088,7 +1088,9 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
 
   void _syncReadinessReminderNotifications() {
     if (!mounted) return;
+    final activeReminders = MeetingReminderStore.instance.activeTripIds;
     setState(() {
+      // 1. Sinkronkan pengingat kesiapan perjalanan peserta
       for (final trip in _activeOpenTrips) {
         if (trip.isCurrentUserJoined && trip.isReadinessFinalized) {
           final reminderId = 'notif_readiness_${trip.id}';
@@ -1100,6 +1102,30 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                   '${trip.title} sudah terfinalisasi (Jadwal, Persiapan & Barang Bawaan siap).';
             }
           }
+        }
+      }
+
+      // 2. Sinkronkan pengingat titik kumpul persisten ke Pusat Notifikasi
+      _appNotifications.removeWhere((n) {
+        if (n['type'] != 'meeting_reminder') return false;
+        final tid = (n['tripId'] ?? '').toString().trim();
+        return tid.isEmpty || !activeReminders.contains(tid);
+      });
+      for (final trip in _activeOpenTrips) {
+        if (!activeReminders.contains(trip.id)) continue;
+        final meetingNotifId = 'notif_meeting_${trip.id}';
+        final exists = _appNotifications.any((n) => n['id'] == meetingNotifId);
+        if (!exists) {
+          _appNotifications.insert(0, {
+            'id': meetingNotifId,
+            'title': 'Pengingat Titik Kumpul: ${trip.title}',
+            'message':
+                'Titik kumpul di ${trip.meetingPointName} • ${trip.departureDate} (${trip.departureTime}).',
+            'time': 'Pengingat Aktif',
+            'isRead': _readNotificationIds.contains(meetingNotifId),
+            'type': 'meeting_reminder',
+            'tripId': trip.id,
+          });
         }
       }
     });
@@ -1200,7 +1226,11 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
         _userOpenTripPayments.clear();
         TripETicketStore.instance.clear();
         _appNotifications.removeWhere(
-          (n) => n['type'] == 'eticket' || n['type'] == 'readiness',
+          (n) =>
+              n['type'] == 'eticket' ||
+              n['type'] == 'readiness' ||
+              n['type'] == 'readiness_reminder' ||
+              n['type'] == 'meeting_reminder',
         );
         _activeOpenTrips = [
           for (final trip in _activeOpenTrips)
@@ -1303,6 +1333,12 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
       ),
     );
     unawaited(_bootstrapBerandaData());
+    unawaited(TripETicketStore.instance.load());
+    unawaited(
+      MeetingReminderStore.instance
+          .load()
+          .then((_) => _syncReadinessReminderNotifications()),
+    );
     _fetchOpenTripsFromBackend();
     if (ApiConfig.isAuthenticated) {
       _fetchSavedPlacesFromBackend();
@@ -1738,6 +1774,9 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
       case 'OPEN_TRIP':
       case 'OPENTRIP':
         return 'opentrip';
+      case 'ETICKET':
+      case 'E_TICKET':
+        return 'eticket';
       case 'PASSPORT':
       case 'GAMIFICATION':
         return 'passport';
@@ -1793,6 +1832,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
           final refId =
               (item['reference_id'] ?? item['destination_id'] ?? '').toString().trim();
           final resolvedId = id.isNotEmpty ? id : 'live-${liveItems.length}';
+          final mappedType = _mapBackendNotificationType(rawType);
           liveItems.add({
             'id': resolvedId,
             'title': title,
@@ -1800,8 +1840,9 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
             'time': _formatNotificationTime(item['created_at']?.toString()),
             'isRead': (item['is_read'] == true) ||
                 _readNotificationIds.contains(resolvedId),
-            'type': _mapBackendNotificationType(rawType),
+            'type': mappedType,
             if (refId.isNotEmpty) 'referenceId': refId,
+            if (mappedType == 'eticket' && refId.isNotEmpty) 'ticketCode': refId,
             if (item['distance_km'] is num)
               'distanceKm': (item['distance_km'] as num).toDouble(),
           });
@@ -1881,8 +1922,13 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
               : null);
       if (response.isSuccess && rawList != null) {
         final syncedJoinedIds = <String>{};
+        final syncedFinalizedIds = <String>{};
+        final syncedReviewedIds = <String>{};
         final syncedPayments = <String, OpenTripPaymentItem>{};
+        final syncedAllPayments = <OpenTripPaymentItem>[];
         bool hasParticipationSync = false;
+        bool hasFinalizedSync = false;
+        bool hasReviewedSync = false;
         if (rawData is Map<String, dynamic>) {
           if (rawData['joined_trip_ids'] is List) {
             hasParticipationSync = true;
@@ -1893,14 +1939,47 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
               }
             }
           }
+          if (rawData['finalized_trip_ids'] is List) {
+            hasFinalizedSync = true;
+            for (final rawId in rawData['finalized_trip_ids'] as List<dynamic>) {
+              final tid = rawId?.toString().trim() ?? '';
+              if (tid.isNotEmpty) {
+                syncedFinalizedIds.add(tid);
+              }
+            }
+          }
+          if (rawData['reviewed_trip_ids'] is List) {
+            hasReviewedSync = true;
+            for (final rawId in rawData['reviewed_trip_ids'] as List<dynamic>) {
+              final tid = rawId?.toString().trim() ?? '';
+              if (tid.isNotEmpty) {
+                syncedReviewedIds.add(tid);
+              }
+            }
+          }
           if (rawData['user_payments'] is List) {
             hasParticipationSync = true;
             for (final rawPay in rawData['user_payments'] as List<dynamic>) {
               if (rawPay is Map<String, dynamic>) {
                 final payment = OpenTripPaymentItem.fromJson(rawPay);
                 if (payment.tripId.isNotEmpty) {
-                  syncedPayments.putIfAbsent(payment.tripId, () => payment);
-                  syncedJoinedIds.add(payment.tripId);
+                  syncedAllPayments.add(payment);
+                  final st = payment.status.toUpperCase();
+                  if (st == 'ESCROW_LOCKED' || st == 'RELEASED') {
+                    syncedPayments.putIfAbsent(payment.tripId, () => payment);
+                    syncedJoinedIds.add(payment.tripId);
+                  }
+                }
+              }
+            }
+          }
+          if (rawData['refunded_payments'] is List) {
+            hasParticipationSync = true;
+            for (final rawPay in rawData['refunded_payments'] as List<dynamic>) {
+              if (rawPay is Map<String, dynamic>) {
+                final payment = OpenTripPaymentItem.fromJson(rawPay);
+                if (payment.tripId.isNotEmpty) {
+                  syncedAllPayments.add(payment);
                 }
               }
             }
@@ -1911,6 +1990,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
           for (final existing in _activeOpenTrips) existing.id: existing,
         };
         final parsed = <OpenTripItem>[];
+        final parsedByTripId = <String, OpenTripItem>{};
         for (int i = 0; i < rawList.length; i++) {
           final item = rawList[i];
           if (item is Map<String, dynamic>) {
@@ -1919,54 +1999,83 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
               destinations: _destinations,
               fallbackIndex: i + 1,
               joinedTripIds: syncedJoinedIds,
+              finalizedTripIds: syncedFinalizedIds,
+              reviewedTripIds: syncedReviewedIds,
               currentUserId: activeUid,
             );
             final payment = syncedPayments[trip.id];
-            if (payment != null && payment.bookingCode.isNotEmpty) {
-              trip.paidBookingCode = payment.bookingCode;
-              TripETicketStore.instance.addTicket(
-                TripETicket(
-                  bookingCode: payment.bookingCode,
-                  tripId: trip.id,
-                  tripTitle: trip.title,
-                  singleDestination: trip.singleDestination,
-                  category: trip.category,
-                  departureDate: trip.departureDate,
-                  departureTime: trip.departureTime,
-                  duration: trip.duration,
-                  meetingPointName: trip.meetingPointName,
-                  meetingPointAddress: trip.meetingPointAddress,
-                  organizerName: trip.organizer.name,
-                  organizerPhone: trip.organizer.phone,
-                  participantName: payment.fullName.isNotEmpty
-                      ? payment.fullName
-                      : (ApiConfig.currentUserName.isNotEmpty
-                          ? ApiConfig.currentUserName
-                          : 'Wisatawan WISGO'),
-                  participantCount: payment.seats,
-                  totalAmount: payment.amount > 0
-                      ? payment.amount
-                      : trip.pricePerPerson * payment.seats,
-                  paymentMethod: payment.paymentMethod,
-                  paymentQrCode: payment.qrTicketCode,
-                  escrowStatus: payment.status,
-                  issuedAt: payment.paidAt ?? DateTime.now(),
-                ),
-                notify: false,
-              );
+            if (payment != null) {
+              if (payment.status.toUpperCase() == 'RELEASED') {
+                trip.isTripCompleted = true;
+              }
+              if (payment.bookingCode.isNotEmpty) {
+                trip.paidBookingCode = payment.bookingCode;
+              }
             }
             if (ApiConfig.isAuthenticated) {
               final prev = prevById[trip.id];
               if (prev != null &&
                   (trip.isCurrentUserJoined || trip.isCreatedByCurrentUser)) {
                 trip.isScheduleReviewed = prev.isScheduleReviewed;
-                trip.isReadinessFinalized = prev.isReadinessFinalized;
-                trip.isTripCompleted = prev.isTripCompleted;
-                trip.hasReviewedOrganizer = prev.hasReviewedOrganizer;
+                trip.isReadinessFinalized = hasFinalizedSync
+                    ? syncedFinalizedIds.contains(trip.id)
+                    : (trip.isReadinessFinalized || prev.isReadinessFinalized);
+                trip.isTripCompleted =
+                    trip.isTripCompleted || prev.isTripCompleted;
+                trip.hasReviewedOrganizer = hasReviewedSync
+                    ? syncedReviewedIds.contains(trip.id)
+                    : (trip.hasReviewedOrganizer || prev.hasReviewedOrganizer);
               }
             }
             parsed.add(trip);
+            parsedByTripId[trip.id] = trip;
           }
+        }
+        if (hasParticipationSync) {
+          final syncedTickets = <TripETicket>[];
+          final seenBookingCodes = <String>{};
+          for (final payment in syncedAllPayments) {
+            if (payment.bookingCode.isEmpty ||
+                !seenBookingCodes.add(payment.bookingCode)) {
+              continue;
+            }
+            final matchedTrip = parsedByTripId[payment.tripId];
+            syncedTickets.add(
+              TripETicket(
+                paymentId: payment.id,
+                bookingCode: payment.bookingCode,
+                tripId: payment.tripId,
+                tripTitle: matchedTrip?.title ?? 'Open Trip WISGO',
+                singleDestination:
+                    matchedTrip?.singleDestination ?? 'Sumatera Barat',
+                category: matchedTrip?.category ?? 'Trip Go',
+                departureDate: matchedTrip?.departureDate ?? '-',
+                departureTime: matchedTrip?.departureTime ?? 'Sesuai jadwal',
+                duration: matchedTrip?.duration ?? '1 Hari',
+                meetingPointName:
+                    matchedTrip?.meetingPointName ?? 'Titik Kumpul Open Trip',
+                meetingPointAddress:
+                    matchedTrip?.meetingPointAddress ?? 'Sumatera Barat',
+                organizerName:
+                    matchedTrip?.organizer.name ?? 'Penyelenggara WISGO',
+                organizerPhone: matchedTrip?.organizer.phone ?? '-',
+                participantName: payment.fullName.isNotEmpty
+                    ? payment.fullName
+                    : (ApiConfig.currentUserName.isNotEmpty
+                        ? ApiConfig.currentUserName
+                        : 'Wisatawan WISGO'),
+                participantCount: payment.seats,
+                totalAmount: payment.amount > 0
+                    ? payment.amount
+                    : ((matchedTrip?.pricePerPerson ?? 0) * payment.seats),
+                paymentMethod: payment.paymentMethod,
+                paymentQrCode: payment.qrTicketCode,
+                escrowStatus: payment.status,
+                issuedAt: payment.paidAt ?? DateTime.now(),
+              ),
+            );
+          }
+          TripETicketStore.instance.replaceAllFromServer(syncedTickets);
         }
         setState(() {
           _activeOpenTrips = parsed;
@@ -1983,6 +2092,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
             TripETicketStore.instance.clear();
           }
         });
+        _syncReadinessReminderNotifications();
         if (showFeedback) {
           _showAppToast(
             parsed.isNotEmpty
@@ -4355,7 +4465,13 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                           });
                           _syncReadinessReminderNotifications();
                         },
-                        onTripUpdated: _syncReadinessReminderNotifications,
+                        onTripUpdated: () {
+                          _syncReadinessReminderNotifications();
+                          if (!_isOfflineMode) {
+                            unawaited(_fetchOpenTripsFromBackend());
+                          }
+                          if (mounted) setState(() {});
+                        },
                         onTripDeleted: (deletedId) {
                           setState(() {
                             _activeOpenTrips.removeWhere((t) => t.id == deletedId);
@@ -11293,8 +11409,16 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                               children: [
                                 Expanded(
                                   child: OutlinedButton.icon(
-                                    onPressed: () =>
-                                        showTripETicketSheet(context, t),
+                                    onPressed: () => showTripETicketSheet(
+                                      context,
+                                      t,
+                                      onTicketMutated: () {
+                                        if (!_isOfflineMode) {
+                                          unawaited(_fetchOpenTripsFromBackend());
+                                        }
+                                        if (mounted) setState(() {});
+                                      },
+                                    ),
                                     icon: const Icon(
                                       Icons.qr_code_2_rounded,
                                       size: 15,

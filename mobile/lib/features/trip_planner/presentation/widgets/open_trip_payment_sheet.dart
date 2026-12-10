@@ -170,7 +170,11 @@ class _OpenTripPaymentSheetState extends State<OpenTripPaymentSheet> {
     );
   }
 
-  void _recordPaymentSuccess(String resolvedCode) {
+  void _recordPaymentSuccess(
+    String resolvedCode, {
+    String paymentId = '',
+    String qrTicketCode = '',
+  }) {
     final uid = ApiConfig.currentUserId.isNotEmpty
         ? ApiConfig.currentUserId
         : 'usr-current';
@@ -182,9 +186,11 @@ class _OpenTripPaymentSheetState extends State<OpenTripPaymentSheet> {
                     AuthSession.instance.userName.trim().isNotEmpty
                 ? AuthSession.instance.userName.trim()
                 : 'Peserta Open Trip'));
-    final qrPayload =
-        'WISGO-ETIKET|$resolvedCode|${widget.trip.id}|$resolvedParticipantName|$_selectedPaymentMethod|RP$_totalAmount|PAID';
+    final resolvedQrCode = qrTicketCode.trim().isNotEmpty
+        ? qrTicketCode.trim()
+        : 'WISGO-QR-${widget.trip.id.toUpperCase()}-${resolvedCode.toUpperCase()}';
     final ticket = TripETicket(
+      paymentId: paymentId.trim(),
       bookingCode: resolvedCode,
       tripId: widget.trip.id,
       tripTitle: widget.trip.title,
@@ -201,7 +207,8 @@ class _OpenTripPaymentSheetState extends State<OpenTripPaymentSheet> {
       participantCount: _participantCount,
       totalAmount: _totalAmount,
       paymentMethod: _selectedPaymentMethod,
-      paymentQrCode: qrPayload,
+      paymentQrCode: resolvedQrCode,
+      escrowStatus: 'ESCROW_LOCKED',
       issuedAt: DateTime.now(),
     );
     TripETicketStore.instance.addTicket(ticket);
@@ -387,7 +394,11 @@ class _OpenTripPaymentSheetState extends State<OpenTripPaymentSheet> {
         final resolvedCode = bookingCode.isNotEmpty
             ? bookingCode
             : (qrTicket.isNotEmpty ? qrTicket : _bookingCode);
-        _recordPaymentSuccess(resolvedCode);
+        _recordPaymentSuccess(
+          resolvedCode,
+          paymentId: paymentId,
+          qrTicketCode: qrTicket,
+        );
         return;
       } catch (e) {
         if (!mounted) return;
