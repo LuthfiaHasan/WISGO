@@ -410,7 +410,8 @@ func TestDestinationSuite(t *testing.T) {
 			"description": "Tebing tersembunyi dengan pemandangan lembah memukau.",
 			"latitude": -0.098,
 			"longitude": 100.672,
-			"cover_image": "https://example.com/hidden-gem-cover.jpg"
+			"cover_image": "https://example.com/hidden-gem-cover.jpg",
+			"trekking_level": "Sedang"
 		}`)
 		reqUser := httptest.NewRequest(http.MethodPost, "/api/v1/destinations/hidden-gem", bytes.NewBuffer(userPayload))
 		reqUser.Header.Set("Content-Type", "application/json")
@@ -1142,7 +1143,8 @@ func TestVerifyDestination_IdempotentNoDuplicatePush(t *testing.T) {
 		"description": "Air terjun baru di kawasan Harau.",
 		"latitude": -0.0850,
 		"longitude": 100.6950,
-		"cover_image": "https://example.com/hidden-gem-cover.jpg"
+		"cover_image": "https://example.com/hidden-gem-cover.jpg",
+		"trekking_level": "Sedang"
 	}`)
 	reqSubmit := httptest.NewRequest(http.MethodPost, "/api/v1/destinations/hidden-gem", bytes.NewBuffer(submitBody))
 	reqSubmit.Header.Set("Authorization", "Bearer "+middleware.TokenTourist)
@@ -1612,7 +1614,8 @@ func TestCreateHiddenGem_DuplicateNameAndRadiusConflict(t *testing.T) {
 		"description": "Air terjun alami tersembunyi di hutan Harau bagian utara.",
 		"latitude": -0.2100,
 		"longitude": 100.5100,
-		"cover_image": "https://example.com/sarasah.jpg"
+		"cover_image": "https://example.com/sarasah.jpg",
+		"trekking_level": "Sedang"
 	}`))
 	if recInit.Code != http.StatusCreated {
 		t.Fatalf("expected 201 Created, got %d: %s", recInit.Code, recInit.Body.String())
@@ -1687,7 +1690,8 @@ func TestCreateHiddenGem_DuplicateNameAndRadiusConflict(t *testing.T) {
 		"description": "Pengajuan ulang setelah perbaikan foto dan koordinat lapangan.",
 		"latitude": -0.2100,
 		"longitude": 100.5100,
-		"cover_image": "https://example.com/sarasah-fixed.jpg"
+		"cover_image": "https://example.com/sarasah-fixed.jpg",
+		"trekking_level": "Sedang"
 	}`))
 	if recResubmit.Code != http.StatusCreated {
 		t.Fatalf("expected 201 Created when resubmitting after rejected, got %d: %s", recResubmit.Code, recResubmit.Body.String())
@@ -1717,7 +1721,8 @@ func TestVerifyDestination_RejectionAdminNotesAndMySubmissions(t *testing.T) {
 		"description": "Ngarai alami di pedalaman Agam dengan akses jalan setapak.",
 		"latitude": -0.5500,
 		"longitude": 100.6200,
-		"cover_image": "https://example.com/ngarai.jpg"
+		"cover_image": "https://example.com/ngarai.jpg",
+		"trekking_level": "Sedang"
 	}`))
 	reqSub1.Header.Set("Authorization", "Bearer "+middleware.TokenTourist)
 	reqSub1.Header.Set("Content-Type", "application/json")
@@ -1799,7 +1804,8 @@ func TestVerifyDestination_RejectionAdminNotesAndMySubmissions(t *testing.T) {
 		"description": "Puncak bukit dengan panorama teluk biru di selatan Sumbar.",
 		"latitude": -1.3500,
 		"longitude": 100.5500,
-		"cover_image": "https://example.com/sikabuk.jpg"
+		"cover_image": "https://example.com/sikabuk.jpg",
+		"trekking_level": "Sedang"
 	}`))
 	reqSub2.Header.Set("Content-Type", "application/json")
 	recSub2 := httptest.NewRecorder()
@@ -2275,8 +2281,9 @@ func TestAdminDestinationSubmissions_HistoryCountsSortingAndAuth(t *testing.T) {
 			"description":  "Air terjun tersembunyi yang sangat asri dan alami.",
 			"latitude":     lat,
 			"longitude":    lng,
-			"cover_image":  "https://example.com/gem.jpg",
-			"tips_menjaga": "Jangan membuang sampah sembarangan di area air terjun.",
+			"cover_image":    "https://example.com/gem.jpg",
+			"tips_menjaga":   "Jangan membuang sampah sembarangan di area air terjun.",
+			"trekking_level": "Sedang",
 		})
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/destinations/hidden-gem", bytes.NewBuffer(payload))
 		req.Header.Set("Authorization", "Bearer "+middleware.TokenTourist)
@@ -2652,5 +2659,150 @@ func TestMergeNewTours_HydratesFromSubmissionsAndSetsVerifiedAt(t *testing.T) {
 	spy.mu.Unlock()
 	if gotStatusCount != 1 {
 		t.Fatalf("expected 1 submission status push event for contributor, got %d", gotStatusCount)
+	}
+}
+
+func TestCategoryRequiresTrekkingAndAdminCRUD(t *testing.T) {
+	r := setupTestRouter()
+
+	// 1. GET /api/v1/categories mengembalikan flag requires_trekking akurat
+	recCats := httptest.NewRecorder()
+	r.ServeHTTP(recCats, httptest.NewRequest(http.MethodGet, "/api/v1/categories", nil))
+	if recCats.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK, got %d", recCats.Code)
+	}
+	var catResp CategoriesResponse
+	if err := json.Unmarshal(recCats.Body.Bytes(), &catResp); err != nil {
+		t.Fatalf("decode categories failed: %v", err)
+	}
+	reqMap := make(map[string]bool)
+	for _, c := range catResp.Categories {
+		reqMap[c.ID] = c.RequiresTrekking
+	}
+	if !reqMap["cat-alam-geopark"] || !reqMap["cat-hidden-gem"] {
+		t.Fatalf("expected Alam & Geopark and Hidden Gem to require trekking, got %+v", reqMap)
+	}
+	if reqMap["cat-kuliner"] || reqMap["cat-religi"] || reqMap["cat-budaya-nagari"] {
+		t.Fatalf("expected Kuliner, Religi, Budaya to NOT require trekking, got %+v", reqMap)
+	}
+
+	// 2. RBAC: POST /api/v1/admin/categories ditolak untuk anon (401) & tourist (403)
+	catBody := []byte(`{"name":"Gunung & Pendakian","description":"Jalur pendakian gunung Sumbar","requires_trekking":true}`)
+	recAnon := httptest.NewRecorder()
+	r.ServeHTTP(recAnon, httptest.NewRequest(http.MethodPost, "/api/v1/admin/categories", bytes.NewReader(catBody)))
+	if recAnon.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for anon, got %d", recAnon.Code)
+	}
+	reqTour := httptest.NewRequest(http.MethodPost, "/api/v1/admin/categories", bytes.NewReader(catBody))
+	reqTour.Header.Set("Authorization", "Bearer "+middleware.TokenTourist)
+	recTour := httptest.NewRecorder()
+	r.ServeHTTP(recTour, reqTour)
+	if recTour.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for tourist, got %d", recTour.Code)
+	}
+
+	// 3. Admin menambah kategori baru "Gunung & Pendakian" (requires_trekking=true) -> 201
+	reqAdd := httptest.NewRequest(http.MethodPost, "/api/v1/admin/categories", bytes.NewReader(catBody))
+	reqAdd.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+	reqAdd.Header.Set("Content-Type", "application/json")
+	recAdd := httptest.NewRecorder()
+	r.ServeHTTP(recAdd, reqAdd)
+	if recAdd.Code != http.StatusCreated {
+		t.Fatalf("expected 201 Created for admin category, got %d: %s", recAdd.Code, recAdd.Body.String())
+	}
+
+	// 4. Usul destinasi kategori "Gunung & Pendakian" TANPA trekking_level -> 400 Bad Request
+	reqMissingTrek := httptest.NewRequest(http.MethodPost, "/api/v1/destinations/hidden-gem", bytes.NewBufferString(`{
+		"name": "Puncak Gunung Marapi Utara",
+		"category": "Gunung & Pendakian",
+		"city_regency": "Kab. Agam",
+		"description": "Jalur pendakian puncak gunung berapi aktif Sumatera Barat.",
+		"latitude": -0.3810,
+		"longitude": 100.4740,
+		"cover_image": "https://example.com/marapi.jpg"
+	}`))
+	reqMissingTrek.Header.Set("Authorization", "Bearer "+middleware.TokenTourist)
+	reqMissingTrek.Header.Set("Content-Type", "application/json")
+	recMissingTrek := httptest.NewRecorder()
+	r.ServeHTTP(recMissingTrek, reqMissingTrek)
+	if recMissingTrek.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 when trekking_level missing on requires_trekking category, got %d: %s", recMissingTrek.Code, recMissingTrek.Body.String())
+	}
+
+	// 5. Usul destinasi kategori "Gunung & Pendakian" DENGAN trekking_level -> 201 Created
+	reqWithTrek := httptest.NewRequest(http.MethodPost, "/api/v1/destinations/hidden-gem", bytes.NewBufferString(`{
+		"name": "Puncak Gunung Marapi Utara",
+		"category": "Gunung & Pendakian",
+		"city_regency": "Kab. Agam",
+		"description": "Jalur pendakian puncak gunung berapi aktif Sumatera Barat.",
+		"latitude": -0.3810,
+		"longitude": 100.4740,
+		"cover_image": "https://example.com/marapi.jpg",
+		"trekking_level": "Ekstrem (Curam)"
+	}`))
+	reqWithTrek.Header.Set("Authorization", "Bearer "+middleware.TokenTourist)
+	reqWithTrek.Header.Set("Content-Type", "application/json")
+	recWithTrek := httptest.NewRecorder()
+	r.ServeHTTP(recWithTrek, reqWithTrek)
+	if recWithTrek.Code != http.StatusCreated {
+		t.Fatalf("expected 201 Created with valid trekking_level, got %d: %s", recWithTrek.Code, recWithTrek.Body.String())
+	}
+	var trekRes struct {
+		Data models.Destination `json:"data"`
+	}
+	_ = json.Unmarshal(recWithTrek.Body.Bytes(), &trekRes)
+	if trekRes.Data.MedanIndicator == nil || trekRes.Data.MedanIndicator.TrekkingLevel != "Curam / Ekstrem" {
+		t.Fatalf("expected normalized 'Curam / Ekstrem', got %+v", trekRes.Data.MedanIndicator)
+	}
+
+	// 6. Usul destinasi kategori "Kuliner" TANPA trekking_level -> 201 Created dengan trekking_level == "" (BUKAN "Sedang")
+	reqKuliner := httptest.NewRequest(http.MethodPost, "/api/v1/destinations/hidden-gem", bytes.NewBufferString(`{
+		"name": "Kedai Sate Mak Syukur Baru",
+		"category": "Kuliner",
+		"city_regency": "Kota Padang Panjang",
+		"description": "Kedai sate padang legendaris di pusat kota Padang Panjang.",
+		"latitude": -0.4640,
+		"longitude": 100.4050,
+		"cover_image": "https://example.com/sate.jpg"
+	}`))
+	reqKuliner.Header.Set("Authorization", "Bearer "+middleware.TokenTourist)
+	reqKuliner.Header.Set("Content-Type", "application/json")
+	recKuliner := httptest.NewRecorder()
+	r.ServeHTTP(recKuliner, reqKuliner)
+	if recKuliner.Code != http.StatusCreated {
+		t.Fatalf("expected 201 Created for Kuliner without trekking_level, got %d: %s", recKuliner.Code, recKuliner.Body.String())
+	}
+	var kulRes struct {
+		Data models.Destination `json:"data"`
+	}
+	_ = json.Unmarshal(recKuliner.Body.Bytes(), &kulRes)
+	if kulRes.Data.MedanIndicator == nil || kulRes.Data.MedanIndicator.TrekkingLevel != "" {
+		t.Fatalf("expected empty trekking_level for Kuliner, got %+v", kulRes.Data.MedanIndicator)
+	}
+
+	// 7. Admin toggle requires_trekking=false lalu soft-delete kategori custom
+	reqToggle := httptest.NewRequest(http.MethodPut, "/api/v1/admin/categories/cat-gunung-pendakian", bytes.NewBufferString(`{"requires_trekking":false}`))
+	reqToggle.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+	reqToggle.Header.Set("Content-Type", "application/json")
+	recToggle := httptest.NewRecorder()
+	r.ServeHTTP(recToggle, reqToggle)
+	if recToggle.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK on PUT category, got %d: %s", recToggle.Code, recToggle.Body.String())
+	}
+
+	reqDel := httptest.NewRequest(http.MethodDelete, "/api/v1/admin/categories/cat-gunung-pendakian", nil)
+	reqDel.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+	recDel := httptest.NewRecorder()
+	r.ServeHTTP(recDel, reqDel)
+	if recDel.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK on DELETE category, got %d: %s", recDel.Code, recDel.Body.String())
+	}
+
+	recCatsAfter := httptest.NewRecorder()
+	r.ServeHTTP(recCatsAfter, httptest.NewRequest(http.MethodGet, "/api/v1/categories", nil))
+	var catRespAfter CategoriesResponse
+	_ = json.Unmarshal(recCatsAfter.Body.Bytes(), &catRespAfter)
+	if catRespAfter.Total != 5 {
+		t.Fatalf("expected 5 active public categories after soft-delete, got %d", catRespAfter.Total)
 	}
 }

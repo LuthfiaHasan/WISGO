@@ -13,6 +13,8 @@ type Category struct {
 	Slug             string    `json:"slug"`
 	Description      string    `json:"description,omitempty"`
 	IconURL          string    `json:"icon_url,omitempty"`
+	RequiresTrekking bool      `json:"requires_trekking"` // True jika destinasi kategori ini mewajibkan pengisian Level Jalur
+	IsActive         bool      `json:"is_active"`
 	DestinationCount int       `json:"destination_count"`
 	CreatedAt        time.Time `json:"created_at"`
 }
@@ -27,6 +29,8 @@ func GetDefaultCategories() []Category {
 			Slug:             "alam-geopark",
 			Description:      "Wisata bentang alam, tebing granit purba, ngarai, danau pegunungan, dan geopark Sumatera Barat.",
 			IconURL:          "https://cdn.wisgo.sumbarprov.go.id/icons/cat-alam.png",
+			RequiresTrekking: true,
+			IsActive:         true,
 			DestinationCount: 7,
 			CreatedAt:        now,
 		},
@@ -36,6 +40,8 @@ func GetDefaultCategories() []Category {
 			Slug:             "budaya-nagari",
 			Description:      "Wisata warisan budaya Minangkabau, rumah gadang, desa adat terindah, dan sejarah peradaban Minang.",
 			IconURL:          "https://cdn.wisgo.sumbarprov.go.id/icons/cat-budaya.png",
+			RequiresTrekking: false,
+			IsActive:         true,
 			DestinationCount: 7,
 			CreatedAt:        now,
 		},
@@ -45,6 +51,8 @@ func GetDefaultCategories() []Category {
 			Slug:             "hidden-gem",
 			Description:      "Destinasi alami tersembunyi yang asri, minim keramaian, dan membutuhkan edukasi kelestarian tinggi.",
 			IconURL:          "https://cdn.wisgo.sumbarprov.go.id/icons/cat-hidden-gem.png",
+			RequiresTrekking: true,
+			IsActive:         true,
 			DestinationCount: 3,
 			CreatedAt:        now,
 		},
@@ -54,6 +62,8 @@ func GetDefaultCategories() []Category {
 			Slug:             "religi",
 			Description:      "Wisata masjid bersejarah berarsitektur Minang, surau tarekat, dan jejak peradaban Islam Minangkabau.",
 			IconURL:          "https://cdn.wisgo.sumbarprov.go.id/icons/cat-religi.png",
+			RequiresTrekking: false,
+			IsActive:         true,
 			DestinationCount: 1,
 			CreatedAt:        now,
 		},
@@ -63,6 +73,8 @@ func GetDefaultCategories() []Category {
 			Slug:             "kuliner",
 			Description:      "Sentra kuliner Minangkabau otentik, los lambuang pasar tradisional, rumah makan legendaris, dan sentra rendang.",
 			IconURL:          "https://cdn.wisgo.sumbarprov.go.id/icons/cat-kuliner.png",
+			RequiresTrekking: false,
+			IsActive:         true,
 			DestinationCount: 2,
 			CreatedAt:        now,
 		},
@@ -776,6 +788,7 @@ type SharedTrip struct {
 	AvailableSeats       int               `json:"available_seats"`
 	QuotaMax             int               `json:"quota_max,omitempty"`
 	QuotaFilled          int               `json:"quota_filled"`
+	ParticipantCount     int               `json:"participant_count"`
 	CostPerPerson        float64           `json:"cost_per_person"`
 	ContactWA            string            `json:"contact_wa"`
 	MeetingPointName     string            `json:"meeting_point_name,omitempty"`
@@ -795,7 +808,25 @@ type SharedTrip struct {
 	HostName             string            `json:"host_name,omitempty"`
 	HostSocialMedia      string            `json:"host_social_media,omitempty"`
 	HostExperience       string            `json:"host_experience,omitempty"`
+	HostLicenseNumber    string            `json:"host_license_number,omitempty"`
+	HostRating           float64           `json:"host_rating,omitempty"`
+	HostReviewCount      int               `json:"host_review_count,omitempty"`
+	HostCompletedTrips   int               `json:"host_completed_trips,omitempty"`
 	CreatedAt            time.Time         `json:"created_at"`
+}
+
+// OpenTripOrganizerReview ulasan & rating peserta terhadap Host setelah trip selesai (Escrow RELEASED)
+type OpenTripOrganizerReview struct {
+	ID              string    `json:"id"`
+	TripID          string    `json:"trip_id"`
+	TripTitle       string    `json:"trip_title,omitempty"`
+	OrganizerUserID string    `json:"organizer_user_id"`
+	ReviewerUserID  string    `json:"reviewer_user_id"`
+	ReviewerName    string    `json:"reviewer_name"`
+	Rating          int       `json:"rating"`
+	Comment         string    `json:"comment"`
+	Tags            []string  `json:"tags,omitempty"`
+	CreatedAt       time.Time `json:"created_at"`
 }
 
 // OpenTripParticipant peserta terdaftar pada Open Trip
@@ -805,6 +836,8 @@ type OpenTripParticipant struct {
 	UserID           string    `json:"user_id"`
 	FullName         string    `json:"full_name"`
 	PhoneNumber      string    `json:"phone_number"`
+	PaymentID        string    `json:"payment_id,omitempty"`
+	PaymentStatus    string    `json:"payment_status,omitempty"`
 	BookingCode      string    `json:"booking_code,omitempty"`
 	QRTicketCode     string    `json:"qr_ticket_code,omitempty"`
 	SeatCount        int       `json:"seat_count,omitempty"`
@@ -812,6 +845,12 @@ type OpenTripParticipant struct {
 	TotalPaid        float64   `json:"total_paid,omitempty"`
 	EmergencyContact string    `json:"emergency_contact,omitempty"`
 	SpecialNotes     string    `json:"special_notes,omitempty"`
+	IsScheduleReady  bool      `json:"is_schedule_ready"`
+	ReadinessDone    int       `json:"readiness_done"`
+	ReadinessTotal   int       `json:"readiness_total"`
+	PackingDone      int       `json:"packing_done"`
+	PackingTotal     int       `json:"packing_total"`
+	IsFinalized      bool      `json:"is_finalized"`
 	JoinedAt         time.Time `json:"joined_at"`
 }
 

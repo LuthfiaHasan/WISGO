@@ -193,7 +193,10 @@ void main() {
       // Verify edit form modal is shown with editable fields
       expect(find.text('Simpan Perubahan'), findsOneWidget);
       expect(find.text('Judul Trip Go'), findsOneWidget);
-      expect(find.text('Destinasi Utama (Katalog BE-1)'), findsOneWidget);
+      expect(find.text('Destinasi Utama'), findsOneWidget);
+      expect(find.text('Tanggal & Jam Keberangkatan'), findsOneWidget);
+      expect(find.text('Durasi Perjalanan'), findsOneWidget);
+      expect(find.text('Tingkat Kesulitan'), findsOneWidget);
       expect(find.text('Sisa Kuota'), findsWidgets);
       expect(find.text('Biaya / Orang (Rp)'), findsOneWidget);
       expect(find.text('Nomor WhatsApp Host'), findsOneWidget);

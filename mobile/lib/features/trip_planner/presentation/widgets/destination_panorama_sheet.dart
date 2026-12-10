@@ -9,14 +9,14 @@ import '../../../saved/presentation/widgets/review_photo_helper.dart';
 class DestinationPanoramaSheet extends StatefulWidget {
   final String destinationName;
   final String panoramaImageUrl;
-  final String subtitle;
+  final String? subtitle;
 
   const DestinationPanoramaSheet({
     super.key,
     required this.destinationName,
     this.panoramaImageUrl =
         'https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=2000&q=80',
-    this.subtitle = 'Panorama 360° Sudut Pandang Tebing & Lembah Harau',
+    this.subtitle,
   });
 
   @override
@@ -134,7 +134,8 @@ class _DestinationPanoramaSheetState extends State<DestinationPanoramaSheet> {
                           ),
                         ),
                         Text(
-                          widget.subtitle,
+                          widget.subtitle ??
+                              'Panorama 360° ${widget.destinationName}',
                           style: const TextStyle(
                             fontSize: 11,
                             color: Colors.white70,

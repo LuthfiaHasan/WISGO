@@ -3,6 +3,7 @@ package community
 import (
 	"errors"
 	"fmt"
+	"math"
 	"sort"
 	"strings"
 	"sync"
@@ -105,6 +106,10 @@ var (
 	ErrCategoryDuplicate            = errors.New("Nama atau slug kategori sudah digunakan")
 	ErrCategoryForbiddenModule      = errors.New("Kategori ini berada di luar cakupan modul BE-2 (Open Trip)")
 	ErrTripNotApproved              = errors.New("Open Trip belum disetujui Admin sehingga belum dapat menerima pendaftaran")
+	ErrOrganizerReviewNotEligible   = errors.New("Hanya peserta dengan pembayaran berstatus RELEASED yang dapat memberikan ulasan penyelenggara")
+	ErrOrganizerReviewDuplicate     = errors.New("Anda sudah memberikan ulasan untuk penyelenggara pada Open Trip ini")
+	ErrOrganizerReviewInvalid       = errors.New("Rating ulasan harus bernilai antara 1 hingga 5 dan user_id wajib diisi")
+	ErrHostCannotReviewSelf         = errors.New("Host tidak dapat memberikan ulasan pada Open Trip miliknya sendiri")
 )
 
 func isTripApproved(status string) bool {
@@ -186,6 +191,21 @@ func buildQRTicketCode(tripID, bookingCode string) string {
 	return fmt.Sprintf("WISGO-QR-%s-%s", strings.ToUpper(tripID), strings.ToUpper(bookingCode))
 }
 
+// matchesTicketVerificationCode mencocokkan input Host dengan qr_ticket_code atau booking_code milik payment terkait.
+func matchesTicketVerificationCode(input string, p models.OpenTripPayment) bool {
+	code := strings.TrimSpace(input)
+	if code == "" {
+		return false
+	}
+	if p.QRTicketCode != "" && strings.EqualFold(code, strings.TrimSpace(p.QRTicketCode)) {
+		return true
+	}
+	if p.BookingCode != "" && strings.EqualFold(code, strings.TrimSpace(p.BookingCode)) {
+		return true
+	}
+	return false
+}
+
 // Repository antarmuka penyimpanan data komunitas dan papan cari barengan
 type Repository interface {
 	SaveCommunityPlace(place models.CommunityPlace) error
@@ -224,6 +244,10 @@ type Repository interface {
 	ListAdminOpenTripsWithKYC(statusFilter string) ([]AdminOpenTripModerationItem, error)
 	ListAllAdminOpenTripPayments(tripIDFilter, statusFilter string) ([]AdminOpenTripPaymentItem, error)
 	VerifyOpenTrip(tripID, action, rejectionReason, adminID string) (*models.SharedTrip, *models.OpenTripOrganizerKYC, error)
+	GetUserFinalizedTripIDs(userID string) ([]string, error)
+	GetUserReviewedTripIDs(userID string) ([]string, error)
+	CreateOrganizerReview(review models.OpenTripOrganizerReview) (*models.OpenTripOrganizerReview, error)
+	GetOrganizerReviews(organizerUserID string) ([]models.OpenTripOrganizerReview, float64, int, int, error)
 }
 
 func defaultMasterCategories(moduleType string) []models.MasterCategory {
@@ -290,6 +314,7 @@ type inMemoryRepository struct {
 	packingConfirmByTrip map[string]map[string]models.OpenTripPackingConfirmation      // tripID -> userID -> confirmation
 	categoriesByModule   map[string][]models.MasterCategory
 	organizerKYCByUser   map[string]models.OpenTripOrganizerKYC
+	organizerReviews     []models.OpenTripOrganizerReview
 }
 
 // NewRepository membuat instance repository baru dengan initial seeder
@@ -313,6 +338,7 @@ func NewRepository() Repository {
 		packingConfirmByTrip: make(map[string]map[string]models.OpenTripPackingConfirmation),
 		categoriesByModule:   cats,
 		organizerKYCByUser:   make(map[string]models.OpenTripOrganizerKYC),
+		organizerReviews:     make([]models.OpenTripOrganizerReview, 0),
 	}
 	repo.seedData()
 	return repo
@@ -401,6 +427,43 @@ func (r *inMemoryRepository) copySortedRundownsLocked(tripID string) []models.Op
 	return out
 }
 
+func (r *inMemoryRepository) populateHostStatsLocked(t *models.SharedTrip) {
+	if t == nil {
+		return
+	}
+	if kyc, ok := r.organizerKYCByUser[t.UserID]; ok {
+		t.HostLicenseNumber = kyc.LicenseNumber
+	}
+	var sum int
+	var cnt int
+	for _, rev := range r.organizerReviews {
+		if rev.OrganizerUserID == t.UserID {
+			sum += rev.Rating
+			cnt++
+		}
+	}
+	t.HostReviewCount = cnt
+	if cnt > 0 {
+		t.HostRating = math.Round((float64(sum)/float64(cnt))*100) / 100
+	} else {
+		t.HostRating = 0
+	}
+
+	completed := 0
+	for _, trip := range r.sharedTrips {
+		if trip.UserID != t.UserID {
+			continue
+		}
+		for _, pay := range r.payments[trip.ID] {
+			if pay.Status == PaymentStatusReleased {
+				completed++
+				break
+			}
+		}
+	}
+	t.HostCompletedTrips = completed
+}
+
 func (r *inMemoryRepository) GetSharedTrips() []models.SharedTrip {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -409,7 +472,9 @@ func (r *inMemoryRepository) GetSharedTrips() []models.SharedTrip {
 	for i := range r.sharedTrips {
 		result[i] = r.sharedTrips[i]
 		populateTripQuota(&result[i])
+		result[i].ParticipantCount = len(r.participants[result[i].ID])
 		result[i].Rundown = r.copySortedRundownsLocked(result[i].ID)
+		r.populateHostStatsLocked(&result[i])
 	}
 	return result
 }
@@ -1136,14 +1201,56 @@ func (r *inMemoryRepository) GetSharedTripByID(id string) (*models.SharedTrip, [
 	for i := range r.sharedTrips {
 		if r.sharedTrips[i].ID == id {
 			tripCopy := r.sharedTrips[i]
+			populateTripQuota(&tripCopy)
 			tripCopy.Rundown = r.copySortedRundownsLocked(id)
+			r.populateHostStatsLocked(&tripCopy)
 			parts := make([]models.OpenTripParticipant, len(r.participants[id]))
 			copy(parts, r.participants[id])
+			tripCopy.ParticipantCount = len(parts)
+
+			isScheduleReady := len(tripCopy.Rundown) > 0
+			readinessItems := r.readinessByTrip[id]
+			readinessTotal := len(readinessItems)
+			readinessDone := 0
+			for _, ri := range readinessItems {
+				if ri.IsDone {
+					readinessDone++
+				}
+			}
+			packingItems := r.packingItemsByTrip[id]
+			packingTotal := len(packingItems)
+			validPackingIDs := make(map[string]struct{}, packingTotal)
+			for _, pi := range packingItems {
+				validPackingIDs[pi.ID] = struct{}{}
+			}
+
 			for j := range parts {
+				parts[j].IsScheduleReady = isScheduleReady
+				parts[j].ReadinessDone = readinessDone
+				parts[j].ReadinessTotal = readinessTotal
+				parts[j].PackingTotal = packingTotal
+
+				packedCount := 0
+				if uChecks := r.packingChecksByTrip[id][parts[j].UserID]; len(uChecks) > 0 {
+					for itemID, chk := range uChecks {
+						if chk.IsPacked {
+							if _, exists := validPackingIDs[itemID]; exists {
+								packedCount++
+							}
+						}
+					}
+				}
+				parts[j].PackingDone = packedCount
+				if conf, ok := r.packingConfirmByTrip[id][parts[j].UserID]; ok && conf.Status == PackingConfirmStatusConfirmed {
+					parts[j].IsFinalized = true
+				}
+
 				for k := len(r.payments[id]) - 1; k >= 0; k-- {
 					pay := r.payments[id][k]
 					if pay.UserID == parts[j].UserID &&
 						(pay.Status == PaymentStatusEscrowLocked || pay.Status == PaymentStatusReleased) {
+						parts[j].PaymentID = pay.ID
+						parts[j].PaymentStatus = pay.Status
 						parts[j].BookingCode = pay.BookingCode
 						parts[j].QRTicketCode = pay.QRTicketCode
 						parts[j].SeatCount = pay.Seats
@@ -1200,6 +1307,13 @@ func (r *inMemoryRepository) UpdateSharedTrip(trip models.SharedTrip, userID str
 	r.sharedTrips[idx].MeetingPointLat = trip.MeetingPointLat
 	r.sharedTrips[idx].MeetingPointLng = trip.MeetingPointLng
 	r.sharedTrips[idx].GoogleMapsURL = trip.GoogleMapsURL
+	r.sharedTrips[idx].Duration = trip.Duration
+	r.sharedTrips[idx].DifficultyLevel = trip.DifficultyLevel
+	r.sharedTrips[idx].CoverURL = trip.CoverURL
+	r.sharedTrips[idx].Includes = trip.Includes
+	r.sharedTrips[idx].Excludes = trip.Excludes
+	r.sharedTrips[idx].VerificationStatus = trip.VerificationStatus
+	r.sharedTrips[idx].AdminRejectionReason = trip.AdminRejectionReason
 
 	updated := r.sharedTrips[idx]
 	populateTripQuota(&updated)
@@ -1377,7 +1491,7 @@ func (r *inMemoryRepository) RedeemOpenTripEscrow(tripID, paymentID, userID, qrT
 	if p.Status != PaymentStatusEscrowLocked {
 		return nil, ErrPaymentNotEscrowLocked
 	}
-	if strings.TrimSpace(qrTicketCode) != p.QRTicketCode {
+	if !matchesTicketVerificationCode(qrTicketCode, *p) {
 		return nil, ErrInvalidQRTicketCode
 	}
 
@@ -1477,12 +1591,17 @@ func (r *inMemoryRepository) GetUserOpenTripParticipation(userID string) ([]stri
 	activePayments := make([]models.OpenTripPayment, 0)
 	for tripID, pays := range r.payments {
 		for _, p := range pays {
-			if p.UserID == userID && (p.Status == PaymentStatusEscrowLocked || p.Status == PaymentStatusReleased) {
+			if p.UserID != userID {
+				continue
+			}
+			if p.Status == PaymentStatusEscrowLocked || p.Status == PaymentStatusReleased {
 				if p.TripID != "" {
 					tripSet[p.TripID] = struct{}{}
 				} else {
 					tripSet[tripID] = struct{}{}
 				}
+				activePayments = append(activePayments, p)
+			} else if p.Status == PaymentStatusRefunded {
 				activePayments = append(activePayments, p)
 			}
 		}
@@ -1861,4 +1980,130 @@ func (r *inMemoryRepository) VerifyOpenTrip(tripID, action, rejectionReason, adm
 		kycPtr = &kCopy
 	}
 	return &tripCopy, kycPtr, nil
+}
+
+func (r *inMemoryRepository) GetUserFinalizedTripIDs(userID string) ([]string, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	ids := make([]string, 0)
+	for tripID, userMap := range r.packingConfirmByTrip {
+		if conf, ok := userMap[userID]; ok && conf.Status == PackingConfirmStatusConfirmed {
+			ids = append(ids, tripID)
+		}
+	}
+	sort.Strings(ids)
+	return ids, nil
+}
+
+func (r *inMemoryRepository) GetUserReviewedTripIDs(userID string) ([]string, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	seen := make(map[string]struct{})
+	ids := make([]string, 0)
+	for _, rev := range r.organizerReviews {
+		if rev.ReviewerUserID == userID {
+			if _, ok := seen[rev.TripID]; !ok {
+				seen[rev.TripID] = struct{}{}
+				ids = append(ids, rev.TripID)
+			}
+		}
+	}
+	sort.Strings(ids)
+	return ids, nil
+}
+
+func (r *inMemoryRepository) CreateOrganizerReview(review models.OpenTripOrganizerReview) (*models.OpenTripOrganizerReview, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	idx := r.findTripIndexLocked(review.TripID)
+	if idx == -1 {
+		return nil, ErrSharedTripNotFound
+	}
+	trip := r.sharedTrips[idx]
+	if trip.UserID == review.ReviewerUserID {
+		return nil, ErrHostCannotReviewSelf
+	}
+
+	hasReleased := false
+	fallbackName := ""
+	for _, pay := range r.payments[review.TripID] {
+		if pay.UserID == review.ReviewerUserID && pay.Status == PaymentStatusReleased {
+			hasReleased = true
+			if fallbackName == "" && pay.FullName != "" {
+				fallbackName = pay.FullName
+			}
+			break
+		}
+	}
+	if !hasReleased {
+		return nil, ErrOrganizerReviewNotEligible
+	}
+
+	for _, existing := range r.organizerReviews {
+		if existing.TripID == review.TripID && existing.ReviewerUserID == review.ReviewerUserID {
+			return nil, ErrOrganizerReviewDuplicate
+		}
+	}
+
+	if review.ReviewerName == "" {
+		review.ReviewerName = fallbackName
+	}
+	if review.ReviewerName == "" {
+		for _, part := range r.participants[review.TripID] {
+			if part.UserID == review.ReviewerUserID && part.FullName != "" {
+				review.ReviewerName = part.FullName
+				break
+			}
+		}
+	}
+
+	review.ID = generateID("orgrev")
+	review.OrganizerUserID = trip.UserID
+	if review.Tags == nil {
+		review.Tags = []string{}
+	}
+	review.CreatedAt = time.Now()
+	r.organizerReviews = append(r.organizerReviews, review)
+
+	out := review
+	return &out, nil
+}
+
+func (r *inMemoryRepository) GetOrganizerReviews(organizerUserID string) ([]models.OpenTripOrganizerReview, float64, int, int, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	out := make([]models.OpenTripOrganizerReview, 0)
+	var sum int
+	for _, rev := range r.organizerReviews {
+		if rev.OrganizerUserID == organizerUserID {
+			out = append(out, rev)
+			sum += rev.Rating
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		return out[i].CreatedAt.After(out[j].CreatedAt)
+	})
+
+	avg := 0.0
+	if len(out) > 0 {
+		avg = math.Round((float64(sum)/float64(len(out)))*100) / 100
+	}
+
+	completed := 0
+	for _, trip := range r.sharedTrips {
+		if trip.UserID != organizerUserID {
+			continue
+		}
+		for _, pay := range r.payments[trip.ID] {
+			if pay.Status == PaymentStatusReleased {
+				completed++
+				break
+			}
+		}
+	}
+	return out, avg, len(out), completed, nil
 }

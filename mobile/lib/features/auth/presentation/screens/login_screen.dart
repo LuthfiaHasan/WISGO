@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import '../../../../core/services/api_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/wisgo_logo.dart';
@@ -375,7 +375,7 @@ class _LoginScreenState extends State<LoginScreen> {
             const SizedBox(width: 12),
             Expanded(
               child: Text(
-                'Masuk dengan Apple ID ($userName)â€¦',
+                'Masuk dengan Apple ID ($userName)…',
                 style: const TextStyle(
                   fontWeight: FontWeight.w600,
                   color: Colors.white,
@@ -668,7 +668,7 @@ class _LoginScreenState extends State<LoginScreen> {
             const SizedBox(width: 12),
             Expanded(
               child: Text(
-                'Masuk sebagai $userName ($userEmail)â€¦',
+                'Masuk sebagai $userName ($userEmail)…',
                 style: const TextStyle(
                   fontWeight: FontWeight.w600,
                   color: Colors.white,

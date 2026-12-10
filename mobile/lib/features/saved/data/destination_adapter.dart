@@ -64,9 +64,11 @@ class DestinationAdapter {
     }
 
     final vehicleAccess = medan['vehicle_access']?.toString() ?? 'Mobil, Motor';
-    final trekkingLevel = medan['trekking_level']?.toString() ?? 'Mudah (Akses Aspal)';
+    final trekkingLevel = (medan['trekking_level']?.toString() ?? '').trim();
     final cellularSignal = medan['cellular_signal']?.toString() ?? '4G / Terpantau';
-    final terrainNote = 'Akses: $vehicleAccess. Trekking: $trekkingLevel. Jaringan: $cellularSignal.';
+    final terrainNote = trekkingLevel.isNotEmpty
+        ? 'Akses: $vehicleAccess. Trekking: $trekkingLevel. Jaringan: $cellularSignal.'
+        : 'Akses: $vehicleAccess. Jaringan: $cellularSignal.';
 
     // Ekstrak & bangun Tariffs
     final List<TariffItem> tariffs = [];

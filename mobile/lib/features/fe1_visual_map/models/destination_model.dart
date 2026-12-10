@@ -159,7 +159,7 @@ class MedanIndicatorModel {
       id: json['id'] as String? ?? '',
       destinationId: json['destination_id'] as String? ?? '',
       vehicleAccess: json['vehicle_access'] as String? ?? 'Mobil OK',
-      trekkingLevel: json['trekking_level'] as String? ?? 'Mudah (Datar)',
+      trekkingLevel: (json['trekking_level'] as String? ?? '').trim(),
       cellularSignal: json['cellular_signal'] as String? ?? '4G Kuat',
       facilities: json['facilities'] as String? ?? 'Ada Toilet & Musala',
       guideNeed: json['guide_need'] as String? ?? 'Bisa Mandiri',

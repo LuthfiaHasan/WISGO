@@ -155,8 +155,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Open LoginScreen by tapping locked Profil tab as guest
+      // Open LoginScreen via Guest Profile view
       await tester.tap(find.text('Profil'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Masuk / Buat Akun Sekarang'));
       await tester.pumpAndSettle();
 
       expect(find.byType(LoginScreen), findsOneWidget);

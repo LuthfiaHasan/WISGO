@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import '../../../core/localization/app_locale.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/wisgo_destination_image.dart';
@@ -152,7 +152,7 @@ class _AllSumbarNewsScreenState extends State<AllSumbarNewsScreen> {
   }
 
   String _formatTime(String publishedAt) {
-    final cleaned = publishedAt.split('â€¢').first.trim();
+    final cleaned = publishedAt.split('•').first.trim();
     if (cleaned.isEmpty) return 'Hari ini';
     if (cleaned.contains('lalu') ||
         cleaned.toLowerCase().contains('hari ini') ||
@@ -516,7 +516,7 @@ class _AllSumbarNewsScreenState extends State<AllSumbarNewsScreen> {
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: Text(
-                        'TERKINI â€¢ $portalLabel',
+                        'TERKINI • $portalLabel',
                         style: const TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w800,
@@ -546,7 +546,7 @@ class _AllSumbarNewsScreenState extends State<AllSumbarNewsScreen> {
                               borderRadius: BorderRadius.circular(7),
                             ),
                             child: Text(
-                              '${article.category} â€¢ ${article.severity}',
+                              '${article.category} • ${article.severity}',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
@@ -613,7 +613,7 @@ class _AllSumbarNewsScreenState extends State<AllSumbarNewsScreen> {
                           ),
                         ),
                         const Text(
-                          'Baca selengkapnya â†’',
+                          'Baca selengkapnya →',
                           style: TextStyle(
                             fontSize: 11.5,
                             fontWeight: FontWeight.w800,
@@ -701,7 +701,7 @@ class _AllSumbarNewsScreenState extends State<AllSumbarNewsScreen> {
                             ),
                           ),
                           Text(
-                            '$portalLabel â€¢ ${_formatTime(article.publishedAt)}',
+                            '$portalLabel • ${_formatTime(article.publishedAt)}',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
