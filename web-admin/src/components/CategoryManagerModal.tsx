@@ -1,11 +1,15 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Check,
   Edit3,
   FolderKanban,
   Layers,
+  Loader2,
+  Mountain,
   Plus,
+  RefreshCw,
+  RotateCcw,
   Trash2,
   Upload,
   X,
@@ -17,6 +21,13 @@ import {
   toDestinationSlug,
 } from '../data/mockDestinations';
 import { CategoriesRepo } from '../services/dbRepository';
+import {
+  createAdminCategoryWithBridge,
+  deleteAdminCategoryWithBridge,
+  fetchAdminCategoriesWithBridge,
+  updateAdminCategoryWithBridge,
+} from '../services/api';
+import { wisgoConfirm } from './ui/WisgoDialogHost';
 
 interface CategoryManagerModalProps {
   isOpen: boolean;
@@ -45,10 +56,15 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
   const [nameInput, setNameInput] = useState('');
   const [slugInput, setSlugInput] = useState('');
   const [slugManual, setSlugManual] = useState(false);
+  const [descriptionInput, setDescriptionInput] = useState('');
+  const [requiresTrekkingInput, setRequiresTrekkingInput] = useState<boolean>(false);
   const [iconUrl, setIconUrl] = useState<string>(
     initialTab === 'facility' ? PRESET_FACILITY_ICONS[0].url : PRESET_CATEGORY_ICONS[0].url
   );
   const [uploadError, setUploadError] = useState<string>('');
+  const [isSyncing, setIsSyncing] = useState<boolean>(false);
+  const [isSaving, setIsSaving] = useState<boolean>(false);
+  const [syncedRemote, setSyncedRemote] = useState<boolean | null>(null);
 
   // Safe Delete state
   const [deleteTarget, setDeleteTarget] = useState<{
@@ -62,6 +78,37 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
   const isFacility = activeModule === 'facility';
   const presetIcons = isFacility ? PRESET_FACILITY_ICONS : PRESET_CATEGORY_ICONS;
   const entityLabel = isFacility ? 'Fasilitas' : 'Kategori';
+
+  const loadLiveDestinationCategories = useCallback(
+    async (silent = true) => {
+      setIsSyncing(true);
+      const res = await fetchAdminCategoriesWithBridge(true);
+      setSyncedRemote(res.syncedRemote);
+      if (activeModule === 'destination') {
+        setItems(res.categories);
+      }
+      setIsSyncing(false);
+      onCategoriesUpdated(false);
+      if (!silent) {
+        showToast(
+          res.syncedRemote
+            ? `Master Kategori disinkronkan dari database (${res.categories.length} kategori).`
+            : 'Server offline — menampilkan cache lokal Master Kategori.',
+          res.syncedRemote ? 'success' : 'info'
+        );
+      }
+    },
+    [activeModule, onCategoriesUpdated, showToast]
+  );
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setActiveModule(initialTab);
+    setItems(CategoriesRepo.getByModule(initialTab));
+    if (initialTab === 'destination') {
+      void loadLiveDestinationCategories(true);
+    }
+  }, [isOpen, initialTab]);
 
   const usageMap = useMemo(() => {
     const map: Record<string, number> = {};
@@ -92,12 +139,17 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
     setNameInput('');
     setSlugInput('');
     setSlugManual(false);
+    setDescriptionInput('');
+    setRequiresTrekkingInput(false);
     setIconUrl(
       nextModule === 'facility' ? PRESET_FACILITY_ICONS[0].url : PRESET_CATEGORY_ICONS[0].url
     );
     setUploadError('');
     setDeleteTarget(null);
     if (fileInputRef.current) fileInputRef.current.value = '';
+    if (nextModule === 'destination') {
+      void loadLiveDestinationCategories(true);
+    }
   };
 
   const refreshLocalItems = () => {
@@ -109,6 +161,8 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
     setNameInput('');
     setSlugInput('');
     setSlugManual(false);
+    setDescriptionInput('');
+    setRequiresTrekkingInput(false);
     setIconUrl(presetIcons[0].url);
     setUploadError('');
     if (fileInputRef.current) fileInputRef.current.value = '';
@@ -119,6 +173,8 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
     setNameInput(item.name);
     setSlugInput(item.slug || toDestinationSlug(item.name));
     setSlugManual(true);
+    setDescriptionInput(item.description || '');
+    setRequiresTrekkingInput(Boolean(item.requires_trekking));
     setIconUrl(item.icon_url || presetIcons[0].url);
     setUploadError('');
     setDeleteTarget(null);
@@ -166,8 +222,9 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
     reader.readAsDataURL(file);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSaving) return;
     const trimmedName = nameInput.trim();
     if (!trimmedName) {
       showToast(`Nama ${entityLabel.toLowerCase()} wajib diisi.`, 'warning');
@@ -185,18 +242,61 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
       return;
     }
 
-    const prefix = isFacility ? 'fac' : 'cat';
-    const payload: Category = {
-      id: editingId || `${prefix}-${computedSlug}-${Date.now().toString(36).slice(-4)}`,
-      slug: computedSlug,
-      name: trimmedName,
-      icon_url: iconUrl || presetIcons[0].url,
-      module_type: activeModule,
-    };
-
     const wasRename = Boolean(
       editingId && items.find((c) => c.id === editingId)?.name !== trimmedName
     );
+
+    if (!isFacility) {
+      setIsSaving(true);
+      const res = editingId
+        ? await updateAdminCategoryWithBridge(editingId, {
+            name: trimmedName,
+            description: descriptionInput.trim(),
+            icon_url: iconUrl || presetIcons[0].url,
+            requires_trekking: requiresTrekkingInput,
+            slug: computedSlug,
+          })
+        : await createAdminCategoryWithBridge({
+            name: trimmedName,
+            description: descriptionInput.trim(),
+            icon_url: iconUrl || presetIcons[0].url,
+            requires_trekking: requiresTrekkingInput,
+            slug: computedSlug,
+          });
+      setIsSaving(false);
+
+      if (!res.ok) {
+        showToast(res.error || `Gagal menyimpan ${entityLabel.toLowerCase()}.`, 'error');
+        return;
+      }
+
+      setSyncedRemote(res.syncedRemote);
+      if (res.syncedRemote) {
+        const refreshed = await fetchAdminCategoriesWithBridge(true);
+        setItems(refreshed.categories);
+      } else {
+        refreshLocalItems();
+      }
+      onCategoriesUpdated(wasRename);
+      const suffix = res.syncedRemote ? ' (Tersimpan ke database)' : ' (Cache lokal)';
+      showToast(
+        editingId
+          ? `Kategori "${trimmedName}" berhasil diperbarui${suffix}.`
+          : `Kategori "${trimmedName}" berhasil ditambahkan${suffix}.`,
+        'success'
+      );
+      resetForm();
+      return;
+    }
+
+    const payload: Category = {
+      id: editingId || `fac-${computedSlug}-${Date.now().toString(36).slice(-4)}`,
+      slug: computedSlug,
+      name: trimmedName,
+      icon_url: iconUrl || presetIcons[0].url,
+      module_type: 'facility',
+    };
+
     CategoriesRepo.save(payload);
     refreshLocalItems();
     onCategoriesUpdated(wasRename);
@@ -209,38 +309,92 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
     resetForm();
   };
 
+  const handleToggleCategoryActive = async (item: Category, nextActive: boolean) => {
+    if (isSaving) return;
+    if (!nextActive) {
+      const confirmed = await wisgoConfirm({
+        title: `Nonaktifkan Kategori "${item.name}"?`,
+        message:
+          'Kategori akan dinonaktifkan (soft-delete) agar tidak muncul pada pilihan publik, namun destinasi yang sudah terdaftar tetap aman. Anda dapat mengaktifkannya kembali kapan saja.',
+        confirmLabel: 'Ya, Nonaktifkan',
+        tone: 'danger',
+      });
+      if (!confirmed) return;
+    }
+
+    setIsSaving(true);
+    const res = nextActive
+      ? await updateAdminCategoryWithBridge(item.id, { is_active: true })
+      : await deleteAdminCategoryWithBridge(item.id);
+    setIsSaving(false);
+
+    if (!res.ok) {
+      showToast(res.error || 'Gagal memperbarui status kategori.', 'error');
+      return;
+    }
+    setSyncedRemote(res.syncedRemote);
+    if (res.syncedRemote) {
+      const refreshed = await fetchAdminCategoriesWithBridge(true);
+      setItems(refreshed.categories);
+    } else {
+      refreshLocalItems();
+    }
+    onCategoriesUpdated(false);
+    if (editingId === item.id && !nextActive) resetForm();
+    const suffix = res.syncedRemote ? ' di database' : ' di cache lokal';
+    showToast(
+      nextActive
+        ? `Kategori "${item.name}" berhasil diaktifkan kembali${suffix}.`
+        : `Kategori "${item.name}" berhasil dinonaktifkan${suffix}.`,
+      nextActive ? 'success' : 'info'
+    );
+  };
+
+  const handleQuickToggleRequiresTrekking = async (item: Category) => {
+    if (isSaving) return;
+    const nextVal = !Boolean(item.requires_trekking);
+    setIsSaving(true);
+    const res = await updateAdminCategoryWithBridge(item.id, {
+      requires_trekking: nextVal,
+    });
+    setIsSaving(false);
+    if (!res.ok) {
+      showToast(res.error || 'Gagal mengubah pengaturan trekking kategori.', 'error');
+      return;
+    }
+    setSyncedRemote(res.syncedRemote);
+    refreshLocalItems();
+    if (editingId === item.id) {
+      setRequiresTrekkingInput(nextVal);
+    }
+    onCategoriesUpdated(false);
+    showToast(
+      `Kategori "${item.name}" diatur ke ${nextVal ? 'Wajib Trekking' : 'Non-Trekking'}${res.syncedRemote ? ' (Tersimpan ke database)' : ' (Cache lokal)'}.`,
+      'success'
+    );
+  };
+
   const handleRequestDelete = (item: Category) => {
+    if (!isFacility) {
+      void handleToggleCategoryActive(item, false);
+      return;
+    }
+
     const usedCount = usageMap[item.id] ?? CategoriesRepo.countDestinationsUsing(item.id);
-    if (usedCount === 0) {
-      const res = CategoriesRepo.delete(item.id);
-      if (res.ok) {
-        refreshLocalItems();
-        onCategoriesUpdated(false);
-        showToast(`${entityLabel} "${item.name}" berhasil dihapus.`, 'info');
-        if (editingId === item.id) resetForm();
-      } else {
-        showToast(res.error || `Gagal menghapus ${entityLabel.toLowerCase()}.`, 'error');
-      }
-      return;
+    const res = CategoriesRepo.delete(item.id);
+    if (res.ok) {
+      refreshLocalItems();
+      onCategoriesUpdated(usedCount > 0);
+      showToast(
+        usedCount > 0
+          ? `Fasilitas "${item.name}" dihapus dan dibersihkan dari ${usedCount} destinasi.`
+          : `Fasilitas "${item.name}" berhasil dihapus.`,
+        'info'
+      );
+      if (editingId === item.id) resetForm();
+    } else {
+      showToast(res.error || 'Gagal menghapus fasilitas.', 'error');
     }
-
-    if (isFacility) {
-      const res = CategoriesRepo.delete(item.id);
-      if (res.ok) {
-        refreshLocalItems();
-        onCategoriesUpdated(true);
-        showToast(
-          `Fasilitas "${item.name}" dihapus dan dibersihkan dari ${usedCount} destinasi.`,
-          'info'
-        );
-        if (editingId === item.id) resetForm();
-      }
-      return;
-    }
-
-    const alternatives = items.filter((c) => c.id !== item.id);
-    setDeleteTarget({ item, usedCount });
-    setReassignTargetId(alternatives[0]?.id || '');
   };
 
   const handleConfirmReassignDelete = () => {
@@ -306,31 +460,63 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
         </div>
 
         {/* Switcher 2 Tab: Master Kategori | Master Fasilitas */}
-        <div className="px-5 sm:px-6 py-3 bg-white border-b border-[#234B24]/10 flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => switchModule('destination')}
-            className={`h-9 px-4 rounded-xl text-xs font-bold inline-flex items-center gap-2 transition ${
-              activeModule === 'destination'
-                ? 'bg-[#234B24] text-white shadow-sm'
-                : 'bg-[#F6F3EC] text-[#4A5248] hover:text-[#234B24]'
-            }`}
-          >
-            <FolderKanban className="w-3.5 h-3.5" />
-            <span>Master Kategori ({destCount})</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => switchModule('facility')}
-            className={`h-9 px-4 rounded-xl text-xs font-bold inline-flex items-center gap-2 transition ${
-              activeModule === 'facility'
-                ? 'bg-[#234B24] text-white shadow-sm'
-                : 'bg-[#F6F3EC] text-[#4A5248] hover:text-[#234B24]'
-            }`}
-          >
-            <Layers className="w-3.5 h-3.5" />
-            <span>Master Fasilitas ({facCount})</span>
-          </button>
+        <div className="px-5 sm:px-6 py-3 bg-white border-b border-[#234B24]/10 flex flex-wrap items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => switchModule('destination')}
+              className={`h-9 px-4 rounded-xl text-xs font-bold inline-flex items-center gap-2 transition ${
+                activeModule === 'destination'
+                  ? 'bg-[#234B24] text-white shadow-sm'
+                  : 'bg-[#F6F3EC] text-[#4A5248] hover:text-[#234B24]'
+              }`}
+            >
+              <FolderKanban className="w-3.5 h-3.5" />
+              <span>Master Kategori ({destCount})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => switchModule('facility')}
+              className={`h-9 px-4 rounded-xl text-xs font-bold inline-flex items-center gap-2 transition ${
+                activeModule === 'facility'
+                  ? 'bg-[#234B24] text-white shadow-sm'
+                  : 'bg-[#F6F3EC] text-[#4A5248] hover:text-[#234B24]'
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5" />
+              <span>Master Fasilitas ({facCount})</span>
+            </button>
+          </div>
+
+          {!isFacility && (
+            <div className="flex items-center gap-2">
+              <span
+                className={`text-[11px] font-bold px-2.5 py-1 rounded-full inline-flex items-center gap-1.5 ${
+                  syncedRemote === true
+                    ? 'bg-[#1E9E5A]/15 text-[#166534]'
+                    : syncedRemote === false
+                      ? 'bg-amber-100 text-amber-800'
+                      : 'bg-[#F6F3EC] text-[#4A5248]'
+                }`}
+              >
+                {isSyncing && <Loader2 className="w-3 h-3 animate-spin" />}
+                {syncedRemote === true
+                  ? 'Live Database'
+                  : syncedRemote === false
+                    ? 'Cache Lokal'
+                    : 'Memeriksa...'}
+              </span>
+              <button
+                type="button"
+                disabled={isSyncing}
+                onClick={() => void loadLiveDestinationCategories(false)}
+                className="h-8 px-2.5 rounded-lg bg-[#F6F3EC] hover:bg-[#E4E9DA] border border-[#CFD8BE] text-[#234B24] text-[11px] font-bold inline-flex items-center gap-1 transition disabled:opacity-60"
+              >
+                <RefreshCw className={`w-3 h-3 ${isSyncing ? 'animate-spin' : ''}`} />
+                <span>Sinkronkan</span>
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Scrollable Content */}
@@ -388,6 +574,64 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
                 />
               </div>
             </div>
+
+            {!isFacility && (
+              <div className="space-y-3">
+                <div className="space-y-1">
+                  <label htmlFor="cat-desc-input" className="block text-xs font-bold text-[#1B1F1A]">
+                    Deskripsi Singkat Kategori (Opsional)
+                  </label>
+                  <input
+                    id="cat-desc-input"
+                    type="text"
+                    value={descriptionInput}
+                    onChange={(e) => setDescriptionInput(e.target.value)}
+                    placeholder="Contoh: Pegunungan, bukit, ngarai, dan jalur pendakian alam Sumbar"
+                    className="w-full h-10 px-3.5 rounded-xl bg-[#F6F3EC] border border-[#234B24]/15 text-xs font-medium text-[#1B1F1A] focus:outline-none focus:ring-2 focus:ring-[#234B24]"
+                  />
+                </div>
+
+                {/* Toggle requires_trekking */}
+                <div className="p-3.5 rounded-2xl bg-[#F6F3EC] border border-[#CFD8BE] flex items-start justify-between gap-3">
+                  <div className="space-y-0.5 min-w-0">
+                    <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#1B1F1A]">
+                      <Mountain className="w-3.5 h-3.5 text-[#234B24] shrink-0" />
+                      <span>Memerlukan Jalur Trekking</span>
+                      <span
+                        className={`ml-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                          requiresTrekkingInput
+                            ? 'bg-[#234B24] text-white'
+                            : 'bg-white border border-[#CFD8BE] text-[#4A5248]'
+                        }`}
+                      >
+                        {requiresTrekkingInput ? 'Wajib Trekking' : 'Non-Trekking'}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-[#4A5248] leading-relaxed">
+                      {requiresTrekkingInput
+                        ? 'Destinasi di kategori ini wajib mengisi Tingkat Kesulitan Trekking (Datar / Mudah, Sedang, atau Curam / Ekstrem).'
+                        : 'Field Tingkat Kesulitan Trekking disembunyikan & dikosongkan otomatis (cocok untuk Kuliner, Religi, Budaya, dll).'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={requiresTrekkingInput}
+                    aria-label="Memerlukan Jalur Trekking"
+                    onClick={() => setRequiresTrekkingInput((prev) => !prev)}
+                    className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors focus:outline-none focus:ring-2 focus:ring-[#234B24] focus:ring-offset-1 ${
+                      requiresTrekkingInput ? 'bg-[#234B24]' : 'bg-[#CFD8BE]'
+                    }`}
+                  >
+                    <span
+                      className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow transition ${
+                        requiresTrekkingInput ? 'translate-x-5' : 'translate-x-0'
+                      }`}
+                    />
+                  </button>
+                </div>
+              </div>
+            )}
 
             {/* Pemilih Ikon Preset atau Upload SVG/PNG <= 1MB */}
             <div className="space-y-2.5">
@@ -455,10 +699,21 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
             <div className="flex justify-end pt-1">
               <button
                 type="submit"
-                className="h-10 px-4 rounded-xl bg-[#234B24] hover:bg-[#1B3B1C] text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-sm transition"
+                disabled={isSaving}
+                className="h-10 px-4 rounded-xl bg-[#234B24] hover:bg-[#1B3B1C] disabled:opacity-60 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-sm transition"
               >
-                <Plus className="w-4 h-4" />
-                <span>{editingId ? `Simpan Perubahan ${entityLabel}` : `Tambah ${entityLabel}`}</span>
+                {isSaving ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Plus className="w-4 h-4" />
+                )}
+                <span>
+                  {isSaving
+                    ? 'Menyimpan...'
+                    : editingId
+                      ? `Simpan Perubahan ${entityLabel}`
+                      : `Tambah ${entityLabel}`}
+                </span>
               </button>
             </div>
           </form>
@@ -514,15 +769,24 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
           {/* Daftar Aktif */}
           <div className="space-y-2.5">
             <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#4A5248]">
-              Daftar {entityLabel} Aktif ({items.length})
+              {isFacility
+                ? `Daftar Fasilitas Aktif (${items.length})`
+                : `Daftar Master Kategori (${items.filter((i) => i.is_active !== false).length} Aktif · ${items.length} Total)`}
             </h3>
             <div className="divide-y divide-[#234B24]/10 bg-white rounded-2xl border border-[#234B24]/10 overflow-hidden">
               {items.map((item) => {
-                const count = usageMap[item.id] ?? 0;
+                const count =
+                  !isFacility && typeof item.destination_count === 'number'
+                    ? item.destination_count
+                    : usageMap[item.id] ?? 0;
+                const isInactive = !isFacility && item.is_active === false;
+                const activeCount = items.filter((i) => i.is_active !== false).length;
                 return (
                   <div
                     key={item.id}
-                    className="p-3.5 sm:px-4 flex flex-wrap items-center justify-between gap-3 hover:bg-[#F6F3EC]/50 transition"
+                    className={`p-3.5 sm:px-4 flex flex-wrap items-center justify-between gap-3 transition ${
+                      isInactive ? 'bg-[#F6F3EC]/70 opacity-75' : 'hover:bg-[#F6F3EC]/50'
+                    }`}
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <div className="w-10 h-10 rounded-xl bg-[#F6F3EC] border border-[#234B24]/10 p-1.5 flex items-center justify-center shrink-0">
@@ -532,11 +796,34 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
                           className="w-full h-full object-contain"
                         />
                       </div>
-                      <div className="min-w-0">
-                        <div className="text-xs sm:text-sm font-extrabold text-[#1B1F1A] truncate">
-                          {item.name}
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-xs sm:text-sm font-extrabold text-[#1B1F1A] truncate">
+                            {item.name}
+                          </span>
+                          {!isFacility && (
+                            <button
+                              type="button"
+                              disabled={isSaving || isInactive}
+                              onClick={() => void handleQuickToggleRequiresTrekking(item)}
+                              title="Klik untuk ubah status Wajib Trekking / Non-Trekking"
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold border transition disabled:cursor-not-allowed ${
+                                item.requires_trekking
+                                  ? 'bg-[#E4E9DA] text-[#234B24] border-[#234B24]/25 hover:bg-[#D5DFC4]'
+                                  : 'bg-[#F6F3EC] text-[#5A655A] border-[#CFD8BE] hover:bg-[#ECE6D8]'
+                              }`}
+                            >
+                              <Mountain className="w-2.5 h-2.5 shrink-0" />
+                              <span>{item.requires_trekking ? 'Wajib Trekking' : 'Non-Trekking'}</span>
+                            </button>
+                          )}
+                          {isInactive && (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-100 text-amber-800 border border-amber-300">
+                              Non-Aktif
+                            </span>
+                          )}
                         </div>
-                        <div className="text-[11px] text-[#5A655A] flex items-center gap-2">
+                        <div className="text-[11px] text-[#5A655A] flex flex-wrap items-center gap-2">
                           <span className="font-mono">{item.slug || item.id}</span>
                           <span>·</span>
                           <span className="font-bold text-[#234B24]">
@@ -549,28 +836,43 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
                     <div className="flex items-center gap-2 shrink-0">
                       <button
                         type="button"
+                        disabled={isSaving}
                         onClick={() => handleStartEdit(item)}
-                        className="h-8 px-2.5 rounded-lg bg-[#F6F3EC] hover:bg-[#E4E9DA] text-[#234B24] text-xs font-bold inline-flex items-center gap-1 transition"
+                        className="h-8 px-2.5 rounded-lg bg-[#F6F3EC] hover:bg-[#E4E9DA] disabled:opacity-50 text-[#234B24] text-xs font-bold inline-flex items-center gap-1 transition"
                       >
                         <Edit3 className="w-3.5 h-3.5" />
                         <span>Edit</span>
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => handleRequestDelete(item)}
-                        disabled={!isFacility && items.length <= 1}
-                        title={
-                          !isFacility && items.length <= 1
-                            ? 'Minimal harus ada 1 kategori aktif'
-                            : count > 0
-                              ? `Dipakai oleh ${count} destinasi`
-                              : `Hapus ${entityLabel.toLowerCase()}`
-                        }
-                        className="h-8 px-2.5 rounded-lg bg-[#FEE2E2] hover:bg-[#FECACA] disabled:opacity-40 text-[#B91C1C] text-xs font-bold inline-flex items-center gap-1 transition"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        <span>Hapus</span>
-                      </button>
+                      {isInactive ? (
+                        <button
+                          type="button"
+                          disabled={isSaving}
+                          onClick={() => void handleToggleCategoryActive(item, true)}
+                          className="h-8 px-2.5 rounded-lg bg-[#E4E9DA] hover:bg-[#D5DFC4] disabled:opacity-50 text-[#234B24] text-xs font-bold inline-flex items-center gap-1 transition"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          <span>Aktifkan</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => handleRequestDelete(item)}
+                          disabled={isSaving || (!isFacility && activeCount <= 1)}
+                          title={
+                            !isFacility && activeCount <= 1
+                              ? 'Minimal harus ada 1 kategori aktif'
+                              : !isFacility
+                                ? 'Nonaktifkan kategori (soft-delete)'
+                                : count > 0
+                                  ? `Dipakai oleh ${count} destinasi`
+                                  : `Hapus ${entityLabel.toLowerCase()}`
+                          }
+                          className="h-8 px-2.5 rounded-lg bg-[#FEE2E2] hover:bg-[#FECACA] disabled:opacity-40 text-[#B91C1C] text-xs font-bold inline-flex items-center gap-1 transition"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>{isFacility ? 'Hapus' : 'Nonaktifkan'}</span>
+                        </button>
+                      )}
                     </div>
                   </div>
                 );

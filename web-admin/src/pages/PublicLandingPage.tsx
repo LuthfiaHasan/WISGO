@@ -369,7 +369,7 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
                     <div className="py-2.5 flex items-center justify-between">
                       <span className="text-[#5A655A] font-medium">Tingkat Trekking</span>
                       <span className="font-bold text-[#234B24]">
-                        {sampleDest?.medan_indicator?.trekking_level || 'Mudah (Datar)'}
+                        {sampleDest?.medan_indicator?.trekking_level || 'Datar / Mudah'}
                       </span>
                     </div>
                     <div className="py-2.5 flex items-center justify-between">

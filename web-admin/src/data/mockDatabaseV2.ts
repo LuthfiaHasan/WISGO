@@ -49,6 +49,8 @@ export const SEED_CATEGORIES: Category[] = [
     name: 'Gunung & Alam',
     icon_url: '/assets/icons/ikon-peta/pin_gunung.png',
     module_type: 'destination',
+    requires_trekking: true,
+    is_active: true,
     description: 'Pegunungan, tebing granit purba, ngarai, danau pegunungan, dan bentang alam geopark Sumbar.',
   },
   {
@@ -57,6 +59,8 @@ export const SEED_CATEGORIES: Category[] = [
     name: 'Pantai & Bahari',
     icon_url: '/assets/icons/ikon-peta/pin_pantai.png',
     module_type: 'destination',
+    requires_trekking: false,
+    is_active: true,
     description: 'Gugusan pulau tropis, pantai pasir putih, teluk bahari, dan kawasan selancar Mentawai.',
   },
   {
@@ -65,6 +69,8 @@ export const SEED_CATEGORIES: Category[] = [
     name: 'Air Terjun',
     icon_url: '/assets/icons/ikon-peta/pin_airterjun.png',
     module_type: 'destination',
+    requires_trekking: true,
+    is_active: true,
     description: 'Air terjun alami, lubuk pemandian jernih, dan kawasan sungai rimba Sumatera Barat.',
   },
   {
@@ -73,6 +79,8 @@ export const SEED_CATEGORIES: Category[] = [
     name: 'Budaya & Nagari',
     icon_url: '/assets/icons/ikon-peta/pin_budaya.png',
     module_type: 'destination',
+    requires_trekking: false,
+    is_active: true,
     description: 'Warisan sejarah Minangkabau, rumah gadang, desa adat tertua, dan situs UNESCO.',
   },
   {
@@ -81,6 +89,8 @@ export const SEED_CATEGORIES: Category[] = [
     name: 'Hidden Gem',
     icon_url: '/assets/synced/cat_hidden_gem.svg',
     module_type: 'destination',
+    requires_trekking: true,
+    is_active: true,
     description: 'Destinasi alami tersembunyi yang asri, minim keramaian, dan membutuhkan edukasi kelestarian.',
   },
   {
@@ -89,6 +99,8 @@ export const SEED_CATEGORIES: Category[] = [
     name: 'Religi',
     icon_url: '/assets/icons/ikon-peta/pin_religi.png',
     module_type: 'destination',
+    requires_trekking: false,
+    is_active: true,
     description: 'Masjid bersejarah berarsitektur Minangkabau, surau tarekat, dan wisata dakwah.',
   },
   {
@@ -97,6 +109,8 @@ export const SEED_CATEGORIES: Category[] = [
     name: 'Kuliner',
     icon_url: '/assets/icons/ikon-peta/pin_kuliner.png',
     module_type: 'destination',
+    requires_trekking: false,
+    is_active: true,
     description: 'Sentra kuliner Minangkabau otentik, los lambuang pasar tradisional, dan kawa daun.',
   },
 

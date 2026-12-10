@@ -11,6 +11,7 @@ import {
   BenchmarkRunResult,
   BMKGHomeEmergencyBanner,
   BMKGNowcastResponse,
+  Category,
   Challenge,
   DenahPoint,
   Destination,
@@ -53,10 +54,14 @@ import {
 } from '../types/contract';
 import {
   determineCategoryForDestination,
+  getCategorySvgPath,
+  inferDefaultRequiresTrekking,
+  normalizeCanonicalTrekkingLevel,
   normalizeDestinationCategory,
   toDestinationSlug,
 } from '../data/mockDestinations';
 import {
+  CategoriesRepo,
   ChallengesRepo,
   DenahPointsRepo,
   DestinationReportsRepo,
@@ -303,7 +308,9 @@ function buildBackendDestinationPayload(destination: Destination) {
           id: destination.medan_indicator.id,
           destination_id: destination.id,
           vehicle_access: destination.medan_indicator.vehicle_access,
-          trekking_level: destination.medan_indicator.trekking_level,
+          trekking_level: destination.medan_indicator.trekking_level
+            ? normalizeCanonicalTrekkingLevel(destination.medan_indicator.trekking_level)
+            : '',
           facilities: destination.medan_indicator.facilities,
           facilities_list: destination.medan_indicator.facilities_list || [],
           guide_need: destination.medan_indicator.guide_need,
@@ -319,6 +326,269 @@ function buildBackendDestinationPayload(destination: Destination) {
       is_important: Boolean(t.is_important),
     })),
   };
+}
+
+// ============================================================================
+// 2A. MASTER KATEGORI DESTINASI (GET/POST/PUT/DELETE + flag requires_trekking)
+// ============================================================================
+function normalizeCategoryFromBackend(raw: Record<string, unknown>): Category {
+  const name = String(raw.name || '').trim();
+  const slug = String(raw.slug || toDestinationSlug(name)).trim();
+  const id = String(raw.id || `cat-${slug || Date.now()}`).trim();
+  const iconUrl = String(raw.icon_url || '').trim() || getCategorySvgPath(name);
+  return {
+    id,
+    slug,
+    name,
+    description:
+      raw.description !== undefined && raw.description !== null
+        ? String(raw.description)
+        : '',
+    icon_url: iconUrl,
+    module_type: 'destination',
+    requires_trekking:
+      typeof raw.requires_trekking === 'boolean'
+        ? raw.requires_trekking
+        : inferDefaultRequiresTrekking(name || slug),
+    is_active: raw.is_active !== false,
+    destination_count:
+      typeof raw.destination_count === 'number'
+        ? raw.destination_count
+        : Number.isFinite(Number(raw.destination_count))
+          ? Number(raw.destination_count)
+          : undefined,
+    created_at: raw.created_at ? String(raw.created_at) : undefined,
+  };
+}
+
+export async function fetchAdminCategoriesWithBridge(includeInactive = true): Promise<{
+  categories: Category[];
+  syncedRemote: boolean;
+}> {
+  const endpoint = includeInactive ? '/admin/categories' : '/categories';
+  try {
+    let res;
+    try {
+      res = await apiClient.get(endpoint, { timeout: 8000 });
+    } catch (err) {
+      if (includeInactive && axios.isAxiosError(err) && (err.response?.status === 401 || err.response?.status === 403)) {
+        res = await apiClient.get('/categories', { timeout: 8000 });
+      } else {
+        throw err;
+      }
+    }
+    const rawList = Array.isArray(res.data?.categories)
+      ? res.data.categories
+      : Array.isArray(res.data?.data)
+        ? res.data.data
+        : Array.isArray(res.data)
+          ? res.data
+          : null;
+    if (res.status >= 200 && res.status < 300 && Array.isArray(rawList)) {
+      const mapped = rawList
+        .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+        .map(normalizeCategoryFromBackend)
+        .filter((c) => Boolean(c.id && c.name));
+      if (mapped.length > 0) {
+        const synced = CategoriesRepo.syncDestinationCategoriesFromBackend(mapped);
+        return {
+          categories: includeInactive ? synced : synced.filter((c) => c.is_active !== false),
+          syncedRemote: true,
+        };
+      }
+    }
+  } catch {
+    // Fallback localStorage V3 aktif saat server offline
+  }
+  const local = includeInactive
+    ? CategoriesRepo.getByModule('destination')
+    : CategoriesRepo.getActiveByModule('destination');
+  return { categories: local, syncedRemote: false };
+}
+
+export async function createAdminCategoryWithBridge(payload: {
+  name: string;
+  description?: string;
+  icon_url?: string;
+  requires_trekking: boolean;
+  slug?: string;
+}): Promise<{
+  ok: boolean;
+  category?: Category;
+  syncedRemote: boolean;
+  error?: string;
+}> {
+  const trimmedName = payload.name.trim();
+  const body = {
+    name: trimmedName,
+    description: (payload.description || '').trim(),
+    icon_url: (payload.icon_url || '').trim(),
+    requires_trekking: Boolean(payload.requires_trekking),
+  };
+  try {
+    const res = await apiClient.post('/admin/categories', body, { timeout: 8000 });
+    if (res.status >= 200 && res.status < 300) {
+      const rawData =
+        res.data?.data && typeof res.data.data === 'object'
+          ? (res.data.data as Record<string, unknown>)
+          : {
+              ...body,
+              id: `cat-${(payload.slug || toDestinationSlug(trimmedName)).toLowerCase()}`,
+              slug: (payload.slug || toDestinationSlug(trimmedName)).toLowerCase(),
+              is_active: true,
+            };
+      const saved = normalizeCategoryFromBackend(rawData);
+      CategoriesRepo.save(saved);
+      return { ok: true, category: saved, syncedRemote: true };
+    }
+    return {
+      ok: false,
+      syncedRemote: true,
+      error: res.data?.message || 'Gagal menambahkan kategori destinasi.',
+    };
+  } catch (err) {
+    if (axios.isAxiosError(err) && err.response) {
+      return {
+        ok: false,
+        syncedRemote: true,
+        error: extractApiErrorMessage(err, 'Gagal menambahkan kategori destinasi.'),
+      };
+    }
+    const computedSlug = (payload.slug || toDestinationSlug(trimmedName)).toLowerCase();
+    const fallbackCat: Category = {
+      id: `cat-${computedSlug}-${Date.now().toString(36).slice(-4)}`,
+      slug: computedSlug,
+      name: trimmedName,
+      description: body.description,
+      icon_url: body.icon_url || getCategorySvgPath(trimmedName),
+      module_type: 'destination',
+      requires_trekking: body.requires_trekking,
+      is_active: true,
+    };
+    CategoriesRepo.save(fallbackCat);
+    return { ok: true, category: fallbackCat, syncedRemote: false };
+  }
+}
+
+export async function updateAdminCategoryWithBridge(
+  categoryId: string,
+  payload: {
+    name?: string;
+    description?: string;
+    icon_url?: string;
+    requires_trekking?: boolean;
+    is_active?: boolean;
+    slug?: string;
+  }
+): Promise<{
+  ok: boolean;
+  category?: Category;
+  syncedRemote: boolean;
+  error?: string;
+}> {
+  const body: Record<string, unknown> = {};
+  if (payload.name !== undefined) body.name = payload.name.trim();
+  if (payload.description !== undefined) body.description = payload.description.trim();
+  if (payload.icon_url !== undefined) body.icon_url = payload.icon_url.trim();
+  if (payload.requires_trekking !== undefined) {
+    body.requires_trekking = Boolean(payload.requires_trekking);
+  }
+  if (payload.is_active !== undefined) body.is_active = Boolean(payload.is_active);
+
+  try {
+    const res = await apiClient.put(
+      `/admin/categories/${encodeURIComponent(categoryId)}`,
+      body,
+      { timeout: 8000 }
+    );
+    if (res.status >= 200 && res.status < 300) {
+      const existing = CategoriesRepo.getById(categoryId);
+      const rawData =
+        res.data?.data && typeof res.data.data === 'object'
+          ? (res.data.data as Record<string, unknown>)
+          : {
+              ...existing,
+              ...body,
+              id: categoryId,
+              slug: payload.slug || existing?.slug,
+            };
+      const saved = normalizeCategoryFromBackend(rawData);
+      CategoriesRepo.save(saved);
+      return { ok: true, category: saved, syncedRemote: true };
+    }
+    return {
+      ok: false,
+      syncedRemote: true,
+      error: res.data?.message || 'Gagal memperbarui kategori destinasi.',
+    };
+  } catch (err) {
+    if (axios.isAxiosError(err) && err.response) {
+      return {
+        ok: false,
+        syncedRemote: true,
+        error: extractApiErrorMessage(err, 'Gagal memperbarui kategori destinasi.'),
+      };
+    }
+    const existing = CategoriesRepo.getById(categoryId);
+    const localUpdated: Category = {
+      id: categoryId,
+      slug: payload.slug || existing?.slug || toDestinationSlug(payload.name || categoryId),
+      name: (payload.name ?? existing?.name ?? categoryId).trim(),
+      description: payload.description ?? existing?.description ?? '',
+      icon_url: payload.icon_url ?? existing?.icon_url ?? getCategorySvgPath(payload.name),
+      module_type: 'destination',
+      requires_trekking:
+        payload.requires_trekking !== undefined
+          ? Boolean(payload.requires_trekking)
+          : existing?.requires_trekking ?? false,
+      is_active:
+        payload.is_active !== undefined
+          ? Boolean(payload.is_active)
+          : existing?.is_active !== false,
+      destination_count: existing?.destination_count,
+    };
+    CategoriesRepo.save(localUpdated);
+    return { ok: true, category: localUpdated, syncedRemote: false };
+  }
+}
+
+export async function deleteAdminCategoryWithBridge(
+  categoryId: string
+): Promise<{
+  ok: boolean;
+  syncedRemote: boolean;
+  error?: string;
+}> {
+  try {
+    const res = await apiClient.delete(`/admin/categories/${encodeURIComponent(categoryId)}`, {
+      timeout: 8000,
+    });
+    if (res.status >= 200 && res.status < 300) {
+      const existing = CategoriesRepo.getById(categoryId);
+      if (existing) {
+        CategoriesRepo.save({ ...existing, is_active: false });
+      }
+      return { ok: true, syncedRemote: true };
+    }
+    return {
+      ok: false,
+      syncedRemote: true,
+      error: res.data?.message || 'Gagal menonaktifkan kategori destinasi.',
+    };
+  } catch (err) {
+    if (axios.isAxiosError(err) && err.response) {
+      return {
+        ok: false,
+        syncedRemote: true,
+        error: extractApiErrorMessage(err, 'Gagal menonaktifkan kategori destinasi.'),
+      };
+    }
+    const existing = CategoriesRepo.getById(categoryId);
+    if (existing) {
+      CategoriesRepo.save({ ...existing, is_active: false });
+    }
+    return { ok: true, syncedRemote: false };
+  }
 }
 
 export async function fetchDestinationsWithBridge(): Promise<{
@@ -1508,43 +1778,152 @@ export async function updateOpenTripStatus(
 // ============================================================================
 // 5. BUDAYA MINANG, GAODE RANKING, CHALLENGE, NOTIFIKASI & HEATMAP (Tersambung BE-1)
 // ============================================================================
-export async function fetchMinangPhrases(): Promise<MinangPhrase[]> {
+function normalizeMinangCategoryFromBackend(raw?: string): MinangPhrase['category'] {
+  const low = String(raw || '').trim().toLowerCase();
+  if (low.includes('pasar') || low.includes('tawar') || low.includes('belanja')) {
+    return 'Pasar & Belanja';
+  }
+  if (low.includes('sapaan') || low.includes('adat') || low.includes('nagari')) {
+    return 'Sapaan Nagari';
+  }
+  if (low.includes('navigasi') || low.includes('arah') || low.includes('darurat')) {
+    return 'Arah & Navigasi';
+  }
+  if (low.includes('kuliner') || low.includes('makan') || low.includes('rm')) {
+    return 'Kuliner';
+  }
+  return 'Sapaan Nagari';
+}
+
+function normalizeMinangPolitenessFromBackend(raw?: string): MinangPhrase['politeness_level'] {
+  const low = String(raw || '').trim().toLowerCase();
+  if (low.includes('mandaki')) return 'Kato Mandaki';
+  if (low.includes('manurun')) return 'Kato Manurun';
+  if (low.includes('malereang') || low.includes('malereng')) return 'Kato Malereang';
+  return 'Kato Mandata';
+}
+
+function normalizeMinangPhraseFromBackend(raw: Record<string, unknown>): MinangPhrase {
+  const minangText = String(raw.minang_text || raw.minang_phrase || '').trim();
+  const indonesianText = String(raw.indonesian_text || raw.indonesian_meaning || '').trim();
+  const rawVoice = String(raw.voice_text || raw.audio_url || '').trim();
+  const isUrlLike = /^(\/|https?:\/\/)/i.test(rawVoice) || /\.(mp3|wav|ogg)$/i.test(rawVoice);
+  const category = normalizeMinangCategoryFromBackend(String(raw.category || ''));
+  const defaultCategoryId =
+    category === 'Pasar & Belanja'
+      ? 'cat-mp-pasar'
+      : category === 'Kuliner'
+        ? 'cat-mp-kuliner'
+        : category === 'Arah & Navigasi'
+          ? 'cat-mp-navigasi'
+          : 'cat-mp-sapaan';
+  return {
+    id: String(raw.id || `phr-${Date.now()}`),
+    category_id: raw.category_id ? String(raw.category_id) : defaultCategoryId,
+    category,
+    indonesian_text: indonesianText,
+    english_text: raw.english_text ? String(raw.english_text).trim() : undefined,
+    minang_text: minangText,
+    phonetic_guide: String(raw.phonetic_guide || minangText).trim(),
+    voice_text: !rawVoice || isUrlLike ? minangText : rawVoice,
+    dialect_note: String(raw.dialect_note || 'Umum Sumatera Barat').trim(),
+    usage_context_tip: String(raw.usage_context_tip || raw.context_usage || '-').trim(),
+    politeness_level: normalizeMinangPolitenessFromBackend(
+      String(raw.politeness_level || raw.kato_type || '')
+    ),
+    updated_at: raw.updated_at ? String(raw.updated_at) : undefined,
+  };
+}
+
+export async function fetchMinangPhrasesWithBridge(): Promise<{
+  phrases: MinangPhrase[];
+  syncedRemote: boolean;
+}> {
   try {
-    const res = await apiClient.get('/culture/minang-phrases');
-    const remotePhrases = res.data?.phrases as MinangPhrase[] | undefined;
-    if (res.status >= 200 && res.status < 300 && Array.isArray(remotePhrases) && remotePhrases.length > 0) {
-      let merged = MinangPhrasesRepo.getAll();
-      for (const p of remotePhrases) {
-        if (p && p.id) {
-          merged = MinangPhrasesRepo.save(p);
-        }
-      }
-      return merged;
+    const res = await apiClient.get('/culture/minang-phrases', { timeout: 8000 });
+    const rawList = Array.isArray(res.data?.phrases)
+      ? res.data.phrases
+      : Array.isArray(res.data?.data)
+        ? res.data.data
+        : Array.isArray(res.data)
+          ? res.data
+          : null;
+    if (res.status >= 200 && res.status < 300 && Array.isArray(rawList)) {
+      const normalized = rawList
+        .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+        .map(normalizeMinangPhraseFromBackend)
+        .filter((p) => Boolean(p.id && (p.minang_text || p.indonesian_text)));
+      const saved = MinangPhrasesRepo.replaceAll(normalized);
+      return { phrases: saved, syncedRemote: true };
     }
   } catch {
     // Fallback localStorage V3 aktif
   }
-  return MinangPhrasesRepo.getAll();
+  return { phrases: MinangPhrasesRepo.getAll(), syncedRemote: false };
+}
+
+export async function fetchMinangPhrases(): Promise<MinangPhrase[]> {
+  const { phrases } = await fetchMinangPhrasesWithBridge();
+  return phrases;
+}
+
+export async function saveMinangPhraseWithBridge(
+  phrase: MinangPhrase
+): Promise<{ phrases: MinangPhrase[]; syncedRemote: boolean }> {
+  const payload = {
+    ...phrase,
+    audio_url: phrase.voice_text || phrase.minang_text,
+    minang_phrase: phrase.minang_text,
+    indonesian_meaning: phrase.indonesian_text,
+    context_usage: phrase.usage_context_tip,
+    kato_type: phrase.politeness_level,
+  };
+  let syncedRemote = false;
+  try {
+    const res = await apiClient.post('/culture/minang-phrases', payload, { timeout: 8000 });
+    if (res.status >= 200 && res.status < 300) {
+      syncedRemote = true;
+    }
+  } catch {
+    // Fallback localStorage V3 aktif
+  }
+  const updated = MinangPhrasesRepo.save(phrase);
+  if (syncedRemote) {
+    const refreshed = await fetchMinangPhrasesWithBridge();
+    if (refreshed.syncedRemote) {
+      return { phrases: refreshed.phrases, syncedRemote: true };
+    }
+  }
+  return { phrases: updated, syncedRemote };
 }
 
 export async function saveMinangPhrase(phrase: MinangPhrase): Promise<MinangPhrase[]> {
-  const updated = MinangPhrasesRepo.save(phrase);
+  const { phrases } = await saveMinangPhraseWithBridge(phrase);
+  return phrases;
+}
+
+export async function deleteMinangPhraseWithBridge(
+  phraseId: string
+): Promise<{ phrases: MinangPhrase[]; syncedRemote: boolean }> {
+  let syncedRemote = false;
   try {
-    await apiClient.post('/culture/minang-phrases', phrase);
+    const res = await apiClient.delete(
+      `/culture/minang-phrases/${encodeURIComponent(phraseId)}`,
+      { timeout: 8000 }
+    );
+    if (res.status >= 200 && res.status < 300) {
+      syncedRemote = true;
+    }
   } catch {
     // Fallback localStorage V3 aktif
   }
-  return updated;
+  const updated = MinangPhrasesRepo.delete(phraseId);
+  return { phrases: updated, syncedRemote };
 }
 
 export async function deleteMinangPhrase(phraseId: string): Promise<MinangPhrase[]> {
-  const updated = MinangPhrasesRepo.delete(phraseId);
-  try {
-    await apiClient.delete(`/culture/minang-phrases/${encodeURIComponent(phraseId)}`);
-  } catch {
-    // Fallback localStorage V3 aktif
-  }
-  return updated;
+  const { phrases } = await deleteMinangPhraseWithBridge(phraseId);
+  return phrases;
 }
 
 export async function fetchTouristChallenges(): Promise<Challenge[]> {

@@ -1,13 +1,15 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   BookOpen,
   Compass,
   Edit3,
   HeartHandshake,
+  Loader2,
   Pause,
   Play,
   Plus,
+  RefreshCw,
   Search,
   ShoppingBag,
   Trash2,
@@ -21,6 +23,11 @@ import {
   MinangPolitenessLevel,
 } from '../types/contract';
 import { MinangPhrasesRepo } from '../services/dbRepository';
+import {
+  deleteMinangPhraseWithBridge,
+  fetchMinangPhrasesWithBridge,
+  saveMinangPhraseWithBridge,
+} from '../services/api';
 
 interface MinangDictionarySubTabProps {
   showToast: (message: string, type?: 'success' | 'info' | 'warning' | 'error') => void;
@@ -51,9 +58,35 @@ export const MinangDictionarySubTab: React.FC<MinangDictionarySubTabProps> = ({
   const [editingPhrase, setEditingPhrase] = useState<MinangPhrase | null>(null);
   const [isNewPhrase, setIsNewPhrase] = useState(false);
   const [deletingPhrase, setDeletingPhrase] = useState<MinangPhrase | null>(null);
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [syncedRemote, setSyncedRemote] = useState<boolean | null>(null);
 
   const editorDialogRef = useRef<HTMLDialogElement>(null);
   const deleteDialogRef = useRef<HTMLDialogElement>(null);
+
+  const loadLivePhrases = useCallback(
+    async (silent = true) => {
+      setIsSyncing(true);
+      const result = await fetchMinangPhrasesWithBridge();
+      setPhrases(result.phrases);
+      setSyncedRemote(result.syncedRemote);
+      setIsSyncing(false);
+      if (!silent) {
+        showToast(
+          result.syncedRemote
+            ? `Kamus Minang disinkronkan dari database (${result.phrases.length} frasa).`
+            : 'Server offline — menampilkan cache lokal Kamus Minang.',
+          result.syncedRemote ? 'success' : 'info'
+        );
+      }
+    },
+    [showToast]
+  );
+
+  useEffect(() => {
+    void loadLivePhrases(true);
+  }, [loadLivePhrases]);
 
   useEffect(() => {
     return () => {
@@ -119,14 +152,15 @@ export const MinangDictionarySubTab: React.FC<MinangDictionarySubTabProps> = ({
     });
   };
 
-  const handleSaveSubmit = (e: React.FormEvent) => {
+  const handleSaveSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingPhrase) return;
+    if (!editingPhrase || isSaving) return;
     if (!editingPhrase.minang_text.trim() || !editingPhrase.indonesian_text.trim()) {
       showToast('Frasa Minang dan Arti Indonesia wajib diisi.', 'warning');
       return;
     }
-    const updated = MinangPhrasesRepo.save({
+    setIsSaving(true);
+    const normalized: MinangPhrase = {
       ...editingPhrase,
       minang_text: editingPhrase.minang_text.trim(),
       indonesian_text: editingPhrase.indonesian_text.trim(),
@@ -134,22 +168,31 @@ export const MinangDictionarySubTab: React.FC<MinangDictionarySubTabProps> = ({
       voice_text: (editingPhrase.voice_text || editingPhrase.minang_text).trim(),
       dialect_note: (editingPhrase.dialect_note || 'Umum Sumatera Barat').trim(),
       usage_context_tip: (editingPhrase.usage_context_tip || '-').trim(),
-    });
-    setPhrases(updated);
+    };
+    const result = await saveMinangPhraseWithBridge(normalized);
+    setPhrases(result.phrases);
+    setSyncedRemote(result.syncedRemote);
+    setIsSaving(false);
     setEditingPhrase(null);
+    const suffix = result.syncedRemote ? ' (Tersimpan ke database)' : ' (Cache lokal)';
     showToast(
       isNewPhrase
-        ? `Frasa "${editingPhrase.minang_text}" berhasil ditambahkan ke Kamus Audio TTS.`
-        : `Perubahan frasa "${editingPhrase.minang_text}" berhasil disimpan.`,
+        ? `Frasa "${normalized.minang_text}" berhasil ditambahkan${suffix}.`
+        : `Perubahan frasa "${normalized.minang_text}" berhasil disimpan${suffix}.`,
       'success'
     );
   };
 
-  const handleConfirmDelete = () => {
-    if (!deletingPhrase) return;
-    const updated = MinangPhrasesRepo.delete(deletingPhrase.id);
-    setPhrases(updated);
-    showToast(`Frasa "${deletingPhrase.minang_text}" berhasil dihapus dari kamus.`, 'info');
+  const handleConfirmDelete = async () => {
+    if (!deletingPhrase || isSaving) return;
+    setIsSaving(true);
+    const target = deletingPhrase;
+    const result = await deleteMinangPhraseWithBridge(target.id);
+    setPhrases(result.phrases);
+    setSyncedRemote(result.syncedRemote);
+    setIsSaving(false);
+    const suffix = result.syncedRemote ? ' dari database' : ' dari cache lokal';
+    showToast(`Frasa "${target.minang_text}" berhasil dihapus${suffix}.`, 'info');
     setDeletingPhrase(null);
   };
 
@@ -276,6 +319,16 @@ export const MinangDictionarySubTab: React.FC<MinangDictionarySubTabProps> = ({
 
           <button
             type="button"
+            disabled={isSyncing}
+            onClick={() => void loadLivePhrases(false)}
+            className="min-h-[46px] px-4 py-2.5 rounded-xl bg-[#F6F3EC] hover:bg-[#EAE4D8] border border-[#CFD8BE] text-[#234B24] text-xs font-bold inline-flex items-center gap-1.5 transition disabled:opacity-60"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
+            <span>{isSyncing ? 'Menyinkron...' : 'Sinkronkan'}</span>
+          </button>
+
+          <button
+            type="button"
             onClick={handleOpenAdd}
             className="min-h-[46px] px-5 py-2.5 rounded-pill bg-[#234B24] hover:bg-[#1B3B1C] text-[#F6F3EC] text-xs font-bold inline-flex items-center gap-2 shadow-sm"
           >
@@ -295,9 +348,27 @@ export const MinangDictionarySubTab: React.FC<MinangDictionarySubTabProps> = ({
               Daftar frasa bahasa Minangkabau untuk wisatawan dengan pelafalan audio TTS instan.
             </p>
           </div>
-          <span className="text-xs font-bold px-3 py-1 rounded-full bg-[#E4E9DA] text-[#234B24]">
-            TTS Studio Dispar
-          </span>
+          <div className="flex items-center gap-2 flex-wrap">
+            <span
+              className={`text-[11px] font-bold px-2.5 py-1 rounded-full inline-flex items-center gap-1.5 ${
+                syncedRemote === true
+                  ? 'bg-[#1E9E5A]/15 text-[#166534]'
+                  : syncedRemote === false
+                    ? 'bg-amber-100 text-amber-800'
+                    : 'bg-[#F6F3EC] text-[#4A5248]'
+              }`}
+            >
+              {isSyncing && <Loader2 className="w-3 h-3 animate-spin" />}
+              {syncedRemote === true
+                ? 'Live Database'
+                : syncedRemote === false
+                  ? 'Cache Lokal'
+                  : 'Memeriksa...'}
+            </span>
+            <span className="text-xs font-bold px-3 py-1 rounded-full bg-[#E4E9DA] text-[#234B24]">
+              TTS Studio Dispar
+            </span>
+          </div>
         </div>
 
         {filteredPhrases.length === 0 ? (
