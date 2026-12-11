@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:rancakin_mobile/core/security/input_security.dart';
 import '../../../../core/network/api_config.dart';
 import '../../../../core/services/api_service.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -954,17 +955,14 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
                                       onPressed: () async {
                                         final navUrl =
                                             _currentTrip.effectiveNavigationUrl;
-                                        final uri = Uri.tryParse(navUrl) ??
-                                            Uri.parse(_currentTrip.googleMapsUrl);
-                                        bool opened = false;
-                                        try {
-                                          opened = await launchUrl(
-                                            uri,
-                                            mode: LaunchMode.externalApplication,
-                                          );
-                                        } catch (_) {
-                                          opened = false;
-                                        }
+                                        final targetUrl =
+                                            InputSecurity.parseSafeExternalUri(navUrl) != null
+                                                ? navUrl
+                                                : _currentTrip.googleMapsUrl;
+                                        final opened = await InputSecurity.safeLaunchExternalUrl(
+                                          targetUrl,
+                                          mode: LaunchMode.externalApplication,
+                                        );
                                         if (!opened && context.mounted) {
                                           showModalBottomSheet<void>(
                                             context: context,

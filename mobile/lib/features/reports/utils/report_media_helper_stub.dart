@@ -1,11 +1,9 @@
 import 'dart:io';
 
-import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:rancakin_mobile/core/security/secure_photo_picker.dart';
 
 import 'report_media_helper.dart';
-
-final ImagePicker _picker = ImagePicker();
 
 Future<PickedReportMedia> pickReportEvidencePhoto() async {
   if (Platform.environment.containsKey('FLUTTER_TEST')) {
@@ -15,37 +13,29 @@ Future<PickedReportMedia> pickReportEvidencePhoto() async {
       sizeBytes: 185 * 1024,
     );
   }
-  try {
-    final picked = await _picker.pickImage(
-      source: ImageSource.gallery,
-      maxWidth: 1600,
-      maxHeight: 1600,
-      imageQuality: 88,
-    );
-    if (picked == null) {
-      return const PickedReportMedia(cancelled: true);
-    }
-    final bytes = await picked.readAsBytes();
-    if (bytes.lengthInBytes > 5 * 1024 * 1024) {
-      return PickedReportMedia(
-        sizeBytes: bytes.lengthInBytes,
-        errorMessage: 'Ukuran foto melebihi batas maksimal 5 MB.',
-      );
-    }
+
+  final picked = await SecurePhotoPicker.pickPhoto(
+    source: ImageSource.gallery,
+    maxWidth: kStandardPhotoMaxDimension,
+    maxHeight: kStandardPhotoMaxDimension,
+    imageQuality: kHighQualityPhotoCompression,
+    maxBytes: kMaxUploadPhotoBytes,
+    fallbackFileName: 'bukti_foto_lapangan.jpg',
+  );
+
+  if (picked.cancelled) {
+    return const PickedReportMedia(cancelled: true);
+  }
+  if (!picked.isSuccess) {
     return PickedReportMedia(
-      name: picked.name,
-      bytes: bytes,
-      sizeBytes: bytes.lengthInBytes,
-    );
-  } on MissingPluginException {
-    return const PickedReportMedia(
-      name: 'bukti_foto_lapangan.jpg',
-      bytes: null,
-      sizeBytes: 185 * 1024,
-    );
-  } catch (e) {
-    return PickedReportMedia(
-      errorMessage: 'Gagal memilih foto: $e',
+      sizeBytes: picked.sizeBytes,
+      errorMessage:
+          picked.errorMessage ?? 'Gagal memilih foto dari perangkat. Coba lagi.',
     );
   }
+  return PickedReportMedia(
+    name: picked.fileName,
+    bytes: picked.bytes,
+    sizeBytes: picked.sizeBytes,
+  );
 }

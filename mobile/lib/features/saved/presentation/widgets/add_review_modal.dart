@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:rancakin_mobile/core/security/input_security.dart';
+import 'package:rancakin_mobile/core/security/secure_photo_picker.dart';
 import '../../../../core/services/api_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_tokens.dart';
@@ -104,22 +106,20 @@ class _AddReviewModalState extends State<AddReviewModal> {
 
       final bytes = await file.readAsBytes();
       if (!mounted) return;
-      if (bytes.isEmpty) {
+      final validationError = SecurePhotoPicker.validatePhotoBytes(
+        bytes,
+        maxBytes: kMaxReviewPhotoBytes,
+      );
+      if (validationError != null) {
         setState(() {
           _isPickingPhoto = false;
-          _photoError = 'File foto kosong. Silakan pilih foto lain.';
-        });
-        return;
-      }
-      if (bytes.length > kMaxReviewPhotoBytes) {
-        setState(() {
-          _isPickingPhoto = false;
-          _photoError = 'Ukuran foto melebihi batas 2 MB. Pilih foto lebih kecil.';
+          _photoError = validationError;
         });
         return;
       }
 
-      final mime = _resolveImageMime(file);
+      final mime =
+          SecurePhotoPicker.detectVerifiedImageMime(bytes) ?? _resolveImageMime(file);
       setState(() {
         _photoDataUri = 'data:$mime;base64,${base64Encode(bytes)}';
         _photoLabel = file.name.isNotEmpty ? file.name : 'foto_ulasan.jpg';
@@ -155,7 +155,10 @@ class _AddReviewModalState extends State<AddReviewModal> {
 
   void _submitReview() {
     if (_isSubmitting) return;
-    final comment = _commentController.text.trim();
+    final comment = InputSecurity.sanitizeMultilineText(
+      _commentController.text,
+      maxLength: 1500,
+    );
     if (comment.length < kMinGroundReportChars) {
       final missing = kMinGroundReportChars - comment.length;
       setState(() {
@@ -177,7 +180,10 @@ class _AddReviewModalState extends State<AddReviewModal> {
   }
 
   Future<void> _submitReviewToApi() async {
-    final comment = _commentController.text.trim();
+    final comment = InputSecurity.sanitizeMultilineText(
+      _commentController.text,
+      maxLength: 1500,
+    );
     if (comment.length < kMinGroundReportChars || _isSubmitting) return;
 
     setState(() => _isSubmitting = true);

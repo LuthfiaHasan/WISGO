@@ -3,18 +3,19 @@ import 'dart:js_interop';
 import 'dart:typed_data';
 
 import 'package:web/web.dart' as web;
+import 'package:rancakin_mobile/core/security/secure_photo_picker.dart';
 
 import 'report_media_helper.dart';
 
-const int _kMaxPhotoBytes = 5 * 1024 * 1024; // 5 MB
+const int _kMaxPhotoBytes = kMaxUploadPhotoBytes; // 5 MB
 
 Future<PickedReportMedia> pickReportEvidencePhoto() {
   final completer = Completer<PickedReportMedia>();
   final input = web.HTMLInputElement()
     ..type = 'file'
-    ..accept = 'image/jpeg,image/jpg,image/png,image/webp,image/*';
+    ..accept = 'image/jpeg,image/jpg,image/png,image/webp';
 
-  input.onchange = (web.Event _) {
+  input.onchange = ((web.Event _) {
     final files = input.files;
     if (files == null || files.length == 0) {
       if (!completer.isCompleted) {
@@ -66,13 +67,32 @@ Future<PickedReportMedia> pickReportEvidencePhoto() {
     }
 
     final reader = web.FileReader();
-    reader.onloadend = (web.Event _) {
+    reader.onloadend = ((web.Event _) {
       Uint8List? bytes;
       final result = reader.result;
-      if (result != null && result.isA<JSArrayBuffer>()) {
-        bytes = (result as JSArrayBuffer).toDart.asUint8List();
+      if (result != null) {
+        try {
+          bytes = (result as JSArrayBuffer).toDart.asUint8List();
+        } catch (_) {
+          bytes = null;
+        }
       }
       if (!completer.isCompleted) {
+        if (bytes != null) {
+          final validationError = SecurePhotoPicker.validatePhotoBytes(
+            bytes,
+            maxBytes: _kMaxPhotoBytes,
+          );
+          if (validationError != null) {
+            completer.complete(
+              PickedReportMedia(
+                sizeBytes: sizeBytes,
+                errorMessage: validationError,
+              ),
+            );
+            return;
+          }
+        }
         completer.complete(
           PickedReportMedia(
             name: fileName,
@@ -81,8 +101,8 @@ Future<PickedReportMedia> pickReportEvidencePhoto() {
           ),
         );
       }
-    };
-    reader.onerror = (web.Event _) {
+    }).toJS;
+    reader.onerror = ((web.Event _) {
       if (!completer.isCompleted) {
         completer.complete(
           PickedReportMedia(
@@ -91,9 +111,9 @@ Future<PickedReportMedia> pickReportEvidencePhoto() {
           ),
         );
       }
-    };
+    }).toJS;
     reader.readAsArrayBuffer(file);
-  };
+  }).toJS;
 
   input.click();
   return completer.future;

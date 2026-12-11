@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:rancakin_mobile/core/security/input_security.dart';
+import 'package:rancakin_mobile/core/security/secure_photo_picker.dart';
 
 import '../../../../core/network/api_config.dart';
 import '../../../../core/services/api_service.dart';
@@ -541,12 +543,11 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
             : Uri.encodeComponent('$_selectedRegion, Sumatera Barat'));
 
     final uri = Uri.parse('https://www.google.com/maps/search/?api=1&query=$query');
-    bool launched = false;
-    try {
-      launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
-    } catch (_) {
-      launched = false;
-    }
+    final launched = await InputSecurity.safeLaunchExternalUri(
+      uri,
+      mode: LaunchMode.externalApplication,
+      allowedSchemes: const {'https', 'http'},
+    );
     if (!mounted) return;
     if (!launched) {
       setState(() {
@@ -735,23 +736,20 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
         setState(() => _isPickingPhoto = false);
         return;
       }
-      if (bytes.isEmpty) {
+      final validationError = SecurePhotoPicker.validatePhotoBytes(
+        bytes,
+        maxBytes: kMaxReviewPhotoBytes,
+      );
+      if (validationError != null) {
         setState(() {
           _isPickingPhoto = false;
-          _photoError = 'File foto kosong. Silakan pilih foto lain.';
-        });
-        return;
-      }
-      if (bytes.length > kMaxReviewPhotoBytes) {
-        setState(() {
-          _isPickingPhoto = false;
-          _photoError =
-              'Ukuran foto melebihi batas 2 MB. Pilih foto dengan ukuran lebih kecil.';
+          _photoError = validationError;
         });
         return;
       }
 
-      final mime = _detectImageMime(bytes, file: pickedFile);
+      final mime = SecurePhotoPicker.detectVerifiedImageMime(bytes) ??
+          _detectImageMime(bytes, file: pickedFile);
       setState(() {
         _coverPhotoBytes = bytes;
         _coverPhotoDataUri = 'data:$mime;base64,${base64Encode(bytes!)}';
@@ -783,17 +781,19 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
     try {
       final picked = await _imagePicker.pickImage(
         source: ImageSource.gallery,
-        maxWidth: 2048,
-        imageQuality: 85,
+        maxWidth: kPanoramaPhotoMaxWidth,
+        maxHeight: kPanoramaPhotoMaxHeight,
+        imageQuality: kHighQualityPhotoCompression,
       );
       if (picked == null) return;
       final bytes = await picked.readAsBytes();
       if (!mounted) return;
-      if (bytes.length > 2 * 1024 * 1024) {
-        _showSnackBar(
-          'Ukuran foto 360° melebihi batas maksimal 2 MB.',
-          isError: true,
-        );
+      final validationError = SecurePhotoPicker.validatePhotoBytes(
+        bytes,
+        maxBytes: kMaxUploadPhotoBytes,
+      );
+      if (validationError != null) {
+        _showSnackBar(validationError, isError: true);
         return;
       }
       setState(() {

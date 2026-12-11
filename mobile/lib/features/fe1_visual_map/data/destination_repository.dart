@@ -149,13 +149,47 @@ class DestinationRepository {
     return (items: List<DestinationModel>.from(_mockDestinations), fromBackend: false);
   }
 
+  static const Duration _scenes360CacheTtl = Duration(minutes: 5);
+  static final Map<
+      String,
+      ({
+        List<Scene360Model> scenes,
+        bool fromBackend,
+        DateTime cachedAt,
+      })> _scenes360Cache =
+      <String, ({List<Scene360Model> scenes, bool fromBackend, DateTime cachedAt})>{};
+
+  /// Bersihkan cache scene 360° (berguna saat pull-to-refresh atau pengujian).
+  static void clearScenes360Cache() {
+    _scenes360Cache.clear();
+  }
+
   /// Mengambil scene 360° langsung dari BE-1 (`GET /api/v1/destinations/:id/scenes-360`)
+  /// dengan cache in-memory 5 menit untuk mencegah N+1 / permintaan berulang.
   Future<({List<Scene360Model> scenes, bool fromBackend})> fetchLiveScenes360(
-    String destinationId,
-  ) async {
+    String destinationId, {
+    bool forceRefresh = false,
+    http.Client? client,
+  }) async {
+    final trimmedId = destinationId.trim();
+    if (trimmedId.isEmpty) {
+      return (scenes: const <Scene360Model>[], fromBackend: false);
+    }
+
+    if (!forceRefresh) {
+      final cached = _scenes360Cache[trimmedId];
+      if (cached != null &&
+          DateTime.now().difference(cached.cachedAt) < _scenes360CacheTtl) {
+        return (scenes: cached.scenes, fromBackend: cached.fromBackend);
+      }
+    }
+
+    final encodedId = Uri.encodeComponent(trimmedId);
+    final uri = Uri.parse('$baseUrl/destinations/$encodedId/scenes-360');
+    final activeClient = client ?? http.Client();
     try {
-      final response = await http
-          .get(Uri.parse('$baseUrl/destinations/$destinationId/scenes-360'))
+      final response = await activeClient
+          .get(uri)
           .timeout(const Duration(milliseconds: 2200));
       if (response.statusCode == 200) {
         final dynamic decoded = jsonDecode(response.body);
@@ -174,18 +208,26 @@ class DestinationRepository {
           }
         }
         if (list.isNotEmpty) {
-          return (
-            scenes: list
-                .map(
-                  (item) =>
-                      Scene360Model.fromJson(item as Map<String, dynamic>),
-                )
-                .toList(),
+          final parsed = list
+              .map(
+                (item) => Scene360Model.fromJson(item as Map<String, dynamic>),
+              )
+              .toList();
+          _scenes360Cache[trimmedId] = (
+            scenes: parsed,
             fromBackend: true,
+            cachedAt: DateTime.now(),
           );
+          return (scenes: parsed, fromBackend: true);
         }
       }
-    } catch (_) {}
+    } catch (_) {
+      // Fallback mulus jika BE-1 tidak sedang berjalan
+    } finally {
+      if (client == null) {
+        activeClient.close();
+      }
+    }
 
     return (scenes: const <Scene360Model>[], fromBackend: false);
   }

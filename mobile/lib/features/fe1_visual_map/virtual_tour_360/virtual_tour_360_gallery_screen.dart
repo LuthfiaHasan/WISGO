@@ -52,101 +52,77 @@ class _VirtualTour360GalleryScreenState
       setState(() => _isLoading = true);
     }
 
-    // 1. Cek koneksi BE-1 (/api/v1/destinations)
+    // 1. Panggil HANYA 1 request katalog BE-1 (/api/v1/destinations) — anti N+1!
+    // Detail scenes-360 baru ditarik secara lazy + cache 5 menit ketika kartu diketuk.
     final liveDestRes = await _repository.fetchLiveDestinations();
     final List<DestinationModel> baseList = _allDestinations.isNotEmpty
         ? _allDestinations
         : liveDestRes.items;
 
-    // 2. Cocokkan metadata BE-1 + tarik scenes-360 nyata dari BE-1 secara paralel
     final Set<String> syncedIds = <String>{};
-    bool anySceneFromBackend = false;
 
-    final enriched = await Future.wait(
-      baseList.map((dest) async {
-        final beId = DestinationRepository.resolveScenes360BackendId(dest);
+    final enriched = baseList.map((dest) {
+      final beId = DestinationRepository.resolveScenes360BackendId(dest);
 
-        // Cocokkan data BE-1 jika tersedia (tanpa menghilangkan foto cover Beranda)
-        DestinationModel merged = dest;
-        if (liveDestRes.fromBackend) {
-          final matchedBe = liveDestRes.items.where((b) {
-            final bName = b.name.toLowerCase();
-            final dName = dest.name.toLowerCase();
-            return b.id == beId ||
-                (dName.contains('harau') && bName.contains('harau')) ||
-                (dName.contains('jam gadang') && bName.contains('jam gadang')) ||
-                (dName.contains('pagaruyung') && bName.contains('pagaruyung')) ||
-                (dName.contains('mandeh') && bName.contains('mandeh')) ||
-                (dName.contains('maninjau') && bName.contains('maninjau')) ||
-                (dName.contains('pariangan') && bName.contains('pariangan'));
-          }).firstOrNull;
+      DestinationModel merged = dest;
+      if (liveDestRes.fromBackend) {
+        final matchedBe = liveDestRes.items.where((b) {
+          final bName = b.name.toLowerCase();
+          final dName = dest.name.toLowerCase();
+          return b.id == beId ||
+              (dName.contains('harau') && bName.contains('harau')) ||
+              (dName.contains('jam gadang') && bName.contains('jam gadang')) ||
+              (dName.contains('pagaruyung') && bName.contains('pagaruyung')) ||
+              (dName.contains('mandeh') && bName.contains('mandeh')) ||
+              (dName.contains('maninjau') && bName.contains('maninjau')) ||
+              (dName.contains('pariangan') && bName.contains('pariangan'));
+        }).firstOrNull;
 
-          if (matchedBe != null) {
-            merged = DestinationModel(
-              id: dest.id,
-              name: dest.name,
-              category: dest.category,
-              cityRegency: matchedBe.cityRegency.isNotEmpty
-                  ? matchedBe.cityRegency
-                  : dest.cityRegency,
-              description: matchedBe.description.isNotEmpty
-                  ? matchedBe.description
-                  : dest.description,
-              latitude:
-                  matchedBe.latitude != 0 ? matchedBe.latitude : dest.latitude,
-              longitude: matchedBe.longitude != 0
-                  ? matchedBe.longitude
-                  : dest.longitude,
-              coverImage: dest.coverImage.isNotEmpty
-                  ? dest.coverImage
-                  : matchedBe.coverImage,
-              crowdLevel: matchedBe.crowdLevel,
-              distanceKm: dest.distanceKm,
-              travelTime: dest.travelTime,
-              entryFee: matchedBe.entryFee.isNotEmpty
-                  ? matchedBe.entryFee
-                  : dest.entryFee,
-              medanIndicator: matchedBe.medanIndicator ?? dest.medanIndicator,
-              tips: matchedBe.tips.isNotEmpty ? matchedBe.tips : dest.tips,
-              tariffs:
-                  matchedBe.tariffs.isNotEmpty ? matchedBe.tariffs : dest.tariffs,
-              scenes360: dest.scenes360,
-            );
+        if (matchedBe != null) {
+          final resolvedScenes = matchedBe.scenes360.isNotEmpty
+              ? matchedBe.scenes360
+              : dest.scenes360;
+          if (matchedBe.scenes360.isNotEmpty) {
+            syncedIds.add(dest.id);
           }
-        }
-
-        // Tarik scenes-360 (aerial + ground + hotspots) dari BE-1
-        final sceneRes = await _repository.fetchLiveScenes360(beId);
-        if (sceneRes.scenes.isNotEmpty) {
-          if (sceneRes.fromBackend) {
-            anySceneFromBackend = true;
-            syncedIds.add(merged.id);
-          }
-          return DestinationModel(
-            id: merged.id,
-            name: merged.name,
-            category: merged.category,
-            cityRegency: merged.cityRegency,
-            description: merged.description,
-            latitude: merged.latitude,
-            longitude: merged.longitude,
-            coverImage: merged.coverImage,
-            crowdLevel: merged.crowdLevel,
-            distanceKm: merged.distanceKm,
-            travelTime: merged.travelTime,
-            entryFee: merged.entryFee,
-            medanIndicator: merged.medanIndicator,
-            tips: merged.tips,
-            tariffs: merged.tariffs,
-            scenes360: sceneRes.scenes,
+          merged = DestinationModel(
+            id: dest.id,
+            name: dest.name,
+            category: dest.category,
+            cityRegency: matchedBe.cityRegency.isNotEmpty
+                ? matchedBe.cityRegency
+                : dest.cityRegency,
+            description: matchedBe.description.isNotEmpty
+                ? matchedBe.description
+                : dest.description,
+            latitude:
+                matchedBe.latitude != 0 ? matchedBe.latitude : dest.latitude,
+            longitude: matchedBe.longitude != 0
+                ? matchedBe.longitude
+                : dest.longitude,
+            coverImage: dest.coverImage.isNotEmpty
+                ? dest.coverImage
+                : matchedBe.coverImage,
+            crowdLevel: matchedBe.crowdLevel,
+            distanceKm: dest.distanceKm,
+            travelTime: dest.travelTime,
+            entryFee: matchedBe.entryFee.isNotEmpty
+                ? matchedBe.entryFee
+                : dest.entryFee,
+            medanIndicator: matchedBe.medanIndicator ?? dest.medanIndicator,
+            tips: matchedBe.tips.isNotEmpty ? matchedBe.tips : dest.tips,
+            tariffs: matchedBe.tariffs.isNotEmpty
+                ? matchedBe.tariffs
+                : dest.tariffs,
+            scenes360: resolvedScenes,
           );
         }
+      }
 
-        return merged;
-      }),
-    );
+      return merged;
+    }).toList();
 
-    // Urutkan destinasi yang memiliki scene 360° asli dari BE-1 di bagian atas
+    // Urutkan destinasi yang sudah memiliki scene 360° di bagian atas
     enriched.sort((a, b) {
       final aHas = a.scenes360.isNotEmpty ? 0 : 1;
       final bHas = b.scenes360.isNotEmpty ? 0 : 1;
@@ -157,7 +133,7 @@ class _VirtualTour360GalleryScreenState
     setState(() {
       _allDestinations = enriched;
       _beSyncedDestIds = syncedIds;
-      _isBackendConnected = liveDestRes.fromBackend || anySceneFromBackend;
+      _isBackendConnected = liveDestRes.fromBackend;
       _isLoading = false;
     });
   }
@@ -216,11 +192,48 @@ class _VirtualTour360GalleryScreenState
     }).toList();
   }
 
-  void _openVirtualTour(DestinationModel dest) {
+  Future<void> _openVirtualTour(DestinationModel dest) async {
+    DestinationModel resolvedDest = dest;
+    if (!(_beSyncedDestIds?.contains(dest.id) ?? false)) {
+      final beId = DestinationRepository.resolveScenes360BackendId(dest);
+      final sceneRes = await _repository.fetchLiveScenes360(beId);
+      if (!mounted) return;
+      if (sceneRes.scenes.isNotEmpty) {
+        resolvedDest = DestinationModel(
+          id: dest.id,
+          name: dest.name,
+          category: dest.category,
+          cityRegency: dest.cityRegency,
+          description: dest.description,
+          latitude: dest.latitude,
+          longitude: dest.longitude,
+          coverImage: dest.coverImage,
+          crowdLevel: dest.crowdLevel,
+          distanceKm: dest.distanceKm,
+          travelTime: dest.travelTime,
+          entryFee: dest.entryFee,
+          medanIndicator: dest.medanIndicator,
+          tips: dest.tips,
+          tariffs: dest.tariffs,
+          scenes360: sceneRes.scenes,
+        );
+        setState(() {
+          _allDestinations = _allDestinations
+              .map((item) => item.id == dest.id ? resolvedDest : item)
+              .toList();
+          if (sceneRes.fromBackend) {
+            _beSyncedDestIds = <String>{...?_beSyncedDestIds, dest.id};
+            _isBackendConnected = true;
+          }
+        });
+      }
+    }
+
+    if (!mounted) return;
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) => VirtualTour360Screen(destination: dest),
+        builder: (_) => VirtualTour360Screen(destination: resolvedDest),
       ),
     );
   }

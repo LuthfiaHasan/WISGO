@@ -677,7 +677,7 @@ void main() {
     );
 
     testWidgets(
-      'rejects oversized cover photo exceeding 2 MB and shows preview for valid photo',
+      'rejects oversized cover photo exceeding 5 MB and shows preview for valid photo',
       (tester) async {
         await tester.binding.setSurfaceSize(const Size(800, 1600));
         const user = UserProfile(
@@ -713,7 +713,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(
-          find.textContaining('Ukuran foto melebihi batas 2 MB'),
+          find.textContaining('Ukuran foto melebihi batas maksimal 5 MB'),
           findsOneWidget,
         );
         expect(find.byType(ReviewPhotoImage), findsNothing);

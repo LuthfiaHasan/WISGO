@@ -94,7 +94,9 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byType(LoginScreen), findsOneWidget);
 
-        // 3. Kirim OTP -> masuk OtpVerificationScreen
+        // 3. Ketik nomor WA lalu kirim OTP -> masuk OtpVerificationScreen
+        await tester.enterText(find.byType(TextField).first, '8127578953');
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Kirim Kode OTP 4 Digit'));
         await tester.pumpAndSettle();
         expect(find.byType(OtpVerificationScreen), findsOneWidget);
@@ -136,6 +138,8 @@ void main() {
         expect(find.byType(LoginScreen), findsOneWidget);
 
         // Login ulang langsung dari LoginScreen yang terbuka setelah logout
+        await tester.enterText(find.byType(TextField).first, '8127578953');
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Kirim Kode OTP 4 Digit'));
         await tester.pumpAndSettle();
         final otpFields2 = find.byType(TextFormField);
@@ -219,6 +223,8 @@ void main() {
         await tester.tap(find.text('Profil'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Masuk / Buat Akun Sekarang'));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField).first, '8127578953');
         await tester.pumpAndSettle();
         await tester.tap(find.text('Kirim Kode OTP 4 Digit'));
         await tester.pumpAndSettle();

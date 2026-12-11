@@ -3,10 +3,11 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import '../../../../core/network/api_config.dart';
+import '../../../../core/security/secure_photo_picker.dart';
 import '../../../../core/theme/app_colors.dart';
 
-/// Batas maksimal ukuran binary bukti foto ulasan (2 MB)
-const int kMaxReviewPhotoBytes = 2 * 1024 * 1024;
+/// Batas maksimal seragam ukuran binary bukti foto (5 MB)
+const int kMaxReviewPhotoBytes = kMaxUploadPhotoBytes;
 
 const List<String> _kAllowedReviewPhotoDataPrefixes = [
   'data:image/jpeg;base64,',

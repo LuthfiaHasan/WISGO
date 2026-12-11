@@ -40,7 +40,7 @@ void main() {
       expect(find.text('Masuk ke Akun'), findsNothing);
       expect(find.text('Kirim Kode OTP 4 Digit'), findsOneWidget);
       expect(find.text('Kembali'), findsWidgets);
-      expect(find.text('812-7578-953'), findsOneWidget);
+      expect(find.text('812-7578-953'), findsNothing);
       expect(find.text('Lanjutkan dengan Google'), findsOneWidget);
       expect(find.text('Lanjutkan dengan Apple'), findsOneWidget);
     });
@@ -178,6 +178,8 @@ void main() {
       await tester.tap(find.text('Buka Login'));
       await tester.pumpAndSettle();
 
+      await tester.enterText(find.byType(TextField).first, '8127578953');
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Kirim Kode OTP 4 Digit'));
       await tester.pumpAndSettle();
 

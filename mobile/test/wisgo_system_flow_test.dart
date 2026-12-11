@@ -22,6 +22,7 @@ void main() {
           name: 'Rian Pratama',
           phone: '081270008899',
           persist: false,
+          authToken: 'test-jwt-system-flow-1',
         );
 
         final nearest = List<SavedDestinationModel>.from(kAllSumbarDestinations)

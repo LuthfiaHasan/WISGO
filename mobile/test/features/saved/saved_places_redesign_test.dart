@@ -88,6 +88,7 @@ void main() {
       name: 'Wisatawan Uji',
       phone: '081234567890',
       isProfileComplete: true,
+      authToken: 'test-jwt-redesign-1',
     );
     DestinationReviewStore.instance
         .unlockFromCompletedOpenTrip('Air Terjun Lubuk Hitam');
@@ -162,6 +163,7 @@ void main() {
     AuthSession.instance.setAuthenticatedUser(
       name: 'Tester WISGO',
       phone: '+62 812-0000-0000',
+      authToken: 'test-jwt-redesign-2',
     );
     await tester.binding.setSurfaceSize(const Size(430, 932));
     ApiConfig.setAuthSession(
