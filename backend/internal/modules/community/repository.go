@@ -110,7 +110,56 @@ var (
 	ErrOrganizerReviewDuplicate     = errors.New("Anda sudah memberikan ulasan untuk penyelenggara pada Open Trip ini")
 	ErrOrganizerReviewInvalid       = errors.New("Rating ulasan harus bernilai antara 1 hingga 5 dan user_id wajib diisi")
 	ErrHostCannotReviewSelf         = errors.New("Host tidak dapat memberikan ulasan pada Open Trip miliknya sendiri")
+	ErrOverlappingTrip              = errors.New("Jadwal bentrok dengan Open Trip aktif Anda")
 )
+
+var wibLocation = time.FixedZone("WIB", 7*3600)
+
+// parseTripDaySpan mengekstrak jumlah hari dari field duration (mis. "2 Hari 1 Malam" -> 2, default 1).
+func parseTripDaySpan(duration string) int {
+	n := 0
+	found := false
+	for _, r := range duration {
+		if r >= '0' && r <= '9' {
+			n = n*10 + int(r-'0')
+			found = true
+		} else if found {
+			break
+		}
+	}
+	if !found || n < 1 {
+		return 1
+	}
+	if n > 30 {
+		return 30
+	}
+	return n
+}
+
+func tripCalendarRangeWIB(dep time.Time, duration string) (time.Time, time.Time) {
+	local := dep.In(wibLocation)
+	start := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, wibLocation)
+	end := start.AddDate(0, 0, parseTripDaySpan(duration)-1)
+	return start, end
+}
+
+func tripsOverlapWIB(depA time.Time, durA string, depB time.Time, durB string) bool {
+	if depA.IsZero() || depB.IsZero() {
+		return false
+	}
+	startA, endA := tripCalendarRangeWIB(depA, durA)
+	startB, endB := tripCalendarRangeWIB(depB, durB)
+	return !endA.Before(startB) && !endB.Before(startA)
+}
+
+func overlapTripError(conflictTitle string, conflictDep time.Time, asHost bool) error {
+	dateStr := conflictDep.In(wibLocation).Format("02 Jan 2006")
+	roleLabel := "peserta"
+	if asHost {
+		roleLabel = "Host penyelenggara"
+	}
+	return fmt.Errorf("%w: Anda sudah terjadwal sebagai %s pada \"%s\" (%s)", ErrOverlappingTrip, roleLabel, strings.TrimSpace(conflictTitle), dateStr)
+}
 
 func isTripApproved(status string) bool {
 	s := strings.TrimSpace(status)
@@ -386,6 +435,26 @@ func (r *inMemoryRepository) findTripIndexLocked(id string) int {
 		}
 	}
 	return -1
+}
+
+func (r *inMemoryRepository) checkUserTripOverlapLocked(userID, targetTripID string, targetDep time.Time, targetDur string) error {
+	for _, t := range r.sharedTrips {
+		if t.ID == targetTripID {
+			continue
+		}
+		if !tripsOverlapWIB(targetDep, targetDur, t.DepartureDate, t.Duration) {
+			continue
+		}
+		if t.UserID == userID && isTripApproved(t.VerificationStatus) {
+			return overlapTripError(t.Title, t.DepartureDate, true)
+		}
+		for _, pay := range r.payments[t.ID] {
+			if pay.UserID == userID && pay.Status == PaymentStatusEscrowLocked {
+				return overlapTripError(t.Title, t.DepartureDate, false)
+			}
+		}
+	}
+	return nil
 }
 
 func (r *inMemoryRepository) SaveCommunityPlace(place models.CommunityPlace) error {
@@ -1353,6 +1422,9 @@ func (r *inMemoryRepository) CreateOpenTripPayment(tripID string, payment models
 	if countDigits(payment.EmergencyContact) < 8 {
 		return nil, ErrPaymentEmergencyContactRequired
 	}
+	if err := r.checkUserTripOverlapLocked(payment.UserID, tripID, trip.DepartureDate, trip.Duration); err != nil {
+		return nil, err
+	}
 
 	// Reuse record PENDING yang sudah ada untuk user ini agar tidak menumpuk transaksi yatim
 	if pendingIdx >= 0 {
@@ -1425,6 +1497,9 @@ func (r *inMemoryRepository) ConfirmOpenTripPayment(tripID, paymentID, userID st
 	}
 	if r.sharedTrips[tripIdx].AvailableSeats < p.Seats {
 		return nil, nil, ErrSharedTripFull
+	}
+	if err := r.checkUserTripOverlapLocked(userID, tripID, r.sharedTrips[tripIdx].DepartureDate, r.sharedTrips[tripIdx].Duration); err != nil {
+		return nil, nil, err
 	}
 
 	now := time.Now()

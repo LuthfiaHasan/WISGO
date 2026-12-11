@@ -487,6 +487,8 @@ func (h *Handler) CreateOpenTripPayment(c *gin.Context) {
 		switch {
 		case errors.Is(err, ErrSharedTripNotFound):
 			common.Error(c, http.StatusNotFound, err.Error())
+		case errors.Is(err, ErrOverlappingTrip):
+			common.Error(c, http.StatusConflict, err.Error())
 		case errors.Is(err, ErrPaymentUserIDRequired),
 			errors.Is(err, ErrPaymentInvalidSeats),
 			errors.Is(err, ErrPaymentInvalidMethod),
@@ -534,6 +536,8 @@ func (h *Handler) ConfirmOpenTripPayment(c *gin.Context) {
 			common.Error(c, http.StatusNotFound, err.Error())
 		case errors.Is(err, ErrPaymentUnauthorized):
 			common.Error(c, http.StatusForbidden, err.Error())
+		case errors.Is(err, ErrOverlappingTrip):
+			common.Error(c, http.StatusConflict, err.Error())
 		case errors.Is(err, ErrPaymentUserIDRequired),
 			errors.Is(err, ErrPaymentAlreadyProcessed),
 			errors.Is(err, ErrTripNotApproved),
@@ -620,6 +624,8 @@ func (h *Handler) RefundOpenTripPayment(c *gin.Context) {
 			common.Error(c, http.StatusNotFound, err.Error())
 		case errors.Is(err, ErrPaymentUnauthorized):
 			common.Error(c, http.StatusForbidden, err.Error())
+		case errors.Is(err, ErrOverlappingTrip):
+			common.Error(c, http.StatusConflict, err.Error())
 		case errors.Is(err, ErrPaymentUserIDRequired),
 			errors.Is(err, ErrPaymentCannotRefund):
 			common.Error(c, http.StatusBadRequest, err.Error())
