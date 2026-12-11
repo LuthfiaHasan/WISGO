@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import '../../../../core/services/api_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/wisgo_logo.dart';
@@ -108,38 +108,6 @@ class _LoginScreenState extends State<LoginScreen> {
           _showError = true;
           _errorMessage = response.message;
         });
-
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            backgroundColor: AppColors.terracotta,
-            behavior: SnackBarBehavior.floating,
-            margin: const EdgeInsets.all(16),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
-            ),
-            content: Row(
-              children: [
-                const Icon(
-                  Icons.wifi_off_rounded,
-                  color: Colors.white,
-                  size: 20,
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    response.message,
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w600,
-                      color: Colors.white,
-                      fontSize: 13,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            duration: const Duration(seconds: 4),
-          ),
-        );
         return; // STRICT REAL-ONLY: Menolak navigasi jika backend offline/gagal
       }
 
@@ -181,22 +149,8 @@ class _LoginScreenState extends State<LoginScreen> {
       if (!mounted) return;
       setState(() {
         _showError = true;
-        _errorMessage = 'Terjadi kesalahan: $e';
+        _errorMessage = 'Koneksi gagal. Periksa internet Anda lalu coba lagi.';
       });
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          backgroundColor: AppColors.terracotta,
-          behavior: SnackBarBehavior.floating,
-          margin: const EdgeInsets.all(16),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-          ),
-          content: Text(
-            'Koneksi gagal: $e',
-            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
-          ),
-        ),
-      );
     } finally {
       if (mounted) {
         setState(() => _isLoading = false);
@@ -375,7 +329,7 @@ class _LoginScreenState extends State<LoginScreen> {
             const SizedBox(width: 12),
             Expanded(
               child: Text(
-                'Masuk dengan Apple ID ($userName)â€¦',
+                'Masuk dengan Apple ID ($userName)…',
                 style: const TextStyle(
                   fontWeight: FontWeight.w600,
                   color: Colors.white,
@@ -668,7 +622,7 @@ class _LoginScreenState extends State<LoginScreen> {
             const SizedBox(width: 12),
             Expanded(
               child: Text(
-                'Masuk sebagai $userName ($userEmail)â€¦',
+                'Masuk sebagai $userName ($userEmail)…',
                 style: const TextStyle(
                   fontWeight: FontWeight.w600,
                   color: Colors.white,

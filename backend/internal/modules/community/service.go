@@ -54,6 +54,10 @@ type Service interface {
 	ListAdminOpenTripsWithKYC(statusFilter string) ([]AdminOpenTripModerationItem, error)
 	ListAdminOpenTripPayments(tripIDFilter, statusFilter string) ([]AdminOpenTripPaymentItem, float64, error)
 	VerifyOpenTrip(tripID string, req VerifyOpenTripRequest) (*models.SharedTrip, *models.OpenTripOrganizerKYC, error)
+	GetUserFinalizedTripIDs(userID string) ([]string, error)
+	GetUserReviewedTripIDs(userID string) ([]string, error)
+	CreateOrganizerReview(tripID string, req CreateOrganizerReviewRequest) (*models.OpenTripOrganizerReview, error)
+	GetOrganizerReviews(organizerUserID string) (*OrganizerReviewsResponse, error)
 }
 
 type service struct {
@@ -442,20 +446,35 @@ func (s *service) UpdateSharedTrip(id string, req UpdateSharedTripRequest) (*mod
 		return nil, ErrSharedTripNotFound
 	}
 
-	existing, _, err := s.repo.GetSharedTripByID(tripID)
+	existing, participants, err := s.repo.GetSharedTripByID(tripID)
 	if err != nil {
 		return nil, err
 	}
 	if existing.UserID != uid {
 		return nil, ErrUnauthorizedUpdate
 	}
+	populateTripQuota(existing)
+
+	hasPaidParticipants := len(participants) > 0 || existing.QuotaFilled > 0
 
 	updated := *existing
 	updated.Title = title
 
 	destID := strings.TrimSpace(req.DestinationID)
-	destRoute := strings.TrimSpace(req.DestinationRoute)
-	category := strings.TrimSpace(req.Category)
+	if strings.HasPrefix(strings.ToLower(destID), "custom_") {
+		destID = ""
+	}
+	destRoute := common.SanitizePlainText(req.DestinationRoute, 250)
+	category := common.SanitizePlainText(req.Category, 100)
+
+	if hasPaidParticipants {
+		if req.CostPerPerson != nil && *req.CostPerPerson != existing.CostPerPerson {
+			return nil, fmt.Errorf("%w: biaya per orang tidak dapat diubah karena sudah ada peserta terdaftar", ErrInvalidUpdatePayload)
+		}
+		if destID != "" && existing.DestinationID != "" && !strings.EqualFold(destID, existing.DestinationID) {
+			return nil, fmt.Errorf("%w: destinasi utama tidak dapat diganti karena sudah ada peserta terdaftar", ErrInvalidUpdatePayload)
+		}
+	}
 
 	if destID != "" {
 		updated.DestinationID = destID
@@ -510,7 +529,7 @@ func (s *service) UpdateSharedTrip(id string, req UpdateSharedTripRequest) (*mod
 	if req.CostPerPerson != nil {
 		updated.CostPerPerson = *req.CostPerPerson
 	}
-	if wa := strings.TrimSpace(req.ContactWA); wa != "" {
+	if wa := common.SanitizePlainText(req.ContactWA, 40); wa != "" {
 		updated.ContactWA = wa
 	}
 	if req.MeetingPointName != nil {
@@ -526,7 +545,62 @@ func (s *service) UpdateSharedTrip(id string, req UpdateSharedTripRequest) (*mod
 		updated.MeetingPointLng = *req.MeetingPointLng
 	}
 	if req.GoogleMapsURL != nil {
-		updated.GoogleMapsURL = strings.TrimSpace(*req.GoogleMapsURL)
+		mapsURL := strings.TrimSpace(*req.GoogleMapsURL)
+		if mapsURL != "" {
+			if err := common.ValidateSafeMediaURL(mapsURL); err != nil {
+				return nil, fmt.Errorf("%w: tautan Google Maps tidak valid", ErrInvalidUpdatePayload)
+			}
+		}
+		updated.GoogleMapsURL = mapsURL
+	}
+	if req.Duration != nil {
+		if dur := common.SanitizePlainText(*req.Duration, 80); dur != "" {
+			updated.Duration = dur
+		}
+	}
+	if req.DifficultyLevel != nil {
+		switch strings.ToLower(strings.TrimSpace(*req.DifficultyLevel)) {
+		case "easy":
+			updated.DifficultyLevel = "Easy"
+		case "hard":
+			updated.DifficultyLevel = "Hard"
+		case "medium":
+			updated.DifficultyLevel = "Medium"
+		}
+	}
+	if req.CoverURL != nil {
+		cover := strings.TrimSpace(*req.CoverURL)
+		if cover != "" {
+			extCover, cErr := common.ExternalizePhotoDataURI("open-trips", cover)
+			if cErr != nil {
+				return nil, fmt.Errorf("%w: cover_url tidak valid", ErrInvalidUpdatePayload)
+			}
+			updated.CoverURL = extCover
+		}
+	}
+	if req.Includes != nil {
+		clean := make([]string, 0, len(*req.Includes))
+		for _, item := range *req.Includes {
+			if s := common.SanitizePlainText(item, 200); s != "" {
+				clean = append(clean, s)
+			}
+		}
+		updated.Includes = clean
+	}
+	if req.Excludes != nil {
+		clean := make([]string, 0, len(*req.Excludes))
+		for _, item := range *req.Excludes {
+			if s := common.SanitizePlainText(item, 200); s != "" {
+				clean = append(clean, s)
+			}
+		}
+		updated.Excludes = clean
+	}
+
+	// Jika trip sebelumnya DITOLAK Admin dan Host melakukan revisi, kembalikan ke antrean kurasi Admin
+	if strings.EqualFold(existing.VerificationStatus, VerificationStatusRejected) {
+		updated.VerificationStatus = VerificationStatusPendingAdmin
+		updated.AdminRejectionReason = ""
 	}
 
 	return s.repo.UpdateSharedTrip(updated, uid)
@@ -1169,4 +1243,95 @@ func (s *service) VerifyOpenTrip(tripID string, req VerifyOpenTripRequest) (*mod
 		return nil, nil, ErrSharedTripNotFound
 	}
 	return s.repo.VerifyOpenTrip(id, req.Action, req.RejectionReason, req.AdminID)
+}
+
+func (s *service) GetUserFinalizedTripIDs(userID string) ([]string, error) {
+	uid := strings.TrimSpace(userID)
+	if uid == "" {
+		return []string{}, nil
+	}
+	ids, err := s.repo.GetUserFinalizedTripIDs(uid)
+	if err != nil {
+		return nil, err
+	}
+	if ids == nil {
+		return []string{}, nil
+	}
+	return ids, nil
+}
+
+func (s *service) GetUserReviewedTripIDs(userID string) ([]string, error) {
+	uid := strings.TrimSpace(userID)
+	if uid == "" {
+		return []string{}, nil
+	}
+	ids, err := s.repo.GetUserReviewedTripIDs(uid)
+	if err != nil {
+		return nil, err
+	}
+	if ids == nil {
+		return []string{}, nil
+	}
+	return ids, nil
+}
+
+func (s *service) CreateOrganizerReview(tripID string, req CreateOrganizerReviewRequest) (*models.OpenTripOrganizerReview, error) {
+	id := strings.TrimSpace(tripID)
+	if id == "" {
+		return nil, ErrSharedTripNotFound
+	}
+	uid := strings.TrimSpace(req.UserID)
+	if uid == "" || req.Rating < 1 || req.Rating > 5 {
+		return nil, ErrOrganizerReviewInvalid
+	}
+
+	tags := make([]string, 0, len(req.Tags))
+	seen := make(map[string]struct{}, len(req.Tags))
+	for _, raw := range req.Tags {
+		clean := common.SanitizePlainText(raw, 60)
+		if clean == "" {
+			continue
+		}
+		if _, dup := seen[clean]; dup {
+			continue
+		}
+		seen[clean] = struct{}{}
+		tags = append(tags, clean)
+		if len(tags) >= 8 {
+			break
+		}
+	}
+
+	return s.repo.CreateOrganizerReview(models.OpenTripOrganizerReview{
+		TripID:         id,
+		ReviewerUserID: uid,
+		ReviewerName:   common.SanitizePlainText(req.ReviewerName, 150),
+		Rating:         req.Rating,
+		Comment:        common.SanitizePlainText(req.Comment, 1000),
+		Tags:           tags,
+	})
+}
+
+func (s *service) GetOrganizerReviews(organizerUserID string) (*OrganizerReviewsResponse, error) {
+	orgID := strings.TrimSpace(organizerUserID)
+	if orgID == "" {
+		return &OrganizerReviewsResponse{
+			OrganizerUserID: "",
+			Reviews:         []models.OpenTripOrganizerReview{},
+		}, nil
+	}
+	reviews, avg, total, completed, err := s.repo.GetOrganizerReviews(orgID)
+	if err != nil {
+		return nil, err
+	}
+	if reviews == nil {
+		reviews = []models.OpenTripOrganizerReview{}
+	}
+	return &OrganizerReviewsResponse{
+		OrganizerUserID: orgID,
+		AverageRating:   avg,
+		TotalReviews:    total,
+		CompletedTrips:  completed,
+		Reviews:         reviews,
+	}, nil
 }

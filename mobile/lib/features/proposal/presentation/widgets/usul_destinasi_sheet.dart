@@ -29,8 +29,10 @@ class _DuplicateMatchInfo {
   });
 }
 
+const int _kMaxCoverPhotoBytes = 5 * 1024 * 1024;
+
 /// Formulir Usulan Destinasi Wisata Baru (Hidden Gem) & Riwayat Usulan Saya.
-/// - Menggunakan Geolocator nyata, ImagePicker wajib (<= 2 MB), 5 kategori master,
+/// - Menggunakan Geolocator nyata, ImagePicker wajib (<= 5 MB), 5 kategori master,
 ///   19 Kab/Kota Sumbar, 4 indikator medan, serta tips kelestarian & adat.
 /// - Aturan 1 Lokasi = 1 Pengusul (anti-duplikasi nama / titik GPS ditegakkan server).
 class UsulDestinasiSheet extends StatefulWidget {
@@ -113,31 +115,37 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
     'Kota Pariaman',
   ];
 
-  static const List<({String label, IconData icon, String asset})> _categories = [
+  static const List<({String label, IconData icon, String? asset, bool requiresTrekking})>
+      _defaultCategories = [
     (
       label: 'Hidden Gem',
       icon: Icons.explore_rounded,
       asset: 'assets/images/ikon-kategori/cat_wisata.png',
+      requiresTrekking: true,
     ),
     (
       label: 'Alam & Geopark',
       icon: Icons.terrain_rounded,
       asset: 'assets/images/ikon-peta/pin_gunung.png',
+      requiresTrekking: true,
     ),
     (
       label: 'Budaya & Nagari',
       icon: Icons.account_balance_rounded,
       asset: 'assets/images/ikon-peta/pin_budaya.png',
+      requiresTrekking: false,
     ),
     (
       label: 'Religi',
       icon: Icons.mosque_rounded,
       asset: 'assets/images/ikon-peta/pin_religi.png',
+      requiresTrekking: false,
     ),
     (
       label: 'Kuliner',
       icon: Icons.restaurant_rounded,
       asset: 'assets/images/ikon-peta/pin_kuliner.png',
+      requiresTrekking: false,
     ),
   ];
 
@@ -150,8 +158,9 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
     (label: 'Perahu / Boat', icon: Icons.directions_boat_rounded),
   ];
 
+  static const String _trekkingLevelPlaceholder = 'Pilih level jalur...';
+
   static const List<String> _trekkingLevelOptions = [
-    'Tidak Perlu / Opsional',
     'Datar / Mudah',
     'Sedang',
     'Curam / Ekstrem',
@@ -198,13 +207,24 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
   late final TextEditingController _vehicleAccessController;
 
   int _activeTabIndex = 0;
+  late List<({String label, IconData icon, String? asset, bool requiresTrekking})>
+      _categories = List.of(_defaultCategories);
   String _selectedRegion = 'Kab. Lima Puluh Kota';
   String _selectedCategory = 'Hidden Gem';
   final Set<String> _selectedVehicles = <String>{'Mobil Pribadi'};
-  String _trekkingLevel = 'Tidak Perlu / Opsional';
+  String _trekkingLevel = '';
   String _cellularSignal = 'Sinyal Lemah';
   String _guideNeed = 'Disarankan';
   final Set<String> _selectedFacilities = <String>{};
+
+  bool get _selectedCategoryRequiresTrekking {
+    for (final cat in _categories) {
+      if (cat.label.toLowerCase() == _selectedCategory.toLowerCase()) {
+        return cat.requiresTrekking;
+      }
+    }
+    return false;
+  }
 
   String? _openDropdownKey;
   String _coverPhotoDataUri = '';
@@ -223,6 +243,7 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
   String? _gpsStatusMessage;
   bool _gpsStatusIsError = false;
   String? _photoError;
+  String? _photo360Error;
 
   bool _isLoadingHistory = false;
   String? _historyError;
@@ -255,6 +276,50 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
     final defaultProposer =
         placeholders.contains(candidateProposer) ? '' : candidateProposer;
     _proposerController = TextEditingController(text: defaultProposer);
+    _loadDestinationCategories();
+  }
+
+  Future<void> _loadDestinationCategories() async {
+    try {
+      final res = await ApiService.getDestinationCategories();
+      if (!mounted || !res.isSuccess || res.data is! Map) return;
+      final rawList = (res.data as Map)['categories'];
+      if (rawList is! List || rawList.isEmpty) return;
+
+      final loaded =
+          <({String label, IconData icon, String? asset, bool requiresTrekking})>[];
+      final seen = <String>{};
+      for (final item in rawList) {
+        if (item is! Map) continue;
+        final name = (item['name'] ?? '').toString().trim();
+        if (name.isEmpty || !seen.add(name.toLowerCase())) continue;
+        final reqTrek = item['requires_trekking'] == true;
+        final matchedDefault = _defaultCategories
+            .where((d) => d.label.toLowerCase() == name.toLowerCase())
+            .firstOrNull;
+        loaded.add((
+          label: name,
+          icon: matchedDefault?.icon ??
+              (reqTrek ? Icons.terrain_rounded : Icons.place_rounded),
+          asset: matchedDefault?.asset,
+          requiresTrekking: reqTrek,
+        ));
+      }
+      if (loaded.isEmpty || !mounted) return;
+      setState(() {
+        _categories = loaded;
+        final stillExists = _categories
+            .any((c) => c.label.toLowerCase() == _selectedCategory.toLowerCase());
+        if (!stillExists) {
+          _selectedCategory = _categories.first.label;
+        }
+        if (!_selectedCategoryRequiresTrekking) {
+          _trekkingLevel = '';
+        }
+      });
+    } catch (_) {
+      // Tetap gunakan _defaultCategories bila offline
+    }
   }
 
   @override
@@ -601,7 +666,9 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
     }
   }
 
-  String _detectImageMime(Uint8List bytes, {XFile? file}) {
+  /// Validasi ketat format gambar yang diizinkan (JPG, JPEG, PNG, WebP) berbasis magic bytes / ekstensi.
+  /// Mengembalikan null bila format tidak didukung.
+  String? _detectImageMime(Uint8List bytes, {XFile? file}) {
     if (bytes.length >= 4 &&
         bytes[0] == 0x89 &&
         bytes[1] == 0x50 &&
@@ -627,13 +694,17 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
       final rawMime = (file.mimeType ?? '').toLowerCase().trim();
       if (rawMime == 'image/png' ||
           rawMime == 'image/webp' ||
-          rawMime == 'image/jpeg') {
-        return rawMime;
+          rawMime == 'image/jpeg' ||
+          rawMime == 'image/jpg') {
+        return rawMime == 'image/jpg' ? 'image/jpeg' : rawMime;
       }
       final name = (file.name.isNotEmpty ? file.name : file.path).toLowerCase();
       if (name.endsWith('.png')) return 'image/png';
       if (name.endsWith('.webp')) return 'image/webp';
+      if (name.endsWith('.jpg') || name.endsWith('.jpeg')) return 'image/jpeg';
+      return null;
     }
+    // Fallback aman untuk unit/widget test yang menyuntikkan mock bytes tanpa XFile
     return 'image/jpeg';
   }
 
@@ -656,7 +727,7 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
       } else {
         pickedFile = await _imagePicker.pickImage(
           source: source,
-          imageQuality: 88,
+          imageQuality: 84,
           maxWidth: 1600,
           maxHeight: 1600,
         );
@@ -675,21 +746,39 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
       }
       if (bytes.isEmpty) {
         setState(() {
+          _coverPhotoBytes = null;
+          _coverPhotoDataUri = '';
+          _coverPhotoLabel = '';
           _isPickingPhoto = false;
           _photoError = 'File foto kosong. Silakan pilih foto lain.';
         });
         return;
       }
-      if (bytes.length > kMaxReviewPhotoBytes) {
+      final mime = _detectImageMime(bytes, file: pickedFile);
+      if (mime == null) {
         setState(() {
+          _coverPhotoBytes = null;
+          _coverPhotoDataUri = '';
+          _coverPhotoLabel = '';
           _isPickingPhoto = false;
           _photoError =
-              'Ukuran foto melebihi batas 2 MB. Pilih foto dengan ukuran lebih kecil.';
+              'Format foto tidak didukung. Gunakan format JPG, PNG, atau WebP (maks. 5 MB).';
+        });
+        return;
+      }
+      if (bytes.length > _kMaxCoverPhotoBytes) {
+        final sizeMb = (bytes.length / (1024 * 1024)).toStringAsFixed(1);
+        setState(() {
+          _coverPhotoBytes = null;
+          _coverPhotoDataUri = '';
+          _coverPhotoLabel = '';
+          _isPickingPhoto = false;
+          _photoError =
+              'Ukuran foto ($sizeMb MB) melebihi batas 5 MB. Pilih foto JPG/PNG/WebP yang lebih kecil.';
         });
         return;
       }
 
-      final mime = _detectImageMime(bytes, file: pickedFile);
       setState(() {
         _coverPhotoBytes = bytes;
         _coverPhotoDataUri = 'data:$mime;base64,${base64Encode(bytes!)}';
@@ -717,34 +806,48 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
 
   Future<void> _pickPhoto360() async {
     if (_isPickingPhoto360 || _isSubmitting) return;
-    setState(() => _isPickingPhoto360 = true);
+    setState(() {
+      _isPickingPhoto360 = true;
+      _photo360Error = null;
+    });
     try {
       final picked = await _imagePicker.pickImage(
         source: ImageSource.gallery,
         maxWidth: 2048,
-        imageQuality: 85,
+        imageQuality: 82,
       );
       if (picked == null) return;
       final bytes = await picked.readAsBytes();
       if (!mounted) return;
-      if (bytes.length > 2 * 1024 * 1024) {
-        _showSnackBar(
-          'Ukuran foto 360° melebihi batas maksimal 2 MB.',
-          isError: true,
-        );
+      if (bytes.isEmpty) {
+        setState(() {
+          _photo360Bytes = null;
+          _photo360Name = '';
+          _photo360Error = 'File foto 360° kosong. Silakan pilih file lain.';
+        });
+        return;
+      }
+      final mime = _detectImageMime(bytes, file: picked);
+      if (mime == null) {
+        setState(() {
+          _photo360Bytes = null;
+          _photo360Name = '';
+          _photo360Error =
+              'Format foto 360° tidak didukung. Gunakan JPG, PNG, atau WebP.';
+        });
         return;
       }
       setState(() {
         _photo360Bytes = bytes;
         _photo360Name =
             picked.name.trim().isNotEmpty ? picked.name.trim() : 'panorama_360.jpg';
+        _photo360Error = null;
       });
     } catch (_) {
       if (mounted) {
-        _showSnackBar(
-          'Gagal membuka galeri untuk foto 360°. Coba lagi.',
-          isError: true,
-        );
+        setState(() {
+          _photo360Error = 'Gagal membuka galeri untuk foto 360°. Coba lagi.';
+        });
       }
     } finally {
       if (mounted) {
@@ -757,6 +860,7 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
     setState(() {
       _photo360Bytes = null;
       _photo360Name = '';
+      _photo360Error = null;
     });
   }
 
@@ -980,6 +1084,9 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
     if (vehicleAccess.isEmpty) {
       return 'Akses Kendaraan wajib diisi atau dipilih terlebih dahulu.';
     }
+    if (_selectedCategoryRequiresTrekking && _trekkingLevel.trim().isEmpty) {
+      return 'Level Jalur wajib dipilih untuk kategori $_selectedCategory.';
+    }
     if (estimatedCost == null || estimatedCost < 0) {
       return 'Estimasi tiket masuk harus berupa angka nol atau positif.';
     }
@@ -1096,9 +1203,9 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
       category: _selectedCategory,
       estimatedCost: estimatedCost,
       vehicleAccess: vehicleAccess,
-      trekkingLevel: _trekkingLevel == 'Tidak Perlu / Opsional'
-          ? null
-          : _trekkingLevel,
+      trekkingLevel: _selectedCategoryRequiresTrekking && _trekkingLevel.isNotEmpty
+          ? _trekkingLevel
+          : null,
       cellularSignal: _cellularSignal,
       guideNeed: _guideNeed,
       facilities: facilitiesText.isNotEmpty ? facilitiesText : null,
@@ -1477,7 +1584,16 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
                     leadingIcon: cat.icon,
                     leadingAsset: cat.asset,
                     isSelected: isSelected,
-                    onTap: () => setState(() => _selectedCategory = cat.label),
+                    onTap: () => setState(() {
+                      _selectedCategory = cat.label;
+                      if (!cat.requiresTrekking) {
+                        _trekkingLevel = '';
+                        if (_openDropdownKey == 'trekking_level') {
+                          _openDropdownKey = null;
+                        }
+                      }
+                      _formError = null;
+                    }),
                   );
                 }).toList(),
               ),
@@ -1708,9 +1824,9 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
               ],
               const SizedBox(height: 16),
 
-              // 7. Foto Cover Destinasi (Wajib, maks. 2 MB)
+              // 7. Foto Cover Destinasi (Wajib, maks. 5 MB)
               _buildFieldHeader(
-                'Foto Cover Destinasi * (Maks. 2 MB)',
+                'Foto Cover Destinasi * (Maks. 5 MB)',
                 Icons.photo_camera_rounded,
               ),
               const SizedBox(height: 3),
@@ -1973,7 +2089,7 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
                               Text(
                                 _photo360Name.isNotEmpty
                                     ? _photo360Name
-                                    : 'Rasio 2:1 (JPG / PNG, maks. 2 MB)',
+                                    : 'Rasio 2:1 (JPG, PNG, WebP)',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
@@ -2006,6 +2122,17 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
                   ),
                 ),
               ),
+              if (_photo360Error != null) ...[
+                const SizedBox(height: 6),
+                Text(
+                  _photo360Error!,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.danger,
+                  ),
+                ),
+              ],
               const SizedBox(height: 16),
 
               // 8. Tips Menjaga Kelestarian (Wajib >= 5 char)
@@ -2141,20 +2268,27 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
               ),
               const SizedBox(height: 16),
 
-              _buildFieldHeader(
-                'Level Jalur (Opsional)',
-                Icons.hiking_rounded,
-              ),
-              const SizedBox(height: 6),
-              _buildElegantDropdown(
-                fieldKey: const Key('dropdown_trekking_level'),
-                dropdownKey: 'trekking_level',
-                value: _trekkingLevel,
-                options: _trekkingLevelOptions,
-                leadingIcon: Icons.hiking_rounded,
-                onSelected: (val) => setState(() => _trekkingLevel = val),
-              ),
-              const SizedBox(height: 14),
+              if (_selectedCategoryRequiresTrekking) ...[
+                _buildFieldHeader(
+                  'Level Jalur *',
+                  Icons.hiking_rounded,
+                ),
+                const SizedBox(height: 6),
+                _buildElegantDropdown(
+                  fieldKey: const Key('dropdown_trekking_level'),
+                  dropdownKey: 'trekking_level',
+                  value: _trekkingLevel.isNotEmpty
+                      ? _trekkingLevel
+                      : _trekkingLevelPlaceholder,
+                  options: _trekkingLevelOptions,
+                  leadingIcon: Icons.hiking_rounded,
+                  onSelected: (val) => setState(() {
+                    _trekkingLevel = val;
+                    _formError = null;
+                  }),
+                ),
+                const SizedBox(height: 14),
+              ],
 
               _buildFieldHeader('Sinyal Seluler', Icons.signal_cellular_alt_rounded),
               const SizedBox(height: 6),
@@ -2276,41 +2410,6 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
           ),
         ),
         const SizedBox(height: 16),
-
-        // Atribusi Resmi Provider
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: AppColors.warmBorder),
-          ),
-          child: const Row(
-            children: [
-              Icon(Icons.shield_outlined, size: 16, color: AppColors.forest),
-              SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  'Atribusi Pengelolaan Resmi',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.muted,
-                  ),
-                ),
-              ),
-              Text(
-                'Provided by WISGO',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.forest,
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 14),
 
         if (_duplicateError != null) ...[
           _buildErrorBanner(

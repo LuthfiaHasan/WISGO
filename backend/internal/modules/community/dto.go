@@ -94,20 +94,25 @@ type DeleteSharedTripRequest struct {
 
 // UpdateSharedTripRequest payload pembaruan Open Trip oleh Host (PUT /api/v1/community/shared-trips/:id)
 type UpdateSharedTripRequest struct {
-	UserID              string   `json:"user_id"`
-	Title               string   `json:"title"`
-	DestinationID       string   `json:"destination_id"`
-	Category            string   `json:"category"`
-	DestinationRoute    string   `json:"destination_route"`
-	DepartureDate       string   `json:"departure_date"`
-	AvailableSeats      *int     `json:"available_seats"`
-	CostPerPerson       *float64 `json:"cost_per_person"`
-	ContactWA           string   `json:"contact_wa"`
-	MeetingPointName    *string  `json:"meeting_point_name"`
-	MeetingPointAddress *string  `json:"meeting_point_address"`
-	MeetingPointLat     *float64 `json:"meeting_point_lat"`
-	MeetingPointLng     *float64 `json:"meeting_point_lng"`
-	GoogleMapsURL       *string  `json:"google_maps_url"`
+	UserID              string    `json:"user_id"`
+	Title               string    `json:"title"`
+	DestinationID       string    `json:"destination_id"`
+	Category            string    `json:"category"`
+	DestinationRoute    string    `json:"destination_route"`
+	DepartureDate       string    `json:"departure_date"`
+	AvailableSeats      *int      `json:"available_seats"`
+	CostPerPerson       *float64  `json:"cost_per_person"`
+	ContactWA           string    `json:"contact_wa"`
+	MeetingPointName    *string   `json:"meeting_point_name"`
+	MeetingPointAddress *string   `json:"meeting_point_address"`
+	MeetingPointLat     *float64  `json:"meeting_point_lat"`
+	MeetingPointLng     *float64  `json:"meeting_point_lng"`
+	GoogleMapsURL       *string   `json:"google_maps_url"`
+	Duration            *string   `json:"duration"`
+	DifficultyLevel     *string   `json:"difficulty_level"`
+	CoverURL            *string   `json:"cover_url"`
+	Includes            *[]string `json:"includes"`
+	Excludes            *[]string `json:"excludes"`
 }
 
 // SharedTripDetailResponse payload respon GET /api/v1/community/shared-trips/:id
@@ -331,5 +336,23 @@ type HostArrivalStatusResponse struct {
 	EscrowLockedAmount float64                       `json:"escrow_locked_amount"`
 	ReleasedCount      int                           `json:"released_count"`
 	ReleasedAmount     float64                       `json:"released_amount"`
+}
+
+// CreateOrganizerReviewRequest payload ulasan resmi peserta terhadap Host setelah Escrow RELEASED
+type CreateOrganizerReviewRequest struct {
+	UserID       string   `json:"user_id"`
+	ReviewerName string   `json:"reviewer_name"`
+	Rating       int      `json:"rating"`
+	Comment      string   `json:"comment"`
+	Tags         []string `json:"tags"`
+}
+
+// OrganizerReviewsResponse payload daftar ulasan & agregasi rating Host (GET /api/v1/community/organizers/:user_id/reviews)
+type OrganizerReviewsResponse struct {
+	OrganizerUserID string                           `json:"organizer_user_id"`
+	AverageRating   float64                          `json:"average_rating"`
+	TotalReviews    int                              `json:"total_reviews"`
+	CompletedTrips  int                              `json:"completed_trips"`
+	Reviews         []models.OpenTripOrganizerReview `json:"reviews"`
 }
 

@@ -122,6 +122,9 @@ func main() {
 		"migrations/000022_open_trip_quota_max.sql",
 		"migrations/000023_user_account_deletion.sql",
 		"migrations/000024_open_trip_payment_contact_notes.sql",
+		"migrations/000025_remove_video_evidence_columns.sql",
+		"migrations/000025_open_trip_organizer_reviews.sql",
+		"migrations/000026_category_requires_trekking.sql",
 	}
 
 	for _, fileRel := range migrationFiles {

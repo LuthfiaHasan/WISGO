@@ -1,15 +1,16 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Archive,
+  Bell,
   Calendar,
   CheckCircle2,
   Clock,
   ExternalLink,
   MapPin,
+  RefreshCw,
   RotateCcw,
   ShieldAlert,
-  Video,
   XCircle,
 } from 'lucide-react';
 import {
@@ -29,6 +30,7 @@ import { buildGoogleMapsUrl, formatDateIndo } from '../utils/formatters';
 interface DestinationReportsSubTabProps {
   destinations: Destination[];
   onRefreshDestinations: () => void;
+  onInboxChanged?: () => void;
   showToast: (message: string, type?: 'success' | 'info' | 'warning' | 'error') => void;
 }
 
@@ -57,24 +59,39 @@ const CATEGORY_LABELS: Record<
 export const DestinationReportsSubTab: React.FC<DestinationReportsSubTabProps> = ({
   destinations,
   onRefreshDestinations,
+  onInboxChanged,
   showToast,
 }) => {
   const [reports, setReports] = useState<DestinationClosureReport[]>(() =>
     DestinationReportsRepo.getAll()
   );
+  const [isOnlineReports, setIsOnlineReports] = useState<boolean>(false);
+  const [isLoadingReports, setIsLoadingReports] = useState<boolean>(false);
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'pending' | 'resolved'>('ALL');
   const [notesById, setNotesById] = useState<Record<string, string>>({});
 
-  useEffect(() => {
-    let active = true;
-    fetchClosureReportsWithBridge().then((res) => {
-      if (!active) return;
+  const loadReports = useCallback(async (showFeedback = false) => {
+    setIsLoadingReports(true);
+    try {
+      const res = await fetchClosureReportsWithBridge();
       setReports(res.reports);
-    });
-    return () => {
-      active = false;
-    };
-  }, []);
+      setIsOnlineReports(res.online);
+      if (showFeedback) {
+        showToast(
+          res.online
+            ? `Berhasil memuat ${res.reports.length} laporan penutupan live dari server.`
+            : 'Server tidak terjangkau — menampilkan data cadangan lokal.',
+          res.online ? 'success' : 'warning'
+        );
+      }
+    } finally {
+      setIsLoadingReports(false);
+    }
+  }, [showToast]);
+
+  useEffect(() => {
+    void loadReports(false);
+  }, [loadReports]);
 
   const closedDestinations = useMemo(
     () =>
@@ -110,15 +127,20 @@ export const DestinationReportsSubTab: React.FC<DestinationReportsSubTabProps> =
     decision: 'temporarily_closed' | 'permanently_closed' | 'rejected'
   ) => {
     const note = notesById[report.id]?.trim();
-    const { reports: nextReports, syncedRemote } = await resolveClosureReportWithBridge(
+    const { reports: nextReports, syncedRemote, errorMessage } = await resolveClosureReportWithBridge(
       report.id,
       decision,
       note
     );
     setReports(nextReports);
     onRefreshDestinations();
+    onInboxChanged?.();
 
-    const syncSuffix = syncedRemote ? ' (Tersimpan ke server)' : '';
+    const syncSuffix = syncedRemote
+      ? ' (Tersimpan ke server)'
+      : errorMessage
+        ? ` (Mode lokal: ${errorMessage})`
+        : '';
     if (decision === 'temporarily_closed') {
       showToast(
         `"${report.destination_name}" ditandai Tutup Sementara (disembunyikan dari rekomendasi aktif)${syncSuffix}.`,
@@ -140,7 +162,9 @@ export const DestinationReportsSubTab: React.FC<DestinationReportsSubTabProps> =
   const handleReopenDestination = async (dest: Destination) => {
     const relatedReport = reports.find((r) => r.destination_id === dest.id);
     const { syncedRemote } = await reopenClosedDestinationWithBridge(dest, relatedReport?.id);
+    await loadReports(false);
     onRefreshDestinations();
+    onInboxChanged?.();
     showToast(
       `"${dest.name}" diaktifkan kembali di Direktori & aplikasi WISGO${syncedRemote ? ' (Tersimpan ke server)' : ''}.`,
       'success'
@@ -185,15 +209,47 @@ export const DestinationReportsSubTab: React.FC<DestinationReportsSubTabProps> =
       {/* Filter Bar */}
       <div className="bg-white rounded-2xl p-4 border border-[#234B24]/10 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-sm font-extrabold text-[#1B1F1A] flex items-center gap-2">
-            <ShieldAlert className="w-4 h-4 text-[#F26B4B]" />
-            <span>Antrean Laporan Kondisi &amp; Penutupan Lokasi Wisata</span>
-          </h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-sm font-extrabold text-[#1B1F1A] flex items-center gap-2">
+              <ShieldAlert className="w-4 h-4 text-[#F26B4B]" />
+              <span>Antrean Laporan Kondisi &amp; Penutupan Lokasi Wisata</span>
+            </h2>
+            {pendingCount > 0 && (
+              <button
+                type="button"
+                onClick={() => setStatusFilter('pending')}
+                className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#F26B4B] hover:bg-[#D95637] text-white text-[11px] font-extrabold shadow-xs transition"
+              >
+                <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
+                <Bell className="w-3 h-3 shrink-0" />
+                <span>{pendingCount} Laporan Kejadian Baru</span>
+              </button>
+            )}
+            <span
+              className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                isOnlineReports
+                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                  : 'bg-amber-50 text-amber-800 border-amber-200'
+              }`}
+            >
+              {isOnlineReports ? 'Data Live Server' : 'Mode Cadangan Lokal'}
+            </span>
+          </div>
           <p className="text-xs text-[#5A655A] mt-0.5">
             Tutup sementara atau arsipkan lokasi terdampak galodo/bencana secara aman (soft-hide, bukan hapus paksa).
           </p>
         </div>
-        <div className="flex items-center gap-1.5 bg-[#F6F3EC] p-1 rounded-xl border border-[#234B24]/10">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void loadReports(true)}
+            disabled={isLoadingReports}
+            className="px-3 py-1.5 rounded-xl text-xs font-bold bg-[#F6F3EC] text-[#234B24] border border-[#234B24]/15 hover:bg-[#E4E9DA] transition inline-flex items-center gap-1.5 disabled:opacity-60"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isLoadingReports ? 'animate-spin' : ''}`} />
+            <span>Muat Ulang</span>
+          </button>
+          <div className="flex items-center gap-1.5 bg-[#F6F3EC] p-1 rounded-xl border border-[#234B24]/10">
           {(
             [
               { key: 'ALL', label: `Semua (${reports.length})` },
@@ -214,6 +270,7 @@ export const DestinationReportsSubTab: React.FC<DestinationReportsSubTabProps> =
               {tab.label}
             </button>
           ))}
+          </div>
         </div>
       </div>
 
@@ -278,7 +335,7 @@ export const DestinationReportsSubTab: React.FC<DestinationReportsSubTabProps> =
                       className={`px-2.5 py-1 rounded-full text-[10px] font-black shrink-0 ${
                         isPending
                           ? 'bg-amber-100 text-amber-900'
-                          : rep.status === 'rejected'
+                          : rep.status === 'rejected' || rep.status === 'REOPENED'
                             ? 'bg-emerald-100 text-emerald-800'
                             : 'bg-slate-200 text-slate-800'
                       }`}
@@ -289,7 +346,9 @@ export const DestinationReportsSubTab: React.FC<DestinationReportsSubTabProps> =
                           ? 'Tutup Sementara'
                           : rep.status === 'resolved_closed'
                             ? 'Tutup Permanen'
-                            : 'Ditolak (Aktif)'}
+                            : rep.status === 'REOPENED'
+                              ? 'Dibuka Kembali'
+                              : 'Ditolak (Aktif)'}
                     </span>
                   </div>
 
@@ -299,21 +358,6 @@ export const DestinationReportsSubTab: React.FC<DestinationReportsSubTabProps> =
                       alt={`Bukti kondisi ${rep.destination_name}`}
                       className="w-full h-36 object-cover rounded-xl border border-[#234B24]/10"
                     />
-                  )}
-
-                  {rep.video_evidence_url && (
-                    <div className="space-y-1.5">
-                      <StatusBadge tone="info">
-                        <Video className="w-3 h-3" /> Bukti Video Lapangan
-                      </StatusBadge>
-                      <div className="rounded-xl overflow-hidden border border-[#234B24]/15 bg-black">
-                        <video
-                          src={rep.video_evidence_url}
-                          controls
-                          className="w-full max-h-48"
-                        />
-                      </div>
-                    </div>
                   )}
 
                   <p className="text-xs text-[#1B1F1A] leading-relaxed bg-[#F6F3EC] p-3 rounded-xl border border-[#234B24]/10">

@@ -2,7 +2,8 @@
 // API BRIDGE LAYER WISGO V3 — 100% DELEGASI KE dbRepository.ts (NO SPLIT-BRAIN)
 // ============================================================================
 
-import axios from 'axios';
+import axios, { AxiosError, InternalAxiosRequestConfig } from 'axios';
+import { isAllowedAdminRole, isJwtExpired } from '../utils/rbac';
 import {
   AdminAuthCredentials,
   AdminAuthResponse,
@@ -11,6 +12,7 @@ import {
   BenchmarkRunResult,
   BMKGHomeEmergencyBanner,
   BMKGNowcastResponse,
+  Category,
   Challenge,
   DenahPoint,
   Destination,
@@ -53,10 +55,16 @@ import {
 } from '../types/contract';
 import {
   determineCategoryForDestination,
+  getCategorySvgPath,
+  inferDefaultRequiresTrekking,
+  normalizeCanonicalTrekkingLevel,
+  normalizeCellularSignal,
   normalizeDestinationCategory,
+  resolveSafeCategoryIconUrl,
   toDestinationSlug,
 } from '../data/mockDestinations';
 import {
+  CategoriesRepo,
   ChallengesRepo,
   DenahPointsRepo,
   DestinationReportsRepo,
@@ -79,6 +87,95 @@ import {
 
 const TOKEN_STORAGE_KEY = 'wisgo_admin_jwt';
 const USER_STORAGE_KEY = 'wisgo_admin_user';
+const LEGACY_TOKEN_KEYS = [
+  TOKEN_STORAGE_KEY,
+  USER_STORAGE_KEY,
+  'wisgo_admin_token',
+  'rancakin_admin_jwt',
+  'rancakin_admin_user',
+] as const;
+
+export const SESSION_EXPIRED_EVENT = 'wisgo:session-expired';
+
+const AUTH_SKIP_REFRESH_PATHS = [
+  '/auth/admin/login',
+  '/auth/login',
+  '/auth/refresh',
+  '/auth/logout',
+  '/auth/logout-all',
+  '/auth/forgot-password',
+  '/auth/reset-password',
+];
+
+interface RetryableAxiosRequestConfig extends InternalAxiosRequestConfig {
+  _retry?: boolean;
+  _skipAuthRefresh?: boolean;
+}
+
+function getSafeSessionStorage(): Storage | null {
+  try {
+    return typeof sessionStorage !== 'undefined' ? sessionStorage : null;
+  } catch {
+    return null;
+  }
+}
+
+function getSafeLocalStorage(): Storage | null {
+  try {
+    return typeof localStorage !== 'undefined' ? localStorage : null;
+  } catch {
+    return null;
+  }
+}
+
+export function clearLocalAdminSession(): void {
+  const ss = getSafeSessionStorage();
+  const ls = getSafeLocalStorage();
+  for (const key of LEGACY_TOKEN_KEYS) {
+    ss?.removeItem(key);
+    ls?.removeItem(key);
+  }
+}
+
+function dispatchSessionExpiredEvent(reason: string): void {
+  if (typeof window === 'undefined' || typeof window.dispatchEvent !== 'function') return;
+  window.dispatchEvent(
+    new CustomEvent(SESSION_EXPIRED_EVENT, {
+      detail: { reason },
+    })
+  );
+}
+
+function getStoredAdminToken(): string | null {
+  const ss = getSafeSessionStorage();
+  const ls = getSafeLocalStorage();
+  const fromSession = ss?.getItem(TOKEN_STORAGE_KEY);
+  if (fromSession) return fromSession;
+
+  // Migrasi satu kali dari penyimpanan localStorage lama ke sessionStorage bila masih valid
+  const fromLegacyLocal = ls?.getItem(TOKEN_STORAGE_KEY);
+  const rawLegacyUser = ls?.getItem(USER_STORAGE_KEY);
+  if (fromLegacyLocal && rawLegacyUser) {
+    try {
+      const parsedUser = JSON.parse(rawLegacyUser);
+      if (
+        isRealSignedJWT(fromLegacyLocal) &&
+        !isJwtExpired(fromLegacyLocal) &&
+        isAllowedAdminRole(parsedUser?.role)
+      ) {
+        ss?.setItem(TOKEN_STORAGE_KEY, fromLegacyLocal);
+        ss?.setItem(USER_STORAGE_KEY, rawLegacyUser);
+        ls?.removeItem(TOKEN_STORAGE_KEY);
+        ls?.removeItem(USER_STORAGE_KEY);
+        return fromLegacyLocal;
+      }
+    } catch {
+      // Abaikan dan bersihkan di bawah
+    }
+    clearLocalAdminSession();
+  }
+  return null;
+}
 
 export const apiClient = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL || '/api/v1',
@@ -88,12 +185,68 @@ export const apiClient = axios.create({
 });
 
 apiClient.interceptors.request.use((config) => {
-  const token = localStorage.getItem(TOKEN_STORAGE_KEY);
-  if (token) {
+  const token = getStoredAdminToken();
+  if (token && !config.headers.Authorization) {
     config.headers.Authorization = `Bearer ${token}`;
   }
   return config;
 });
+
+let activeRefreshPromise: Promise<AdminAuthResponse | null> | null = null;
+
+function isAuthRefreshExcluded(url?: string): boolean {
+  if (!url) return false;
+  return AUTH_SKIP_REFRESH_PATHS.some((path) => url.includes(path));
+}
+
+apiClient.interceptors.response.use(
+  (response) => response,
+  async (error: AxiosError) => {
+    const originalConfig = error.config as RetryableAxiosRequestConfig | undefined;
+    const status = error.response?.status;
+
+    if (
+      status !== 401 ||
+      !originalConfig ||
+      originalConfig._retry ||
+      originalConfig._skipAuthRefresh ||
+      isAuthRefreshExcluded(originalConfig.url)
+    ) {
+      return Promise.reject(error);
+    }
+
+    // Hanya jalankan auto-refresh / paksa logout jika ada sesi admin aktif di browser
+    const hadLocalSession = Boolean(getStoredAdminToken());
+    if (!hadLocalSession) {
+      return Promise.reject(error);
+    }
+
+    originalConfig._retry = true;
+
+    try {
+      if (!activeRefreshPromise) {
+        activeRefreshPromise = refreshAdminSession().finally(() => {
+          activeRefreshPromise = null;
+        });
+      }
+
+      const refreshed = await activeRefreshPromise;
+      if (refreshed?.token) {
+        originalConfig.headers = originalConfig.headers || {};
+        originalConfig.headers.Authorization = `Bearer ${refreshed.token}`;
+        return apiClient(originalConfig);
+      }
+    } catch {
+      // Fall through ke pembersihan sesi di bawah
+    }
+
+    clearLocalAdminSession();
+    dispatchSessionExpiredEvent(
+      'Sesi administrator telah kedaluwarsa atau dicabut di server. Silakan masuk kembali.'
+    );
+    return Promise.reject(error);
+  }
+);
 
 // ============================================================================
 // 1. HEALTH & OTENTIKASI ADMINISTRATOR (Autentikasi Kriptografi HS256 + HttpOnly Cookie Server-Side)
@@ -158,8 +311,10 @@ export async function loginAdminJWT(
     }
 
     const expiresInSec = Number(payload?.expires_in || 1800);
-    const backendRole: 'admin_dispar' | 'pokdarwis' =
-      rawUser.role === 'pokdarwis' ? 'pokdarwis' : 'admin_dispar';
+    if (!isAllowedAdminRole(rawUser.role)) {
+      throw new Error('Akun ini tidak memiliki hak akses portal administrator.');
+    }
+    const backendRole = rawUser.role;
 
     const authResponse: AdminAuthResponse = {
       token,
@@ -167,11 +322,14 @@ export async function loginAdminJWT(
       user: {
         id: rawUser.id,
         phone_number: rawUser.phone_number || '',
-        full_name: rawUser.full_name || 'Administrator Dinas Pariwisata Sumbar',
+        full_name: rawUser.full_name || 'Administrator Portal WISGO',
         role: backendRole,
         jenis_input: 'web_admin',
         email: rawUser.email || emailLower,
-        agency: 'Pusat Komando Terpadu WISGO (Dispar Sumbar)',
+        agency:
+          backendRole === 'pokdarwis'
+            ? 'Operator Pokdarwis WISGO'
+            : 'Pusat Komando Terpadu WISGO',
         created_at: rawUser.created_at || new Date().toISOString(),
       },
     };
@@ -204,38 +362,79 @@ export async function loginAdminGoogle(): Promise<AdminAuthResponse> {
 }
 
 export function saveAdminSession(session: AdminAuthResponse): void {
-  localStorage.setItem(TOKEN_STORAGE_KEY, session.token);
-  localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(session.user));
+  if (!isAllowedAdminRole(session.user?.role) || !isRealSignedJWT(session.token)) {
+    clearLocalAdminSession();
+    return;
+  }
+  const ss = getSafeSessionStorage();
+  const ls = getSafeLocalStorage();
+  ss?.setItem(TOKEN_STORAGE_KEY, session.token);
+  ss?.setItem(USER_STORAGE_KEY, JSON.stringify(session.user));
+  // Pastikan token tidak tertinggal di localStorage lintas sesi browser
+  ls?.removeItem(TOKEN_STORAGE_KEY);
+  ls?.removeItem(USER_STORAGE_KEY);
+  ls?.removeItem('wisgo_admin_token');
+  ls?.removeItem('rancakin_admin_jwt');
+  ls?.removeItem('rancakin_admin_user');
 }
 
 export function getStoredAdminSession(): AdminAuthResponse | null {
-  const token = localStorage.getItem(TOKEN_STORAGE_KEY);
-  const rawUser = localStorage.getItem(USER_STORAGE_KEY);
+  const token = getStoredAdminToken();
+  const ss = getSafeSessionStorage();
+  const rawUser = ss?.getItem(USER_STORAGE_KEY);
   if (!token || !rawUser) return null;
-  if (!isRealSignedJWT(token)) {
-    logoutAdminJWT();
+  if (!isRealSignedJWT(token) || isJwtExpired(token)) {
+    clearLocalAdminSession();
     return null;
   }
   try {
     const user = JSON.parse(rawUser);
+    if (!isAllowedAdminRole(user?.role)) {
+      clearLocalAdminSession();
+      return null;
+    }
     return { token, expires_at: '', user };
   } catch {
+    clearLocalAdminSession();
     return null;
   }
 }
 
 export async function refreshAdminSession(): Promise<AdminAuthResponse | null> {
   try {
-    const res = await apiClient.post('/auth/refresh', {}, { timeout: 5000 });
+    const res = await apiClient.post(
+      '/auth/refresh',
+      {},
+      { timeout: 5000, _skipAuthRefresh: true } as RetryableAxiosRequestConfig
+    );
     const payload = res.data?.data;
-    if (!payload?.token || !payload?.user || !isRealSignedJWT(payload.token)) {
+    const rawUser = payload?.user;
+    if (
+      !payload?.token ||
+      !rawUser ||
+      !isRealSignedJWT(payload.token) ||
+      !isAllowedAdminRole(rawUser.role)
+    ) {
       return null;
     }
     const expiresInSec = Number(payload?.expires_in || 1800);
+    const role = rawUser.role;
     const session: AdminAuthResponse = {
       token: payload.token,
       expires_at: new Date(Date.now() + expiresInSec * 1000).toISOString(),
-      user: payload.user,
+      user: {
+        id: rawUser.id,
+        phone_number: rawUser.phone_number || '',
+        full_name: rawUser.full_name || 'Administrator Portal WISGO',
+        role,
+        jenis_input: 'web_admin',
+        email: rawUser.email || '',
+        agency:
+          role === 'pokdarwis'
+            ? 'Operator Pokdarwis WISGO'
+            : 'Pusat Komando Terpadu WISGO',
+        created_at: rawUser.created_at || new Date().toISOString(),
+      },
     };
     saveAdminSession(session);
     return session;
@@ -244,26 +443,116 @@ export async function refreshAdminSession(): Promise<AdminAuthResponse | null> {
   }
 }
 
-export function logoutAdminJWT(): void {
-  const token = localStorage.getItem(TOKEN_STORAGE_KEY);
-  // Cabut sesi di server secara asinkron (JTI revocation + hapus HttpOnly cookie)
-  void apiClient
-    .post(
+export async function verifyActiveAdminSession(): Promise<{
+  valid: boolean;
+  offline?: boolean;
+  session?: AdminAuthResponse;
+  reason?: string;
+}> {
+  const current = getStoredAdminSession();
+  if (!current) {
+    return { valid: false, reason: 'Sesi lokal tidak ditemukan atau sudah kedaluwarsa.' };
+  }
+
+  try {
+    const res = await apiClient.get('/auth/me', { timeout: 5000 });
+    const rawUser = res.data?.data;
+    if (!rawUser || !isAllowedAdminRole(rawUser.role)) {
+      clearLocalAdminSession();
+      return {
+        valid: false,
+        reason: 'Akun Anda tidak lagi memiliki hak akses portal administrator.',
+      };
+    }
+
+    const latestToken = getStoredAdminToken() || current.token;
+    const updatedSession: AdminAuthResponse = {
+      ...current,
+      token: latestToken,
+      user: {
+        ...current.user,
+        id: rawUser.id || current.user.id,
+        full_name: rawUser.full_name || current.user.full_name,
+        email: rawUser.email || current.user.email,
+        phone_number: rawUser.phone_number ?? current.user.phone_number,
+        role: rawUser.role,
+      },
+    };
+    saveAdminSession(updatedSession);
+    return { valid: true, session: updatedSession };
+  } catch (err: unknown) {
+    if (axios.isAxiosError(err)) {
+      const status = err.response?.status;
+      if (status === 401 || status === 403) {
+        clearLocalAdminSession();
+        return {
+          valid: false,
+          reason: 'Sesi telah berakhir atau dicabut di server. Silakan masuk kembali.',
+        };
+      }
+      if (!err.response) {
+        return { valid: true, offline: true, session: current };
+      }
+    }
+    return { valid: true, offline: true, session: current };
+  }
+}
+
+export async function logoutAdminJWT(): Promise<{ revokedRemote: boolean }> {
+  const token = getStoredAdminToken();
+  let revokedRemote = false;
+  try {
+    const res = await apiClient.post(
       '/auth/logout',
       {},
       {
         headers: token ? { Authorization: `Bearer ${token}` } : undefined,
         timeout: 3000,
-      }
-    )
-    .catch(() => {
-      // Abaikan error jaringan saat pembersihan sesi lokal
-    });
-  localStorage.removeItem(TOKEN_STORAGE_KEY);
-  localStorage.removeItem(USER_STORAGE_KEY);
-  localStorage.removeItem('wisgo_admin_token');
-  localStorage.removeItem('rancakin_admin_jwt');
-  localStorage.removeItem('rancakin_admin_user');
+        _skipAuthRefresh: true,
+      } as RetryableAxiosRequestConfig
+    );
+    revokedRemote = res.status >= 200 && res.status < 300;
+  } catch {
+    revokedRemote = false;
+  } finally {
+    clearLocalAdminSession();
+  }
+  return { revokedRemote };
+}
+
+export async function logoutAllAdminDevices(): Promise<{
+  revokedRemote: boolean;
+  message: string;
+}> {
+  const token = getStoredAdminToken();
+  let revokedRemote = false;
+  let message = 'Sesi lokal dibersihkan. Server tidak terjangkau saat mencabut perangkat lain.';
+  try {
+    const res = await apiClient.post(
+      '/auth/logout-all',
+      {},
+      {
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+        timeout: 5000,
+        _skipAuthRefresh: true,
+      } as RetryableAxiosRequestConfig
+    );
+    revokedRemote = res.status >= 200 && res.status < 300;
+    if (revokedRemote) {
+      message =
+        (res.data as { message?: string } | undefined)?.message ||
+        'Seluruh sesi aktif pada semua perangkat berhasil diakhiri.';
+    }
+  } catch (err: unknown) {
+    revokedRemote = false;
+    message = extractApiErrorMessage(
+      err,
+      'Sesi perangkat ini ditutup, namun server tidak merespons pencabutan perangkat lain.'
+    );
+  } finally {
+    clearLocalAdminSession();
+  }
+  return { revokedRemote, message };
 }
 
 // ============================================================================
@@ -303,7 +592,12 @@ function buildBackendDestinationPayload(destination: Destination) {
           id: destination.medan_indicator.id,
           destination_id: destination.id,
           vehicle_access: destination.medan_indicator.vehicle_access,
-          trekking_level: destination.medan_indicator.trekking_level,
+          trekking_level: destination.medan_indicator.trekking_level
+            ? normalizeCanonicalTrekkingLevel(destination.medan_indicator.trekking_level)
+            : '',
+          cellular_signal: destination.medan_indicator.cellular_signal
+            ? normalizeCellularSignal(destination.medan_indicator.cellular_signal)
+            : '',
           facilities: destination.medan_indicator.facilities,
           facilities_list: destination.medan_indicator.facilities_list || [],
           guide_need: destination.medan_indicator.guide_need,
@@ -319,6 +613,269 @@ function buildBackendDestinationPayload(destination: Destination) {
       is_important: Boolean(t.is_important),
     })),
   };
+}
+
+// ============================================================================
+// 2A. MASTER KATEGORI DESTINASI (GET/POST/PUT/DELETE + flag requires_trekking)
+// ============================================================================
+function normalizeCategoryFromBackend(raw: Record<string, unknown>): Category {
+  const name = String(raw.name || '').trim();
+  const slug = String(raw.slug || toDestinationSlug(name)).trim();
+  const id = String(raw.id || `cat-${slug || Date.now()}`).trim();
+  const iconUrl = resolveSafeCategoryIconUrl(String(raw.icon_url || ''), name);
+  return {
+    id,
+    slug,
+    name,
+    description:
+      raw.description !== undefined && raw.description !== null
+        ? String(raw.description)
+        : '',
+    icon_url: iconUrl,
+    module_type: 'destination',
+    requires_trekking:
+      typeof raw.requires_trekking === 'boolean'
+        ? raw.requires_trekking
+        : inferDefaultRequiresTrekking(name || slug),
+    is_active: raw.is_active !== false,
+    destination_count:
+      typeof raw.destination_count === 'number'
+        ? raw.destination_count
+        : Number.isFinite(Number(raw.destination_count))
+          ? Number(raw.destination_count)
+          : undefined,
+    created_at: raw.created_at ? String(raw.created_at) : undefined,
+  };
+}
+
+export async function fetchAdminCategoriesWithBridge(includeInactive = true): Promise<{
+  categories: Category[];
+  syncedRemote: boolean;
+}> {
+  const endpoint = includeInactive ? '/admin/categories' : '/categories';
+  try {
+    let res;
+    try {
+      res = await apiClient.get(endpoint, { timeout: 8000 });
+    } catch (err) {
+      if (includeInactive && axios.isAxiosError(err) && (err.response?.status === 401 || err.response?.status === 403)) {
+        res = await apiClient.get('/categories', { timeout: 8000 });
+      } else {
+        throw err;
+      }
+    }
+    const rawList = Array.isArray(res.data?.categories)
+      ? res.data.categories
+      : Array.isArray(res.data?.data)
+        ? res.data.data
+        : Array.isArray(res.data)
+          ? res.data
+          : null;
+    if (res.status >= 200 && res.status < 300 && Array.isArray(rawList)) {
+      const mapped = rawList
+        .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+        .map(normalizeCategoryFromBackend)
+        .filter((c) => Boolean(c.id && c.name));
+      if (mapped.length > 0) {
+        const synced = CategoriesRepo.syncDestinationCategoriesFromBackend(mapped);
+        return {
+          categories: includeInactive ? synced : synced.filter((c) => c.is_active !== false),
+          syncedRemote: true,
+        };
+      }
+    }
+  } catch {
+    // Fallback localStorage V3 aktif saat server offline
+  }
+  const local = includeInactive
+    ? CategoriesRepo.getByModule('destination')
+    : CategoriesRepo.getActiveByModule('destination');
+  return { categories: local, syncedRemote: false };
+}
+
+export async function createAdminCategoryWithBridge(payload: {
+  name: string;
+  description?: string;
+  icon_url?: string;
+  requires_trekking: boolean;
+  slug?: string;
+}): Promise<{
+  ok: boolean;
+  category?: Category;
+  syncedRemote: boolean;
+  error?: string;
+}> {
+  const trimmedName = payload.name.trim();
+  const body = {
+    name: trimmedName,
+    description: (payload.description || '').trim(),
+    icon_url: (payload.icon_url || '').trim(),
+    requires_trekking: Boolean(payload.requires_trekking),
+  };
+  try {
+    const res = await apiClient.post('/admin/categories', body, { timeout: 8000 });
+    if (res.status >= 200 && res.status < 300) {
+      const rawData =
+        res.data?.data && typeof res.data.data === 'object'
+          ? (res.data.data as Record<string, unknown>)
+          : {
+              ...body,
+              id: `cat-${(payload.slug || toDestinationSlug(trimmedName)).toLowerCase()}`,
+              slug: (payload.slug || toDestinationSlug(trimmedName)).toLowerCase(),
+              is_active: true,
+            };
+      const saved = normalizeCategoryFromBackend(rawData);
+      CategoriesRepo.save(saved);
+      return { ok: true, category: saved, syncedRemote: true };
+    }
+    return {
+      ok: false,
+      syncedRemote: true,
+      error: res.data?.message || 'Gagal menambahkan kategori destinasi.',
+    };
+  } catch (err) {
+    if (axios.isAxiosError(err) && err.response) {
+      return {
+        ok: false,
+        syncedRemote: true,
+        error: extractApiErrorMessage(err, 'Gagal menambahkan kategori destinasi.'),
+      };
+    }
+    const computedSlug = (payload.slug || toDestinationSlug(trimmedName)).toLowerCase();
+    const fallbackCat: Category = {
+      id: `cat-${computedSlug}-${Date.now().toString(36).slice(-4)}`,
+      slug: computedSlug,
+      name: trimmedName,
+      description: body.description,
+      icon_url: body.icon_url || getCategorySvgPath(trimmedName),
+      module_type: 'destination',
+      requires_trekking: body.requires_trekking,
+      is_active: true,
+    };
+    CategoriesRepo.save(fallbackCat);
+    return { ok: true, category: fallbackCat, syncedRemote: false };
+  }
+}
+
+export async function updateAdminCategoryWithBridge(
+  categoryId: string,
+  payload: {
+    name?: string;
+    description?: string;
+    icon_url?: string;
+    requires_trekking?: boolean;
+    is_active?: boolean;
+    slug?: string;
+  }
+): Promise<{
+  ok: boolean;
+  category?: Category;
+  syncedRemote: boolean;
+  error?: string;
+}> {
+  const body: Record<string, unknown> = {};
+  if (payload.name !== undefined) body.name = payload.name.trim();
+  if (payload.description !== undefined) body.description = payload.description.trim();
+  if (payload.icon_url !== undefined) body.icon_url = payload.icon_url.trim();
+  if (payload.requires_trekking !== undefined) {
+    body.requires_trekking = Boolean(payload.requires_trekking);
+  }
+  if (payload.is_active !== undefined) body.is_active = Boolean(payload.is_active);
+
+  try {
+    const res = await apiClient.put(
+      `/admin/categories/${encodeURIComponent(categoryId)}`,
+      body,
+      { timeout: 8000 }
+    );
+    if (res.status >= 200 && res.status < 300) {
+      const existing = CategoriesRepo.getById(categoryId);
+      const rawData =
+        res.data?.data && typeof res.data.data === 'object'
+          ? (res.data.data as Record<string, unknown>)
+          : {
+              ...existing,
+              ...body,
+              id: categoryId,
+              slug: payload.slug || existing?.slug,
+            };
+      const saved = normalizeCategoryFromBackend(rawData);
+      CategoriesRepo.save(saved);
+      return { ok: true, category: saved, syncedRemote: true };
+    }
+    return {
+      ok: false,
+      syncedRemote: true,
+      error: res.data?.message || 'Gagal memperbarui kategori destinasi.',
+    };
+  } catch (err) {
+    if (axios.isAxiosError(err) && err.response) {
+      return {
+        ok: false,
+        syncedRemote: true,
+        error: extractApiErrorMessage(err, 'Gagal memperbarui kategori destinasi.'),
+      };
+    }
+    const existing = CategoriesRepo.getById(categoryId);
+    const localUpdated: Category = {
+      id: categoryId,
+      slug: payload.slug || existing?.slug || toDestinationSlug(payload.name || categoryId),
+      name: (payload.name ?? existing?.name ?? categoryId).trim(),
+      description: payload.description ?? existing?.description ?? '',
+      icon_url: payload.icon_url ?? existing?.icon_url ?? getCategorySvgPath(payload.name),
+      module_type: 'destination',
+      requires_trekking:
+        payload.requires_trekking !== undefined
+          ? Boolean(payload.requires_trekking)
+          : existing?.requires_trekking ?? false,
+      is_active:
+        payload.is_active !== undefined
+          ? Boolean(payload.is_active)
+          : existing?.is_active !== false,
+      destination_count: existing?.destination_count,
+    };
+    CategoriesRepo.save(localUpdated);
+    return { ok: true, category: localUpdated, syncedRemote: false };
+  }
+}
+
+export async function deleteAdminCategoryWithBridge(
+  categoryId: string
+): Promise<{
+  ok: boolean;
+  syncedRemote: boolean;
+  error?: string;
+}> {
+  try {
+    const res = await apiClient.delete(`/admin/categories/${encodeURIComponent(categoryId)}`, {
+      timeout: 8000,
+    });
+    if (res.status >= 200 && res.status < 300) {
+      const existing = CategoriesRepo.getById(categoryId);
+      if (existing) {
+        CategoriesRepo.save({ ...existing, is_active: false });
+      }
+      return { ok: true, syncedRemote: true };
+    }
+    return {
+      ok: false,
+      syncedRemote: true,
+      error: res.data?.message || 'Gagal menonaktifkan kategori destinasi.',
+    };
+  } catch (err) {
+    if (axios.isAxiosError(err) && err.response) {
+      return {
+        ok: false,
+        syncedRemote: true,
+        error: extractApiErrorMessage(err, 'Gagal menonaktifkan kategori destinasi.'),
+      };
+    }
+    const existing = CategoriesRepo.getById(categoryId);
+    if (existing) {
+      CategoriesRepo.save({ ...existing, is_active: false });
+    }
+    return { ok: true, syncedRemote: false };
+  }
 }
 
 export async function fetchDestinationsWithBridge(): Promise<{
@@ -1508,43 +2065,152 @@ export async function updateOpenTripStatus(
 // ============================================================================
 // 5. BUDAYA MINANG, GAODE RANKING, CHALLENGE, NOTIFIKASI & HEATMAP (Tersambung BE-1)
 // ============================================================================
-export async function fetchMinangPhrases(): Promise<MinangPhrase[]> {
+function normalizeMinangCategoryFromBackend(raw?: string): MinangPhrase['category'] {
+  const low = String(raw || '').trim().toLowerCase();
+  if (low.includes('pasar') || low.includes('tawar') || low.includes('belanja')) {
+    return 'Pasar & Belanja';
+  }
+  if (low.includes('sapaan') || low.includes('adat') || low.includes('nagari')) {
+    return 'Sapaan Nagari';
+  }
+  if (low.includes('navigasi') || low.includes('arah') || low.includes('darurat')) {
+    return 'Arah & Navigasi';
+  }
+  if (low.includes('kuliner') || low.includes('makan') || low.includes('rm')) {
+    return 'Kuliner';
+  }
+  return 'Sapaan Nagari';
+}
+
+function normalizeMinangPolitenessFromBackend(raw?: string): MinangPhrase['politeness_level'] {
+  const low = String(raw || '').trim().toLowerCase();
+  if (low.includes('mandaki')) return 'Kato Mandaki';
+  if (low.includes('manurun')) return 'Kato Manurun';
+  if (low.includes('malereang') || low.includes('malereng')) return 'Kato Malereang';
+  return 'Kato Mandata';
+}
+
+function normalizeMinangPhraseFromBackend(raw: Record<string, unknown>): MinangPhrase {
+  const minangText = String(raw.minang_text || raw.minang_phrase || '').trim();
+  const indonesianText = String(raw.indonesian_text || raw.indonesian_meaning || '').trim();
+  const rawVoice = String(raw.voice_text || raw.audio_url || '').trim();
+  const isUrlLike = /^(\/|https?:\/\/)/i.test(rawVoice) || /\.(mp3|wav|ogg)$/i.test(rawVoice);
+  const category = normalizeMinangCategoryFromBackend(String(raw.category || ''));
+  const defaultCategoryId =
+    category === 'Pasar & Belanja'
+      ? 'cat-mp-pasar'
+      : category === 'Kuliner'
+        ? 'cat-mp-kuliner'
+        : category === 'Arah & Navigasi'
+          ? 'cat-mp-navigasi'
+          : 'cat-mp-sapaan';
+  return {
+    id: String(raw.id || `phr-${Date.now()}`),
+    category_id: raw.category_id ? String(raw.category_id) : defaultCategoryId,
+    category,
+    indonesian_text: indonesianText,
+    english_text: raw.english_text ? String(raw.english_text).trim() : undefined,
+    minang_text: minangText,
+    phonetic_guide: String(raw.phonetic_guide || minangText).trim(),
+    voice_text: !rawVoice || isUrlLike ? minangText : rawVoice,
+    dialect_note: String(raw.dialect_note || 'Umum Sumatera Barat').trim(),
+    usage_context_tip: String(raw.usage_context_tip || raw.context_usage || '-').trim(),
+    politeness_level: normalizeMinangPolitenessFromBackend(
+      String(raw.politeness_level || raw.kato_type || '')
+    ),
+    updated_at: raw.updated_at ? String(raw.updated_at) : undefined,
+  };
+}
+
+export async function fetchMinangPhrasesWithBridge(): Promise<{
+  phrases: MinangPhrase[];
+  syncedRemote: boolean;
+}> {
   try {
-    const res = await apiClient.get('/culture/minang-phrases');
-    const remotePhrases = res.data?.phrases as MinangPhrase[] | undefined;
-    if (res.status >= 200 && res.status < 300 && Array.isArray(remotePhrases) && remotePhrases.length > 0) {
-      let merged = MinangPhrasesRepo.getAll();
-      for (const p of remotePhrases) {
-        if (p && p.id) {
-          merged = MinangPhrasesRepo.save(p);
-        }
-      }
-      return merged;
+    const res = await apiClient.get('/culture/minang-phrases', { timeout: 8000 });
+    const rawList = Array.isArray(res.data?.phrases)
+      ? res.data.phrases
+      : Array.isArray(res.data?.data)
+        ? res.data.data
+        : Array.isArray(res.data)
+          ? res.data
+          : null;
+    if (res.status >= 200 && res.status < 300 && Array.isArray(rawList)) {
+      const normalized = rawList
+        .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+        .map(normalizeMinangPhraseFromBackend)
+        .filter((p) => Boolean(p.id && (p.minang_text || p.indonesian_text)));
+      const saved = MinangPhrasesRepo.replaceAll(normalized);
+      return { phrases: saved, syncedRemote: true };
     }
   } catch {
     // Fallback localStorage V3 aktif
   }
-  return MinangPhrasesRepo.getAll();
+  return { phrases: MinangPhrasesRepo.getAll(), syncedRemote: false };
+}
+
+export async function fetchMinangPhrases(): Promise<MinangPhrase[]> {
+  const { phrases } = await fetchMinangPhrasesWithBridge();
+  return phrases;
+}
+
+export async function saveMinangPhraseWithBridge(
+  phrase: MinangPhrase
+): Promise<{ phrases: MinangPhrase[]; syncedRemote: boolean }> {
+  const payload = {
+    ...phrase,
+    audio_url: phrase.voice_text || phrase.minang_text,
+    minang_phrase: phrase.minang_text,
+    indonesian_meaning: phrase.indonesian_text,
+    context_usage: phrase.usage_context_tip,
+    kato_type: phrase.politeness_level,
+  };
+  let syncedRemote = false;
+  try {
+    const res = await apiClient.post('/culture/minang-phrases', payload, { timeout: 8000 });
+    if (res.status >= 200 && res.status < 300) {
+      syncedRemote = true;
+    }
+  } catch {
+    // Fallback localStorage V3 aktif
+  }
+  const updated = MinangPhrasesRepo.save(phrase);
+  if (syncedRemote) {
+    const refreshed = await fetchMinangPhrasesWithBridge();
+    if (refreshed.syncedRemote) {
+      return { phrases: refreshed.phrases, syncedRemote: true };
+    }
+  }
+  return { phrases: updated, syncedRemote };
 }
 
 export async function saveMinangPhrase(phrase: MinangPhrase): Promise<MinangPhrase[]> {
-  const updated = MinangPhrasesRepo.save(phrase);
+  const { phrases } = await saveMinangPhraseWithBridge(phrase);
+  return phrases;
+}
+
+export async function deleteMinangPhraseWithBridge(
+  phraseId: string
+): Promise<{ phrases: MinangPhrase[]; syncedRemote: boolean }> {
+  let syncedRemote = false;
   try {
-    await apiClient.post('/culture/minang-phrases', phrase);
+    const res = await apiClient.delete(
+      `/culture/minang-phrases/${encodeURIComponent(phraseId)}`,
+      { timeout: 8000 }
+    );
+    if (res.status >= 200 && res.status < 300) {
+      syncedRemote = true;
+    }
   } catch {
     // Fallback localStorage V3 aktif
   }
-  return updated;
+  const updated = MinangPhrasesRepo.delete(phraseId);
+  return { phrases: updated, syncedRemote };
 }
 
 export async function deleteMinangPhrase(phraseId: string): Promise<MinangPhrase[]> {
-  const updated = MinangPhrasesRepo.delete(phraseId);
-  try {
-    await apiClient.delete(`/culture/minang-phrases/${encodeURIComponent(phraseId)}`);
-  } catch {
-    // Fallback localStorage V3 aktif
-  }
-  return updated;
+  const { phrases } = await deleteMinangPhraseWithBridge(phraseId);
+  return phrases;
 }
 
 export async function fetchTouristChallenges(): Promise<Challenge[]> {
@@ -1948,7 +2614,7 @@ function normalizeRemoteClosureReport(raw: Record<string, unknown>): Destination
   const rawStatus = String(raw.status || 'PENDING_REVIEW').toUpperCase();
   const isPermanent = raw.is_permanent !== false;
   let status: DestinationClosureReport['status'] = 'pending';
-  if (rawStatus === 'APPROVED') {
+  if (rawStatus === 'APPROVED' || rawStatus === 'APPROVED_CLOSED') {
     status = isPermanent ? 'resolved_closed' : 'resolved_temp_closed';
   } else if (rawStatus === 'REJECTED') {
     status = 'rejected';
@@ -1956,7 +2622,6 @@ function normalizeRemoteClosureReport(raw: Record<string, unknown>): Destination
     status = 'REOPENED';
   }
   const photoUrl = raw.photo_evidence_url || raw.evidence_photo || raw.photo_evidence;
-  const videoUrl = raw.video_evidence_url || raw.evidence_video;
   return {
     id: String(raw.id || `cr-${Date.now()}`),
     destination_id: String(raw.destination_id || ''),
@@ -1968,7 +2633,6 @@ function normalizeRemoteClosureReport(raw: Record<string, unknown>): Destination
     description: String(raw.description || ''),
     photo_evidence: photoUrl ? String(photoUrl) : undefined,
     photo_evidence_url: photoUrl ? String(photoUrl) : undefined,
-    video_evidence_url: videoUrl ? String(videoUrl) : undefined,
     incident_date: raw.incident_date ? String(raw.incident_date) : undefined,
     reporter_name: String(raw.reporter_name || 'Wisatawan WISGO'),
     reporter_phone:
@@ -2015,8 +2679,9 @@ export async function resolveClosureReportWithBridge(
   reportId: string,
   decision: 'temporarily_closed' | 'permanently_closed' | 'rejected',
   adminNotes?: string
-): Promise<{ reports: DestinationClosureReport[]; syncedRemote: boolean }> {
+): Promise<{ reports: DestinationClosureReport[]; syncedRemote: boolean; errorMessage?: string }> {
   let syncedRemote = false;
+  let errorMessage: string | undefined;
   try {
     const endpoint =
       decision === 'rejected'
@@ -2027,11 +2692,18 @@ export async function resolveClosureReportWithBridge(
       is_permanent: decision === 'permanently_closed',
     });
     syncedRemote = res.status >= 200 && res.status < 300;
-  } catch {
+  } catch (err: unknown) {
     syncedRemote = false;
+    errorMessage = extractApiErrorMessage(err, 'Gagal menyinkronkan keputusan ke server.');
+  }
+  if (syncedRemote) {
+    const refreshed = await fetchClosureReportsWithBridge();
+    if (refreshed.online) {
+      return { reports: refreshed.reports, syncedRemote: true };
+    }
   }
   const { reports } = DestinationReportsRepo.resolveReport(reportId, decision, adminNotes);
-  return { reports, syncedRemote };
+  return { reports, syncedRemote, errorMessage };
 }
 
 export async function reopenClosedDestinationWithBridge(

@@ -227,6 +227,12 @@ class SavedDestinationModel {
   final String province;
   final bool isNewDestination;
   final String? approvedAtLabel;
+  final String description;
+  final String vehicleAccess;
+  final String trekkingLevel;
+  final String cellularSignal;
+  final String guideNeed;
+  final List<String> tips;
 
   const SavedDestinationModel({
     required this.id,
@@ -262,6 +268,12 @@ class SavedDestinationModel {
     this.province = 'Sumatera Barat',
     this.isNewDestination = false,
     this.approvedAtLabel,
+    this.description = '',
+    this.vehicleAccess = '',
+    this.trekkingLevel = '',
+    this.cellularSignal = '',
+    this.guideNeed = '',
+    this.tips = const [],
   });
 
   String get resolvedProposerName {
@@ -407,18 +419,103 @@ class SavedDestinationModel {
     final medan = json['medan_indicator'] is Map<String, dynamic>
         ? json['medan_indicator'] as Map<String, dynamic>
         : null;
-    final vehicleAccess = (medan?['vehicle_access'] ?? '').toString().trim();
-    final signalInfo = (medan?['cellular_signal'] ?? '').toString().trim();
-    final terrainNote = vehicleAccess.isNotEmpty
-        ? (signalInfo.isNotEmpty ? '$vehicleAccess • Sinyal: $signalInfo' : vehicleAccess)
-        : (description.isNotEmpty ? description : (local?.terrainNote ?? 'Akses jalan wisata Sumatera Barat.'));
+    final vehicleAccess = (medan?['vehicle_access'] ??
+            json['vehicle_access'] ??
+            '')
+        .toString()
+        .trim();
+    final trekkingLevel = (medan?['trekking_level'] ??
+            json['trekking_level'] ??
+            '')
+        .toString()
+        .trim();
+    final signalInfo = (medan?['cellular_signal'] ??
+            json['cellular_signal'] ??
+            '')
+        .toString()
+        .trim();
+    final guideNeed = (medan?['guide_need'] ??
+            json['guide_need'] ??
+            '')
+        .toString()
+        .trim();
+    final medanTerrainNote = (medan?['terrain_note'] ?? '').toString().trim();
+    final terrainNote = medanTerrainNote.isNotEmpty
+        ? medanTerrainNote
+        : (vehicleAccess.isNotEmpty
+            ? (signalInfo.isNotEmpty
+                ? '$vehicleAccess • Sinyal: $signalInfo'
+                : vehicleAccess)
+            : (local?.terrainNote ?? ''));
 
+    final List<String> backendFacilitiesList = <String>[];
+    final rawFacilitiesListJson =
+        medan?['facilities_list'] ?? json['facilities_list'];
+    if (rawFacilitiesListJson is List) {
+      for (final item in rawFacilitiesListJson) {
+        final text = item.toString().trim();
+        if (text.isNotEmpty && !backendFacilitiesList.contains(text)) {
+          backendFacilitiesList.add(text);
+        }
+      }
+    }
     final rawFacilities = (medan?['facilities'] ?? '').toString().trim();
-    final List<String> facilities = local != null && local.facilities.isNotEmpty
-        ? local.facilities
-        : (rawFacilities.isNotEmpty
-            ? rawFacilities.split(RegExp(r'[,&•]')).map((e) => e.trim()).where((e) => e.isNotEmpty).toList()
-            : const ['Area Parkir Resmi', 'Toilet & Musala', 'Warung UMKM Lokal']);
+    if (backendFacilitiesList.isEmpty && rawFacilities.isNotEmpty) {
+      for (final item in rawFacilities.split(RegExp(r'[,&•]'))) {
+        final text = item.trim();
+        if (text.isNotEmpty && !backendFacilitiesList.contains(text)) {
+          backendFacilitiesList.add(text);
+        }
+      }
+    }
+    final List<String> facilities = backendFacilitiesList.isNotEmpty
+        ? backendFacilitiesList
+        : (local != null && local.facilities.isNotEmpty
+            ? local.facilities
+            : const <String>[]);
+
+    final List<String> parsedTips = <String>[];
+    final rawTipsJson = json['tips'];
+    if (rawTipsJson is List) {
+      for (final item in rawTipsJson) {
+        if (item is Map<String, dynamic>) {
+          final content =
+              (item['content'] ?? item['title'] ?? '').toString().trim();
+          if (content.isNotEmpty && !parsedTips.contains(content)) {
+            parsedTips.add(content);
+          }
+        } else if (item is String && item.trim().isNotEmpty) {
+          final content = item.trim();
+          if (!parsedTips.contains(content)) {
+            parsedTips.add(content);
+          }
+        }
+      }
+    }
+    for (final extraKey in const ['tips_menjaga', 'tips_adat']) {
+      final rawVal = (json[extraKey] ?? '').toString().trim();
+      if (rawVal.isNotEmpty && !parsedTips.contains(rawVal)) {
+        parsedTips.add(rawVal);
+      }
+    }
+
+    final rawRating = (json['rating'] as num?)?.toDouble() ??
+        (json['avg_rating'] as num?)?.toDouble();
+    final rawReviewsCount = (json['reviews_count'] as num?)?.toInt() ??
+        (json['total_reviews'] as num?)?.toInt();
+    // Backend menyuntikkan placeholder default (rating=4.9, reviews_count=185
+    // + 2 ulasan template rev-<id>-01/02) pada destinasi baru yang sebenarnya
+    // belum memiliki ulasan nyata di /reviews.
+    final isBackendDefaultPlaceholder = local == null &&
+        rawReviewsCount == 185 &&
+        rawRating != null &&
+        (rawRating - 4.9).abs() < 0.01;
+    final resolvedReviewsCount = isBackendDefaultPlaceholder
+        ? 0
+        : (rawReviewsCount ?? (local?.reviewsCount ?? 0));
+    final resolvedRating = (isBackendDefaultPlaceholder || resolvedReviewsCount <= 0)
+        ? 0.0
+        : (rawRating ?? (local?.rating ?? 0.0));
 
     // Parse tarif resmi langsung dari database (official_tariffs)
     final rawTariffs = json['tariffs'] is List ? json['tariffs'] as List<dynamic> : const <dynamic>[];
@@ -512,8 +609,8 @@ class SavedDestinationModel {
           ? coverImage
           : (local?.imageUrl ?? _fallbackImageForType(natureType)),
       perdaRef: perdaRef,
-      rating: local?.rating ?? 4.8,
-      reviewsCount: local?.reviewsCount ?? 85,
+      rating: resolvedRating,
+      reviewsCount: resolvedReviewsCount,
       facilities: facilities,
       reviews: local?.reviews ?? const [],
       denahPoints: local?.denahPoints ??
@@ -548,6 +645,12 @@ class SavedDestinationModel {
       verificationStatus: verificationStatus,
       adminNotes: adminNotes,
       contributorName: contributorName,
+      description: description.trim(),
+      vehicleAccess: vehicleAccess,
+      trekkingLevel: trekkingLevel,
+      cellularSignal: signalInfo,
+      guideNeed: guideNeed,
+      tips: parsedTips,
     );
   }
 

@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../../../core/localization/app_locale.dart';
@@ -367,7 +367,7 @@ class _EditProfileScreenState extends State<EditProfileScreen>
     final chosen = await showIndonesiaRegionPickerSheet<IndonesiaProvince>(
       context,
       title: AppLocale.tr('Pilih Provinsi', 'Select Province'),
-      searchHint: AppLocale.tr('Cari nama provinsiâ€¦', 'Search provinceâ€¦'),
+      searchHint: AppLocale.tr('Cari nama provinsi…', 'Search province…'),
       items: list,
       selectedId: _selectedProvince.id,
       idOf: (p) => p.id,
@@ -405,7 +405,7 @@ class _EditProfileScreenState extends State<EditProfileScreen>
         'Pilih Kota / Kabupaten (${_selectedProvince.name})',
         'Select City / Regency (${_selectedProvince.name})',
       ),
-      searchHint: AppLocale.tr('Cari kota atau kabupatenâ€¦', 'Search city or regencyâ€¦'),
+      searchHint: AppLocale.tr('Cari kota atau kabupaten…', 'Search city or regency…'),
       items: list,
       selectedId: _selectedCity.id,
       idOf: (c) => c.id,
@@ -663,9 +663,9 @@ class _EditProfileScreenState extends State<EditProfileScreen>
     return InputDecoration(
       hintText: hintText,
       hintStyle: TextStyle(
-        fontSize: 16,
-        fontWeight: FontWeight.w500,
-        color: AppColors.muted.withValues(alpha: 0.55),
+        fontSize: 14.5,
+        fontWeight: FontWeight.w400,
+        color: AppColors.muted.withValues(alpha: 0.65),
       ),
       isDense: true,
       contentPadding: const EdgeInsets.only(top: 6, bottom: 10),
@@ -721,10 +721,10 @@ class _EditProfileScreenState extends State<EditProfileScreen>
         title: Text(
           AppLocale.tr('Ganti profil', 'Edit profile'),
           style: const TextStyle(
-            fontSize: 19.5,
-            fontWeight: FontWeight.w800,
+            fontSize: 18,
+            fontWeight: FontWeight.w700,
             color: AppColors.ink,
-            letterSpacing: -0.3,
+            letterSpacing: -0.25,
           ),
         ),
         actions: [
@@ -830,7 +830,7 @@ class _EditProfileScreenState extends State<EditProfileScreen>
                               'Add/change profile photo',
                             ),
                             style: const TextStyle(
-                              fontSize: 14,
+                              fontSize: 13.5,
                               fontWeight: FontWeight.w700,
                               color: AppColors.brush,
                               decoration: TextDecoration.underline,
@@ -850,8 +850,8 @@ class _EditProfileScreenState extends State<EditProfileScreen>
                 Text(
                   AppLocale.tr('Nama', 'Name'),
                   style: const TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
                     color: AppColors.muted,
                   ),
                 ),
@@ -861,10 +861,10 @@ class _EditProfileScreenState extends State<EditProfileScreen>
                   textCapitalization: TextCapitalization.words,
                   onChanged: (_) => setState(() {}),
                   style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w700,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
                     color: AppColors.ink,
-                    letterSpacing: -0.2,
+                    letterSpacing: -0.1,
                   ),
                   decoration: _underlineDecoration(
                     hintText: AppLocale.tr(
@@ -874,14 +874,14 @@ class _EditProfileScreenState extends State<EditProfileScreen>
                   ),
                 ),
 
-                const SizedBox(height: 24),
+                const SizedBox(height: 22),
 
                 // 3. NOMOR HP (PILL BENDERA +62 + INPUT + TERVERIFIKASI)
                 Text(
                   AppLocale.tr('Nomor HP', 'Phone number'),
                   style: const TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
                     color: AppColors.muted,
                   ),
                 ),
@@ -958,10 +958,10 @@ class _EditProfileScreenState extends State<EditProfileScreen>
                         ],
                         onChanged: (_) => setState(() {}),
                         style: const TextStyle(
-                          fontSize: 17.5,
-                          fontWeight: FontWeight.w700,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
                           color: AppColors.ink,
-                          letterSpacing: 0.2,
+                          letterSpacing: 0.15,
                           fontFeatures: [FontFeature.tabularFigures()],
                         ),
                         decoration: _underlineDecoration(
@@ -978,7 +978,7 @@ class _EditProfileScreenState extends State<EditProfileScreen>
                           Text(
                             AppLocale.tr('Terverifikasi', 'Verified'),
                             style: const TextStyle(
-                              fontSize: 12.5,
+                              fontSize: 12,
                               fontWeight: FontWeight.w600,
                               color: AppColors.brush,
                             ),
@@ -986,7 +986,7 @@ class _EditProfileScreenState extends State<EditProfileScreen>
                           const SizedBox(width: 4),
                           const Icon(
                             Icons.verified_rounded,
-                            size: 17,
+                            size: 16,
                             color: AppColors.success,
                           ),
                         ],
@@ -995,14 +995,14 @@ class _EditProfileScreenState extends State<EditProfileScreen>
                   ],
                 ),
 
-                const SizedBox(height: 24),
+                const SizedBox(height: 22),
 
-                // 4. EMAIL (OPSIONAL â€” TANPA BADGE TERVERIFIKASI)
+                // 4. EMAIL (OPSIONAL — TANPA BADGE TERVERIFIKASI)
                 Text(
                   AppLocale.tr('Email (Opsional)', 'Email (Optional)'),
                   style: const TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
                     color: AppColors.muted,
                   ),
                 ),
@@ -1011,8 +1011,8 @@ class _EditProfileScreenState extends State<EditProfileScreen>
                   controller: _emailCtrl,
                   keyboardType: TextInputType.emailAddress,
                   style: const TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w700,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
                     color: AppColors.ink,
                   ),
                   decoration: _underlineDecoration(
@@ -1025,23 +1025,24 @@ class _EditProfileScreenState extends State<EditProfileScreen>
                 const SizedBox(height: 6),
                 Text(
                   AppLocale.tr(
-                    'Opsional â€” untuk bukti transaksi & keamanan akun.',
-                    'Optional â€” for receipts & account security.',
+                    'Opsional — untuk bukti transaksi & keamanan akun.',
+                    'Optional — for receipts & account security.',
                   ),
                   style: const TextStyle(
-                    fontSize: 12,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w500,
                     color: AppColors.muted,
                   ),
                 ),
 
-                const SizedBox(height: 24),
+                const SizedBox(height: 22),
 
                 // 5. CARD KHUSUS KONTAK DARURAT SOS (MENONJOL & CEPAT DITEMUKAN)
                 _buildEmergencyContactCard(),
 
-                const SizedBox(height: 22),
+                const SizedBox(height: 20),
 
-                // 6. DETAIL LAINNYA (WILAYAH ASAL BERJENJANG â€” SMOOTH TANPA GLITCH)
+                // 6. DETAIL LAINNYA (WILAYAH ASAL BERJENJANG — SMOOTH TANPA GLITCH)
                 Material(
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(16),
@@ -1109,7 +1110,7 @@ class _EditProfileScreenState extends State<EditProfileScreen>
                             Text(
                               AppLocale.tr('Wilayah Asal', 'Home Region'),
                               style: const TextStyle(
-                                fontSize: 12.5,
+                                fontSize: 12,
                                 fontWeight: FontWeight.w700,
                                 color: AppColors.muted,
                               ),

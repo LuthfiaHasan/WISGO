@@ -1,7 +1,8 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import '../../../core/localization/app_locale.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/wisgo_destination_image.dart';
+import '../../../core/widgets/wisgo_status_notice.dart';
 import '../data/destination_repository.dart';
 import '../models/destination_model.dart';
 import 'sumbar_news_detail_screen.dart';
@@ -152,7 +153,7 @@ class _AllSumbarNewsScreenState extends State<AllSumbarNewsScreen> {
   }
 
   String _formatTime(String publishedAt) {
-    final cleaned = publishedAt.split('â€¢').first.trim();
+    final cleaned = publishedAt.split('•').first.trim();
     if (cleaned.isEmpty) return 'Hari ini';
     if (cleaned.contains('lalu') ||
         cleaned.toLowerCase().contains('hari ini') ||
@@ -378,58 +379,30 @@ class _AllSumbarNewsScreenState extends State<AllSumbarNewsScreen> {
           Expanded(
             child: filtered.isEmpty
                 ? Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(
-                            Icons.article_outlined,
-                            size: 44,
-                            color: AppColors.muted,
-                          ),
-                          const SizedBox(height: 10),
-                          Text(
-                            _selectedFilter == 'Info Admin WISGO'
-                                ? 'Belum ada info dari Admin WISGO'
-                                : 'Berita tidak ditemukan',
-                            style: const TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w800,
-                              color: AppColors.ink,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            _selectedFilter == 'Info Admin WISGO'
-                                ? 'Pengumuman atau info jalur resmi dari Admin WISGO akan tampil di sini setelah diinput.'
-                                : 'Coba ubah kata kunci pencarian atau pilih kategori Semua.',
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: AppColors.muted,
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          ElevatedButton(
-                            onPressed: () {
-                              _searchCtrl.clear();
-                              setState(() {
-                                _query = '';
-                                _selectedFilter = 'Semua';
-                              });
-                            },
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: AppColors.forest,
-                              foregroundColor: Colors.white,
-                              elevation: 0,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                            ),
-                            child: const Text('Tampilkan Semua Berita'),
-                          ),
-                        ],
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.all(20),
+                      child: WisgoStatusNoticeCard(
+                        variant: WisgoNoticeVariant.empty,
+                        badgeLabel: _selectedFilter == 'Info Admin WISGO'
+                            ? 'Belum Ada Info'
+                            : 'Tidak Ditemukan',
+                        icon: Icons.article_outlined,
+                        title: _selectedFilter == 'Info Admin WISGO'
+                            ? 'Belum Ada Info dari Admin WISGO'
+                            : 'Berita Tidak Ditemukan',
+                        message: _selectedFilter == 'Info Admin WISGO'
+                            ? 'Pengumuman atau info jalur resmi dari Admin WISGO akan tampil di sini setelah dipublikasikan.'
+                            : 'Coba ubah kata kunci pencarian atau pilih kategori Semua untuk melihat berita terkini.',
+                        primaryActionLabel: 'Tampilkan Semua Berita',
+                        onPrimaryAction: () {
+                          _searchCtrl.clear();
+                          setState(() {
+                            _query = '';
+                            _selectedFilter = 'Semua';
+                          });
+                        },
+                        secondaryActionLabel: 'Muat Ulang',
+                        onSecondaryAction: () => _loadLiveNews(refresh: true),
                       ),
                     ),
                   )
@@ -516,7 +489,7 @@ class _AllSumbarNewsScreenState extends State<AllSumbarNewsScreen> {
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: Text(
-                        'TERKINI â€¢ $portalLabel',
+                        'TERKINI • $portalLabel',
                         style: const TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w800,
@@ -546,7 +519,7 @@ class _AllSumbarNewsScreenState extends State<AllSumbarNewsScreen> {
                               borderRadius: BorderRadius.circular(7),
                             ),
                             child: Text(
-                              '${article.category} â€¢ ${article.severity}',
+                              '${article.category} • ${article.severity}',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
@@ -613,7 +586,7 @@ class _AllSumbarNewsScreenState extends State<AllSumbarNewsScreen> {
                           ),
                         ),
                         const Text(
-                          'Baca selengkapnya â†’',
+                          'Baca selengkapnya →',
                           style: TextStyle(
                             fontSize: 11.5,
                             fontWeight: FontWeight.w800,
@@ -701,7 +674,7 @@ class _AllSumbarNewsScreenState extends State<AllSumbarNewsScreen> {
                             ),
                           ),
                           Text(
-                            '$portalLabel â€¢ ${_formatTime(article.publishedAt)}',
+                            '$portalLabel • ${_formatTime(article.publishedAt)}',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(

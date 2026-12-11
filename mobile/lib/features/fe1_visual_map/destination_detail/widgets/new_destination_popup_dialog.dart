@@ -1,11 +1,11 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import '../../../../core/localization/app_locale.dart';
 import '../../../../core/services/new_destination_alert_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/wisgo_destination_image.dart';
 
 /// Pop-up pengumuman otomatis saat ada lokasi wisata baru yang disetujui Admin
-/// dan cocok dengan radius GPS â‰¤ 100 km atau wilayah Provinsi pengguna.
+/// dan cocok dengan radius GPS ≤ 100 km atau wilayah Provinsi pengguna.
 ///
 /// Mengikuti gaya **Poster Foto Full-Bleed** WISGO (tanpa QR/barcode):
 /// - Proporsi kartu *soft-portrait* (`~4:5`) agar tetap bagus & proporsional baik
@@ -19,11 +19,13 @@ Future<void> showNewDestinationPopupDialog(
   VoidCallback? onSharePosterPressed,
   bool initialIsSaved = false,
   Future<bool> Function()? onToggleBookmark,
+  double? userDistanceKm,
+  double maxRadiusKm = 100.0,
 }) {
-  final distKm =
+  final distKm = userDistanceKm ??
       NewDestinationAlertService.instance.distanceFromCurrentUserKm(announcement);
-  final regionText = distKm != null && distKm <= 100
-      ? '${announcement.regency}, ${announcement.provinceName} â€¢ ${distKm.toStringAsFixed(0)} km'
+  final regionText = distKm != null && distKm > 0 && distKm <= maxRadiusKm
+      ? '${announcement.regency}, ${announcement.provinceName} • ${distKm.toStringAsFixed(0)} km'
       : '${announcement.regency}, ${announcement.provinceName}';
 
   bool isSaved = initialIsSaved;
@@ -267,15 +269,19 @@ Future<void> showNewDestinationPopupDialog(
                                 // Rating & Tarif Resmi 1 baris
                                 Row(
                                   children: [
-                                    const Icon(
-                                      Icons.star_rounded,
-                                      color: Color(0xFFFBBF24),
-                                      size: 14,
-                                    ),
-                                    const SizedBox(width: 4),
+                                    if (announcement.rating > 0) ...[
+                                      const Icon(
+                                        Icons.star_rounded,
+                                        color: Color(0xFFFBBF24),
+                                        size: 14,
+                                      ),
+                                      const SizedBox(width: 4),
+                                    ],
                                     Expanded(
                                       child: Text(
-                                        '${announcement.rating.toStringAsFixed(1)} â€¢ Tiket ${announcement.ticketLabel}',
+                                        announcement.rating > 0
+                                            ? '${announcement.rating.toStringAsFixed(1)} • Tiket ${announcement.ticketLabel}'
+                                            : 'Baru • Tiket ${announcement.ticketLabel}',
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: const TextStyle(
@@ -307,7 +313,7 @@ Future<void> showNewDestinationPopupDialog(
                       ),
                     ),
 
-                    // 2. FOOTER HIJAU HUTAN KHAS POSTER WISGO (TANPA QR/BARCODE â€” BERISI AKSI CEPAT)
+                    // 2. FOOTER HIJAU HUTAN KHAS POSTER WISGO (TANPA QR/BARCODE — BERISI AKSI CEPAT)
                     Container(
                       color: const Color(0xFF103424),
                       padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),

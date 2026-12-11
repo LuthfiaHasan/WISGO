@@ -243,6 +243,19 @@ void main() {
         find.byKey(const Key('field_tips_adat')),
         'Berpakaian sopan dan minta izin warga sekitar.',
       );
+
+      final trekDropdown = find.byKey(const Key('dropdown_trekking_level'));
+      if (trekDropdown.evaluate().isNotEmpty) {
+        await tester.ensureVisible(trekDropdown);
+        await tester.pumpAndSettle();
+        await tester.tap(trekDropdown);
+        await tester.pumpAndSettle();
+        final sedangOpt = find.text('Sedang').last;
+        await tester.ensureVisible(sedangOpt);
+        await tester.pumpAndSettle();
+        await tester.tap(sedangOpt);
+        await tester.pumpAndSettle();
+      }
     }
 
     testWidgets('sends POST /destinations/hidden-gem and pops on success', (tester) async {
@@ -457,7 +470,9 @@ void main() {
 
         bool httpCalled = false;
         ApiClient.testHttpClient = MockClient((request) async {
-          httpCalled = true;
+          if (request.method == 'POST') {
+            httpCalled = true;
+          }
           return http.Response('{}', 200);
         });
 
@@ -708,6 +723,152 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.byType(ReviewPhotoImage), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'dynamically loads requires_trekking categories: hides Level Jalur for Kuliner and requires it for Gunung & Pendakian',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(800, 1600));
+        const user = UserProfile(
+          id: 'usr-fauzi-99',
+          phoneNumber: '+62 811-2233-4455',
+          fullName: 'Ahmad Fauzi',
+          role: 'tourist',
+        );
+        ApiConfig.setAuthSession(token: 'mock-jwt', user: user);
+
+        http.Request? capturedPost;
+        ApiClient.testHttpClient = MockClient((request) async {
+          if (request.method == 'GET' && request.url.path == '/api/v1/categories') {
+            return http.Response(
+              jsonEncode({
+                'status': 'success',
+                'total': 6,
+                'categories': [
+                  {'id': 'cat-hidden-gem', 'name': 'Hidden Gem', 'slug': 'hidden-gem', 'requires_trekking': true},
+                  {'id': 'cat-alam-geopark', 'name': 'Alam & Geopark', 'slug': 'alam-geopark', 'requires_trekking': true},
+                  {'id': 'cat-budaya-nagari', 'name': 'Budaya & Nagari', 'slug': 'budaya-nagari', 'requires_trekking': false},
+                  {'id': 'cat-religi', 'name': 'Religi', 'slug': 'religi', 'requires_trekking': false},
+                  {'id': 'cat-kuliner', 'name': 'Kuliner', 'slug': 'kuliner', 'requires_trekking': false},
+                  {'id': 'cat-gunung-pendakian', 'name': 'Gunung & Pendakian', 'slug': 'gunung-pendakian', 'requires_trekking': true},
+                ],
+              }),
+              200,
+              headers: {'content-type': 'application/json'},
+            );
+          }
+          if (request.method == 'POST' &&
+              request.url.path == '/api/v1/destinations/upload-photo') {
+            return http.Response(
+              jsonEncode({
+                'status': 'success',
+                'data': {'url': 'https://cdn.wisgo.id/uploads/gunung.png'},
+              }),
+              201,
+              headers: {'content-type': 'application/json'},
+            );
+          }
+          if (request.method == 'POST') {
+            capturedPost = request;
+            return http.Response(
+              jsonEncode({
+                'status': 'success',
+                'message': 'OK',
+                'data': {'id': 'dest-ctx-1'},
+              }),
+              201,
+              headers: {'content-type': 'application/json'},
+            );
+          }
+          return http.Response(
+            jsonEncode({'status': 'success', 'total': 0, 'destinations': []}),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        });
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: UsulDestinasiSheet(
+                onDetectGps: () async => (lat: -0.3810, lng: 100.4740),
+                onPickCoverImageBytes: (_) async => validPngBytes,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // 1. Kategori dinamis "Gunung & Pendakian" dari backend langsung tampil
+        expect(find.text('Gunung & Pendakian'), findsOneWidget);
+
+        // 2. Pilih Kuliner (requires_trekking=false) -> Level Jalur disembunyikan
+        await tester.tap(find.text('Kuliner'));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('dropdown_trekking_level')), findsNothing);
+
+        // 3. Pilih Gunung & Pendakian (requires_trekking=true) -> Level Jalur muncul & wajib dipilih
+        await tester.tap(find.text('Gunung & Pendakian'));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('dropdown_trekking_level')), findsOneWidget);
+
+        // Isi semua field wajib KECUALI Level Jalur -> harus diblokir validasi klien
+        await tester.enterText(
+          find.byKey(const Key('field_dest_name')),
+          'Puncak Gunung Marapi Utara',
+        );
+        await tester.enterText(
+          find.byKey(const Key('field_dest_desc')),
+          'Jalur pendakian puncak gunung berapi Sumatera Barat.',
+        );
+        final gpsBtn = find.byKey(const Key('btn_detect_gps'));
+        await tester.ensureVisible(gpsBtn);
+        await tester.pumpAndSettle();
+        await tester.tap(gpsBtn);
+        await tester.pumpAndSettle();
+
+        final photoBtn = find.byKey(const Key('btn_pick_cover_gallery'));
+        await tester.ensureVisible(photoBtn);
+        await tester.pumpAndSettle();
+        await tester.tap(photoBtn);
+        await tester.pumpAndSettle();
+
+        final tipsField = find.byKey(const Key('field_tips_menjaga'));
+        await tester.ensureVisible(tipsField);
+        await tester.pumpAndSettle();
+        await tester.enterText(tipsField, 'Bawa turun sampah dan patuhi posko.');
+
+        final submitButton = find.byKey(const Key('btn_submit_proposal'));
+        await tester.ensureVisible(submitButton);
+        await tester.pumpAndSettle();
+        await tester.tap(submitButton);
+        await tester.pumpAndSettle();
+
+        expect(capturedPost, isNull);
+        expect(find.textContaining('Level Jalur wajib dipilih'), findsWidgets);
+
+        // 4. Pilih 'Curam / Ekstrem' lalu submit -> terkirim dengan category & trekking_level akurat
+        final trekDropdown = find.byKey(const Key('dropdown_trekking_level'));
+        await tester.ensureVisible(trekDropdown);
+        await tester.pumpAndSettle();
+        await tester.tap(trekDropdown);
+        await tester.pumpAndSettle();
+        final extOpt = find.text('Curam / Ekstrem').last;
+        await tester.ensureVisible(extOpt);
+        await tester.pumpAndSettle();
+        await tester.tap(extOpt);
+        await tester.pumpAndSettle();
+
+        await tester.ensureVisible(submitButton);
+        await tester.pumpAndSettle();
+        await tester.tap(submitButton);
+        await tester.pumpAndSettle();
+
+        expect(capturedPost, isNotNull);
+        final payload = jsonDecode(capturedPost!.body) as Map<String, dynamic>;
+        expect(payload['category'], equals('Gunung & Pendakian'));
+        expect(payload['trekking_level'], equals('Curam / Ekstrem'));
       },
     );
   });

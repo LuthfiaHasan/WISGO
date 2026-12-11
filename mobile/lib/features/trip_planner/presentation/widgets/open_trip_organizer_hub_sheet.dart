@@ -861,7 +861,7 @@ class _OpenTripOrganizerHubSheetState extends State<OpenTripOrganizerHubSheet> {
                                       },
                                       icon: const Icon(Icons.people_alt_rounded, size: 15),
                                       label: Text(
-                                        'Peserta (${trip.participants.length})',
+                                        'Peserta (${trip.effectiveParticipantCount})',
                                         style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
                                       ),
                                       style: OutlinedButton.styleFrom(

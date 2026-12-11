@@ -36,18 +36,27 @@ import {
   DEFAULT_NOTIFY_RADIUS_KM,
   SaveDestinationOptions,
   deleteSubmissionDestinationAdmin,
+  fetchAdminCategoriesWithBridge,
   fetchDiscoveryRadiusSetting,
   resolveGoogleMapsUrl,
   updateSubmissionDestinationAdmin,
 } from '../services/api';
 import { DiscoveryRadiusControl } from '../components/DiscoveryRadiusControl';
 import {
+  CANONICAL_TREKKING_LEVELS,
+  CELLULAR_SIGNAL_OPTIONS,
   DEFAULT_CHECKIN_RADIUS_M,
   OFFLINE_MAP_RADIUS_PRESETS,
   SUMBAR_REGENCIES,
   getCategorySvgPath,
   getRecommendedPointsForDifficulty,
+  inferDefaultRequiresTrekking,
   inferDifficultyFromTrekking,
+  normalizeCanonicalTrekkingLevel,
+  normalizeCellularSignal,
+  normalizeGuideNeed,
+  parseFacilitiesListFromText,
+  resolveSafeCategoryIconUrl,
   summarizeFacilitiesList,
   toDestinationSlug,
 } from '../data/mockDestinations';
@@ -70,6 +79,7 @@ import { MultiImageGalleryUploader } from '../components/MultiImageGalleryUpload
 import { MinangDictionarySubTab } from '../components/MinangDictionarySubTab';
 import { UgcSubmissionsSubTab } from '../components/UgcSubmissionsSubTab';
 import { TouristReviewsSubTab } from '../components/TouristReviewsSubTab';
+import { DestinationSubTabTarget } from '../components/AdminNotificationBell';
 
 interface DestinationsPageProps {
   destinations: Destination[];
@@ -86,6 +96,10 @@ interface DestinationsPageProps {
     toastMessage: string
   ) => Promise<void> | void;
   showToast?: (message: string, type?: 'success' | 'info' | 'warning' | 'error') => void;
+  subTabRequest?: { tab: DestinationSubTabTarget; seq: number } | null;
+  livePendingSubmissionsCount?: number;
+  livePendingClosureCount?: number;
+  onInboxChanged?: () => void;
 }
 
 type SortColumn = 'name' | 'city_regency' | 'checkin_radius';
@@ -135,6 +149,10 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
   onSaveDestination,
   onDeleteDestination,
   showToast = () => { },
+  subTabRequest,
+  livePendingSubmissionsCount,
+  livePendingClosureCount,
+  onInboxChanged,
 }) => {
   const [activeSubTab, setActiveSubTab] = useState<DestinationsSubTab>('directory');
   const [searchQuery, setSearchQuery] = useState('');
@@ -162,6 +180,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
   const [resolvingMapsUrl, setResolvingMapsUrl] = useState<boolean>(false);
   const [locatingGps, setLocatingGps] = useState<boolean>(false);
   const [viewingDest, setViewingDest] = useState<Destination | null>(null);
+  const [viewingOrigin, setViewingOrigin] = useState<'directory' | 'submission'>('directory');
   const [deletingDest, setDeletingDest] = useState<Destination | null>(null);
   const [editingOrigin, setEditingOrigin] = useState<'directory' | 'submission'>('directory');
   const [deletingOrigin, setDeletingOrigin] = useState<'directory' | 'submission'>('directory');
@@ -194,13 +213,24 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
     if (!Number.isFinite(diffMs) || diffMs <= 0) return 0;
     return Math.ceil(diffMs / (24 * 60 * 60 * 1000));
   };
-  const pendingClosureCount = useMemo(
+  const localPendingClosureCount = useMemo(
     () =>
       DestinationReportsRepo.getAll().filter(
         (r) => r.status === 'pending' || r.status === 'PENDING_REVIEW'
       ).length,
     [destinations, activeSubTab]
   );
+  const pendingClosureCount =
+    typeof livePendingClosureCount === 'number'
+      ? livePendingClosureCount
+      : localPendingClosureCount;
+  const pendingSubmissionsCount =
+    typeof livePendingSubmissionsCount === 'number' ? livePendingSubmissionsCount : 0;
+
+  useEffect(() => {
+    if (!subTabRequest) return;
+    setActiveSubTab(subTabRequest.tab);
+  }, [subTabRequest]);
 
   const resolveCategoryIcon = (categoryId?: string, categoryName?: string): string => {
     const matched = destCategories.find(
@@ -208,7 +238,28 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
         (categoryId && c.id === categoryId) ||
         (categoryName && c.name.toLowerCase() === categoryName.trim().toLowerCase())
     );
-    return matched?.icon_url || getCategorySvgPath(categoryName);
+    return resolveSafeCategoryIconUrl(matched?.icon_url, categoryName || matched?.name);
+  };
+
+  const activeDestCategories = useMemo(
+    () => destCategories.filter((c) => c.is_active !== false),
+    [destCategories]
+  );
+
+  const resolveCategoryRecord = (categoryId?: string, categoryName?: string): Category | undefined => {
+    return destCategories.find(
+      (c) =>
+        (categoryId && c.id === categoryId) ||
+        (categoryName && c.name.toLowerCase() === categoryName.trim().toLowerCase())
+    );
+  };
+
+  const resolveCategoryRequiresTrekking = (categoryId?: string, categoryName?: string): boolean => {
+    const matched = resolveCategoryRecord(categoryId, categoryName);
+    if (matched && typeof matched.requires_trekking === 'boolean') {
+      return matched.requires_trekking;
+    }
+    return inferDefaultRequiresTrekking(categoryName || matched?.name || matched?.slug);
   };
 
   const renderPointsBadge = (dest: Destination) => {
@@ -224,6 +275,18 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
   const editorDialogRef = useRef<HTMLDialogElement>(null);
   const detailDialogRef = useRef<HTMLDialogElement>(null);
   const deleteDialogRef = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    let active = true;
+    void fetchAdminCategoriesWithBridge(true).then((res) => {
+      if (active && res.categories.length > 0) {
+        setDestCategories(res.categories);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (activeSubTab !== 'directory') return;
@@ -545,7 +608,8 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
     setMapsPasteStatus(null);
     const defaultLat = -0.3056;
     const defaultLng = 100.3692;
-    const firstCat = destCategories[0];
+    const firstCat = activeDestCategories[0] || destCategories[0];
+    const firstRequiresTrekking = resolveCategoryRequiresTrekking(firstCat?.id, firstCat?.name);
     const defaultIcon = resolveDestinationIconItem(
       getDefaultIconKeyForCategory(firstCat?.name || 'Gunung & Alam')
     );
@@ -583,7 +647,8 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
         id: `med-${newId}`,
         destination_id: newId,
         vehicle_access: 'Motor, Mobil Pribadi',
-        trekking_level: 'Mudah (Datar)',
+        trekking_level: firstRequiresTrekking ? 'Datar / Mudah' : '',
+        cellular_signal: '4G Kuat',
         facilities_list: defaultFacilities,
         facilities: summarizeFacilitiesList(defaultFacilities),
         guide_need: 'Mandiri',
@@ -614,28 +679,46 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
     setEditorError('');
     setMapsPasteInput('');
     setMapsPasteStatus(null);
-    const matchedCat =
-      destCategories.find(
-        (c) =>
-          c.id === dest.category_id ||
-          c.name.toLowerCase() === (dest.category || '').toLowerCase()
-      ) || destCategories[0];
+    const exactCat = destCategories.find(
+      (c) =>
+        (dest.category_id && c.id === dest.category_id) ||
+        (dest.category && c.name.toLowerCase() === dest.category.trim().toLowerCase())
+    );
+    const resolvedCategoryName =
+      exactCat?.name || dest.category || activeDestCategories[0]?.name || 'Gunung & Alam';
+    const resolvedCategoryId =
+      exactCat?.id || dest.category_id || activeDestCategories[0]?.id || 'cat-alam-geopark';
+    const catRequiresTrekking = resolveCategoryRequiresTrekking(
+      resolvedCategoryId,
+      resolvedCategoryName
+    );
+    const initialTrekkingLevel = catRequiresTrekking
+      ? normalizeCanonicalTrekkingLevel(dest.medan_indicator?.trekking_level)
+      : '';
     const resolvedDiff =
       dest.difficulty ||
-      inferDifficultyFromTrekking(dest.medan_indicator?.trekking_level, dest.is_hidden_gem);
+      inferDifficultyFromTrekking(initialTrekkingLevel, dest.is_hidden_gem);
     const resolvedIcon = resolveDestinationIconItem(
       dest.icon_key,
-      matchedCat?.name || dest.category,
+      resolvedCategoryName,
       dest.name
     );
     const rules = dest.tips && dest.tips.length > 0 ? dest.tips : dest.aturan_destinasi || [];
-    const existingFacilitiesList = Array.isArray(dest.medan_indicator?.facilities_list)
-      ? dest.medan_indicator.facilities_list
-      : [];
+    const existingFacilitiesList =
+      Array.isArray(dest.medan_indicator?.facilities_list) &&
+      dest.medan_indicator.facilities_list.length > 0
+        ? dest.medan_indicator.facilities_list
+        : parseFacilitiesListFromText(
+            dest.medan_indicator?.facilities,
+            masterFacilities.map((f) => f.name)
+          );
+    const resolvedCellularSignal =
+      normalizeCellularSignal(dest.medan_indicator?.cellular_signal) || '4G Kuat';
+    const resolvedGuideNeed = normalizeGuideNeed(dest.medan_indicator?.guide_need);
     setEditingDest({
       ...dest,
-      category: matchedCat?.name || dest.category,
-      category_id: matchedCat?.id || dest.category_id,
+      category: resolvedCategoryName,
+      category_id: resolvedCategoryId,
       icon_key: resolvedIcon.key,
       icon_asset: resolvedIcon.mobileAssetPath,
       difficulty: resolvedDiff,
@@ -648,13 +731,14 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
         id: dest.medan_indicator?.id || `med-${dest.id}`,
         destination_id: dest.id,
         vehicle_access: dest.medan_indicator?.vehicle_access || 'Mobil OK',
-        trekking_level: dest.medan_indicator?.trekking_level || 'Mudah (Datar)',
+        trekking_level: initialTrekkingLevel,
+        cellular_signal: resolvedCellularSignal,
         facilities_list: existingFacilitiesList,
         facilities:
           existingFacilitiesList.length > 0
             ? summarizeFacilitiesList(existingFacilitiesList)
             : dest.medan_indicator?.facilities || 'Belum Ada',
-        guide_need: dest.medan_indicator?.guide_need || 'Mandiri',
+        guide_need: resolvedGuideNeed,
         terrain_note:
           dest.medan_indicator?.terrain_note ||
           dest.medan_indicator?.readiness_notes ||
@@ -692,9 +776,16 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
 
   const isStepBComplete = (dest: Destination | null): boolean => {
     if (!dest) return false;
+    const requiresTrekking = resolveCategoryRequiresTrekking(dest.category_id, dest.category);
+    const normalizedTrekking = normalizeCanonicalTrekkingLevel(
+      dest.medan_indicator?.trekking_level
+    );
+    const trekkingValid =
+      !requiresTrekking ||
+      (CANONICAL_TREKKING_LEVELS as readonly string[]).includes(normalizedTrekking);
     return Boolean(
       dest.medan_indicator?.vehicle_access &&
-        dest.medan_indicator?.trekking_level &&
+        trekkingValid &&
         dest.medan_indicator?.facilities &&
         dest.medan_indicator?.guide_need
     );
@@ -765,18 +856,35 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
     }
     setEditorError('');
 
-    const matchedCat =
-      destCategories.find(
-        (c) =>
-          c.id === editingDest.category_id ||
-          c.name.toLowerCase() === (editingDest.category || '').toLowerCase()
-      ) || destCategories[0];
+    const exactCat = destCategories.find(
+      (c) =>
+        (editingDest.category_id && c.id === editingDest.category_id) ||
+        (editingDest.category && c.name.toLowerCase() === editingDest.category.trim().toLowerCase())
+    );
+    const finalCategoryName =
+      exactCat?.name || editingDest.category || activeDestCategories[0]?.name || 'Gunung & Alam';
+    const finalCategoryId =
+      exactCat?.id || editingDest.category_id || activeDestCategories[0]?.id || 'cat-alam-geopark';
+    const requiresTrekking = resolveCategoryRequiresTrekking(
+      finalCategoryId,
+      finalCategoryName
+    );
+    const normalizedTrekking = requiresTrekking
+      ? normalizeCanonicalTrekkingLevel(editingDest.medan_indicator?.trekking_level)
+      : '';
+    if (
+      requiresTrekking &&
+      !(CANONICAL_TREKKING_LEVELS as readonly string[]).includes(normalizedTrekking)
+    ) {
+      setEditorTab('B');
+      const msg = `Tingkat Kesulitan Trekking wajib dipilih (Datar / Mudah, Sedang, atau Curam / Ekstrem) untuk kategori "${finalCategoryName}".`;
+      setEditorError(msg);
+      showToast?.(msg, 'warning');
+      return;
+    }
     const resolvedDiff =
       editingDest.difficulty ||
-      inferDifficultyFromTrekking(
-        editingDest.medan_indicator?.trekking_level,
-        editingDest.is_hidden_gem
-      );
+      inferDifficultyFromTrekking(normalizedTrekking, editingDest.is_hidden_gem);
     const highlightUntilIso = editingDest.is_new_highlight
       ? editingDest.new_until && !isNewDest && new Date(editingDest.new_until).getTime() > Date.now()
         ? editingDest.new_until
@@ -801,8 +909,8 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
     const finalDest: Destination = {
       ...editingDest,
       cover_image: coverImage,
-      category: matchedCat?.name || editingDest.category,
-      category_id: matchedCat?.id || editingDest.category_id,
+      category: finalCategoryName,
+      category_id: finalCategoryId,
       province: editingDest.province || 'Sumatera Barat',
       province_code: editingDest.province_code || '13',
       operational_status: editingDest.operational_status || 'active',
@@ -822,6 +930,10 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
       medan_indicator: editingDest.medan_indicator
         ? {
             ...editingDest.medan_indicator,
+            trekking_level: requiresTrekking ? normalizedTrekking : '',
+            cellular_signal:
+              normalizeCellularSignal(editingDest.medan_indicator.cellular_signal) || '4G Kuat',
+            guide_need: normalizeGuideNeed(editingDest.medan_indicator.guide_need),
             facilities_list: finalFacilitiesList,
             facilities: summarizeFacilitiesList(finalFacilitiesList),
           }
@@ -966,7 +1078,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                 className="min-h-[40px] px-3.5 py-2 rounded-xl bg-white border border-[#234B24]/20 hover:bg-[#F6F3EC] text-[#234B24] font-bold text-xs flex items-center gap-2 shadow-sm transition duration-200"
               >
                 <FolderKanban className="w-3.5 h-3.5 text-[#234B24]" aria-hidden="true" />
-                <span>Master Kategori ({destCategories.length})</span>
+                <span>Master Kategori ({activeDestCategories.length})</span>
               </button>
               <button
                 type="button"
@@ -1005,6 +1117,8 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
               key: 'ugc_submissions',
               label: 'Usulan Destinasi',
               icon: <img src="/assets/icons/ikon-kategori/cat_usul.png" alt="" className="w-4 h-4 object-contain shrink-0" />,
+              count: pendingSubmissionsCount,
+              highlight: pendingSubmissionsCount > 0 ? ('danger' as const) : ('none' as const),
             },
             { key: 'reviews_moderation', label: 'Ulasan Wisatawan', icon: <MessageSquare className="w-3.5 h-3.5" /> },
             {
@@ -1053,7 +1167,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                   {stats.total}
                 </span>
                 <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#1E9E5A]/15 text-[#1E9E5A]">
-                  {destCategories.length} Kategori
+                  {activeDestCategories.length} Kategori
                 </span>
               </div>
               <p className="mt-1 text-xs text-[#4A5248]">
@@ -1182,7 +1296,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                   className="w-full min-h-[48px] px-3.5 py-2.5 rounded-2xl bg-[#F6F3EC] border border-[#CFD8BE] text-xs font-bold text-[#1B1F1A]"
                 >
                   <option value="Semua Kategori">Semua Kategori</option>
-                  {destCategories.map((cat) => (
+                  {activeDestCategories.map((cat) => (
                     <option key={cat.id} value={cat.name}>
                       {cat.name}
                     </option>
@@ -1436,14 +1550,26 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                               />
                               {medan.vehicle_access}
                             </span>
-                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#F6F3EC] border border-[#CFD8BE] font-semibold text-[#1B1F1A]">
-                              <img
-                                src="/assets/icons/ikon-fasilitas/fac_trekking.png"
-                                alt=""
-                                className="w-4 h-4 object-contain shrink-0"
-                              />
-                              {medan.trekking_level}
-                            </span>
+                            {medan.trekking_level && medan.trekking_level.trim() && (
+                              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#F6F3EC] border border-[#CFD8BE] font-semibold text-[#1B1F1A]">
+                                <img
+                                  src="/assets/icons/ikon-fasilitas/fac_trekking.png"
+                                  alt=""
+                                  className="w-4 h-4 object-contain shrink-0"
+                                />
+                                {medan.trekking_level}
+                              </span>
+                            )}
+                            {medan.cellular_signal && medan.cellular_signal.trim() && (
+                              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#F6F3EC] border border-[#CFD8BE] font-semibold text-[#1B1F1A]">
+                                <img
+                                  src="/assets/icons/ikon-detail/det_sinyal.png"
+                                  alt=""
+                                  className="w-4 h-4 object-contain shrink-0"
+                                />
+                                {medan.cellular_signal}
+                              </span>
+                            )}
                             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#F6F3EC] text-[#4A5248] font-medium">
                               <img
                                 src="/assets/icons/ikon-fasilitas/fac_gazebo.png"
@@ -1488,7 +1614,10 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                         <div className="inline-flex items-center gap-1.5 justify-end">
                           <button
                             type="button"
-                            onClick={() => setViewingDest(dest)}
+                            onClick={() => {
+                              setViewingOrigin('directory');
+                              setViewingDest(dest);
+                            }}
                             className="min-h-[36px] px-3 py-1.5 rounded-xl bg-stone-50 hover:bg-[#234B24]/8 text-[#234B24] border border-[#234B24]/12 font-bold text-xs inline-flex items-center gap-1.5 transition"
                           >
                             <Eye className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1542,16 +1671,27 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
       {activeSubTab === 'closure_reports' && (
         <DestinationReportsSubTab
           destinations={destinations}
-          onRefreshDestinations={onRefresh}
+          onRefreshDestinations={() => {
+            onRefresh();
+            onInboxChanged?.();
+          }}
+          onInboxChanged={onInboxChanged}
           showToast={showToast}
         />
       )}
 
       {activeSubTab === 'ugc_submissions' && (
         <UgcSubmissionsSubTab
-          onRefreshDestinations={onRefresh}
+          onRefreshDestinations={() => {
+            onRefresh();
+            onInboxChanged?.();
+          }}
+          onInboxChanged={onInboxChanged}
           onEditSubmission={(dest) => handleOpenEditModal(dest, 'submission')}
-          onViewSubmission={(dest) => setViewingDest(dest)}
+          onViewSubmission={(dest) => {
+            setViewingOrigin('submission');
+            setViewingDest(dest);
+          }}
           onDeleteSubmission={(dest) => {
             setDeletingOrigin('submission');
             setDeletingDest(dest);
@@ -1713,47 +1853,103 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                           <img
                             src={resolveCategoryIcon(editingDest.category_id, editingDest.category)}
                             alt={editingDest.category}
+                            onError={(e) => {
+                              const fallback = getCategorySvgPath(editingDest.category);
+                              if (e.currentTarget.src !== window.location.origin + fallback) {
+                                e.currentTarget.src = fallback;
+                              }
+                            }}
                             className="w-full h-full object-contain"
                           />
                         </div>
-                        <select
-                          id="dest-category"
-                          value={
-                            destCategories.find(
-                              (c) =>
-                                c.id === editingDest.category_id ||
-                                c.name.toLowerCase() === (editingDest.category || '').toLowerCase()
-                            )?.id ||
-                            destCategories[0]?.id ||
-                            ''
-                          }
-                          onChange={(e) => {
-                            const picked = destCategories.find((c) => c.id === e.target.value);
-                            if (!picked) return;
-                            const smartIcon = resolveDestinationIconItem(
-                              getDefaultIconKeyForCategory(picked.name, editingDest.name)
-                            );
-                            setEditingDest({
-                              ...editingDest,
-                              category: picked.name,
-                              category_id: picked.id,
-                              icon_key: isNewDest ? smartIcon.key : editingDest.icon_key || smartIcon.key,
-                              icon_asset: isNewDest
-                                ? smartIcon.mobileAssetPath
-                                : editingDest.icon_asset || smartIcon.mobileAssetPath,
-                              is_hidden_gem:
-                                picked.name === 'Hidden Gem' ? true : editingDest.is_hidden_gem,
-                            });
-                          }}
-                          className="flex-1 min-w-0 min-h-[48px] px-3.5 py-2.5 rounded-2xl bg-white border border-[#767676] text-sm font-semibold"
-                        >
-                          {destCategories.map((cat) => (
-                            <option key={cat.id} value={cat.id}>
-                              {cat.name}
-                            </option>
-                          ))}
-                        </select>
+                        {(() => {
+                          const matchedOption = destCategories.find(
+                            (c) =>
+                              c.id === editingDest.category_id ||
+                              c.name.toLowerCase() === (editingDest.category || '').toLowerCase()
+                          );
+                          const customOptionValue = !matchedOption && editingDest.category
+                            ? editingDest.category_id || `custom:${editingDest.category}`
+                            : null;
+                          return (
+                            <select
+                              id="dest-category"
+                              value={
+                                matchedOption?.id ||
+                                customOptionValue ||
+                                activeDestCategories[0]?.id ||
+                                destCategories[0]?.id ||
+                                ''
+                              }
+                              onChange={(e) => {
+                                const picked = destCategories.find((c) => c.id === e.target.value);
+                                if (!picked) return;
+                                const smartIcon = resolveDestinationIconItem(
+                                  getDefaultIconKeyForCategory(picked.name, editingDest.name)
+                                );
+                                const pickedRequiresTrekking = resolveCategoryRequiresTrekking(
+                                  picked.id,
+                                  picked.name
+                                );
+                                const prevTrekking = normalizeCanonicalTrekkingLevel(
+                                  editingDest.medan_indicator?.trekking_level
+                                );
+                                const nextTrekking = pickedRequiresTrekking
+                                  ? (CANONICAL_TREKKING_LEVELS as readonly string[]).includes(prevTrekking)
+                                    ? prevTrekking
+                                    : ''
+                                  : '';
+                                setEditingDest({
+                                  ...editingDest,
+                                  category: picked.name,
+                                  category_id: picked.id,
+                                  icon_key: isNewDest ? smartIcon.key : editingDest.icon_key || smartIcon.key,
+                                  icon_asset: isNewDest
+                                    ? smartIcon.mobileAssetPath
+                                    : editingDest.icon_asset || smartIcon.mobileAssetPath,
+                                  is_hidden_gem:
+                                    picked.name === 'Hidden Gem' ? true : editingDest.is_hidden_gem,
+                                  medan_indicator: editingDest.medan_indicator
+                                    ? {
+                                        ...editingDest.medan_indicator,
+                                        trekking_level: nextTrekking,
+                                      }
+                                    : editingDest.medan_indicator,
+                                });
+                              }}
+                              className="flex-1 min-w-0 min-h-[48px] px-3.5 py-2.5 rounded-2xl bg-white border border-[#767676] text-sm font-semibold"
+                            >
+                              {customOptionValue && (
+                                <option value={customOptionValue}>
+                                  {editingDest.category} (Kategori Usulan)
+                                </option>
+                              )}
+                              {destCategories
+                                .filter(
+                                  (cat) =>
+                                    cat.is_active !== false ||
+                                    cat.id === editingDest.category_id ||
+                                    cat.name.toLowerCase() === (editingDest.category || '').toLowerCase()
+                                )
+                                .map((cat) => (
+                                  <option key={cat.id} value={cat.id}>
+                                    {cat.name}
+                                    {cat.requires_trekking ? ' (Wajib Trekking)' : ''}
+                                    {cat.is_active === false ? ' [Non-Aktif]' : ''}
+                                  </option>
+                                ))}
+                            </select>
+                          );
+                        })()}
                       </div>
+                      <p className="text-[11px] font-medium text-[#4A5248]">
+                        {resolveCategoryRequiresTrekking(
+                          editingDest.category_id,
+                          editingDest.category
+                        )
+                          ? 'Kategori ini wajib mengisi Tingkat Kesulitan Trekking di Bagian B.'
+                          : 'Kategori Non-Trekking — field Tingkat Kesulitan Trekking otomatis disembunyikan.'}
+                      </p>
                     </div>
 
                     <div className="flex flex-col gap-1.5">
@@ -1827,6 +2023,27 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                               className="flex-1 min-h-[44px] px-3.5 py-2 rounded-xl bg-[#F6F3EC] border border-[#234B24]/20 text-sm font-mono font-extrabold text-[#234B24]"
                             />
                             <span className="text-xs font-bold text-[#5A655A] shrink-0">poin</span>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                            {[50, 100, 150, 250, 300].map((pts) => (
+                              <button
+                                key={pts}
+                                type="button"
+                                onClick={() =>
+                                  setEditingDest({
+                                    ...editingDest,
+                                    checkin_points: pts,
+                                  })
+                                }
+                                className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border transition ${
+                                  (editingDest.checkin_points ?? 50) === pts
+                                    ? 'bg-[#234B24] text-white border-[#234B24]'
+                                    : 'bg-[#F6F3EC] text-[#234B24] border-[#CFD8BE] hover:border-[#234B24]/40'
+                                }`}
+                              >
+                                +{pts}
+                              </button>
+                            ))}
                           </div>
                         </div>
 
@@ -2151,37 +2368,78 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                       })()}
                     </div>
 
-                    <div className="bg-white p-5 rounded-2xl border border-[#CFD8BE] space-y-2">
-                      <label
-                        htmlFor="medan-trekking"
-                        className="text-xs font-extrabold uppercase text-[#234B24] flex items-center gap-2"
-                      >
-                        <img
-                          src="/assets/icons/ikon-fasilitas/fac_trekking.png"
-                          alt=""
-                          className="w-5 h-5 object-contain shrink-0"
-                        />
-                        2. Tingkat Kesulitan Trekking
-                      </label>
-                      <select
-                        id="medan-trekking"
-                        value={editingDest.medan_indicator?.trekking_level || 'Mudah (Datar)'}
-                        onChange={(e) =>
-                          setEditingDest({
-                            ...editingDest,
-                            medan_indicator: {
-                              ...editingDest.medan_indicator!,
-                              trekking_level: e.target.value,
-                            },
-                          })
-                        }
-                        className="w-full min-h-[46px] px-3.5 py-2 rounded-xl bg-[#F6F3EC] border border-[#767676] text-sm font-bold"
-                      >
-                        <option value="Mudah (Datar)">Mudah (Datar — Ramah Keluarga &amp; Lansia)</option>
-                        <option value="Sedang">Sedang (Jalur Tanah / Tanjakan Berundak)</option>
-                        <option value="Ekstrem (Curam)">Ekstrem (Curam — Wajib Fisik Prima)</option>
-                      </select>
-                    </div>
+                    {(() => {
+                      const catRequiresTrekking = resolveCategoryRequiresTrekking(
+                        editingDest.category_id,
+                        editingDest.category
+                      );
+                      if (!catRequiresTrekking) {
+                        return (
+                          <div className="bg-[#F6F3EC]/80 p-5 rounded-2xl border border-dashed border-[#CFD8BE] flex flex-col justify-center space-y-1.5">
+                            <div className="text-xs font-extrabold uppercase text-[#4A5248] flex items-center gap-2">
+                              <img
+                                src="/assets/icons/ikon-fasilitas/fac_trekking.png"
+                                alt=""
+                                className="w-5 h-5 object-contain shrink-0 opacity-60"
+                              />
+                              <span>2. Tingkat Kesulitan Trekking (Tidak Berlaku)</span>
+                            </div>
+                            <p className="text-xs text-[#4A5248] leading-relaxed">
+                              Kategori <strong className="text-[#1B1F1A]">{editingDest.category}</strong>{' '}
+                              ditandai sebagai <strong>Non-Trekking</strong> di Master Kategori, sehingga field
+                              ini disembunyikan dan otomatis dikosongkan saat disimpan.
+                            </p>
+                          </div>
+                        );
+                      }
+                      const currentTrekking = normalizeCanonicalTrekkingLevel(
+                        editingDest.medan_indicator?.trekking_level
+                      );
+                      return (
+                        <div className="bg-white p-5 rounded-2xl border border-[#CFD8BE] space-y-2">
+                          <label
+                            htmlFor="medan-trekking"
+                            className="text-xs font-extrabold uppercase text-[#234B24] flex items-center gap-2"
+                          >
+                            <img
+                              src="/assets/icons/ikon-fasilitas/fac_trekking.png"
+                              alt=""
+                              className="w-5 h-5 object-contain shrink-0"
+                            />
+                            <span>2. Tingkat Kesulitan Trekking *</span>
+                          </label>
+                          <select
+                            id="medan-trekking"
+                            required
+                            value={currentTrekking}
+                            onChange={(e) =>
+                              setEditingDest({
+                                ...editingDest,
+                                medan_indicator: {
+                                  ...editingDest.medan_indicator!,
+                                  trekking_level: e.target.value,
+                                },
+                              })
+                            }
+                            className={`w-full min-h-[46px] px-3.5 py-2 rounded-xl bg-[#F6F3EC] border text-sm font-bold ${
+                              !currentTrekking
+                                ? 'border-[#D95637] text-[#7F1D1D]'
+                                : 'border-[#767676] text-[#1B1F1A]'
+                            }`}
+                          >
+                            <option value="">-- Pilih Tingkat Kesulitan Trekking --</option>
+                            <option value="Datar / Mudah">Datar / Mudah (Ramah Keluarga &amp; Lansia)</option>
+                            <option value="Sedang">Sedang (Jalur Tanah / Tanjakan Berundak)</option>
+                            <option value="Curam / Ekstrem">Curam / Ekstrem (Wajib Fisik Prima)</option>
+                          </select>
+                          {!currentTrekking && (
+                            <p className="text-[11px] font-semibold text-[#D95637]">
+                              Wajib dipilih untuk kategori {editingDest.category}.
+                            </p>
+                          )}
+                        </div>
+                      );
+                    })()}
 
                     <div className="bg-white p-5 rounded-2xl border border-[#CFD8BE] space-y-2 md:col-span-2">
                       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2246,7 +2504,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                       </p>
                     </div>
 
-                    <div className="bg-white p-5 rounded-2xl border border-[#CFD8BE] space-y-2 md:col-span-2">
+                    <div className="bg-white p-5 rounded-2xl border border-[#CFD8BE] space-y-2">
                       <label
                         htmlFor="medan-guide"
                         className="text-xs font-extrabold uppercase text-[#234B24] flex items-center gap-2"
@@ -2260,7 +2518,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                       </label>
                       <select
                         id="medan-guide"
-                        value={editingDest.medan_indicator?.guide_need || 'Mandiri'}
+                        value={normalizeGuideNeed(editingDest.medan_indicator?.guide_need)}
                         onChange={(e) =>
                           setEditingDest({
                             ...editingDest,
@@ -2277,6 +2535,40 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                         <option value="Wajib Pemandu Lokal">
                           Wajib Pemandu Lokal (Kawasan Hutan / Sensitif)
                         </option>
+                      </select>
+                    </div>
+
+                    <div className="bg-white p-5 rounded-2xl border border-[#CFD8BE] space-y-2">
+                      <label
+                        htmlFor="medan-signal"
+                        className="text-xs font-extrabold uppercase text-[#234B24] flex items-center gap-2"
+                      >
+                        <img
+                          src="/assets/icons/ikon-detail/det_sinyal.png"
+                          alt=""
+                          className="w-5 h-5 object-contain shrink-0"
+                        />
+                        5. Kondisi Sinyal Seluler
+                      </label>
+                      <select
+                        id="medan-signal"
+                        value={normalizeCellularSignal(editingDest.medan_indicator?.cellular_signal) || '4G Kuat'}
+                        onChange={(e) =>
+                          setEditingDest({
+                            ...editingDest,
+                            medan_indicator: {
+                              ...editingDest.medan_indicator!,
+                              cellular_signal: e.target.value,
+                            },
+                          })
+                        }
+                        className="w-full min-h-[46px] px-3.5 py-2 rounded-xl bg-[#F6F3EC] border border-[#767676] text-sm font-bold"
+                      >
+                        {CELLULAR_SIGNAL_OPTIONS.map((sig) => (
+                          <option key={sig} value={sig}>
+                            {sig}
+                          </option>
+                        ))}
                       </select>
                     </div>
                   </div>
@@ -2748,6 +3040,12 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                     <img
                       src={resolveCategoryIcon(viewingDest.category_id, viewingDest.category)}
                       alt={viewingDest.category}
+                      onError={(e) => {
+                        const fallback = getCategorySvgPath(viewingDest.category);
+                        if (e.currentTarget.src !== window.location.origin + fallback) {
+                          e.currentTarget.src = fallback;
+                        }
+                      }}
                       className="w-full h-full object-contain"
                     />
                   </div>
@@ -2858,11 +3156,20 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                 </div>
               </div>
 
-              {/* 4 Indikator Medan */}
-              {viewingDest.medan_indicator && (
+              {/* Indikator Medan */}
+              {viewingDest.medan_indicator && (() => {
+                const detailFacilities =
+                  viewingDest.medan_indicator.facilities_list &&
+                  viewingDest.medan_indicator.facilities_list.length > 0
+                    ? viewingDest.medan_indicator.facilities_list
+                    : parseFacilitiesListFromText(
+                        viewingDest.medan_indicator.facilities,
+                        masterFacilities.map((f) => f.name)
+                      );
+                return (
                 <div className="bg-white p-5 rounded-3xl border border-[#CFD8BE] space-y-3">
                   <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#234B24]">
-                    4 Indikator Kesiapan Medan Lapangan
+                    Indikator Kesiapan Medan Lapangan
                   </h3>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                     <div className="p-3 rounded-xl bg-[#F6F3EC] flex items-center justify-between gap-2">
@@ -2870,25 +3177,40 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                         <img src="/assets/icons/ikon-detail/det_kendaraan.png" alt="" className="w-4 h-4 object-contain" />
                         Akses Kendaraan:
                       </span>
-                      <strong className="text-[#1B1F1A]">
+                      <strong className="text-[#1B1F1A] text-right">
                         {viewingDest.medan_indicator.vehicle_access}
                       </strong>
                     </div>
-                    <div className="p-3 rounded-xl bg-[#F6F3EC] flex items-center justify-between gap-2">
-                      <span className="text-[#4A5248] inline-flex items-center gap-1.5">
-                        <img src="/assets/icons/ikon-fasilitas/fac_trekking.png" alt="" className="w-4 h-4 object-contain" />
-                        Tingkat Trekking:
-                      </span>
-                      <strong className="text-[#1B1F1A]">
-                        {viewingDest.medan_indicator.trekking_level}
-                      </strong>
-                    </div>
+                    {viewingDest.medan_indicator.trekking_level &&
+                      viewingDest.medan_indicator.trekking_level.trim() && (
+                        <div className="p-3 rounded-xl bg-[#F6F3EC] flex items-center justify-between gap-2">
+                          <span className="text-[#4A5248] inline-flex items-center gap-1.5">
+                            <img src="/assets/icons/ikon-fasilitas/fac_trekking.png" alt="" className="w-4 h-4 object-contain" />
+                            Tingkat Trekking:
+                          </span>
+                          <strong className="text-[#1B1F1A] text-right">
+                            {viewingDest.medan_indicator.trekking_level}
+                          </strong>
+                        </div>
+                      )}
+                    {viewingDest.medan_indicator.cellular_signal &&
+                      viewingDest.medan_indicator.cellular_signal.trim() && (
+                        <div className="p-3 rounded-xl bg-[#F6F3EC] flex items-center justify-between gap-2">
+                          <span className="text-[#4A5248] inline-flex items-center gap-1.5">
+                            <img src="/assets/icons/ikon-detail/det_sinyal.png" alt="" className="w-4 h-4 object-contain" />
+                            Sinyal Seluler:
+                          </span>
+                          <strong className="text-[#1B1F1A] text-right">
+                            {viewingDest.medan_indicator.cellular_signal}
+                          </strong>
+                        </div>
+                      )}
                     <div className="p-3 rounded-xl bg-[#F6F3EC] flex items-center justify-between gap-2">
                       <span className="text-[#4A5248] inline-flex items-center gap-1.5">
                         <img src="/assets/icons/ikon-fasilitas/fac_gazebo.png" alt="" className="w-4 h-4 object-contain" />
                         Fasilitas Resmi:
                       </span>
-                      <strong className="text-[#1B1F1A]">
+                      <strong className="text-[#1B1F1A] text-right">
                         {viewingDest.medan_indicator.facilities}
                       </strong>
                     </div>
@@ -2897,24 +3219,23 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                         <img src="/assets/icons/ikon-fasilitas/fac_pemandu.png" alt="" className="w-4 h-4 object-contain" />
                         Kebutuhan Pemandu:
                       </span>
-                      <strong className="text-[#234B24]">
+                      <strong className="text-[#234B24] text-right">
                         {viewingDest.medan_indicator.guide_need}
                       </strong>
                     </div>
                   </div>
-                  {viewingDest.medan_indicator.facilities_list &&
-                    viewingDest.medan_indicator.facilities_list.length > 0 && (
-                      <div className="pt-1 flex flex-wrap gap-1.5">
-                        {viewingDest.medan_indicator.facilities_list.map((fac) => (
-                          <span
-                            key={fac}
-                            className="px-2.5 py-1 rounded-full bg-[#F6F3EC] border border-[#CFD8BE] text-[11px] font-semibold text-[#234B24]"
-                          >
-                            {fac}
-                          </span>
-                        ))}
-                      </div>
-                    )}
+                  {detailFacilities.length > 0 && (
+                    <div className="pt-1 flex flex-wrap gap-1.5">
+                      {detailFacilities.map((fac) => (
+                        <span
+                          key={fac}
+                          className="px-2.5 py-1 rounded-full bg-[#F6F3EC] border border-[#CFD8BE] text-[11px] font-semibold text-[#234B24]"
+                        >
+                          {fac}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                   {(viewingDest.medan_indicator.terrain_note ||
                     viewingDest.medan_indicator.readiness_notes) && (
                       <p className="text-xs text-[#4A5248] pt-1">
@@ -2924,7 +3245,46 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                       </p>
                     )}
                 </div>
-              )}
+                );
+              })()}
+
+              {/* Tips Menjaga Tempat & Etika Adat */}
+              {(() => {
+                const detailTips =
+                  viewingDest.tips && viewingDest.tips.length > 0
+                    ? viewingDest.tips
+                    : viewingDest.aturan_destinasi || [];
+                if (detailTips.length === 0) return null;
+                return (
+                  <div className="bg-white p-5 rounded-3xl border border-[#CFD8BE] space-y-2.5">
+                    <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#234B24]">
+                      Tips Kelestarian, Etika Adat &amp; Info Lokasi
+                    </h3>
+                    <div className="space-y-2">
+                      {detailTips.map((tip, idx) => (
+                        <div
+                          key={tip.id || `detail-tip-${idx}`}
+                          className="p-3 rounded-xl bg-[#F6F3EC] border border-[#E4E9DA] text-xs space-y-0.5"
+                        >
+                          <div className="font-extrabold text-[#234B24]">
+                            {tip.title ||
+                              (tip.category === 'etika_adat'
+                                ? 'Etika Adat'
+                                : tip.category === 'kelestarian_alam'
+                                  ? 'Kelestarian Alam'
+                                  : tip.category === 'keselamatan_medan'
+                                    ? 'Keselamatan Medan'
+                                    : 'Tips Menjaga Tempat')}
+                          </div>
+                          <p className="text-[#1B1F1A] leading-relaxed">
+                            {tip.content || tip.aturan || '-'}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })()}
 
               <div className="flex flex-wrap items-center justify-end gap-3 pt-2">
                 <a
@@ -2940,13 +3300,18 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                   type="button"
                   onClick={() => {
                     const target = viewingDest;
+                    const origin = viewingOrigin;
                     setViewingDest(null);
-                    handleOpenEditModal(target);
+                    handleOpenEditModal(target, origin);
                   }}
                   className="h-[48px] px-6 rounded-pill bg-[#234B24] text-[#F6F3EC] font-bold text-xs inline-flex items-center gap-2"
                 >
                   <Edit3 className="w-4 h-4" aria-hidden="true" />
-                  <span>Edit Data Destinasi</span>
+                  <span>
+                    {viewingOrigin === 'submission'
+                      ? 'Edit Usulan & Atur Poin'
+                      : 'Edit Data Destinasi'}
+                  </span>
                 </button>
               </div>
             </div>

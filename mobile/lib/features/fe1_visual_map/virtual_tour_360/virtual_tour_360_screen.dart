@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/localization/app_locale.dart';
 import '../../fair_price/data/models/fair_price_tariff_model.dart';
@@ -7,8 +7,8 @@ import '../../saved/presentation/widgets/review_photo_helper.dart';
 import '../data/destination_repository.dart';
 import '../models/destination_model.dart';
 
-/// Layar 07 Â· Panorama View 360Â° Destinasi
-/// Fokus pada foto panorama 360Â° bersih tanpa ikon hotspot agar gambaran kondisi destinasi lebih nyata.
+/// Layar 07 · Panorama View 360° Destinasi
+/// Fokus pada foto panorama 360° bersih tanpa ikon hotspot agar gambaran kondisi destinasi lebih nyata.
 class VirtualTour360Screen extends StatefulWidget {
   final DestinationModel? destination;
   final VoidCallback? onOpenDenah;
@@ -199,7 +199,7 @@ class _VirtualTour360ScreenState extends State<VirtualTour360Screen> {
     );
   }
 
-  /// Kanvas Panorama 360Â° Bersih (Pure Panorama View tanpa ikon/pin mengambang)
+  /// Kanvas Panorama 360° Bersih (Pure Panorama View tanpa ikon/pin mengambang)
   Widget _buildSeamless360PanoramicCanvas({
     double stereoOffset = 0.0,
   }) {
@@ -372,7 +372,7 @@ class _VirtualTour360ScreenState extends State<VirtualTour360Screen> {
                                             'Mode VR Stereoscopic',
                                             'Stereoscopic VR Mode',
                                           )
-                                        : '${AppLocale.tr('Panorama 360Â°', '360Â° Panorama')}${(_isBeSceneLoaded ?? false) ? ' Â· Online' : ''} â€¢ Foto: ${_dest.proposerName.trim().isNotEmpty ? _dest.proposerName : 'Komunitas WISGO'}',
+                                        : '${AppLocale.tr('Panorama 360°', '360° Panorama')}${(_isBeSceneLoaded ?? false) ? ' · Online' : ''} • Foto: ${_dest.proposerName.trim().isNotEmpty ? _dest.proposerName : 'Komunitas WISGO'}',
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
@@ -511,8 +511,8 @@ class _VirtualTour360ScreenState extends State<VirtualTour360Screen> {
                         Flexible(
                           child: Text(
                             AppLocale.tr(
-                              'Geser layar untuk melihat panorama 360Â° destinasi',
-                              'Drag screen to view 360Â° destination panorama',
+                              'Geser layar untuk melihat panorama 360° destinasi',
+                              'Drag screen to view 360° destination panorama',
                             ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
@@ -573,7 +573,7 @@ class _VirtualTour360ScreenState extends State<VirtualTour360Screen> {
               : Stack(
                   fit: StackFit.expand,
                   children: [
-                    // 1. FULL-SCREEN SEAMLESS 360Â° PANORAMA VIEW (BERSIH TANPA IKON HOTSPOT)
+                    // 1. FULL-SCREEN SEAMLESS 360° PANORAMA VIEW (BERSIH TANPA IKON HOTSPOT)
                     _buildSeamless360PanoramicCanvas(),
 
                     // 2. GRADIENT VIGNETTE TIPIS ATAS & BAWAH

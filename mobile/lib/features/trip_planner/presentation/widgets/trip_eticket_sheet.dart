@@ -4,9 +4,17 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+import '../../../../core/services/api_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_tokens.dart';
 import '../../services/trip_eticket_store.dart';
+
+String _formatRupiah(int number) {
+  return number.toString().replaceAllMapped(
+        RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
+        (Match m) => '${m[1]}.',
+      );
+}
 
 /// Membuat file PDF e-Tiket Trip Go WISGO bergaya Boarding Pass yang siap di-print / unduh.
 Future<Uint8List> buildTripETicketPdfBytes(TripETicket ticket) async {
@@ -23,13 +31,6 @@ Future<Uint8List> buildTripETicketPdfBytes(TripETicket ticket) async {
   final inkColor = PdfColor.fromHex('#142618');
   final mutedColor = PdfColor.fromHex('#5A6B5D');
   final borderColor = PdfColor.fromHex('#D5E2D7');
-
-  String formatRupiah(int number) {
-    return number.toString().replaceAllMapped(
-          RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
-          (Match m) => '${m[1]}.',
-        );
-  }
 
   final issuedStr =
       '${ticket.issuedAt.day.toString().padLeft(2, '0')}/${ticket.issuedAt.month.toString().padLeft(2, '0')}/${ticket.issuedAt.year} '
@@ -250,7 +251,7 @@ Future<Uint8List> buildTripETicketPdfBytes(TripETicket ticket) async {
                         child: _pdfInfoBox(
                           label: 'PEMESAN & RINCIAN PEMBAYARAN',
                           value:
-                              'Pemesan: ${ticket.participantName} (${ticket.participantCount} Peserta)\n${ticket.paymentMethod} • Rp ${formatRupiah(ticket.totalAmount)} (${ticket.shortStatusLabel})',
+                              'Pemesan: ${ticket.participantName} (${ticket.participantCount} Peserta)\n${ticket.paymentMethod} • Rp ${_formatRupiah(ticket.totalAmount)} (${ticket.shortStatusLabel})',
                           labelColor: brushColor,
                           valueColor: forestColor,
                           borderColor: borderColor,
@@ -273,8 +274,7 @@ Future<Uint8List> buildTripETicketPdfBytes(TripETicket ticket) async {
                       children: [
                         pw.BarcodeWidget(
                           barcode: pw.Barcode.qrCode(),
-                          data:
-                              'WISGO-ETICKET|${ticket.bookingCode}|${ticket.tripId}|${ticket.participantCount}',
+                          data: ticket.resolvedQrPayload,
                           width: 82,
                           height: 82,
                           color: forestColor,
@@ -390,14 +390,11 @@ Future<void> printOrDownloadTripETicketPdf(
 }
 
 /// Menampilkan Modal e-Tiket Resmi Trip Go (Boarding Pass + Tombol Print/Unduh PDF)
-void showTripETicketSheet(BuildContext context, TripETicket ticket) {
-  String formatRupiah(int number) {
-    return number.toString().replaceAllMapped(
-          RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
-          (Match m) => '${m[1]}.',
-        );
-  }
-
+void showTripETicketSheet(
+  BuildContext context,
+  TripETicket ticket, {
+  VoidCallback? onTicketMutated,
+}) {
   showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
@@ -671,7 +668,7 @@ void showTripETicketSheet(BuildContext context, TripETicket ticket) {
                               Expanded(
                                 child: _ticketRow(
                                   'Total Terbayar',
-                                  'Rp ${formatRupiah(ticket.totalAmount)}',
+                                  'Rp ${_formatRupiah(ticket.totalAmount)}',
                                   icon: Icons.verified_rounded,
                                   valueColor: AppColors.success,
                                 ),
@@ -783,12 +780,188 @@ void showTripETicketSheet(BuildContext context, TripETicket ticket) {
                   ),
                 ),
               ),
+              if (ticket.normalizedEscrowStatus == 'ESCROW_LOCKED' &&
+                  ticket.paymentId.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    final refunded = await _confirmAndRefundETicket(
+                      ctx,
+                      ticket,
+                    );
+                    if (refunded && ctx.mounted) {
+                      Navigator.pop(ctx);
+                      onTicketMutated?.call();
+                    }
+                  },
+                  icon: const Icon(Icons.undo_rounded, size: 16),
+                  label: const Text(
+                    'Batalkan & Ajukan Refund Escrow',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.danger,
+                    side: const BorderSide(color: AppColors.danger),
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                ),
+              ],
             ],
           ),
         ),
       ),
     ),
   );
+}
+
+Future<bool> _confirmAndRefundETicket(
+  BuildContext context,
+  TripETicket ticket,
+) async {
+  final reasonCtrl = TextEditingController();
+  bool isSubmitting = false;
+  String? errorMsg;
+
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (dialogCtx) => StatefulBuilder(
+      builder: (ctx, setDialogState) => AlertDialog(
+        backgroundColor: AppColors.cream,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text(
+          'Batalkan & Ajukan Refund?',
+          style: TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w800,
+            color: AppColors.ink,
+          ),
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Tiket ${ticket.bookingCode} (${ticket.participantCount} Orang • Rp ${_formatRupiah(ticket.totalAmount)}) akan dibatalkan, kuota kursi dikembalikan ke trip, dan dana Escrow dikembalikan.',
+              style: const TextStyle(
+                fontSize: 12,
+                color: AppColors.muted,
+                height: 1.4,
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: reasonCtrl,
+              enabled: !isSubmitting,
+              maxLines: 2,
+              decoration: InputDecoration(
+                hintText: 'Alasan pembatalan (opsional)...',
+                hintStyle:
+                    const TextStyle(fontSize: 12, color: AppColors.muted),
+                filled: true,
+                fillColor: AppColors.bgCard,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: const BorderSide(color: AppColors.sageBorder),
+                ),
+              ),
+            ),
+            if (errorMsg != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                errorMsg!,
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  color: AppColors.danger,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: isSubmitting ? null : () => Navigator.pop(ctx, false),
+            child: const Text(
+              'Kembali',
+              style: TextStyle(
+                color: AppColors.muted,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          ElevatedButton(
+            onPressed: isSubmitting
+                ? null
+                : () async {
+                    setDialogState(() {
+                      isSubmitting = true;
+                      errorMsg = null;
+                    });
+                    final res = await ApiService.refundOpenTripPayment(
+                      tripId: ticket.tripId,
+                      paymentId: ticket.paymentId,
+                      reason: reasonCtrl.text.trim(),
+                    );
+                    if (!ctx.mounted) return;
+                    if (!res.isSuccess) {
+                      setDialogState(() {
+                        isSubmitting = false;
+                        errorMsg = res.message.trim().isNotEmpty
+                            ? res.message.trim()
+                            : 'Gagal memproses refund. Silakan coba lagi.';
+                      });
+                      return;
+                    }
+                    TripETicketStore.instance.addTicket(
+                      ticket.copyWith(escrowStatus: 'REFUNDED'),
+                      notify: false,
+                    );
+                    Navigator.pop(ctx, true);
+                  },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.danger,
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+            child: isSubmitting
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                : const Text(
+                    'Ya, Batalkan & Refund',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+                  ),
+          ),
+        ],
+      ),
+    ),
+  );
+
+  reasonCtrl.dispose();
+  if (ok == true && context.mounted) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor: AppColors.ink,
+        content: Text(
+          'Tiket ${ticket.bookingCode} berhasil dibatalkan & dana Escrow di-refund.',
+        ),
+      ),
+    );
+  }
+  return ok == true;
 }
 
 Widget _ticketRow(

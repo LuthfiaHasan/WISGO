@@ -14,12 +14,11 @@ import (
 )
 
 const (
-	DefaultMaxPhotoBytes     = 5 << 20  // 5 MB
-	DefaultMaxVideoBytes     = 25 << 20 // 25 MB
-	DefaultMaxPhotoEdgePx    = 1600     // 1600px sisi terpanjang: tajam di layar Retina/mobile tanpa boros kuota
-	DefaultPhotoJPEGQuality  = 86       // Kualitas 86: tajam & detail tetap terjaga (anti burik), ukuran hemat 60-80%
-	MaxPhotoDimensionPx      = 6000     // Batas anti decompression-bomb (pixel flood)
-	MaxPhotoTotalPixels      = 25000000 // Maksimal 25 MP
+	DefaultMaxPhotoBytes    = 5 << 20  // 5 MB
+	DefaultMaxPhotoEdgePx   = 1600     // 1600px sisi terpanjang: tajam di layar Retina/mobile tanpa boros kuota
+	DefaultPhotoJPEGQuality = 86       // Kualitas 86: tajam & detail tetap terjaga (anti burik), ukuran hemat 60-80%
+	MaxPhotoDimensionPx     = 6000     // Batas anti decompression-bomb (pixel flood)
+	MaxPhotoTotalPixels     = 25000000 // Maksimal 25 MP
 )
 
 var (
@@ -121,38 +120,6 @@ func ValidateAndCompressPhoto(rawBytes []byte, maxInputBytes int, maxEdgePx int,
 		return nil, "", "", 0, 0, fmt.Errorf("gagal mengompresi gambar JPEG: %w", err)
 	}
 	return outBuf.Bytes(), "image/jpeg", ".jpg", w, h, nil
-}
-
-// ValidateVideoUpload memverifikasi ukuran & magic bytes file video (MP4, MOV, WEBM).
-func ValidateVideoUpload(rawBytes []byte, maxInputBytes int) (string, string, error) {
-	if maxInputBytes <= 0 {
-		maxInputBytes = DefaultMaxVideoBytes
-	}
-	if len(rawBytes) == 0 {
-		return "", "", ErrMediaEmpty
-	}
-	if len(rawBytes) > maxInputBytes {
-		return "", "", fmt.Errorf("%w (maksimal %d MB)", ErrMediaTooLarge, maxInputBytes>>20)
-	}
-	if len(rawBytes) < 12 {
-		return "", "", fmt.Errorf("%w: file video terlalu pendek atau rusak", ErrMediaUnsupportedType)
-	}
-
-	// Cek WebM / Matroska EBML header (1A 45 DF A3)
-	if rawBytes[0] == 0x1A && rawBytes[1] == 0x45 && rawBytes[2] == 0xDF && rawBytes[3] == 0xA3 {
-		return "video/webm", ".webm", nil
-	}
-
-	// Cek ISO Base Media (MP4 / QuickTime MOV): 'ftyp' pada offset 4..8
-	if string(rawBytes[4:8]) == "ftyp" {
-		brand := strings.ToLower(string(rawBytes[8:12]))
-		if strings.HasPrefix(brand, "qt") {
-			return "video/quicktime", ".mov", nil
-		}
-		return "video/mp4", ".mp4", nil
-	}
-
-	return "", "", fmt.Errorf("%w: hanya video MP4, MOV, atau WEBM asli yang diizinkan", ErrMediaUnsupportedType)
 }
 
 func imageHasTransparency(img image.Image) bool {

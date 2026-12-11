@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/wisgo_destination_image.dart';
 import '../../../core/localization/app_locale.dart';
@@ -7,7 +7,7 @@ import '../data/destination_repository.dart';
 import '../models/destination_model.dart';
 import 'virtual_tour_360_screen.dart';
 
-/// Galeri Pilihan Destinasi yang Mendukung Tur Virtual 360Â°
+/// Galeri Pilihan Destinasi yang Mendukung Tur Virtual 360°
 /// Tersinkronisasi dengan Backend BE-1 (`GET /api/v1/destinations` & `/scenes-360`)
 /// dengan fallback mulus ke data Beranda lokal jika server BE sedang mati.
 class VirtualTour360GalleryScreen extends StatefulWidget {
@@ -146,7 +146,7 @@ class _VirtualTour360GalleryScreenState
       }),
     );
 
-    // Urutkan destinasi yang memiliki scene 360Â° asli dari BE-1 di bagian atas
+    // Urutkan destinasi yang memiliki scene 360° asli dari BE-1 di bagian atas
     enriched.sort((a, b) {
       final aHas = a.scenes360.isNotEmpty ? 0 : 1;
       final bHas = b.scenes360.isNotEmpty ? 0 : 1;
@@ -250,7 +250,7 @@ class _VirtualTour360GalleryScreenState
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  AppLocale.tr('Pilih Destinasi Tur 360Â°', 'Choose 360Â° Tour'),
+                  AppLocale.tr('Pilih Destinasi Tur 360°', 'Choose 360° Tour'),
                   style: const TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.w700,
@@ -275,12 +275,12 @@ class _VirtualTour360GalleryScreenState
                       child: Text(
                         _backendConnected
                             ? AppLocale.tr(
-                                '${_allDestinations.length} lokasi Â· Tersinkron BE-1',
-                                '${_allDestinations.length} spots Â· Synced with BE-1',
+                                '${_allDestinations.length} lokasi · Tersinkron BE-1',
+                                '${_allDestinations.length} spots · Synced with BE-1',
                               )
                             : AppLocale.tr(
-                                '${_allDestinations.length} lokasi Sumbar Â· Mode Lokal',
-                                '${_allDestinations.length} West Sumatra spots Â· Local Mode',
+                                '${_allDestinations.length} lokasi Sumbar · Mode Lokal',
+                                '${_allDestinations.length} West Sumatra spots · Local Mode',
                               ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -319,8 +319,8 @@ class _VirtualTour360GalleryScreenState
                     ),
                     decoration: InputDecoration(
                       hintText: AppLocale.tr(
-                        'Cari tempat wisata 360Â° (Harau, Mandeh, Sianokâ€¦)',
-                        'Search 360Â° spots (Harau, Mandeh, Sianokâ€¦)',
+                        'Cari tempat wisata 360° (Harau, Mandeh, Sianok…)',
+                        'Search 360° spots (Harau, Mandeh, Sianok…)',
                       ),
                       hintStyle: TextStyle(
                         fontSize: 13,
@@ -394,7 +394,7 @@ class _VirtualTour360GalleryScreenState
               ),
               const SizedBox(height: 12),
 
-              // Destination 360Â° Cards
+              // Destination 360° Cards
               Expanded(
                 child: _isLoading
                     ? ListView.separated(
@@ -447,8 +447,8 @@ class _VirtualTour360GalleryScreenState
                                   const SizedBox(height: 12),
                                   Text(
                                     AppLocale.tr(
-                                      'Destinasi 360Â° tidak ditemukan',
-                                      'No matching 360Â° destination found',
+                                      'Destinasi 360° tidak ditemukan',
+                                      'No matching 360° destination found',
                                     ),
                                     textAlign: TextAlign.center,
                                     style: const TextStyle(
@@ -583,7 +583,7 @@ class _VirtualTour360GalleryScreenState
                 ),
               ),
 
-              // Top Row: 360Â° Frosted Badge + BE-1 / Distance Pill
+              // Top Row: 360° Frosted Badge + BE-1 / Distance Pill
               Positioned(
                 top: 12,
                 left: 12,
@@ -604,12 +604,12 @@ class _VirtualTour360GalleryScreenState
                           Text(
                             isBeLive
                                 ? AppLocale.tr(
-                                    '360Â° BE-1 Â· $sceneCount Scene Â· $hotspotCount Pin',
-                                    '360Â° BE-1 Â· $sceneCount Scenes Â· $hotspotCount Pins',
+                                    '360° BE-1 · $sceneCount Scene · $hotspotCount Pin',
+                                    '360° BE-1 · $sceneCount Scenes · $hotspotCount Pins',
                                   )
                                 : AppLocale.tr(
-                                    '360Â° Â· $sceneCount Mode',
-                                    '360Â° Â· $sceneCount Views',
+                                    '360° · $sceneCount Mode',
+                                    '360° · $sceneCount Views',
                                   ),
                             style: const TextStyle(
                               fontSize: 12,
@@ -696,7 +696,7 @@ class _VirtualTour360GalleryScreenState
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Text(
-                            AppLocale.tr('Lihat 360Â°', 'Explore 360Â°'),
+                            AppLocale.tr('Lihat 360°', 'Explore 360°'),
                             style: const TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w700,

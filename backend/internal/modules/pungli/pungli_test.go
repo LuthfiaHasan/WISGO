@@ -272,7 +272,7 @@ func TestPungliSuite(t *testing.T) {
 		}
 	})
 
-	t.Run("TC-S5-10: Upload Bukti Foto & Video Multipart + Auto-Mapping Kategori Lama fasilitas_rusak", func(t *testing.T) {
+	t.Run("TC-S5-10: Upload Bukti Foto Multipart + Auto-Mapping Kategori Lama fasilitas_rusak", func(t *testing.T) {
 		tinyImg := image.NewRGBA(image.Rect(0, 0, 8, 8))
 		tinyImg.SetRGBA(0, 0, color.RGBA{220, 38, 38, 255})
 		var pngBuf bytes.Buffer
@@ -285,8 +285,6 @@ func TestPungliSuite(t *testing.T) {
 		_ = mw.WriteField("description", "Pagar pembatas spot foto dirusak oleh oknum tidak bertanggung jawab.")
 		pf, _ := mw.CreateFormFile("photo", "bukti-vandalisme.png")
 		_, _ = pf.Write(pngBuf.Bytes())
-		vf, _ := mw.CreateFormFile("video", "rekaman-cctv.mp4")
-		_, _ = vf.Write([]byte{0x00, 0x00, 0x00, 0x18, 'f', 't', 'y', 'p', 'm', 'p', '4', '2'})
 		_ = mw.Close()
 
 		reqMP := httptest.NewRequest(http.MethodPost, "/api/v1/crime-reports", &mpBody)
@@ -302,12 +300,11 @@ func TestPungliSuite(t *testing.T) {
 		if res.Report.CrimeCategory != "perusakan_vandalisme" {
 			t.Fatalf("expected legacy fasilitas_rusak mapped to perusakan_vandalisme, got %s", res.Report.CrimeCategory)
 		}
-		if !strings.HasPrefix(res.Report.PhotoEvidence, "/uploads/crime-evidence/") || !strings.HasPrefix(res.Report.VideoEvidence, "/uploads/crime-evidence/") {
-			t.Fatalf("expected saved photo & video paths under /uploads/crime-evidence/, got photo=%q video=%q", res.Report.PhotoEvidence, res.Report.VideoEvidence)
+		if !strings.HasPrefix(res.Report.PhotoEvidence, "/uploads/crime-evidence/") {
+			t.Fatalf("expected saved photo path under /uploads/crime-evidence/, got photo=%q", res.Report.PhotoEvidence)
 		}
 		t.Cleanup(func() {
 			_ = os.Remove(filepath.FromSlash(strings.TrimPrefix(res.Report.PhotoEvidence, "/")))
-			_ = os.Remove(filepath.FromSlash(strings.TrimPrefix(res.Report.VideoEvidence, "/")))
 		})
 	})
 

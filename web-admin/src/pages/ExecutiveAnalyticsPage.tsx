@@ -24,11 +24,16 @@ import {
   RegencyHeatmapData,
   StempVisit,
   OpenTrip,
+  OpenTripTransaction,
   ApiTelemetryLog,
   SosSignal,
   HazardAlert,
 } from '../types/contract';
-import { fetchRegencyHeatmap } from '../services/api';
+import {
+  fetchAdminOpenTripPaymentsWithBridge,
+  fetchAdminOpenTripsWithBridge,
+  fetchRegencyHeatmap,
+} from '../services/api';
 import {
   ApiTelemetryLogsRepo,
   StempVisitsRepo,
@@ -163,6 +168,10 @@ export const ExecutiveAnalyticsPage: React.FC<ExecutiveAnalyticsPageProps> = ({
 
   const [activeTab, setActiveTab] = useState<AnalyticsSubTab>(normalizedInitialTab);
   const [heatmapData, setHeatmapData] = useState<RegencyHeatmapData[]>([]);
+  const [liveOpenTrips, setLiveOpenTrips] = useState<OpenTrip[]>(() => OpenTripsRepo.getAll());
+  const [liveTransactions, setLiveTransactions] = useState<OpenTripTransaction[]>(() =>
+    OpenTripTransactionsRepo.getAll()
+  );
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [searchRegency, setSearchRegency] = useState<string>('');
   const [reportPeriod, setReportPeriod] = useState<'month' | 'quarter' | 'year'>('month');
@@ -244,13 +253,19 @@ export const ExecutiveAnalyticsPage: React.FC<ExecutiveAnalyticsPageProps> = ({
   useEffect(() => {
     const loadAnalytics = async () => {
       try {
-        const heat = await fetchRegencyHeatmap();
+        const [heat, tripsRes, paymentsRes] = await Promise.all([
+          fetchRegencyHeatmap(),
+          fetchAdminOpenTripsWithBridge(),
+          fetchAdminOpenTripPaymentsWithBridge(),
+        ]);
         setHeatmapData(heat);
+        setLiveOpenTrips(tripsRes.trips);
+        setLiveTransactions(paymentsRes.payments);
       } catch {
         showToast('Gagal memuat data sebaran wilayah.', 'error');
       }
     };
-    loadAnalytics();
+    void loadAnalytics();
   }, [showToast]);
 
   // Matching destinations per region & 5 master categories
@@ -301,9 +316,15 @@ export const ExecutiveAnalyticsPage: React.FC<ExecutiveAnalyticsPageProps> = ({
     statusFilter,
   ]);
 
-  // Live Trip Go Transactions
-  const tripGoTransactions = useMemo(() => OpenTripTransactionsRepo.getAll(), []);
-  const tripGoTotalRevenue = useMemo(() => OpenTripTransactionsRepo.getTotalRevenueIdr(), []);
+  // Live Trip Go Transactions (sinkron backend + fallback cache lokal saat offline)
+  const tripGoTransactions = liveTransactions;
+  const tripGoTotalRevenue = useMemo(
+    () =>
+      liveTransactions
+        .filter((tx) => tx.status === 'BERHASIL')
+        .reduce((sum, tx) => sum + (Number(tx.amount_idr) || 0), 0),
+    [liveTransactions]
+  );
   const tripGoSuccessCount = useMemo(
     () => tripGoTransactions.filter((tx) => tx.status === 'BERHASIL').length,
     [tripGoTransactions]
@@ -338,7 +359,7 @@ export const ExecutiveAnalyticsPage: React.FC<ExecutiveAnalyticsPageProps> = ({
       return true;
     });
 
-    const allTrips: OpenTrip[] = OpenTripsRepo.getAll();
+    const allTrips: OpenTrip[] = liveOpenTrips;
     const filteredTrips = allTrips.filter((t) => {
       if (!isDateInRange(t.departure_date, periodPreset, customStartDate, customEndDate)) {
         return false;
@@ -419,6 +440,7 @@ export const ExecutiveAnalyticsPage: React.FC<ExecutiveAnalyticsPageProps> = ({
     };
   }, [
     filteredRegencies,
+    liveOpenTrips,
     matchingDestinations,
     matchingDestIdSet,
     selectedRegion,
@@ -635,7 +657,7 @@ export const ExecutiveAnalyticsPage: React.FC<ExecutiveAnalyticsPageProps> = ({
     const catName = selectedCategoryObj
       ? selectedCategoryObj.name
       : selectedCategory === 'all'
-        ? 'Semua 5 Kategori Master'
+        ? `Semua ${destinationCategories.length} Kategori Master`
         : selectedCategory;
 
     const metaHeader = [
@@ -898,7 +920,7 @@ export const ExecutiveAnalyticsPage: React.FC<ExecutiveAnalyticsPageProps> = ({
           onChange={(e) => setSelectedCategory(e.target.value)}
           className="h-9 px-2.5 py-1 rounded-lg bg-[#F6F3EC] border border-[#234B24]/10 text-xs font-bold text-[#1B1F1A]"
         >
-          <option value="all">Semua 5 Kategori Master</option>
+          <option value="all">Semua {destinationCategories.length} Kategori Master</option>
           {destinationCategories.map((cat) => (
             <option key={cat.id} value={cat.id}>
               {cat.name}

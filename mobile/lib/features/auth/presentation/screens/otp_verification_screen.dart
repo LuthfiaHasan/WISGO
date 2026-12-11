@@ -1,4 +1,4 @@
-﻿import 'dart:async';
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../../../core/network/api_config.dart';
@@ -320,9 +320,11 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
           _isVerifying = false;
         });
 
-        ScaffoldMessenger.of(context).showSnackBar(
+        final messenger = ScaffoldMessenger.of(context);
+        messenger.clearSnackBars();
+        messenger.showSnackBar(
           SnackBar(
-            backgroundColor: Colors.red.shade800,
+            backgroundColor: AppColors.terracotta,
             behavior: SnackBarBehavior.floating,
             margin: const EdgeInsets.all(16),
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
@@ -334,7 +336,7 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
                   child: Text(
                     response.message.isNotEmpty
                         ? response.message
-                        : 'Kode OTP tidak valid atau telah kadaluarsa. Silakan periksa log terminal backend.',
+                        : 'Kode OTP tidak valid atau telah kedaluwarsa. Silakan coba lagi.',
                     style: const TextStyle(fontWeight: FontWeight.w600, color: Colors.white, fontSize: 13),
                   ),
                 ),
@@ -351,9 +353,11 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
         _isVerifying = false;
       });
 
-      ScaffoldMessenger.of(context).showSnackBar(
+      final messenger = ScaffoldMessenger.of(context);
+      messenger.clearSnackBars();
+      messenger.showSnackBar(
         SnackBar(
-          backgroundColor: Colors.red.shade800,
+          backgroundColor: AppColors.terracotta,
           behavior: SnackBarBehavior.floating,
           margin: const EdgeInsets.all(16),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
@@ -845,7 +849,7 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               const Text(
-                                'WhatsApp â€¢ Resmi WISGO',
+                                'WhatsApp • Resmi WISGO',
                                 style: TextStyle(
                                   color: Colors.white70,
                                   fontSize: 12,
