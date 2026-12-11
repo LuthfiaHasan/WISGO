@@ -677,7 +677,7 @@ void main() {
     );
 
     testWidgets(
-      'rejects oversized cover photo exceeding 2 MB and shows preview for valid photo',
+      'rejects oversized cover photo exceeding 5 MB and shows preview for valid photo',
       (tester) async {
         await tester.binding.setSurfaceSize(const Size(800, 1600));
         const user = UserProfile(
@@ -688,13 +688,15 @@ void main() {
         );
         ApiConfig.setAuthSession(token: 'mock-jwt', user: user);
 
+        final oversizedPngBytes = Uint8List(5 * 1024 * 1024 + 64)
+          ..setRange(0, validPngBytes.length, validPngBytes);
         bool returnOversized = true;
         await tester.pumpWidget(
           MaterialApp(
             home: Scaffold(
               body: UsulDestinasiSheet(
                 onPickCoverImageBytes: (_) async => returnOversized
-                    ? Uint8List(kMaxReviewPhotoBytes + 16)
+                    ? oversizedPngBytes
                     : validPngBytes,
               ),
             ),
@@ -713,7 +715,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(
-          find.textContaining('Ukuran foto melebihi batas 2 MB'),
+          find.textContaining('melebihi batas 5 MB'),
           findsOneWidget,
         );
         expect(find.byType(ReviewPhotoImage), findsNothing);

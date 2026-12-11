@@ -529,20 +529,30 @@ class _NewlyAddedDestinationsSectionState
                               ),
                             ),
                           ),
-                          const Icon(
-                            Icons.star_rounded,
-                            size: 11.5,
-                            color: Color(0xFFD97706),
-                          ),
-                          const SizedBox(width: 1.5),
-                          Text(
-                            item.rating.toStringAsFixed(1),
-                            style: const TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w800,
-                              color: AppColors.ink,
+                          if (item.rating > 0) ...[
+                            const Icon(
+                              Icons.star_rounded,
+                              size: 11.5,
+                              color: Color(0xFFD97706),
                             ),
-                          ),
+                            const SizedBox(width: 1.5),
+                            Text(
+                              item.rating.toStringAsFixed(1),
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.ink,
+                              ),
+                            ),
+                          ] else
+                            const Text(
+                              'Baru',
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.forest,
+                              ),
+                            ),
                         ],
                       ),
                       Row(

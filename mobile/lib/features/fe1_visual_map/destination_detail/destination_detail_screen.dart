@@ -76,8 +76,35 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
   int _summaryTotalReviews = 0;
   int _summaryVerifiedCount = 0;
   bool _isLoadingReviews = false;
+  bool _hasLoadedLiveReviews = false;
   final Set<String> _helpfulInFlight = <String>{};
   int _extraReviewsCount = 0;
+  DestinationModel? _liveDestination;
+
+  DestinationModel get _activeDestination =>
+      _liveDestination ?? widget.destination;
+
+  int get _effectiveTotalReviews {
+    if (_hasLoadedLiveReviews) {
+      if (_summaryTotalReviews > 0) return _summaryTotalReviews;
+      return _reviews.length;
+    }
+    if (_summaryTotalReviews > 0) return _summaryTotalReviews;
+    if (_reviews.isNotEmpty) return _reviews.length;
+    return _matchedPlace.reviewsCount + _extraReviewsCount;
+  }
+
+  double get _effectiveAvgRating {
+    if (_effectiveTotalReviews <= 0) return 0.0;
+    if (_summaryAvgRating > 0) return _summaryAvgRating;
+    if (_reviews.isNotEmpty) {
+      final sum = _reviews.fold<double>(0.0, (acc, r) => acc + r.rating);
+      return sum / _reviews.length;
+    }
+    if (_hasLoadedLiveReviews) return 0.0;
+    if (_matchedPlace.rating > 0) return _matchedPlace.rating;
+    return 0.0;
+  }
 
   @override
   void initState() {
@@ -90,13 +117,10 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
         kAllSumbarDestinations.firstWhere(
           (d) => d.id == widget.destination.id,
           orElse: () => kAllSumbarDestinations.firstWhere(
-            (d) => d.title.toLowerCase().contains(
-                  widget.destination.name.toLowerCase(),
-                ) ||
-                widget.destination.name.toLowerCase().contains(
-                  d.title.toLowerCase(),
-                ),
-            orElse: () => kAllSumbarDestinations[1],
+            (d) =>
+                d.title.toLowerCase().trim() ==
+                widget.destination.name.toLowerCase().trim(),
+            orElse: () => _buildFallbackPlaceFromDestination(widget.destination),
           ),
         );
     _extraReviewsCount =
@@ -107,7 +131,41 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
     );
     OfflineMapTileService.instance.addListener(_onOfflineMapChanged);
     _rebuildCombinedReviews();
+    _loadLiveDestinationDetailFromBackend();
     _loadLiveReviewsFromBackend();
+  }
+
+  Future<void> _loadLiveDestinationDetailFromBackend() async {
+    final candidateId = (_matchedPlace.backendId != null &&
+            _matchedPlace.backendId!.trim().isNotEmpty)
+        ? _matchedPlace.backendId!.trim()
+        : widget.destination.id.trim();
+    if (candidateId.isEmpty) return;
+
+    try {
+      final res = await ApiService.getDestinationDetail(candidateId);
+      if (!mounted || !res.isSuccess || res.data is! Map<String, dynamic>) {
+        return;
+      }
+      final raw = res.data as Map<String, dynamic>;
+      final detailJson = raw['data'] is Map<String, dynamic>
+          ? raw['data'] as Map<String, dynamic>
+          : raw;
+      if (detailJson.isEmpty) return;
+
+      final liveDest = DestinationModel.fromJson(detailJson);
+      final livePlace = SavedDestinationModel.fromBackendJson(
+        detailJson,
+        baroIndex: _matchedPlace.baroIndex,
+      );
+      if (!mounted) return;
+      setState(() {
+        _liveDestination = liveDest;
+        _matchedPlace = livePlace;
+      });
+    } catch (_) {
+      // Tetap gunakan data lokal/initial bila server tidak terjangkau
+    }
   }
 
   void _rebuildCombinedReviews() {
@@ -126,7 +184,11 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
   Future<void> _loadLiveReviewsFromBackend() async {
     if (!mounted) return;
     setState(() => _isLoadingReviews = true);
-    final res = await ApiService.getDestinationReviews(_matchedPlace.id);
+    final targetDestId = (_matchedPlace.backendId != null &&
+            _matchedPlace.backendId!.trim().isNotEmpty)
+        ? _matchedPlace.backendId!.trim()
+        : _matchedPlace.id;
+    final res = await ApiService.getDestinationReviews(targetDestId);
     if (!mounted) return;
     if (res.isSuccess && res.data is Map<String, dynamic>) {
       final data = res.data as Map<String, dynamic>;
@@ -152,6 +214,7 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
         _summaryVerifiedCount = (summary['verified_count'] as num?)?.toInt() ??
             (data['verified_reviews_count'] as num?)?.toInt() ??
             0;
+        _hasLoadedLiveReviews = true;
         _isLoadingReviews = false;
         _rebuildCombinedReviews();
       });
@@ -189,9 +252,9 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
   void _openSharePosterSheet() {
     showDestinationSharePosterSheet(
       context,
-      destination: widget.destination,
+      destination: _activeDestination,
       provinceName: _matchedPlace.province,
-      rating: _matchedPlace.rating,
+      rating: _effectiveAvgRating,
       proposerName: _matchedPlace.resolvedProposerName,
       facilities: _matchedPlace.facilities,
     );
@@ -223,14 +286,14 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final dest = widget.destination;
+    final dest = _activeDestination;
     final medan = dest.medanIndicator ??
         const MedanIndicatorModel(
-          vehicleAccess: 'Mobil OK',
-          trekkingLevel: 'Mudah (Datar)',
-          cellularSignal: '4G Kuat',
-          facilities: 'Ada Toilet & Musala',
-          guideNeed: 'Bisa Mandiri',
+          vehicleAccess: '-',
+          trekkingLevel: '-',
+          cellularSignal: '-',
+          facilities: '-',
+          guideNeed: '-',
         );
 
     return Scaffold(
@@ -580,20 +643,31 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(
-                          Icons.star_rounded,
-                          color: Colors.amber,
-                          size: 14,
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          '${_matchedPlace.rating}',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w800,
+                        if (_effectiveAvgRating > 0 &&
+                            _effectiveTotalReviews > 0) ...[
+                          const Icon(
+                            Icons.star_rounded,
+                            color: Colors.amber,
+                            size: 14,
                           ),
-                        ),
+                          const SizedBox(width: 4),
+                          Text(
+                            _effectiveAvgRating.toStringAsFixed(1),
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ] else
+                          const Text(
+                            'Belum ada ulasan',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
                       ],
                     ),
                   ),
@@ -773,44 +847,61 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
     );
   }
 
-  String _resolveBestVisitTime(DestinationModel dest) {
-    final text =
-        '${dest.name} ${dest.category} ${_matchedPlace.natureType}'.toLowerCase();
-    if (text.contains('air terjun') ||
-        text.contains('nyarai') ||
-        text.contains('lubuk')) {
-      return '07:30 – 16:30 WIB • Pagi–Siang (debit air jernih)';
-    }
-    if (text.contains('pantai') ||
-        text.contains('mandeh') ||
-        text.contains('bahari') ||
-        text.contains('pulau')) {
-      return '07:00 – 17:30 WIB • Pagi & Sore (cuaca cerah)';
-    }
-    if (text.contains('gunung') ||
-        text.contains('danau') ||
-        text.contains('ngarai') ||
-        text.contains('lembah')) {
-      return '06:30 – 17:30 WIB • Pagi cerah & pemandangan terbuka';
-    }
-    if (text.contains('budaya') ||
-        text.contains('istano') ||
-        text.contains('jam gadang') ||
-        text.contains('nagari') ||
-        text.contains('religi')) {
-      return '08:00 – 18:00 WIB • Nyaman dikunjungi sepanjang hari';
-    }
-    return '07:00 – 17:30 WIB • Disarankan pagi hingga sore';
+  SavedDestinationModel _buildFallbackPlaceFromDestination(
+    DestinationModel dest,
+  ) {
+    final parsedKm =
+        double.tryParse(dest.distanceKm.replaceAll(RegExp(r'[^0-9.]'), '')) ??
+            0.0;
+    final regionName = dest.cityRegency.trim().isNotEmpty
+        ? dest.cityRegency.trim()
+        : 'Sumatera Barat';
+    return SavedDestinationModel(
+      id: dest.id,
+      baroIndex: 0,
+      region: regionName,
+      subRegion: regionName,
+      natureType: dest.category.trim().isNotEmpty
+          ? dest.category.trim()
+          : 'Wisata Alam',
+      categoryTag: dest.category.trim().isNotEmpty
+          ? dest.category.trim()
+          : 'Wisata Alam',
+      title: dest.name,
+      distance: dest.distanceKm.trim().isNotEmpty ? dest.distanceKm : '0 km',
+      distanceKm: parsedKm,
+      duration: dest.travelTime.trim().isNotEmpty ? dest.travelTime : '-',
+      terrainNote: '',
+      imageUrl: dest.coverImage,
+      perdaRef: '',
+      rating: 0.0,
+      reviewsCount: 0,
+      facilities: const [],
+      reviews: const [],
+      denahPoints: const [],
+      verticalFees: const [],
+      calcRates: const CalcRates(tiket: 0, motor: 0, mobil: 0),
+      tariffs: const [],
+      latitude: dest.latitude,
+      longitude: dest.longitude,
+      province: 'Sumatera Barat',
+    );
   }
 
   Widget _buildAboutDestinationCard(DestinationModel dest) {
     final categoryLabel = dest.category.trim().isNotEmpty
         ? dest.category.trim()
         : _matchedPlace.natureType;
-    final locationLabel = _matchedPlace.subRegion.trim().isNotEmpty
-        ? '${_matchedPlace.subRegion}, ${_matchedPlace.province}'
-        : '${dest.cityRegency}, ${_matchedPlace.province}';
-    final isLongDescription = dest.description.trim().length > 175;
+    final locationLabel = dest.cityRegency.trim().isNotEmpty
+        ? (dest.cityRegency.toLowerCase().contains(_matchedPlace.province.toLowerCase())
+            ? dest.cityRegency.trim()
+            : '${dest.cityRegency.trim()}, ${_matchedPlace.province}')
+        : (_matchedPlace.subRegion.trim().isNotEmpty
+            ? '${_matchedPlace.subRegion}, ${_matchedPlace.province}'
+            : _matchedPlace.province);
+    final rawDesc = dest.description.trim();
+    final isLongDescription = rawDesc.length > 175;
+    final hasValidCoords = dest.latitude != 0.0 || dest.longitude != 0.0;
 
     return Container(
       width: double.infinity,
@@ -911,15 +1002,19 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  dest.description,
+                  rawDesc.isNotEmpty
+                      ? rawDesc
+                      : 'Belum ada deskripsi dari pengusul.',
                   maxLines: _isDescriptionExpanded ? null : 4,
                   overflow: _isDescriptionExpanded
                       ? TextOverflow.visible
                       : TextOverflow.ellipsis,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 13,
                     height: 1.55,
-                    color: AppColors.ink,
+                    color: rawDesc.isNotEmpty ? AppColors.ink : AppColors.muted,
+                    fontStyle:
+                        rawDesc.isNotEmpty ? FontStyle.normal : FontStyle.italic,
                   ),
                 ),
                 if (isLongDescription) ...[
@@ -955,7 +1050,7 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                 ],
                 const SizedBox(height: 13),
 
-                // Kotak Info Kunci Terstruktur (Lokasi, Waktu Kunjungan, Catatan Rute)
+                // Kotak Info Kunci Terstruktur (Data Real Destinasi: Lokasi, Koordinat, Catatan Rute)
                 Container(
                   width: double.infinity,
                   padding: const EdgeInsets.all(12),
@@ -973,18 +1068,21 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                         label: 'Lokasi Administratif',
                         value: locationLabel,
                       ),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 9),
-                        child: Divider(
-                          height: 1,
-                          color: AppColors.warmBorder.withValues(alpha: 0.85),
+                      if (hasValidCoords) ...[
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 9),
+                          child: Divider(
+                            height: 1,
+                            color: AppColors.warmBorder.withValues(alpha: 0.85),
+                          ),
                         ),
-                      ),
-                      _buildAboutInfoRow(
-                        icon: Icons.wb_sunny_outlined,
-                        label: 'Jam & Waktu Terbaik',
-                        value: _resolveBestVisitTime(dest),
-                      ),
+                        _buildAboutInfoRow(
+                          icon: Icons.my_location_rounded,
+                          label: 'Titik Koordinat GPS',
+                          value:
+                              '${dest.latitude.toStringAsFixed(5)}, ${dest.longitude.toStringAsFixed(5)}',
+                        ),
+                      ],
                       if (_matchedPlace.terrainNote.trim().isNotEmpty) ...[
                         Padding(
                           padding: const EdgeInsets.symmetric(vertical: 9),
@@ -1470,8 +1568,13 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
 
   Widget _buildThreeMedanRow(MedanIndicatorModel medan) {
     final trimmedTrekking = medan.trekkingLevel.trim();
+    final signalValue = medan.cellularSignal.trim().isNotEmpty
+        ? medan.cellularSignal.trim()
+        : '-';
+    final guideValue =
+        medan.guideNeed.trim().isNotEmpty ? medan.guideNeed.trim() : '-';
     final items = [
-      if (trimmedTrekking.isNotEmpty)
+      if (trimmedTrekking.isNotEmpty && trimmedTrekking != '-')
         (
           asset: 'assets/images/ikon-fasilitas/fac_trekking.png',
           icon: Icons.nordic_walking_outlined,
@@ -1485,19 +1588,23 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
         asset: 'assets/images/ikon-detail/det_sinyal.png',
         icon: Icons.cell_tower_rounded,
         title: 'Sinyal Seluler',
-        value: medan.cellularSignal,
-        color: medan.cellularSignal.contains('Blank')
-            ? AppColors.terracotta
-            : AppColors.success,
+        value: signalValue,
+        color: signalValue == '-'
+            ? AppColors.muted
+            : (signalValue.contains('Blank')
+                ? AppColors.terracotta
+                : AppColors.success),
       ),
       (
         asset: 'assets/images/ikon-fasilitas/fac_pemandu.png',
         icon: Icons.person_pin_circle_outlined,
         title: 'Pemandu',
-        value: medan.guideNeed,
-        color: medan.guideNeed.contains('Wajib')
-            ? AppColors.warningDark
-            : AppColors.forest,
+        value: guideValue,
+        color: guideValue == '-'
+            ? AppColors.muted
+            : (guideValue.contains('Wajib')
+                ? AppColors.warningDark
+                : AppColors.forest),
       ),
     ];
 
@@ -1571,22 +1678,7 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
   }
 
   Widget _buildTipsCard(List<LocalTipModel> tips) {
-    final displayTips = tips.isEmpty
-        ? [
-            LocalTipModel(
-              id: 'default-1',
-              destinationId: widget.destination.id,
-              content: 'Bawa kembali sampah Anda dan jaga kebersihan alam sekitar.',
-              isImportant: true,
-            ),
-            LocalTipModel(
-              id: 'default-2',
-              destinationId: widget.destination.id,
-              content: 'Hormati adat istiadat dan tata krama Nagari setempat.',
-              isImportant: false,
-            ),
-          ]
-        : tips;
+    final displayTips = tips.where((t) => t.content.trim().isNotEmpty).toList();
 
     return Container(
       width: double.infinity,
@@ -1618,7 +1710,18 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
             ],
           ),
           const SizedBox(height: 10),
-          ...displayTips.map(
+          if (displayTips.isEmpty)
+            const Text(
+              'Belum ada catatan tips khusus dari pengusul untuk destinasi ini.',
+              style: TextStyle(
+                fontSize: 12,
+                color: AppColors.muted,
+                fontStyle: FontStyle.italic,
+                height: 1.45,
+              ),
+            )
+          else
+            ...displayTips.map(
             (t) => Padding(
               padding: const EdgeInsets.only(bottom: 8),
               child: Row(
@@ -2696,36 +2799,58 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                     decoration: BoxDecoration(
-                      color: AppColors.warningBg,
+                      color: (_effectiveAvgRating > 0 &&
+                              _effectiveTotalReviews > 0)
+                          ? AppColors.warningBg
+                          : AppColors.creamSubtle,
                       borderRadius: BorderRadius.circular(14),
                     ),
                     child: Column(
                       children: [
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(Icons.star_rounded, size: 18, color: Colors.amber),
-                            const SizedBox(width: 3),
-                            Text(
-                              _summaryAvgRating > 0
-                                  ? _summaryAvgRating.toStringAsFixed(1)
-                                  : '${_matchedPlace.rating}',
-                              style: const TextStyle(
-                                fontSize: 18,
-                                fontWeight: FontWeight.w800,
-                                color: AppColors.ink,
+                        if (_effectiveAvgRating > 0 &&
+                            _effectiveTotalReviews > 0) ...[
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.star_rounded,
+                                  size: 18, color: Colors.amber),
+                              const SizedBox(width: 3),
+                              Text(
+                                _effectiveAvgRating.toStringAsFixed(1),
+                                style: const TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.ink,
+                                ),
                               ),
-                            ),
-                          ],
-                        ),
-                        Text(
-                          '${_summaryTotalReviews > 0 ? _summaryTotalReviews : (_matchedPlace.reviewsCount + _extraReviewsCount)} Ulasan',
-                          style: const TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.muted,
+                            ],
                           ),
-                        ),
+                          Text(
+                            '$_effectiveTotalReviews Ulasan',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.muted,
+                            ),
+                          ),
+                        ] else ...[
+                          const Text(
+                            '-',
+                            style: TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.muted,
+                            ),
+                          ),
+                          const Text(
+                            'Belum ada ulasan',
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.muted,
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                   ),
@@ -2840,7 +2965,46 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
         const SizedBox(height: 14),
 
         // Daftar Ulasan Pelanggan (UI Terbaru FE-2 + Integrasi API Live BE-2)
-        ..._reviews.map((rev) => _buildCustomerReviewCard(rev)),
+        if (_reviews.isEmpty && !_isLoadingReviews)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 22),
+            decoration: BoxDecoration(
+              color: AppColors.bgCard,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: AppColors.warmBorder),
+            ),
+            child: const Column(
+              children: [
+                Icon(
+                  Icons.rate_review_outlined,
+                  size: 32,
+                  color: AppColors.muted,
+                ),
+                SizedBox(height: 8),
+                Text(
+                  'Belum ada ulasan pengunjung',
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.ink,
+                  ),
+                ),
+                SizedBox(height: 4),
+                Text(
+                  'Jadilah pengunjung pertama yang membagikan pengalaman setelah Check-In GPS di lokasi ini.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 12,
+                    height: 1.45,
+                    color: AppColors.muted,
+                  ),
+                ),
+              ],
+            ),
+          )
+        else
+          ..._reviews.map((rev) => _buildCustomerReviewCard(rev)),
       ],
     );
   }

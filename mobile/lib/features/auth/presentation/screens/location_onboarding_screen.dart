@@ -160,7 +160,7 @@ class _LocationOnboardingScreenState extends State<LocationOnboardingScreen> {
                           ),
                           const SizedBox(height: 10),
                           const Text(
-                            'Aktifkan lokasi perangkat Anda untuk navigasi rute Sumatera Barat yang akurat dan informasi destinasi terdekat.',
+                            'Aktifkan lokasi perangkat Anda untuk navigasi rute yang akurat dan informasi destinasi terdekat.',
                             textAlign: TextAlign.center,
                             style: TextStyle(
                               fontSize: 13.5,
