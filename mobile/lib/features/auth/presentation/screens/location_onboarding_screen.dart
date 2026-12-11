@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import '../widgets/location_waterfall_360_bg.dart';
 import '../../../../core/services/network_gps_monitor_service.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -160,7 +160,7 @@ class _LocationOnboardingScreenState extends State<LocationOnboardingScreen> {
                           ),
                           const SizedBox(height: 10),
                           const Text(
-                            'Aktifkan lokasi perangkat Anda untuk navigasi rute Sumatera Barat yang akurat dan informasi destinasi terdekat.',
+                            'Aktifkan lokasi perangkat Anda untuk navigasi rute yang akurat dan informasi destinasi terdekat.',
                             textAlign: TextAlign.center,
                             style: TextStyle(
                               fontSize: 13.5,

@@ -203,13 +203,13 @@ class _OpenTripCardState extends State<OpenTripCard> {
       margin: const EdgeInsets.only(bottom: AppSpacing.lg),
       decoration: BoxDecoration(
         color: AppColors.bgCard,
-        borderRadius: BorderRadius.circular(AppRadius.lg),
+        borderRadius: BorderRadius.circular(20),
         border: Border.all(color: AppColors.warmBorder),
         boxShadow: [
           BoxShadow(
-            color: AppColors.ink.withValues(alpha: 0.05),
-            blurRadius: 14,
-            offset: const Offset(0, 4),
+            color: AppColors.ink.withValues(alpha: 0.06),
+            blurRadius: 16,
+            offset: const Offset(0, 6),
           ),
         ],
       ),
@@ -222,9 +222,9 @@ class _OpenTripCardState extends State<OpenTripCard> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // 1. Cover Image Bersih
+              // 1. Hero Cover Menyatu Halus (Seamless Fade ala Card Beranda)
               SizedBox(
-                height: 162,
+                height: 146,
                 width: double.infinity,
                 child: Stack(
                   fit: StackFit.expand,
@@ -238,30 +238,33 @@ class _OpenTripCardState extends State<OpenTripCard> {
                         child: const Center(
                           child: Icon(
                             Icons.landscape_rounded,
-                            size: 44,
+                            size: 40,
                             color: AppColors.forest,
                           ),
                         ),
                       ),
                     ),
+                    // Top dark scrim tipis untuk kontras badge + bottom fade mulus ke bgCard (persis gaya Beranda)
                     DecoratedBox(
                       decoration: BoxDecoration(
                         gradient: LinearGradient(
                           begin: Alignment.topCenter,
                           end: Alignment.bottomCenter,
                           colors: [
-                            AppColors.ink.withValues(alpha: 0.20),
+                            Colors.black.withValues(alpha: 0.34),
                             Colors.transparent,
-                            AppColors.ink.withValues(alpha: 0.74),
+                            AppColors.bgCard.withValues(alpha: 0.72),
+                            AppColors.bgCard,
                           ],
-                          stops: const [0.0, 0.45, 1.0],
+                          stops: const [0.0, 0.38, 0.78, 1.0],
                         ),
                       ),
                     ),
+                    // Top Bar: Kategori (Kiri) + Status Kuota & Share (Kanan)
                     Positioned(
-                      top: AppSpacing.md,
-                      left: AppSpacing.md,
-                      right: AppSpacing.md,
+                      top: 12,
+                      left: 12,
+                      right: 12,
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
@@ -272,7 +275,7 @@ class _OpenTripCardState extends State<OpenTripCard> {
                                 vertical: 4,
                               ),
                               decoration: BoxDecoration(
-                                color: AppColors.cream.withValues(alpha: 0.94),
+                                color: AppColors.ink.withValues(alpha: 0.56),
                                 borderRadius:
                                     BorderRadius.circular(AppRadius.pill),
                               ),
@@ -283,7 +286,7 @@ class _OpenTripCardState extends State<OpenTripCard> {
                                 style: const TextStyle(
                                   fontSize: 11,
                                   fontWeight: FontWeight.w700,
-                                  color: AppColors.forest,
+                                  color: Colors.white,
                                 ),
                               ),
                             ),
@@ -308,7 +311,7 @@ class _OpenTripCardState extends State<OpenTripCard> {
                                           : (isQuotaFull
                                               ? AppColors.terracotta
                                               : AppColors.forest
-                                                  .withValues(alpha: 0.92))),
+                                                  .withValues(alpha: 0.94))),
                                   borderRadius:
                                       BorderRadius.circular(AppRadius.pill),
                                 ),
@@ -334,20 +337,20 @@ class _OpenTripCardState extends State<OpenTripCard> {
                               GestureDetector(
                                 onTap: _openShareSheet,
                                 child: Container(
-                                  width: 30,
-                                  height: 30,
+                                  width: 28,
+                                  height: 28,
                                   decoration: BoxDecoration(
-                                    color: AppColors.ink.withValues(alpha: 0.48),
+                                    color: AppColors.ink.withValues(alpha: 0.52),
                                     shape: BoxShape.circle,
                                     border: Border.all(
                                       color:
-                                          Colors.white.withValues(alpha: 0.32),
+                                          Colors.white.withValues(alpha: 0.28),
                                     ),
                                   ),
                                   alignment: Alignment.center,
                                   child: const Icon(
                                     Icons.ios_share_rounded,
-                                    size: 14.5,
+                                    size: 14,
                                     color: Colors.white,
                                   ),
                                 ),
@@ -357,89 +360,69 @@ class _OpenTripCardState extends State<OpenTripCard> {
                         ],
                       ),
                     ),
-                    Positioned(
-                      bottom: AppSpacing.md,
-                      left: AppSpacing.lg,
-                      right: AppSpacing.lg,
-                      child: Row(
-                        children: [
-                          const Icon(
-                            Icons.location_on_rounded,
-                            size: 14,
-                            color: AppColors.sage,
-                          ),
-                          const SizedBox(width: 4),
-                          Expanded(
-                            child: Text(
-                              trip.singleDestination,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                                color: Colors.white,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: AppSpacing.sm),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: 0.20),
-                              borderRadius: BorderRadius.circular(AppRadius.xs),
-                            ),
-                            child: Text(
-                              trip.duration,
-                              style: const TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                color: Colors.white,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
                   ],
                 ),
               ),
 
-              // 2. Konten Kartu
+              // 2. Konten Kartu Menyatu Langsung dari Fade Foto (Tanpa Garis Kaku)
               Padding(
-                padding: const EdgeInsets.all(AppSpacing.lg),
+                padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Judul Trip
-                    Text(
-                      trip.title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 15.5,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.ink,
-                        height: 1.3,
-                        letterSpacing: -0.2,
-                      ),
+                    // Judul Trip + Durasi Pill
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            trip.title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.ink,
+                              height: 1.25,
+                              letterSpacing: -0.2,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.creamSubtle,
+                            borderRadius: BorderRadius.circular(AppRadius.xs),
+                            border: Border.all(color: AppColors.warmBorder),
+                          ),
+                          child: Text(
+                            trip.duration,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.forest,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: AppSpacing.sm),
-
-                    // Tanggal & Waktu Keberangkatan
+                    const SizedBox(height: 4),
+                    // Lokasi Destinasi (Seragam gaya Beranda)
                     Row(
                       children: [
                         const Icon(
-                          Icons.calendar_today_rounded,
+                          Icons.location_on_rounded,
                           size: 14,
-                          color: AppColors.muted,
+                          color: AppColors.forest,
                         ),
-                        const SizedBox(width: 6),
+                        const SizedBox(width: 4),
                         Expanded(
                           child: Text(
-                            '${trip.departureDate} • ${trip.departureTime}',
+                            trip.singleDestination,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
@@ -451,19 +434,185 @@ class _OpenTripCardState extends State<OpenTripCard> {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 10),
 
-                    // Titik Kumpul + Pengingat Non-Intrusif + Peta Maps (Poin 11)
+                    // Meta Row: Jadwal (Kiri) + Penyelenggara & Rating (Kanan)
                     Row(
                       children: [
-                        const Icon(
-                          Icons.pin_drop_outlined,
-                          size: 15,
-                          color: AppColors.brush,
-                        ),
-                        const SizedBox(width: 6),
                         Expanded(
-                          child: InkWell(
+                          child: Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(5),
+                                decoration: BoxDecoration(
+                                  color: AppColors.sage.withValues(alpha: 0.55),
+                                  borderRadius: BorderRadius.circular(7),
+                                ),
+                                child: const Icon(
+                                  Icons.calendar_today_rounded,
+                                  size: 12.5,
+                                  color: AppColors.forest,
+                                ),
+                              ),
+                              const SizedBox(width: 7),
+                              Expanded(
+                                child: Text(
+                                  '${trip.departureDate} • ${trip.departureTime}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.ink,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        // Penyelenggara / Pemandu (1-Klik Lihat 5 Info Penyelenggara — Poin 12)
+                        InkWell(
+                          mouseCursor: SystemMouseCursors.click,
+                          borderRadius: BorderRadius.circular(AppRadius.pill),
+                          onTap: () {
+                            showModalBottomSheet(
+                              context: context,
+                              isScrollControlled: true,
+                              backgroundColor: Colors.transparent,
+                              builder: (_) =>
+                                  VerifiedOrganizerSheet(organizer: trip.organizer),
+                            );
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.creamSubtle,
+                              borderRadius: BorderRadius.circular(AppRadius.pill),
+                              border: Border.all(color: AppColors.warmBorder),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.verified_rounded,
+                                  size: 13.5,
+                                  color: AppColors.success,
+                                ),
+                                const SizedBox(width: 4),
+                                ConstrainedBox(
+                                  constraints: const BoxConstraints(maxWidth: 105),
+                                  child: Text(
+                                    trip.organizer.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.ink,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                                const Icon(
+                                  Icons.star_rounded,
+                                  size: 13,
+                                  color: AppColors.warning,
+                                ),
+                                const SizedBox(width: 1),
+                                Text(
+                                  '${trip.organizer.rating}',
+                                  style: AppTypography.withTabularFigures(
+                                    const TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.ink,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+
+                    // Titik Kumpul Card Ringkas + Pengingat + Peta Maps (Poin 11)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 7,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.cream.withValues(alpha: 0.72),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: AppColors.warmBorder),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.pin_drop_outlined,
+                            size: 14.5,
+                            color: AppColors.forest,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: InkWell(
+                              mouseCursor: SystemMouseCursors.click,
+                              borderRadius: BorderRadius.circular(AppRadius.xs),
+                              onTap: () {
+                                showModalBottomSheet(
+                                  context: context,
+                                  isScrollControlled: true,
+                                  backgroundColor: Colors.transparent,
+                                  builder: (_) =>
+                                      GoogleMapsMeetingPointSheet(trip: trip),
+                                );
+                              },
+                              child: Text(
+                                'Titik Kumpul: ${trip.meetingPointName}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.ink,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          Tooltip(
+                            message: _isMeetingReminderActive
+                                ? 'Pengingat titik kumpul aktif'
+                                : 'Aktifkan pengingat titik kumpul',
+                            child: InkWell(
+                              mouseCursor: SystemMouseCursors.click,
+                              onTap: _toggleMeetingReminder,
+                              borderRadius: BorderRadius.circular(AppRadius.xs),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 4,
+                                  vertical: 2,
+                                ),
+                                child: Icon(
+                                  _isMeetingReminderActive
+                                      ? Icons.notifications_active_rounded
+                                      : Icons.notifications_none_rounded,
+                                  size: 15.5,
+                                  color: _isMeetingReminderActive
+                                      ? AppColors.terracotta
+                                      : AppColors.muted,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 2),
+                          InkWell(
                             mouseCursor: SystemMouseCursors.click,
                             borderRadius: BorderRadius.circular(AppRadius.xs),
                             onTap: () {
@@ -475,211 +624,98 @@ class _OpenTripCardState extends State<OpenTripCard> {
                                     GoogleMapsMeetingPointSheet(trip: trip),
                               );
                             },
-                            child: Text(
-                              'Titik Kumpul: ${trip.meetingPointName}',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                color: AppColors.ink,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 2.5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.sage.withValues(alpha: 0.7),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: const Text(
+                                'Peta ↗',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.forest,
+                                ),
                               ),
                             ),
                           ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+
+                    // 3. Bilah Pintasan Fitur: Chat · Cuaca · Ulasan · 360° (Poin 5, 6, 7, 10)
+                    Row(
+                      children: [
+                        _buildQuietShortcut(
+                          icon: Icons.chat_bubble_outline_rounded,
+                          label: 'Chat',
+                          onTap: () {
+                            openTripGroupChatGuarded(
+                              context,
+                              trip: trip,
+                              onProceedToDaftarAndBayar:
+                                  _handleDaftarAndBayar,
+                            );
+                          },
                         ),
                         const SizedBox(width: 6),
-                        Tooltip(
-                          message: _isMeetingReminderActive
-                              ? 'Pengingat titik kumpul aktif'
-                              : 'Aktifkan pengingat titik kumpul',
-                          child: InkWell(
-                            mouseCursor: SystemMouseCursors.click,
-                            onTap: _toggleMeetingReminder,
-                            borderRadius: BorderRadius.circular(AppRadius.xs),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 5,
-                                vertical: 3,
-                              ),
-                              child: Icon(
-                                _isMeetingReminderActive
-                                    ? Icons.notifications_active_rounded
-                                    : Icons.notifications_none_rounded,
-                                size: 16,
-                                color: _isMeetingReminderActive
-                                    ? AppColors.terracotta
-                                    : AppColors.muted,
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 2),
-                        InkWell(
-                          mouseCursor: SystemMouseCursors.click,
-                          borderRadius: BorderRadius.circular(AppRadius.xs),
+                        _buildQuietShortcut(
+                          icon: Icons.wb_cloudy_outlined,
+                          label: 'Cuaca',
                           onTap: () {
                             showModalBottomSheet(
                               context: context,
                               isScrollControlled: true,
                               backgroundColor: Colors.transparent,
-                              builder: (_) =>
-                                  GoogleMapsMeetingPointSheet(trip: trip),
+                              builder: (_) => DestinationWeatherSheet(
+                                destinationName: trip.singleDestination,
+                              ),
                             );
                           },
-                          child: const Padding(
-                            padding: EdgeInsets.symmetric(
-                              horizontal: 4,
-                              vertical: 3,
-                            ),
-                            child: Text(
-                              'Peta ↗',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.forest,
-                              ),
-                            ),
-                          ),
                         ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-
-                    // Penyelenggara / Pemandu (1-Klik Lihat 5 Info Penyelenggara — Poin 12)
-                    InkWell(
-                      mouseCursor: SystemMouseCursors.click,
-                      borderRadius: BorderRadius.circular(AppRadius.xs),
-                      onTap: () {
-                        showModalBottomSheet(
-                          context: context,
-                          isScrollControlled: true,
-                          backgroundColor: Colors.transparent,
-                          builder: (_) =>
-                              VerifiedOrganizerSheet(organizer: trip.organizer),
-                        );
-                      },
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 2),
-                        child: Row(
-                          children: [
-                            const Icon(
-                              Icons.verified_rounded,
-                              size: 15,
-                              color: AppColors.success,
-                            ),
-                            const SizedBox(width: 6),
-                            Expanded(
-                              child: Text(
-                                trip.organizer.name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.ink,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            const Icon(
-                              Icons.star_rounded,
-                              size: 14,
-                              color: AppColors.warning,
-                            ),
-                            const SizedBox(width: 2),
-                            Text(
-                              '${trip.organizer.rating}',
-                              style: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.ink,
-                              ),
-                            ),
-                          ],
+                        const SizedBox(width: 6),
+                        _buildQuietShortcut(
+                          icon: Icons.reviews_outlined,
+                          label: 'Ulasan',
+                          onTap: () {
+                            if (widget.onOpenDestinationReviews != null) {
+                              widget.onOpenDestinationReviews!();
+                            } else {
+                              _openDetailSheet();
+                            }
+                          },
                         ),
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-
-                    // 3. Bilah Pintasan Fitur: Chat · Cuaca · Ulasan · 360° (Poin 5, 6, 7, 10)
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppColors.creamSubtle,
-                        borderRadius: BorderRadius.circular(AppRadius.sm),
-                        border: Border.all(color: AppColors.warmBorder),
-                      ),
-                      child: Row(
-                        children: [
-                          _buildQuietShortcut(
-                            icon: Icons.chat_bubble_outline_rounded,
-                            label: 'Chat',
-                            onTap: () {
-                              openTripGroupChatGuarded(
-                                context,
-                                trip: trip,
-                                onProceedToDaftarAndBayar:
-                                    _handleDaftarAndBayar,
-                              );
-                            },
-                          ),
-                          _buildVerticalDot(),
-                          _buildQuietShortcut(
-                            icon: Icons.wb_cloudy_outlined,
-                            label: 'Cuaca',
-                            onTap: () {
+                        const SizedBox(width: 6),
+                        _buildQuietShortcut(
+                          icon: Icons.threesixty_rounded,
+                          label: '360°',
+                          onTap: () {
+                            if (widget.onOpenDestination360 != null) {
+                              widget.onOpenDestination360!();
+                            } else {
                               showModalBottomSheet(
                                 context: context,
                                 isScrollControlled: true,
                                 backgroundColor: Colors.transparent,
-                                builder: (_) => DestinationWeatherSheet(
+                                builder: (_) => DestinationPanoramaSheet(
                                   destinationName: trip.singleDestination,
+                                  panoramaImageUrl: trip.coverUrl,
                                 ),
                               );
-                            },
-                          ),
-                          _buildVerticalDot(),
-                          _buildQuietShortcut(
-                            icon: Icons.reviews_outlined,
-                            label: 'Ulasan',
-                            onTap: () {
-                              if (widget.onOpenDestinationReviews != null) {
-                                widget.onOpenDestinationReviews!();
-                              } else {
-                                _openDetailSheet();
-                              }
-                            },
-                          ),
-                          _buildVerticalDot(),
-                          _buildQuietShortcut(
-                            icon: Icons.threesixty_rounded,
-                            label: '360°',
-                            onTap: () {
-                              if (widget.onOpenDestination360 != null) {
-                                widget.onOpenDestination360!();
-                              } else {
-                                showModalBottomSheet(
-                                  context: context,
-                                  isScrollControlled: true,
-                                  backgroundColor: Colors.transparent,
-                                  builder: (_) => DestinationPanoramaSheet(
-                                    destinationName: trip.singleDestination,
-                                    panoramaImageUrl: trip.coverUrl,
-                                  ),
-                                );
-                              }
-                            },
-                          ),
-                        ],
-                      ),
+                            }
+                          },
+                        ),
+                      ],
                     ),
 
-                    const SizedBox(height: AppSpacing.md),
+                    const SizedBox(height: 12),
                     const Divider(height: 1, color: AppColors.divider),
-                    const SizedBox(height: AppSpacing.md),
+                    const SizedBox(height: 10),
 
                     // 4. Baris Harga + Tombol E-Tiket (jika sudah terdaftar) & Detail
                     Row(
@@ -1351,41 +1387,41 @@ class _OpenTripCardState extends State<OpenTripCard> {
     required VoidCallback onTap,
   }) {
     return Expanded(
-      child: InkWell(
-        mouseCursor: SystemMouseCursors.click,
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(AppRadius.xs),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 2),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(icon, size: 14, color: AppColors.forest),
-              const SizedBox(width: 4),
-              Flexible(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.forest,
+      child: Material(
+        color: AppColors.creamSubtle,
+        borderRadius: BorderRadius.circular(10),
+        child: InkWell(
+          mouseCursor: SystemMouseCursors.click,
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(10),
+          child: Container(
+            padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 4),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: AppColors.warmBorder),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(icon, size: 13.5, color: AppColors.forest),
+                const SizedBox(width: 4),
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.forest,
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
-    );
-  }
-
-  Widget _buildVerticalDot() {
-    return Container(
-      width: 1,
-      height: 16,
-      color: AppColors.warmBorder,
     );
   }
 }
