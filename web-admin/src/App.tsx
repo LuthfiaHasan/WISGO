@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -10,17 +10,31 @@ import {
 import {
   AdminAuthResponse,
   Destination,
+  DestinationClosureReport,
+  OpenTrip,
+  UserChallengeReward,
 } from './types/contract';
 import {
   DEFAULT_NOTIFY_RADIUS_KM,
+  SESSION_EXPIRED_EVENT,
   SaveDestinationOptions,
   checkBackendHealth,
   deleteDestinationWithBridge,
+  fetchAdminDestinationSubmissions,
+  fetchAdminOpenTripsWithBridge,
+  fetchChallengeClaims,
+  fetchClosureReportsWithBridge,
   fetchDestinationsWithBridge,
   getStoredAdminSession,
   logoutAdminJWT,
+  logoutAllAdminDevices,
   saveDestinationWithBridge,
+  verifyActiveAdminSession,
 } from './services/api';
+import {
+  canAccessAdminMenu,
+  getDefaultMenuForRole,
+} from './utils/rbac';
 import {
   HazardAlertsRepo,
   OpenTripsRepo,
@@ -28,6 +42,12 @@ import {
 } from './services/dbRepository';
 import { MOCK_20_DESTINATIONS } from './data/mockDestinations';
 import { Sidebar, AdminMenuKey } from './components/Sidebar';
+import {
+  AdminNotificationBell,
+  AdminNotificationTarget,
+  AdminPendingInbox,
+  DestinationSubTabTarget,
+} from './components/AdminNotificationBell';
 import { LoginPage } from './pages/LoginPage';
 import { DestinationsPage } from './pages/DestinationsPage';
 import { Studio360Page } from './pages/Studio360Page';
@@ -36,7 +56,7 @@ import { CommandCenterPage } from './pages/CommandCenterPage';
 import { TripGoPage } from './pages/TripGoPage';
 import { PublicLandingPage } from './pages/PublicLandingPage';
 import { ExecutiveAnalyticsPage } from './pages/ExecutiveAnalyticsPage';
-import { WisgoDialogHost } from './components/ui/WisgoDialogHost';
+import { WisgoDialogHost, wisgoConfirm } from './components/ui/WisgoDialogHost';
 
 function computeLiveEmergencyBadge(): number {
   const activeSos = SosSignalsRepo.getAll().filter(
@@ -77,7 +97,22 @@ export const App: React.FC = () => {
   const [analyticsSubTab, setAnalyticsSubTab] = useState<'intel_heatmap' | 'system_benchmark'>(
     'intel_heatmap'
   );
+  const [destSubTabRequest, setDestSubTabRequest] = useState<{
+    tab: DestinationSubTabTarget;
+    seq: number;
+  } | null>(null);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState<boolean>(false);
+
+  const [pendingInbox, setPendingInbox] = useState<AdminPendingInbox>({
+    pendingSubmissions: [],
+    pendingClosureReports: [],
+    pendingTrips: [],
+    pendingClaims: [],
+    totalPending: 0,
+    lastCheckedAt: null,
+  });
+  const [loadingInbox, setLoadingInbox] = useState<boolean>(false);
+  const prevInboxTotalRef = useRef<number | null>(null);
 
   const [loading, setLoading] = useState<boolean>(false);
   const [toastMessage, setToastMessage] = useState<string>('');
@@ -130,6 +165,167 @@ export const App: React.FC = () => {
     [showToast]
   );
 
+  const loadPendingInbox = useCallback(
+    async (notifyIfIncreased = false) => {
+      if (!session) return;
+      setLoadingInbox(true);
+      try {
+        const canSeeChallenges = canAccessAdminMenu(session.user.role, 'challenges');
+        const [subRes, closureRes, tripsRes, claimsRes] = await Promise.allSettled([
+          fetchAdminDestinationSubmissions('pending'),
+          fetchClosureReportsWithBridge(),
+          fetchAdminOpenTripsWithBridge(),
+          canSeeChallenges ? fetchChallengeClaims() : Promise.resolve([]),
+        ]);
+
+        const pendingSubmissions: Destination[] =
+          subRes.status === 'fulfilled'
+            ? subRes.value.items.filter(
+                (item) =>
+                  !item.verification_status ||
+                  item.verification_status.toLowerCase() === 'pending'
+              )
+            : [];
+
+        const pendingClosureReports: DestinationClosureReport[] =
+          closureRes.status === 'fulfilled'
+            ? closureRes.value.reports.filter(
+                (r) => r.status === 'pending' || r.status === 'PENDING_REVIEW'
+              )
+            : [];
+
+        const allTrips: OpenTrip[] =
+          tripsRes.status === 'fulfilled' ? tripsRes.value.trips : OpenTripsRepo.getAll();
+        if (tripsRes.status === 'fulfilled') {
+          setTripGoCount(allTrips.length);
+        }
+        const pendingTrips: OpenTrip[] = allTrips.filter((t) => {
+          const st = (t.status || '').toLowerCase();
+          return st === 'menunggu' || st === 'pending' || st === 'menunggu verifikasi';
+        });
+
+        const pendingClaims: UserChallengeReward[] =
+          claimsRes.status === 'fulfilled'
+            ? claimsRes.value.filter((c) => {
+                const st = (c.status || '').toUpperCase();
+                return st === 'MENUNGGU_VERIFIKASI' || st === 'PENDING';
+              })
+            : [];
+
+        const totalPending =
+          pendingSubmissions.length +
+          pendingClosureReports.length +
+          pendingTrips.length +
+          pendingClaims.length;
+
+        setPendingInbox({
+          pendingSubmissions,
+          pendingClosureReports,
+          pendingTrips,
+          pendingClaims,
+          totalPending,
+          lastCheckedAt: new Date().toISOString(),
+        });
+
+        if (
+          notifyIfIncreased &&
+          prevInboxTotalRef.current !== null &&
+          totalPending > prevInboxTotalRef.current
+        ) {
+          const added = totalPending - prevInboxTotalRef.current;
+          showToast(
+            `${added} notifikasi masuk baru (usulan destinasi / laporan kejadian) — klik lonceng Notifikasi untuk meninjau.`,
+            'warning'
+          );
+        }
+        prevInboxTotalRef.current = totalPending;
+      } finally {
+        setLoadingInbox(false);
+      }
+    },
+    [session, showToast]
+  );
+
+  useEffect(() => {
+    if (!session) return;
+    void loadPendingInbox(false);
+    const interval = window.setInterval(() => {
+      void loadPendingInbox(true);
+    }, 30000);
+    return () => window.clearInterval(interval);
+  }, [session, loadPendingInbox]);
+
+  const handleNotificationNavigate = useCallback(
+    (target: AdminNotificationTarget) => {
+      if (session && !canAccessAdminMenu(session.user.role, target.menu)) {
+        showToast(
+          'Akun Anda tidak memiliki hak akses ke menu tersebut.',
+          'warning'
+        );
+        return;
+      }
+      setActiveMenu(target.menu);
+      if (target.menu === 'destinations' && target.destSubTab) {
+        setDestSubTabRequest({ tab: target.destSubTab, seq: Date.now() });
+      }
+    },
+    [session, showToast]
+  );
+
+  // Dengarkan event sesi kedaluwarsa / dicabut dari interceptor 401 di api.ts
+  useEffect(() => {
+    const onSessionExpired = (event: Event) => {
+      const custom = event as CustomEvent<{ reason?: string }>;
+      setSession(null);
+      setPublicView('login');
+      showToast(
+        custom.detail?.reason ||
+          'Sesi administrator telah berakhir. Silakan masuk kembali.',
+        'warning'
+      );
+    };
+    window.addEventListener(SESSION_EXPIRED_EVENT, onSessionExpired);
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onSessionExpired);
+  }, [showToast]);
+
+  // Validasi sesi aktif ke GET /api/v1/auth/me setiap kali sesi dimuat
+  const verifiedTokenRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!session) {
+      verifiedTokenRef.current = null;
+      return;
+    }
+    if (verifiedTokenRef.current === session.token) return;
+    verifiedTokenRef.current = session.token;
+
+    let cancelled = false;
+    void verifyActiveAdminSession().then((res) => {
+      if (cancelled) return;
+      if (!res.valid) {
+        setSession(null);
+        setPublicView('login');
+        showToast(
+          res.reason || 'Sesi tidak valid atau telah dicabut. Silakan login kembali.',
+          'warning'
+        );
+      } else if (res.session && !res.offline) {
+        verifiedTokenRef.current = res.session.token;
+        setSession(res.session);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [session, showToast]);
+
+  // Pastikan activeMenu selalu sesuai hak akses role aktif (admin_dispar vs pokdarwis)
+  useEffect(() => {
+    if (!session) return;
+    if (!canAccessAdminMenu(session.user.role, activeMenu)) {
+      setActiveMenu(getDefaultMenuForRole(session.user.role));
+    }
+  }, [session, activeMenu]);
+
   useEffect(() => {
     loadSystemData(false);
   }, [loadSystemData]);
@@ -180,9 +376,33 @@ export const App: React.FC = () => {
     );
   };
 
-  const handleLogout = () => {
-    logoutAdminJWT();
+  const handleLogout = async () => {
+    const res = await logoutAdminJWT();
     setSession(null);
+    setPublicView('login');
+    showToast(
+      res.revokedRemote
+        ? 'Anda berhasil keluar dan sesi telah dicabut di server.'
+        : 'Sesi lokal ditutup. Anda telah keluar dari Portal Admin.',
+      'info'
+    );
+  };
+
+  const handleLogoutAllDevices = async () => {
+    const confirmed = await wisgoConfirm({
+      title: 'Keluar dari Semua Perangkat?',
+      message:
+        'Tindakan ini akan mencabut seluruh sesi aktif akun Anda di semua browser dan perangkat lain secara langsung melalui server.',
+      confirmLabel: 'Ya, Cabut Semua Sesi',
+      cancelLabel: 'Batal',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
+
+    const res = await logoutAllAdminDevices();
+    setSession(null);
+    setPublicView('login');
+    showToast(res.message, res.revokedRemote ? 'success' : 'warning');
   };
 
   if (publicView === 'landing') {
@@ -199,9 +419,10 @@ export const App: React.FC = () => {
       <LoginPage
         onLoginSuccess={(newSession) => {
           setSession(newSession);
+          setActiveMenu(getDefaultMenuForRole(newSession.user.role));
           setPublicView(null);
           showToast(
-            `Selamat datang, ${newSession.user.full_name}. Sesi otoritas tunggal aktif.`,
+            `Selamat datang, ${newSession.user.full_name}. Sesi terverifikasi aktif.`,
             'success'
           );
         }}
@@ -242,8 +463,12 @@ export const App: React.FC = () => {
     },
   };
 
+  const effectiveMenu: AdminMenuKey = canAccessAdminMenu(session.user.role, activeMenu)
+    ? activeMenu
+    : getDefaultMenuForRole(session.user.role);
+
   const renderMainContent = () => {
-    switch (activeMenu) {
+    switch (effectiveMenu) {
       case 'destinations':
         return (
           <div className="p-4 sm:p-6 lg:p-8">
@@ -251,10 +476,17 @@ export const App: React.FC = () => {
               destinations={destinations}
               backendOnline={backendOnline}
               loading={loading}
-              onRefresh={() => loadSystemData(true)}
+              onRefresh={() => {
+                void loadSystemData(true);
+                void loadPendingInbox(false);
+              }}
               onSaveDestination={handleSaveDestination}
               onDeleteDestination={handleDeleteDestination}
               showToast={showToast}
+              subTabRequest={destSubTabRequest}
+              livePendingSubmissionsCount={pendingInbox.pendingSubmissions.length}
+              livePendingClosureCount={pendingInbox.pendingClosureReports.length}
+              onInboxChanged={() => void loadPendingInbox(false)}
             />
           </div>
         );
@@ -292,7 +524,10 @@ export const App: React.FC = () => {
           <div className="p-4 sm:p-6 lg:p-8">
             <TripGoPage
               destinations={destinations}
-              onTripsChanged={() => setTripGoCount(OpenTripsRepo.getAll().length)}
+              onTripsChanged={() => {
+                setTripGoCount(OpenTripsRepo.getAll().length);
+                void loadPendingInbox(false);
+              }}
               onShowToast={showToast}
             />
           </div>
@@ -324,8 +559,15 @@ export const App: React.FC = () => {
   return (
     <div className="min-h-screen bg-[#F6F3EC] text-[#1B1F1A] flex flex-col lg:flex-row font-sans">
       <Sidebar
-        activeMenu={activeMenu}
+        activeMenu={effectiveMenu}
         onSelectMenu={(menu) => {
+          if (!canAccessAdminMenu(session.user.role, menu)) {
+            showToast(
+              'Menu ini hanya tersedia untuk Administrator Dinas Pariwisata.',
+              'warning'
+            );
+            return;
+          }
           setActiveMenu(menu);
           if (menu === 'dispar_analytics') {
             setAnalyticsSubTab('intel_heatmap');
@@ -336,9 +578,15 @@ export const App: React.FC = () => {
         backendOnline={backendOnline}
         totalDestinations={destinations.length}
         totalTrips={tripGoCount}
+        pendingDestAlerts={
+          pendingInbox.pendingSubmissions.length + pendingInbox.pendingClosureReports.length
+        }
+        pendingTripAlerts={pendingInbox.pendingTrips.length}
+        pendingChallengeAlerts={pendingInbox.pendingClaims.length}
         activeEmergencyCount={activeEmergencyCount}
         onOpenLandingPage={() => setPublicView('landing')}
-        onLogout={handleLogout}
+        onLogout={() => void handleLogout()}
+        onLogoutAllDevices={() => void handleLogoutAllDevices()}
         isMobileOpen={mobileSidebarOpen}
         onCloseMobile={() => setMobileSidebarOpen(false)}
       />
@@ -373,12 +621,18 @@ export const App: React.FC = () => {
               <span className="font-semibold text-[#5A655A]">Portal Admin WISGO</span>
               <span className="text-[#234B24]/30">/</span>
               <span className="font-extrabold text-[#234B24] truncate">
-                {activeLabelMap[activeMenu]}
+                {activeLabelMap[effectiveMenu]}
               </span>
             </div>
           </div>
 
           <div className="flex items-center gap-2.5 shrink-0">
+            <AdminNotificationBell
+              inbox={pendingInbox}
+              loading={loadingInbox}
+              onRefresh={() => void loadPendingInbox(false)}
+              onNavigate={handleNotificationNavigate}
+            />
             <span className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/90 border border-[#234B24]/12 text-[11px] font-bold text-[#234B24]">
               <span
                 className={`w-1.5 h-1.5 rounded-full ${
@@ -388,7 +642,7 @@ export const App: React.FC = () => {
               <span>{backendOnline ? 'Server Terhubung' : 'Mode Offline'}</span>
             </span>
             <span className="lg:hidden px-2.5 py-1 rounded-full bg-[#234B24] text-[#F6F3EC] font-bold text-[11px]">
-              {activeLabelMap[activeMenu]}
+              {activeLabelMap[effectiveMenu]}
             </span>
           </div>
         </header>

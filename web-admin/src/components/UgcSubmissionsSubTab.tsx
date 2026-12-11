@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  Award,
   Bell,
   Check,
   CheckCircle2,
@@ -21,7 +22,7 @@ import {
 } from 'lucide-react';
 import { Destination } from '../types/contract';
 import { wisgoPrompt } from './ui/WisgoDialogHost';
-import { SUMBAR_REGENCIES } from '../data/mockDestinations';
+import { SUMBAR_REGENCIES, resolveSafeCategoryIconUrl } from '../data/mockDestinations';
 import {
   AdminSubmissionCounts,
   DEFAULT_NOTIFY_RADIUS_KM,
@@ -34,6 +35,7 @@ import { DiscoveryRadiusControl } from './DiscoveryRadiusControl';
 
 interface UgcSubmissionsSubTabProps {
   onRefreshDestinations: () => void;
+  onInboxChanged?: () => void;
   onEditSubmission: (dest: Destination) => void;
   onViewSubmission: (dest: Destination) => void;
   onDeleteSubmission: (dest: Destination) => void;
@@ -78,6 +80,7 @@ function formatTipCategoryLabel(category?: string, fallbackTitle?: string): stri
 
 export const UgcSubmissionsSubTab: React.FC<UgcSubmissionsSubTabProps> = ({
   onRefreshDestinations,
+  onInboxChanged,
   onEditSubmission,
   onViewSubmission,
   onDeleteSubmission,
@@ -152,6 +155,7 @@ export const UgcSubmissionsSubTab: React.FC<UgcSubmissionsSubTabProps> = ({
         setSyncedRemote(true);
         await loadSubmissions(false);
         onRefreshDestinations();
+        onInboxChanged?.();
         showToast(
           isReapprove
             ? `Usulan "${dest.name}" disetujui ulang & diterbitkan ke Direktori (notifikasi radius ${notifyRadiusKm} km diproses).`
@@ -200,6 +204,7 @@ export const UgcSubmissionsSubTab: React.FC<UgcSubmissionsSubTabProps> = ({
         setSyncedRemote(true);
         await loadSubmissions(false);
         onRefreshDestinations();
+        onInboxChanged?.();
         showToast(
           `Usulan "${dest.name}" ditolak dan masuk ke histori penolakan.`,
           'info'
@@ -475,12 +480,40 @@ export const UgcSubmissionsSubTab: React.FC<UgcSubmissionsSubTabProps> = ({
 
       {/* TABEL ANTREAN & HISTORI PENGAJUAN */}
       <div className="bg-white rounded-2xl border border-[#234B24]/10 overflow-hidden shadow-sm">
+        {/* Head Tabel dengan Indikator Notifikasi Usulan Masuk */}
+        <div className="px-4 py-3 bg-[#FAF9F5] border-b border-[#CFD8BE] flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="text-xs font-extrabold text-[#1B1F1A]">
+              Daftar Usulan Destinasi Wisatawan
+            </span>
+            {counts.pending > 0 ? (
+              <button
+                type="button"
+                onClick={() => setActiveStatusTab('pending')}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#F26B4B] hover:bg-[#D95637] text-white text-[11px] font-extrabold shadow-xs transition"
+              >
+                <span className="w-2 h-2 rounded-full bg-white animate-pulse" />
+                <Bell className="w-3 h-3 shrink-0" />
+                <span>{counts.pending} Usulan Baru Menunggu Kurasi</span>
+              </button>
+            ) : (
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#E4E9DA] text-[#234B24] text-[11px] font-bold">
+                <CheckCircle2 className="w-3 h-3 shrink-0" />
+                <span>Semua usulan sudah ditinjau</span>
+              </span>
+            )}
+          </div>
+          <span className="text-[11px] font-semibold text-[#5A655A]">
+            Menampilkan {filteredSubmissions.length} dari {counts.all} pengajuan
+          </span>
+        </div>
+
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="bg-[#F6F3EC] text-[#234B24] font-extrabold uppercase text-[10px] tracking-wider border-b border-[#CFD8BE]">
               <tr>
                 <th className="py-3.5 px-4">Destinasi</th>
-                <th className="py-3.5 px-4">Wilayah, Kategori &amp; Tarif</th>
+                <th className="py-3.5 px-4">Wilayah, Kategori &amp; Poin</th>
                 <th className="py-3.5 px-4">Tips &amp; Indikator Medan</th>
                 <th className="py-3.5 px-4">Status &amp; Histori</th>
                 <th className="py-3.5 px-4 text-right">Aksi Pengelolaan</th>
@@ -546,8 +579,13 @@ export const UgcSubmissionsSubTab: React.FC<UgcSubmissionsSubTabProps> = ({
 
                       <td className="py-3.5 px-4">
                         <div className="font-semibold text-[#1B1F1A]">{dest.city_regency}</div>
-                        <div className="text-[10px] text-[#234B24] font-bold mt-0.5">
-                          {dest.category}
+                        <div className="inline-flex items-center gap-1.5 text-[10.5px] text-[#234B24] font-bold mt-1">
+                          <img
+                            src={resolveSafeCategoryIconUrl('', dest.category)}
+                            alt=""
+                            className="w-3.5 h-3.5 object-contain shrink-0"
+                          />
+                          <span>{dest.category}</span>
                         </div>
                         <div className="mt-1 inline-flex items-center gap-1 text-[10px] font-mono text-[#4A5248]">
                           <MapPin className="w-3 h-3 text-[#F26B4B]" />
@@ -559,6 +597,10 @@ export const UgcSubmissionsSubTab: React.FC<UgcSubmissionsSubTabProps> = ({
                           <span className="text-[#234B24]">
                             {dest.checkin_radius_m || 200} m
                           </span>
+                        </div>
+                        <div className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#E4E9DA] text-[#234B24] text-[10.5px] font-extrabold">
+                          <Award className="w-3 h-3 shrink-0" />
+                          <span>+{dest.checkin_points || 50} Poin Check-In</span>
                         </div>
                       </td>
 
