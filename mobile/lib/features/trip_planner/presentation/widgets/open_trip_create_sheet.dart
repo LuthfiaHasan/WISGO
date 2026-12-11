@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:rancakin_mobile/core/security/input_security.dart';
 import '../../../../core/network/api_config.dart';
 import '../../../../core/services/api_service.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -1088,8 +1089,11 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
   }
 
   Future<void> _openGoogleMapsPin([String? overrideUrl]) async {
-    final uri = Uri.parse(overrideUrl ?? _googleMapsUrl);
-    if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+    final target = overrideUrl ?? _googleMapsUrl;
+    if (!await InputSecurity.safeLaunchExternalUrl(
+      target,
+      mode: LaunchMode.externalApplication,
+    )) {
       if (!mounted) return;
       setState(() {
         _formErrorMessage =

@@ -19,8 +19,7 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
-  final TextEditingController _phoneController =
-      TextEditingController(text: '812-7578-953');
+  final TextEditingController _phoneController = TextEditingController();
   final FocusNode _phoneFocus = FocusNode();
 
   bool _rememberMe = true;
@@ -343,24 +342,23 @@ class _LoginScreenState extends State<LoginScreen> {
       ),
     );
 
-    Future.delayed(const Duration(milliseconds: 750), () {
+    Future.delayed(const Duration(milliseconds: 350), () {
       if (!mounted) return;
       setState(() => _isAppleLoading = false);
-      AuthSession.instance.setAuthenticatedUser(
-        name: userName,
-        phone: '+62 812-7578-953',
-        email: userEmail,
-        isProfileComplete: true,
-      );
-      if (Navigator.of(context).canPop()) {
-        Navigator.of(context).pop(true);
-      } else {
-        Navigator.of(context).pushReplacement(
-          MaterialPageRoute(
-            builder: (_) => const SavedPlacesScreen(isGuest: false),
+      ScaffoldMessenger.of(context).clearSnackBars();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppColors.ink,
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
           ),
-        );
-      }
+          content: const Text(
+            'Login Apple ID wajib melalui OAuth server yang aktif. Silakan masuk menggunakan nomor WhatsApp OTP.',
+            style: TextStyle(color: Colors.white, fontSize: 12.5),
+          ),
+        ),
+      );
     });
   }
 
@@ -636,24 +634,23 @@ class _LoginScreenState extends State<LoginScreen> {
       ),
     );
 
-    Future.delayed(const Duration(milliseconds: 750), () {
+    Future.delayed(const Duration(milliseconds: 350), () {
       if (!mounted) return;
       setState(() => _isGoogleLoading = false);
-      AuthSession.instance.setAuthenticatedUser(
-        name: userName,
-        phone: '+62 812-7578-953',
-        email: userEmail,
-        isProfileComplete: true,
-      );
-      if (Navigator.of(context).canPop()) {
-        Navigator.of(context).pop(true);
-      } else {
-        Navigator.of(context).pushReplacement(
-          MaterialPageRoute(
-            builder: (_) => const SavedPlacesScreen(isGuest: false),
+      ScaffoldMessenger.of(context).clearSnackBars();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppColors.ink,
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
           ),
-        );
-      }
+          content: const Text(
+            'Login Google wajib melalui OAuth server yang aktif. Silakan masuk menggunakan nomor WhatsApp OTP.',
+            style: TextStyle(color: Colors.white, fontSize: 12.5),
+          ),
+        ),
+      );
     });
   }
 

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:rancakin_mobile/core/security/safe_logger.dart';
 import 'package:flutter/services.dart';
 import 'package:audioplayers/audioplayers.dart';
 import '../../../core/services/network_gps_monitor_service.dart';
@@ -256,7 +257,11 @@ class _HazardSosScreenState extends State<HazardSosScreen>
           await _audioPlayer!.setVolume(1.0);
           await _audioPlayer!.play(AssetSource('audio/sos_siren.wav'));
         } catch (e) {
-          debugPrint('[SirineSOS] Gagal memutar audio sirine: $e');
+          SafeLogger.recordError(
+            'SirineSOS',
+            e,
+            contextNote: 'play siren audio',
+          );
         }
       }
     } else {

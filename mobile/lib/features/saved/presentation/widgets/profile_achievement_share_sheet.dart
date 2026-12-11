@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:rancakin_mobile/core/security/secure_photo_picker.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_tokens.dart';
 import '../../../../core/widgets/wisgo_logo.dart';
@@ -188,12 +189,21 @@ class _ProfileAchievementShareSheetState
     try {
       final picked = await _picker.pickImage(
         source: source,
-        maxWidth: 1600,
-        imageQuality: 88,
+        maxWidth: kStandardPhotoMaxDimension,
+        maxHeight: kStandardPhotoMaxDimension,
+        imageQuality: kHighQualityPhotoCompression,
       );
       if (picked == null) return;
       final bytes = await picked.readAsBytes();
       if (!mounted) return;
+      final validationError = SecurePhotoPicker.validatePhotoBytes(
+        bytes,
+        maxBytes: kMaxUploadPhotoBytes,
+      );
+      if (validationError != null) {
+        setState(() => _statusMessage = validationError);
+        return;
+      }
       setState(() {
         if (_isContributor) {
           _contributorPhotos.add(

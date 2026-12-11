@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
+import 'package:rancakin_mobile/core/security/safe_logger.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import '../../../core/theme/app_colors.dart';
@@ -273,9 +274,17 @@ class _AudioCultureScreenState extends State<AudioCultureScreen>
         );
         return;
       } on MissingPluginException catch (e) {
-        debugPrint('[KamusAudio] Plugin audioplayers belum terdaftar (perlu restart penuh flutter run): $e');
+        SafeLogger.recordError(
+          'KamusAudio',
+          e,
+          contextNote: 'audioplayers plugin unavailable',
+        );
       } catch (e) {
-        debugPrint('[KamusAudio] Gagal memutar MP3 lokal ${phrase.id}: $e');
+        SafeLogger.recordError(
+          'KamusAudio',
+          e,
+          contextNote: 'play local mp3 ${phrase.id}',
+        );
       }
     }
 

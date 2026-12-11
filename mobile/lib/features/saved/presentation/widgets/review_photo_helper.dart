@@ -6,7 +6,7 @@ import '../../../../core/network/api_config.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/utils/photo_upload_helper.dart';
 
-/// Batas maksimal ukuran binary bukti foto ulasan (5 MB — seragam WISGO)
+/// Batas maksimal seragam ukuran binary bukti foto ulasan (5 MB — seragam WISGO)
 const int kMaxReviewPhotoBytes = kMaxPhotoUploadBytes;
 
 const List<String> _kAllowedReviewPhotoDataPrefixes = [

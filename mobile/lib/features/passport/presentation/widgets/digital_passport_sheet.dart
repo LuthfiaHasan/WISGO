@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:rancakin_mobile/core/security/input_security.dart';
 import '../../../../core/network/api_config.dart';
 import '../../../../core/services/api_service.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -696,23 +697,19 @@ class _DigitalPassportSheetState extends State<DigitalPassportSheet> {
                     onPressed: () async {
                       final messenger = ScaffoldMessenger.of(context);
                       final downloadUrl = ApiService.getGovernorCertificateDownloadUrl();
-                      final uri = Uri.tryParse(downloadUrl);
-                      bool launched = false;
-                      if (uri != null) {
-                        try {
-                          launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
-                        } catch (_) {
-                          launched = false;
-                        }
-                      }
+                      final launched = await InputSecurity.safeLaunchExternalUrl(
+                        downloadUrl,
+                        mode: LaunchMode.externalApplication,
+                        allowedSchemes: const {'https', 'http'},
+                      );
                       if (!ctx.mounted) return;
                       if (launched) {
                         Navigator.pop(ctx);
                       } else {
                         messenger.showSnackBar(
-                          SnackBar(
-                            content: Text('Gagal membuka halaman cetak sertifikat ($downloadUrl).'),
-                            backgroundColor: const Color(0xFFB91C1C),
+                          const SnackBar(
+                            content: Text('Gagal membuka halaman cetak sertifikat. Periksa koneksi Anda.'),
+                            backgroundColor: Color(0xFFB91C1C),
                           ),
                         );
                       }

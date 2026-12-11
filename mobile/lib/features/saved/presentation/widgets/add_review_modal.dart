@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:rancakin_mobile/core/security/input_security.dart';
 import '../../../../core/services/api_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_tokens.dart';
@@ -155,7 +156,10 @@ class _AddReviewModalState extends State<AddReviewModal> {
 
   void _submitReview() {
     if (_isSubmitting) return;
-    final comment = _commentController.text.trim();
+    final comment = InputSecurity.sanitizeMultilineText(
+      _commentController.text,
+      maxLength: 1500,
+    );
     if (comment.length < kMinGroundReportChars) {
       final missing = kMinGroundReportChars - comment.length;
       setState(() {
@@ -177,7 +181,10 @@ class _AddReviewModalState extends State<AddReviewModal> {
   }
 
   Future<void> _submitReviewToApi() async {
-    final comment = _commentController.text.trim();
+    final comment = InputSecurity.sanitizeMultilineText(
+      _commentController.text,
+      maxLength: 1500,
+    );
     if (comment.length < kMinGroundReportChars || _isSubmitting) return;
 
     setState(() => _isSubmitting = true);

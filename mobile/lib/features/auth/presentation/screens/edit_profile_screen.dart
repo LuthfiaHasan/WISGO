@@ -301,7 +301,7 @@ class _EditProfileScreenState extends State<EditProfileScreen>
       final rawBytes = await picked.readAsBytes();
       if (!mounted) return;
 
-      // Validasi format & kompresi otomatis (maks 5 MB seragam WISGO, termasuk Windows/Web)
+      // Validasi format (Magic Bytes) & kompresi otomatis (maks 5 MB seragam WISGO, termasuk Windows/Web)
       final prepared = await preparePhotoForUpload(
         rawBytes,
         maxBytes: kMaxPhotoUploadBytes,

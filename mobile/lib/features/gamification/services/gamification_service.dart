@@ -7,6 +7,7 @@ import 'package:flutter/services.dart' show MissingPluginException;
 import 'package:geolocator/geolocator.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_config.dart';
+import '../../../core/security/safe_logger.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../models/gamification_model.dart';
@@ -515,11 +516,11 @@ class GamificationService extends ChangeNotifier {
         error: 'Layanan lokasi (GPS) pada perangkat sedang mati. Nyalakan GPS atau gunakan tombol simulasi.',
       );
     } catch (e) {
-      debugPrint('[Gamification GPS ERROR] $e');
+      SafeLogger.recordError('GamificationGPS', e);
       return (
         latitude: null,
         longitude: null,
-        error: 'GPS gagal dibaca ($e). Pastikan akses lokasi browser/OS aktif atau gunakan tombol simulasi.',
+        error: 'GPS gagal dibaca saat ini. Pastikan akses lokasi perangkat aktif atau gunakan tombol simulasi.',
       );
     }
   }

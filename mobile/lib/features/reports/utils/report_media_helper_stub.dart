@@ -39,7 +39,9 @@ Future<PickedReportMedia> pickReportEvidencePhoto() async {
     }
     final cleanBytes = prepared.bytes!;
     return PickedReportMedia(
-      name: picked.name,
+      name: picked.name.trim().isNotEmpty
+          ? picked.name.trim()
+          : 'bukti_foto_lapangan.jpg',
       bytes: cleanBytes,
       sizeBytes: cleanBytes.lengthInBytes,
     );
@@ -55,4 +57,3 @@ Future<PickedReportMedia> pickReportEvidencePhoto() async {
     );
   }
 }
-

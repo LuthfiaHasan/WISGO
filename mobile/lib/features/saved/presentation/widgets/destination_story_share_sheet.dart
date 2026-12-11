@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:rancakin_mobile/core/security/input_security.dart';
 
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/wisgo_destination_image.dart';
@@ -365,17 +366,12 @@ class _DestinationStoryShareSheetState
     }
 
     if (uri != null) {
-      try {
-        final launched = await launchUrl(
-          uri,
-          mode: LaunchMode.externalApplication,
-        );
-        if (!launched) {
-          await _copyLink(
-            customNotice: 'Tautan disalin untuk dibagikan ke aplikasi.',
-          );
-        }
-      } catch (_) {
+      final launched = await InputSecurity.safeLaunchExternalUri(
+        uri,
+        mode: LaunchMode.externalApplication,
+        allowedSchemes: const {'https', 'http'},
+      );
+      if (!launched) {
         await _copyLink(
           customNotice: 'Tautan disalin untuk dibagikan ke aplikasi.',
         );

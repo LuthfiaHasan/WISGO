@@ -3,6 +3,9 @@ import 'package:image_picker/image_picker.dart';
 import '../../../core/utils/photo_upload_helper.dart';
 import 'organizer_media_helper.dart';
 
+/// Memilih foto KTP / Lisensi Penyelenggara Open Trip dengan batas maksimal 5 MB,
+/// validasi ketat Magic Bytes (JPG/PNG/WebP), dan kompresi otomatis (<=1600px, Q86).
+/// Nama fungsi tetap dipertahankan untuk kompatibilitas pemanggil yang ada.
 Future<PickedPhotoResult> pickOrganizerPhotoMax250Kb({
   String defaultFileName = 'foto_ktp.jpg',
 }) async {

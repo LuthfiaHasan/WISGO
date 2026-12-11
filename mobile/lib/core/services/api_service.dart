@@ -1,6 +1,7 @@
 import '../network/api_client.dart';
 import '../network/api_config.dart';
 import '../models/user_profile.dart';
+import '../security/input_security.dart';
 
 /// ==============================================================================
 /// WISGO (Rancak.in) - JEMBATAN LAYANAN API TERPADU (UNIFIED API SERVICE)
@@ -56,6 +57,12 @@ class ApiService {
     if (response.isSuccess && response.data is Map<String, dynamic>) {
       final map = response.data as Map<String, dynamic>;
       final token = map['token']?.toString();
+      if (ApiConfig.isRejectedFakeToken(token)) {
+        return ApiResponse.error(
+          message: 'Token autentikasi dari server tidak valid.',
+          statusCode: 401,
+        );
+      }
       final userMap = map['user'];
       final hasExplicitTopFlag = map.containsKey('is_profile_complete');
       final hasExplicitUserFlag =
@@ -93,14 +100,28 @@ class ApiService {
     String? emergencyContactPhone,
     bool isProfileComplete = true,
   }) async {
+    final safeName = InputSecurity.sanitizePlainText(fullName, maxLength: 100);
+    final safeOrigin = origin != null
+        ? InputSecurity.sanitizePlainText(origin, maxLength: 120)
+        : null;
+    final safeEmail = email != null
+        ? InputSecurity.sanitizePlainText(email, maxLength: 254)
+        : null;
+    final safeEmergencyName = emergencyContactName != null
+        ? InputSecurity.sanitizePlainText(emergencyContactName, maxLength: 100)
+        : null;
+    final safeEmergencyPhone = emergencyContactPhone != null
+        ? InputSecurity.sanitizePhone(emergencyContactPhone)
+        : null;
+
     final body = <String, dynamic>{
-      'full_name': fullName.trim(),
-      if (origin != null) 'origin': origin.trim(),
-      if (email != null) 'email': email.trim(),
-      if (emergencyContactName != null)
-        'emergency_contact_name': emergencyContactName.trim(),
-      if (emergencyContactPhone != null)
-        'emergency_contact_phone': emergencyContactPhone.trim(),
+      'full_name': safeName,
+      if (safeOrigin != null) 'origin': safeOrigin,
+      if (safeEmail != null) 'email': safeEmail,
+      if (safeEmergencyName != null)
+        'emergency_contact_name': safeEmergencyName,
+      if (safeEmergencyPhone != null)
+        'emergency_contact_phone': safeEmergencyPhone,
       'is_profile_complete': isProfileComplete,
     };
     final response = await ApiClient.put('/auth/profile', body: body);
@@ -124,9 +145,10 @@ class ApiService {
     required String destinationId,
     String? userId,
   }) async {
+    final cleanId = Uri.encodeComponent(destinationId.trim());
     final uid = userId ?? ApiConfig.currentUserId;
-    return await ApiClient.post('/users/saved/$destinationId', body: {
-      'destination_id': destinationId,
+    return await ApiClient.post('/users/saved/$cleanId', body: {
+      'destination_id': destinationId.trim(),
       'user_id': uid,
     });
   }
@@ -141,12 +163,54 @@ class ApiService {
     return await toggleSavedPlace(destinationId: destinationId, userId: userId);
   }
 
-  /// Logout wisatawan dan bersihkan sesi auth in-memory
-  static void logout() {
+  /// Kirim pencabutan token langsung ke server menggunakan token yang diberikan.
+  static Future<ApiResponse<dynamic>> revokeTokenOnServer({
+    required String token,
+    bool allDevices = false,
+  }) async {
+    final cleanToken = token.trim();
+    if (cleanToken.isEmpty || ApiConfig.isRejectedFakeToken(cleanToken)) {
+      return ApiResponse.success(message: 'Tidak ada token server untuk dicabut.');
+    }
+    final endpoint = allDevices ? '/auth/logout-all' : '/auth/logout';
+    return await ApiClient.post(
+      endpoint,
+      body: const <String, dynamic>{},
+      headers: <String, String>{'Authorization': 'Bearer $cleanToken'},
+    );
+  }
+
+  /// Logout wisatawan dari server (mencabut JWT JTI di backend) lalu bersihkan sesi lokal.
+  /// - `allDevices = false` -> `POST /api/v1/auth/logout` (keluar di perangkat ini saja)
+  /// - `allDevices = true`  -> `POST /api/v1/auth/logout-all` (keluar di seluruh perangkat)
+  static Future<ApiResponse<dynamic>> logoutFromServer({
+    bool allDevices = false,
+  }) async {
+    final tokenToRevoke = ApiConfig.isAuthenticated ? ApiConfig.authToken : null;
     lastVerifyIsNewUser = false;
     lastVerifyProfileComplete = false;
     lastVerifyHasProfileCompleteFlag = false;
     ApiConfig.clearAuth();
+    if (tokenToRevoke != null && tokenToRevoke.isNotEmpty) {
+      return await revokeTokenOnServer(
+        token: tokenToRevoke,
+        allDevices: allDevices,
+      );
+    }
+    return ApiResponse.success(message: 'Sesi lokal dibersihkan.');
+  }
+
+  /// Logout wisatawan (kompatibilitas pemanggil sinkron lama) — langsung bersihkan sesi lokal
+  /// secara sinkron sambil tetap mencabut token di server secara asinkron.
+  static void logout() {
+    final tokenToRevoke = ApiConfig.isAuthenticated ? ApiConfig.authToken : null;
+    lastVerifyIsNewUser = false;
+    lastVerifyProfileComplete = false;
+    lastVerifyHasProfileCompleteFlag = false;
+    ApiConfig.clearAuth();
+    if (tokenToRevoke != null && tokenToRevoke.isNotEmpty) {
+      revokeTokenOnServer(token: tokenToRevoke, allDevices: false);
+    }
   }
 
   /// Ajukan penghapusan akun dengan masa tenggang 7 hari (`POST /api/v1/auth/delete-account`)
@@ -1331,15 +1395,25 @@ class ApiService {
         ? userName.trim()
         : ApiConfig.currentUserName;
 
+    final safeComment = InputSecurity.sanitizeMultilineText(
+      reviewComment,
+      maxLength: 1500,
+    );
+    final safeTags = tags
+        .map((t) => InputSecurity.sanitizePlainText(t, maxLength: 40))
+        .where((t) => t.isNotEmpty)
+        .toList();
+
     return await ApiClient.post(
       '/destinations/$cleanId/reviews',
       body: {
         'user_id': uid,
-        if (resolvedName.isNotEmpty) 'user_name': resolvedName,
-        'rating': rating,
-        'review_comment': reviewComment,
+        if (resolvedName.isNotEmpty)
+          'user_name': InputSecurity.sanitizePlainText(resolvedName, maxLength: 100),
+        'rating': rating.clamp(1, 5),
+        'review_comment': safeComment,
         if (photoUrl != null && photoUrl.trim().isNotEmpty) 'photo_url': photoUrl.trim(),
-        if (tags.isNotEmpty) 'tags': tags,
+        if (safeTags.isNotEmpty) 'tags': safeTags,
       },
     );
   }

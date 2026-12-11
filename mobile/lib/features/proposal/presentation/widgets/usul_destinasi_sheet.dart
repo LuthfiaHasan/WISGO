@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:rancakin_mobile/core/security/input_security.dart';
 
 import '../../../../core/network/api_config.dart';
 import '../../../../core/services/api_service.dart';
@@ -545,12 +546,11 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
             : Uri.encodeComponent('$_selectedRegion, Sumatera Barat'));
 
     final uri = Uri.parse('https://www.google.com/maps/search/?api=1&query=$query');
-    bool launched = false;
-    try {
-      launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
-    } catch (_) {
-      launched = false;
-    }
+    final launched = await InputSecurity.safeLaunchExternalUri(
+      uri,
+      mode: LaunchMode.externalApplication,
+      allowedSchemes: const {'https', 'http'},
+    );
     if (!mounted) return;
     if (!launched) {
       setState(() {
@@ -703,7 +703,6 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
         setState(() => _isPickingPhoto = false);
         return;
       }
-
       final prepared = await preparePhotoForUpload(
         bytes,
         maxBytes: _kMaxCoverPhotoBytes,
@@ -768,12 +767,14 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
       );
       if (!mounted) return;
       if (!prepared.isSuccess) {
+        final errorMsg = prepared.errorMessage ??
+            'Format foto 360° tidak didukung. Gunakan JPG, PNG, atau WEBP (maks. 15 MB).';
         setState(() {
           _photo360Bytes = null;
           _photo360Name = '';
-          _photo360Error = prepared.errorMessage ??
-              'Format foto 360° tidak didukung. Gunakan JPG, PNG, atau WEBP (maks. 15 MB).';
+          _photo360Error = errorMsg;
         });
+        _showSnackBar(errorMsg, isError: true);
         return;
       }
       setState(() {
