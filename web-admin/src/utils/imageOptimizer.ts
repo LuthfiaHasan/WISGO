@@ -1,7 +1,15 @@
 // ============================================================================
-// UTILITAS KOMPRESI & OPTIMASI GAMBAR SISI KLIEN (HTML5 CANVAS)
-// Mencegah QuotaExceededError di localStorage & mempercepat render Web Admin
+// UTILITAS VALIDASI MAGIC BYTES, BATAS 5 MB & KOMPRESI TAJAM (ANTI-BURIK)
+// Mencegah upload file palsu/berbahaya (XSS/polyglot) & QuotaExceededError
 // ============================================================================
+
+import { logSafeError } from './safeErrorLogger';
+
+export const MAX_IMAGE_UPLOAD_BYTES = 5 * 1024 * 1024; // 5 MB ketat
+export const ALLOWED_IMAGE_ACCEPT =
+  'image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp';
+
+export type AllowedRasterImageMime = 'image/jpeg' | 'image/png' | 'image/webp';
 
 export interface ImageOptimizationResult {
   dataUrl: string;
@@ -10,7 +18,7 @@ export interface ImageOptimizationResult {
   originalSize: number;
   compressedSize: number;
   aspectRatio: number;
-  isEquirectangular: boolean; // true jika rasio mendekati 2:1 (~1.90 s.d 2.10)
+  isEquirectangular: boolean; // true jika rasio mendekati 2:1 (~1.85 s.d 2.15)
   fileName: string;
   mimeType: string;
 }
@@ -18,13 +26,164 @@ export interface ImageOptimizationResult {
 export interface CompressOptions {
   maxWidth?: number;
   maxHeight?: number;
-  quality?: number; // 0.1 s.d 1.0
+  quality?: number; // kualitas awal (default 0.86 agar tetap tajam)
+  minQuality?: number; // batas bawah kualitas agar tidak burik (default 0.78)
+  targetMaxOutputBytes?: number; // target ukuran hasil kompresi (default 650 KB)
+  maxInputBytes?: number; // batas maksimal file mentah (default 5 MB)
   format?: 'image/webp' | 'image/jpeg';
   forceEquirectangularCrop?: boolean;
 }
 
 /**
- * Kompres file gambar dari device pengguna menggunakan HTML5 Canvas
+ * Mendeteksi tipe gambar asli berdasarkan Magic Bytes (file header biner),
+ * bukan sekadar ekstensi nama file atau MIME yang mudah dipalsukan.
+ */
+export function detectImageMimeFromMagicBytes(
+  bytes: Uint8Array
+): AllowedRasterImageMime | null {
+  if (!bytes || bytes.length < 12) return null;
+
+  // JPEG: FF D8 FF
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return 'image/jpeg';
+  }
+
+  // PNG: 89 50 4E 47 0D 0A 1A 0A
+  if (
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47 &&
+    bytes[4] === 0x0d &&
+    bytes[5] === 0x0a &&
+    bytes[6] === 0x1a &&
+    bytes[7] === 0x0a
+  ) {
+    return 'image/png';
+  }
+
+  // WebP: "RIFF" (0..3) + "WEBP" (8..11)
+  if (
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50
+  ) {
+    return 'image/webp';
+  }
+
+  return null;
+}
+
+/**
+ * Validasi ketat file gambar sebelum diproses Canvas:
+ * 1) Tolak ukuran kosong atau > 5 MB
+ * 2) Tolak keras SVG / tipe non-raster
+ * 3) Verifikasi Magic Bytes biner asli (JPG / PNG / WebP)
+ */
+export async function validateImageUploadFile(
+  file: File,
+  maxBytes = MAX_IMAGE_UPLOAD_BYTES
+): Promise<{
+  valid: boolean;
+  detectedMime?: AllowedRasterImageMime;
+  error?: string;
+}> {
+  if (!file) {
+    return { valid: false, error: 'Tidak ada file gambar yang dipilih.' };
+  }
+
+  const lowerName = (file.name || '').toLowerCase();
+  const lowerType = (file.type || '').toLowerCase();
+  if (lowerType === 'image/svg+xml' || lowerName.endsWith('.svg')) {
+    return {
+      valid: false,
+      error: 'File SVG tidak diizinkan demi keamanan. Gunakan JPG, PNG, atau WebP.',
+    };
+  }
+
+  if (file.size <= 0) {
+    return { valid: false, error: 'File gambar kosong atau rusak.' };
+  }
+
+  if (file.size > maxBytes) {
+    return {
+      valid: false,
+      error: `Ukuran file melebihi batas maksimal ${formatByteSize(maxBytes)} (ukuran file Anda: ${formatByteSize(file.size)}).`,
+    };
+  }
+
+  try {
+    const headerBuffer = await file.slice(0, 16).arrayBuffer();
+    const detectedMime = detectImageMimeFromMagicBytes(new Uint8Array(headerBuffer));
+    if (!detectedMime) {
+      return {
+        valid: false,
+        error:
+          'Isi file tidak cocok dengan format gambar asli JPG, PNG, atau WebP (gagal pemeriksaan Magic Bytes).',
+      };
+    }
+    return { valid: true, detectedMime };
+  } catch {
+    return { valid: false, error: 'Gagal memverifikasi header file gambar.' };
+  }
+}
+
+/**
+ * Downscale bertahap (step-down 50%) agar hasil resize besar -> kecil tetap tajam (anti-burik).
+ */
+function drawSharpResizedCanvas(
+  img: HTMLImageElement,
+  targetWidth: number,
+  targetHeight: number
+): HTMLCanvasElement {
+  let currentWidth = img.naturalWidth || img.width;
+  let currentHeight = img.naturalHeight || img.height;
+
+  // Jika perlu mengecilkan lebih dari 2x, lakukan bertahap agar detail tetap tajam
+  let sourceCanvas: HTMLCanvasElement | HTMLImageElement = img;
+  while (currentWidth * 0.5 > targetWidth && currentHeight * 0.5 > targetHeight) {
+    const nextWidth = Math.max(targetWidth, Math.round(currentWidth * 0.5));
+    const nextHeight = Math.max(targetHeight, Math.round(currentHeight * 0.5));
+    const stepCanvas = document.createElement('canvas');
+    stepCanvas.width = nextWidth;
+    stepCanvas.height = nextHeight;
+    const stepCtx = stepCanvas.getContext('2d');
+    if (!stepCtx) break;
+    stepCtx.imageSmoothingEnabled = true;
+    stepCtx.imageSmoothingQuality = 'high';
+    stepCtx.drawImage(sourceCanvas, 0, 0, nextWidth, nextHeight);
+    sourceCanvas = stepCanvas;
+    currentWidth = nextWidth;
+    currentHeight = nextHeight;
+  }
+
+  const finalCanvas = document.createElement('canvas');
+  finalCanvas.width = targetWidth;
+  finalCanvas.height = targetHeight;
+  const ctx = finalCanvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('Gagal menginisialisasi konteks HTML5 Canvas 2D.');
+  }
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(sourceCanvas, 0, 0, targetWidth, targetHeight);
+  return finalCanvas;
+}
+
+function estimateBase64Bytes(dataUrl: string): number {
+  const head = dataUrl.indexOf(',') + 1;
+  const base64Len = Math.max(0, dataUrl.length - head);
+  return Math.round((base64Len * 3) / 4);
+}
+
+/**
+ * Validasi + kompres file gambar secara adaptif dengan ketajaman terjaga (anti-burik).
+ * Re-encoding Canvas otomatis menghapus metadata EXIF/GPS tersembunyi.
  */
 export async function optimizeImageFile(
   file: File,
@@ -33,9 +192,17 @@ export async function optimizeImageFile(
   const {
     maxWidth = 1600,
     maxHeight = 1200,
-    quality = 0.82,
+    quality = 0.86,
+    minQuality = 0.78,
+    targetMaxOutputBytes = 650 * 1024,
+    maxInputBytes = MAX_IMAGE_UPLOAD_BYTES,
     format = 'image/webp',
   } = options;
+
+  const check = await validateImageUploadFile(file, maxInputBytes);
+  if (!check.valid) {
+    throw new Error(check.error || 'File gambar tidak valid.');
+  }
 
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -44,67 +211,66 @@ export async function optimizeImageFile(
       const img = new Image();
 
       img.onload = () => {
-        let width = img.naturalWidth || img.width;
-        let height = img.naturalHeight || img.height;
-        const aspectRatio = width / Math.max(1, height);
-        // Equirectangular 360 standar memiliki rasio 2:1 (toleransi 1.85 s.d 2.15)
-        const isEquirectangular = aspectRatio >= 1.85 && aspectRatio <= 2.15;
+        try {
+          const width = img.naturalWidth || img.width;
+          const height = img.naturalHeight || img.height;
+          const aspectRatio = width / Math.max(1, height);
+          const isEquirectangular = aspectRatio >= 1.85 && aspectRatio <= 2.15;
 
-        // Hitung skala resolusi dengan batas maksimum
-        let targetWidth = width;
-        let targetHeight = height;
+          let targetWidth = width;
+          let targetHeight = height;
 
-        if (targetWidth > maxWidth) {
-          targetHeight = Math.round((targetHeight * maxWidth) / targetWidth);
-          targetWidth = maxWidth;
+          if (targetWidth > maxWidth) {
+            targetHeight = Math.round((targetHeight * maxWidth) / targetWidth);
+            targetWidth = maxWidth;
+          }
+
+          if (targetHeight > maxHeight) {
+            targetWidth = Math.round((targetWidth * maxHeight) / targetHeight);
+            targetHeight = maxHeight;
+          }
+
+          const canvas = drawSharpResizedCanvas(img, targetWidth, targetHeight);
+
+          // Kompresi adaptif: jaga kualitas >= minQuality (default 0.78) agar tidak burik
+          let outputMime: 'image/webp' | 'image/jpeg' = format;
+          let currentQuality = Math.min(0.95, Math.max(minQuality, quality));
+          let dataUrl = canvas.toDataURL(outputMime, currentQuality);
+
+          if (format === 'image/webp' && !dataUrl.startsWith('data:image/webp')) {
+            outputMime = 'image/jpeg';
+            dataUrl = canvas.toDataURL('image/jpeg', currentQuality);
+          }
+
+          let compressedSize = estimateBase64Bytes(dataUrl);
+          while (compressedSize > targetMaxOutputBytes && currentQuality > minQuality + 0.01) {
+            currentQuality = Math.max(minQuality, Number((currentQuality - 0.04).toFixed(2)));
+            const candidate = canvas.toDataURL(outputMime, currentQuality);
+            const candidateSize = estimateBase64Bytes(candidate);
+            if (candidateSize < compressedSize) {
+              dataUrl = candidate;
+              compressedSize = candidateSize;
+            } else {
+              break;
+            }
+          }
+
+          resolve({
+            dataUrl,
+            width: targetWidth,
+            height: targetHeight,
+            originalSize: file.size,
+            compressedSize,
+            aspectRatio,
+            isEquirectangular,
+            fileName: file.name,
+            mimeType: outputMime,
+          });
+        } catch (err) {
+          reject(
+            err instanceof Error ? err : new Error('Gagal mengompresi gambar di browser.')
+          );
         }
-
-        if (targetHeight > maxHeight) {
-          targetWidth = Math.round((targetWidth * maxHeight) / targetHeight);
-          targetHeight = maxHeight;
-        }
-
-        const canvas = document.createElement('canvas');
-        canvas.width = targetWidth;
-        canvas.height = targetHeight;
-
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          reject(new Error('Gagal menginisialisasi konteks HTML5 Canvas 2D.'));
-          return;
-        }
-
-        // Gambar ulang dengan interpolasi halus
-        ctx.imageSmoothingEnabled = true;
-        ctx.imageSmoothingQuality = 'high';
-        ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
-
-        // Ekspor data URL (fallback ke JPEG jika browser tidak mendukung WebP canvas export)
-        let outputMime = format;
-        let dataUrl = canvas.toDataURL(outputMime, quality);
-
-        // Cek jika browser mengabaikan webp dan menghasilkan png
-        if (format === 'image/webp' && !dataUrl.startsWith('data:image/webp')) {
-          outputMime = 'image/jpeg';
-          dataUrl = canvas.toDataURL('image/jpeg', quality);
-        }
-
-        // Hitung perkiraan ukuran byte dari Base64
-        const head = dataUrl.indexOf(',') + 1;
-        const base64Len = dataUrl.length - head;
-        const compressedSize = Math.round((base64Len * 3) / 4);
-
-        resolve({
-          dataUrl,
-          width: targetWidth,
-          height: targetHeight,
-          originalSize: file.size,
-          compressedSize,
-          aspectRatio,
-          isEquirectangular,
-          fileName: file.name,
-          mimeType: outputMime,
-        });
       };
 
       img.onerror = () => {
@@ -140,18 +306,16 @@ export function safeSetLocalStorage(key: string, value: string): boolean {
     localStorage.setItem(key, value);
     return true;
   } catch (err: unknown) {
-    // QuotaExceededError handler
-    console.warn(`Penyimpanan localStorage penuh saat menulis kunci: ${key}. Melakukan pembersihan cache lama...`);
+    logSafeError(`safeSetLocalStorage:${key}`, err);
     try {
-      // Bersihkan kunci-kunci sementara lama jika ada
       const tempKeys = ['rancakin_cache_temp', 'rancakin_preview_temp'];
       for (const tk of tempKeys) {
         localStorage.removeItem(tk);
       }
       localStorage.setItem(key, value);
       return true;
-    } catch {
-      console.error('Penyimpanan browser tetap tidak mencukupi untuk menyimpan data ini.');
+    } catch (retryErr: unknown) {
+      logSafeError(`safeSetLocalStorage.retry:${key}`, retryErr);
       return false;
     }
   }

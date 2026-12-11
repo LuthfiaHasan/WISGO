@@ -245,13 +245,13 @@ export const Studio360Page: React.FC<Studio360PageProps> = ({
 
   return (
     <div className="space-y-6">
-      <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-xl lg:text-2xl font-extrabold text-[#1B1F1A]">
-            Studio Panorama 360° (Bersih Tanpa Pin)
+      <header className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3.5">
+        <div className="min-w-0 space-y-1">
+          <h1 className="text-xl lg:text-2xl font-extrabold text-[#1B1F1A] tracking-tight leading-tight">
+            Studio Panorama 360°
           </h1>
-          <p className="text-xs text-[#4A5248] mt-0.5">
-            Kelola foto panorama equirectangular 360° (Aerial &amp; Ground) untuk seluruh destinasi wisata Sumatera Barat.
+          <p className="text-xs text-[#4A5248] leading-relaxed">
+            Kelola foto panorama equirectangular 360° (Aerial &amp; Ground) untuk seluruh destinasi wisata.
           </p>
         </div>
 

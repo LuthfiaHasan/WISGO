@@ -95,18 +95,18 @@ export const CommandCenterPage: React.FC<CommandCenterPageProps> = ({
 
   return (
     <div className="space-y-6">
-      <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-xl lg:text-2xl font-extrabold text-[#1B1F1A]">
-            Pusat Komando SOS &amp; Direktori Kontak Darurat
+      <header className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3.5">
+        <div className="min-w-0 space-y-1">
+          <h1 className="text-xl lg:text-2xl font-extrabold text-[#1B1F1A] tracking-tight leading-tight">
+            Pusat Komando SOS &amp; Kontak Darurat
           </h1>
-          <p className="text-xs text-[#4A5248] mt-0.5">
-            Kelola direktori nomor darurat &amp; pengaduan (Direct Call dari pencarian SOS), antrean sinyal SOS GPS, serta berita bencana.
+          <p className="text-xs text-[#4A5248] leading-relaxed">
+            Kelola direktori nomor darurat Direct Call, antrean sinyal SOS GPS, dan berita bencana terkini.
           </p>
         </div>
         <div className="flex items-center gap-2 text-xs font-semibold text-[#234B24] bg-white px-3 py-1.5 rounded-xl border border-[#234B24]/10 shadow-sm shrink-0">
           <span className="w-2 h-2 rounded-full bg-[#1E9E5A] animate-pulse" />
-          <span>Siaga 24/7 · Polisi Pariwisata, Satpol PP &amp; BPBD</span>
+          <span>Siaga 24/7 · Polisi, Satpol PP &amp; BPBD</span>
         </div>
       </header>
 
