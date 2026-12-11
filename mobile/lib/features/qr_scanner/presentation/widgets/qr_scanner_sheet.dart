@@ -1,4 +1,4 @@
-﻿import 'package:flutter/foundation.dart' show kDebugMode;
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -13,7 +13,7 @@ import '../../../passport/presentation/widgets/digital_passport_sheet.dart';
 /// - Jika kamera tidak tersedia / izin ditolak / QR fisik buram, pengguna dapat
 ///   mengetik kode plakat yang tertera di bawah QR (mis. `QR-SMBR-LPK-001`).
 /// - Setelah kode dikenali, sistem otomatis membaca GPS perangkat dan memvalidasi
-///   radius â‰¤ 200m ke backend; bila GPS gagal atau > 200m, tersedia tombol
+///   radius ≤ 200m ke backend; bila GPS gagal atau > 200m, tersedia tombol
 ///   fallback `Buka Mode Simulasi GPS` yang terkunci ke destinasi hasil scan.
 class QrScannerSheet extends StatefulWidget {
   final VoidCallback? onOpenSiteMap;
@@ -182,7 +182,7 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
       _hasCheckedIn = spot.isCompleted;
       _isStatusError = false;
       _needsHybridFallback = false;
-      _statusMessage = 'Plakat dikenali: ${spot.name}. Membaca GPS perangkat (â‰¤ 200m)...';
+      _statusMessage = 'Plakat dikenali: ${spot.name}. Membaca GPS perangkat (≤ 200m)...';
     });
 
     final gps = widget.onFetchDeviceGps != null
@@ -217,7 +217,7 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
     setState(() {
       _isProcessingScan = true;
       _isStatusError = false;
-      _statusMessage = 'Mode Dev: memvalidasi Check-In di ${spot.name} (â‰¤ 200m)...';
+      _statusMessage = 'Mode Dev: memvalidasi Check-In di ${spot.name} (≤ 200m)...';
     });
     final result = await _gamification.submitCheckInToBackend(
       spot: spot,
@@ -263,8 +263,8 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
         SnackBar(
           content: Text(
             result.alreadyCheckedIn
-                ? 'â„¹ï¸ ${result.message}'
-                : 'ðŸŽ‰ CHECK-POINT TERCAPAI! "${result.destinationTitle}" (+${result.xpEarned} XP, +${result.pointsEarned} GP).\nProgres: ${challenge.currentCheckpoints}/${challenge.targetCheckpoints} Check Point tertaklukkan!',
+                ? 'ℹ️ ${result.message}'
+                : '🎉 CHECK-POINT TERCAPAI! "${result.destinationTitle}" (+${result.xpEarned} XP, +${result.pointsEarned} GP).\nProgres: ${challenge.currentCheckpoints}/${challenge.targetCheckpoints} Check Point tertaklukkan!',
           ),
           backgroundColor:
               result.alreadyCheckedIn ? const Color(0xFFB45309) : AppColors.forest,
@@ -312,7 +312,7 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
               Expanded(
                 child: Text(
                   cameraUnavailable
-                      ? 'Kamera Tidak Tersedia â€” Masukkan Kode Plakat'
+                      ? 'Kamera Tidak Tersedia — Masukkan Kode Plakat'
                       : 'Input Kode Plakat QR Manual',
                   style: const TextStyle(
                     fontSize: 12,
@@ -325,7 +325,7 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
           ),
           const SizedBox(height: 4),
           const Text(
-            'Ketik kode yang tertera di bawah QR plakat fisik destinasi (contoh: QR-SMBR-LPK-001), lalu sistem akan memvalidasi lokasi GPS â‰¤ 200m.',
+            'Ketik kode yang tertera di bawah QR plakat fisik destinasi (contoh: QR-SMBR-LPK-001), lalu sistem akan memvalidasi lokasi GPS ≤ 200m.',
             style: TextStyle(fontSize: 11, color: AppColors.muted, height: 1.35),
           ),
           const SizedBox(height: 10),
@@ -436,7 +436,7 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
                   ),
                   child: Text(
                     _isProcessingScan
-                        ? 'QR terdeteksi â€” memvalidasi GPS â‰¤ 200m...'
+                        ? 'QR terdeteksi — memvalidasi GPS ≤ 200m...'
                         : 'Arahkan kamera ke plakat QR resmi di lokasi destinasi',
                     textAlign: TextAlign.center,
                     style: const TextStyle(
@@ -753,7 +753,7 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
                     const Divider(height: 18, color: AppColors.warmBorder),
                     _buildGuideStepRow(
                       step: '2',
-                      title: 'Masuk Radius â‰¤ 100 Meter',
+                      title: 'Masuk Radius ≤ 100 Meter',
                       desc:
                           'Pastikan GPS aktif saat berada di lokasi wisata agar sistem memverifikasi jarak secara akurat.',
                     ),
@@ -896,7 +896,7 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
                               ),
                               const SizedBox(width: 8),
                               Text(
-                                'Lv.${grade.level} â€¢ ${_gamification.currentXp} XP',
+                                'Lv.${grade.level} • ${_gamification.currentXp} XP',
                                 style: const TextStyle(
                                   fontSize: 11,
                                   fontWeight: FontWeight.w800,

@@ -3,17 +3,22 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:rancakin_mobile/core/models/user_profile.dart';
 import 'package:rancakin_mobile/features/auth/services/auth_session.dart';
+import 'package:rancakin_mobile/features/trip_planner/models/open_trip_model.dart';
+import 'package:rancakin_mobile/features/trip_planner/presentation/widgets/open_trip_participants_sheet.dart';
 import 'package:rancakin_mobile/features/trip_planner/presentation/widgets/trip_eticket_sheet.dart';
 import 'package:rancakin_mobile/features/trip_planner/services/trip_eticket_store.dart';
 
 TripETicket _buildTicket({
+  String paymentId = '',
   required String bookingCode,
   String tripTitle = 'Harau Sunrise',
   String meetingPointName = 'Masjid Raya Sumbar',
   String departureDate = '20 Des 2026',
+  String paymentQrCode = '',
   String escrowStatus = 'ESCROW_LOCKED',
 }) {
   return TripETicket(
+    paymentId: paymentId,
     bookingCode: bookingCode,
     tripId: 'trip-1',
     tripTitle: tripTitle,
@@ -30,6 +35,7 @@ TripETicket _buildTicket({
     participantCount: 2,
     totalAmount: 200000,
     paymentMethod: 'QRIS',
+    paymentQrCode: paymentQrCode,
     escrowStatus: escrowStatus,
     issuedAt: DateTime(2026, 12, 9, 8, 0),
   );
@@ -174,5 +180,145 @@ void main() {
 
     await openWithStatus('RELEASED');
     expect(find.text('SELESAI'), findsOneWidget);
+  });
+
+  test('TripETicketStore persists offline cache and replaceAllFromServer clears stale tickets', () async {
+    final store = TripETicketStore.instance;
+    store.addTicket(
+      _buildTicket(
+        paymentId: 'pay-001',
+        bookingCode: 'WISGO-OT-CACHE-1',
+        paymentQrCode: 'WISGO-QR-TRIP-1-WISGO-OT-CACHE-1',
+      ),
+      notify: false,
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 40));
+
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString('wisgo_etickets_cache_v1'), contains('WISGO-OT-CACHE-1'));
+    expect(prefs.getString('wisgo_etickets_cache_v1'), contains('pay-001'));
+
+    // Simulasi restart offline: load(force: true) mengembalikan tiket dari cache
+    await store.load(force: true);
+    expect(store.tickets.length, 1);
+    expect(store.tickets.first.paymentId, 'pay-001');
+    expect(store.tickets.first.resolvedQrPayload, 'WISGO-QR-TRIP-1-WISGO-OT-CACHE-1');
+
+    // Sinkronisasi server mengganti daftar (tiket lama yang sudah hilang langsung bersih)
+    store.replaceAllFromServer([
+      _buildTicket(
+        paymentId: 'pay-002',
+        bookingCode: 'WISGO-OT-LIVE-2',
+        paymentQrCode: 'WISGO-QR-TRIP-1-WISGO-OT-LIVE-2',
+        escrowStatus: 'REFUNDED',
+      ),
+    ]);
+    expect(store.tickets.length, 1);
+    expect(store.findByCode('WISGO-OT-CACHE-1'), isNull);
+    expect(store.findByCode('WISGO-OT-LIVE-2')?.shortStatusLabel, 'REFUND');
+  });
+
+  test('buildTripETicketPdfBytes succeeds using unified resolvedQrPayload', () async {
+    final ticket = _buildTicket(
+      paymentId: 'pay-pdf-1',
+      bookingCode: 'WISGO-OT-PDF-1',
+      paymentQrCode: 'WISGO-QR-TRIP-1-WISGO-OT-PDF-1',
+    );
+    expect(ticket.resolvedQrPayload, 'WISGO-QR-TRIP-1-WISGO-OT-PDF-1');
+    final bytes = await buildTripETicketPdfBytes(ticket);
+    expect(bytes.length, greaterThan(500));
+  });
+
+  testWidgets('showTripETicketSheet shows Refund button only for ESCROW_LOCKED with paymentId', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => ElevatedButton(
+              onPressed: () => showTripETicketSheet(
+                context,
+                _buildTicket(
+                  paymentId: 'pay-ref-1',
+                  bookingCode: 'BK-REF-1',
+                  escrowStatus: 'ESCROW_LOCKED',
+                ),
+              ),
+              child: const Text('Buka Tiket'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Buka Tiket'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Batalkan & Ajukan Refund Escrow'), findsOneWidget);
+  });
+
+  testWidgets('OpenTripParticipantsSheet shows Verifikasi E-Tiket button for ESCROW_LOCKED participant', (tester) async {
+    final trip = OpenTripItem(
+      id: 'trip-host-1',
+      isLive: true,
+      title: 'Trip Harau Host',
+      singleDestination: 'Lembah Harau',
+      coverUrl: '',
+      departureDate: '20 Des 2026',
+      returnDate: '20 Des 2026',
+      departureTime: '07.00 WIB',
+      duration: '1 Hari',
+      meetingPointName: 'Padang',
+      meetingPointAddress: 'Padang',
+      meetingPointLat: 0,
+      meetingPointLng: 0,
+      googleMapsUrl: '',
+      pricePerPerson: 150000,
+      quotaMax: 6,
+      quotaFilled: 2,
+      organizer: const VerifiedOrganizer(
+        id: 'usr-host',
+        name: 'Host',
+        licenseNumber: 'HPI-1',
+        phone: '0812',
+        organizationName: 'Host',
+      ),
+      offlineRules: const [],
+      itinerary: const [],
+      readinessChecklist: const [],
+      jobdeskList: const [],
+      packingList: const [],
+      messages: const [],
+      participants: [
+        OpenTripParticipant(
+          userId: 'usr-p1',
+          paymentId: 'pay-1',
+          paymentStatus: 'ESCROW_LOCKED',
+          bookingCode: 'WISGO-OT-1',
+          fullName: 'Peserta Escrow',
+          phoneNumber: '0812111',
+          joinedAt: '2026-12-10',
+        ),
+        OpenTripParticipant(
+          userId: 'usr-p2',
+          paymentId: 'pay-2',
+          paymentStatus: 'RELEASED',
+          bookingCode: 'WISGO-OT-2',
+          fullName: 'Peserta Cair',
+          phoneNumber: '0812222',
+          joinedAt: '2026-12-10',
+        ),
+      ],
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: OpenTripParticipantsSheet(trip: trip),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('Verifikasi E-Tiket (Cairkan Escrow)'), findsOneWidget);
+    expect(find.textContaining('TERVERIFIKASI • CAIR ✓'), findsOneWidget);
   });
 }

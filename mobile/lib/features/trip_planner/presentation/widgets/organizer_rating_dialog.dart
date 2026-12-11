@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../../../../core/network/api_config.dart';
+import '../../../../core/services/api_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../models/open_trip_model.dart';
 
@@ -6,6 +8,7 @@ import '../../models/open_trip_model.dart';
 Future<bool> showOrganizerRatingDialog(
   BuildContext context, {
   required OpenTripItem trip,
+  bool isOfflineMode = false,
 }) async {
   int selectedRating = 5;
   final commentCtrl = TextEditingController();
@@ -17,6 +20,8 @@ Future<bool> showOrganizerRatingDialog(
     'Koordinasi Rapi',
   ];
   final Set<String> selectedTags = {'Tepat Waktu', 'Pemandu Ramah'};
+  bool isSubmitting = false;
+  String? errorMessage;
 
   final submitted = await showDialog<bool>(
     context: context,
@@ -75,8 +80,9 @@ Future<bool> showOrganizerRatingDialog(
                   children: List.generate(5, (idx) {
                     final star = idx + 1;
                     return IconButton(
-                      onPressed: () =>
-                          setDialogState(() => selectedRating = star),
+                      onPressed: isSubmitting
+                          ? null
+                          : () => setDialogState(() => selectedRating = star),
                       icon: Icon(
                         star <= selectedRating
                             ? Icons.star_rounded
@@ -107,21 +113,24 @@ Future<bool> showOrganizerRatingDialog(
                     selectedColor: AppColors.forest,
                     backgroundColor: AppColors.bgCard,
                     checkmarkColor: Colors.white,
-                    onSelected: (val) {
-                      setDialogState(() {
-                        if (val) {
-                          selectedTags.add(tag);
-                        } else {
-                          selectedTags.remove(tag);
-                        }
-                      });
-                    },
+                    onSelected: isSubmitting
+                        ? null
+                        : (val) {
+                            setDialogState(() {
+                              if (val) {
+                                selectedTags.add(tag);
+                              } else {
+                                selectedTags.remove(tag);
+                              }
+                            });
+                          },
                   );
                 }).toList(),
               ),
               const SizedBox(height: 12),
               TextField(
                 controller: commentCtrl,
+                enabled: !isSubmitting,
                 maxLines: 3,
                 decoration: InputDecoration(
                   hintText:
@@ -135,36 +144,92 @@ Future<bool> showOrganizerRatingDialog(
                   ),
                 ),
               ),
+              if (errorMessage != null) ...[
+                const SizedBox(height: 10),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: AppColors.dangerBg,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: AppColors.danger.withValues(alpha: 0.35),
+                    ),
+                  ),
+                  child: Text(
+                    errorMessage!,
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      color: AppColors.danger,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
             ],
           ),
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(dialogCtx, false),
+            onPressed: isSubmitting ? null : () => Navigator.pop(dialogCtx, false),
             child: const Text(
               'Batal',
               style: TextStyle(color: AppColors.muted, fontWeight: FontWeight.w700),
             ),
           ),
           ElevatedButton(
-            onPressed: () {
-              final review = OrganizerReview(
-                id: 'rev-${DateTime.now().millisecondsSinceEpoch}',
-                organizerId: trip.organizer.id,
-                organizerName: trip.organizer.name,
-                tripTitle: trip.title,
-                reviewerName: 'Wisatawan WISGO',
-                rating: selectedRating,
-                comment: commentCtrl.text.trim().isEmpty
-                    ? 'Perjalanan sangat teratur dan penyelenggara amanah!'
-                    : commentCtrl.text.trim(),
-                tags: selectedTags.toList(),
-                createdAt: DateTime.now(),
-              );
-              OrganizerRatingStore.instance.addReview(review);
-              trip.hasReviewedOrganizer = true;
-              Navigator.pop(dialogCtx, true);
-            },
+            onPressed: isSubmitting
+                ? null
+                : () async {
+                    final resolvedComment = commentCtrl.text.trim().isEmpty
+                        ? 'Perjalanan sangat teratur dan penyelenggara amanah!'
+                        : commentCtrl.text.trim();
+                    final tagsList = selectedTags.toList();
+                    final reviewerName = ApiConfig.currentUserName.trim().isNotEmpty
+                        ? ApiConfig.currentUserName.trim()
+                        : 'Wisatawan WISGO';
+
+                    if (trip.isLive && !isOfflineMode) {
+                      setDialogState(() {
+                        isSubmitting = true;
+                        errorMessage = null;
+                      });
+                      final res = await ApiService.submitOrganizerReview(
+                        tripId: trip.id,
+                        rating: selectedRating,
+                        comment: resolvedComment,
+                        tags: tagsList,
+                        reviewerName: reviewerName,
+                      );
+                      if (!dialogCtx.mounted) return;
+                      if (!res.isSuccess) {
+                        setDialogState(() {
+                          isSubmitting = false;
+                          errorMessage = res.message.trim().isNotEmpty
+                              ? res.message.trim()
+                              : 'Gagal mengirim rating ke server. Coba lagi.';
+                        });
+                        return;
+                      }
+                    }
+
+                    final review = OrganizerReview(
+                      id: 'rev-${DateTime.now().millisecondsSinceEpoch}',
+                      organizerId: trip.organizer.id,
+                      organizerName: trip.organizer.name,
+                      tripTitle: trip.title,
+                      reviewerName: reviewerName,
+                      rating: selectedRating,
+                      comment: resolvedComment,
+                      tags: tagsList,
+                      createdAt: DateTime.now(),
+                    );
+                    OrganizerRatingStore.instance.addReview(review);
+                    trip.hasReviewedOrganizer = true;
+                    if (dialogCtx.mounted) {
+                      Navigator.pop(dialogCtx, true);
+                    }
+                  },
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.forest,
               foregroundColor: AppColors.cream,
@@ -172,15 +237,25 @@ Future<bool> showOrganizerRatingDialog(
                 borderRadius: BorderRadius.circular(12),
               ),
             ),
-            child: const Text(
-              'Kirim Rating',
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
-            ),
+            child: isSubmitting
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: AppColors.cream,
+                    ),
+                  )
+                : const Text(
+                    'Kirim Rating',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+                  ),
           ),
         ],
       ),
     ),
   );
 
+  commentCtrl.dispose();
   return submitted == true;
 }

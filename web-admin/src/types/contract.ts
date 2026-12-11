@@ -294,7 +294,6 @@ export interface DestinationClosureReport {
   description: string;
   photo_evidence?: string;
   photo_evidence_url?: string;
-  video_evidence_url?: string;
   incident_date?: string;
   reporter_name: string;
   reporter_phone?: string;

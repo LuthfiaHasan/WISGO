@@ -1012,24 +1012,30 @@ class ApiService {
     required String tripId,
     required String userId,
     required String title,
-    required String destinationId,
+    String? destinationId,
     required DateTime departureDate,
     required int availableSeats,
-    required double costPerPerson,
+    double? costPerPerson,
     required String contactWa,
     String? meetingPointName,
     String? meetingPointAddress,
     double? meetingPointLat,
     double? meetingPointLng,
     String? googleMapsUrl,
+    String? duration,
+    String? difficultyLevel,
+    List<String>? includes,
+    List<String>? excludes,
   }) async {
+    final cleanDestId = (destinationId ?? '').trim();
     final body = <String, dynamic>{
       'user_id': userId,
       'title': title,
-      'destination_id': destinationId,
+      if (cleanDestId.isNotEmpty && !cleanDestId.startsWith('custom_'))
+        'destination_id': cleanDestId,
       'departure_date': departureDate.toUtc().toIso8601String(),
       'available_seats': availableSeats,
-      'cost_per_person': costPerPerson,
+      if (costPerPerson != null) 'cost_per_person': costPerPerson,
       'contact_wa': contactWa,
       if (meetingPointName != null) 'meeting_point_name': meetingPointName,
       if (meetingPointAddress != null)
@@ -1037,8 +1043,50 @@ class ApiService {
       if (meetingPointLat != null) 'meeting_point_lat': meetingPointLat,
       if (meetingPointLng != null) 'meeting_point_lng': meetingPointLng,
       if (googleMapsUrl != null) 'google_maps_url': googleMapsUrl,
+      if (duration != null) 'duration': duration,
+      if (difficultyLevel != null) 'difficulty_level': difficultyLevel,
+      if (includes != null) 'includes': includes,
+      if (excludes != null) 'excludes': excludes,
     };
     return await ApiClient.put('/community/shared-trips/$tripId', body: body);
+  }
+
+  /// Kirim rating & ulasan resmi untuk Penyelenggara (Host) setelah Escrow RELEASED
+  /// POST /api/v1/community/shared-trips/:id/organizer-review
+  static Future<ApiResponse<dynamic>> submitOrganizerReview({
+    required String tripId,
+    required int rating,
+    String comment = '',
+    List<String> tags = const [],
+    String? userId,
+    String? reviewerName,
+  }) async {
+    final uid = (userId != null && userId.trim().isNotEmpty)
+        ? userId.trim()
+        : ApiConfig.currentUserId;
+    final name = (reviewerName != null && reviewerName.trim().isNotEmpty)
+        ? reviewerName.trim()
+        : ApiConfig.currentUserName;
+    return await ApiClient.post(
+      '/community/shared-trips/$tripId/organizer-review',
+      body: {
+        'user_id': uid,
+        if (name.isNotEmpty) 'reviewer_name': name,
+        'rating': rating,
+        'comment': comment.trim(),
+        'tags': tags,
+      },
+    );
+  }
+
+  /// Ambil daftar ulasan & ringkasan rating Penyelenggara (Host)
+  /// GET /api/v1/community/organizers/:user_id/reviews
+  static Future<ApiResponse<dynamic>> getOrganizerReviews(
+    String organizerUserId,
+  ) async {
+    return await ApiClient.get(
+      '/community/organizers/${organizerUserId.trim()}/reviews',
+    );
   }
 
   // ============================================================================
@@ -1345,6 +1393,11 @@ class ApiService {
       fileBytes: bytes,
       fileName: fileName,
     );
+  }
+
+  /// Ambil daftar kategori master destinasi beserta flag `requires_trekking` dari backend (`GET /api/v1/categories`)
+  static Future<ApiResponse<dynamic>> getDestinationCategories() async {
+    return await ApiClient.get('/categories');
   }
 
   /// Ajukan usulan destinasi wisata baru (Hidden Gem) ke antrean kurasi Admin Dispar

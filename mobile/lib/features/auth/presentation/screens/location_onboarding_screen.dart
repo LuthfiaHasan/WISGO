@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import '../widgets/location_waterfall_360_bg.dart';
 import '../../../../core/services/network_gps_monitor_service.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -120,7 +120,7 @@ class _LocationOnboardingScreenState extends State<LocationOnboardingScreen> {
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          // Lingkaran 3D Three.js Air Terjun Pagi 360Â° langsung di dalam Kartu Kaca
+                          // Lingkaran 3D Three.js Air Terjun Pagi 360° langsung di dalam Kartu Kaca
                           Center(
                             child: Container(
                               width: 210,
@@ -219,7 +219,7 @@ class _LocationOnboardingScreenState extends State<LocationOnboardingScreen> {
                                             SizedBox(width: 10),
                                             Flexible(
                                               child: Text(
-                                                'Menyesuaikan Titik Lokasi Sumatera Baratâ€¦',
+                                                'Menyesuaikan Titik Lokasi Sumatera Barat…',
                                                 overflow: TextOverflow.ellipsis,
                                                 style: TextStyle(
                                                   fontSize: 13.5,
@@ -251,7 +251,7 @@ class _LocationOnboardingScreenState extends State<LocationOnboardingScreen> {
             ),
           ),
 
-          // 4. Tombol Lewati (Pojok Kanan Atas â€” Selaras Pill Kembali di LoginScreen)
+          // 4. Tombol Lewati (Pojok Kanan Atas — Selaras Pill Kembali di LoginScreen)
           Positioned(
             top: 0,
             right: 0,

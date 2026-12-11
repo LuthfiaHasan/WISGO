@@ -111,6 +111,12 @@ func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	rg.PUT("/destinations/:id/tariffs", cmsDisparOrPokdarwis, h.UpdateDestinationTariffsCMS)
 	rg.DELETE("/destinations/:id", cmsDisparOnly, h.DeleteDestination)
 
+	// Master Kategori Destinasi CMS Admin (termasuk toggle requires_trekking)
+	rg.GET("/admin/categories", cmsDisparOrPokdarwis, h.GetAdminCategories)
+	rg.POST("/admin/categories", cmsDisparOrPokdarwis, h.CreateCategoryAdmin)
+	rg.PUT("/admin/categories/:id", cmsDisparOrPokdarwis, h.UpdateCategoryAdmin)
+	rg.DELETE("/admin/categories/:id", cmsDisparOnly, h.DeleteCategoryAdmin)
+
 	// Alias rute /admin/destinations (FS-1 CMS)
 	rg.POST("/admin/destinations/resolve-maps-url", cmsDisparOrPokdarwis, h.ResolveGoogleMapsURL)
 	rg.POST("/admin/destinations", cmsDisparOrPokdarwis, h.CreateDestination)
@@ -764,6 +770,87 @@ func (h *Handler) UpdateDestinationTariffsCMS(c *gin.Context) {
 func (h *Handler) GetCategories(c *gin.Context) {
 	resp := h.service.GetCategories()
 	c.JSON(http.StatusOK, resp)
+}
+
+// GetAdminCategories GET /api/v1/admin/categories
+func (h *Handler) GetAdminCategories(c *gin.Context) {
+	c.JSON(http.StatusOK, h.service.ListAdminCategories())
+}
+
+// CreateCategoryAdmin POST /api/v1/admin/categories
+func (h *Handler) CreateCategoryAdmin(c *gin.Context) {
+	var req CreateCategoryRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "Payload kategori tidak valid."})
+		return
+	}
+	created, err := h.service.CreateCategoryAdmin(req)
+	if err != nil {
+		status := http.StatusBadRequest
+		if strings.Contains(strings.ToLower(err.Error()), "sudah terdaftar") {
+			status = http.StatusConflict
+		}
+		c.JSON(status, gin.H{"status": "error", "message": err.Error()})
+		return
+	}
+	if h.cache != nil {
+		h.cache.FlushAll()
+	}
+	c.JSON(http.StatusCreated, gin.H{
+		"status":  "success",
+		"message": "Kategori destinasi berhasil ditambahkan.",
+		"data":    created,
+	})
+}
+
+// UpdateCategoryAdmin PUT /api/v1/admin/categories/:id
+func (h *Handler) UpdateCategoryAdmin(c *gin.Context) {
+	id := strings.TrimSpace(c.Param("id"))
+	var req UpdateCategoryRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "Payload pembaruan kategori tidak valid."})
+		return
+	}
+	updated, err := h.service.UpdateCategoryAdmin(id, req)
+	if err != nil {
+		status := http.StatusBadRequest
+		low := strings.ToLower(err.Error())
+		if strings.Contains(low, "tidak ditemukan") {
+			status = http.StatusNotFound
+		} else if strings.Contains(low, "sudah terdaftar") {
+			status = http.StatusConflict
+		}
+		c.JSON(status, gin.H{"status": "error", "message": err.Error()})
+		return
+	}
+	if h.cache != nil {
+		h.cache.FlushAll()
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"status":  "success",
+		"message": "Kategori destinasi berhasil diperbarui.",
+		"data":    updated,
+	})
+}
+
+// DeleteCategoryAdmin DELETE /api/v1/admin/categories/:id
+func (h *Handler) DeleteCategoryAdmin(c *gin.Context) {
+	id := strings.TrimSpace(c.Param("id"))
+	if err := h.service.DeleteCategoryAdmin(id); err != nil {
+		status := http.StatusBadRequest
+		if strings.Contains(strings.ToLower(err.Error()), "tidak ditemukan") {
+			status = http.StatusNotFound
+		}
+		c.JSON(status, gin.H{"status": "error", "message": err.Error()})
+		return
+	}
+	if h.cache != nil {
+		h.cache.FlushAll()
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"status":  "success",
+		"message": "Kategori destinasi dinonaktifkan.",
+	})
 }
 
 func isAllowedGoogleMapsHost(host string) bool {
@@ -1551,8 +1638,6 @@ func (h *Handler) PostSubmitClosureReport(c *gin.Context) {
 		req.Description = strings.TrimSpace(c.PostForm("description"))
 		req.PhotoEvidenceURL = strings.TrimSpace(c.PostForm("photo_evidence_url"))
 		req.EvidencePhoto = strings.TrimSpace(c.PostForm("evidence_photo"))
-		req.VideoEvidenceURL = strings.TrimSpace(c.PostForm("video_evidence_url"))
-		req.EvidenceVideo = strings.TrimSpace(c.PostForm("evidence_video"))
 		req.IncidentDate = strings.TrimSpace(c.PostForm("incident_date"))
 		if v, err := strconv.ParseFloat(c.PostForm("latitude"), 64); err == nil {
 			req.Latitude = v
@@ -1564,34 +1649,18 @@ func (h *Handler) PostSubmitClosureReport(c *gin.Context) {
 			req.IsPermanent = p
 		}
 
-		// Simpan file bukti foto asli bila dikirim lewat multipart 'photo'
+		// Simpan file bukti foto asli bila dikirim lewat multipart 'photo' (khusus foto <= 5 MB)
 		if photoHeader, err := c.FormFile("photo"); err == nil && photoHeader != nil {
 			if f, openErr := photoHeader.Open(); openErr == nil {
-				rawBytes, readErr := io.ReadAll(io.LimitReader(f, (10<<20)+1))
+				rawBytes, readErr := io.ReadAll(io.LimitReader(f, (5<<20)+1))
 				_ = f.Close()
 				if readErr == nil && len(rawBytes) > 0 {
-					savedURL, saveErr := SaveClosureEvidenceFile(rawBytes, photoHeader.Filename, photoHeader.Header.Get("Content-Type"), false)
+					savedURL, saveErr := SaveClosureEvidenceFile(rawBytes, photoHeader.Filename, photoHeader.Header.Get("Content-Type"))
 					if saveErr != nil {
 						c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": saveErr.Error()})
 						return
 					}
 					req.PhotoEvidenceURL = savedURL
-				}
-			}
-		}
-
-		// Simpan file bukti video asli bila dikirim lewat multipart 'video'
-		if videoHeader, err := c.FormFile("video"); err == nil && videoHeader != nil {
-			if f, openErr := videoHeader.Open(); openErr == nil {
-				rawBytes, readErr := io.ReadAll(io.LimitReader(f, (25<<20)+1))
-				_ = f.Close()
-				if readErr == nil && len(rawBytes) > 0 {
-					savedURL, saveErr := SaveClosureEvidenceFile(rawBytes, videoHeader.Filename, videoHeader.Header.Get("Content-Type"), true)
-					if saveErr != nil {
-						c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": saveErr.Error()})
-						return
-					}
-					req.VideoEvidenceURL = savedURL
 				}
 			}
 		}

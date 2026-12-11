@@ -33,7 +33,6 @@ class _DestinationClosureReportSheetState
   final _contactController = TextEditingController();
   DateTime _incidentDate = DateTime.now();
   PickedReportMedia? _uploadedPhoto;
-  PickedReportMedia? _uploadedVideo;
   bool _isSubmitting = false;
   String? _validationError;
 
@@ -134,19 +133,6 @@ class _DestinationClosureReportSheetState
     });
   }
 
-  Future<void> _pickVideo() async {
-    final result = await pickReportEvidenceVideo();
-    if (!mounted || result.cancelled) return;
-    if (result.errorMessage != null) {
-      _showErrorSnack(result.errorMessage!);
-      return;
-    }
-    setState(() {
-      _uploadedVideo = result;
-      _validationError = null;
-    });
-  }
-
   Future<void> _pickIncidentDate() async {
     final picked = await showDatePicker(
       context: context,
@@ -186,11 +172,6 @@ class _DestinationClosureReportSheetState
       return;
     }
 
-    if (_uploadedVideo == null || !_uploadedVideo!.isValid) {
-      _showErrorSnack('Wajib mengunggah bukti video kondisi lapangan.');
-      return;
-    }
-
     final desc = _descController.text.trim();
     if (desc.isEmpty) {
       _showErrorSnack('Silakan tuliskan kronologi kejadian.');
@@ -224,8 +205,6 @@ class _DestinationClosureReportSheetState
         description: desc,
         evidencePhoto: _uploadedPhoto!.name!,
         evidencePhotoBytes: _uploadedPhoto!.bytes,
-        evidenceVideo: _uploadedVideo!.name!,
-        evidenceVideoBytes: _uploadedVideo!.bytes,
         incidentDate: _incidentDate,
         reporterName: reporterName,
         reporterContact: reporterContact,
@@ -341,7 +320,7 @@ class _DestinationClosureReportSheetState
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'Bukti: ${report.evidencePhoto}${report.evidenceVideo != null ? ' & ${report.evidenceVideo}' : ''}',
+                    'Bukti Foto: ${report.evidencePhoto}',
                     style: AppTypography.caption.copyWith(
                       fontWeight: FontWeight.w500,
                       letterSpacing: 0,
@@ -366,7 +345,7 @@ class _DestinationClosureReportSheetState
               child: Text(
                 statusMessage ??
                     (syncedToServer
-                        ? 'Tersinkron ke Server WISGO: Laporan beserta bukti foto & video telah masuk ke antrean Tim Mitigasi Dispar & BPBD Sumatera Barat.'
+                        ? 'Tersinkron ke Server WISGO: Laporan beserta bukti foto telah masuk ke antrean Tim Mitigasi Dispar & BPBD Sumatera Barat.'
                         : 'Mode Offline: Laporan disimpan di perangkat dan siap disinkronkan saat koneksi kembali.'),
                 style: AppTypography.bodySmall.copyWith(
                   fontWeight: FontWeight.w600,
@@ -868,42 +847,23 @@ class _DestinationClosureReportSheetState
             ),
             const SizedBox(height: AppSpacing.md),
 
-            // 3. Bukti Lapangan (Foto & Video Wajib)
+            // 3. Bukti Lapangan (Wajib Foto)
             _buildSectionCard(
               stepNumber: '3',
-              title: 'Bukti Lapangan (Wajib Foto & Video)',
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _buildUploadEvidenceBox(
-                    title: 'Upload Foto Lapangan (Wajib)',
-                    subtitle: _uploadedPhoto != null
-                        ? '${_uploadedPhoto!.name} • ${_uploadedPhoto!.formattedSize}'
-                        : 'Unggah foto kondisi lokasi terkini (maks. 5 MB)',
-                    icon: _uploadedPhoto != null
-                        ? Icons.check_circle_rounded
-                        : Icons.add_a_photo_rounded,
-                    isUploaded: _uploadedPhoto != null,
-                    buttonLabel:
-                        _uploadedPhoto != null ? 'Ganti Foto' : 'Upload Foto',
-                    onPressed: _pickPhoto,
-                    previewBytes: _uploadedPhoto?.bytes,
-                  ),
-                  const SizedBox(height: 10),
-                  _buildUploadEvidenceBox(
-                    title: 'Upload Video Lapangan (Wajib)',
-                    subtitle: _uploadedVideo != null
-                        ? '${_uploadedVideo!.name} • ${_uploadedVideo!.formattedSize}'
-                        : 'Unggah video kondisi nyata di lapangan (maks. 25 MB)',
-                    icon: _uploadedVideo != null
-                        ? Icons.check_circle_rounded
-                        : Icons.videocam_rounded,
-                    isUploaded: _uploadedVideo != null,
-                    buttonLabel:
-                        _uploadedVideo != null ? 'Ganti Video' : 'Upload Video',
-                    onPressed: _pickVideo,
-                  ),
-                ],
+              title: 'Bukti Lapangan (Wajib Foto)',
+              child: _buildUploadEvidenceBox(
+                title: 'Upload Foto Lapangan (Wajib)',
+                subtitle: _uploadedPhoto != null
+                    ? '${_uploadedPhoto!.name} • ${_uploadedPhoto!.formattedSize}'
+                    : 'Unggah foto kondisi lokasi terkini (maks. 5 MB)',
+                icon: _uploadedPhoto != null
+                    ? Icons.check_circle_rounded
+                    : Icons.add_a_photo_rounded,
+                isUploaded: _uploadedPhoto != null,
+                buttonLabel:
+                    _uploadedPhoto != null ? 'Ganti Foto' : 'Upload Foto',
+                onPressed: _pickPhoto,
+                previewBytes: _uploadedPhoto?.bytes,
               ),
             ),
             const SizedBox(height: AppSpacing.md),

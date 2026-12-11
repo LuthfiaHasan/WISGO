@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -124,6 +125,19 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
         }
         _totalParticipants =
             (data['total_participants'] as int?) ?? _participants.length;
+
+        // Sinkronkan balik ke objek trip induk agar Card & Hub langsung menampilkan jumlah peserta terbaru
+        widget.trip.participants
+          ..clear()
+          ..addAll(_participants);
+        widget.trip.participantCount = _totalParticipants;
+        widget.trip.quotaMax = _currentTrip.quotaMax;
+        widget.trip.quotaFilled = _currentTrip.quotaFilled;
+        _currentTrip = _currentTrip.copyWith(
+          participants: List<OpenTripParticipant>.from(_participants),
+          participantCount: _totalParticipants,
+        );
+        widget.onTripUpdated?.call(_currentTrip);
       }
     } catch (_) {
       // Fallback rapi jika luring
@@ -1328,12 +1342,37 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
                                             ),
                                             const SizedBox(height: 2),
                                             Text(
-                                              'Gabung: ${p.joinedAt}',
+                                              p.bookingCode.isNotEmpty
+                                                  ? '${p.bookingCode} • ${p.seatCount} kursi'
+                                                  : '${p.seatCount} kursi • Gabung: ${p.joinedAt}',
                                               style: const TextStyle(
                                                 fontSize: 11,
-                                                color: AppColors.muted,
+                                                fontWeight: FontWeight.w600,
+                                                color: AppColors.forest,
                                               ),
                                             ),
+                                            if (_isHost &&
+                                                p.phoneNumber.trim().isNotEmpty) ...[
+                                              const SizedBox(height: 2),
+                                              Text(
+                                                'HP / WA: ${p.phoneNumber}',
+                                                style: const TextStyle(
+                                                  fontSize: 11,
+                                                  color: AppColors.muted,
+                                                ),
+                                              ),
+                                            ],
+                                            if (_isHost &&
+                                                p.specialNotes.trim().isNotEmpty) ...[
+                                              const SizedBox(height: 2),
+                                              Text(
+                                                'Catatan: ${p.specialNotes}',
+                                                style: const TextStyle(
+                                                  fontSize: 11,
+                                                  color: AppColors.muted,
+                                                ),
+                                              ),
+                                            ],
                                             if (_isHost &&
                                                 p.emergencyContact
                                                     .trim()
@@ -1654,7 +1693,13 @@ class _OpenTripDetailSheetState extends State<OpenTripDetailSheet> {
                                       final ticket = TripETicketStore.instance
                                           .resolveTicketForJoinedTrip(
                                               _currentTrip);
-                                      showTripETicketSheet(context, ticket);
+                                      showTripETicketSheet(
+                                        context,
+                                        ticket,
+                                        onTicketMutated: () {
+                                          unawaited(_loadTripDetail());
+                                        },
+                                      );
                                     },
                                     icon: const Icon(
                                       Icons.confirmation_number_rounded,
@@ -1870,6 +1915,9 @@ class _EditOpenTripSheetState extends State<_EditOpenTripSheet> {
   late final TextEditingController _seatsController;
   late final TextEditingController _costController;
   late final TextEditingController _waController;
+  late final TextEditingController _durationController;
+  late final TextEditingController _includesController;
+  late final TextEditingController _excludesController;
   late final TextEditingController _meetingNameController;
   late final TextEditingController _meetingAddrController;
   late final TextEditingController _mapsUrlController;
@@ -1877,10 +1925,14 @@ class _EditOpenTripSheetState extends State<_EditOpenTripSheet> {
   late String _selectedDestinationId;
   late String _selectedDestinationName;
   late String _category;
+  late String _difficultyLevel;
   late DateTime _departureDate;
   late List<Map<String, String>> _availableDestinations;
   bool _isSaving = false;
   String? _formErrorMessage;
+
+  bool get _hasPaidParticipants =>
+      widget.trip.quotaFilled > 0 || widget.trip.participantCount > 0;
 
   static DateTime _parseInitialDepartureDate(String rawDate, String rawTime) {
     final trimmed = rawDate.trim();
@@ -1940,6 +1992,14 @@ class _EditOpenTripSheetState extends State<_EditOpenTripSheet> {
     return (lat, lng);
   }
 
+  static List<String> _splitLines(String raw) {
+    return raw
+        .split(RegExp(r'[\n,]'))
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+  }
+
   @override
   void initState() {
     super.initState();
@@ -1949,11 +2009,20 @@ class _EditOpenTripSheetState extends State<_EditOpenTripSheet> {
     _costController = TextEditingController(
         text: widget.trip.pricePerPerson.toString());
     _waController = TextEditingController(text: widget.trip.contactWa);
+    _durationController = TextEditingController(text: widget.trip.duration);
+    _includesController = TextEditingController(
+        text: widget.trip.includes.join('\n'));
+    _excludesController = TextEditingController(
+        text: widget.trip.excludes.join('\n'));
     _meetingNameController =
         TextEditingController(text: widget.trip.meetingPointName);
     _meetingAddrController =
         TextEditingController(text: widget.trip.meetingPointAddress);
     _mapsUrlController = TextEditingController(text: widget.trip.googleMapsUrl);
+    _difficultyLevel = const {'Easy', 'Medium', 'Hard'}
+            .contains(widget.trip.difficultyLevel)
+        ? widget.trip.difficultyLevel
+        : 'Medium';
 
     _availableDestinations = kAllSumbarDestinations
         .map((d) => <String, String>{
@@ -1983,15 +2052,14 @@ class _EditOpenTripSheetState extends State<_EditOpenTripSheet> {
       _selectedDestinationName = matched['name']!;
       _category = matched['category']!;
     } else {
-      final customId = widget.trip.destinationId.isNotEmpty
-          ? widget.trip.destinationId
-          : 'custom_${widget.trip.id}';
+      final existingId = widget.trip.destinationId.trim();
+      final dropdownVal = existingId.isNotEmpty ? existingId : '';
       _availableDestinations.insert(0, {
-        'id': customId,
+        'id': dropdownVal,
         'name': widget.trip.singleDestination,
         'category': widget.trip.category,
       });
-      _selectedDestinationId = customId;
+      _selectedDestinationId = dropdownVal;
       _selectedDestinationName = widget.trip.singleDestination;
       _category = widget.trip.category;
     }
@@ -1999,6 +2067,45 @@ class _EditOpenTripSheetState extends State<_EditOpenTripSheet> {
       widget.trip.departureDate,
       widget.trip.departureTime,
     );
+    _loadLiveDestinations();
+  }
+
+  Future<void> _loadLiveDestinations() async {
+    try {
+      final res = await ApiService.getDestinations();
+      if (!mounted || !res.isSuccess) return;
+      final rawList = res.data is List
+          ? res.data as List
+          : (res.data is Map && (res.data as Map)['destinations'] is List
+              ? (res.data as Map)['destinations'] as List
+              : null);
+      if (rawList == null || rawList.isEmpty) return;
+
+      final merged = <Map<String, String>>[];
+      final seenIds = <String>{};
+      for (final item in rawList) {
+        if (item is! Map) continue;
+        final id = (item['id'] ?? '').toString().trim();
+        final name = (item['name'] ?? '').toString().trim();
+        if (id.isEmpty || name.isEmpty || !seenIds.add(id)) continue;
+        merged.add({
+          'id': id,
+          'name': name,
+          'category': (item['category'] ?? 'Alam & Geopark').toString().trim(),
+        });
+      }
+      if (merged.isEmpty || !mounted) return;
+      if (!merged.any((d) => d['id'] == _selectedDestinationId)) {
+        merged.insert(0, {
+          'id': _selectedDestinationId,
+          'name': _selectedDestinationName,
+          'category': _category,
+        });
+      }
+      setState(() => _availableDestinations = merged);
+    } catch (_) {
+      // Tetap gunakan katalog fallback saat offline
+    }
   }
 
   @override
@@ -2007,6 +2114,9 @@ class _EditOpenTripSheetState extends State<_EditOpenTripSheet> {
     _seatsController.dispose();
     _costController.dispose();
     _waController.dispose();
+    _durationController.dispose();
+    _includesController.dispose();
+    _excludesController.dispose();
     _meetingNameController.dispose();
     _meetingAddrController.dispose();
     _mapsUrlController.dispose();
@@ -2014,11 +2124,21 @@ class _EditOpenTripSheetState extends State<_EditOpenTripSheet> {
   }
 
   Future<void> _pickDateTime() async {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final depDay =
+        DateTime(_departureDate.year, _departureDate.month, _departureDate.day);
+    final firstDate = depDay.isBefore(today) ? depDay : today;
+    final lastDate = today.add(const Duration(days: 365));
+    final safeInitial = _departureDate.isBefore(firstDate)
+        ? firstDate
+        : (_departureDate.isAfter(lastDate) ? lastDate : _departureDate);
+
     final pickedDate = await showDatePicker(
       context: context,
-      initialDate: _departureDate,
-      firstDate: DateTime.now(),
-      lastDate: DateTime.now().add(const Duration(days: 365)),
+      initialDate: safeInitial,
+      firstDate: firstDate,
+      lastDate: lastDate,
     );
     if (pickedDate == null || !mounted) return;
 
@@ -2046,9 +2166,15 @@ class _EditOpenTripSheetState extends State<_EditOpenTripSheet> {
       return;
     }
 
-    final seats = int.tryParse(_seatsController.text.trim()) ?? 0;
-    if (seats < 0) {
-      setState(() => _formErrorMessage = 'Sisa kuota tidak valid');
+    final seats = int.tryParse(_seatsController.text.trim());
+    if (seats == null || seats < 0) {
+      setState(() => _formErrorMessage = 'Sisa kuota harus berupa angka 0 atau lebih');
+      return;
+    }
+
+    final cost = double.tryParse(_costController.text.trim());
+    if (!_hasPaidParticipants && (cost == null || cost < 0)) {
+      setState(() => _formErrorMessage = 'Biaya per orang harus berupa angka valid');
       return;
     }
 
@@ -2056,8 +2182,10 @@ class _EditOpenTripSheetState extends State<_EditOpenTripSheet> {
       setState(() => _formErrorMessage = null);
     }
 
-    final cost = double.tryParse(_costController.text.trim()) ?? 0;
     final wa = _waController.text.trim();
+    final duration = _durationController.text.trim();
+    final includes = _splitLines(_includesController.text);
+    final excludes = _splitLines(_excludesController.text);
     final meetingName = _meetingNameController.text.trim();
     final meetingAddr = _meetingAddrController.text.trim();
     final rawMapsInput = _mapsUrlController.text.trim();
@@ -2087,47 +2215,83 @@ class _EditOpenTripSheetState extends State<_EditOpenTripSheet> {
         tripId: widget.trip.id,
         userId: ApiConfig.currentUserId,
         title: title,
-        destinationId: _selectedDestinationId,
+        destinationId: _hasPaidParticipants ? null : _selectedDestinationId,
         departureDate: _departureDate,
         availableSeats: seats,
-        costPerPerson: cost,
+        costPerPerson: _hasPaidParticipants ? null : cost,
         contactWa: wa,
         meetingPointName: meetingName,
         meetingPointAddress: meetingAddr,
         meetingPointLat: resolvedLat,
         meetingPointLng: resolvedLng,
         googleMapsUrl: resolvedMapsUrl,
+        duration: duration.isNotEmpty ? duration : null,
+        difficultyLevel: _difficultyLevel,
+        includes: includes,
+        excludes: excludes,
       );
 
       if (!mounted) return;
 
       if (res.isSuccess || !widget.trip.isLive) {
-        final newQuotaMax = seats + widget.trip.quotaFilled;
-        final hh = _departureDate.hour.toString().padLeft(2, '0');
-        final mm = _departureDate.minute.toString().padLeft(2, '0');
-        final updatedTrip = widget.trip.copyWith(
-          title: title,
-          singleDestination: _selectedDestinationName,
-          category: _category,
-          destinationId: _selectedDestinationId,
-          contactWa: wa,
-          pricePerPerson: cost.toInt(),
-          quotaMax: newQuotaMax,
-          departureDate:
-              '${_departureDate.day}/${_departureDate.month}/${_departureDate.year}',
-          departureTime: '$hh.$mm WIB',
-          meetingPointName: meetingName.isNotEmpty
-              ? meetingName
-              : widget.trip.meetingPointName,
-          meetingPointAddress: meetingAddr.isNotEmpty
-              ? meetingAddr
-              : widget.trip.meetingPointAddress,
-          meetingPointLat: resolvedLat,
-          meetingPointLng: resolvedLng,
-          googleMapsUrl: resolvedMapsUrl.isNotEmpty
-              ? resolvedMapsUrl
-              : widget.trip.googleMapsUrl,
-        );
+        OpenTripItem updatedTrip;
+        final serverTripJson =
+            res.isSuccess && res.data is Map && (res.data as Map)['trip'] is Map
+                ? Map<String, dynamic>.from((res.data as Map)['trip'] as Map)
+                : null;
+        if (serverTripJson != null) {
+          final parsed = OpenTripItem.fromBackendJson(
+            serverTripJson,
+            destinations: kAllSumbarDestinations,
+            currentUserId: ApiConfig.currentUserId,
+            isJoined: widget.trip.isRegisteredAndPaid,
+            isCreatedByCurrentUser: widget.trip.isCreatedByCurrentUser,
+          );
+          updatedTrip = parsed.copyWith(
+            itinerary: widget.trip.itinerary,
+            rundownProposals: widget.trip.rundownProposals,
+            escrowPayments: widget.trip.escrowPayments,
+            arrivalReport: widget.trip.arrivalReport,
+            readinessChecklist: widget.trip.readinessChecklist,
+            packingList: widget.trip.packingList,
+            messages: widget.trip.messages,
+            paidBookingCode: widget.trip.paidBookingCode,
+            participantCount: widget.trip.participantCount,
+          );
+        } else {
+          final newQuotaMax = seats + widget.trip.quotaFilled;
+          final hh = _departureDate.hour.toString().padLeft(2, '0');
+          final mm = _departureDate.minute.toString().padLeft(2, '0');
+          updatedTrip = widget.trip.copyWith(
+            title: title,
+            singleDestination: _selectedDestinationName,
+            category: _category,
+            destinationId: _selectedDestinationId,
+            contactWa: wa,
+            pricePerPerson: (cost ?? widget.trip.pricePerPerson).toInt(),
+            quotaMax: newQuotaMax,
+            duration: duration.isNotEmpty ? duration : widget.trip.duration,
+            difficultyLevel: _difficultyLevel,
+            includes: includes,
+            excludes: excludes,
+            departureDate:
+                '${_departureDate.day}/${_departureDate.month}/${_departureDate.year}',
+            departureTime: '$hh.$mm WIB',
+            meetingPointName: meetingName,
+            meetingPointAddress: meetingAddr,
+            meetingPointLat: resolvedLat,
+            meetingPointLng: resolvedLng,
+            googleMapsUrl: resolvedMapsUrl,
+            verificationStatus:
+                widget.trip.verificationStatus == TripVerificationStatus.rejected
+                    ? TripVerificationStatus.pendingAdmin
+                    : widget.trip.verificationStatus,
+            adminRejectionReason:
+                widget.trip.verificationStatus == TripVerificationStatus.rejected
+                    ? ''
+                    : widget.trip.adminRejectionReason,
+          );
+        }
 
         Navigator.of(context).pop(); // Tutup form edit
         widget.onSaved(updatedTrip);
@@ -2155,16 +2319,19 @@ class _EditOpenTripSheetState extends State<_EditOpenTripSheet> {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      constraints: BoxConstraints(
-        maxHeight: MediaQuery.of(context).size.height * 0.88,
-      ),
-      decoration: const BoxDecoration(
-        color: AppColors.cream,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-      ),
-      child: Column(
-        children: [
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+    return Padding(
+      padding: EdgeInsets.only(bottom: bottomInset),
+      child: Container(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.of(context).size.height * 0.88,
+        ),
+        decoration: const BoxDecoration(
+          color: AppColors.cream,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        ),
+        child: Column(
+          children: [
           // Drag Handle
           Center(
             child: Container(
@@ -2207,6 +2374,67 @@ class _EditOpenTripSheetState extends State<_EditOpenTripSheet> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  if (widget.trip.verificationStatus ==
+                      TripVerificationStatus.rejected)
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 14),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 10),
+                      decoration: BoxDecoration(
+                        color: AppColors.coralTint,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: AppColors.terracotta),
+                      ),
+                      child: const Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(Icons.info_outline_rounded,
+                              size: 16, color: AppColors.terracotta),
+                          SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Trip ini sebelumnya ditolak Admin. Menyimpan perubahan akan mengajukan ulang ke antrean verifikasi Admin.',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.terracotta,
+                                height: 1.35,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+
+                  if (_hasPaidParticipants)
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 14),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 9),
+                      decoration: BoxDecoration(
+                        color: AppColors.sage.withValues(alpha: 0.45),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: AppColors.sageBorder),
+                      ),
+                      child: const Row(
+                        children: [
+                          Icon(Icons.lock_outline_rounded,
+                              size: 15, color: AppColors.forest),
+                          SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Destinasi & biaya per orang terkunci karena sudah ada peserta terdaftar.',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.forest,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+
                   // Judul Trip
                   const Text(
                     'Judul Trip Go',
@@ -2235,9 +2463,9 @@ class _EditOpenTripSheetState extends State<_EditOpenTripSheet> {
 
                   const SizedBox(height: 16),
 
-                  // Destinasi Utama (Dropdown Katalog BE-1)
+                  // Destinasi Utama
                   const Text(
-                    'Destinasi Utama (Katalog BE-1)',
+                    'Destinasi Utama',
                     style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w800,
@@ -2247,7 +2475,9 @@ class _EditOpenTripSheetState extends State<_EditOpenTripSheet> {
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 14),
                     decoration: BoxDecoration(
-                      color: Colors.white,
+                      color: _hasPaidParticipants
+                          ? AppColors.sage.withValues(alpha: 0.35)
+                          : Colors.white,
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(color: AppColors.sageBorder),
                     ),
@@ -2265,15 +2495,18 @@ class _EditOpenTripSheetState extends State<_EditOpenTripSheet> {
                             ),
                           );
                         }).toList(),
-                        onChanged: (val) {
-                          if (val == null) return;
-                          final match = _availableDestinations.firstWhere((d) => d['id'] == val);
-                          setState(() {
-                            _selectedDestinationId = val;
-                            _selectedDestinationName = match['name']!;
-                            _category = match['category']!;
-                          });
-                        },
+                        onChanged: _hasPaidParticipants
+                            ? null
+                            : (val) {
+                                if (val == null) return;
+                                final match = _availableDestinations
+                                    .firstWhere((d) => d['id'] == val);
+                                setState(() {
+                                  _selectedDestinationId = val;
+                                  _selectedDestinationName = match['name']!;
+                                  _category = match['category']!;
+                                });
+                              },
                       ),
                     ),
                   ),
@@ -2282,7 +2515,7 @@ class _EditOpenTripSheetState extends State<_EditOpenTripSheet> {
 
                   // Kategori Otomatis (Read-Only)
                   const Text(
-                    'Kategori Perjalanan (Otomatis & Read-Only)',
+                    'Kategori Perjalanan (Otomatis)',
                     style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w800,
@@ -2319,7 +2552,7 @@ class _EditOpenTripSheetState extends State<_EditOpenTripSheet> {
 
                   // Tanggal & Jam Keberangkatan (Picker)
                   const Text(
-                    'Jadwal Keberangkatan (UTC RFC3339)',
+                    'Tanggal & Jam Keberangkatan',
                     style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w800,
@@ -2415,10 +2648,13 @@ class _EditOpenTripSheetState extends State<_EditOpenTripSheet> {
                             const SizedBox(height: 6),
                             TextField(
                               controller: _costController,
+                              enabled: !_hasPaidParticipants,
                               keyboardType: TextInputType.number,
                               decoration: InputDecoration(
                                 filled: true,
-                                fillColor: Colors.white,
+                                fillColor: _hasPaidParticipants
+                                    ? AppColors.sage.withValues(alpha: 0.35)
+                                    : Colors.white,
                                 hintText: '200000',
                                 border: OutlineInputBorder(
                                   borderRadius: BorderRadius.circular(12),
@@ -2436,6 +2672,125 @@ class _EditOpenTripSheetState extends State<_EditOpenTripSheet> {
                         ),
                       ),
                     ],
+                  ),
+
+                  const SizedBox(height: 16),
+
+                  // Durasi & Tingkat Kesulitan
+                  const Text(
+                    'Durasi Perjalanan',
+                    style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.forest),
+                  ),
+                  const SizedBox(height: 6),
+                  TextField(
+                    controller: _durationController,
+                    decoration: InputDecoration(
+                      filled: true,
+                      fillColor: Colors.white,
+                      hintText: 'Contoh: 1 Hari (Day Trip) atau 2 Hari 1 Malam',
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: const BorderSide(color: AppColors.sageBorder),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: const BorderSide(color: AppColors.sageBorder),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Tingkat Kesulitan',
+                    style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.forest),
+                  ),
+                  const SizedBox(height: 6),
+                  Row(
+                    children: ['Easy', 'Medium', 'Hard'].map((lvl) {
+                      final active = _difficultyLevel == lvl;
+                      return Expanded(
+                        child: Padding(
+                          padding: EdgeInsets.only(right: lvl == 'Hard' ? 0 : 8),
+                          child: ChoiceChip(
+                            label: Center(
+                              child: Text(
+                                lvl,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w800,
+                                  color: active ? Colors.white : AppColors.forest,
+                                ),
+                              ),
+                            ),
+                            selected: active,
+                            selectedColor: AppColors.forest,
+                            backgroundColor: Colors.white,
+                            side: const BorderSide(color: AppColors.sageBorder),
+                            onSelected: (_) =>
+                                setState(() => _difficultyLevel = lvl),
+                          ),
+                        ),
+                      );
+                    }).toList(),
+                  ),
+
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Sudah Termasuk (1 baris per fasilitas)',
+                    style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.forest),
+                  ),
+                  const SizedBox(height: 6),
+                  TextField(
+                    controller: _includesController,
+                    maxLines: 3,
+                    decoration: InputDecoration(
+                      filled: true,
+                      fillColor: Colors.white,
+                      hintText: 'Transportasi PP\nTiket Masuk Resmi\nMakan Siang',
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: const BorderSide(color: AppColors.sageBorder),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: const BorderSide(color: AppColors.sageBorder),
+                      ),
+                    ),
+                  ),
+
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Belum Termasuk (1 baris per item)',
+                    style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.forest),
+                  ),
+                  const SizedBox(height: 6),
+                  TextField(
+                    controller: _excludesController,
+                    maxLines: 2,
+                    decoration: InputDecoration(
+                      filled: true,
+                      fillColor: Colors.white,
+                      hintText: 'Pengeluaran Pribadi\nOleh-oleh',
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: const BorderSide(color: AppColors.sageBorder),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: const BorderSide(color: AppColors.sageBorder),
+                      ),
+                    ),
                   ),
 
                   const SizedBox(height: 16),
@@ -2627,6 +2982,7 @@ class _EditOpenTripSheetState extends State<_EditOpenTripSheet> {
             ),
           ),
         ],
+      ),
       ),
     );
   }

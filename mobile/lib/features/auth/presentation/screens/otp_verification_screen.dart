@@ -1,4 +1,4 @@
-﻿import 'dart:async';
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../../../core/network/api_config.dart';
@@ -845,7 +845,7 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               const Text(
-                                'WhatsApp â€¢ Resmi WISGO',
+                                'WhatsApp • Resmi WISGO',
                                 style: TextStyle(
                                   color: Colors.white70,
                                   fontSize: 12,

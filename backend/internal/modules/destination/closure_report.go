@@ -32,8 +32,6 @@ type CreateClosureReportRequest struct {
 	Description      string  `json:"description"`
 	PhotoEvidenceURL string  `json:"photo_evidence_url,omitempty"`
 	EvidencePhoto    string  `json:"evidence_photo,omitempty"` // Alias model FE ClosureReport
-	VideoEvidenceURL string  `json:"video_evidence_url,omitempty"`
-	EvidenceVideo    string  `json:"evidence_video,omitempty"` // Alias model FE ClosureReport
 	IncidentDate     string  `json:"incident_date,omitempty"`
 	Latitude         float64 `json:"latitude,omitempty"`
 	Longitude        float64 `json:"longitude,omitempty"`
@@ -72,34 +70,22 @@ func normalizeClosureReason(raw string) string {
 	}
 }
 
-// SaveClosureEvidenceFile memvalidasi magic bytes, mengompresi foto tajam (anti-burik, hapus EXIF & polyglot)
-// atau memvalidasi video (<=25MB), lalu menyimpannya ke ./uploads/closure-evidence/
-func SaveClosureEvidenceFile(rawBytes []byte, originalName, contentType string, isVideo bool) (string, error) {
-	var (
-		finalBytes []byte
-		ext        string
-		err        error
+// SaveClosureEvidenceFile memvalidasi magic bytes & mengompresi foto tajam (anti-burik, hapus EXIF & polyglot, <=5MB),
+// lalu menyimpannya ke ./uploads/closure-evidence/
+func SaveClosureEvidenceFile(rawBytes []byte, originalName, contentType string) (string, error) {
+	finalBytes, _, ext, _, _, err := common.ValidateAndCompressPhoto(
+		rawBytes,
+		common.DefaultMaxPhotoBytes,
+		common.DefaultMaxPhotoEdgePx,
+		common.DefaultPhotoJPEGQuality,
 	)
-	if isVideo {
-		_, ext, err = common.ValidateVideoUpload(rawBytes, common.DefaultMaxVideoBytes)
-		if err != nil {
-			return "", err
-		}
-		finalBytes = rawBytes
-	} else {
-		finalBytes, _, ext, _, _, err = common.ValidateAndCompressPhoto(rawBytes, common.DefaultMaxPhotoBytes, common.DefaultMaxPhotoEdgePx, common.DefaultPhotoJPEGQuality)
-		if err != nil {
-			return "", err
-		}
+	if err != nil {
+		return "", err
 	}
 
 	randBuf := make([]byte, 6)
 	_, _ = rand.Read(randBuf)
-	prefix := "closure-photo"
-	if isVideo {
-		prefix = "closure-video"
-	}
-	fileName := fmt.Sprintf("%s-%d-%s%s", prefix, time.Now().Unix(), hex.EncodeToString(randBuf), ext)
+	fileName := fmt.Sprintf("closure-photo-%d-%s%s", time.Now().Unix(), hex.EncodeToString(randBuf), ext)
 	uploadDir := filepath.Join("uploads", "closure-evidence")
 	if err := os.MkdirAll(uploadDir, 0o755); err != nil {
 		return "", fmt.Errorf("gagal menyiapkan folder bukti penutupan: %w", err)
@@ -127,9 +113,6 @@ func (s *service) SubmitClosureReport(destIDParam string, req CreateClosureRepor
 	}
 	if strings.TrimSpace(req.PhotoEvidenceURL) == "" && strings.TrimSpace(req.EvidencePhoto) != "" {
 		req.PhotoEvidenceURL = strings.TrimSpace(req.EvidencePhoto)
-	}
-	if strings.TrimSpace(req.VideoEvidenceURL) == "" && strings.TrimSpace(req.EvidenceVideo) != "" {
-		req.VideoEvidenceURL = strings.TrimSpace(req.EvidenceVideo)
 	}
 
 	targetDestID := strings.TrimSpace(destIDParam)
@@ -211,7 +194,6 @@ func (s *service) SubmitClosureReport(destIDParam string, req CreateClosureRepor
 		ClosureReason:    reason,
 		Description:      strings.TrimSpace(req.Description),
 		PhotoEvidenceURL: strings.TrimSpace(req.PhotoEvidenceURL),
-		VideoEvidenceURL: strings.TrimSpace(req.VideoEvidenceURL),
 		IncidentDate:     incidentDate,
 		Latitude:         lat,
 		Longitude:        lng,
@@ -229,13 +211,13 @@ func (s *service) SubmitClosureReport(destIDParam string, req CreateClosureRepor
 		_, _ = db.Exec(`
 			INSERT INTO destination_closure_reports (
 				id, destination_id, destination_name, city_regency, user_id, reporter_name, reporter_phone,
-				closure_reason, description, photo_evidence_url, video_evidence_url, incident_date,
+				closure_reason, description, photo_evidence_url, incident_date,
 				latitude, longitude, is_permanent, status, admin_notes, created_at
-			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
 			ON CONFLICT (id) DO NOTHING;
 		`, report.ID, report.DestinationID, report.DestinationName, report.CityRegency, report.UserID,
 			report.ReporterName, report.ReporterPhone, report.ClosureReason, report.Description,
-			report.PhotoEvidenceURL, report.VideoEvidenceURL, report.IncidentDate,
+			report.PhotoEvidenceURL, report.IncidentDate,
 			report.Latitude, report.Longitude, report.IsPermanent,
 			report.Status, report.AdminNotes, report.CreatedAt)
 
@@ -262,7 +244,7 @@ func (s *service) ListClosureReports(statusFilter, reasonFilter string) []models
 		rows, err := db.Query(`
 			SELECT id, destination_id, destination_name, city_regency, user_id, reporter_name,
 			       COALESCE(reporter_phone, ''), closure_reason, description, COALESCE(photo_evidence_url, ''),
-			       COALESCE(video_evidence_url, ''), COALESCE(incident_date, ''),
+			       COALESCE(incident_date, ''),
 			       latitude, longitude, is_permanent, status, COALESCE(admin_notes, ''), COALESCE(reviewed_by, ''),
 			       created_at, reviewed_at
 			FROM destination_closure_reports
@@ -277,7 +259,7 @@ func (s *service) ListClosureReports(statusFilter, reasonFilter string) []models
 				if err := rows.Scan(
 					&r.ID, &r.DestinationID, &r.DestinationName, &r.CityRegency, &r.UserID, &r.ReporterName,
 					&r.ReporterPhone, &r.ClosureReason, &r.Description, &r.PhotoEvidenceURL,
-					&r.VideoEvidenceURL, &r.IncidentDate,
+					&r.IncidentDate,
 					&r.Latitude, &r.Longitude, &r.IsPermanent, &r.Status, &r.AdminNotes, &r.ReviewedBy,
 					&r.CreatedAt, &revAt,
 				); err == nil {
@@ -322,7 +304,7 @@ func findClosureReportInDB(targetID string) *models.DestinationClosureReport {
 	err := db.QueryRow(`
 		SELECT id, destination_id, destination_name, city_regency, user_id, reporter_name,
 		       COALESCE(reporter_phone, ''), closure_reason, description, COALESCE(photo_evidence_url, ''),
-		       COALESCE(video_evidence_url, ''), COALESCE(incident_date, ''),
+		       COALESCE(incident_date, ''),
 		       latitude, longitude, is_permanent, status, COALESCE(admin_notes, ''), COALESCE(reviewed_by, ''),
 		       created_at, reviewed_at
 		FROM destination_closure_reports
@@ -332,7 +314,7 @@ func findClosureReportInDB(targetID string) *models.DestinationClosureReport {
 	`, targetID).Scan(
 		&r.ID, &r.DestinationID, &r.DestinationName, &r.CityRegency, &r.UserID, &r.ReporterName,
 		&r.ReporterPhone, &r.ClosureReason, &r.Description, &r.PhotoEvidenceURL,
-		&r.VideoEvidenceURL, &r.IncidentDate,
+		&r.IncidentDate,
 		&r.Latitude, &r.Longitude, &r.IsPermanent, &r.Status, &r.AdminNotes, &r.ReviewedBy,
 		&r.CreatedAt, &revAt,
 	)

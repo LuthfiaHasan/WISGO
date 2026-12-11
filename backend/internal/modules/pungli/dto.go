@@ -57,9 +57,6 @@ type CreateCrimeReportRequest struct {
 	PhotoEvidence     string  `json:"photo_evidence"`
 	PhotoEvidenceURL  string  `json:"photo_evidence_url,omitempty"`
 	PhotoBase64       string  `json:"photo_base64,omitempty"`
-	VideoEvidence     string  `json:"video_evidence,omitempty"`
-	VideoEvidenceURL  string  `json:"video_evidence_url,omitempty"`
-	VideoBase64       string  `json:"video_base64,omitempty"`
 	Latitude          float64 `json:"latitude"`
 	Longitude         float64 `json:"longitude"`
 	Description       string  `json:"description"`

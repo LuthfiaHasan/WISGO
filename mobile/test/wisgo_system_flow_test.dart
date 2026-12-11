@@ -90,10 +90,6 @@ void main() {
         await tester.tap(find.text('Upload Foto'));
         await tester.pumpAndSettle();
 
-        await tester.ensureVisible(find.text('Upload Video'));
-        await tester.tap(find.text('Upload Video'));
-        await tester.pumpAndSettle();
-
         await tester.enterText(
           find.byType(TextField).at(1),
           'Jembatan akses putus dan area wisata tertimbun lumpur.',

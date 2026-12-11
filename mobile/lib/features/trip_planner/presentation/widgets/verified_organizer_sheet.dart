@@ -76,25 +76,39 @@ class VerifiedOrganizerSheet extends StatelessWidget {
                             vertical: 3,
                           ),
                           decoration: BoxDecoration(
-                            color: AppColors.successBg,
+                            color: organizer.isVerified
+                                ? AppColors.successBg
+                                : AppColors.warningBg,
                             borderRadius: BorderRadius.circular(AppRadius.xs),
-                            border: Border.all(color: AppColors.successBorder),
+                            border: Border.all(
+                              color: organizer.isVerified
+                                  ? AppColors.successBorder
+                                  : AppColors.warning.withValues(alpha: 0.45),
+                            ),
                           ),
-                          child: const Row(
+                          child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Icon(
-                                Icons.check_circle_rounded,
+                                organizer.isVerified
+                                    ? Icons.check_circle_rounded
+                                    : Icons.hourglass_top_rounded,
                                 size: 12,
-                                color: AppColors.success,
+                                color: organizer.isVerified
+                                    ? AppColors.success
+                                    : AppColors.warningDark,
                               ),
-                              SizedBox(width: 4),
+                              const SizedBox(width: 4),
                               Text(
-                                'Penyelenggara Terverifikasi WISGO',
+                                organizer.isVerified
+                                    ? 'Penyelenggara Terverifikasi WISGO'
+                                    : organizer.verificationBadge,
                                 style: TextStyle(
                                   fontSize: 11,
                                   fontWeight: FontWeight.w800,
-                                  color: AppColors.success,
+                                  color: organizer.isVerified
+                                      ? AppColors.success
+                                      : AppColors.warningDark,
                                 ),
                               ),
                             ],
@@ -175,9 +189,12 @@ class VerifiedOrganizerSheet extends StatelessWidget {
                     _buildInfoRow(
                       icon: Icons.card_membership_rounded,
                       label: 'Lisensi / Sertifikasi (Wajib Jalur Hard)',
-                      value:
-                          '${organizer.licenseNumber}\n${organizer.specialCompetency}',
-                      isHighlight: true,
+                      value: organizer.specialCompetency.trim().isNotEmpty
+                          ? '${organizer.licenseNumber}\n${organizer.specialCompetency}'
+                          : (organizer.licenseNumber.trim().isNotEmpty
+                              ? organizer.licenseNumber
+                              : 'Belum dilampirkan'),
+                      isHighlight: organizer.isVerified,
                     ),
                     const Divider(height: 18, color: AppColors.divider),
 
@@ -185,8 +202,13 @@ class VerifiedOrganizerSheet extends StatelessWidget {
                     _buildInfoRow(
                       icon: Icons.work_history_outlined,
                       label: 'Pengalaman Penyelenggara',
-                      value:
-                          '${organizer.experienceYears} • ${organizer.completedTrips} Trip Berhasil • ★ ${organizer.rating}',
+                      value: [
+                        organizer.experienceYears,
+                        if (organizer.completedTrips > 0)
+                          '${organizer.completedTrips} Trip Berhasil',
+                        if (organizer.rating > 0)
+                          '★ ${organizer.rating.toStringAsFixed(1)}',
+                      ].join(' • '),
                     ),
                   ],
                 ),
