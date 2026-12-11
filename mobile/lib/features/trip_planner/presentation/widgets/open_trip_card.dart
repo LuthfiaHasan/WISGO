@@ -237,13 +237,19 @@ class _OpenTripCardState extends State<OpenTripCard> {
       margin: const EdgeInsets.only(bottom: AppSpacing.lg),
       decoration: BoxDecoration(
         color: AppColors.bgCard,
-        borderRadius: BorderRadius.circular(AppRadius.lg),
-        border: Border.all(color: AppColors.warmBorder),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: widget.isOrganizerView
+              ? AppColors.forest.withValues(alpha: 0.34)
+              : AppColors.warmBorder,
+          width: widget.isOrganizerView ? 1.25 : 1.0,
+        ),
         boxShadow: [
           BoxShadow(
-            color: AppColors.ink.withValues(alpha: 0.05),
-            blurRadius: 14,
-            offset: const Offset(0, 4),
+            color: (widget.isOrganizerView ? AppColors.forest : AppColors.ink)
+                .withValues(alpha: widget.isOrganizerView ? 0.08 : 0.05),
+            blurRadius: 16,
+            offset: const Offset(0, 5),
           ),
         ],
       ),
@@ -453,17 +459,17 @@ class _OpenTripCardState extends State<OpenTripCard> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Judul Trip
+                    // Judul Trip (seragam antara kartu User & kartu Host)
                     Text(
                       trip.title,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
-                        fontSize: 15.5,
-                        fontWeight: FontWeight.w800,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
                         color: AppColors.ink,
-                        height: 1.3,
-                        letterSpacing: -0.2,
+                        height: 1.28,
+                        letterSpacing: -0.25,
                       ),
                     ),
                     const SizedBox(height: AppSpacing.sm),
@@ -483,8 +489,8 @@ class _OpenTripCardState extends State<OpenTripCard> {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w500,
                               color: AppColors.muted,
                             ),
                           ),
@@ -626,7 +632,7 @@ class _OpenTripCardState extends State<OpenTripCard> {
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
-                                  fontSize: 12,
+                                  fontSize: 12.5,
                                   fontWeight: FontWeight.w700,
                                   color: AppColors.ink,
                                 ),
@@ -643,7 +649,7 @@ class _OpenTripCardState extends State<OpenTripCard> {
                               Text(
                                 trip.organizer.rating.toStringAsFixed(1),
                                 style: const TextStyle(
-                                  fontSize: 12,
+                                  fontSize: 12.5,
                                   fontWeight: FontWeight.w700,
                                   color: AppColors.ink,
                                 ),
@@ -652,7 +658,7 @@ class _OpenTripCardState extends State<OpenTripCard> {
                               const Text(
                                 'Baru',
                                 style: TextStyle(
-                                  fontSize: 11,
+                                  fontSize: 11.5,
                                   fontWeight: FontWeight.w700,
                                   color: AppColors.muted,
                                 ),
@@ -759,9 +765,10 @@ class _OpenTripCardState extends State<OpenTripCard> {
                                   overflow: TextOverflow.ellipsis,
                                   style: AppTypography.withTabularFigures(
                                     const TextStyle(
-                                      fontSize: 16.5,
+                                      fontSize: 17,
                                       fontWeight: FontWeight.w800,
                                       color: AppColors.forest,
+                                      letterSpacing: -0.2,
                                     ),
                                   ),
                                 ),
@@ -769,7 +776,7 @@ class _OpenTripCardState extends State<OpenTripCard> {
                               const Text(
                                 ' / org',
                                 style: TextStyle(
-                                  fontSize: 11,
+                                  fontSize: 12,
                                   fontWeight: FontWeight.w500,
                                   color: AppColors.muted,
                                 ),
@@ -938,14 +945,17 @@ class _OpenTripCardState extends State<OpenTripCard> {
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w800,
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w700,
                                       ),
                                     ),
                                     style: ElevatedButton.styleFrom(
                                       backgroundColor: AppColors.forest,
                                       foregroundColor: AppColors.cream,
                                       elevation: 0,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                      ),
                                       shape: RoundedRectangleBorder(
                                         borderRadius:
                                             BorderRadius.circular(AppRadius.sm),
@@ -969,12 +979,15 @@ class _OpenTripCardState extends State<OpenTripCard> {
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w800,
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w700,
                                     ),
                                   ),
                                   style: OutlinedButton.styleFrom(
                                     foregroundColor: AppColors.forest,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                    ),
                                     side: const BorderSide(
                                       color: AppColors.sageBorder,
                                       width: 1.3,
@@ -1084,14 +1097,17 @@ class _OpenTripCardState extends State<OpenTripCard> {
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
-                                      fontSize: 11.5,
-                                      fontWeight: FontWeight.w800,
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w700,
                                     ),
                                   ),
                                   style: ElevatedButton.styleFrom(
                                     backgroundColor: AppColors.forest,
                                     foregroundColor: AppColors.cream,
                                     elevation: 0,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                    ),
                                     shape: RoundedRectangleBorder(
                                       borderRadius:
                                           BorderRadius.circular(AppRadius.sm),
@@ -1117,12 +1133,15 @@ class _OpenTripCardState extends State<OpenTripCard> {
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
-                                      fontSize: 11.5,
-                                      fontWeight: FontWeight.w800,
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w700,
                                     ),
                                   ),
                                   style: OutlinedButton.styleFrom(
                                     foregroundColor: AppColors.forest,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                    ),
                                     side: const BorderSide(
                                       color: AppColors.forest,
                                       width: 1.3,
@@ -1142,7 +1161,7 @@ class _OpenTripCardState extends State<OpenTripCard> {
                           children: [
                             Expanded(
                               child: SizedBox(
-                                height: 38,
+                                height: 39,
                                 child: OutlinedButton.icon(
                                   onPressed: () {
                                     showModalBottomSheet(
@@ -1167,12 +1186,15 @@ class _OpenTripCardState extends State<OpenTripCard> {
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
-                                      fontSize: 11.5,
+                                      fontSize: 12.5,
                                       fontWeight: FontWeight.w700,
                                     ),
                                   ),
                                   style: OutlinedButton.styleFrom(
                                     foregroundColor: AppColors.forest,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                    ),
                                     side: const BorderSide(
                                       color: AppColors.sageBorder,
                                       width: 1.2,
@@ -1188,7 +1210,7 @@ class _OpenTripCardState extends State<OpenTripCard> {
                             const SizedBox(width: AppSpacing.sm),
                             Expanded(
                               child: SizedBox(
-                                height: 38,
+                                height: 39,
                                 child: OutlinedButton.icon(
                                   onPressed: () {
                                     showModalBottomSheet(
@@ -1208,12 +1230,15 @@ class _OpenTripCardState extends State<OpenTripCard> {
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
-                                      fontSize: 11.5,
+                                      fontSize: 12.5,
                                       fontWeight: FontWeight.w700,
                                     ),
                                   ),
                                   style: OutlinedButton.styleFrom(
                                     foregroundColor: AppColors.forest,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                    ),
                                     side: const BorderSide(
                                       color: AppColors.sageBorder,
                                       width: 1.2,
@@ -1264,15 +1289,18 @@ class _OpenTripCardState extends State<OpenTripCard> {
                                       : 'Lengkapi Persiapan',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w800,
+                                  style: const TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
                                   ),
                                 ),
                                 style: ElevatedButton.styleFrom(
                                   backgroundColor: AppColors.success,
                                   foregroundColor: Colors.white,
                                   elevation: 0,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                  ),
                                   shape: RoundedRectangleBorder(
                                     borderRadius:
                                         BorderRadius.circular(AppRadius.sm),
@@ -1305,12 +1333,15 @@ class _OpenTripCardState extends State<OpenTripCard> {
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
-                                    fontSize: 12,
+                                    fontSize: 12.5,
                                     fontWeight: FontWeight.w700,
                                   ),
                                 ),
                                 style: OutlinedButton.styleFrom(
                                   foregroundColor: AppColors.forest,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                  ),
                                   side: const BorderSide(
                                     color: AppColors.sageBorder,
                                     width: 1.3,
@@ -1445,12 +1476,15 @@ class _OpenTripCardState extends State<OpenTripCard> {
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
-                                    fontSize: 12,
+                                    fontSize: 12.5,
                                     fontWeight: FontWeight.w700,
                                   ),
                                 ),
                                 style: OutlinedButton.styleFrom(
                                   foregroundColor: AppColors.forest,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                  ),
                                   side: const BorderSide(
                                     color: AppColors.sageBorder,
                                     width: 1.3,
@@ -1476,7 +1510,7 @@ class _OpenTripCardState extends State<OpenTripCard> {
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
-                                    fontSize: 12,
+                                    fontSize: 12.5,
                                     fontWeight: FontWeight.w700,
                                   ),
                                 ),
@@ -1484,6 +1518,9 @@ class _OpenTripCardState extends State<OpenTripCard> {
                                   backgroundColor: AppColors.forest,
                                   foregroundColor: AppColors.cream,
                                   elevation: 0,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                  ),
                                   shape: RoundedRectangleBorder(
                                     borderRadius:
                                         BorderRadius.circular(AppRadius.sm),
@@ -1528,8 +1565,8 @@ class _OpenTripCardState extends State<OpenTripCard> {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
                     color: AppColors.forest,
                   ),
                 ),
