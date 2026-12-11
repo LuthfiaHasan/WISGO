@@ -89,8 +89,12 @@ import {
   inferDefaultRequiresTrekking,
   inferDifficultyFromTrekking,
   normalizeCanonicalTrekkingLevel,
+  normalizeCellularSignal,
   normalizeDestinationCategory,
+  normalizeGuideNeed,
   normalizeHazardSeverity,
+  parseFacilitiesListFromText,
+  resolveSafeCategoryIconUrl,
   summarizeFacilitiesList,
   toDestinationSlug,
 } from '../data/mockDestinations';
@@ -295,6 +299,10 @@ function stripLegacyMedanFields(raw: IndikatorMedan & Record<string, unknown>, d
       ? summarizeFacilitiesList(rawList)
       : raw.facilities || 'Toilet, Musala & Parkir Lengkap';
 
+  const parsedFromText =
+    (!rawList || rawList.length === 0) && raw.facilities
+      ? parseFacilitiesListFromText(raw.facilities)
+      : rawList;
   return {
     id: raw.id || `med-${destId}`,
     destination_id: destId,
@@ -303,9 +311,10 @@ function stripLegacyMedanFields(raw: IndikatorMedan & Record<string, unknown>, d
       typeof raw.trekking_level === 'string'
         ? normalizeCanonicalTrekkingLevel(raw.trekking_level)
         : '',
+    cellular_signal: normalizeCellularSignal(raw.cellular_signal) || undefined,
     facilities: summaryFacilities,
-    facilities_list: rawList,
-    guide_need: raw.guide_need || 'Mandiri',
+    facilities_list: parsedFromText,
+    guide_need: normalizeGuideNeed(raw.guide_need),
     terrain_note: raw.terrain_note || raw.readiness_notes || '',
     readiness_notes: raw.readiness_notes || raw.terrain_note || '',
   };
@@ -435,7 +444,7 @@ export const CategoriesRepo = {
       if (c.module_type !== 'destination') return c;
       return {
         ...c,
-        icon_url: c.icon_url || getCategorySvgPath(c.name),
+        icon_url: resolveSafeCategoryIconUrl(c.icon_url, c.name),
         requires_trekking:
           typeof c.requires_trekking === 'boolean'
             ? c.requires_trekking
@@ -465,7 +474,7 @@ export const CategoriesRepo = {
         ...cat,
         module_type: 'destination',
         slug: cat.slug || existing?.slug || toDestinationSlug(cat.name),
-        icon_url: cat.icon_url || existing?.icon_url || getCategorySvgPath(cat.name),
+        icon_url: resolveSafeCategoryIconUrl(cat.icon_url || existing?.icon_url, cat.name),
         requires_trekking:
           typeof cat.requires_trekking === 'boolean'
             ? cat.requires_trekking

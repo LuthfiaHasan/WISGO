@@ -329,9 +329,9 @@ test('11. DestinationsRepo.syncFromBackend merges Go payloads cleanly, strips le
   assert.equal(rawSynced.estimated_cost, undefined, 'syncFromBackend must strip deprecated estimated_cost');
   assert.equal(rawSynced.qr_placard_code, undefined, 'syncFromBackend must strip deprecated qr_placard_code');
   assert.equal(
-    (synced[0].medan_indicator as unknown as Record<string, unknown> | undefined)?.cellular_signal,
-    undefined,
-    'syncFromBackend must strip legacy cellular_signal from Go payload'
+    synced[0].medan_indicator?.cellular_signal,
+    '4G Kuat',
+    'syncFromBackend must preserve and normalize cellular_signal from Go payload'
   );
   assert.ok(
     (synced[0].denah_points?.length || 0) > 0,
@@ -717,4 +717,19 @@ test('17. Master Category requires_trekking sync, active filtering, and canonica
   const nonTrekDest = syncedDests.find((d) => d.id === 'dest-kuliner-non-trek');
   assert.ok(nonTrekDest);
   assert.equal(nonTrekDest?.medan_indicator?.trekking_level, '');
+
+  // Dead placeholder CDN icon URLs from backend seed must fallback to local verified assets
+  assert.equal(
+    destHelperMod.resolveSafeCategoryIconUrl(
+      'https://cdn.wisgo.sumbarprov.go.id/icons/cat-religi.png',
+      'Religi'
+    ),
+    '/assets/icons/ikon-peta/pin_religi.png'
+  );
+  assert.equal(destHelperMod.normalizeCellularSignal('Sinyal Lemah / Siap Luring'), 'Sinyal Lemah');
+  assert.equal(destHelperMod.normalizeGuideNeed('Wajib Pemandu'), 'Wajib Pemandu Lokal');
+  assert.deepEqual(
+    destHelperMod.parseFacilitiesListFromText('Area Parkir, Toilet Bersih, Musholla'),
+    ['Area Parkir', 'Toilet Bersih', 'Musholla']
+  );
 });

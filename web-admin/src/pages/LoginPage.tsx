@@ -81,7 +81,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   const validateEmailField = (val: string): string => {
     if (!val.trim()) return 'Alamat email kedinasan wajib diisi.';
     if (!val.includes('@') || !val.includes('.')) {
-      return 'Masukkan format email kedinasan yang valid (contoh: admin.komando@sumbarprov.go.id).';
+      return 'Masukkan format email kedinasan yang valid (contoh: admin@wisgo.id).';
     }
     return '';
   };
@@ -168,7 +168,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
             </div>
             <div>
               <span className="font-extrabold text-lg sm:text-xl tracking-tight text-white block leading-none">
-                WISGO Sumbar
+                WISGO
               </span>
               <span className="text-[10px] font-semibold text-white/80 tracking-wider uppercase block mt-1">
                 Portal Otoritas Pariwisata
@@ -191,14 +191,14 @@ export const LoginPage: React.FC<LoginPageProps> = ({
           <div className="space-y-2.5 max-w-lg">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/15 backdrop-blur-sm border border-white/15 text-[#E4F7EC] text-[11px] font-semibold tracking-wide">
               <Building2 className="w-3.5 h-3.5 text-[#A7F3D0]" aria-hidden="true" />
-              <span>DINAS PARIWISATA PROVINSI SUMATERA BARAT</span>
+              <span>PORTAL EKOSISTEM PARIWISATA CERDAS</span>
             </div>
 
             <h1 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold leading-tight tracking-tight text-white drop-shadow-sm">
-              Pusat Komando Wisata Sumatera Barat
+              Pusat Komando Wisata Cerdas
             </h1>
             <p className="text-xs sm:text-sm text-white/85 leading-relaxed max-w-md hidden sm:block">
-              Kelola destinasi 19 Kab/Kota, Panorama 360°, Challenge GPS, verifikasi Trip Go, dan Komando SOS Direct Call dalam satu ekosistem terpadu.
+              Kelola direktori destinasi lintas daerah, Panorama 360°, Challenge GPS, verifikasi Trip Go, dan Komando SOS Direct Call dalam satu ekosistem terpadu.
             </p>
           </div>
 
@@ -210,7 +210,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               <span className="text-white/80">{currentSlide.location}</span>
             </div>
 
-            <div className="flex items-center gap-1.5" role="tablist" aria-label="Pilih pemandangan Sumatera Barat">
+            <div className="flex items-center gap-1.5" role="tablist" aria-label="Pilih pemandangan destinasi WISGO">
               {SUMBAR_SLIDES.map((slide, idx) => (
                 <button
                   key={slide.src}
@@ -264,7 +264,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               </span>
             </div>
             <p className="text-xs text-[#5A655A] mt-1">
-              Otentikasi akun resmi Dinas Pariwisata Sumatera Barat
+              Otentikasi akun resmi operator &amp; pengelola pariwisata WISGO
             </p>
           </div>
 
@@ -411,7 +411,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
           </form>
 
           <p className="mt-5 text-center text-[11px] text-[#767676]">
-            &copy; 2026 Dinas Pariwisata Provinsi Sumatera Barat
+            &copy; 2026 WISGO &mdash; Ekosistem Pariwisata Cerdas Nusantara
           </p>
         </div>
       </main>

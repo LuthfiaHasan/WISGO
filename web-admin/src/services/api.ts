@@ -2,7 +2,8 @@
 // API BRIDGE LAYER WISGO V3 — 100% DELEGASI KE dbRepository.ts (NO SPLIT-BRAIN)
 // ============================================================================
 
-import axios from 'axios';
+import axios, { AxiosError, InternalAxiosRequestConfig } from 'axios';
+import { isAllowedAdminRole, isJwtExpired } from '../utils/rbac';
 import {
   AdminAuthCredentials,
   AdminAuthResponse,
@@ -57,7 +58,9 @@ import {
   getCategorySvgPath,
   inferDefaultRequiresTrekking,
   normalizeCanonicalTrekkingLevel,
+  normalizeCellularSignal,
   normalizeDestinationCategory,
+  resolveSafeCategoryIconUrl,
   toDestinationSlug,
 } from '../data/mockDestinations';
 import {
@@ -84,6 +87,95 @@ import {
 
 const TOKEN_STORAGE_KEY = 'wisgo_admin_jwt';
 const USER_STORAGE_KEY = 'wisgo_admin_user';
+const LEGACY_TOKEN_KEYS = [
+  TOKEN_STORAGE_KEY,
+  USER_STORAGE_KEY,
+  'wisgo_admin_token',
+  'rancakin_admin_jwt',
+  'rancakin_admin_user',
+] as const;
+
+export const SESSION_EXPIRED_EVENT = 'wisgo:session-expired';
+
+const AUTH_SKIP_REFRESH_PATHS = [
+  '/auth/admin/login',
+  '/auth/login',
+  '/auth/refresh',
+  '/auth/logout',
+  '/auth/logout-all',
+  '/auth/forgot-password',
+  '/auth/reset-password',
+];
+
+interface RetryableAxiosRequestConfig extends InternalAxiosRequestConfig {
+  _retry?: boolean;
+  _skipAuthRefresh?: boolean;
+}
+
+function getSafeSessionStorage(): Storage | null {
+  try {
+    return typeof sessionStorage !== 'undefined' ? sessionStorage : null;
+  } catch {
+    return null;
+  }
+}
+
+function getSafeLocalStorage(): Storage | null {
+  try {
+    return typeof localStorage !== 'undefined' ? localStorage : null;
+  } catch {
+    return null;
+  }
+}
+
+export function clearLocalAdminSession(): void {
+  const ss = getSafeSessionStorage();
+  const ls = getSafeLocalStorage();
+  for (const key of LEGACY_TOKEN_KEYS) {
+    ss?.removeItem(key);
+    ls?.removeItem(key);
+  }
+}
+
+function dispatchSessionExpiredEvent(reason: string): void {
+  if (typeof window === 'undefined' || typeof window.dispatchEvent !== 'function') return;
+  window.dispatchEvent(
+    new CustomEvent(SESSION_EXPIRED_EVENT, {
+      detail: { reason },
+    })
+  );
+}
+
+function getStoredAdminToken(): string | null {
+  const ss = getSafeSessionStorage();
+  const ls = getSafeLocalStorage();
+  const fromSession = ss?.getItem(TOKEN_STORAGE_KEY);
+  if (fromSession) return fromSession;
+
+  // Migrasi satu kali dari penyimpanan localStorage lama ke sessionStorage bila masih valid
+  const fromLegacyLocal = ls?.getItem(TOKEN_STORAGE_KEY);
+  const rawLegacyUser = ls?.getItem(USER_STORAGE_KEY);
+  if (fromLegacyLocal && rawLegacyUser) {
+    try {
+      const parsedUser = JSON.parse(rawLegacyUser);
+      if (
+        isRealSignedJWT(fromLegacyLocal) &&
+        !isJwtExpired(fromLegacyLocal) &&
+        isAllowedAdminRole(parsedUser?.role)
+      ) {
+        ss?.setItem(TOKEN_STORAGE_KEY, fromLegacyLocal);
+        ss?.setItem(USER_STORAGE_KEY, rawLegacyUser);
+        ls?.removeItem(TOKEN_STORAGE_KEY);
+        ls?.removeItem(USER_STORAGE_KEY);
+        return fromLegacyLocal;
+      }
+    } catch {
+      // Abaikan dan bersihkan di bawah
+    }
+    clearLocalAdminSession();
+  }
+  return null;
+}
 
 export const apiClient = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL || '/api/v1',
@@ -93,12 +185,68 @@ export const apiClient = axios.create({
 });
 
 apiClient.interceptors.request.use((config) => {
-  const token = localStorage.getItem(TOKEN_STORAGE_KEY);
-  if (token) {
+  const token = getStoredAdminToken();
+  if (token && !config.headers.Authorization) {
     config.headers.Authorization = `Bearer ${token}`;
   }
   return config;
 });
+
+let activeRefreshPromise: Promise<AdminAuthResponse | null> | null = null;
+
+function isAuthRefreshExcluded(url?: string): boolean {
+  if (!url) return false;
+  return AUTH_SKIP_REFRESH_PATHS.some((path) => url.includes(path));
+}
+
+apiClient.interceptors.response.use(
+  (response) => response,
+  async (error: AxiosError) => {
+    const originalConfig = error.config as RetryableAxiosRequestConfig | undefined;
+    const status = error.response?.status;
+
+    if (
+      status !== 401 ||
+      !originalConfig ||
+      originalConfig._retry ||
+      originalConfig._skipAuthRefresh ||
+      isAuthRefreshExcluded(originalConfig.url)
+    ) {
+      return Promise.reject(error);
+    }
+
+    // Hanya jalankan auto-refresh / paksa logout jika ada sesi admin aktif di browser
+    const hadLocalSession = Boolean(getStoredAdminToken());
+    if (!hadLocalSession) {
+      return Promise.reject(error);
+    }
+
+    originalConfig._retry = true;
+
+    try {
+      if (!activeRefreshPromise) {
+        activeRefreshPromise = refreshAdminSession().finally(() => {
+          activeRefreshPromise = null;
+        });
+      }
+
+      const refreshed = await activeRefreshPromise;
+      if (refreshed?.token) {
+        originalConfig.headers = originalConfig.headers || {};
+        originalConfig.headers.Authorization = `Bearer ${refreshed.token}`;
+        return apiClient(originalConfig);
+      }
+    } catch {
+      // Fall through ke pembersihan sesi di bawah
+    }
+
+    clearLocalAdminSession();
+    dispatchSessionExpiredEvent(
+      'Sesi administrator telah kedaluwarsa atau dicabut di server. Silakan masuk kembali.'
+    );
+    return Promise.reject(error);
+  }
+);
 
 // ============================================================================
 // 1. HEALTH & OTENTIKASI ADMINISTRATOR (Autentikasi Kriptografi HS256 + HttpOnly Cookie Server-Side)
@@ -163,8 +311,10 @@ export async function loginAdminJWT(
     }
 
     const expiresInSec = Number(payload?.expires_in || 1800);
-    const backendRole: 'admin_dispar' | 'pokdarwis' =
-      rawUser.role === 'pokdarwis' ? 'pokdarwis' : 'admin_dispar';
+    if (!isAllowedAdminRole(rawUser.role)) {
+      throw new Error('Akun ini tidak memiliki hak akses portal administrator.');
+    }
+    const backendRole = rawUser.role;
 
     const authResponse: AdminAuthResponse = {
       token,
@@ -172,11 +322,14 @@ export async function loginAdminJWT(
       user: {
         id: rawUser.id,
         phone_number: rawUser.phone_number || '',
-        full_name: rawUser.full_name || 'Administrator Dinas Pariwisata Sumbar',
+        full_name: rawUser.full_name || 'Administrator Portal WISGO',
         role: backendRole,
         jenis_input: 'web_admin',
         email: rawUser.email || emailLower,
-        agency: 'Pusat Komando Terpadu WISGO (Dispar Sumbar)',
+        agency:
+          backendRole === 'pokdarwis'
+            ? 'Operator Pokdarwis WISGO'
+            : 'Pusat Komando Terpadu WISGO',
         created_at: rawUser.created_at || new Date().toISOString(),
       },
     };
@@ -209,38 +362,79 @@ export async function loginAdminGoogle(): Promise<AdminAuthResponse> {
 }
 
 export function saveAdminSession(session: AdminAuthResponse): void {
-  localStorage.setItem(TOKEN_STORAGE_KEY, session.token);
-  localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(session.user));
+  if (!isAllowedAdminRole(session.user?.role) || !isRealSignedJWT(session.token)) {
+    clearLocalAdminSession();
+    return;
+  }
+  const ss = getSafeSessionStorage();
+  const ls = getSafeLocalStorage();
+  ss?.setItem(TOKEN_STORAGE_KEY, session.token);
+  ss?.setItem(USER_STORAGE_KEY, JSON.stringify(session.user));
+  // Pastikan token tidak tertinggal di localStorage lintas sesi browser
+  ls?.removeItem(TOKEN_STORAGE_KEY);
+  ls?.removeItem(USER_STORAGE_KEY);
+  ls?.removeItem('wisgo_admin_token');
+  ls?.removeItem('rancakin_admin_jwt');
+  ls?.removeItem('rancakin_admin_user');
 }
 
 export function getStoredAdminSession(): AdminAuthResponse | null {
-  const token = localStorage.getItem(TOKEN_STORAGE_KEY);
-  const rawUser = localStorage.getItem(USER_STORAGE_KEY);
+  const token = getStoredAdminToken();
+  const ss = getSafeSessionStorage();
+  const rawUser = ss?.getItem(USER_STORAGE_KEY);
   if (!token || !rawUser) return null;
-  if (!isRealSignedJWT(token)) {
-    logoutAdminJWT();
+  if (!isRealSignedJWT(token) || isJwtExpired(token)) {
+    clearLocalAdminSession();
     return null;
   }
   try {
     const user = JSON.parse(rawUser);
+    if (!isAllowedAdminRole(user?.role)) {
+      clearLocalAdminSession();
+      return null;
+    }
     return { token, expires_at: '', user };
   } catch {
+    clearLocalAdminSession();
     return null;
   }
 }
 
 export async function refreshAdminSession(): Promise<AdminAuthResponse | null> {
   try {
-    const res = await apiClient.post('/auth/refresh', {}, { timeout: 5000 });
+    const res = await apiClient.post(
+      '/auth/refresh',
+      {},
+      { timeout: 5000, _skipAuthRefresh: true } as RetryableAxiosRequestConfig
+    );
     const payload = res.data?.data;
-    if (!payload?.token || !payload?.user || !isRealSignedJWT(payload.token)) {
+    const rawUser = payload?.user;
+    if (
+      !payload?.token ||
+      !rawUser ||
+      !isRealSignedJWT(payload.token) ||
+      !isAllowedAdminRole(rawUser.role)
+    ) {
       return null;
     }
     const expiresInSec = Number(payload?.expires_in || 1800);
+    const role = rawUser.role;
     const session: AdminAuthResponse = {
       token: payload.token,
       expires_at: new Date(Date.now() + expiresInSec * 1000).toISOString(),
-      user: payload.user,
+      user: {
+        id: rawUser.id,
+        phone_number: rawUser.phone_number || '',
+        full_name: rawUser.full_name || 'Administrator Portal WISGO',
+        role,
+        jenis_input: 'web_admin',
+        email: rawUser.email || '',
+        agency:
+          role === 'pokdarwis'
+            ? 'Operator Pokdarwis WISGO'
+            : 'Pusat Komando Terpadu WISGO',
+        created_at: rawUser.created_at || new Date().toISOString(),
+      },
     };
     saveAdminSession(session);
     return session;
@@ -249,26 +443,116 @@ export async function refreshAdminSession(): Promise<AdminAuthResponse | null> {
   }
 }
 
-export function logoutAdminJWT(): void {
-  const token = localStorage.getItem(TOKEN_STORAGE_KEY);
-  // Cabut sesi di server secara asinkron (JTI revocation + hapus HttpOnly cookie)
-  void apiClient
-    .post(
+export async function verifyActiveAdminSession(): Promise<{
+  valid: boolean;
+  offline?: boolean;
+  session?: AdminAuthResponse;
+  reason?: string;
+}> {
+  const current = getStoredAdminSession();
+  if (!current) {
+    return { valid: false, reason: 'Sesi lokal tidak ditemukan atau sudah kedaluwarsa.' };
+  }
+
+  try {
+    const res = await apiClient.get('/auth/me', { timeout: 5000 });
+    const rawUser = res.data?.data;
+    if (!rawUser || !isAllowedAdminRole(rawUser.role)) {
+      clearLocalAdminSession();
+      return {
+        valid: false,
+        reason: 'Akun Anda tidak lagi memiliki hak akses portal administrator.',
+      };
+    }
+
+    const latestToken = getStoredAdminToken() || current.token;
+    const updatedSession: AdminAuthResponse = {
+      ...current,
+      token: latestToken,
+      user: {
+        ...current.user,
+        id: rawUser.id || current.user.id,
+        full_name: rawUser.full_name || current.user.full_name,
+        email: rawUser.email || current.user.email,
+        phone_number: rawUser.phone_number ?? current.user.phone_number,
+        role: rawUser.role,
+      },
+    };
+    saveAdminSession(updatedSession);
+    return { valid: true, session: updatedSession };
+  } catch (err: unknown) {
+    if (axios.isAxiosError(err)) {
+      const status = err.response?.status;
+      if (status === 401 || status === 403) {
+        clearLocalAdminSession();
+        return {
+          valid: false,
+          reason: 'Sesi telah berakhir atau dicabut di server. Silakan masuk kembali.',
+        };
+      }
+      if (!err.response) {
+        return { valid: true, offline: true, session: current };
+      }
+    }
+    return { valid: true, offline: true, session: current };
+  }
+}
+
+export async function logoutAdminJWT(): Promise<{ revokedRemote: boolean }> {
+  const token = getStoredAdminToken();
+  let revokedRemote = false;
+  try {
+    const res = await apiClient.post(
       '/auth/logout',
       {},
       {
         headers: token ? { Authorization: `Bearer ${token}` } : undefined,
         timeout: 3000,
-      }
-    )
-    .catch(() => {
-      // Abaikan error jaringan saat pembersihan sesi lokal
-    });
-  localStorage.removeItem(TOKEN_STORAGE_KEY);
-  localStorage.removeItem(USER_STORAGE_KEY);
-  localStorage.removeItem('wisgo_admin_token');
-  localStorage.removeItem('rancakin_admin_jwt');
-  localStorage.removeItem('rancakin_admin_user');
+        _skipAuthRefresh: true,
+      } as RetryableAxiosRequestConfig
+    );
+    revokedRemote = res.status >= 200 && res.status < 300;
+  } catch {
+    revokedRemote = false;
+  } finally {
+    clearLocalAdminSession();
+  }
+  return { revokedRemote };
+}
+
+export async function logoutAllAdminDevices(): Promise<{
+  revokedRemote: boolean;
+  message: string;
+}> {
+  const token = getStoredAdminToken();
+  let revokedRemote = false;
+  let message = 'Sesi lokal dibersihkan. Server tidak terjangkau saat mencabut perangkat lain.';
+  try {
+    const res = await apiClient.post(
+      '/auth/logout-all',
+      {},
+      {
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+        timeout: 5000,
+        _skipAuthRefresh: true,
+      } as RetryableAxiosRequestConfig
+    );
+    revokedRemote = res.status >= 200 && res.status < 300;
+    if (revokedRemote) {
+      message =
+        (res.data as { message?: string } | undefined)?.message ||
+        'Seluruh sesi aktif pada semua perangkat berhasil diakhiri.';
+    }
+  } catch (err: unknown) {
+    revokedRemote = false;
+    message = extractApiErrorMessage(
+      err,
+      'Sesi perangkat ini ditutup, namun server tidak merespons pencabutan perangkat lain.'
+    );
+  } finally {
+    clearLocalAdminSession();
+  }
+  return { revokedRemote, message };
 }
 
 // ============================================================================
@@ -311,6 +595,9 @@ function buildBackendDestinationPayload(destination: Destination) {
           trekking_level: destination.medan_indicator.trekking_level
             ? normalizeCanonicalTrekkingLevel(destination.medan_indicator.trekking_level)
             : '',
+          cellular_signal: destination.medan_indicator.cellular_signal
+            ? normalizeCellularSignal(destination.medan_indicator.cellular_signal)
+            : '',
           facilities: destination.medan_indicator.facilities,
           facilities_list: destination.medan_indicator.facilities_list || [],
           guide_need: destination.medan_indicator.guide_need,
@@ -335,7 +622,7 @@ function normalizeCategoryFromBackend(raw: Record<string, unknown>): Category {
   const name = String(raw.name || '').trim();
   const slug = String(raw.slug || toDestinationSlug(name)).trim();
   const id = String(raw.id || `cat-${slug || Date.now()}`).trim();
-  const iconUrl = String(raw.icon_url || '').trim() || getCategorySvgPath(name);
+  const iconUrl = resolveSafeCategoryIconUrl(String(raw.icon_url || ''), name);
   return {
     id,
     slug,
@@ -2327,7 +2614,7 @@ function normalizeRemoteClosureReport(raw: Record<string, unknown>): Destination
   const rawStatus = String(raw.status || 'PENDING_REVIEW').toUpperCase();
   const isPermanent = raw.is_permanent !== false;
   let status: DestinationClosureReport['status'] = 'pending';
-  if (rawStatus === 'APPROVED') {
+  if (rawStatus === 'APPROVED' || rawStatus === 'APPROVED_CLOSED') {
     status = isPermanent ? 'resolved_closed' : 'resolved_temp_closed';
   } else if (rawStatus === 'REJECTED') {
     status = 'rejected';
@@ -2394,8 +2681,9 @@ export async function resolveClosureReportWithBridge(
   reportId: string,
   decision: 'temporarily_closed' | 'permanently_closed' | 'rejected',
   adminNotes?: string
-): Promise<{ reports: DestinationClosureReport[]; syncedRemote: boolean }> {
+): Promise<{ reports: DestinationClosureReport[]; syncedRemote: boolean; errorMessage?: string }> {
   let syncedRemote = false;
+  let errorMessage: string | undefined;
   try {
     const endpoint =
       decision === 'rejected'
@@ -2406,11 +2694,18 @@ export async function resolveClosureReportWithBridge(
       is_permanent: decision === 'permanently_closed',
     });
     syncedRemote = res.status >= 200 && res.status < 300;
-  } catch {
+  } catch (err: unknown) {
     syncedRemote = false;
+    errorMessage = extractApiErrorMessage(err, 'Gagal menyinkronkan keputusan ke server.');
+  }
+  if (syncedRemote) {
+    const refreshed = await fetchClosureReportsWithBridge();
+    if (refreshed.online) {
+      return { reports: refreshed.reports, syncedRemote: true };
+    }
   }
   const { reports } = DestinationReportsRepo.resolveReport(reportId, decision, adminNotes);
-  return { reports, syncedRemote };
+  return { reports, syncedRemote, errorMessage };
 }
 
 export async function reopenClosedDestinationWithBridge(
