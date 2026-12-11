@@ -632,3 +632,89 @@ test('16. Offline Trekking Trails (Migration 000012), 7 Mobile Categories + 14 F
   assert.equal(reloadedDest?.offline_radius_km, 50);
   assert.equal(reloadedDest?.offline_radius_m, 50000);
 });
+
+test('17. Master Category requires_trekking sync, active filtering, and canonical contextual trekking_level', async () => {
+  const repoMod = await import('../src/services/dbRepository.ts');
+  const destHelperMod = await import('../src/data/mockDestinations.ts');
+
+  assert.deepEqual(
+    [...destHelperMod.CANONICAL_TREKKING_LEVELS],
+    ['Datar / Mudah', 'Sedang', 'Curam / Ekstrem']
+  );
+  assert.equal(destHelperMod.normalizeCanonicalTrekkingLevel('Mudah (Datar)'), 'Datar / Mudah');
+  assert.equal(destHelperMod.normalizeCanonicalTrekkingLevel('Ekstrem (Curam)'), 'Curam / Ekstrem');
+  assert.equal(destHelperMod.normalizeCanonicalTrekkingLevel('Sedang'), 'Sedang');
+  assert.equal(destHelperMod.normalizeCanonicalTrekkingLevel(''), '');
+
+  // Sync destination categories from backend with requires_trekking & soft-delete is_active
+  const synced = repoMod.CategoriesRepo.syncDestinationCategoriesFromBackend([
+    {
+      id: 'cat-alam-geopark',
+      slug: 'alam-geopark',
+      name: 'Alam & Geopark',
+      icon_url: '/assets/icons/ikon-peta/pin_gunung.png',
+      module_type: 'destination',
+      requires_trekking: true,
+      is_active: true,
+      destination_count: 7,
+    },
+    {
+      id: 'cat-kuliner',
+      slug: 'kuliner',
+      name: 'Kuliner',
+      icon_url: '/assets/icons/ikon-peta/pin_kuliner.png',
+      module_type: 'destination',
+      requires_trekking: false,
+      is_active: true,
+      destination_count: 4,
+    },
+    {
+      id: 'cat-arsip-lama',
+      slug: 'arsip-lama',
+      name: 'Kategori Non-Aktif',
+      icon_url: '/assets/icons/ikon-peta/pin_budaya.png',
+      module_type: 'destination',
+      requires_trekking: false,
+      is_active: false,
+      destination_count: 0,
+    },
+  ]);
+
+  assert.equal(synced.length, 3);
+  assert.equal(repoMod.CategoriesRepo.getById('cat-alam-geopark')?.requires_trekking, true);
+  assert.equal(repoMod.CategoriesRepo.getById('cat-kuliner')?.requires_trekking, false);
+  assert.equal(repoMod.CategoriesRepo.getById('cat-alam-geopark')?.destination_count, 7);
+  assert.equal(repoMod.CategoriesRepo.getActiveByModule('destination').length, 2);
+  // Facilities module remains untouched after syncing destination categories
+  assert.equal(repoMod.CategoriesRepo.getByModule('facility').length, 14);
+
+  // Sync destination with empty trekking_level (non-trekking category) must preserve "" instead of forcing default
+  const syncedDests = repoMod.DestinationsRepo.syncFromBackend([
+    {
+      id: 'dest-kuliner-non-trek',
+      name: 'Los Lambuang Bukittinggi',
+      category_id: 'cat-kuliner',
+      category: 'Kuliner',
+      city_regency: 'Kota Bukittinggi',
+      description: 'Sentra kuliner khas Minangkabau.',
+      latitude: -0.305,
+      longitude: 100.369,
+      cover_image: 'https://example.com/kuliner.jpg',
+      distance_km: 1,
+      is_hidden_gem: false,
+      opening_hours: '07:00 - 15:00 WIB',
+      medan_indicator: {
+        id: 'med-kuliner-non-trek',
+        destination_id: 'dest-kuliner-non-trek',
+        vehicle_access: 'Motor, Mobil Pribadi',
+        trekking_level: '',
+        facilities: 'Area Parkir, Toilet Bersih',
+        facilities_list: ['Area Parkir', 'Toilet Bersih'],
+        guide_need: 'Mandiri',
+      },
+    },
+  ]);
+  const nonTrekDest = syncedDests.find((d) => d.id === 'dest-kuliner-non-trek');
+  assert.ok(nonTrekDest);
+  assert.equal(nonTrekDest?.medan_indicator?.trekking_level, '');
+});

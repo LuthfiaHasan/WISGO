@@ -592,8 +592,7 @@ class _DestinationClosureReportSheetState
                       child: _selectedDestination.imageUrl.startsWith('assets/')
                           ? Image.asset(
                               _selectedDestination.imageUrl,
-                              fit: BoxFit.cover,
-                            )
+                              fit: BoxFit.cover, cacheWidth: 800)
                           : Image.network(
                               _selectedDestination.imageUrl,
                               fit: BoxFit.cover,

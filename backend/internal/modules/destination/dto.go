@@ -133,6 +133,25 @@ type MergeNewToursInput struct {
 	CustomTips              string           `json:"custom_tips,omitempty"`
 }
 
+// CreateCategoryRequest payload pembuatan kategori destinasi baru di Master Kategori CMS Admin
+type CreateCategoryRequest struct {
+	Name             string `json:"name"`
+	Slug             string `json:"slug,omitempty"`
+	Description      string `json:"description,omitempty"`
+	IconURL          string `json:"icon_url,omitempty"`
+	RequiresTrekking bool   `json:"requires_trekking"`
+}
+
+// UpdateCategoryRequest payload pembaruan kategori destinasi (termasuk toggle requires_trekking & is_active)
+type UpdateCategoryRequest struct {
+	Name             *string `json:"name,omitempty"`
+	Slug             *string `json:"slug,omitempty"`
+	Description      *string `json:"description,omitempty"`
+	IconURL          *string `json:"icon_url,omitempty"`
+	RequiresTrekking *bool   `json:"requires_trekking,omitempty"`
+	IsActive         *bool   `json:"is_active,omitempty"`
+}
+
 // NowTimestamp helper string waktu
 func NowTimestamp() string {
 	return time.Now().Format(time.RFC3339)

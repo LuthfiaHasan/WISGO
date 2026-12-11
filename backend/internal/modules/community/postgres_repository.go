@@ -233,6 +233,22 @@ func NewPostgresRepository(db *sql.DB) Repository {
 			);
 		`)
 		_, _ = db.Exec(`CREATE INDEX IF NOT EXISTS idx_open_trip_packing_confirmations_trip ON open_trip_packing_confirmations (trip_id);`)
+		_, _ = db.Exec(`
+			CREATE TABLE IF NOT EXISTS open_trip_organizer_reviews (
+				id VARCHAR(100) PRIMARY KEY,
+				trip_id VARCHAR(100) NOT NULL REFERENCES open_trips(id) ON DELETE CASCADE,
+				organizer_user_id VARCHAR(100) NOT NULL,
+				reviewer_user_id VARCHAR(100) NOT NULL,
+				reviewer_name VARCHAR(150) NOT NULL DEFAULT '',
+				rating INT NOT NULL CHECK (rating BETWEEN 1 AND 5),
+				comment TEXT NOT NULL DEFAULT '',
+				tags JSONB NOT NULL DEFAULT '[]'::jsonb,
+				created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+				UNIQUE (trip_id, reviewer_user_id)
+			);
+		`)
+		_, _ = db.Exec(`CREATE INDEX IF NOT EXISTS idx_org_reviews_organizer ON open_trip_organizer_reviews (organizer_user_id, created_at DESC);`)
+		_, _ = db.Exec(`CREATE INDEX IF NOT EXISTS idx_org_reviews_reviewer ON open_trip_organizer_reviews (reviewer_user_id);`)
 		migrateLegacyBase64TripCovers(db)
 	}
 	return &postgresRepository{db: db}
@@ -541,7 +557,122 @@ func (r *postgresRepository) GetSharedTrips() []models.SharedTrip {
 			}
 		}
 	}
+
+	pRows, pErr := r.db.Query(`
+		SELECT trip_id, COUNT(*)
+		FROM open_trip_participants
+		WHERE trip_id = ANY($1)
+		GROUP BY trip_id;
+	`, pq.Array(tripIDs))
+	if pErr == nil {
+		defer pRows.Close()
+		countByTrip := make(map[string]int, len(results))
+		for pRows.Next() {
+			var tid string
+			var cnt int
+			if scanErr := pRows.Scan(&tid, &cnt); scanErr == nil {
+				countByTrip[tid] = cnt
+			}
+		}
+		for i := range results {
+			results[i].ParticipantCount = countByTrip[results[i].ID]
+		}
+	}
+
+	r.populateHostStats(results)
 	return results
+}
+
+// populateHostStats mengisi host_license_number (non-PII), host_rating, host_review_count,
+// dan host_completed_trips secara batch untuk seluruh daftar Open Trip.
+func (r *postgresRepository) populateHostStats(trips []models.SharedTrip) {
+	if len(trips) == 0 {
+		return
+	}
+	hostSet := make(map[string]struct{}, len(trips))
+	hostIDs := make([]string, 0, len(trips))
+	for i := range trips {
+		uid := strings.TrimSpace(trips[i].UserID)
+		if uid == "" {
+			continue
+		}
+		if _, exists := hostSet[uid]; !exists {
+			hostSet[uid] = struct{}{}
+			hostIDs = append(hostIDs, uid)
+		}
+	}
+	if len(hostIDs) == 0 {
+		return
+	}
+
+	// 1. Lisensi publik non-PII dari open_trip_organizer_kyc (TIDAK pernah mengambil ktp_photo_url/license_photo_url)
+	licenseByHost := make(map[string]string, len(hostIDs))
+	if lRows, err := r.db.Query(`
+		SELECT user_id, COALESCE(license_number, '')
+		FROM open_trip_organizer_kyc
+		WHERE user_id = ANY($1);
+	`, pq.Array(hostIDs)); err == nil {
+		defer lRows.Close()
+		for lRows.Next() {
+			var uid, lic string
+			if scanErr := lRows.Scan(&uid, &lic); scanErr == nil {
+				licenseByHost[uid] = strings.TrimSpace(lic)
+			}
+		}
+	}
+
+	// 2. Agregasi rating & jumlah ulasan dari open_trip_organizer_reviews
+	type ratingAgg struct {
+		avg   float64
+		count int
+	}
+	ratingByHost := make(map[string]ratingAgg, len(hostIDs))
+	if rRows, err := r.db.Query(`
+		SELECT organizer_user_id,
+		       COALESCE(ROUND(AVG(rating)::numeric, 2)::double precision, 0),
+		       COUNT(*)
+		FROM open_trip_organizer_reviews
+		WHERE organizer_user_id = ANY($1)
+		GROUP BY organizer_user_id;
+	`, pq.Array(hostIDs)); err == nil {
+		defer rRows.Close()
+		for rRows.Next() {
+			var uid string
+			var agg ratingAgg
+			if scanErr := rRows.Scan(&uid, &agg.avg, &agg.count); scanErr == nil {
+				ratingByHost[uid] = agg
+			}
+		}
+	}
+
+	// 3. Jumlah trip selesai (memiliki minimal 1 transaksi RELEASED) per Host
+	completedByHost := make(map[string]int, len(hostIDs))
+	if cRows, err := r.db.Query(`
+		SELECT t.user_id, COUNT(DISTINCT p.trip_id)
+		FROM open_trips t
+		INNER JOIN open_trip_payments p ON p.trip_id = t.id
+		WHERE t.user_id = ANY($1) AND p.status = 'RELEASED'
+		GROUP BY t.user_id;
+	`, pq.Array(hostIDs)); err == nil {
+		defer cRows.Close()
+		for cRows.Next() {
+			var uid string
+			var cnt int
+			if scanErr := cRows.Scan(&uid, &cnt); scanErr == nil {
+				completedByHost[uid] = cnt
+			}
+		}
+	}
+
+	for i := range trips {
+		uid := strings.TrimSpace(trips[i].UserID)
+		trips[i].HostLicenseNumber = licenseByHost[uid]
+		if agg, ok := ratingByHost[uid]; ok {
+			trips[i].HostRating = agg.avg
+			trips[i].HostReviewCount = agg.count
+		}
+		trips[i].HostCompletedTrips = completedByHost[uid]
+	}
 }
 
 func (r *postgresRepository) DeleteSharedTrip(id, userID string) error {
@@ -909,12 +1040,15 @@ func (r *postgresRepository) GetSharedTripByID(id string) (*models.SharedTrip, [
 		}
 		return nil, nil, err
 	}
+	populateTripQuota(&t)
 
 	participants := make([]models.OpenTripParticipant, 0)
 	rows, err := r.db.Query(`
 		SELECT p.user_id,
 		       COALESCE(p.full_name, ''),
 		       COALESCE(p.phone_number, ''),
+		       COALESCE(pay.id, ''),
+		       COALESCE(pay.status, ''),
 		       COALESCE(pay.booking_code, ''),
 		       COALESCE(pay.qr_ticket_code, ''),
 		       COALESCE(pay.seats, 1),
@@ -925,7 +1059,7 @@ func (r *postgresRepository) GetSharedTripByID(id string) (*models.SharedTrip, [
 		       p.joined_at
 		FROM open_trip_participants p
 		LEFT JOIN LATERAL (
-			SELECT booking_code, qr_ticket_code, seats, payment_method, amount, emergency_contact, special_notes
+			SELECT id, status, booking_code, qr_ticket_code, seats, payment_method, amount, emergency_contact, special_notes
 			FROM open_trip_payments
 			WHERE trip_id = p.trip_id
 			  AND user_id = p.user_id
@@ -944,6 +1078,7 @@ func (r *postgresRepository) GetSharedTripByID(id string) (*models.SharedTrip, [
 			var p models.OpenTripParticipant
 			if scanErr := rows.Scan(
 				&p.UserID, &p.FullName, &p.PhoneNumber,
+				&p.PaymentID, &p.PaymentStatus,
 				&p.BookingCode, &p.QRTicketCode, &p.SeatCount,
 				&p.PaymentMethod, &p.TotalPaid,
 				&p.EmergencyContact, &p.SpecialNotes,
@@ -957,27 +1092,77 @@ func (r *postgresRepository) GetSharedTripByID(id string) (*models.SharedTrip, [
 	if rundowns, rErr := r.queryRundowns(r.db, id); rErr == nil && len(rundowns) > 0 {
 		t.Rundown = rundowns
 	}
+	t.ParticipantCount = len(participants)
+
+	singleTrip := []models.SharedTrip{t}
+	r.populateHostStats(singleTrip)
+	t = singleTrip[0]
+
+	if len(participants) > 0 {
+		isScheduleReady := len(t.Rundown) > 0
+
+		var readinessDone, readinessTotal int
+		_ = r.db.QueryRow(`
+			SELECT COALESCE(SUM(CASE WHEN is_done THEN 1 ELSE 0 END), 0), COUNT(*)
+			FROM open_trip_readiness_items
+			WHERE trip_id = $1;
+		`, id).Scan(&readinessDone, &readinessTotal)
+
+		var packingTotal int
+		_ = r.db.QueryRow(`
+			SELECT COUNT(*)
+			FROM open_trip_packing_items
+			WHERE trip_id = $1;
+		`, id).Scan(&packingTotal)
+
+		packedByUser := make(map[string]int, len(participants))
+		if pkRows, pkErr := r.db.Query(`
+			SELECT pc.user_id, COUNT(*)
+			FROM open_trip_packing_checks pc
+			INNER JOIN open_trip_packing_items pi ON pi.id = pc.item_id
+			WHERE pc.trip_id = $1 AND pc.is_packed = TRUE
+			GROUP BY pc.user_id;
+		`, id); pkErr == nil {
+			defer pkRows.Close()
+			for pkRows.Next() {
+				var uid string
+				var cnt int
+				if scanErr := pkRows.Scan(&uid, &cnt); scanErr == nil {
+					packedByUser[uid] = cnt
+				}
+			}
+		}
+
+		finalizedByUser := make(map[string]bool, len(participants))
+		if cfRows, cfErr := r.db.Query(`
+			SELECT user_id, status
+			FROM open_trip_packing_confirmations
+			WHERE trip_id = $1;
+		`, id); cfErr == nil {
+			defer cfRows.Close()
+			for cfRows.Next() {
+				var uid, st string
+				if scanErr := cfRows.Scan(&uid, &st); scanErr == nil && st == PackingConfirmStatusConfirmed {
+					finalizedByUser[uid] = true
+				}
+			}
+		}
+
+		for i := range participants {
+			uid := participants[i].UserID
+			participants[i].IsScheduleReady = isScheduleReady
+			participants[i].ReadinessDone = readinessDone
+			participants[i].ReadinessTotal = readinessTotal
+			participants[i].PackingDone = packedByUser[uid]
+			participants[i].PackingTotal = packingTotal
+			participants[i].IsFinalized = finalizedByUser[uid]
+		}
+	}
 
 	return &t, participants, nil
 }
 
 func (r *postgresRepository) UpdateSharedTrip(trip models.SharedTrip, userID string) (*models.SharedTrip, error) {
-	var ownerID string
-	err := r.db.QueryRow(`
-		SELECT user_id
-		FROM open_trips
-		WHERE id = $1;
-	`, trip.ID).Scan(&ownerID)
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, ErrSharedTripNotFound
-		}
-		return nil, err
-	}
-	if ownerID != userID {
-		return nil, ErrUnauthorizedUpdate
-	}
-
 	updated, err := scanSharedTrip(r.db.QueryRow(`
 		UPDATE open_trips
 		SET title = $2,
@@ -993,13 +1178,23 @@ func (r *postgresRepository) UpdateSharedTrip(trip models.SharedTrip, userID str
 		    meeting_point_address = $11,
 		    meeting_point_lat = $12,
 		    meeting_point_lng = $13,
-		    google_maps_url = $14
-		WHERE id = $1 AND user_id = $16
+		    google_maps_url = $14,
+		    duration = $16,
+		    difficulty_level = $17,
+		    cover_url = $18,
+		    includes = $19::jsonb,
+		    excludes = $20::jsonb,
+		    verification_status = $21,
+		    admin_rejection_reason = $22
+		WHERE id = $1 AND user_id = $23
 		RETURNING `+openTripSelectColumns+`;
 	`, trip.ID, trip.Title, trip.DestinationID, trip.Category, trip.DestinationRoute,
 		trip.DepartureDate, trip.AvailableSeats, trip.CostPerPerson, trip.ContactWA,
 		trip.MeetingPointName, trip.MeetingPointAddress, trip.MeetingPointLat, trip.MeetingPointLng,
-		trip.GoogleMapsURL, trip.QuotaMax, userID))
+		trip.GoogleMapsURL, trip.QuotaMax,
+		trip.Duration, trip.DifficultyLevel, trip.CoverURL,
+		marshalJSONStringSlice(trip.Includes), marshalJSONStringSlice(trip.Excludes),
+		trip.VerificationStatus, trip.AdminRejectionReason, userID))
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrSharedTripNotFound
@@ -1283,6 +1478,20 @@ func (r *postgresRepository) ConfirmOpenTripPayment(tripID, paymentID, userID st
 		return nil, nil, err
 	}
 
+	// Best-effort: simpan notifikasi penerbitan e-Tiket ke tabel notifikasi agar persisten lintas restart
+	_, _ = r.db.Exec(`
+		INSERT INTO notifikasi (id, user_id, notification_type, title, message, reference_id, is_read, created_at)
+		VALUES ($1, $2, 'eticket', $3, $4, $5, FALSE, $6)
+		ON CONFLICT (id) DO NOTHING;
+	`,
+		generateID("ntf-etkt"),
+		p.UserID,
+		"e-Tiket Trip Go Terbit: "+p.BookingCode,
+		updatedTrip.Title+" — Dana aman di Escrow WISGO. Ketuk untuk melihat & unduh PDF e-Tiket.",
+		p.BookingCode,
+		now,
+	)
+
 	return &p, &updatedTrip, nil
 }
 
@@ -1326,7 +1535,7 @@ func (r *postgresRepository) RedeemOpenTripEscrow(tripID, paymentID, userID, qrT
 	if p.Status != PaymentStatusEscrowLocked {
 		return nil, ErrPaymentNotEscrowLocked
 	}
-	if strings.TrimSpace(qrTicketCode) != p.QRTicketCode {
+	if !matchesTicketVerificationCode(qrTicketCode, p) {
 		return nil, ErrInvalidQRTicketCode
 	}
 
@@ -1516,7 +1725,7 @@ func (r *postgresRepository) GetUserOpenTripParticipation(userID string) ([]stri
 	payRows, err := r.db.Query(`
 		SELECT `+openTripPaymentSelectColumns+`
 		FROM open_trip_payments
-		WHERE user_id = $1 AND status IN ('ESCROW_LOCKED', 'RELEASED')
+		WHERE user_id = $1 AND status IN ('ESCROW_LOCKED', 'RELEASED', 'REFUNDED')
 		ORDER BY created_at DESC;
 	`, userID)
 	if err != nil {
@@ -1529,7 +1738,7 @@ func (r *postgresRepository) GetUserOpenTripParticipation(userID string) ([]stri
 		p, scanErr := scanOpenTripPayment(payRows)
 		if scanErr == nil {
 			activePayments = append(activePayments, p)
-			if p.TripID != "" {
+			if p.TripID != "" && (p.Status == PaymentStatusEscrowLocked || p.Status == PaymentStatusReleased) {
 				tripSet[p.TripID] = struct{}{}
 			}
 		}
@@ -3089,4 +3298,155 @@ func (r *postgresRepository) VerifyOpenTrip(tripID, action, rejectionReason, adm
 
 	kyc, _ := r.GetOrganizerKYC(trip.UserID)
 	return &trip, kyc, nil
+}
+
+func (r *postgresRepository) GetUserFinalizedTripIDs(userID string) ([]string, error) {
+	rows, err := r.db.Query(`
+		SELECT trip_id
+		FROM open_trip_packing_confirmations
+		WHERE user_id = $1 AND status = $2
+		ORDER BY trip_id ASC;
+	`, userID, PackingConfirmStatusConfirmed)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	ids := make([]string, 0)
+	for rows.Next() {
+		var tid string
+		if scanErr := rows.Scan(&tid); scanErr == nil && tid != "" {
+			ids = append(ids, tid)
+		}
+	}
+	return ids, nil
+}
+
+func (r *postgresRepository) GetUserReviewedTripIDs(userID string) ([]string, error) {
+	rows, err := r.db.Query(`
+		SELECT trip_id
+		FROM open_trip_organizer_reviews
+		WHERE reviewer_user_id = $1
+		ORDER BY trip_id ASC;
+	`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	ids := make([]string, 0)
+	for rows.Next() {
+		var tid string
+		if scanErr := rows.Scan(&tid); scanErr == nil && tid != "" {
+			ids = append(ids, tid)
+		}
+	}
+	return ids, nil
+}
+
+func (r *postgresRepository) CreateOrganizerReview(review models.OpenTripOrganizerReview) (*models.OpenTripOrganizerReview, error) {
+	var organizerUserID string
+	err := r.db.QueryRow(`SELECT user_id FROM open_trips WHERE id = $1;`, review.TripID).Scan(&organizerUserID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrSharedTripNotFound
+		}
+		return nil, err
+	}
+	if organizerUserID == review.ReviewerUserID {
+		return nil, ErrHostCannotReviewSelf
+	}
+
+	var fallbackName string
+	err = r.db.QueryRow(`
+		SELECT COALESCE(full_name, '')
+		FROM open_trip_payments
+		WHERE trip_id = $1 AND user_id = $2 AND status = $3
+		ORDER BY COALESCE(redeemed_at, paid_at, created_at) DESC
+		LIMIT 1;
+	`, review.TripID, review.ReviewerUserID, PaymentStatusReleased).Scan(&fallbackName)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrOrganizerReviewNotEligible
+		}
+		return nil, err
+	}
+	if strings.TrimSpace(review.ReviewerName) == "" {
+		review.ReviewerName = strings.TrimSpace(fallbackName)
+	}
+
+	review.ID = generateID("orgrev")
+	review.OrganizerUserID = organizerUserID
+	if review.Tags == nil {
+		review.Tags = []string{}
+	}
+	review.CreatedAt = time.Now()
+
+	res, err := r.db.Exec(`
+		INSERT INTO open_trip_organizer_reviews (
+			id, trip_id, organizer_user_id, reviewer_user_id, reviewer_name,
+			rating, comment, tags, created_at
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9)
+		ON CONFLICT (trip_id, reviewer_user_id) DO NOTHING;
+	`, review.ID, review.TripID, review.OrganizerUserID, review.ReviewerUserID,
+		review.ReviewerName, review.Rating, review.Comment,
+		marshalJSONStringSlice(review.Tags), review.CreatedAt)
+	if err != nil {
+		return nil, err
+	}
+	if affected, aErr := res.RowsAffected(); aErr == nil && affected == 0 {
+		return nil, ErrOrganizerReviewDuplicate
+	}
+
+	return &review, nil
+}
+
+func (r *postgresRepository) GetOrganizerReviews(organizerUserID string) ([]models.OpenTripOrganizerReview, float64, int, int, error) {
+	rows, err := r.db.Query(`
+		SELECT id, trip_id, organizer_user_id, reviewer_user_id,
+		       COALESCE(reviewer_name, ''), rating, COALESCE(comment, ''),
+		       COALESCE(tags, '[]'::jsonb), created_at
+		FROM open_trip_organizer_reviews
+		WHERE organizer_user_id = $1
+		ORDER BY created_at DESC;
+	`, organizerUserID)
+	if err != nil {
+		return nil, 0, 0, 0, err
+	}
+	defer rows.Close()
+
+	reviews := make([]models.OpenTripOrganizerReview, 0)
+	var sum int
+	for rows.Next() {
+		var rev models.OpenTripOrganizerReview
+		var tagsRaw []byte
+		if scanErr := rows.Scan(
+			&rev.ID, &rev.TripID, &rev.OrganizerUserID, &rev.ReviewerUserID,
+			&rev.ReviewerName, &rev.Rating, &rev.Comment, &tagsRaw, &rev.CreatedAt,
+		); scanErr == nil {
+			if len(tagsRaw) > 0 {
+				_ = json.Unmarshal(tagsRaw, &rev.Tags)
+			}
+			if rev.Tags == nil {
+				rev.Tags = []string{}
+			}
+			reviews = append(reviews, rev)
+			sum += rev.Rating
+		}
+	}
+
+	avg := 0.0
+	if len(reviews) > 0 {
+		avg = float64(int((float64(sum)/float64(len(reviews)))*100+0.5)) / 100
+	}
+
+	var completedTrips int
+	_ = r.db.QueryRow(`
+		SELECT COUNT(DISTINCT p.trip_id)
+		FROM open_trips t
+		INNER JOIN open_trip_payments p ON p.trip_id = t.id
+		WHERE t.user_id = $1 AND p.status = 'RELEASED';
+	`, organizerUserID).Scan(&completedTrips)
+
+	return reviews, avg, len(reviews), completedTrips, nil
 }

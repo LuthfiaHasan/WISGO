@@ -1,5 +1,4 @@
 import 'package:flutter/foundation.dart' show kDebugMode;
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -462,9 +461,7 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
     Color? borderColor,
   }) {
     return ClipOval(
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-        child: Material(
+      child: Material(
           color: Colors.transparent,
           child: InkWell(
             onTap: onTap,
@@ -484,7 +481,6 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
             ),
           ),
         ),
-      ),
     );
   }
 
@@ -524,9 +520,7 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
             // Pintasan Paspor Digital
             ClipRRect(
               borderRadius: BorderRadius.circular(999),
-              child: BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-                child: Material(
+              child: Material(
                   color: Colors.transparent,
                   child: InkWell(
                     onTap: _openPassport,
@@ -565,7 +559,6 @@ class _QrScannerSheetState extends State<QrScannerSheet> {
                     ),
                   ),
                 ),
-              ),
             ),
             const SizedBox(width: 8),
             _buildFrostedCircleButton(

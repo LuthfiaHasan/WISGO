@@ -125,7 +125,7 @@ export const DestinationReportsSubTab: React.FC<DestinationReportsSubTabProps> =
       );
     } else if (decision === 'permanently_closed') {
       showToast(
-        `"${report.destination_name}" ditutup permanen / diarsipkan dari mobile (riwayat paspor lama tetap aman)${syncSuffix}.`,
+        `"${report.destination_name}" ditutup permanen / diarsipkan dari aplikasi (riwayat paspor lama tetap aman)${syncSuffix}.`,
         'info'
       );
     } else {
@@ -141,7 +141,7 @@ export const DestinationReportsSubTab: React.FC<DestinationReportsSubTabProps> =
     const { syncedRemote } = await reopenClosedDestinationWithBridge(dest, relatedReport?.id);
     onRefreshDestinations();
     showToast(
-      `"${dest.name}" diaktifkan kembali di Direktori & aplikasi mobile${syncedRemote ? ' (Tersimpan ke server)' : ''}.`,
+      `"${dest.name}" diaktifkan kembali di Direktori & aplikasi WISGO${syncedRemote ? ' (Tersimpan ke server)' : ''}.`,
       'success'
     );
   };
@@ -176,7 +176,7 @@ export const DestinationReportsSubTab: React.FC<DestinationReportsSubTabProps> =
           </span>
           <div className="text-2xl font-black text-[#1B1F1A] mt-1">{permClosedCount} Lokasi</div>
           <p className="text-[11px] text-[#5A655A] mt-0.5">
-            Disembunyikan dari mobile tanpa merusak riwayat paspor lama
+            Disembunyikan dari aplikasi tanpa merusak riwayat paspor lama
           </p>
         </div>
       </div>

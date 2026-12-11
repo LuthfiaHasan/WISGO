@@ -87,8 +87,10 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // 2. Ketuk Tab Profil -> wajib masuk LoginScreen
+        // 2. Ketuk Tab Profil -> buka tampilan Guest Profile -> tekan Masuk untuk ke LoginScreen
         await tester.tap(find.text('Profil'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Masuk / Buat Akun Sekarang'));
         await tester.pumpAndSettle();
         expect(find.byType(LoginScreen), findsOneWidget);
 
@@ -215,6 +217,8 @@ void main() {
         await tester.pumpAndSettle();
 
         await tester.tap(find.text('Profil'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Masuk / Buat Akun Sekarang'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Kirim Kode OTP 4 Digit'));
         await tester.pumpAndSettle();

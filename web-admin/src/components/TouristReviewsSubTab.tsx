@@ -193,7 +193,7 @@ export const TouristReviewsSubTab: React.FC<TouristReviewsSubTabProps> = ({
             <Star className="w-5 h-5 fill-amber-500 text-amber-500" />
             <span>{avgRating} / 5.0</span>
           </div>
-          <p className="text-[11px] text-[#4A5248] mt-0.5">Skala penilaian 1★ hingga 5★ di Mobile</p>
+          <p className="text-[11px] text-[#4A5248] mt-0.5">Skala penilaian 1★ hingga 5★ wisatawan</p>
         </div>
 
         <div className="p-4 sm:p-5 rounded-2xl bg-white border border-[#234B24]/10 shadow-sm">

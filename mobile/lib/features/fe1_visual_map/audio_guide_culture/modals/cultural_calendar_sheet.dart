@@ -385,8 +385,7 @@ class _CulturalCalendarSheetState extends State<CulturalCalendarSheet> {
                           color: Colors.white54,
                           size: 36,
                         ),
-                      ),
-                    ),
+                      ), cacheWidth: 800),
                     // Scrim atas & bawah agar teks selalu tajam terbaca
                     DecoratedBox(
                       decoration: BoxDecoration(

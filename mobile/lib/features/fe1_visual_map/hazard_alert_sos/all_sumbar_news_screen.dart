@@ -1,4 +1,3 @@
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import '../../../core/localization/app_locale.dart';
 import '../../../core/theme/app_colors.dart';
@@ -200,12 +199,7 @@ class _AllSumbarNewsScreenState extends State<AllSumbarNewsScreen> {
         elevation: 0,
         scrolledUnderElevation: 0,
         flexibleSpace: ClipRect(
-          child: BackdropFilter(
-            filter: ImageFilter.blur(
-              sigmaX: _isScrolled ? 16 : 0,
-              sigmaY: _isScrolled ? 16 : 0,
-            ),
-            child: AnimatedContainer(
+          child: AnimatedContainer(
               duration: const Duration(milliseconds: 180),
               decoration: BoxDecoration(
                 color: _isScrolled
@@ -221,7 +215,6 @@ class _AllSumbarNewsScreenState extends State<AllSumbarNewsScreen> {
                 ),
               ),
             ),
-          ),
         ),
         leading: IconButton(
           onPressed: () => Navigator.pop(context),

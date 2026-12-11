@@ -70,12 +70,12 @@ class VerifiedOrganizer {
     this.ktpStatus = 'Terverifikasi e-KTP Dukcapil RI',
     this.ktpUploadStatus = 'Dokumen e-KTP Terunggah & Valid',
     required this.licenseNumber,
-    this.specialCompetency = 'Sertifikasi P3K & Wilderness First Aid BNSP',
-    this.rating = 4.95,
-    this.completedTrips = 38,
+    this.specialCompetency = '',
+    this.rating = 0.0,
+    this.completedTrips = 0,
     required this.phone,
-    this.socialMedia = '@rahmathidayat_guide (Instagram)',
-    this.experienceYears = '4+ Tahun Pengalaman Pemandu Wisata Alam',
+    this.socialMedia = '-',
+    this.experienceYears = '',
     required this.organizationName,
     this.escrowProtectionNote =
         'Dana peserta ditahan di Rekening Penampung (Escrow) WISGO dan baru diteruskan ke penyelenggara setelah trip selesai dan terkonfirmasi.',
@@ -766,6 +766,8 @@ SavedDestinationModel resolveTripDestination(
 /// Model Peserta Terdaftar beserta Kelengkapan Data & Persiapan untuk Penyelenggara
 class OpenTripParticipant {
   final String userId;
+  final String paymentId;
+  String paymentStatus; // 'ESCROW_LOCKED' | 'RELEASED' | ''
   final String bookingCode;
   final String fullName;
   final String phoneNumber;
@@ -785,6 +787,8 @@ class OpenTripParticipant {
 
   OpenTripParticipant({
     required this.userId,
+    this.paymentId = '',
+    this.paymentStatus = '',
     this.bookingCode = 'TRIP-RESMI',
     required this.fullName,
     required this.phoneNumber,
@@ -804,16 +808,21 @@ class OpenTripParticipant {
   });
 
   factory OpenTripParticipant.fromJson(Map<String, dynamic> json) {
-    final rawSeats = json['seat_count'] ?? json['seats'];
-    final parsedSeats = rawSeats is num
-        ? rawSeats.toInt()
-        : (int.tryParse('${rawSeats ?? ''}') ?? 1);
+    int parseInt(dynamic raw, int fallback) {
+      if (raw is num) return raw.toInt();
+      return int.tryParse('${raw ?? ''}') ?? fallback;
+    }
+
+    final parsedSeats = parseInt(json['seat_count'] ?? json['seats'], 1);
     final rawPaid = json['total_paid'] ?? json['amount'];
     final parsedPaid = rawPaid is num
         ? rawPaid.round()
         : (double.tryParse('${rawPaid ?? ''}')?.round() ?? 0);
     return OpenTripParticipant(
       userId: json['user_id']?.toString().trim() ?? '',
+      paymentId: json['payment_id']?.toString().trim() ?? '',
+      paymentStatus:
+          (json['payment_status']?.toString().trim() ?? '').toUpperCase(),
       bookingCode: json['booking_code']?.toString().trim() ?? '',
       fullName: json['full_name']?.toString().trim() ?? 'Peserta',
       phoneNumber: json['phone_number']?.toString().trim() ?? '',
@@ -825,6 +834,12 @@ class OpenTripParticipant {
       totalPaid: parsedPaid >= 0 ? parsedPaid : 0,
       specialNotes: json['special_notes']?.toString().trim() ?? '',
       joinedAt: json['joined_at']?.toString() ?? '',
+      isScheduleReady: json['is_schedule_ready'] == true,
+      readinessDone: parseInt(json['readiness_done'], 0),
+      readinessTotal: parseInt(json['readiness_total'], 0),
+      packingDone: parseInt(json['packing_done'], 0),
+      packingTotal: parseInt(json['packing_total'], 0),
+      isFinalized: json['is_finalized'] == true,
     );
   }
 }
@@ -859,22 +874,9 @@ class OrganizerRatingStore extends ChangeNotifier {
   OrganizerRatingStore._();
   static final OrganizerRatingStore instance = OrganizerRatingStore._();
 
-  final List<OrganizerReview> _reviews = [
-    OrganizerReview(
-      id: 'rev-init-1',
-      organizerId: 'ORG-01',
-      organizerName: 'Rahmat Hidayat (Guide Nagari)',
-      tripTitle: 'Jelajah Lembah Harau & Air Terjun Sarasah Bunta',
-      reviewerName: 'Nadia Putri',
-      rating: 5,
-      comment:
-          'Pemandunya sangat ramah, tepat waktu di titik kumpul, dan penjelasan sejarah Lembah Harau sangat menarik!',
-      tags: const ['Tepat Waktu', 'Pemandu Ramah', 'Rute Aman'],
-      createdAt: DateTime(2026, 11, 20),
-    ),
-  ];
+  final List<OrganizerReview> _reviews = <OrganizerReview>[];
 
-  int _completedTripsAsOrganizer = 1;
+  int _completedTripsAsOrganizer = 0;
 
   List<OrganizerReview> get allReviews => List.unmodifiable(_reviews);
   int get completedTripsAsOrganizer => _completedTripsAsOrganizer;
@@ -890,7 +892,7 @@ class OrganizerRatingStore extends ChangeNotifier {
   }
 
   double get overallAccountRating {
-    if (_reviews.isEmpty) return 4.95;
+    if (_reviews.isEmpty) return 0.0;
     final sum = _reviews.fold<int>(0, (acc, r) => acc + r.rating);
     return double.parse((sum / _reviews.length).toStringAsFixed(2));
   }
@@ -902,6 +904,13 @@ class OrganizerRatingStore extends ChangeNotifier {
 
   void addReview(OrganizerReview review) {
     _reviews.insert(0, review);
+    notifyListeners();
+  }
+
+  void clear() {
+    if (_reviews.isEmpty && _completedTripsAsOrganizer == 0) return;
+    _reviews.clear();
+    _completedTripsAsOrganizer = 0;
     notifyListeners();
   }
 }
@@ -956,6 +965,7 @@ class OpenTripItem {
 
   int quotaMax;
   int quotaFilled;
+  int participantCount;
   bool isRegisteredAndPaid;
   String paidBookingCode;
 
@@ -1018,6 +1028,7 @@ class OpenTripItem {
     this.isDirectWisgoEscrow = true,
     required this.quotaMax,
     required this.quotaFilled,
+    this.participantCount = 0,
     this.isRegisteredAndPaid = false,
     this.paidBookingCode = '',
     required this.organizer,
@@ -1063,6 +1074,9 @@ class OpenTripItem {
         escrowPayments = escrowPayments ?? <OpenTripPaymentItem>[];
 
   int get availableSeats => quotaMax - quotaFilled;
+
+  int get effectiveParticipantCount =>
+      participants.isNotEmpty ? participants.length : participantCount;
 
   bool get hasMeetingCoordinates =>
       meetingPointLat != 0.0 || meetingPointLng != 0.0;
@@ -1113,6 +1127,8 @@ class OpenTripItem {
     List<SavedDestinationModel> destinations = const [],
     int fallbackIndex = 0,
     Set<String> joinedTripIds = const {},
+    Set<String> finalizedTripIds = const {},
+    Set<String> reviewedTripIds = const {},
     String? currentUserId,
     bool? isJoined,
     bool? isCreatedByCurrentUser,
@@ -1261,6 +1277,15 @@ class OpenTripItem {
     final hostName = (json['host_name'] ?? '').toString().trim();
     final hostSocial = (json['host_social_media'] ?? '').toString().trim();
     final hostExperience = (json['host_experience'] ?? '').toString().trim();
+    final hostLicense = (json['host_license_number'] ?? '').toString().trim();
+    final rawHostRating = json['host_rating'];
+    final parsedHostRating = rawHostRating is num
+        ? rawHostRating.toDouble()
+        : (double.tryParse('${rawHostRating ?? ''}') ?? 0.0);
+    final rawHostCompleted = json['host_completed_trips'];
+    final parsedHostCompleted = rawHostCompleted is num
+        ? rawHostCompleted.toInt()
+        : (int.tryParse('${rawHostCompleted ?? ''}') ?? 0);
     final isApprovedHost = verificationStatus == TripVerificationStatus.approved;
     final meetingName =
         rawMeetingName.isNotEmpty ? rawMeetingName : 'Titik Kumpul $singleDest';
@@ -1279,6 +1304,8 @@ class OpenTripItem {
       isCurrentUserJoined: effectiveJoined,
       isRegisteredAndPaid: effectiveJoined,
       isCreatedByCurrentUser: effectiveCreatedByMe,
+      isReadinessFinalized: finalizedTripIds.contains(tripId),
+      hasReviewedOrganizer: reviewedTripIds.contains(tripId),
       title: (json['title'] ?? 'Open Trip Sumbar').toString(),
       singleDestination: singleDest,
       destinationDescription: resolvedDesc,
@@ -1321,6 +1348,13 @@ class OpenTripItem {
         }
         return 0;
       }(),
+      participantCount: () {
+        final rawCount = json['participant_count'];
+        if (rawCount is num) {
+          return rawCount.toInt() < 0 ? 0 : rawCount.toInt();
+        }
+        return int.tryParse('${rawCount ?? ''}') ?? 0;
+      }(),
       verificationStatus: verificationStatus,
       difficultyLevel: rawDifficulty.isNotEmpty ? rawDifficulty : 'Medium',
       adminRejectionReason:
@@ -1334,17 +1368,20 @@ class OpenTripItem {
             : (verificationStatus == TripVerificationStatus.rejected
                 ? 'Verifikasi Ditolak Admin'
                 : 'Menunggu Verifikasi Admin'),
-        licenseNumber: isApprovedHost
-            ? 'Terverifikasi Admin WISGO'
-            : 'Menunggu Verifikasi',
+        licenseNumber: hostLicense.isNotEmpty
+            ? hostLicense
+            : (isApprovedHost
+                ? 'Terverifikasi Admin WISGO'
+                : 'Menunggu Verifikasi'),
+        specialCompetency: '',
         ktpStatus: isApprovedHost
             ? 'Terverifikasi Akun WISGO'
             : (verificationStatus == TripVerificationStatus.rejected
                 ? 'Perlu Perbaikan Dokumen KYC'
                 : 'Menunggu Verifikasi Admin WISGO'),
-        rating: 0.0,
-        completedTrips: 0,
-        phone: contactWa.isNotEmpty ? contactWa : '0812-7578-953',
+        rating: parsedHostRating > 0 ? parsedHostRating : 0.0,
+        completedTrips: parsedHostCompleted > 0 ? parsedHostCompleted : 0,
+        phone: contactWa.isNotEmpty ? contactWa : '-',
         socialMedia: hostSocial.isNotEmpty ? hostSocial : '-',
         experienceYears: hostExperience.isNotEmpty
             ? hostExperience
@@ -1355,22 +1392,12 @@ class OpenTripItem {
       offlineRules: parsedOfflineRules,
       itinerary: parsedItinerary,
       readinessChecklist: <TripReadinessItem>[],
-      jobdeskList: [
-        TripJobdeskItem(
-          id: 'live_job_1',
-          roleTitle: 'Host & Koordinator Trip',
-          picName: hostName.isNotEmpty ? hostName : 'Host Komunitas WISGO',
-          picRole: 'Penyelenggara',
-          tasks: ['Koordinasi peserta', 'Panduan rute lokasi'],
-          status: 'Siap',
-          icon: Icons.person_pin_circle_rounded,
-        ),
-      ],
+      jobdeskList: <TripJobdeskItem>[],
       packingList: <TripPackingItem>[],
       messages: <TripChatMessage>[],
       whatsappGroupLink: contactWa.isNotEmpty
           ? 'https://wa.me/${contactWa.replaceAll(RegExp(r'\D'), '')}'
-          : 'https://chat.whatsapp.com/WisgoOpenTrip2026',
+          : '',
     );
   }
 
@@ -1426,6 +1453,7 @@ class OpenTripItem {
     bool? isDirectWisgoEscrow,
     int? quotaMax,
     int? quotaFilled,
+    int? participantCount,
     bool? isRegisteredAndPaid,
     String? paidBookingCode,
     VerifiedOrganizer? organizer,
@@ -1479,6 +1507,7 @@ class OpenTripItem {
       isDirectWisgoEscrow: isDirectWisgoEscrow ?? this.isDirectWisgoEscrow,
       quotaMax: quotaMax ?? this.quotaMax,
       quotaFilled: quotaFilled ?? this.quotaFilled,
+      participantCount: participantCount ?? this.participantCount,
       isRegisteredAndPaid: isRegisteredAndPaid ?? this.isRegisteredAndPaid,
       paidBookingCode: paidBookingCode ?? this.paidBookingCode,
       organizer: organizer ?? this.organizer,

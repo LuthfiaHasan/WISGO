@@ -210,6 +210,67 @@ export function getRecommendedPointsForDifficulty(
   }
 }
 
+export const CANONICAL_TREKKING_LEVELS = [
+  'Datar / Mudah',
+  'Sedang',
+  'Curam / Ekstrem',
+] as const;
+
+export function normalizeCanonicalTrekkingLevel(raw?: string | null): string {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return '';
+  const lower = trimmed.toLowerCase();
+  if (lower === 'datar / mudah' || lower.includes('mudah') || lower.includes('datar') || lower === 'easy') {
+    return 'Datar / Mudah';
+  }
+  if (lower === 'sedang' || lower.includes('sedang') || lower.includes('menengah') || lower === 'medium') {
+    return 'Sedang';
+  }
+  if (
+    lower === 'curam / ekstrem' ||
+    lower.includes('ekstrem') ||
+    lower.includes('curam') ||
+    lower.includes('berat') ||
+    lower === 'hard'
+  ) {
+    return 'Curam / Ekstrem';
+  }
+  return trimmed;
+}
+
+export function inferDefaultRequiresTrekking(nameOrSlug?: string | null): boolean {
+  const lower = (nameOrSlug || '').trim().toLowerCase();
+  if (!lower) return false;
+  if (
+    lower.includes('kuliner') ||
+    lower.includes('religi') ||
+    lower.includes('budaya') ||
+    lower.includes('nagari') ||
+    lower.includes('pantai') ||
+    lower.includes('bahari') ||
+    lower.includes('museum') ||
+    lower.includes('pasar')
+  ) {
+    return false;
+  }
+  return (
+    lower.includes('gunung') ||
+    lower.includes('alam') ||
+    lower.includes('geopark') ||
+    lower.includes('air terjun') ||
+    lower.includes('air-terjun') ||
+    lower.includes('hidden gem') ||
+    lower.includes('hidden-gem') ||
+    lower.includes('pendakian') ||
+    lower.includes('bukit') ||
+    lower.includes('ngarai') ||
+    lower.includes('lembah') ||
+    lower.includes('trekking') ||
+    lower.includes('hutan') ||
+    lower.includes('goa')
+  );
+}
+
 export function inferDifficultyFromTrekking(
   trekkingLevel?: string | null,
   isHiddenGem?: boolean

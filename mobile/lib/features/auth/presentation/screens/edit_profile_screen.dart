@@ -1,4 +1,3 @@
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
@@ -1158,9 +1157,7 @@ class _EditProfileScreenState extends State<EditProfileScreen>
             right: 0,
             bottom: 0,
             child: ClipRect(
-              child: BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-                child: Container(
+              child: Container(
                   decoration: BoxDecoration(
                     color: AppColors.cream.withValues(alpha: 0.84),
                     border: Border(
@@ -1233,7 +1230,6 @@ class _EditProfileScreenState extends State<EditProfileScreen>
                     ),
                   ),
                 ),
-              ),
             ),
           ),
         ],
@@ -1355,8 +1351,7 @@ class WisgoProfileAvatar extends StatelessWidget {
           height: size,
           fit: BoxFit.cover,
           filterQuality: FilterQuality.medium,
-          errorBuilder: (_, __, ___) => _buildFallback3DSilhouette(),
-        ),
+          errorBuilder: (_, __, ___) => _buildFallback3DSilhouette(), cacheWidth: 800),
       ),
     );
   }

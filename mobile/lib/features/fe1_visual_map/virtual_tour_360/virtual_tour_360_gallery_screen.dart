@@ -1,4 +1,3 @@
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/wisgo_destination_image.dart';
@@ -554,8 +553,7 @@ class _VirtualTour360GalleryScreenState
                   fit: BoxFit.cover,
                   errorBuilder: (_) => Image.asset(
                     'assets/images/panorama_sumbar_default.jpg',
-                    fit: BoxFit.cover,
-                  ),
+                    fit: BoxFit.cover, cacheWidth: 800),
                 )
               else
                 WisgoDestinationImage(
@@ -566,8 +564,7 @@ class _VirtualTour360GalleryScreenState
                   cacheWidth: 900,
                   fallback: Image.asset(
                     'assets/images/panorama_sumbar_default.jpg',
-                    fit: BoxFit.cover,
-                  ),
+                    fit: BoxFit.cover, cacheWidth: 800),
                 ),
 
               // Editorial Gradient Overlay
@@ -735,9 +732,7 @@ class _VirtualTour360GalleryScreenState
   }) {
     return ClipRRect(
       borderRadius: BorderRadius.circular(20),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
-        child: Container(
+      child: Container(
           padding: padding,
           decoration: BoxDecoration(
             color: AppColors.ink.withValues(alpha: 0.32),
@@ -749,7 +744,6 @@ class _VirtualTour360GalleryScreenState
           ),
           child: child,
         ),
-      ),
     );
   }
 }

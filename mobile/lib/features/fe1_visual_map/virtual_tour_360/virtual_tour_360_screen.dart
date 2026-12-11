@@ -1,4 +1,3 @@
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/localization/app_locale.dart';
@@ -113,8 +112,7 @@ class _VirtualTour360ScreenState extends State<VirtualTour360Screen> {
           'assets/images/panorama_sumbar_default.jpg',
           fit: BoxFit.cover,
           width: double.infinity,
-          height: double.infinity,
-        );
+          height: double.infinity, cacheWidth: 800);
 
     final Widget imageWidget = url != null
         ? ReviewPhotoImage(
@@ -285,9 +283,7 @@ class _VirtualTour360ScreenState extends State<VirtualTour360Screen> {
         customBorder: const CircleBorder(),
         onTap: onTap,
         child: ClipOval(
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
-            child: Container(
+          child: Container(
               width: 44,
               height: 44,
               decoration: BoxDecoration(
@@ -303,7 +299,6 @@ class _VirtualTour360ScreenState extends State<VirtualTour360Screen> {
               alignment: Alignment.center,
               child: Icon(icon, color: iconColor, size: 19),
             ),
-          ),
         ),
       ),
     );
@@ -334,9 +329,7 @@ class _VirtualTour360ScreenState extends State<VirtualTour360Screen> {
                 Expanded(
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(22),
-                    child: BackdropFilter(
-                      filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
-                      child: Container(
+                    child: Container(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 14,
                           vertical: 8,
@@ -394,7 +387,6 @@ class _VirtualTour360ScreenState extends State<VirtualTour360Screen> {
                           ],
                         ),
                       ),
-                    ),
                   ),
                 ),
                 const SizedBox(width: 6),
@@ -447,9 +439,7 @@ class _VirtualTour360ScreenState extends State<VirtualTour360Screen> {
                 scrollDirection: Axis.horizontal,
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(22),
-                  child: BackdropFilter(
-                    filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
-                    child: Container(
+                  child: Container(
                       padding: const EdgeInsets.all(3),
                       decoration: BoxDecoration(
                         color: AppColors.ink.withValues(alpha: 0.34),
@@ -476,7 +466,6 @@ class _VirtualTour360ScreenState extends State<VirtualTour360Screen> {
                         ],
                       ),
                     ),
-                  ),
                 ),
               ),
             ],
@@ -498,9 +487,7 @@ class _VirtualTour360ScreenState extends State<VirtualTour360Screen> {
             Flexible(
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(24),
-                child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-                  child: Container(
+                child: Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 14,
                       vertical: 9,
@@ -539,7 +526,6 @@ class _VirtualTour360ScreenState extends State<VirtualTour360Screen> {
                       ],
                     ),
                   ),
-                ),
               ),
             ),
           ],

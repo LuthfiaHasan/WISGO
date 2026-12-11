@@ -111,6 +111,12 @@ func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	rg.PUT("/destinations/:id/tariffs", cmsDisparOrPokdarwis, h.UpdateDestinationTariffsCMS)
 	rg.DELETE("/destinations/:id", cmsDisparOnly, h.DeleteDestination)
 
+	// Master Kategori Destinasi CMS Admin (termasuk toggle requires_trekking)
+	rg.GET("/admin/categories", cmsDisparOrPokdarwis, h.GetAdminCategories)
+	rg.POST("/admin/categories", cmsDisparOrPokdarwis, h.CreateCategoryAdmin)
+	rg.PUT("/admin/categories/:id", cmsDisparOrPokdarwis, h.UpdateCategoryAdmin)
+	rg.DELETE("/admin/categories/:id", cmsDisparOnly, h.DeleteCategoryAdmin)
+
 	// Alias rute /admin/destinations (FS-1 CMS)
 	rg.POST("/admin/destinations/resolve-maps-url", cmsDisparOrPokdarwis, h.ResolveGoogleMapsURL)
 	rg.POST("/admin/destinations", cmsDisparOrPokdarwis, h.CreateDestination)
@@ -764,6 +770,87 @@ func (h *Handler) UpdateDestinationTariffsCMS(c *gin.Context) {
 func (h *Handler) GetCategories(c *gin.Context) {
 	resp := h.service.GetCategories()
 	c.JSON(http.StatusOK, resp)
+}
+
+// GetAdminCategories GET /api/v1/admin/categories
+func (h *Handler) GetAdminCategories(c *gin.Context) {
+	c.JSON(http.StatusOK, h.service.ListAdminCategories())
+}
+
+// CreateCategoryAdmin POST /api/v1/admin/categories
+func (h *Handler) CreateCategoryAdmin(c *gin.Context) {
+	var req CreateCategoryRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "Payload kategori tidak valid."})
+		return
+	}
+	created, err := h.service.CreateCategoryAdmin(req)
+	if err != nil {
+		status := http.StatusBadRequest
+		if strings.Contains(strings.ToLower(err.Error()), "sudah terdaftar") {
+			status = http.StatusConflict
+		}
+		c.JSON(status, gin.H{"status": "error", "message": err.Error()})
+		return
+	}
+	if h.cache != nil {
+		h.cache.FlushAll()
+	}
+	c.JSON(http.StatusCreated, gin.H{
+		"status":  "success",
+		"message": "Kategori destinasi berhasil ditambahkan.",
+		"data":    created,
+	})
+}
+
+// UpdateCategoryAdmin PUT /api/v1/admin/categories/:id
+func (h *Handler) UpdateCategoryAdmin(c *gin.Context) {
+	id := strings.TrimSpace(c.Param("id"))
+	var req UpdateCategoryRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "Payload pembaruan kategori tidak valid."})
+		return
+	}
+	updated, err := h.service.UpdateCategoryAdmin(id, req)
+	if err != nil {
+		status := http.StatusBadRequest
+		low := strings.ToLower(err.Error())
+		if strings.Contains(low, "tidak ditemukan") {
+			status = http.StatusNotFound
+		} else if strings.Contains(low, "sudah terdaftar") {
+			status = http.StatusConflict
+		}
+		c.JSON(status, gin.H{"status": "error", "message": err.Error()})
+		return
+	}
+	if h.cache != nil {
+		h.cache.FlushAll()
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"status":  "success",
+		"message": "Kategori destinasi berhasil diperbarui.",
+		"data":    updated,
+	})
+}
+
+// DeleteCategoryAdmin DELETE /api/v1/admin/categories/:id
+func (h *Handler) DeleteCategoryAdmin(c *gin.Context) {
+	id := strings.TrimSpace(c.Param("id"))
+	if err := h.service.DeleteCategoryAdmin(id); err != nil {
+		status := http.StatusBadRequest
+		if strings.Contains(strings.ToLower(err.Error()), "tidak ditemukan") {
+			status = http.StatusNotFound
+		}
+		c.JSON(status, gin.H{"status": "error", "message": err.Error()})
+		return
+	}
+	if h.cache != nil {
+		h.cache.FlushAll()
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"status":  "success",
+		"message": "Kategori destinasi dinonaktifkan.",
+	})
 }
 
 func isAllowedGoogleMapsHost(host string) bool {

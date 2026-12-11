@@ -289,7 +289,21 @@ func TestNoNPlus1_DestinationFindAllWithSpatial(t *testing.T) {
 }
 
 func TestNoNPlus1_DestinationGetCategories(t *testing.T) {
+	now := time.Now()
 	db, st := openCountingDB(t, func(query string) stubResult {
+		q := strings.ToLower(query)
+		if strings.Contains(q, "from categories") {
+			return stubResult{
+				cols: make([]string, 8),
+				rows: [][]driver.Value{
+					{"cat-alam-geopark", "alam-geopark", "Alam & Geopark", "", "", true, true, now},
+					{"cat-budaya-nagari", "budaya-nagari", "Budaya & Nagari", "", "", false, true, now},
+					{"cat-hidden-gem", "hidden-gem", "Hidden Gem", "", "", true, true, now},
+					{"cat-religi", "religi", "Religi", "", "", false, true, now},
+					{"cat-kuliner", "kuliner", "Kuliner", "", "", false, true, now},
+				},
+			}
+		}
 		return stubResult{
 			cols: make([]string, 4),
 			rows: [][]driver.Value{
@@ -312,8 +326,8 @@ func TestNoNPlus1_DestinationGetCategories(t *testing.T) {
 	if total != 5 {
 		t.Fatalf("diharapkan total 5 destinasi di kategori, dapat %d", total)
 	}
-	if got := st.count(); got != 1 {
-		t.Fatalf("N+1 terdeteksi! GetCategories() menjalankan %d query, diharapkan tepat 1 query", got)
+	if got := st.count(); got != 2 {
+		t.Fatalf("N+1 terdeteksi! GetCategories() menjalankan %d query, diharapkan tepat 2 query O(1) (categories + count destinations)", got)
 	}
 }
 

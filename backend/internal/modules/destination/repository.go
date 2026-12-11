@@ -20,6 +20,10 @@ type Repository interface {
 	FindByID(idOrSlugOrQR string, hasUserGPS bool, userLat, userLng float64) (*models.Destination, error)
 	FindByIDsLite(ids []string) []models.Destination
 	GetCategories() []models.Category
+	ListAllCategories() []models.Category
+	CreateCategory(cat models.Category) (models.Category, error)
+	UpdateCategory(id string, cat models.Category) (*models.Category, error)
+	DeleteCategory(id string) error
 	CreateCMS(input models.Destination) models.Destination
 	UpdateCMS(id string, payload models.Destination) (*models.Destination, error)
 	DeleteCMS(id string) (string, error)
@@ -115,6 +119,7 @@ func EstimateSumbarTravelMinutes(distanceKm float64) int {
 type inMemoryRepository struct {
 	mu           sync.RWMutex
 	destinations []models.Destination
+	categories   []models.Category
 	newTours     []models.NewTour
 }
 
@@ -122,6 +127,7 @@ type inMemoryRepository struct {
 func NewRepository() Repository {
 	return &inMemoryRepository{
 		destinations: Seed20DestinationsSumbar(),
+		categories:   models.GetDefaultCategories(),
 		newTours:     models.GetDefaultNewTours(),
 	}
 }
@@ -236,24 +242,100 @@ func (r *inMemoryRepository) FindByID(idOrSlugOrQR string, hasUserGPS bool, user
 	return nil, fmt.Errorf("Destinasi '%s' tidak ditemukan", idOrSlugOrQR)
 }
 
-func (r *inMemoryRepository) GetCategories() []models.Category {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-
-	categories := models.GetDefaultCategories()
+func (r *inMemoryRepository) countDestinationsByCategoryLocked() map[string]int {
 	counts := make(map[string]int)
 	for _, d := range r.destinations {
 		if d.VerificationStatus != "pending" && d.VerificationStatus != "rejected" {
-			counts[d.CategoryID]++
+			counts[strings.ToLower(strings.TrimSpace(d.CategoryID))]++
+			counts[strings.ToLower(strings.TrimSpace(d.Category))]++
 		}
 	}
+	return counts
+}
 
-	for i := range categories {
-		if cnt, ok := counts[categories[i].ID]; ok {
-			categories[i].DestinationCount = cnt
+func (r *inMemoryRepository) ListAllCategories() []models.Category {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	counts := r.countDestinationsByCategoryLocked()
+	out := make([]models.Category, len(r.categories))
+	for i, c := range r.categories {
+		if cnt, ok := counts[strings.ToLower(c.ID)]; ok {
+			c.DestinationCount = cnt
+		} else if cnt, ok := counts[strings.ToLower(c.Name)]; ok {
+			c.DestinationCount = cnt
+		} else {
+			c.DestinationCount = 0
+		}
+		out[i] = c
+	}
+	return out
+}
+
+func (r *inMemoryRepository) GetCategories() []models.Category {
+	all := r.ListAllCategories()
+	active := make([]models.Category, 0, len(all))
+	for _, c := range all {
+		if c.IsActive {
+			active = append(active, c)
 		}
 	}
-	return categories
+	return active
+}
+
+func (r *inMemoryRepository) CreateCategory(cat models.Category) (models.Category, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	for _, existing := range r.categories {
+		if strings.EqualFold(existing.Slug, cat.Slug) || strings.EqualFold(existing.Name, cat.Name) {
+			return models.Category{}, fmt.Errorf("Kategori '%s' sudah terdaftar", cat.Name)
+		}
+	}
+	r.categories = append(r.categories, cat)
+	return cat, nil
+}
+
+func (r *inMemoryRepository) UpdateCategory(id string, cat models.Category) (*models.Category, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	idx := -1
+	for i, existing := range r.categories {
+		if strings.EqualFold(existing.ID, id) || strings.EqualFold(existing.Slug, id) {
+			idx = i
+			break
+		}
+	}
+	if idx == -1 {
+		return nil, fmt.Errorf("Kategori '%s' tidak ditemukan", id)
+	}
+	for i, existing := range r.categories {
+		if i == idx {
+			continue
+		}
+		if strings.EqualFold(existing.Name, cat.Name) || strings.EqualFold(existing.Slug, cat.Slug) {
+			return nil, fmt.Errorf("Kategori '%s' sudah terdaftar", cat.Name)
+		}
+	}
+	cat.ID = r.categories[idx].ID
+	cat.CreatedAt = r.categories[idx].CreatedAt
+	r.categories[idx] = cat
+	cp := cat
+	return &cp, nil
+}
+
+func (r *inMemoryRepository) DeleteCategory(id string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	for i, existing := range r.categories {
+		if strings.EqualFold(existing.ID, id) || strings.EqualFold(existing.Slug, id) {
+			r.categories[i].IsActive = false
+			return nil
+		}
+	}
+	return fmt.Errorf("Kategori '%s' tidak ditemukan", id)
 }
 
 func buildUniqueSlug(rawSlug, name, id string, slugTaken func(slug string) bool) string {

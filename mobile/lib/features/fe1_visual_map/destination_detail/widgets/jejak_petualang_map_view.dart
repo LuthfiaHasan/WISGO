@@ -1145,8 +1145,7 @@ class _JejakPetualangMapViewState extends State<JejakPetualangMapView> {
                                         Icons.water_rounded,
                                         color: Color(0xFF7DD3FC),
                                         size: 20,
-                                      ),
-                                    ),
+                                      ), cacheWidth: 800),
                                     const SizedBox(height: 1),
                                     const Text(
                                       'Alam',
@@ -1889,8 +1888,7 @@ class _JejakPetualangMapViewState extends State<JejakPetualangMapView> {
                     fontSize: 16,
                   ),
                 ),
-              ),
-            ),
+              ), cacheWidth: 800),
     );
   }
 

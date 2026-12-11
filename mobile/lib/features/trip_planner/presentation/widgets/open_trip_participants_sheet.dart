@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../../core/services/api_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../models/open_trip_model.dart';
 
@@ -20,12 +21,216 @@ class OpenTripParticipantsSheet extends StatefulWidget {
 
 class _OpenTripParticipantsSheetState extends State<OpenTripParticipantsSheet> {
   String _filter = 'Semua'; // 'Semua' | 'Siap' | 'Belum'
+  bool _isLoading = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.trip.isLive) {
+      _loadLiveParticipants();
+    }
+  }
+
+  Future<void> _loadLiveParticipants() async {
+    setState(() => _isLoading = true);
+    try {
+      final res = await ApiService.getSharedTripDetail(widget.trip.id);
+      if (!mounted) return;
+      if (res.isSuccess && res.data is Map<String, dynamic>) {
+        final data = res.data as Map<String, dynamic>;
+        final pList = data['participants'];
+        if (pList is List) {
+          final loaded = pList
+              .whereType<Map<String, dynamic>>()
+              .map((j) => OpenTripParticipant.fromJson(j))
+              .toList();
+          widget.trip.participants
+            ..clear()
+            ..addAll(loaded);
+          widget.trip.participantCount =
+              (data['total_participants'] as int?) ?? loaded.length;
+        }
+        final tripData = data['trip'];
+        if (tripData is Map<String, dynamic>) {
+          final rawSeats = tripData['available_seats'];
+          final rawMax = tripData['quota_max'];
+          final rawFilled = tripData['quota_filled'];
+          if (rawMax is num && rawMax.toInt() > 0) {
+            widget.trip.quotaMax = rawMax.toInt();
+          }
+          if (rawFilled is num && rawFilled.toInt() >= 0) {
+            widget.trip.quotaFilled = rawFilled.toInt();
+          } else if (rawSeats is num) {
+            widget.trip.quotaFilled =
+                (widget.trip.quotaMax - rawSeats.toInt()).clamp(0, widget.trip.quotaMax);
+          }
+        }
+        widget.onUpdated?.call();
+      }
+    } catch (_) {
+      // Tetap tampilkan daftar yang ada di memori jika jaringan sedang offline
+    } finally {
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
+    }
+  }
+
+  Future<void> _openRedeemETicketDialog(OpenTripParticipant p) async {
+    final codeCtrl = TextEditingController();
+    bool isSubmitting = false;
+    String? errorMsg;
+
+    final redeemed = await showDialog<bool>(
+      context: context,
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          backgroundColor: AppColors.cream,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          title: const Text(
+            'Verifikasi E-Tiket Peserta',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
+              color: AppColors.ink,
+            ),
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Masukkan Kode QR atau Kode Booking dari E-Tiket milik ${p.fullName} untuk memvalidasi kehadiran & mencairkan dana Escrow.',
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: AppColors.muted,
+                  height: 1.4,
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: codeCtrl,
+                enabled: !isSubmitting,
+                textCapitalization: TextCapitalization.characters,
+                decoration: InputDecoration(
+                  hintText: 'Contoh: WISGO-QR-... atau WISGO-OT-...',
+                  hintStyle:
+                      const TextStyle(fontSize: 12, color: AppColors.muted),
+                  filled: true,
+                  fillColor: AppColors.bgCard,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: const BorderSide(color: AppColors.sageBorder),
+                  ),
+                ),
+              ),
+              if (errorMsg != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  errorMsg!,
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    color: AppColors.danger,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: isSubmitting ? null : () => Navigator.pop(ctx, false),
+              child: const Text(
+                'Batal',
+                style: TextStyle(
+                  color: AppColors.muted,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            ElevatedButton(
+              onPressed: isSubmitting
+                  ? null
+                  : () async {
+                      final code = codeCtrl.text.trim();
+                      if (code.isEmpty) {
+                        setDialogState(
+                          () => errorMsg =
+                              'Kode QR atau Kode Booking wajib diisi.',
+                        );
+                        return;
+                      }
+                      setDialogState(() {
+                        isSubmitting = true;
+                        errorMsg = null;
+                      });
+                      final res = await ApiService.redeemOpenTripEscrow(
+                        tripId: widget.trip.id,
+                        paymentId: p.paymentId,
+                        qrTicketCode: code,
+                      );
+                      if (!ctx.mounted) return;
+                      if (!res.isSuccess) {
+                        setDialogState(() {
+                          isSubmitting = false;
+                          errorMsg = res.message.trim().isNotEmpty
+                              ? res.message.trim()
+                              : 'Kode E-Tiket tidak cocok atau gagal diverifikasi.';
+                        });
+                        return;
+                      }
+                      Navigator.pop(ctx, true);
+                    },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.forest,
+                foregroundColor: AppColors.cream,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              child: isSubmitting
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: AppColors.cream,
+                      ),
+                    )
+                  : const Text(
+                      'Validasi & Cairkan',
+                      style:
+                          TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    codeCtrl.dispose();
+    if (redeemed == true && mounted) {
+      setState(() => p.paymentStatus = 'RELEASED');
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppColors.success,
+          content: Text(
+            'E-Tiket ${p.fullName} terverifikasi! Dana Escrow dicairkan (RELEASED).',
+          ),
+        ),
+      );
+      await _loadLiveParticipants();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final all = widget.trip.participants;
     final readyCount = all.where((p) => p.isFinalized).length;
-    final checkedInCount = all.where((p) => p.isCheckedInAtMeetingPoint).length;
+    final totalBookedSeats =
+        all.fold<int>(0, (acc, p) => acc + (p.seatCount > 0 ? p.seatCount : 1));
+    final displaySeats =
+        totalBookedSeats > 0 ? totalBookedSeats : widget.trip.quotaFilled;
 
     final filtered = all.where((p) {
       if (_filter == 'Siap') return p.isFinalized;
@@ -111,8 +316,8 @@ class _OpenTripParticipantsSheetState extends State<OpenTripParticipantsSheet> {
                   ),
                   const SizedBox(width: 8),
                   _statBox(
-                    label: 'Presensi Kumpul',
-                    value: '$checkedInCount/${all.length}',
+                    label: 'Total Kursi',
+                    value: '$displaySeats/${widget.trip.quotaMax}',
                     color: AppColors.info,
                     bg: AppColors.infoBg,
                   ),
@@ -157,7 +362,11 @@ class _OpenTripParticipantsSheetState extends State<OpenTripParticipantsSheet> {
 
             // Daftar Anggota Trip
             Expanded(
-              child: filtered.isEmpty
+              child: _isLoading && filtered.isEmpty
+                  ? const Center(
+                      child: CircularProgressIndicator(color: AppColors.forest),
+                    )
+                  : filtered.isEmpty
                   ? const Center(
                       child: Text(
                         'Belum ada peserta pada filter ini.',
@@ -225,11 +434,13 @@ class _OpenTripParticipantsSheetState extends State<OpenTripParticipantsSheet> {
                               ),
                               const SizedBox(height: 4),
                               Text(
-                                '${p.bookingCode} • ${p.seatCount} Kuota • ${p.paymentMethod} (LUNAS)',
-                                style: const TextStyle(
+                                '${p.bookingCode} • ${p.seatCount} Kuota • ${p.paymentMethod} (${p.paymentStatus == 'RELEASED' ? 'TERVERIFIKASI • CAIR ✓' : 'LUNAS • ESCROW'})',
+                                style: TextStyle(
                                   fontSize: 11.5,
                                   fontWeight: FontWeight.w700,
-                                  color: AppColors.forest,
+                                  color: p.paymentStatus == 'RELEASED'
+                                      ? AppColors.success
+                                      : AppColors.forest,
                                 ),
                               ),
                               const Divider(height: 16, color: AppColors.divider),
@@ -268,67 +479,58 @@ class _OpenTripParticipantsSheetState extends State<OpenTripParticipantsSheet> {
                                     ),
                                     _miniCheck(
                                       'Persiapan',
-                                      p.readinessDone >= p.readinessTotal
+                                      p.readinessTotal > 0 &&
+                                              p.readinessDone >=
+                                                  p.readinessTotal
                                           ? 'Siap ✓'
-                                          : 'Proses',
-                                      p.readinessDone >= p.readinessTotal,
+                                          : 'Belum',
+                                      p.readinessTotal > 0 &&
+                                          p.readinessDone >= p.readinessTotal,
                                     ),
                                     _miniCheck(
                                       'Barang',
-                                      p.packingDone >= p.packingTotal
+                                      p.packingTotal > 0 &&
+                                              p.packingDone >= p.packingTotal
                                           ? 'Siap ✓'
-                                          : 'Proses',
-                                      p.packingDone >= p.packingTotal,
+                                          : 'Belum',
+                                      p.packingTotal > 0 &&
+                                          p.packingDone >= p.packingTotal,
                                     ),
                                   ],
                                 ),
                               ),
-                              const SizedBox(height: 10),
-
-                              // Tombol Presensi Titik Kumpul
-                              SizedBox(
-                                width: double.infinity,
-                                child: OutlinedButton.icon(
-                                  onPressed: () {
-                                    setState(() {
-                                      p.isCheckedInAtMeetingPoint =
-                                          !p.isCheckedInAtMeetingPoint;
-                                    });
-                                    widget.onUpdated?.call();
-                                  },
-                                  icon: Icon(
-                                    p.isCheckedInAtMeetingPoint
-                                        ? Icons.check_circle_rounded
-                                        : Icons.how_to_reg_rounded,
-                                    size: 16,
-                                  ),
-                                  label: Text(
-                                    p.isCheckedInAtMeetingPoint
-                                        ? 'Hadir di Titik Kumpul ✓'
-                                        : 'Tandai Hadir di Titik Kumpul',
-                                    style: const TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w800,
+                              if (widget.trip.isLive &&
+                                  p.paymentId.isNotEmpty &&
+                                  p.paymentStatus == 'ESCROW_LOCKED') ...[
+                                const SizedBox(height: 10),
+                                SizedBox(
+                                  width: double.infinity,
+                                  height: 36,
+                                  child: ElevatedButton.icon(
+                                    onPressed: () =>
+                                        _openRedeemETicketDialog(p),
+                                    icon: const Icon(
+                                      Icons.qr_code_scanner_rounded,
+                                      size: 15,
                                     ),
-                                  ),
-                                  style: OutlinedButton.styleFrom(
-                                    foregroundColor: p.isCheckedInAtMeetingPoint
-                                        ? AppColors.success
-                                        : AppColors.forest,
-                                    backgroundColor: p.isCheckedInAtMeetingPoint
-                                        ? AppColors.successBg
-                                        : Colors.transparent,
-                                    side: BorderSide(
-                                      color: p.isCheckedInAtMeetingPoint
-                                          ? AppColors.success
-                                          : AppColors.sageBorder,
+                                    label: const Text(
+                                      'Verifikasi E-Tiket (Cairkan Escrow)',
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w800,
+                                      ),
                                     ),
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(10),
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: AppColors.forest,
+                                      foregroundColor: AppColors.cream,
+                                      elevation: 0,
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
                                     ),
                                   ),
                                 ),
-                              ),
+                              ],
                             ],
                           ),
                         );

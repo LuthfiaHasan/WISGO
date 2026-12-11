@@ -1264,6 +1264,145 @@ func TestUpdateSharedTrip_HostOnlyAndAutoCategory(t *testing.T) {
 			t.Fatalf("Expected contact_wa 081299998888, got %v", trip["contact_wa"])
 		}
 	})
+
+	// 6. Anti-IDOR Bearer token mismatch -> 403 Forbidden & invalid token -> 401 Unauthorized
+	t.Run("bearer token anti-IDOR enforced on update", func(t *testing.T) {
+		body, _ := json.Marshal(UpdateSharedTripRequest{UserID: "usr-002", Title: "Hijack Attempt"})
+		reqBadTok := httptest.NewRequest(http.MethodPut, "/api/v1/community/shared-trips/st-001", bytes.NewReader(body))
+		reqBadTok.Header.Set("Content-Type", "application/json")
+		reqBadTok.Header.Set("Authorization", "Bearer invalid.jwt.token")
+		wBadTok := httptest.NewRecorder()
+		r.ServeHTTP(wBadTok, reqBadTok)
+		if wBadTok.Code != http.StatusUnauthorized {
+			t.Fatalf("Expected 401 for invalid Bearer token, got %d: %s", wBadTok.Code, wBadTok.Body.String())
+		}
+
+		otherTok, _ := middleware.SignHMACToken(map[string]interface{}{
+			"sub":  "usr-penyerang-99",
+			"role": "tourist",
+			"iat":  time.Now().Unix(),
+			"exp":  time.Now().Add(1 * time.Hour).Unix(),
+		}, "")
+		reqMismatch := httptest.NewRequest(http.MethodPut, "/api/v1/community/shared-trips/st-001", bytes.NewReader(body))
+		reqMismatch.Header.Set("Content-Type", "application/json")
+		reqMismatch.Header.Set("Authorization", "Bearer "+otherTok) // sub = usr-penyerang-99 != usr-002
+		wMismatch := httptest.NewRecorder()
+		r.ServeHTTP(wMismatch, reqMismatch)
+		if wMismatch.Code != http.StatusForbidden {
+			t.Fatalf("Expected 403 for Bearer user_id mismatch, got %d: %s", wMismatch.Code, wMismatch.Body.String())
+		}
+	})
+
+	// 7. Escrow guard + Quota preservation: setelah ada peserta bayar, biaya & destinasi terkunci, dan edit judul/sisa kuota tidak me-reset quota_filled
+	t.Run("escrow guard locks cost and destination and preserves quota_filled", func(t *testing.T) {
+		joinTripViaPayment(t, r, "st-001", "usr-peserta-edit-1", "Peserta Satu", "6281200001111")
+
+		// Ubah harga setelah ada peserta -> 400 Bad Request
+		newCost := 999000.0
+		bodyCost, _ := json.Marshal(UpdateSharedTripRequest{
+			UserID:        "usr-002",
+			Title:         "Ubah Harga Ilegal",
+			CostPerPerson: &newCost,
+		})
+		reqCost := httptest.NewRequest(http.MethodPut, "/api/v1/community/shared-trips/st-001", bytes.NewReader(bodyCost))
+		reqCost.Header.Set("Content-Type", "application/json")
+		wCost := httptest.NewRecorder()
+		r.ServeHTTP(wCost, reqCost)
+		if wCost.Code != http.StatusBadRequest {
+			t.Fatalf("Expected 400 when changing cost with paid participants, got %d: %s", wCost.Code, wCost.Body.String())
+		}
+
+		// Ubah destinasi setelah ada peserta -> 400 Bad Request
+		bodyDest, _ := json.Marshal(UpdateSharedTripRequest{
+			UserID:        "usr-002",
+			Title:         "Ubah Destinasi Ilegal",
+			DestinationID: "dest-999",
+		})
+		reqDest := httptest.NewRequest(http.MethodPut, "/api/v1/community/shared-trips/st-001", bytes.NewReader(bodyDest))
+		reqDest.Header.Set("Content-Type", "application/json")
+		wDest := httptest.NewRecorder()
+		r.ServeHTTP(wDest, reqDest)
+		if wDest.Code != http.StatusBadRequest {
+			t.Fatalf("Expected 400 when changing destination with paid participants, got %d: %s", wDest.Code, wDest.Body.String())
+		}
+
+		// Edit judul, durasi, difficulty, includes, excludes, dan sisa kuota tetap -> 200 OK & quota_filled terjaga >= 1
+		keepSeats := 4
+		dur := "2 Hari 1 Malam"
+		diff := "Hard"
+		incs := []string{"Transport PP", "Makan Siang"}
+		excs := []string{"Pengeluaran Pribadi"}
+		bodyOk, _ := json.Marshal(UpdateSharedTripRequest{
+			UserID:          "usr-002",
+			Title:           "Eksplor Mandeh Revisi Resmi",
+			AvailableSeats:  &keepSeats,
+			Duration:        &dur,
+			DifficultyLevel: &diff,
+			Includes:        &incs,
+			Excludes:        &excs,
+		})
+		reqOk := httptest.NewRequest(http.MethodPut, "/api/v1/community/shared-trips/st-001", bytes.NewReader(bodyOk))
+		reqOk.Header.Set("Content-Type", "application/json")
+		wOk := httptest.NewRecorder()
+		r.ServeHTTP(wOk, reqOk)
+		if wOk.Code != http.StatusOK {
+			t.Fatalf("Expected 200 OK on valid edit with participants, got %d: %s", wOk.Code, wOk.Body.String())
+		}
+		var okResp common.ResponseStandar
+		_ = json.Unmarshal(wOk.Body.Bytes(), &okResp)
+		trip := okResp.Data.(map[string]interface{})["trip"].(map[string]interface{})
+		if int(trip["quota_filled"].(float64)) < 1 {
+			t.Fatalf("Expected quota_filled >= 1 preserved, got %v (quota_max=%v available=%v)", trip["quota_filled"], trip["quota_max"], trip["available_seats"])
+		}
+		if trip["duration"] != "2 Hari 1 Malam" || trip["difficulty_level"] != "Hard" {
+			t.Fatalf("Expected duration & difficulty updated, got duration=%v diff=%v", trip["duration"], trip["difficulty_level"])
+		}
+	})
+
+	// 8. Revisi trip berstatus REJECTED otomatis mengembalikan status ke PENDING_ADMIN & menghapus alasan penolakan
+	t.Run("editing rejected trip resets verification_status to PENDING_ADMIN", func(t *testing.T) {
+		created, err := svc.CreateSharedTrip(CreateSharedTripRequest{
+			UserID:           "usr-host-rej",
+			Title:            "Trip Awal Ditolak",
+			DestinationRoute: "Lembah Harau",
+			AvailableSeats:   6,
+			CostPerPerson:    150000,
+			ContactWA:        "081233334444",
+		})
+		if err != nil {
+			t.Fatalf("CreateSharedTrip failed: %v", err)
+		}
+		if _, _, err := svc.VerifyOpenTrip(created.ID, VerifyOpenTripRequest{
+			Action:          "reject",
+			RejectionReason: "Titik kumpul belum jelas",
+			AdminID:         "admin-1",
+		}); err != nil {
+			t.Fatalf("VerifyOpenTrip reject failed: %v", err)
+		}
+
+		mp := "Masjid Raya Sumbar"
+		bodyFix, _ := json.Marshal(UpdateSharedTripRequest{
+			UserID:           "usr-host-rej",
+			Title:            "Trip Revisi Lengkap",
+			MeetingPointName: &mp,
+		})
+		reqFix := httptest.NewRequest(http.MethodPut, "/api/v1/community/shared-trips/"+created.ID, bytes.NewReader(bodyFix))
+		reqFix.Header.Set("Content-Type", "application/json")
+		wFix := httptest.NewRecorder()
+		r.ServeHTTP(wFix, reqFix)
+		if wFix.Code != http.StatusOK {
+			t.Fatalf("Expected 200 OK on rejected trip revision, got %d: %s", wFix.Code, wFix.Body.String())
+		}
+		var fixResp common.ResponseStandar
+		_ = json.Unmarshal(wFix.Body.Bytes(), &fixResp)
+		trip := fixResp.Data.(map[string]interface{})["trip"].(map[string]interface{})
+		if trip["verification_status"] != VerificationStatusPendingAdmin {
+			t.Fatalf("Expected verification_status reset to PENDING_ADMIN, got %v", trip["verification_status"])
+		}
+		if reason, _ := trip["admin_rejection_reason"].(string); reason != "" {
+			t.Fatalf("Expected admin_rejection_reason cleared, got %q", reason)
+		}
+	})
 }
 
 func intPtr(v int) *int {
@@ -3312,6 +3451,461 @@ func TestOpenTripJoinHardening_DetailsAndAntiIDOR(t *testing.T) {
 	r.ServeHTTP(arrSpoofW, arrSpoofReq)
 	if arrSpoofW.Code != http.StatusForbidden {
 		t.Fatalf("Expected 403 Anti-IDOR on confirm-host-arrival, got %d: %s", arrSpoofW.Code, arrSpoofW.Body.String())
+	}
+}
+
+func TestTripGoCardHardening_KYCLicenseReadinessSyncAndOrganizerReviews(t *testing.T) {
+	r, h := setupTestRouter()
+
+	// 1. Buat trip baru oleh Host + data KYC (nomor lisensi + foto KTP rahasia)
+	createBody, _ := json.Marshal(CreateSharedTripRequest{
+		UserID:            "usr-host-hardening",
+		Title:             "Trip Eksplorasi Ngarai Sianok",
+		DestinationRoute:  "Padang -> Bukittinggi -> Ngarai Sianok",
+		AvailableSeats:    4,
+		CostPerPerson:     150000,
+		ContactWA:         "6281377778888",
+		HostName:          "Uda Riko Guide",
+		HostSocialMedia:   "@udariko.trip",
+		HostExperience:    "4 Tahun memandu wisata alam",
+		HostLicenseNumber: "HPI-SUMBAR-2026-099",
+		KTPPhotoURL:       "/private-kyc/secret-ktp.jpg",
+		LicensePhotoURL:   "/private-kyc/secret-license.jpg",
+	})
+	createReq := httptest.NewRequest(http.MethodPost, "/api/v1/community/shared-trips", bytes.NewReader(createBody))
+	createReq.Header.Set("Content-Type", "application/json")
+	createW := httptest.NewRecorder()
+	r.ServeHTTP(createW, createReq)
+	if createW.Code != http.StatusCreated {
+		t.Fatalf("Expected 201 on create trip, got %d: %s", createW.Code, createW.Body.String())
+	}
+	var createResp common.ResponseStandar
+	_ = json.Unmarshal(createW.Body.Bytes(), &createResp)
+	createdTrip := createResp.Data.(map[string]interface{})["trip"].(map[string]interface{})
+	tripID := createdTrip["id"].(string)
+
+	// Approve trip oleh Admin agar bisa diikuti peserta
+	if _, _, err := h.service.VerifyOpenTrip(tripID, VerifyOpenTripRequest{
+		Action:  "approve",
+		AdminID: "adm-001",
+	}); err != nil {
+		t.Fatalf("VerifyOpenTrip approve failed: %v", err)
+	}
+
+	// 2. Verifikasi feed publik mengembalikan host_license_number & TIDAK membocorkan foto KTP/lisensi
+	feedReq := httptest.NewRequest(http.MethodGet, "/api/v1/community/shared-trips", nil)
+	feedW := httptest.NewRecorder()
+	r.ServeHTTP(feedW, feedReq)
+	if feedW.Code != http.StatusOK {
+		t.Fatalf("Expected 200 on feed, got %d: %s", feedW.Code, feedW.Body.String())
+	}
+	if strings.Contains(feedW.Body.String(), "secret-ktp.jpg") || strings.Contains(feedW.Body.String(), "secret-license.jpg") {
+		t.Fatalf("PII leak detected in public shared-trips feed!")
+	}
+	var feedResp common.ResponseStandar
+	_ = json.Unmarshal(feedW.Body.Bytes(), &feedResp)
+	feedTrips := feedResp.Data.(map[string]interface{})["trips"].([]interface{})
+	var foundFeedTrip map[string]interface{}
+	for _, raw := range feedTrips {
+		m := raw.(map[string]interface{})
+		if m["id"] == tripID {
+			foundFeedTrip = m
+			break
+		}
+	}
+	if foundFeedTrip == nil {
+		t.Fatalf("Created trip %s not found in feed", tripID)
+	}
+	if foundFeedTrip["host_license_number"] != "HPI-SUMBAR-2026-099" {
+		t.Fatalf("Expected host_license_number HPI-SUMBAR-2026-099, got %v", foundFeedTrip["host_license_number"])
+	}
+
+	// 3. Peserta bergabung via payment (ESCROW_LOCKED)
+	seats := 1
+	payBody, _ := json.Marshal(CreateOpenTripPaymentRequest{
+		UserID:           "usr-p-hardening",
+		FullName:         "Siti Rahma",
+		PhoneNumber:      "6281299990000",
+		EmergencyContact: "Ibu Ani (081288887777)",
+		Seats:            &seats,
+		PaymentMethod:    PaymentMethodQRIS,
+	})
+	payReq := httptest.NewRequest(http.MethodPost, "/api/v1/community/shared-trips/"+tripID+"/payments", bytes.NewReader(payBody))
+	payReq.Header.Set("Content-Type", "application/json")
+	payW := httptest.NewRecorder()
+	r.ServeHTTP(payW, payReq)
+	if payW.Code != http.StatusCreated {
+		t.Fatalf("Expected 201 create payment, got %d: %s", payW.Code, payW.Body.String())
+	}
+	var payResp common.ResponseStandar
+	_ = json.Unmarshal(payW.Body.Bytes(), &payResp)
+	payObj := payResp.Data.(map[string]interface{})["payment"].(map[string]interface{})
+	payID := payObj["id"].(string)
+
+	confBody, _ := json.Marshal(ConfirmOpenTripPaymentRequest{UserID: "usr-p-hardening"})
+	confReq := httptest.NewRequest(http.MethodPost, "/api/v1/community/shared-trips/"+tripID+"/payments/"+payID+"/confirm", bytes.NewReader(confBody))
+	confReq.Header.Set("Content-Type", "application/json")
+	confW := httptest.NewRecorder()
+	r.ServeHTTP(confW, confReq)
+	if confW.Code != http.StatusOK {
+		t.Fatalf("Expected 200 confirm payment, got %d: %s", confW.Code, confW.Body.String())
+	}
+	var confResp common.ResponseStandar
+	_ = json.Unmarshal(confW.Body.Bytes(), &confResp)
+	qrCode := confResp.Data.(map[string]interface{})["payment"].(map[string]interface{})["qr_ticket_code"].(string)
+
+	// 4. Fase 2: Host isi rundown, readiness (1/2 done), packing (2 item wajib), peserta centang 2/2 & konfirmasi
+	rdBody, _ := json.Marshal(UpdateRundownRequest{
+		UserID: "usr-host-hardening",
+		Rundown: []RundownItemInput{
+			{Time: "07:00", Activity: "Kumpul di Titik Kumpul", Location: "Padang"},
+		},
+	})
+	rdReq := httptest.NewRequest(http.MethodPut, "/api/v1/community/shared-trips/"+tripID+"/rundown", bytes.NewReader(rdBody))
+	rdReq.Header.Set("Content-Type", "application/json")
+	rdW := httptest.NewRecorder()
+	r.ServeHTTP(rdW, rdReq)
+	if rdW.Code != http.StatusOK {
+		t.Fatalf("Expected 200 rundown update, got %d: %s", rdW.Code, rdW.Body.String())
+	}
+
+	rdyBody, _ := json.Marshal(UpdateReadinessRequest{
+		UserID: "usr-host-hardening",
+		Items: []ReadinessItemInput{
+			{Title: "Cek Armada Hiace", Category: "Transportasi", IsDone: true},
+			{Title: "Koordinasi Pokdarwis", Category: "Perizinan", IsDone: false},
+		},
+	})
+	rdyReq := httptest.NewRequest(http.MethodPut, "/api/v1/community/shared-trips/"+tripID+"/readiness", bytes.NewReader(rdyBody))
+	rdyReq.Header.Set("Content-Type", "application/json")
+	rdyW := httptest.NewRecorder()
+	r.ServeHTTP(rdyW, rdyReq)
+	if rdyW.Code != http.StatusOK {
+		t.Fatalf("Expected 200 readiness update, got %d: %s", rdyW.Code, rdyW.Body.String())
+	}
+
+	reqTrue := true
+	pckBody, _ := json.Marshal(UpdatePackingListRequest{
+		UserID: "usr-host-hardening",
+		Items: []PackingItemInput{
+			{ID: "pck-1", ItemName: "Jaket Hangat", Category: "Pakaian & Alas Kaki", IsRequired: &reqTrue},
+			{ID: "pck-2", ItemName: "e-KTP", Category: "Dokumen & Ibadah", IsRequired: &reqTrue},
+		},
+	})
+	pckReq := httptest.NewRequest(http.MethodPut, "/api/v1/community/shared-trips/"+tripID+"/packing", bytes.NewReader(pckBody))
+	pckReq.Header.Set("Content-Type", "application/json")
+	pckW := httptest.NewRecorder()
+	r.ServeHTTP(pckW, pckReq)
+	if pckW.Code != http.StatusOK {
+		t.Fatalf("Expected 200 packing update, got %d: %s", pckW.Code, pckW.Body.String())
+	}
+	var pckResp common.ResponseStandar
+	_ = json.Unmarshal(pckW.Body.Bytes(), &pckResp)
+	savedPackingItems := pckResp.Data.(map[string]interface{})["items"].([]interface{})
+	for _, rawItem := range savedPackingItems {
+		itemID := rawItem.(map[string]interface{})["id"].(string)
+		chkBody, _ := json.Marshal(TogglePackingCheckRequest{
+			UserID:   "usr-p-hardening",
+			ItemID:   itemID,
+			IsPacked: true,
+		})
+		chkReq := httptest.NewRequest(http.MethodPut, "/api/v1/community/shared-trips/"+tripID+"/packing/checks", bytes.NewReader(chkBody))
+		chkReq.Header.Set("Content-Type", "application/json")
+		chkW := httptest.NewRecorder()
+		r.ServeHTTP(chkW, chkReq)
+		if chkW.Code != http.StatusOK {
+			t.Fatalf("Expected 200 toggle packing check, got %d: %s", chkW.Code, chkW.Body.String())
+		}
+	}
+
+	pckConfBody, _ := json.Marshal(ConfirmPackingRequest{
+		UserID:   "usr-p-hardening",
+		FullName: "Siti Rahma",
+	})
+	pckConfReq := httptest.NewRequest(http.MethodPost, "/api/v1/community/shared-trips/"+tripID+"/packing/confirm", bytes.NewReader(pckConfBody))
+	pckConfReq.Header.Set("Content-Type", "application/json")
+	pckConfW := httptest.NewRecorder()
+	r.ServeHTTP(pckConfW, pckConfReq)
+	if pckConfW.Code != http.StatusOK {
+		t.Fatalf("Expected 200 confirm packing, got %d: %s", pckConfW.Code, pckConfW.Body.String())
+	}
+
+	// Cek GET /shared-trips/:id mengembalikan agregasi readiness/packing/is_finalized peserta secara live
+	detReq := httptest.NewRequest(http.MethodGet, "/api/v1/community/shared-trips/"+tripID, nil)
+	detW := httptest.NewRecorder()
+	r.ServeHTTP(detW, detReq)
+	if detW.Code != http.StatusOK {
+		t.Fatalf("Expected 200 detail, got %d: %s", detW.Code, detW.Body.String())
+	}
+	var detResp common.ResponseStandar
+	_ = json.Unmarshal(detW.Body.Bytes(), &detResp)
+	detData := detResp.Data.(map[string]interface{})
+	detTrip := detData["trip"].(map[string]interface{})
+	if int(detTrip["participant_count"].(float64)) != 1 {
+		t.Fatalf("Expected participant_count=1, got %v", detTrip["participant_count"])
+	}
+	detParts := detData["participants"].([]interface{})
+	if len(detParts) != 1 {
+		t.Fatalf("Expected 1 participant in detail, got %d", len(detParts))
+	}
+	p0 := detParts[0].(map[string]interface{})
+	if p0["is_schedule_ready"] != true ||
+		int(p0["readiness_done"].(float64)) != 1 ||
+		int(p0["readiness_total"].(float64)) != 2 ||
+		int(p0["packing_done"].(float64)) != 2 ||
+		int(p0["packing_total"].(float64)) != 2 ||
+		p0["is_finalized"] != true {
+		t.Fatalf("Unexpected participant readiness/packing summary: %+v", p0)
+	}
+
+	// Cek GET /shared-trips?user_id=... menyertakan finalized_trip_ids
+	userFeedReq := httptest.NewRequest(http.MethodGet, "/api/v1/community/shared-trips?user_id=usr-p-hardening", nil)
+	userFeedW := httptest.NewRecorder()
+	r.ServeHTTP(userFeedW, userFeedReq)
+	var userFeedResp common.ResponseStandar
+	_ = json.Unmarshal(userFeedW.Body.Bytes(), &userFeedResp)
+	finIDs := userFeedResp.Data.(map[string]interface{})["finalized_trip_ids"].([]interface{})
+	if len(finIDs) != 1 || finIDs[0].(string) != tripID {
+		t.Fatalf("Expected finalized_trip_ids=[%s], got %+v", tripID, finIDs)
+	}
+
+	// 5. Fase 3: Organizer Review guards
+	// 5a. Sebelum RELEASED (masih ESCROW_LOCKED) -> 403 Forbidden
+	revBeforeBody, _ := json.Marshal(CreateOrganizerReviewRequest{
+		UserID:  "usr-p-hardening",
+		Rating:  5,
+		Comment: "Terlalu cepat menilai",
+	})
+	revBeforeReq := httptest.NewRequest(http.MethodPost, "/api/v1/community/shared-trips/"+tripID+"/organizer-review", bytes.NewReader(revBeforeBody))
+	revBeforeReq.Header.Set("Content-Type", "application/json")
+	revBeforeW := httptest.NewRecorder()
+	r.ServeHTTP(revBeforeW, revBeforeReq)
+	if revBeforeW.Code != http.StatusForbidden {
+		t.Fatalf("Expected 403 before RELEASED, got %d: %s", revBeforeW.Code, revBeforeW.Body.String())
+	}
+
+	// 5b. Redeem Escrow -> RELEASED
+	redBody, _ := json.Marshal(RedeemOpenTripEscrowRequest{
+		UserID:       "usr-host-hardening",
+		QRTicketCode: qrCode,
+	})
+	redReq := httptest.NewRequest(http.MethodPost, "/api/v1/community/shared-trips/"+tripID+"/payments/"+payID+"/redeem", bytes.NewReader(redBody))
+	redReq.Header.Set("Content-Type", "application/json")
+	redW := httptest.NewRecorder()
+	r.ServeHTTP(redW, redReq)
+	if redW.Code != http.StatusOK {
+		t.Fatalf("Expected 200 redeem escrow, got %d: %s", redW.Code, redW.Body.String())
+	}
+
+	// 5c. Anti-IDOR review dengan token attacker -> 403
+	attackerTok, _ := middleware.SignHMACToken(map[string]interface{}{
+		"sub":     "usr-attacker",
+		"user_id": "usr-attacker",
+		"role":    "tourist",
+		"exp":     time.Now().Add(time.Hour).Unix(),
+	}, "")
+	revSpoofReq := httptest.NewRequest(http.MethodPost, "/api/v1/community/shared-trips/"+tripID+"/organizer-review", bytes.NewReader(revBeforeBody))
+	revSpoofReq.Header.Set("Content-Type", "application/json")
+	revSpoofReq.Header.Set("Authorization", "Bearer "+attackerTok)
+	revSpoofW := httptest.NewRecorder()
+	r.ServeHTTP(revSpoofW, revSpoofReq)
+	if revSpoofW.Code != http.StatusForbidden {
+		t.Fatalf("Expected 403 Anti-IDOR on organizer-review, got %d: %s", revSpoofW.Code, revSpoofW.Body.String())
+	}
+
+	// 5d. Rating invalid (0 / 6) -> 400
+	revInvalidBody, _ := json.Marshal(CreateOrganizerReviewRequest{UserID: "usr-p-hardening", Rating: 6})
+	revInvalidReq := httptest.NewRequest(http.MethodPost, "/api/v1/community/shared-trips/"+tripID+"/organizer-review", bytes.NewReader(revInvalidBody))
+	revInvalidReq.Header.Set("Content-Type", "application/json")
+	revInvalidW := httptest.NewRecorder()
+	r.ServeHTTP(revInvalidW, revInvalidReq)
+	if revInvalidW.Code != http.StatusBadRequest {
+		t.Fatalf("Expected 400 on invalid rating, got %d: %s", revInvalidW.Code, revInvalidW.Body.String())
+	}
+
+	// 5e. Submit review valid setelah RELEASED -> 201 Created
+	revOKBody, _ := json.Marshal(CreateOrganizerReviewRequest{
+		UserID:       "usr-p-hardening",
+		ReviewerName: "Siti Rahma",
+		Rating:       5,
+		Comment:      "Host ramah, armada nyaman, tepat waktu!",
+		Tags:         []string{"Tepat Waktu", "Armada Nyaman"},
+	})
+	revOKReq := httptest.NewRequest(http.MethodPost, "/api/v1/community/shared-trips/"+tripID+"/organizer-review", bytes.NewReader(revOKBody))
+	revOKReq.Header.Set("Content-Type", "application/json")
+	revOKW := httptest.NewRecorder()
+	r.ServeHTTP(revOKW, revOKReq)
+	if revOKW.Code != http.StatusCreated {
+		t.Fatalf("Expected 201 on valid organizer review, got %d: %s", revOKW.Code, revOKW.Body.String())
+	}
+
+	// 5f. Duplicate review -> 409 Conflict
+	revDupReq := httptest.NewRequest(http.MethodPost, "/api/v1/community/shared-trips/"+tripID+"/organizer-review", bytes.NewReader(revOKBody))
+	revDupReq.Header.Set("Content-Type", "application/json")
+	revDupW := httptest.NewRecorder()
+	r.ServeHTTP(revDupW, revDupReq)
+	if revDupW.Code != http.StatusConflict {
+		t.Fatalf("Expected 409 on duplicate organizer review, got %d: %s", revDupW.Code, revDupW.Body.String())
+	}
+
+	// 5g. Verifikasi GET /shared-trips?user_id=... mengembalikan reviewed_trip_ids + agregasi host_rating=5, host_review_count=1, host_completed_trips=1
+	feedAfterReq := httptest.NewRequest(http.MethodGet, "/api/v1/community/shared-trips?user_id=usr-p-hardening", nil)
+	feedAfterW := httptest.NewRecorder()
+	r.ServeHTTP(feedAfterW, feedAfterReq)
+	var feedAfterResp common.ResponseStandar
+	_ = json.Unmarshal(feedAfterW.Body.Bytes(), &feedAfterResp)
+	afterData := feedAfterResp.Data.(map[string]interface{})
+	revIDs := afterData["reviewed_trip_ids"].([]interface{})
+	if len(revIDs) != 1 || revIDs[0].(string) != tripID {
+		t.Fatalf("Expected reviewed_trip_ids=[%s], got %+v", tripID, revIDs)
+	}
+	for _, raw := range afterData["trips"].([]interface{}) {
+		m := raw.(map[string]interface{})
+		if m["id"] == tripID {
+			if m["host_rating"].(float64) != 5.0 ||
+				int(m["host_review_count"].(float64)) != 1 ||
+				int(m["host_completed_trips"].(float64)) != 1 {
+				t.Fatalf("Unexpected host aggregation on feed trip: %+v", m)
+			}
+		}
+	}
+
+	// 5h. Verifikasi GET /community/organizers/:user_id/reviews
+	orgRevReq := httptest.NewRequest(http.MethodGet, "/api/v1/community/organizers/usr-host-hardening/reviews", nil)
+	orgRevW := httptest.NewRecorder()
+	r.ServeHTTP(orgRevW, orgRevReq)
+	if orgRevW.Code != http.StatusOK {
+		t.Fatalf("Expected 200 on organizer reviews, got %d: %s", orgRevW.Code, orgRevW.Body.String())
+	}
+	var orgRevResp common.ResponseStandar
+	_ = json.Unmarshal(orgRevW.Body.Bytes(), &orgRevResp)
+	orgData := orgRevResp.Data.(map[string]interface{})
+	if orgData["average_rating"].(float64) != 5.0 ||
+		int(orgData["total_reviews"].(float64)) != 1 ||
+		int(orgData["completed_trips"].(float64)) != 1 ||
+		len(orgData["reviews"].([]interface{})) != 1 {
+		t.Fatalf("Unexpected organizer reviews response: %+v", orgData)
+	}
+}
+
+func TestETicketEndToEnd_PaymentIDBookingCodeRedeemAndRefundHistory(t *testing.T) {
+	r, _ := setupTestRouter()
+
+	// 1. Peserta 1 bayar & konfirmasi -> dapat payment_id, booking_code, qr_ticket_code
+	seats := 1
+	p1Body, _ := json.Marshal(CreateOpenTripPaymentRequest{
+		UserID:           "usr-etkt-1",
+		FullName:         "Andi Tiket",
+		PhoneNumber:      "6281211112222",
+		EmergencyContact: "Ayah (081233334444)",
+		Seats:            &seats,
+		PaymentMethod:    PaymentMethodQRIS,
+	})
+	p1Req := httptest.NewRequest(http.MethodPost, "/api/v1/community/shared-trips/st-001/payments", bytes.NewReader(p1Body))
+	p1Req.Header.Set("Content-Type", "application/json")
+	p1W := httptest.NewRecorder()
+	r.ServeHTTP(p1W, p1Req)
+	if p1W.Code != http.StatusCreated {
+		t.Fatalf("Expected 201 p1 create payment, got %d: %s", p1W.Code, p1W.Body.String())
+	}
+	var p1Resp common.ResponseStandar
+	_ = json.Unmarshal(p1W.Body.Bytes(), &p1Resp)
+	p1Pay := p1Resp.Data.(map[string]interface{})["payment"].(map[string]interface{})
+	p1PayID := p1Pay["id"].(string)
+	p1BookingCode := p1Pay["booking_code"].(string)
+
+	c1Body, _ := json.Marshal(ConfirmOpenTripPaymentRequest{UserID: "usr-etkt-1"})
+	c1Req := httptest.NewRequest(http.MethodPost, "/api/v1/community/shared-trips/st-001/payments/"+p1PayID+"/confirm", bytes.NewReader(c1Body))
+	c1Req.Header.Set("Content-Type", "application/json")
+	c1W := httptest.NewRecorder()
+	r.ServeHTTP(c1W, c1Req)
+	if c1W.Code != http.StatusOK {
+		t.Fatalf("Expected 200 p1 confirm, got %d: %s", c1W.Code, c1W.Body.String())
+	}
+
+	// 2. Cek GET /shared-trips/st-001 menyertakan payment_id & payment_status='ESCROW_LOCKED'
+	detReq := httptest.NewRequest(http.MethodGet, "/api/v1/community/shared-trips/st-001", nil)
+	detW := httptest.NewRecorder()
+	r.ServeHTTP(detW, detReq)
+	if detW.Code != http.StatusOK {
+		t.Fatalf("Expected 200 detail, got %d: %s", detW.Code, detW.Body.String())
+	}
+	var detResp common.ResponseStandar
+	_ = json.Unmarshal(detW.Body.Bytes(), &detResp)
+	parts := detResp.Data.(map[string]interface{})["participants"].([]interface{})
+	if len(parts) != 1 {
+		t.Fatalf("Expected 1 participant, got %d", len(parts))
+	}
+	part0 := parts[0].(map[string]interface{})
+	if part0["payment_id"] != p1PayID || part0["payment_status"] != PaymentStatusEscrowLocked {
+		t.Fatalf("Expected payment_id=%s status=ESCROW_LOCKED, got %+v", p1PayID, part0)
+	}
+
+	// 3. Host memvalidasi E-Tiket memakai booking_code (case-insensitive) -> RELEASED
+	redBody, _ := json.Marshal(RedeemOpenTripEscrowRequest{
+		UserID:       "usr-002",
+		QRTicketCode: strings.ToLower(p1BookingCode),
+	})
+	redReq := httptest.NewRequest(http.MethodPost, "/api/v1/community/shared-trips/st-001/payments/"+p1PayID+"/redeem", bytes.NewReader(redBody))
+	redReq.Header.Set("Content-Type", "application/json")
+	redW := httptest.NewRecorder()
+	r.ServeHTTP(redW, redReq)
+	if redW.Code != http.StatusOK {
+		t.Fatalf("Expected 200 redeem via booking_code, got %d: %s", redW.Code, redW.Body.String())
+	}
+
+	// 4. Peserta 2 bayar lalu REFUND -> user_payments tetap menyertakan REFUNDED, tetapi joined_trip_ids TIDAK menyertakan st-001
+	p2Body, _ := json.Marshal(CreateOpenTripPaymentRequest{
+		UserID:           "usr-etkt-2",
+		FullName:         "Rina Refund",
+		PhoneNumber:      "6281255556666",
+		EmergencyContact: "Ibu (081277778888)",
+		Seats:            &seats,
+		PaymentMethod:    PaymentMethodWisgoPay,
+	})
+	p2Req := httptest.NewRequest(http.MethodPost, "/api/v1/community/shared-trips/st-001/payments", bytes.NewReader(p2Body))
+	p2Req.Header.Set("Content-Type", "application/json")
+	p2W := httptest.NewRecorder()
+	r.ServeHTTP(p2W, p2Req)
+	var p2Resp common.ResponseStandar
+	_ = json.Unmarshal(p2W.Body.Bytes(), &p2Resp)
+	p2PayID := p2Resp.Data.(map[string]interface{})["payment"].(map[string]interface{})["id"].(string)
+
+	c2Body, _ := json.Marshal(ConfirmOpenTripPaymentRequest{UserID: "usr-etkt-2"})
+	c2Req := httptest.NewRequest(http.MethodPost, "/api/v1/community/shared-trips/st-001/payments/"+p2PayID+"/confirm", bytes.NewReader(c2Body))
+	c2Req.Header.Set("Content-Type", "application/json")
+	c2W := httptest.NewRecorder()
+	r.ServeHTTP(c2W, c2Req)
+	if c2W.Code != http.StatusOK {
+		t.Fatalf("Expected 200 p2 confirm, got %d: %s", c2W.Code, c2W.Body.String())
+	}
+
+	refBody, _ := json.Marshal(RefundOpenTripPaymentRequest{UserID: "usr-etkt-2", Reason: "Ada keperluan mendadak"})
+	refReq := httptest.NewRequest(http.MethodPost, "/api/v1/community/shared-trips/st-001/payments/"+p2PayID+"/refund", bytes.NewReader(refBody))
+	refReq.Header.Set("Content-Type", "application/json")
+	refW := httptest.NewRecorder()
+	r.ServeHTTP(refW, refReq)
+	if refW.Code != http.StatusOK {
+		t.Fatalf("Expected 200 refund, got %d: %s", refW.Code, refW.Body.String())
+	}
+
+	feed2Req := httptest.NewRequest(http.MethodGet, "/api/v1/community/shared-trips?user_id=usr-etkt-2", nil)
+	feed2W := httptest.NewRecorder()
+	r.ServeHTTP(feed2W, feed2Req)
+	var feed2Resp common.ResponseStandar
+	_ = json.Unmarshal(feed2W.Body.Bytes(), &feed2Resp)
+	f2Data := feed2Resp.Data.(map[string]interface{})
+	joined2 := f2Data["joined_trip_ids"].([]interface{})
+	payments2 := f2Data["user_payments"].([]interface{})
+	refunded2 := f2Data["refunded_payments"].([]interface{})
+	if len(joined2) != 0 {
+		t.Fatalf("Expected refunded user NOT in joined_trip_ids, got %+v", joined2)
+	}
+	if len(payments2) != 0 {
+		t.Fatalf("Expected active user_payments [] after refund (backward compatible), got %+v", payments2)
+	}
+	if len(refunded2) != 1 || refunded2[0].(map[string]interface{})["status"] != PaymentStatusRefunded {
+		t.Fatalf("Expected 1 REFUNDED payment in refunded_payments history, got %+v", refunded2)
 	}
 }
 
