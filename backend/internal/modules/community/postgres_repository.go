@@ -1243,16 +1243,52 @@ func scanOpenTripPayment(s sqlScanner) (models.OpenTripPayment, error) {
 	return p, nil
 }
 
+// ponytail: scans user's active ESCROW_LOCKED & approved-hosted trips in Go (typically <10 rows); push range math to SQL if a user holds 1000+ concurrent trips.
+func (r *postgresRepository) checkPostgresUserTripOverlap(q sqlQueryer, userID, targetTripID string, targetDep time.Time, targetDur string) error {
+	if targetDep.IsZero() {
+		return nil
+	}
+	rows, err := q.Query(`
+		SELECT t.title, t.departure_date, COALESCE(t.duration, ''), FALSE AS as_host
+		FROM open_trip_payments p
+		INNER JOIN open_trips t ON t.id = p.trip_id
+		WHERE p.user_id = $1 AND p.trip_id <> $2 AND p.status = $3
+		UNION ALL
+		SELECT t.title, t.departure_date, COALESCE(t.duration, ''), TRUE AS as_host
+		FROM open_trips t
+		WHERE t.user_id = $1 AND t.id <> $2 AND COALESCE(t.verification_status, 'APPROVED') IN ('', 'APPROVED');
+	`, userID, targetTripID, PaymentStatusEscrowLocked)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var candTitle, candDur string
+		var candDep time.Time
+		var asHost bool
+		if scanErr := rows.Scan(&candTitle, &candDep, &candDur, &asHost); scanErr != nil {
+			continue
+		}
+		if tripsOverlapWIB(targetDep, targetDur, candDep, candDur) {
+			return overlapTripError(candTitle, candDep, asHost)
+		}
+	}
+	return rows.Err()
+}
+
 func (r *postgresRepository) CreateOpenTripPayment(tripID string, payment models.OpenTripPayment) (*models.OpenTripPayment, error) {
 	var ownerID string
 	var availableSeats int
 	var costPerPerson float64
 	var verificationStatus string
+	var departureDate time.Time
+	var duration string
 	err := r.db.QueryRow(`
-		SELECT user_id, available_seats, cost_per_person, COALESCE(verification_status, 'APPROVED')
+		SELECT user_id, available_seats, cost_per_person, COALESCE(verification_status, 'APPROVED'), departure_date, COALESCE(duration, '')
 		FROM open_trips
 		WHERE id = $1;
-	`, tripID).Scan(&ownerID, &availableSeats, &costPerPerson, &verificationStatus)
+	`, tripID).Scan(&ownerID, &availableSeats, &costPerPerson, &verificationStatus, &departureDate, &duration)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrSharedTripNotFound
@@ -1277,6 +1313,10 @@ func (r *postgresRepository) CreateOpenTripPayment(tripID string, payment models
 		return nil, ErrAlreadyJoined
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+
+	if err := r.checkPostgresUserTripOverlap(r.db, payment.UserID, tripID, departureDate, duration); err != nil {
 		return nil, err
 	}
 
@@ -1386,12 +1426,14 @@ func (r *postgresRepository) ConfirmOpenTripPayment(tripID, paymentID, userID st
 
 	var availableSeats int
 	var verificationStatus string
+	var departureDate time.Time
+	var duration string
 	err = tx.QueryRow(`
-		SELECT available_seats, COALESCE(verification_status, 'APPROVED')
+		SELECT available_seats, COALESCE(verification_status, 'APPROVED'), departure_date, COALESCE(duration, '')
 		FROM open_trips
 		WHERE id = $1
 		FOR UPDATE;
-	`, tripID).Scan(&availableSeats, &verificationStatus)
+	`, tripID).Scan(&availableSeats, &verificationStatus, &departureDate, &duration)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, nil, ErrSharedTripNotFound
@@ -1400,6 +1442,9 @@ func (r *postgresRepository) ConfirmOpenTripPayment(tripID, paymentID, userID st
 	}
 	if !isTripApproved(verificationStatus) {
 		return nil, nil, ErrTripNotApproved
+	}
+	if err := r.checkPostgresUserTripOverlap(tx, userID, tripID, departureDate, duration); err != nil {
+		return nil, nil, err
 	}
 
 	p, err := scanOpenTripPayment(tx.QueryRow(`
