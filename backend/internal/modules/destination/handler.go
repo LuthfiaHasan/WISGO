@@ -1551,8 +1551,6 @@ func (h *Handler) PostSubmitClosureReport(c *gin.Context) {
 		req.Description = strings.TrimSpace(c.PostForm("description"))
 		req.PhotoEvidenceURL = strings.TrimSpace(c.PostForm("photo_evidence_url"))
 		req.EvidencePhoto = strings.TrimSpace(c.PostForm("evidence_photo"))
-		req.VideoEvidenceURL = strings.TrimSpace(c.PostForm("video_evidence_url"))
-		req.EvidenceVideo = strings.TrimSpace(c.PostForm("evidence_video"))
 		req.IncidentDate = strings.TrimSpace(c.PostForm("incident_date"))
 		if v, err := strconv.ParseFloat(c.PostForm("latitude"), 64); err == nil {
 			req.Latitude = v
@@ -1564,34 +1562,18 @@ func (h *Handler) PostSubmitClosureReport(c *gin.Context) {
 			req.IsPermanent = p
 		}
 
-		// Simpan file bukti foto asli bila dikirim lewat multipart 'photo'
+		// Simpan file bukti foto asli bila dikirim lewat multipart 'photo' (khusus foto <= 5 MB)
 		if photoHeader, err := c.FormFile("photo"); err == nil && photoHeader != nil {
 			if f, openErr := photoHeader.Open(); openErr == nil {
-				rawBytes, readErr := io.ReadAll(io.LimitReader(f, (10<<20)+1))
+				rawBytes, readErr := io.ReadAll(io.LimitReader(f, (5<<20)+1))
 				_ = f.Close()
 				if readErr == nil && len(rawBytes) > 0 {
-					savedURL, saveErr := SaveClosureEvidenceFile(rawBytes, photoHeader.Filename, photoHeader.Header.Get("Content-Type"), false)
+					savedURL, saveErr := SaveClosureEvidenceFile(rawBytes, photoHeader.Filename, photoHeader.Header.Get("Content-Type"))
 					if saveErr != nil {
 						c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": saveErr.Error()})
 						return
 					}
 					req.PhotoEvidenceURL = savedURL
-				}
-			}
-		}
-
-		// Simpan file bukti video asli bila dikirim lewat multipart 'video'
-		if videoHeader, err := c.FormFile("video"); err == nil && videoHeader != nil {
-			if f, openErr := videoHeader.Open(); openErr == nil {
-				rawBytes, readErr := io.ReadAll(io.LimitReader(f, (25<<20)+1))
-				_ = f.Close()
-				if readErr == nil && len(rawBytes) > 0 {
-					savedURL, saveErr := SaveClosureEvidenceFile(rawBytes, videoHeader.Filename, videoHeader.Header.Get("Content-Type"), true)
-					if saveErr != nil {
-						c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": saveErr.Error()})
-						return
-					}
-					req.VideoEvidenceURL = savedURL
 				}
 			}
 		}

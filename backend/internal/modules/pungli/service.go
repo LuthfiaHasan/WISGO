@@ -24,7 +24,7 @@ import (
 type Service interface {
 	ResolveSmartQR(qrCode string) (*SmartQRResolutionResponse, error)
 	GetCrimeCategories() ([]CrimeCategoryOption, []CrimeSeverityOption, []string)
-	SaveCrimeMediaEvidence(rawBytes []byte, originalName, contentType string, isVideo bool) (string, error)
+	SaveCrimeMediaEvidence(rawBytes []byte, originalName, contentType string) (string, error)
 	SubmitPungliReport(req CreateCrimeReportRequest, uploadFormat string) (*CreateCrimeReportResponse, error)
 	SubmitCrimeReport(req CreateCrimeReportRequest, uploadFormat string) (*CreateCrimeReportResponse, error)
 	GetPungliReports(statusFilter string) []models.CrimeReport
@@ -204,34 +204,22 @@ func maskReporterContact(raw string) string {
 	return s[:4] + "****" + s[len(s)-2:]
 }
 
-// SaveCrimeMediaEvidence memvalidasi magic bytes, mengompresi foto tajam (anti-burik, hapus EXIF & polyglot)
-// atau memvalidasi video (<=25MB), lalu menyimpannya ke ./uploads/crime-evidence/
-func (s *service) SaveCrimeMediaEvidence(rawBytes []byte, originalName, contentType string, isVideo bool) (string, error) {
-	var (
-		finalBytes []byte
-		ext        string
-		err        error
+// SaveCrimeMediaEvidence memvalidasi magic bytes & mengompresi foto tajam (anti-burik, hapus EXIF & polyglot, <=5MB),
+// lalu menyimpannya ke ./uploads/crime-evidence/
+func (s *service) SaveCrimeMediaEvidence(rawBytes []byte, originalName, contentType string) (string, error) {
+	finalBytes, _, ext, _, _, err := common.ValidateAndCompressPhoto(
+		rawBytes,
+		common.DefaultMaxPhotoBytes,
+		common.DefaultMaxPhotoEdgePx,
+		common.DefaultPhotoJPEGQuality,
 	)
-	if isVideo {
-		_, ext, err = common.ValidateVideoUpload(rawBytes, common.DefaultMaxVideoBytes)
-		if err != nil {
-			return "", err
-		}
-		finalBytes = rawBytes
-	} else {
-		finalBytes, _, ext, _, _, err = common.ValidateAndCompressPhoto(rawBytes, common.DefaultMaxPhotoBytes, common.DefaultMaxPhotoEdgePx, common.DefaultPhotoJPEGQuality)
-		if err != nil {
-			return "", err
-		}
+	if err != nil {
+		return "", err
 	}
 
 	randBuf := make([]byte, 6)
 	_, _ = rand.Read(randBuf)
-	prefix := "crime-photo"
-	if isVideo {
-		prefix = "crime-video"
-	}
-	fileName := fmt.Sprintf("%s-%d-%s%s", prefix, time.Now().Unix(), hex.EncodeToString(randBuf), ext)
+	fileName := fmt.Sprintf("crime-photo-%d-%s%s", time.Now().Unix(), hex.EncodeToString(randBuf), ext)
 	uploadDir := filepath.Join("uploads", "crime-evidence")
 	if err := os.MkdirAll(uploadDir, 0o755); err != nil {
 		return "", fmt.Errorf("gagal menyiapkan folder bukti kejahatan: %w", err)
@@ -242,15 +230,12 @@ func (s *service) SaveCrimeMediaEvidence(rawBytes []byte, originalName, contentT
 	return "/uploads/crime-evidence/" + fileName, nil
 }
 
-func (s *service) saveBase64Evidence(raw string, isVideo bool) (string, error) {
+func (s *service) saveBase64Evidence(raw string) (string, error) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
 		return "", fmt.Errorf("data base64 kosong")
 	}
 	mimeType := "image/jpeg"
-	if isVideo {
-		mimeType = "video/mp4"
-	}
 	payload := trimmed
 	if strings.HasPrefix(trimmed, "data:") {
 		parts := strings.SplitN(trimmed, ",", 2)
@@ -261,10 +246,6 @@ func (s *service) saveBase64Evidence(raw string, isVideo bool) (string, error) {
 				mimeType = "image/png"
 			} else if strings.Contains(header, "image/webp") {
 				mimeType = "image/webp"
-			} else if strings.Contains(header, "video/webm") {
-				mimeType = "video/webm"
-			} else if strings.Contains(header, "video/quicktime") {
-				mimeType = "video/quicktime"
 			}
 		}
 	}
@@ -275,7 +256,7 @@ func (s *service) saveBase64Evidence(raw string, isVideo bool) (string, error) {
 			return "", err
 		}
 	}
-	return s.SaveCrimeMediaEvidence(decoded, "", mimeType, isVideo)
+	return s.SaveCrimeMediaEvidence(decoded, "", mimeType)
 }
 
 func (s *service) ResolveSmartQR(qrCode string) (*SmartQRResolutionResponse, error) {
@@ -348,9 +329,6 @@ func (s *service) SubmitCrimeReport(req CreateCrimeReportRequest, uploadFormat s
 	if strings.TrimSpace(req.PhotoEvidence) == "" && strings.TrimSpace(req.PhotoEvidenceURL) != "" {
 		req.PhotoEvidence = strings.TrimSpace(req.PhotoEvidenceURL)
 	}
-	if strings.TrimSpace(req.VideoEvidence) == "" && strings.TrimSpace(req.VideoEvidenceURL) != "" {
-		req.VideoEvidence = strings.TrimSpace(req.VideoEvidenceURL)
-	}
 	if facilityType != "" && strings.TrimSpace(req.LocationDetail) == "" {
 		req.LocationDetail = facilityType
 	}
@@ -391,16 +369,11 @@ func (s *service) SubmitCrimeReport(req CreateCrimeReportRequest, uploadFormat s
 		reporterName = "Wisatawan Anonim"
 	}
 
-	// Proses upload base64 inline untuk foto & video bukti jika ada
+	// Proses upload base64 inline untuk foto bukti jika ada
 	if strings.TrimSpace(req.PhotoBase64) != "" {
-		if savedURL, err := s.saveBase64Evidence(req.PhotoBase64, false); err == nil {
+		if savedURL, err := s.saveBase64Evidence(req.PhotoBase64); err == nil {
 			req.PhotoEvidence = savedURL
 			uploadFormat = "base64"
-		}
-	}
-	if strings.TrimSpace(req.VideoBase64) != "" {
-		if savedURL, err := s.saveBase64Evidence(req.VideoBase64, true); err == nil {
-			req.VideoEvidence = savedURL
 		}
 	}
 
@@ -483,7 +456,6 @@ func (s *service) SubmitCrimeReport(req CreateCrimeReportRequest, uploadFormat s
 		OfficialPerdaPriceIDR: officialPrice,
 		OverchargeAmountIDR:   overcharge,
 		PhotoEvidence:         strings.TrimSpace(req.PhotoEvidence),
-		VideoEvidence:         strings.TrimSpace(req.VideoEvidence),
 		UploadFormat:          uploadFormat,
 		Latitude:              req.Latitude,
 		Longitude:             req.Longitude,

@@ -165,10 +165,6 @@ func (h *Handler) PostReportCrime(c *gin.Context) {
 		if strings.TrimSpace(req.PhotoEvidence) == "" {
 			req.PhotoEvidence = c.PostForm("photo_evidence_url")
 		}
-		req.VideoEvidence = c.PostForm("video_evidence")
-		if strings.TrimSpace(req.VideoEvidence) == "" {
-			req.VideoEvidence = c.PostForm("video_evidence_url")
-		}
 		req.Description = c.PostForm("description")
 		req.AssignedAuthority = c.PostForm("assigned_authority")
 
@@ -192,42 +188,22 @@ func (h *Handler) PostReportCrime(c *gin.Context) {
 		}
 		uploadFormat = "multipart"
 
-		// Simpan file bukti foto nyata bila dilampirkan (field 'photo' atau 'photo_file')
+		// Simpan file bukti foto nyata bila dilampirkan (field 'photo' atau 'photo_file', khusus foto <= 5 MB)
 		photoHeader, err := c.FormFile("photo")
 		if err != nil {
 			photoHeader, err = c.FormFile("photo_file")
 		}
 		if err == nil && photoHeader != nil {
 			if f, openErr := photoHeader.Open(); openErr == nil {
-				rawBytes, readErr := io.ReadAll(io.LimitReader(f, (10<<20)+1))
+				rawBytes, readErr := io.ReadAll(io.LimitReader(f, (5<<20)+1))
 				_ = f.Close()
 				if readErr == nil && len(rawBytes) > 0 {
-					savedURL, saveErr := h.service.SaveCrimeMediaEvidence(rawBytes, photoHeader.Filename, photoHeader.Header.Get("Content-Type"), false)
+					savedURL, saveErr := h.service.SaveCrimeMediaEvidence(rawBytes, photoHeader.Filename, photoHeader.Header.Get("Content-Type"))
 					if saveErr != nil {
 						c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": saveErr.Error()})
 						return
 					}
 					req.PhotoEvidence = savedURL
-				}
-			}
-		}
-
-		// Simpan file bukti video nyata bila dilampirkan (field 'video' atau 'video_file')
-		videoHeader, err := c.FormFile("video")
-		if err != nil {
-			videoHeader, err = c.FormFile("video_file")
-		}
-		if err == nil && videoHeader != nil {
-			if f, openErr := videoHeader.Open(); openErr == nil {
-				rawBytes, readErr := io.ReadAll(io.LimitReader(f, (25<<20)+1))
-				_ = f.Close()
-				if readErr == nil && len(rawBytes) > 0 {
-					savedURL, saveErr := h.service.SaveCrimeMediaEvidence(rawBytes, videoHeader.Filename, videoHeader.Header.Get("Content-Type"), true)
-					if saveErr != nil {
-						c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": saveErr.Error()})
-						return
-					}
-					req.VideoEvidence = savedURL
 				}
 			}
 		}

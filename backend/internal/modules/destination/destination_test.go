@@ -929,8 +929,6 @@ func TestDestinationSuite(t *testing.T) {
 		_ = mw.WriteField("description", "Jembatan akses trekking Nyarai terputus akibat banjir bandang hulu sungai.")
 		pf, _ := mw.CreateFormFile("photo", "nyarai-galodo.png")
 		_, _ = pf.Write(pngBuf.Bytes())
-		vf, _ := mw.CreateFormFile("video", "nyarai-galodo.mp4")
-		_, _ = vf.Write([]byte{0x00, 0x00, 0x00, 0x18, 'f', 't', 'y', 'p', 'm', 'p', '4', '2'})
 		_ = mw.Close()
 
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/destinations/nyarai-terpencil/report-closed", &mpBody)
@@ -946,13 +944,11 @@ func TestDestinationSuite(t *testing.T) {
 		}
 		_ = json.Unmarshal(rec.Body.Bytes(), &res)
 		if !strings.HasPrefix(res.ClosureReport.PhotoEvidenceURL, "/uploads/closure-evidence/") ||
-			!strings.HasPrefix(res.ClosureReport.VideoEvidenceURL, "/uploads/closure-evidence/") ||
 			res.ClosureReport.IncidentDate != "2026-12-02" {
 			t.Fatalf("unexpected multipart closure report payload: %+v", res.ClosureReport)
 		}
 		t.Cleanup(func() {
 			_ = os.Remove(filepath.FromSlash(strings.TrimPrefix(res.ClosureReport.PhotoEvidenceURL, "/")))
-			_ = os.Remove(filepath.FromSlash(strings.TrimPrefix(res.ClosureReport.VideoEvidenceURL, "/")))
 		})
 
 		// Verifikasi alias field model Dart ClosureReport (destination_title, region, category, reporter_contact, evidence_photo)

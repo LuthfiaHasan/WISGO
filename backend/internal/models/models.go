@@ -346,7 +346,6 @@ type CrimeReport struct {
 	OfficialPerdaPriceIDR float64   `json:"official_perda_price_idr"`
 	OverchargeAmountIDR   float64   `json:"overcharge_amount_idr"`
 	PhotoEvidence         string    `json:"photo_evidence"`
-	VideoEvidence         string    `json:"video_evidence,omitempty"`
 	UploadFormat          string    `json:"upload_format,omitempty"` // url, base64, multipart
 	Latitude              float64   `json:"latitude"`
 	Longitude             float64   `json:"longitude"`
@@ -1329,7 +1328,6 @@ type DestinationClosureReport struct {
 	ClosureReason    string     `json:"closure_reason"` // GALODO | BANJIR | LONGSOR | TUTUP_PERMANEN | RUSAK_BERAT | LAINNYA
 	Description      string     `json:"description"`
 	PhotoEvidenceURL string     `json:"photo_evidence_url,omitempty"`
-	VideoEvidenceURL string     `json:"video_evidence_url,omitempty"`
 	IncidentDate     string     `json:"incident_date,omitempty"`
 	Latitude         float64    `json:"latitude"`
 	Longitude        float64    `json:"longitude"`
