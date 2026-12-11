@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../../core/localization/app_locale.dart';
 import '../../../../core/models/user_profile.dart';
+import '../../../../core/security/input_security.dart';
 import '../../../../core/services/api_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/wisgo_logo.dart';
@@ -152,15 +153,31 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
 
   Future<void> _saveAndContinue() async {
     if (_isSaving) return;
-    final name = _nameController.text.trim();
+    final name = InputSecurity.sanitizePlainText(
+      _nameController.text,
+      maxLength: 100,
+    );
     if (name.isEmpty) {
       setState(() => _errorText = 'Nama lengkap wajib diisi agar tampil di Profil & Trip Go.');
       return;
     }
 
-    final resolvedOrigin = '${_selectedCity.name}, ${_selectedProvince.name}';
-    final resolvedEmail = _emailController.text.trim();
-    final resolvedEmergencyName = _emergencyNameController.text.trim();
+    final resolvedOrigin = InputSecurity.sanitizePlainText(
+      '${_selectedCity.name}, ${_selectedProvince.name}',
+      maxLength: 120,
+    );
+    final resolvedEmail = InputSecurity.sanitizePlainText(
+      _emailController.text,
+      maxLength: 254,
+    );
+    if (resolvedEmail.isNotEmpty && !InputSecurity.isValidEmail(resolvedEmail)) {
+      setState(() => _errorText = 'Format alamat email tidak valid.');
+      return;
+    }
+    final resolvedEmergencyName = InputSecurity.sanitizePlainText(
+      _emergencyNameController.text,
+      maxLength: 100,
+    );
     final formattedEmergencyPhone = formatIndonesianPhone(
       _emergencyPhoneDigitsController.text.trim(),
       allowEmpty: true,

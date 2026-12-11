@@ -9352,8 +9352,9 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                   deletionDaysRemaining:
                       AuthSession.instance.deletionDaysRemaining,
                   onConfirmLogout: () {
-                    ApiService.logout();
-                    AuthSession.instance.setGuestMode();
+                    unawaited(
+                      AuthSession.instance.logoutFromServer(allDevices: false),
+                    );
                     setState(() {
                       _activeTabIndex = 0;
                       _isGuestMode = true;
@@ -9386,6 +9387,70 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                                 AppLocale.tr(
                                   'Berhasil keluar dari akun. Anda kini dalam Mode Tamu.',
                                   'Successfully signed out. You are now in Guest Mode.',
+                                ),
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.cream,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            const Text(
+                              'WISGO',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0.8,
+                                color: AppColors.sage,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const LoginScreen(),
+                      ),
+                    );
+                  },
+                  onConfirmLogoutAllDevices: () {
+                    unawaited(
+                      AuthSession.instance.logoutFromServer(allDevices: true),
+                    );
+                    setState(() {
+                      _activeTabIndex = 0;
+                      _isGuestMode = true;
+                      _profileName = 'Tamu (Guest)';
+                      _profilePhone = '';
+                      _profileRole = 'Mode Tamu';
+                      _profileOrigin = 'Sumatera Barat';
+                      _joinedOpenTripIds.clear();
+                    });
+                    if (!mounted) return;
+                    ScaffoldMessenger.of(context).clearSnackBars();
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        backgroundColor: AppColors.ink,
+                        behavior: SnackBarBehavior.floating,
+                        duration: const Duration(seconds: 3),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        content: Row(
+                          children: [
+                            const Icon(
+                              Icons.verified_user_outlined,
+                              color: AppColors.sage,
+                              size: 20,
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text(
+                                AppLocale.tr(
+                                  'Berhasil keluar dari seluruh perangkat. Semua sesi aktif telah dicabut.',
+                                  'Signed out from all devices. Every active session has been revoked.',
                                 ),
                                 style: const TextStyle(
                                   fontSize: 13,

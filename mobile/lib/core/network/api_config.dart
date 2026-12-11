@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import '../models/user_profile.dart';
 
@@ -14,8 +15,9 @@ class ApiConfig {
   static String baseUrl = _envBaseUrl.isNotEmpty
       ? _envBaseUrl
       : 'http://localhost:8080/api/v1';
-  // Opsional: tambah preset WiFi kantor di sebelah useLocalhost()
+  // Preset WiFi lokal hanya aktif pada mode debug (diblokir di build rilis)
   static void useOfficeWifi() {
+    if (!kDebugMode) return;
     baseUrl = 'http://192.168.100.33:8080/api/v1';
   }
 
@@ -32,11 +34,86 @@ class ApiConfig {
   /// Notifier reaktif native untuk mendengarkan perubahan status sesi pengguna
   static final ValueNotifier<UserProfile?> authNotifier = ValueNotifier<UserProfile?>(null);
 
+  /// Callback opsional yang dipicu otomatis saat server menolak sesi (HTTP 401)
+  static VoidCallback? onSessionExpired;
+  static bool _handlingSessionExpired = false;
+
+  /// Cek apakah token merupakan token palsu/tiruan lokal yang wajib ditolak
+  static bool isRejectedFakeToken(String? token) {
+    final trimmed = token?.trim() ?? '';
+    if (trimmed.isEmpty) return true;
+    const forbiddenPrefixes = <String>[
+      'wisgo-otp-session-',
+      'wisgo_sig_',
+      'rancakin_sig_',
+      'wisgo-komando-sig',
+    ];
+    for (final prefix in forbiddenPrefixes) {
+      if (trimmed.startsWith(prefix)) return true;
+    }
+    final parts = trimmed.split('.');
+    if (parts.length == 3) {
+      for (final prefix in forbiddenPrefixes) {
+        if (parts[2].startsWith(prefix)) return true;
+      }
+    }
+    return false;
+  }
+
+  /// Validasi struktur JWT bertanda tangan asli (header.payload.signature >= 32 char)
+  static bool isValidSignedJwt(String? token) {
+    final trimmed = token?.trim() ?? '';
+    if (isRejectedFakeToken(trimmed)) return false;
+    final parts = trimmed.split('.');
+    if (parts.length != 3) return false;
+    if (parts[0].isEmpty || parts[1].isEmpty || parts[2].length < 32) {
+      return false;
+    }
+    return true;
+  }
+
+  /// Cek klaim kedaluwarsa (`exp`) pada payload JWT jika token berbentuk JWT 3 segmen
+  static bool isJwtExpired(String? token, {DateTime? now}) {
+    final trimmed = token?.trim() ?? '';
+    final parts = trimmed.split('.');
+    if (parts.length != 3) return false;
+    try {
+      final normalized = base64Url.normalize(parts[1]);
+      final decoded = utf8.decode(base64Url.decode(normalized));
+      final payload = jsonDecode(decoded);
+      if (payload is Map<String, dynamic>) {
+        final exp = payload['exp'];
+        if (exp is num) {
+          final currentMs = (now ?? DateTime.now()).millisecondsSinceEpoch;
+          return currentMs >= exp.toInt() * 1000;
+        }
+      }
+    } catch (_) {
+      return false;
+    }
+    return false;
+  }
+
+  /// Pemicu terpusat ketika server mengembalikan 401 Unauthorized pada sesi aktif
+  static void notifySessionExpired() {
+    if (_handlingSessionExpired) return;
+    _handlingSessionExpired = true;
+    try {
+      clearAuth();
+      onSessionExpired?.call();
+    } finally {
+      _handlingSessionExpired = false;
+    }
+  }
+
   /// Pembaruan sesi terpadu secara atomik untuk mencegah desinkronisasi UI
   static void setAuthSession({required String? token, UserProfile? user}) {
-    authToken = token;
-    currentUser = user;
-    authNotifier.value = user;
+    final sanitizedToken = (token != null && !isRejectedFakeToken(token))
+        ? token.trim()
+        : null;
+    authToken = sanitizedToken;
+    currentUser = sanitizedToken != null ? user : null;
+    authNotifier.value = currentUser;
   }
 
   /// Ubah Base URL secara dinamis ke server mana pun
@@ -96,8 +173,11 @@ class ApiConfig {
 
   /// Simpan atau hapus Token JWT
   static void setAuthToken(String? token) {
-    authToken = token;
-    if (token == null) {
+    final sanitized = (token != null && !isRejectedFakeToken(token))
+        ? token.trim()
+        : null;
+    authToken = sanitized;
+    if (sanitized == null) {
       currentUser = null;
       authNotifier.value = null;
     }
@@ -120,12 +200,21 @@ class ApiConfig {
     setAuthSession(token: null, user: null);
   }
 
-  /// Cek apakah pengguna saat ini sudah terautentikasi
-  static bool get isAuthenticated => authToken != null && authToken!.isNotEmpty;
+  /// Cek apakah pengguna saat ini sudah terautentikasi dengan token valid
+  static bool get isAuthenticated =>
+      authToken != null &&
+      authToken!.isNotEmpty &&
+      !isRejectedFakeToken(authToken);
 
-  // Helper Getters untuk data wisatawan aktif
-  static String get currentUserId => currentUser?.id.isNotEmpty == true ? currentUser!.id : 'usr-001';
-  static String get currentUserPhone => currentUser?.phoneNumber ?? '';
-  static String get currentUserName => currentUser?.fullName ?? 'Tamu (Guest)';
-  static String get currentUserRole => currentUser?.role ?? 'tourist';
+  // Helper Getters untuk data wisatawan aktif (kosong saat Mode Tamu, tanpa fallback 'usr-001')
+  static String get currentUserId =>
+      isAuthenticated && (currentUser?.id.isNotEmpty ?? false)
+          ? currentUser!.id
+          : '';
+  static String get currentUserPhone => isAuthenticated ? (currentUser?.phoneNumber ?? '') : '';
+  static String get currentUserName =>
+      isAuthenticated && (currentUser?.fullName.isNotEmpty ?? false)
+          ? currentUser!.fullName
+          : 'Tamu (Guest)';
+  static String get currentUserRole => isAuthenticated ? (currentUser?.role ?? 'tourist') : 'guest';
 }

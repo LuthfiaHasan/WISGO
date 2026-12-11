@@ -63,7 +63,19 @@ class _MobileLembah3DWebViewState extends State<_MobileLembah3DWebView> {
           await rootBundle.loadString('assets/html/lembah_nusantara_3d.html');
       final controller = WebViewController()
         ..setJavaScriptMode(JavaScriptMode.unrestricted)
-        ..setBackgroundColor(Colors.transparent);
+        ..setBackgroundColor(Colors.transparent)
+        ..setNavigationDelegate(
+          NavigationDelegate(
+            onNavigationRequest: (request) {
+              final url = request.url.trim().toLowerCase();
+              if (url == 'about:blank' ||
+                  url.startsWith('https://cdn.jsdelivr.net/')) {
+                return NavigationDecision.navigate;
+              }
+              return NavigationDecision.prevent;
+            },
+          ),
+        );
 
       await controller.loadHtmlString(
         htmlContent,

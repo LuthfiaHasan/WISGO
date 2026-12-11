@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:rancakin_mobile/core/security/input_security.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/wisgo_destination_image.dart';
 import '../models/destination_model.dart';
@@ -286,22 +287,15 @@ class _SumbarNewsDetailScreenState extends State<SumbarNewsDetailScreen> {
     final rawUrl = widget.article.sourceUrl.trim().isNotEmpty
         ? widget.article.sourceUrl.trim()
         : 'https://sumbar.antaranews.com/';
-    final uri = Uri.tryParse(rawUrl);
-    if (uri == null) return;
-
-    try {
-      final launched = await launchUrl(
-        uri,
-        mode: LaunchMode.externalApplication,
-      );
-      if (!launched) {
-        await launchUrl(uri, mode: LaunchMode.platformDefault);
-      }
-    } catch (_) {
+    final safeUri = InputSecurity.parseSafeExternalUri(
+      rawUrl,
+      allowedSchemes: const {'https', 'http'},
+    );
+    if (safeUri == null) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Tidak dapat membuka tautan: $rawUrl'),
+          content: const Text('Tautan berita tidak valid atau diblokir demi keamanan.'),
           backgroundColor: AppColors.terracotta,
           behavior: SnackBarBehavior.floating,
           shape: RoundedRectangleBorder(
@@ -309,6 +303,32 @@ class _SumbarNewsDetailScreenState extends State<SumbarNewsDetailScreen> {
           ),
         ),
       );
+      return;
+    }
+
+    final launched = await InputSecurity.safeLaunchExternalUri(
+      safeUri,
+      mode: LaunchMode.externalApplication,
+      allowedSchemes: const {'https', 'http'},
+    );
+    if (!launched) {
+      final fallbackLaunched = await InputSecurity.safeLaunchExternalUri(
+        safeUri,
+        mode: LaunchMode.platformDefault,
+        allowedSchemes: const {'https', 'http'},
+      );
+      if (!fallbackLaunched && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: const Text('Tidak dapat membuka tautan berita saat ini.'),
+            backgroundColor: AppColors.terracotta,
+            behavior: SnackBarBehavior.floating,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+          ),
+        );
+      }
     }
   }
 
