@@ -6,6 +6,7 @@ import '../../../../core/models/user_profile.dart';
 import '../../../../core/network/api_config.dart';
 import '../../../../core/services/api_service.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/utils/photo_upload_helper.dart';
 import '../../services/auth_session.dart';
 import '../../services/indonesia_region_service.dart';
 import '../widgets/emergency_contact_card.dart';
@@ -300,17 +301,24 @@ class _EditProfileScreenState extends State<EditProfileScreen>
       final rawBytes = await picked.readAsBytes();
       if (!mounted) return;
 
-      // Validasi batas aman ukuran file sebelum crop (maks 5 MB raw -> crop ~200 KB)
-      if (rawBytes.lengthInBytes > 5 * 1024 * 1024) {
+      // Validasi format & kompresi otomatis (maks 5 MB seragam WISGO, termasuk Windows/Web)
+      final prepared = await preparePhotoForUpload(
+        rawBytes,
+        maxBytes: kMaxPhotoUploadBytes,
+        maxEdgePx: 1200,
+      );
+      if (!mounted) return;
+      if (!prepared.isSuccess) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             backgroundColor: AppColors.terracotta,
             behavior: SnackBarBehavior.floating,
             content: Text(
-              AppLocale.tr(
-                'Ukuran foto terlalu besar. Pilih foto maksimal 5 MB.',
-                'Photo is too large. Please choose a photo under 5 MB.',
-              ),
+              prepared.errorMessage ??
+                  AppLocale.tr(
+                    'Ukuran foto terlalu besar. Pilih foto maksimal 5 MB (JPG, PNG, atau WEBP).',
+                    'Photo is invalid or too large. Please choose a JPG, PNG, or WEBP photo under 5 MB.',
+                  ),
             ),
           ),
         );
@@ -319,7 +327,7 @@ class _EditProfileScreenState extends State<EditProfileScreen>
 
       final cropped = await ProfilePhotoCropDialog.show(
         context,
-        rawImageBytes: rawBytes,
+        rawImageBytes: prepared.bytes!,
       );
       if (cropped == null || !mounted) return;
 

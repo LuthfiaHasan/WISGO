@@ -74,4 +74,21 @@ func TestStorePublicPhotoAndExternalize(t *testing.T) {
 	if err != nil || unchanged != "https://cdn.wisgo.id/harau.jpg" {
 		t.Fatalf("expected URL unchanged, got %q (err=%v)", unchanged, err)
 	}
+
+	// Batas seragam 5 MB untuk foto reguler
+	if MaxPublicPhotoBytes != 5<<20 {
+		t.Fatalf("expected MaxPublicPhotoBytes=5MB, got %d", MaxPublicPhotoBytes)
+	}
+	if _, _, err := StorePublicPhoto("destinations", make([]byte, MaxPublicPhotoBytes+1)); !errors.Is(err, ErrPhotoTooLarge) || !strings.Contains(err.Error(), "5 MB") {
+		t.Fatalf("expected ErrPhotoTooLarge (5 MB), got %v", err)
+	}
+
+	// Panorama 360° batas 15 MB
+	panoURL, panoStorage, err := StorePanorama360Photo("scenes-360", pngBytes)
+	if err != nil || panoStorage != "local_public" || !strings.HasPrefix(panoURL, "/api/v1/uploads/scenes-360/") {
+		t.Fatalf("StorePanorama360Photo failed: url=%q storage=%q err=%v", panoURL, panoStorage, err)
+	}
+	if _, _, err := StorePanorama360Photo("scenes-360", make([]byte, MaxPanorama360Bytes+1)); !errors.Is(err, ErrPanoramaTooLarge) || !strings.Contains(err.Error(), "15 MB") {
+		t.Fatalf("expected ErrPanoramaTooLarge (15 MB), got %v", err)
+	}
 }

@@ -5,6 +5,7 @@ import 'package:image_picker/image_picker.dart';
 import '../../../../core/services/api_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_tokens.dart';
+import '../../../../core/utils/photo_upload_helper.dart';
 import '../../../../core/widgets/auth_guard_dialog.dart';
 import '../../../../core/widgets/wisgo_bottom_sheet_shell.dart';
 import '../../../../core/widgets/wisgo_button.dart';
@@ -92,9 +93,9 @@ class _AddReviewModalState extends State<AddReviewModal> {
           ? await widget.onPickPhoto!(source)
           : await _imagePicker.pickImage(
               source: source,
-              maxWidth: 1600,
-              maxHeight: 1600,
-              imageQuality: 88,
+              maxWidth: kDefaultPhotoMaxEdgePx.toDouble(),
+              maxHeight: kDefaultPhotoMaxEdgePx.toDouble(),
+              imageQuality: kDefaultPhotoQuality,
             );
       if (!mounted) return;
       if (file == null) {
@@ -104,24 +105,23 @@ class _AddReviewModalState extends State<AddReviewModal> {
 
       final bytes = await file.readAsBytes();
       if (!mounted) return;
-      if (bytes.isEmpty) {
+      final prepared = await preparePhotoForUpload(
+        bytes,
+        maxBytes: kMaxReviewPhotoBytes,
+      );
+      if (!mounted) return;
+      if (!prepared.isSuccess) {
         setState(() {
           _isPickingPhoto = false;
-          _photoError = 'File foto kosong. Silakan pilih foto lain.';
-        });
-        return;
-      }
-      if (bytes.length > kMaxReviewPhotoBytes) {
-        setState(() {
-          _isPickingPhoto = false;
-          _photoError = 'Ukuran foto melebihi batas 2 MB. Pilih foto lebih kecil.';
+          _photoError = prepared.errorMessage ?? kUnsupportedPhotoFormatMessage;
         });
         return;
       }
 
-      final mime = _resolveImageMime(file);
+      final cleanBytes = prepared.bytes!;
+      final mime = prepared.mime ?? _resolveImageMime(file);
       setState(() {
-        _photoDataUri = 'data:$mime;base64,${base64Encode(bytes)}';
+        _photoDataUri = 'data:$mime;base64,${base64Encode(cleanBytes)}';
         _photoLabel = file.name.isNotEmpty ? file.name : 'foto_ulasan.jpg';
         _photoError = null;
         _isPickingPhoto = false;
@@ -448,7 +448,7 @@ class _AddReviewModalState extends State<AddReviewModal> {
                                   ),
                                   const SizedBox(height: 2),
                                   Text(
-                                    'Ketuk kotak ini atau tombol di bawah (maks. 2 MB)',
+                                    'Ketuk kotak ini atau tombol di bawah (maks. 5 MB)',
                                     textAlign: TextAlign.center,
                                     style: AppTypography.caption.copyWith(
                                       fontWeight: FontWeight.w500,

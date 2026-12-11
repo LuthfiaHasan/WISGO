@@ -15,14 +15,14 @@ import (
 )
 
 const (
-	maxAvatarUploadBytes = 2 * 1024 * 1024 // 2 MB
-	maxAvatarEdgePx      = 800             // 800px tajam untuk avatar Retina & hemat storage
+	maxAvatarUploadBytes = common.DefaultMaxPhotoBytes // 5 MB seragam dengan seluruh upload foto
+	maxAvatarEdgePx      = 800                         // 800px tajam untuk avatar Retina & hemat storage
 	defaultAvatarBucket  = "avatars"
 )
 
 var (
 	avatarLocalDir          = filepath.Join("uploads", "avatars")
-	ErrAvatarFileTooLarge   = errors.New("ukuran foto profil melebihi batas maksimal 2 MB")
+	ErrAvatarFileTooLarge   = errors.New("ukuran foto profil melebihi batas maksimal 5 MB")
 	ErrAvatarInvalidImage   = errors.New("format foto profil harus berupa gambar JPG, PNG, atau WEBP")
 	ErrAvatarStorageFailure = errors.New("gagal menyimpan foto profil ke penyimpanan")
 )
@@ -32,9 +32,6 @@ var (
 func storeProfileAvatar(userID string, data []byte) (string, error) {
 	if len(data) == 0 {
 		return "", ErrAvatarInvalidImage
-	}
-	if len(data) > maxAvatarUploadBytes {
-		return "", ErrAvatarFileTooLarge
 	}
 
 	cleanBytes, mimeType, ext, _, _, err := common.ValidateAndCompressPhoto(

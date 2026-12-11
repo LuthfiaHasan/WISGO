@@ -2,9 +2,12 @@ package scenes360
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -236,6 +239,53 @@ func TestScenes360Suite(t *testing.T) {
 		r.ServeHTTP(recGet3, reqGet3)
 		if recGet3.Header().Get("X-Cache") != "MISS" {
 			t.Fatalf("expected X-Cache=MISS after mutation, got %s", recGet3.Header().Get("X-Cache"))
+		}
+	})
+
+	t.Run("TC-S3-09: POST /api/v1/admin/scenes-360 multipart menyimpan file asli & menolak file non-gambar", func(t *testing.T) {
+		tmpDir := t.TempDir()
+		t.Setenv("PUBLIC_UPLOAD_DIR", tmpDir)
+		t.Setenv("SUPABASE_URL", "")
+		t.Setenv("SUPABASE_SERVICE_ROLE_KEY", "")
+
+		pngBytes, _ := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
+		var body bytes.Buffer
+		w := multipart.NewWriter(&body)
+		_ = w.WriteField("destination_id", "dest-001")
+		_ = w.WriteField("title", "Panorama Asli Puncak")
+		_ = w.WriteField("type", "aerial")
+		fw, _ := w.CreateFormFile("file", "puncak-360.png")
+		_, _ = fw.Write(pngBytes)
+		_ = w.Close()
+
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/admin/scenes-360", &body)
+		req.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+		req.Header.Set("Content-Type", w.FormDataContentType())
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("expected 201 Created, got %d: %s", rec.Code, rec.Body.String())
+		}
+		if !strings.Contains(rec.Body.String(), "/api/v1/uploads/scenes-360/") {
+			t.Fatalf("expected real stored panorama URL, got %s", rec.Body.String())
+		}
+
+		// File bukan gambar (teks/SVG palsu) harus ditolak 400
+		var badBody bytes.Buffer
+		bw := multipart.NewWriter(&badBody)
+		_ = bw.WriteField("destination_id", "dest-001")
+		_ = bw.WriteField("title", "Panorama Palsu")
+		bfw, _ := bw.CreateFormFile("file", "fake.jpg")
+		_, _ = bfw.Write([]byte("<svg><script>alert(1)</script></svg>"))
+		_ = bw.Close()
+
+		badReq := httptest.NewRequest(http.MethodPost, "/api/v1/admin/scenes-360", &badBody)
+		badReq.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+		badReq.Header.Set("Content-Type", bw.FormDataContentType())
+		badRec := httptest.NewRecorder()
+		r.ServeHTTP(badRec, badReq)
+		if badRec.Code != http.StatusBadRequest {
+			t.Fatalf("expected 400 for fake image, got %d: %s", badRec.Code, badRec.Body.String())
 		}
 	})
 }
