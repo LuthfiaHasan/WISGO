@@ -6,6 +6,7 @@ import {
   Users,
   BarChart3,
   LogOut,
+  MonitorOff,
   Trophy,
   Globe,
   PanelLeftClose,
@@ -14,14 +15,9 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { AdminAuthResponse } from '../types/contract';
+import { AdminMenuKey, canAccessAdminMenu } from '../utils/rbac';
 
-export type AdminMenuKey =
-  | 'destinations'
-  | 'cms_360'
-  | 'challenges'
-  | 'command_center'
-  | 'trip_go'
-  | 'dispar_analytics';
+export type { AdminMenuKey };
 
 interface SidebarProps {
   activeMenu: AdminMenuKey;
@@ -30,9 +26,13 @@ interface SidebarProps {
   backendOnline: boolean;
   totalDestinations: number;
   totalTrips?: number;
+  pendingDestAlerts?: number;
+  pendingTripAlerts?: number;
+  pendingChallengeAlerts?: number;
   activeEmergencyCount?: number;
   onOpenLandingPage?: () => void;
   onLogout: () => void;
+  onLogoutAllDevices?: () => void;
   isMobileOpen?: boolean;
   onCloseMobile?: () => void;
 }
@@ -43,9 +43,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
   session,
   totalDestinations,
   totalTrips = 4,
+  pendingDestAlerts = 0,
+  pendingTripAlerts = 0,
+  pendingChallengeAlerts = 0,
   activeEmergencyCount = 0,
   onOpenLandingPage,
   onLogout,
+  onLogoutAllDevices,
   isMobileOpen = false,
   onCloseMobile,
 }) => {
@@ -79,7 +83,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {
         key: 'destinations',
         label: 'Destinasi',
-        badge: `${totalDestinations}`,
+        badge: pendingDestAlerts > 0 ? `${pendingDestAlerts} baru` : `${totalDestinations}`,
+        badgeColor: pendingDestAlerts > 0 ? 'bg-[#F26B4B] text-white' : undefined,
         icon: <Compass className="w-4 h-4 shrink-0" aria-hidden="true" />,
       },
       {
@@ -90,6 +95,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {
         key: 'challenges',
         label: 'Challenge',
+        badge: pendingChallengeAlerts > 0 ? `${pendingChallengeAlerts}` : undefined,
+        badgeColor: pendingChallengeAlerts > 0 ? 'bg-[#F26B4B] text-white' : undefined,
         icon: <Trophy className="w-4 h-4 shrink-0" aria-hidden="true" />,
       },
       {
@@ -102,7 +109,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {
         key: 'trip_go',
         label: 'Trip Go',
-        badge: `${totalTrips}`,
+        badge: pendingTripAlerts > 0 ? `${pendingTripAlerts} baru` : `${totalTrips}`,
+        badgeColor: pendingTripAlerts > 0 ? 'bg-[#F26B4B] text-white' : undefined,
         icon: <Users className="w-4 h-4 shrink-0" aria-hidden="true" />,
       },
       {
@@ -112,6 +120,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
       },
     ];
 
+  const allowedNavItems = navItems.filter((item) =>
+    canAccessAdminMenu(session.user.role, item.key)
+  );
+
   const handleItemClick = (key: AdminMenuKey) => {
     onSelectMenu(key);
     onCloseMobile?.();
@@ -119,7 +131,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const renderNavList = (collapsed: boolean) => (
     <ul className="space-y-1">
-      {navItems.map((item) => {
+      {allowedNavItems.map((item) => {
         const isActive = activeMenu === item.key;
         return (
           <li key={item.key} className="relative group">
@@ -259,60 +271,84 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </nav>
         </div>
 
-        <div className="p-3 border-t border-white/10 shrink-0">
+        <div className="p-3 border-t border-white/10 shrink-0 space-y-2">
           {!isCollapsed ? (
-            <div className="flex items-center justify-between gap-2.5 p-2.5 rounded-xl bg-white/10 border border-white/10 backdrop-blur-sm">
-              {(() => {
-                const rawName = session.user.full_name || 'Admin Dispar';
-                const parts = rawName.split(/\s+[—–-]\s+/);
-                const primaryName = parts[0] || rawName;
-                const roleLabel =
-                  parts[1] ||
-                  (session.user.role === 'pokdarwis'
-                    ? 'Operator Pokdarwis'
-                    : 'Dinas Pariwisata');
-                const initials = primaryName
-                  .split(/\s+/)
-                  .slice(0, 2)
-                  .map((w) => w[0]?.toUpperCase() || '')
-                  .join('') || 'AD';
-                return (
-                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                    <div className="w-8 h-8 rounded-full bg-[#EAB308] text-[#1B1F1A] text-[11px] font-extrabold flex items-center justify-center shrink-0 shadow-xs">
-                      {initials}
+            <>
+              <div className="flex items-center justify-between gap-2.5 p-2.5 rounded-xl bg-white/10 border border-white/10 backdrop-blur-sm">
+                {(() => {
+                  const rawName = session.user.full_name || 'Admin Dispar';
+                  const parts = rawName.split(/\s+[—–-]\s+/);
+                  const primaryName = parts[0] || rawName;
+                  const roleLabel =
+                    parts[1] ||
+                    (session.user.role === 'pokdarwis'
+                      ? 'Operator Pokdarwis'
+                      : 'Dinas Pariwisata');
+                  const initials = primaryName
+                    .split(/\s+/)
+                    .slice(0, 2)
+                    .map((w) => w[0]?.toUpperCase() || '')
+                    .join('') || 'AD';
+                  return (
+                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                      <div className="w-8 h-8 rounded-full bg-[#EAB308] text-[#1B1F1A] text-[11px] font-extrabold flex items-center justify-center shrink-0 shadow-xs">
+                        {initials}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <span className="text-xs font-bold text-white block leading-tight truncate">
+                          {primaryName}
+                        </span>
+                        <span className="text-[10px] text-white/70 block leading-tight truncate mt-0.5">
+                          {roleLabel}
+                        </span>
+                      </div>
                     </div>
-                    <div className="min-w-0 flex-1">
-                      <span className="text-xs font-bold text-white block leading-tight truncate">
-                        {primaryName}
-                      </span>
-                      <span className="text-[10px] text-white/70 block leading-tight truncate mt-0.5">
-                        {roleLabel}
-                      </span>
-                    </div>
-                  </div>
-                );
-              })()}
-              <button
-                type="button"
-                onClick={onLogout}
-                title="Keluar"
-                className="p-1.5 rounded-lg text-white/75 hover:text-white hover:bg-white/15 transition-colors shrink-0"
-                aria-label="Keluar dari akun admin"
-              >
-                <LogOut className="w-4 h-4" />
-              </button>
-            </div>
+                  );
+                })()}
+                <button
+                  type="button"
+                  onClick={onLogout}
+                  title="Keluar"
+                  className="p-1.5 rounded-lg text-white/75 hover:text-white hover:bg-white/15 transition-colors shrink-0"
+                  aria-label="Keluar dari akun admin"
+                >
+                  <LogOut className="w-4 h-4" />
+                </button>
+              </div>
+              {onLogoutAllDevices && (
+                <button
+                  type="button"
+                  onClick={onLogoutAllDevices}
+                  className="w-full px-2.5 py-1.5 rounded-xl bg-white/5 hover:bg-[#F26B4B]/20 border border-white/10 hover:border-[#F26B4B]/40 text-[11px] font-semibold text-white/80 hover:text-white flex items-center justify-center gap-1.5 transition-colors"
+                  title="Cabut seluruh sesi aktif akun ini di semua perangkat"
+                >
+                  <MonitorOff className="w-3.5 h-3.5 shrink-0 text-[#FCA5A5]" />
+                  <span className="truncate">Keluar Semua Perangkat</span>
+                </button>
+              )}
+            </>
           ) : (
-            <div className="flex justify-center">
+            <div className="flex flex-col items-center gap-1.5">
               <button
                 type="button"
                 onClick={onLogout}
                 title="Keluar"
-                className="p-2 rounded-lg text-white/70 hover:text-white hover:bg-[#F26B4B] transition-colors"
+                className="p-2 rounded-lg text-white/70 hover:text-white hover:bg-white/15 transition-colors"
                 aria-label="Keluar dari akun admin"
               >
                 <LogOut className="w-4 h-4" />
               </button>
+              {onLogoutAllDevices && (
+                <button
+                  type="button"
+                  onClick={onLogoutAllDevices}
+                  title="Keluar dari Semua Perangkat"
+                  className="p-2 rounded-lg text-[#FCA5A5] hover:text-white hover:bg-[#F26B4B] transition-colors"
+                  aria-label="Keluar dari semua perangkat"
+                >
+                  <MonitorOff className="w-4 h-4" />
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -389,27 +425,42 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </nav>
             </div>
 
-            <div className="p-4 border-t border-white/8 bg-black/10 shrink-0 flex items-center justify-between gap-3">
-              <div className="min-w-0 flex-1">
-                <span className="text-xs font-bold text-white block truncate leading-none">
-                  {session.user.full_name || 'Admin Otoritas'}
-                </span>
-                <span className="text-[10px] text-white/60 block truncate mt-1">
-                  {session.user.email}
-                </span>
+            <div className="p-4 border-t border-white/8 bg-black/10 shrink-0 space-y-2.5">
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <span className="text-xs font-bold text-white block truncate leading-none">
+                    {session.user.full_name || 'Admin Otoritas'}
+                  </span>
+                  <span className="text-[10px] text-white/60 block truncate mt-1">
+                    {session.user.email}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onLogout();
+                    onCloseMobile?.();
+                  }}
+                  className="p-2 rounded-lg bg-[#F26B4B] hover:bg-[#D95637] text-white text-xs font-bold flex items-center gap-1.5 transition-colors"
+                  title="Keluar"
+                >
+                  <LogOut className="w-4 h-4" />
+                  <span>Keluar</span>
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  onLogout();
-                  onCloseMobile?.();
-                }}
-                className="p-2 rounded-lg bg-[#F26B4B] hover:bg-[#D95637] text-white text-xs font-bold flex items-center gap-1.5 transition-colors"
-                title="Keluar"
-              >
-                <LogOut className="w-4 h-4" />
-                <span>Keluar</span>
-              </button>
+              {onLogoutAllDevices && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onCloseMobile?.();
+                    onLogoutAllDevices();
+                  }}
+                  className="w-full px-3 py-2 rounded-xl bg-white/8 hover:bg-[#F26B4B]/25 border border-white/15 text-xs font-semibold text-white/90 flex items-center justify-center gap-2 transition-colors"
+                >
+                  <MonitorOff className="w-3.5 h-3.5 text-[#FCA5A5]" />
+                  <span>Keluar Semua Perangkat</span>
+                </button>
+              )}
             </div>
           </aside>
         </div>

@@ -15,7 +15,7 @@ Future<PickedReportMedia> pickReportEvidencePhoto() {
     ..type = 'file'
     ..accept = 'image/jpeg,image/jpg,image/png,image/webp';
 
-  input.onchange = ((web.Event _) {
+  input.onChange.listen((_) {
     final files = input.files;
     if (files == null || files.length == 0) {
       if (!completer.isCompleted) {
@@ -38,15 +38,14 @@ Future<PickedReportMedia> pickReportEvidencePhoto() {
     final isValidExt = lowerName.endsWith('.jpg') ||
         lowerName.endsWith('.jpeg') ||
         lowerName.endsWith('.png') ||
-        lowerName.endsWith('.webp') ||
-        lowerName.endsWith('.heic');
+        lowerName.endsWith('.webp');
 
     if (!isValidMime && !isValidExt) {
       if (!completer.isCompleted) {
         completer.complete(
           const PickedReportMedia(
             errorMessage:
-                'Format file harus berupa foto (JPG, JPEG, PNG, WebP, dll).',
+                'Format file harus berupa foto (JPG, JPEG, PNG, atau WebP).',
           ),
         );
       }
@@ -67,7 +66,7 @@ Future<PickedReportMedia> pickReportEvidencePhoto() {
     }
 
     final reader = web.FileReader();
-    reader.onloadend = ((web.Event _) {
+    reader.onLoadEnd.listen((_) {
       Uint8List? bytes;
       final result = reader.result;
       if (result != null) {
@@ -101,7 +100,7 @@ Future<PickedReportMedia> pickReportEvidencePhoto() {
           ),
         );
       }
-    }).toJS;
+    });
     reader.onerror = ((web.Event _) {
       if (!completer.isCompleted) {
         completer.complete(
@@ -113,7 +112,7 @@ Future<PickedReportMedia> pickReportEvidencePhoto() {
       }
     }).toJS;
     reader.readAsArrayBuffer(file);
-  }).toJS;
+  });
 
   input.click();
   return completer.future;

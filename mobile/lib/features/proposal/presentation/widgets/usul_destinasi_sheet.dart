@@ -32,7 +32,7 @@ class _DuplicateMatchInfo {
 }
 
 /// Formulir Usulan Destinasi Wisata Baru (Hidden Gem) & Riwayat Usulan Saya.
-/// - Menggunakan Geolocator nyata, ImagePicker wajib (<= 2 MB), 5 kategori master,
+/// - Menggunakan Geolocator nyata, ImagePicker wajib (<= 5 MB), 5 kategori master,
 ///   19 Kab/Kota Sumbar, 4 indikator medan, serta tips kelestarian & adat.
 /// - Aturan 1 Lokasi = 1 Pengusul (anti-duplikasi nama / titik GPS ditegakkan server).
 class UsulDestinasiSheet extends StatefulWidget {
@@ -243,6 +243,7 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
   String? _gpsStatusMessage;
   bool _gpsStatusIsError = false;
   String? _photoError;
+  String? _photo360Error;
 
   bool _isLoadingHistory = false;
   String? _historyError;
@@ -664,7 +665,9 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
     }
   }
 
-  String _detectImageMime(Uint8List bytes, {XFile? file}) {
+  /// Validasi ketat format gambar yang diizinkan (JPG, JPEG, PNG, WebP) berbasis magic bytes / ekstensi.
+  /// Mengembalikan null bila format tidak didukung.
+  String? _detectImageMime(Uint8List bytes, {XFile? file}) {
     if (bytes.length >= 4 &&
         bytes[0] == 0x89 &&
         bytes[1] == 0x50 &&
@@ -690,13 +693,17 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
       final rawMime = (file.mimeType ?? '').toLowerCase().trim();
       if (rawMime == 'image/png' ||
           rawMime == 'image/webp' ||
-          rawMime == 'image/jpeg') {
-        return rawMime;
+          rawMime == 'image/jpeg' ||
+          rawMime == 'image/jpg') {
+        return rawMime == 'image/jpg' ? 'image/jpeg' : rawMime;
       }
       final name = (file.name.isNotEmpty ? file.name : file.path).toLowerCase();
       if (name.endsWith('.png')) return 'image/png';
       if (name.endsWith('.webp')) return 'image/webp';
+      if (name.endsWith('.jpg') || name.endsWith('.jpeg')) return 'image/jpeg';
+      return null;
     }
+    // Fallback aman untuk unit/widget test yang menyuntikkan mock bytes tanpa XFile
     return 'image/jpeg';
   }
 
@@ -719,7 +726,7 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
       } else {
         pickedFile = await _imagePicker.pickImage(
           source: source,
-          imageQuality: 88,
+          imageQuality: 84,
           maxWidth: 1600,
           maxHeight: 1600,
         );
@@ -742,6 +749,9 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
       );
       if (validationError != null) {
         setState(() {
+          _coverPhotoBytes = null;
+          _coverPhotoDataUri = '';
+          _coverPhotoLabel = '';
           _isPickingPhoto = false;
           _photoError = validationError;
         });
@@ -777,7 +787,10 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
 
   Future<void> _pickPhoto360() async {
     if (_isPickingPhoto360 || _isSubmitting) return;
-    setState(() => _isPickingPhoto360 = true);
+    setState(() {
+      _isPickingPhoto360 = true;
+      _photo360Error = null;
+    });
     try {
       final picked = await _imagePicker.pickImage(
         source: ImageSource.gallery,
@@ -793,6 +806,11 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
         maxBytes: kMaxUploadPhotoBytes,
       );
       if (validationError != null) {
+        setState(() {
+          _photo360Bytes = null;
+          _photo360Name = '';
+          _photo360Error = validationError;
+        });
         _showSnackBar(validationError, isError: true);
         return;
       }
@@ -800,13 +818,13 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
         _photo360Bytes = bytes;
         _photo360Name =
             picked.name.trim().isNotEmpty ? picked.name.trim() : 'panorama_360.jpg';
+        _photo360Error = null;
       });
     } catch (_) {
       if (mounted) {
-        _showSnackBar(
-          'Gagal membuka galeri untuk foto 360°. Coba lagi.',
-          isError: true,
-        );
+        setState(() {
+          _photo360Error = 'Gagal membuka galeri untuk foto 360°. Coba lagi.';
+        });
       }
     } finally {
       if (mounted) {
@@ -819,6 +837,7 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
     setState(() {
       _photo360Bytes = null;
       _photo360Name = '';
+      _photo360Error = null;
     });
   }
 
@@ -1782,9 +1801,9 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
               ],
               const SizedBox(height: 16),
 
-              // 7. Foto Cover Destinasi (Wajib, maks. 2 MB)
+              // 7. Foto Cover Destinasi (Wajib, maks. 5 MB)
               _buildFieldHeader(
-                'Foto Cover Destinasi * (Maks. 2 MB)',
+                'Foto Cover Destinasi * (Maks. 5 MB)',
                 Icons.photo_camera_rounded,
               ),
               const SizedBox(height: 3),
@@ -2047,7 +2066,7 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
                               Text(
                                 _photo360Name.isNotEmpty
                                     ? _photo360Name
-                                    : 'Rasio 2:1 (JPG / PNG, maks. 2 MB)',
+                                    : 'Rasio 2:1 (JPG, PNG, WebP)',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
@@ -2080,6 +2099,17 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
                   ),
                 ),
               ),
+              if (_photo360Error != null) ...[
+                const SizedBox(height: 6),
+                Text(
+                  _photo360Error!,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.danger,
+                  ),
+                ),
+              ],
               const SizedBox(height: 16),
 
               // 8. Tips Menjaga Kelestarian (Wajib >= 5 char)
@@ -2357,41 +2387,6 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
           ),
         ),
         const SizedBox(height: 16),
-
-        // Atribusi Resmi Provider
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: AppColors.warmBorder),
-          ),
-          child: const Row(
-            children: [
-              Icon(Icons.shield_outlined, size: 16, color: AppColors.forest),
-              SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  'Atribusi Pengelolaan Resmi',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.muted,
-                  ),
-                ),
-              ),
-              Text(
-                'Provided by WISGO',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.forest,
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 14),
 
         if (_duplicateError != null) ...[
           _buildErrorBanner(

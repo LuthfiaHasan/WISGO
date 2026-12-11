@@ -95,6 +95,62 @@ class _OpenTripPaymentSheetState extends State<OpenTripPaymentSheet> {
   int get _availableSlots => widget.trip.quotaMax - widget.trip.quotaFilled;
   int get _totalAmount => widget.trip.pricePerPerson * _participantCount;
 
+  static int _parseTripDaySpan(String duration) {
+    final m = RegExp(r'\d+').firstMatch(duration);
+    final n = m != null ? int.tryParse(m.group(0) ?? '') : null;
+    if (n == null || n < 1) return 1;
+    return n > 30 ? 30 : n;
+  }
+
+  static DateTime? _parseTripDate(String raw) {
+    final s = raw.trim();
+    if (s.isEmpty) return null;
+    final iso = DateTime.tryParse(s);
+    if (iso != null) {
+      final local = iso.toLocal();
+      return DateTime(local.year, local.month, local.day);
+    }
+    const months = <String, int>{
+      'jan': 1, 'feb': 2, 'mar': 3, 'apr': 4, 'mei': 5, 'jun': 6,
+      'jul': 7, 'agu': 8, 'sep': 9, 'okt': 10, 'nov': 11, 'des': 12,
+    };
+    final m = RegExp(r'(\d{1,2})\s+([A-Za-z]{3})\s+(\d{4})').firstMatch(s);
+    if (m == null) return null;
+    final day = int.tryParse(m.group(1)!);
+    final mon = months[m.group(2)!.toLowerCase()];
+    final year = int.tryParse(m.group(3)!);
+    if (day == null || mon == null || year == null) return null;
+    return DateTime(year, mon, day);
+  }
+
+  bool _overlapsWithCurrentTrip(TripETicket other) {
+    final startA = _parseTripDate(widget.trip.departureDate);
+    final startB = _parseTripDate(other.departureDate);
+    if (startA != null && startB != null) {
+      final endA = startA.add(Duration(days: _parseTripDaySpan(widget.trip.duration) - 1));
+      final endB = startB.add(Duration(days: _parseTripDaySpan(other.duration) - 1));
+      return !endA.isBefore(startB) && !endB.isBefore(startA);
+    }
+    final normA = widget.trip.departureDate.trim().toLowerCase();
+    final normB = other.departureDate.trim().toLowerCase();
+    return normA.isNotEmpty && normA == normB;
+  }
+
+  List<TripETicket> get _activeOtherTickets => TripETicketStore.instance.tickets
+      .where(
+        (t) =>
+            t.tripId != widget.trip.id &&
+            t.normalizedEscrowStatus == 'ESCROW_LOCKED',
+      )
+      .toList();
+
+  TripETicket? get _conflictingTicket {
+    for (final t in _activeOtherTickets) {
+      if (_overlapsWithCurrentTrip(t)) return t;
+    }
+    return null;
+  }
+
   String _mapPaymentMethodForApi(String raw) {
     final norm = raw.trim().toUpperCase().replaceAll(' ', '_');
     switch (norm) {
@@ -515,6 +571,115 @@ class _OpenTripPaymentSheetState extends State<OpenTripPaymentSheet> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                // Peringatan Bentrok Jadwal & Ringkasan TripGo Aktif User (jika ada)
+                if (_conflictingTicket != null) ...[
+                  Container(
+                    key: const Key('open_trip_overlap_warning_banner'),
+                    margin: const EdgeInsets.only(bottom: 12),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: AppColors.dangerBg,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: AppColors.danger.withValues(alpha: 0.45),
+                      ),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Icon(
+                          Icons.event_busy_rounded,
+                          size: 18,
+                          color: AppColors.danger,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Jadwal bentrok dengan Trip Go aktif Anda: "${_conflictingTicket!.tripTitle}" (${_conflictingTicket!.departureDate}). Batalkan/refund trip tersebut terlebih dahulu jika ingin berpindah jadwal.',
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.danger,
+                              height: 1.35,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+                if (_activeOtherTickets.isNotEmpty) ...[
+                  Container(
+                    key: const Key('open_trip_active_trips_box'),
+                    margin: const EdgeInsets.only(bottom: 12),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: AppColors.creamSubtle,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: AppColors.sageBorder),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            const Icon(
+                              Icons.confirmation_number_outlined,
+                              size: 15,
+                              color: AppColors.forest,
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              'Trip Go Aktif Anda (${_activeOtherTickets.length})',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.forest,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        ..._activeOtherTickets.map((t) {
+                          final isConflict = _overlapsWithCurrentTrip(t);
+                          return Padding(
+                            padding: const EdgeInsets.only(top: 4),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  isConflict
+                                      ? Icons.warning_amber_rounded
+                                      : Icons.check_circle_outline_rounded,
+                                  size: 14,
+                                  color: isConflict
+                                      ? AppColors.danger
+                                      : AppColors.forest,
+                                ),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(
+                                    '${t.tripTitle} • ${t.departureDate}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: isConflict
+                                          ? FontWeight.w800
+                                          : FontWeight.w600,
+                                      color: isConflict
+                                          ? AppColors.danger
+                                          : AppColors.ink,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        }),
+                      ],
+                    ),
+                  ),
+                ],
                 // Kartu Ringkasan Trip + Jumlah Peserta
                 Container(
                   padding: const EdgeInsets.all(14),
@@ -889,7 +1054,9 @@ class _OpenTripPaymentSheetState extends State<OpenTripPaymentSheet> {
                   SizedBox(
                     height: 46,
                     child: ElevatedButton(
-                      onPressed: (!_agreedToTerms || _isProcessing)
+                      onPressed: (!_agreedToTerms ||
+                              _isProcessing ||
+                              _conflictingTicket != null)
                           ? null
                           : _processPayment,
                       style: ElevatedButton.styleFrom(

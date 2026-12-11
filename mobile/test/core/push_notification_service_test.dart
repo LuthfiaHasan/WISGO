@@ -688,13 +688,15 @@ void main() {
         );
         ApiConfig.setAuthSession(token: 'mock-jwt', user: user);
 
+        final oversizedPngBytes = Uint8List(5 * 1024 * 1024 + 64)
+          ..setRange(0, validPngBytes.length, validPngBytes);
         bool returnOversized = true;
         await tester.pumpWidget(
           MaterialApp(
             home: Scaffold(
               body: UsulDestinasiSheet(
                 onPickCoverImageBytes: (_) async => returnOversized
-                    ? Uint8List(kMaxReviewPhotoBytes + 16)
+                    ? oversizedPngBytes
                     : validPngBytes,
               ),
             ),

@@ -13,6 +13,7 @@ export default defineConfig(({ mode }) => {
       proxy: {
         '/api': { target: backendTarget, changeOrigin: true },
         '/health': { target: backendTarget, changeOrigin: true },
+        '/uploads': { target: backendTarget, changeOrigin: true },
       },
     },
   };

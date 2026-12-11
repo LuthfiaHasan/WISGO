@@ -19,10 +19,12 @@ Future<void> showNewDestinationPopupDialog(
   VoidCallback? onSharePosterPressed,
   bool initialIsSaved = false,
   Future<bool> Function()? onToggleBookmark,
+  double? userDistanceKm,
+  double maxRadiusKm = 100.0,
 }) {
-  final distKm =
+  final distKm = userDistanceKm ??
       NewDestinationAlertService.instance.distanceFromCurrentUserKm(announcement);
-  final regionText = distKm != null && distKm <= 100
+  final regionText = distKm != null && distKm > 0 && distKm <= maxRadiusKm
       ? '${announcement.regency}, ${announcement.provinceName} • ${distKm.toStringAsFixed(0)} km'
       : '${announcement.regency}, ${announcement.provinceName}';
 
@@ -267,15 +269,19 @@ Future<void> showNewDestinationPopupDialog(
                                 // Rating & Tarif Resmi 1 baris
                                 Row(
                                   children: [
-                                    const Icon(
-                                      Icons.star_rounded,
-                                      color: Color(0xFFFBBF24),
-                                      size: 14,
-                                    ),
-                                    const SizedBox(width: 4),
+                                    if (announcement.rating > 0) ...[
+                                      const Icon(
+                                        Icons.star_rounded,
+                                        color: Color(0xFFFBBF24),
+                                        size: 14,
+                                      ),
+                                      const SizedBox(width: 4),
+                                    ],
                                     Expanded(
                                       child: Text(
-                                        '${announcement.rating.toStringAsFixed(1)} • Tiket ${announcement.ticketLabel}',
+                                        announcement.rating > 0
+                                            ? '${announcement.rating.toStringAsFixed(1)} • Tiket ${announcement.ticketLabel}'
+                                            : 'Baru • Tiket ${announcement.ticketLabel}',
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: const TextStyle(

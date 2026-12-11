@@ -155,14 +155,19 @@ class MedanIndicatorModel {
   });
 
   factory MedanIndicatorModel.fromJson(Map<String, dynamic> json) {
+    String cleanField(String key) {
+      final raw = (json[key] ?? '').toString().trim();
+      return raw.isNotEmpty ? raw : '-';
+    }
+
     return MedanIndicatorModel(
       id: json['id'] as String? ?? '',
       destinationId: json['destination_id'] as String? ?? '',
-      vehicleAccess: json['vehicle_access'] as String? ?? 'Mobil OK',
+      vehicleAccess: cleanField('vehicle_access'),
       trekkingLevel: (json['trekking_level'] as String? ?? '').trim(),
-      cellularSignal: json['cellular_signal'] as String? ?? '4G Kuat',
-      facilities: json['facilities'] as String? ?? 'Ada Toilet & Musala',
-      guideNeed: json['guide_need'] as String? ?? 'Bisa Mandiri',
+      cellularSignal: cleanField('cellular_signal'),
+      facilities: cleanField('facilities'),
+      guideNeed: cleanField('guide_need'),
     );
   }
 }

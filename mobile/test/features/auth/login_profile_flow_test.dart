@@ -132,6 +132,7 @@ void main() {
         await tester.tap(logoutBtn);
         await tester.pumpAndSettle();
         await tester.tap(find.text('Ya, Keluar'));
+        await tester.pump(const Duration(milliseconds: 400));
         await tester.pumpAndSettle();
 
         expect(ApiConfig.isAuthenticated, isFalse);
