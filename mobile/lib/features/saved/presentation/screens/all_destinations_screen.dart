@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../../core/localization/app_locale.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/wisgo_destination_image.dart';
+import '../../../../core/widgets/wisgo_status_notice.dart';
 import '../../../fair_price/data/models/fair_price_tariff_model.dart';
 import '../widgets/destination_filter_sort_sheets.dart';
 
@@ -279,48 +280,22 @@ class _AllDestinationsScreenState extends State<AllDestinationsScreen> {
           Expanded(
             child: filtered.isEmpty
                 ? Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(
-                            Icons.explore_off_rounded,
-                            size: 46,
-                            color: AppColors.muted,
-                          ),
-                          const SizedBox(height: 10),
-                          const Text(
-                            'Destinasi tidak ditemukan',
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w800,
-                              color: AppColors.ink,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          const Text(
-                            'Coba ubah kata kunci atau reset filter wilayah & kategori.',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: AppColors.muted,
-                            ),
-                          ),
-                          const SizedBox(height: 14),
-                          ElevatedButton(
-                            onPressed: _resetAll,
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: AppColors.forest,
-                              foregroundColor: Colors.white,
-                              elevation: 0,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                            ),
-                            child: const Text('Reset Semua Filter'),
-                          ),
-                        ],
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.all(20),
+                      child: WisgoStatusNoticeCard(
+                        variant: WisgoNoticeVariant.empty,
+                        badgeLabel: widget.destinations.isEmpty
+                            ? 'Belum Tersedia'
+                            : 'Tidak Ditemukan',
+                        icon: Icons.explore_off_rounded,
+                        title: widget.destinations.isEmpty
+                            ? 'Belum Ada Destinasi Tersedia'
+                            : 'Destinasi Tidak Ditemukan',
+                        message: widget.destinations.isEmpty
+                            ? 'Daftar destinasi belum tersedia saat ini atau layanan sedang dalam pembaruan.'
+                            : 'Coba ubah kata kunci atau reset filter wilayah & kategori untuk melihat semua destinasi.',
+                        primaryActionLabel: 'Reset Semua Filter',
+                        onPrimaryAction: _resetAll,
                       ),
                     ),
                   )
@@ -458,15 +433,19 @@ class _AllDestinationsScreenState extends State<AllDestinationsScreen> {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(
-                          Icons.star_rounded,
-                          size: 12,
-                          color: AppColors.goldSoft,
-                        ),
-                        const SizedBox(width: 2),
+                        if (place.rating > 0 && place.reviewsCount > 0) ...[
+                          const Icon(
+                            Icons.star_rounded,
+                            size: 12,
+                            color: AppColors.goldSoft,
+                          ),
+                          const SizedBox(width: 2),
+                        ],
                         Flexible(
                           child: Text(
-                            '${place.rating.toStringAsFixed(1)} • $distText',
+                            (place.rating > 0 && place.reviewsCount > 0)
+                                ? '${place.rating.toStringAsFixed(1)} • $distText'
+                                : 'Baru • $distText',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(

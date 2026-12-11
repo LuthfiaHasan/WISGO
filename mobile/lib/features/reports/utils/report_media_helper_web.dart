@@ -14,7 +14,7 @@ Future<PickedReportMedia> pickReportEvidencePhoto() {
     ..type = 'file'
     ..accept = 'image/jpeg,image/jpg,image/png,image/webp,image/*';
 
-  input.onchange = (web.Event _) {
+  input.onChange.listen((_) {
     final files = input.files;
     if (files == null || files.length == 0) {
       if (!completer.isCompleted) {
@@ -66,11 +66,15 @@ Future<PickedReportMedia> pickReportEvidencePhoto() {
     }
 
     final reader = web.FileReader();
-    reader.onloadend = (web.Event _) {
+    reader.onLoadEnd.listen((_) {
       Uint8List? bytes;
       final result = reader.result;
-      if (result != null && result.isA<JSArrayBuffer>()) {
-        bytes = (result as JSArrayBuffer).toDart.asUint8List();
+      if (result != null) {
+        try {
+          bytes = (result as JSArrayBuffer).toDart.asUint8List();
+        } catch (_) {
+          bytes = null;
+        }
       }
       if (!completer.isCompleted) {
         completer.complete(
@@ -81,8 +85,8 @@ Future<PickedReportMedia> pickReportEvidencePhoto() {
           ),
         );
       }
-    };
-    reader.onerror = (web.Event _) {
+    });
+    reader.onerror = ((web.Event _) {
       if (!completer.isCompleted) {
         completer.complete(
           PickedReportMedia(
@@ -91,9 +95,9 @@ Future<PickedReportMedia> pickReportEvidencePhoto() {
           ),
         );
       }
-    };
+    }).toJS;
     reader.readAsArrayBuffer(file);
-  };
+  });
 
   input.click();
   return completer.future;
