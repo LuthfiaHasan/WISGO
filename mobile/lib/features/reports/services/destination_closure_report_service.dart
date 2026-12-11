@@ -25,7 +25,6 @@ class ClosureReport {
   final String category; // 'Galodo / Lahar Dingin', 'Banjir Bandang', 'Longsor', 'Tutup Otoritas/Adat', 'Lokasi Fiktif'
   final String description;
   final String evidencePhoto;
-  final String? evidenceVideo;
   final String reporterName;
   final String reporterContact;
   final DateTime incidentDate;
@@ -42,7 +41,6 @@ class ClosureReport {
     required this.category,
     required this.description,
     required this.evidencePhoto,
-    this.evidenceVideo,
     required this.reporterName,
     required this.reporterContact,
     DateTime? incidentDate,
@@ -65,7 +63,6 @@ class ClosureReport {
       category: category,
       description: description,
       evidencePhoto: evidencePhoto,
-      evidenceVideo: evidenceVideo,
       reporterName: reporterName,
       reporterContact: reporterContact,
       incidentDate: incidentDate,
@@ -108,8 +105,6 @@ class ClosureReport {
       _ => rawReason,
     };
 
-    final rawVideo = (json['video_evidence_url'] ?? '').toString().trim();
-
     return ClosureReport(
       id: (json['id'] ?? '').toString(),
       destinationId: (json['destination_id'] ?? '').toString(),
@@ -118,7 +113,6 @@ class ClosureReport {
       category: reasonLabel,
       description: (json['description'] ?? '').toString(),
       evidencePhoto: (json['photo_evidence_url'] ?? '').toString(),
-      evidenceVideo: rawVideo.isEmpty ? null : rawVideo,
       reporterName: (json['reporter_name'] ?? 'Wisatawan Pelapor').toString(),
       reporterContact: (json['reporter_phone'] ?? '').toString(),
       incidentDate: incidentDate,
@@ -291,7 +285,7 @@ class DestinationClosureReportService {
     }
   }
 
-  /// Mengirim laporan destinasi hilang/ditutup ke Backend via multipart/form-data (foto & video asli)
+  /// Mengirim laporan destinasi hilang/ditutup ke Backend via multipart/form-data (bukti foto asli)
   /// dengan fallback simpan lokal otomatis bila HP sedang offline tanpa sinyal.
   Future<ClosureReportSubmissionResult> submitReportToBackend({
     required String destinationId,
@@ -301,8 +295,6 @@ class DestinationClosureReportService {
     required String description,
     required String evidencePhoto,
     Uint8List? evidencePhotoBytes,
-    String? evidenceVideo,
-    Uint8List? evidenceVideoBytes,
     DateTime? incidentDate,
     required String reporterName,
     required String reporterContact,
@@ -333,9 +325,6 @@ class DestinationClosureReportService {
       request.fields['description'] = description;
       request.fields['incident_date'] = incident.toIso8601String().split('T').first;
       request.fields['photo_evidence_url'] = evidencePhoto;
-      if (evidenceVideo != null && evidenceVideo.trim().isNotEmpty) {
-        request.fields['video_evidence_url'] = evidenceVideo.trim();
-      }
       request.fields['is_permanent'] = 'true';
 
       if (evidencePhotoBytes != null && evidencePhotoBytes.isNotEmpty) {
@@ -344,18 +333,6 @@ class DestinationClosureReportService {
             'photo',
             evidencePhotoBytes,
             filename: evidencePhoto.trim().isEmpty ? 'bukti-foto.jpg' : evidencePhoto.trim(),
-          ),
-        );
-      }
-
-      if (evidenceVideoBytes != null && evidenceVideoBytes.isNotEmpty) {
-        request.files.add(
-          http.MultipartFile.fromBytes(
-            'video',
-            evidenceVideoBytes,
-            filename: (evidenceVideo == null || evidenceVideo.trim().isEmpty)
-                ? 'bukti-video.mp4'
-                : evidenceVideo.trim(),
           ),
         );
       }
@@ -395,7 +372,6 @@ class DestinationClosureReportService {
       category: category,
       description: description,
       evidencePhoto: evidencePhoto,
-      evidenceVideo: evidenceVideo,
       incidentDate: incident,
       reporterName: reporterName,
       reporterContact: reporterContact,
@@ -416,7 +392,6 @@ class DestinationClosureReportService {
     required String category,
     required String description,
     required String evidencePhoto,
-    String? evidenceVideo,
     DateTime? incidentDate,
     required String reporterName,
     required String reporterContact,
@@ -430,7 +405,6 @@ class DestinationClosureReportService {
       category: category,
       description: description,
       evidencePhoto: evidencePhoto,
-      evidenceVideo: evidenceVideo,
       reporterName: reporterName,
       reporterContact: reporterContact,
       incidentDate: incidentDate ?? now,

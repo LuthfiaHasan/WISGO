@@ -2335,7 +2335,6 @@ function normalizeRemoteClosureReport(raw: Record<string, unknown>): Destination
     status = 'REOPENED';
   }
   const photoUrl = raw.photo_evidence_url || raw.evidence_photo || raw.photo_evidence;
-  const videoUrl = raw.video_evidence_url || raw.evidence_video;
   return {
     id: String(raw.id || `cr-${Date.now()}`),
     destination_id: String(raw.destination_id || ''),
@@ -2347,7 +2346,6 @@ function normalizeRemoteClosureReport(raw: Record<string, unknown>): Destination
     description: String(raw.description || ''),
     photo_evidence: photoUrl ? String(photoUrl) : undefined,
     photo_evidence_url: photoUrl ? String(photoUrl) : undefined,
-    video_evidence_url: videoUrl ? String(videoUrl) : undefined,
     incident_date: raw.incident_date ? String(raw.incident_date) : undefined,
     reporter_name: String(raw.reporter_name || 'Wisatawan WISGO'),
     reporter_phone:

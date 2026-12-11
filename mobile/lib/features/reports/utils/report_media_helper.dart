@@ -7,7 +7,6 @@ class PickedReportMedia {
   final String? name;
   final Uint8List? bytes;
   final int sizeBytes;
-  final bool isVideo;
   final String? errorMessage;
   final bool cancelled;
 
@@ -15,7 +14,6 @@ class PickedReportMedia {
     this.name,
     this.bytes,
     this.sizeBytes = 0,
-    this.isVideo = false,
     this.errorMessage,
     this.cancelled = false,
   });
@@ -33,9 +31,4 @@ class PickedReportMedia {
 /// Memilih bukti foto kondisi lapangan (maksimal 5 MB).
 Future<PickedReportMedia> pickReportEvidencePhoto() {
   return impl.pickReportEvidencePhoto();
-}
-
-/// Memilih bukti video kondisi lapangan (maksimal 25 MB).
-Future<PickedReportMedia> pickReportEvidenceVideo() {
-  return impl.pickReportEvidenceVideo();
 }

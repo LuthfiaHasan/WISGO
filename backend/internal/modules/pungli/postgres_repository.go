@@ -29,19 +29,19 @@ func (r *postgresRepository) CreatePungliReport(input models.CrimeReport) models
 			id, ticket_code, destination_id, user_id, reporter_name, is_anonymous, reporter_contact,
 			incident_category, crime_category, severity, incident_time, location_detail,
 			charged_amount_idr, official_perda_price_idr, overcharge_amount_idr, loss_amount_idr,
-			photo_evidence, video_evidence, upload_format, latitude, longitude,
+			photo_evidence, upload_format, latitude, longitude,
 			description, status, assigned_authority, satgas_notes, officer_notes, created_at, updated_at
 		) VALUES (
 			$1, $2, $3, $4, $5, $6, $7,
 			$8, $9, $10, $11, $12,
 			$13, $14, $15, $16,
-			$17, $18, $19, $20, $21,
-			$22, $23, $24, $25, $26, $27, $28
+			$17, $18, $19, $20,
+			$21, $22, $23, $24, $25, $26, $27
 		) ON CONFLICT (id) DO NOTHING;
 	`, created.ID, created.TicketCode, created.DestinationID, created.UserID, created.ReporterName, created.IsAnonymous, created.ReporterContact,
 		created.IncidentCategory, created.CrimeCategory, created.Severity, created.IncidentTime, created.LocationDetail,
 		created.ChargedAmountIDR, created.OfficialPerdaPriceIDR, created.OverchargeAmountIDR, created.LossAmountIDR,
-		created.PhotoEvidence, created.VideoEvidence, created.UploadFormat, created.Latitude, created.Longitude,
+		created.PhotoEvidence, created.UploadFormat, created.Latitude, created.Longitude,
 		created.Description, created.Status, created.AssignedAuthority, created.SatgasNotes, created.OfficerNotes, created.CreatedAt, created.UpdatedAt)
 
 	return created
@@ -62,7 +62,7 @@ func (r *postgresRepository) ListCrimeReports(filter CrimeReportFilterParams) []
 		       COALESCE(p.location_detail, ''), COALESCE(p.loss_amount_idr, 0),
 		       COALESCE(p.charged_amount_idr, 0), COALESCE(p.official_perda_price_idr, 0),
 		       COALESCE(p.overcharge_amount_idr, 0), COALESCE(p.photo_evidence, ''),
-		       COALESCE(p.video_evidence, ''), COALESCE(p.upload_format, 'url'),
+		       COALESCE(p.upload_format, 'url'),
 		       COALESCE(p.latitude, 0), COALESCE(p.longitude, 0),
 		       COALESCE(p.description, ''), COALESCE(p.status, 'Masuk'),
 		       COALESCE(p.assigned_authority, 'Polisi Pariwisata / Polres'),
@@ -101,7 +101,7 @@ func (r *postgresRepository) ListCrimeReports(filter CrimeReportFilterParams) []
 			&rep.CrimeCategory, &rep.IncidentCategory, &rep.Severity, &incTime,
 			&rep.LocationDetail, &rep.LossAmountIDR,
 			&rep.ChargedAmountIDR, &rep.OfficialPerdaPriceIDR, &rep.OverchargeAmountIDR,
-			&rep.PhotoEvidence, &rep.VideoEvidence, &rep.UploadFormat,
+			&rep.PhotoEvidence, &rep.UploadFormat,
 			&rep.Latitude, &rep.Longitude, &rep.Description, &rep.Status,
 			&rep.AssignedAuthority, &rep.OfficerNotes, &rep.SatgasNotes,
 			&rep.CreatedAt, &rep.UpdatedAt,
@@ -153,7 +153,7 @@ func (r *postgresRepository) FindReportByIDOrTicket(idOrTicket string) (*models.
 		       COALESCE(p.location_detail, ''), COALESCE(p.loss_amount_idr, 0),
 		       COALESCE(p.charged_amount_idr, 0), COALESCE(p.official_perda_price_idr, 0),
 		       COALESCE(p.overcharge_amount_idr, 0), COALESCE(p.photo_evidence, ''),
-		       COALESCE(p.video_evidence, ''), COALESCE(p.upload_format, 'url'),
+		       COALESCE(p.upload_format, 'url'),
 		       COALESCE(p.latitude, 0), COALESCE(p.longitude, 0),
 		       COALESCE(p.description, ''), COALESCE(p.status, 'Masuk'),
 		       COALESCE(p.assigned_authority, 'Polisi Pariwisata / Polres'),
@@ -170,7 +170,7 @@ func (r *postgresRepository) FindReportByIDOrTicket(idOrTicket string) (*models.
 		&rep.CrimeCategory, &rep.IncidentCategory, &rep.Severity, &incTime,
 		&rep.LocationDetail, &rep.LossAmountIDR,
 		&rep.ChargedAmountIDR, &rep.OfficialPerdaPriceIDR, &rep.OverchargeAmountIDR,
-		&rep.PhotoEvidence, &rep.VideoEvidence, &rep.UploadFormat,
+		&rep.PhotoEvidence, &rep.UploadFormat,
 		&rep.Latitude, &rep.Longitude, &rep.Description, &rep.Status,
 		&rep.AssignedAuthority, &rep.OfficerNotes, &rep.SatgasNotes,
 		&rep.CreatedAt, &rep.UpdatedAt,

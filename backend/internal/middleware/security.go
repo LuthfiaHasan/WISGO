@@ -15,8 +15,7 @@ import (
 )
 
 const (
-	MaxRequestBodyBytes = 5 << 20  // 5 MB batas aman payload JSON/standar anti-memory exhaustion
-	MaxVideoUploadBytes = 25 << 20 // 25 MB batas khusus endpoint upload bukti video multipart
+	MaxRequestBodyBytes = 5 << 20 // 5 MB batas aman payload JSON & upload foto anti-memory exhaustion
 )
 
 var maliciousPatterns = []string{
@@ -32,24 +31,8 @@ var maliciousPatterns = []string{
 	"\" or \"1\"=\"1",
 }
 
-func maxBodyBytesForRequest(req *http.Request) int64 {
-	if req == nil || req.URL == nil {
-		return MaxRequestBodyBytes
-	}
-	ct := strings.ToLower(req.Header.Get("Content-Type"))
-	if strings.HasPrefix(ct, "multipart/form-data") {
-		p := strings.ToLower(req.URL.Path)
-		if strings.Contains(p, "/closure-reports") ||
-			strings.Contains(p, "/crime-reports") ||
-			strings.Contains(p, "/pungli/report") {
-			return MaxVideoUploadBytes
-		}
-	}
-	return MaxRequestBodyBytes
-}
-
 // SecurityHeadersAndGuardMiddleware menyuntikkan OWASP HTTP Security Headers (termasuk CSP & HSTS),
-// membatasi ukuran body request (5MB JSON / 25MB video upload), dan menyaring parameter URL dari XSS / SQL Injection.
+// membatasi ukuran body request secara ketat (5 MB Max), dan menyaring parameter URL dari XSS / SQL Injection.
 func SecurityHeadersAndGuardMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		// 1. OWASP HTTP Security Headers
@@ -82,18 +65,17 @@ func SecurityHeadersAndGuardMiddleware() gin.HandlerFunc {
 		c.Header("X-Request-ID", reqID)
 		c.Set("request_id", reqID)
 
-		// 2. Pembatas ukuran body request (5 MB standar / 25 MB upload video multipart)
-		maxBytes := maxBodyBytesForRequest(c.Request)
+		// 2. Pembatas ukuran body request ketat (5 MB Max khusus JSON & foto)
 		if c.Request != nil && c.Request.Body != nil {
-			if c.Request.ContentLength > maxBytes {
+			if c.Request.ContentLength > MaxRequestBodyBytes {
 				c.AbortWithStatusJSON(http.StatusRequestEntityTooLarge, gin.H{
 					"status":  "error",
 					"code":    "PAYLOAD_TOO_LARGE",
-					"message": fmt.Sprintf("Ukuran payload melebihi batas keamanan maksimum %d MB.", maxBytes>>20),
+					"message": "Ukuran payload melebihi batas keamanan maksimum 5 MB.",
 				})
 				return
 			}
-			c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxBytes)
+			c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, MaxRequestBodyBytes)
 		}
 
 		// 3. Sanitasi Query Parameter URL (Anti-XSS & Anti-SQLi Guard)

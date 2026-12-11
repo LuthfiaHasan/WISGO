@@ -9,7 +9,6 @@ import {
   MapPin,
   RotateCcw,
   ShieldAlert,
-  Video,
   XCircle,
 } from 'lucide-react';
 import {
@@ -299,21 +298,6 @@ export const DestinationReportsSubTab: React.FC<DestinationReportsSubTabProps> =
                       alt={`Bukti kondisi ${rep.destination_name}`}
                       className="w-full h-36 object-cover rounded-xl border border-[#234B24]/10"
                     />
-                  )}
-
-                  {rep.video_evidence_url && (
-                    <div className="space-y-1.5">
-                      <StatusBadge tone="info">
-                        <Video className="w-3 h-3" /> Bukti Video Lapangan
-                      </StatusBadge>
-                      <div className="rounded-xl overflow-hidden border border-[#234B24]/15 bg-black">
-                        <video
-                          src={rep.video_evidence_url}
-                          controls
-                          className="w-full max-h-48"
-                        />
-                      </div>
-                    </div>
                   )}
 
                   <p className="text-xs text-[#1B1F1A] leading-relaxed bg-[#F6F3EC] p-3 rounded-xl border border-[#234B24]/10">
