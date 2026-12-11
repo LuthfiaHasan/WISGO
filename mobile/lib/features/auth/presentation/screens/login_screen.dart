@@ -108,38 +108,6 @@ class _LoginScreenState extends State<LoginScreen> {
           _showError = true;
           _errorMessage = response.message;
         });
-
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            backgroundColor: AppColors.terracotta,
-            behavior: SnackBarBehavior.floating,
-            margin: const EdgeInsets.all(16),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
-            ),
-            content: Row(
-              children: [
-                const Icon(
-                  Icons.wifi_off_rounded,
-                  color: Colors.white,
-                  size: 20,
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    response.message,
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w600,
-                      color: Colors.white,
-                      fontSize: 13,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            duration: const Duration(seconds: 4),
-          ),
-        );
         return; // STRICT REAL-ONLY: Menolak navigasi jika backend offline/gagal
       }
 
@@ -181,22 +149,8 @@ class _LoginScreenState extends State<LoginScreen> {
       if (!mounted) return;
       setState(() {
         _showError = true;
-        _errorMessage = 'Terjadi kesalahan: $e';
+        _errorMessage = 'Koneksi gagal. Periksa internet Anda lalu coba lagi.';
       });
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          backgroundColor: AppColors.terracotta,
-          behavior: SnackBarBehavior.floating,
-          margin: const EdgeInsets.all(16),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-          ),
-          content: Text(
-            'Koneksi gagal: $e',
-            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
-          ),
-        ),
-      );
     } finally {
       if (mounted) {
         setState(() => _isLoading = false);

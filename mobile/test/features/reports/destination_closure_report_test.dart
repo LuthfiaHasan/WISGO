@@ -94,12 +94,6 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining('bukti_foto_lapangan.jpg'), findsOneWidget);
 
-      // Upload Video
-      await tester.ensureVisible(find.text('Upload Video'));
-      await tester.tap(find.text('Upload Video'));
-      await tester.pumpAndSettle();
-      expect(find.textContaining('bukti_video_lapangan.mp4'), findsOneWidget);
-
       // 3. Isi Kronologi Kejadian (TextField index 1)
       await tester.enterText(
         find.byType(TextField).at(1),

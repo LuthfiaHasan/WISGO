@@ -18,6 +18,7 @@ import { Category, Destination } from '../types/contract';
 import {
   PRESET_CATEGORY_ICONS,
   PRESET_FACILITY_ICONS,
+  resolveSafeCategoryIconUrl,
   toDestinationSlug,
 } from '../data/mockDestinations';
 import { CategoriesRepo } from '../services/dbRepository';
@@ -791,8 +792,20 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
                     <div className="flex items-center gap-3 min-w-0">
                       <div className="w-10 h-10 rounded-xl bg-[#F6F3EC] border border-[#234B24]/10 p-1.5 flex items-center justify-center shrink-0">
                         <img
-                          src={item.icon_url || presetIcons[0].url}
+                          src={
+                            isFacility
+                              ? item.icon_url || presetIcons[0].url
+                              : resolveSafeCategoryIconUrl(item.icon_url, item.name)
+                          }
                           alt={item.name}
+                          onError={(e) => {
+                            const fallback = isFacility
+                              ? presetIcons[0].url
+                              : resolveSafeCategoryIconUrl('', item.name);
+                            if (e.currentTarget.src !== window.location.origin + fallback) {
+                              e.currentTarget.src = fallback;
+                            }
+                          }}
                           className="w-full h-full object-contain"
                         />
                       </div>

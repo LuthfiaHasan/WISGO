@@ -133,17 +133,14 @@ class WisgoDestinationImage extends StatelessWidget {
     return null;
   }
 
-  /// Mengembalikan `ImageProvider` siap `precacheImage` (lokal jika tersedia).
+  /// Mengembalikan `ImageProvider` siap `precacheImage`.
+  /// Memprioritaskan URL jaringan live dari backend bila tersedia, lalu aset lokal.
   static ImageProvider? resolveProvider({
     String? id,
     String? title,
     String? source,
     int? cacheWidth,
   }) {
-    final local = resolveLocalAsset(id: id, title: title, source: source);
-    if (local != null) {
-      return ResizeImage.resizeIfNeeded(cacheWidth, null, AssetImage(local));
-    }
     if (source != null) {
       final resolved = ApiConfig.resolveMediaUrl(source);
       if (resolved.startsWith('http')) {
@@ -153,6 +150,10 @@ class WisgoDestinationImage extends StatelessWidget {
           NetworkImage(resolved),
         );
       }
+    }
+    final local = resolveLocalAsset(id: id, title: title, source: source);
+    if (local != null) {
+      return ResizeImage.resizeIfNeeded(cacheWidth, null, AssetImage(local));
     }
     return null;
   }
@@ -164,6 +165,7 @@ class WisgoDestinationImage extends StatelessWidget {
         source != null ? ApiConfig.resolveMediaUrl(source!) : null;
     if (resolvedSource != null && isReviewPhotoDataUri(resolvedSource)) {
       return ReviewPhotoImage(
+        key: ValueKey<String>(resolvedSource),
         photoUrl: resolvedSource,
         fit: fit,
         alignment: alignment,
@@ -177,18 +179,21 @@ class WisgoDestinationImage extends StatelessWidget {
       source: resolvedSource,
     );
 
-    if (local != null) {
-      return Image.asset(
-        local,
+    // Prioritaskan URL foto live dari backend/admin agar foto terbaru selalu tampil
+    // dan tidak tertimpa aset lokal; aset lokal dipakai sebagai fallback saat offline.
+    if (resolvedSource != null && resolvedSource.startsWith('http')) {
+      return Image.network(
+        resolvedSource,
+        key: ValueKey<String>(resolvedSource),
         fit: fit,
         alignment: alignment,
         cacheWidth: cacheWidth,
         gaplessPlayback: true,
         filterQuality: filterQuality,
         errorBuilder: (_, __, ___) {
-          if (resolvedSource != null && resolvedSource.startsWith('http')) {
-            return Image.network(
-              resolvedSource,
+          if (local != null) {
+            return Image.asset(
+              local,
               fit: fit,
               alignment: alignment,
               cacheWidth: cacheWidth,
@@ -202,9 +207,9 @@ class WisgoDestinationImage extends StatelessWidget {
       );
     }
 
-    if (resolvedSource != null && resolvedSource.startsWith('http')) {
-      return Image.network(
-        resolvedSource,
+    if (local != null) {
+      return Image.asset(
+        local,
         fit: fit,
         alignment: alignment,
         cacheWidth: cacheWidth,

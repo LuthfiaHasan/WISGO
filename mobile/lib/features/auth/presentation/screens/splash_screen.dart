@@ -70,14 +70,14 @@ class _SplashScreenState extends State<SplashScreen>
   static const List<OnboardingSlideData> _slides = [
     OnboardingSlideData(
       imageAsset: 'assets/images/splash_bg_1.jpg',
-      title: 'Jelajahi\nSumatera Barat',
-      subtitle: 'Temukan keindahan tersembunyi negeri Minang yang menakjubkan',
+      title: 'Jelajahi\nWisatamu',
+      subtitle: 'Temukan Keindahan Tersembunyi Negeri Yang Menakjubkan',
       buttonText: 'Mulai Jelajah',
     ),
     OnboardingSlideData(
       imageAsset: 'assets/images/splash_bg_2.jpg',
-      title: 'Wisata Autentik\nMinang',
-      subtitle: 'Nikmati budaya, kuliner, dan alam Sumatera Barat dalam genggamanmu',
+      title: 'Wisata Autentik\nAlam',
+      subtitle: 'Nikmati Budaya, Kuliner, dan Alam dalam Genggamanmu',
       buttonText: 'Eksplorasi Sekarang',
     ),
     OnboardingSlideData(
