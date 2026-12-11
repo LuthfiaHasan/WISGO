@@ -119,6 +119,15 @@ dialog::backdrop {
   scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
 }
 
+/* Hide horizontal scrollbar on sub-tab navigation bars */
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 .sidebar-scroll::-webkit-scrollbar {
   width: 5px;
 }

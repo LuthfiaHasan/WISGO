@@ -7,6 +7,42 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins: [react()],
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (id.includes('node_modules')) {
+              if (
+                id.includes('/react/') ||
+                id.includes('/react-dom/') ||
+                id.includes('/scheduler/') ||
+                id.includes('\\react\\') ||
+                id.includes('\\react-dom\\') ||
+                id.includes('\\scheduler\\')
+              ) {
+                return 'vendor-react';
+              }
+              if (id.includes('lucide-react')) {
+                return 'vendor-icons';
+              }
+              if (id.includes('axios')) {
+                return 'vendor-http';
+              }
+              return 'vendor-misc';
+            }
+            if (
+              id.includes('src/services/') ||
+              id.includes('src\\services\\') ||
+              id.includes('src/data/') ||
+              id.includes('src\\data\\')
+            ) {
+              return 'wisgo-services';
+            }
+            return undefined;
+          },
+        },
+      },
+    },
     server: {
       port: 3000,
       host: true,
