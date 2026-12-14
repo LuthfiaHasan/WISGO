@@ -312,7 +312,7 @@ export const DestinationTrailsSubTab: React.FC<DestinationTrailsSubTabProps> = (
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
           placeholder="Cari nama jalur, destinasi, atau posko parkir..."
-          className="w-full sm:max-w-md h-10 px-3.5 rounded-xl bg-[#F6F3EC] border border-[#234B24]/15 text-xs font-medium text-[#1B1F1A] focus:outline-none focus:ring-2 focus:ring-[#234B24]"
+          className="w-full sm:max-w-md h-10 px-3.5 rounded-xl bg-[#F6F3EC] border border-[#234B24]/15 text-xs font-medium text-[#1B1F1A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#234B24]"
         />
         <span className="text-xs font-bold text-[#4A5248]">
           {filteredTrails.length} dari {trails.length} jalur trekking aktif
@@ -688,7 +688,7 @@ export const DestinationTrailsSubTab: React.FC<DestinationTrailsSubTabProps> = (
               </button>
             </div>
 
-            <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+            <div className="space-y-2 max-h-56 overflow-y-auto overscroll-contain pr-1">
               {formCheckpoints.map((cp, idx) => (
                 <div
                   key={`edit-cp-${idx}`}

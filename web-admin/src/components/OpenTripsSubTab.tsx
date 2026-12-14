@@ -912,7 +912,7 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
               return (
                 <div
                   key={trip.id}
-                  className="bg-white rounded-2xl p-5 border border-[#234B24]/10 shadow-[0_2px_16px_rgba(35,75,36,0.04)] hover:shadow-[0_6px_24px_rgba(35,75,36,0.08)] hover:border-[#234B24]/25 transition-all flex flex-col justify-between gap-4"
+                  className="bg-white rounded-2xl p-5 border border-[#234B24]/10 shadow-[0_2px_16px_rgba(35,75,36,0.04)] hover:shadow-[0_6px_24px_rgba(35,75,36,0.08)] hover:border-[#234B24]/25 transition-[box-shadow,border-color] flex flex-col justify-between gap-4"
                 >
                   <div className="space-y-3.5">
                     {/* Top Header: Kategori + Status + Aksi Edit/Hapus lega */}
@@ -1779,7 +1779,7 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
               </button>
             </div>
 
-            <form onSubmit={handleSaveTripSubmit} className="p-6 overflow-y-auto space-y-4 text-xs">
+            <form onSubmit={handleSaveTripSubmit} className="p-6 overflow-y-auto overscroll-contain space-y-4 text-xs">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="sm:col-span-2">
                   <label className="block font-bold text-[#1B1F1A] mb-1">Judul Trip Go *</label>
@@ -2063,7 +2063,7 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
               </button>
             </div>
 
-            <div className="p-6 overflow-y-auto space-y-6 flex-1 text-xs">
+            <div className="p-6 overflow-y-auto overscroll-contain space-y-6 flex-1 text-xs">
               {/* 3-Step Sequential Readiness Flow (Sinkron FE-2: Jadwal -> Persiapan -> Barang Bawaan -> Finalisasi) */}
               <div className="p-4 rounded-2xl bg-[#234B24]/5 border border-[#234B24]/15 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2365,7 +2365,7 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
                   </span>
                 </div>
 
-                <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                <div className="space-y-2 max-h-56 overflow-y-auto overscroll-contain pr-1">
                   {chatLoading ? (
                     <p className="text-[11px] text-[#767676] italic">Memuat riwayat percakapan...</p>
                   ) : liveChatMessages.length === 0 ? (
@@ -2488,7 +2488,7 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
               </button>
             </div>
 
-            <div className="p-6 overflow-y-auto space-y-4 flex-1 text-xs bg-[#F6F3EC]">
+            <div className="p-6 overflow-y-auto overscroll-contain space-y-4 flex-1 text-xs bg-[#F6F3EC]">
               {/* Langkah 1: Data Diri */}
               <div className="p-4 rounded-2xl bg-white border border-[#CFD8BE] space-y-1">
                 <span className="text-[10px] font-black uppercase text-[#234B24]">

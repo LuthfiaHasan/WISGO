@@ -84,7 +84,7 @@ const PageLoadingFallback: React.FC<{ fullScreen?: boolean }> = ({ fullScreen = 
   >
     <div className="flex items-center gap-2.5 px-4 py-2.5 rounded-2xl bg-white border border-[#234B24]/15 shadow-sm text-xs font-bold">
       <Loader2 className="w-4 h-4 animate-spin text-[#234B24]" aria-hidden="true" />
-      <span>Memuat halaman WISGO...</span>
+      <span>Memuat halaman WISGO…</span>
     </div>
   </div>
 );
@@ -593,6 +593,12 @@ export const App: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-[#F6F3EC] text-[#1B1F1A] flex flex-col lg:flex-row font-sans">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[60] focus:px-4 focus:py-2 focus:rounded-xl focus:bg-[#234B24] focus:text-white focus:text-xs focus:font-bold focus:shadow-lg"
+      >
+        Lewati ke konten utama
+      </a>
       <Sidebar
         activeMenu={effectiveMenu}
         onSelectMenu={(menu) => {
@@ -626,22 +632,24 @@ export const App: React.FC = () => {
         onCloseMobile={() => setMobileSidebarOpen(false)}
       />
 
-      <main className="flex-1 min-w-0 overflow-x-clip relative flex flex-col">
-        <header className="no-print sticky top-0 z-20 h-14 bg-[#F6F3EC]/95 backdrop-blur-md border-b border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.04)] px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-3 shrink-0 transition-all">
+      <main id="main-content" className="flex-1 min-w-0 overflow-x-clip relative flex flex-col">
+        <header className="no-print sticky top-0 z-20 h-14 bg-[#F6F3EC]/95 backdrop-blur-md border-b border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.04)] px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-3 shrink-0 transition-colors">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileSidebarOpen(true)}
-              className="lg:hidden p-1.5 rounded-lg bg-[#234B24] text-[#F6F3EC] hover:bg-[#1B3B1C] active:scale-95 transition-all"
+              className="lg:hidden p-1.5 rounded-lg bg-[#234B24] text-[#F6F3EC] hover:bg-[#1B3B1C] active:scale-95 transition-[background-color,transform]"
               aria-label="Buka Menu Navigasi"
             >
-              <Menu className="w-4 h-4" />
+              <Menu className="w-4 h-4" aria-hidden="true" />
             </button>
             <div className="flex lg:hidden items-center gap-2">
               <div className="w-7 h-7 rounded-lg bg-[#234B24] p-1 flex items-center justify-center shrink-0">
                 <img
                   src="/assets/synced/logo_icon.png"
                   alt="WISGO"
+                  width={20}
+                  height={20}
                   onError={(e) => {
                     (e.target as HTMLImageElement).src = '/logo_icon.png';
                   }}

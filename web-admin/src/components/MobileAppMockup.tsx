@@ -184,7 +184,7 @@ export const MobileAppMockup: React.FC<MobileAppMockupProps> = ({
           </div>
 
           {/* Scrollable App Screen Body */}
-          <div className="flex-1 overflow-y-auto overflow-x-hidden pb-[74px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <div className="flex-1 overflow-y-auto overscroll-contain overflow-x-hidden pb-[74px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {/* ==================== TAB 0: BERANDA ==================== */}
             {activeScreen === 'beranda' && (
               <div>
@@ -1407,7 +1407,7 @@ export const MobileAppMockup: React.FC<MobileAppMockupProps> = ({
 
               {/* 2. Floating Active Circle Icon inside the Notch (Exact Flutter L12292) */}
               <div
-                className="absolute -top-[10px] w-[42px] h-[42px] rounded-full bg-white border-[3px] border-[#193D22] shadow-[0_6px_14px_rgba(25,61,34,0.28)] flex items-center justify-center transition-all duration-300 ease-out pointer-events-none"
+                className="absolute -top-[10px] w-[42px] h-[42px] rounded-full bg-white border-[3px] border-[#193D22] shadow-[0_6px_14px_rgba(25,61,34,0.28)] flex items-center justify-center transition-[left,transform] duration-300 ease-out pointer-events-none"
                 style={{
                   left: `calc(${((activeNavIdx * 2 + 1) / 10) * 100}% - 21px)`,
                 }}
@@ -1427,7 +1427,7 @@ export const MobileAppMockup: React.FC<MobileAppMockupProps> = ({
                       key={tab.id}
                       type="button"
                       onClick={() => onChangeScreen(tab.id)}
-                      className="flex flex-col items-center justify-end gap-0.5 focus:outline-none"
+                      className="flex flex-col items-center justify-end gap-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#193D22] rounded-lg"
                     >
                       <TabIcon
                         className={`w-[16px] h-[16px] transition-opacity duration-200 ${

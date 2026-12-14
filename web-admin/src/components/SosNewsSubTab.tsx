@@ -498,7 +498,7 @@ export const SosNewsSubTab: React.FC<SosNewsSubTabProps> = ({
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <div className="p-6 space-y-3 overflow-y-auto text-xs bg-[#F6F3EC]">
+            <div className="p-6 space-y-3 overflow-y-auto overscroll-contain text-xs bg-[#F6F3EC]">
               <div>
                 <label className="block font-bold mb-1">Portal Berita Resmi Sumatera Barat *</label>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">

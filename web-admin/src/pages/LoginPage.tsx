@@ -92,8 +92,14 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   const emailRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
 
-  // Auto-rotating crossfade slideshow every 4.5 seconds
+  // Auto-rotating crossfade slideshow every 4.5 seconds (honors prefers-reduced-motion)
   useEffect(() => {
+    if (
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    ) {
+      return;
+    }
     const timer = window.setInterval(() => {
       setActiveSlide((prev) => (prev + 1) % SUMBAR_SLIDES.length);
     }, 4500);
@@ -240,8 +246,10 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                 key={slide.src}
                 src={slide.src}
                 alt={slide.title}
+                width={1200}
+                height={900}
                 loading={idx === 0 ? 'eager' : 'lazy'}
-                className={`absolute inset-0 w-full h-full object-cover transition-all duration-1000 ease-in-out ${
+                className={`absolute inset-0 w-full h-full object-cover transition-[opacity,transform] duration-1000 ease-in-out ${
                   isActive ? 'opacity-100 scale-100' : 'opacity-0 scale-105'
                 }`}
               />
@@ -258,6 +266,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               <img
                 src="/assets/synced/logo_icon.png"
                 alt="Logo Resmi WISGO"
+                width={32}
+                height={32}
                 onError={(e) => {
                   (e.target as HTMLImageElement).src = '/logo_icon.png';
                 }}
@@ -317,7 +327,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                   aria-selected={idx === activeSlide}
                   aria-label={`Tampilkan ${slide.title}`}
                   onClick={() => setActiveSlide(idx)}
-                  className={`h-1.5 rounded-full transition-all duration-300 ${
+                  className={`h-1.5 rounded-full transition-[width,background-color] duration-300 ${
                     idx === activeSlide
                       ? 'w-6 bg-white'
                       : 'w-1.5 bg-white/40 hover:bg-white/70'
@@ -437,7 +447,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                 enterKeyHint="next"
                 required
                 aria-invalid={emailError ? 'true' : 'false'}
-                className="w-full h-11 px-3.5 rounded-xl bg-[#F6F3EC] border border-[#234B24]/15 text-sm text-[#1B1F1A] font-medium focus:outline-none focus:ring-2 focus:ring-[#234B24]"
+                className="w-full h-11 px-3.5 rounded-xl bg-[#F6F3EC] border border-[#234B24]/15 text-sm text-[#1B1F1A] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#234B24]"
               />
               {emailError && (
                 <p
@@ -502,7 +512,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                 enterKeyHint="done"
                 required
                 aria-invalid={passwordError ? 'true' : 'false'}
-                className="w-full h-11 px-3.5 rounded-xl bg-[#F6F3EC] border border-[#234B24]/15 text-sm text-[#1B1F1A] font-medium focus:outline-none focus:ring-2 focus:ring-[#234B24]"
+                className="w-full h-11 px-3.5 rounded-xl bg-[#F6F3EC] border border-[#234B24]/15 text-sm text-[#1B1F1A] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#234B24]"
               />
               {passwordError && (
                 <p
@@ -551,7 +561,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
             >
               <Lock className="w-3.5 h-3.5" aria-hidden="true" />
               <span>
-                {submitting ? 'Mengotentikasi...' : 'Masuk sebagai Administrator'}
+                {submitting ? 'Mengotentikasi…' : 'Masuk sebagai Administrator'}
               </span>
             </button>
           </form>
@@ -565,13 +575,15 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               </label>
               <input
                 id="reset-email"
+                name="email"
                 type="email"
                 value={resetEmail}
                 onChange={(e) => setResetEmail(e.target.value)}
                 placeholder="admin@wisgo.id"
                 autoComplete="email"
+                spellCheck={false}
                 required
-                className="w-full h-11 px-3.5 rounded-xl bg-[#F6F3EC] border border-[#234B24]/15 text-sm text-[#1B1F1A] font-medium focus:outline-none focus:ring-2 focus:ring-[#234B24]"
+                className="w-full h-11 px-3.5 rounded-xl bg-[#F6F3EC] border border-[#234B24]/15 text-sm text-[#1B1F1A] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#234B24]"
               />
             </div>
 
@@ -592,7 +604,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               className="w-full h-11 rounded-xl bg-[#234B24] hover:bg-[#1B3B1C] disabled:opacity-60 text-[#F6F3EC] font-bold text-xs flex items-center justify-center gap-2 shadow-sm transition"
             >
               <Mail className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>{submitting ? 'Mengirim Permintaan...' : 'Kirim Permintaan Reset'}</span>
+              <span>{submitting ? 'Mengirim Permintaan…' : 'Kirim Permintaan Reset'}</span>
             </button>
 
             <div className="flex items-center justify-between pt-1">
@@ -622,14 +634,15 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               </label>
               <input
                 id="reset-token"
+                name="reset_token"
                 type="text"
                 value={resetToken}
                 onChange={(e) => setResetToken(e.target.value)}
-                placeholder="Tempel token reset kata sandi"
+                placeholder="Tempel token reset kata sandi…"
                 autoComplete="off"
                 spellCheck={false}
                 required
-                className="w-full h-10 px-3.5 rounded-xl bg-[#F6F3EC] border border-[#234B24]/15 text-xs font-mono text-[#1B1F1A] focus:outline-none focus:ring-2 focus:ring-[#234B24]"
+                className="w-full h-10 px-3.5 rounded-xl bg-[#F6F3EC] border border-[#234B24]/15 text-xs font-mono text-[#1B1F1A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#234B24]"
               />
             </div>
 
@@ -649,6 +662,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               </div>
               <input
                 id="reset-new-password"
+                name="new_password"
                 type={showNewPassword ? 'text' : 'password'}
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
@@ -656,7 +670,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                 minLength={10}
                 required
                 placeholder="Huruf besar, huruf kecil, dan angka"
-                className="w-full h-10 px-3.5 rounded-xl bg-[#F6F3EC] border border-[#234B24]/15 text-sm text-[#1B1F1A] focus:outline-none focus:ring-2 focus:ring-[#234B24]"
+                className="w-full h-10 px-3.5 rounded-xl bg-[#F6F3EC] border border-[#234B24]/15 text-sm text-[#1B1F1A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#234B24]"
               />
             </div>
 
@@ -666,13 +680,14 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               </label>
               <input
                 id="reset-confirm-password"
+                name="confirm_new_password"
                 type={showNewPassword ? 'text' : 'password'}
                 value={confirmNewPassword}
                 onChange={(e) => setConfirmNewPassword(e.target.value)}
                 autoComplete="new-password"
                 minLength={10}
                 required
-                className="w-full h-10 px-3.5 rounded-xl bg-[#F6F3EC] border border-[#234B24]/15 text-sm text-[#1B1F1A] focus:outline-none focus:ring-2 focus:ring-[#234B24]"
+                className="w-full h-10 px-3.5 rounded-xl bg-[#F6F3EC] border border-[#234B24]/15 text-sm text-[#1B1F1A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#234B24]"
               />
             </div>
 
@@ -693,7 +708,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               className="w-full h-11 rounded-xl bg-[#234B24] hover:bg-[#1B3B1C] disabled:opacity-60 text-[#F6F3EC] font-bold text-xs flex items-center justify-center gap-2 shadow-sm transition"
             >
               <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>{submitting ? 'Menyimpan Kata Sandi...' : 'Simpan Kata Sandi Baru'}</span>
+              <span>{submitting ? 'Menyimpan Kata Sandi…' : 'Simpan Kata Sandi Baru'}</span>
             </button>
 
             <button

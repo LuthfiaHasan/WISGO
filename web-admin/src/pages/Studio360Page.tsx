@@ -466,7 +466,7 @@ export const Studio360Page: React.FC<Studio360PageProps> = ({
         >
           <form
             onSubmit={handleSaveSceneSubmit}
-            className="bg-white rounded-[28px] w-full max-w-lg p-6 shadow-2xl border border-[#234B24]/15 space-y-4 max-h-[90vh] overflow-y-auto"
+            className="bg-white rounded-[28px] w-full max-w-lg p-6 shadow-2xl border border-[#234B24]/15 space-y-4 max-h-[90vh] overflow-y-auto overscroll-contain"
           >
             <div className="flex items-center justify-between pb-3 border-b border-[#E4E9DA]">
               <h3 className="text-base font-extrabold text-[#1B1F1A]">

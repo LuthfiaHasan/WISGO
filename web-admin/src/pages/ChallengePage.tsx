@@ -1892,7 +1892,7 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
               </button>
             </div>
 
-            <form onSubmit={handleSaveChallenge} className="mt-4 space-y-4 overflow-y-auto pr-1">
+            <form onSubmit={handleSaveChallenge} className="mt-4 space-y-4 overflow-y-auto overscroll-contain pr-1">
               {challengeModalError && (
                 <div
                   role="alert"
@@ -2013,7 +2013,7 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
                     {formSelectedSpotIds.length} / {passportSpots.length} dipilih
                   </span>
                 </div>
-                <div className="max-h-44 overflow-y-auto p-2.5 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] space-y-1.5">
+                <div className="max-h-44 overflow-y-auto overscroll-contain p-2.5 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] space-y-1.5">
                   {passportSpots.length === 0 ? (
                     <div className="text-xs text-[#767676] py-2 text-center">
                       Daftar 10 Spot Paspor Digital belum dimuat dari server.
@@ -2205,7 +2205,7 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
                     required
                     value={levelXpStepInput}
                     onChange={(e) => setLevelXpStepInput(Number(e.target.value))}
-                    className="w-full h-10 pl-3.5 pr-12 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] focus:border-[#234B24] focus:bg-white focus:outline-none font-mono text-sm font-bold text-[#234B24] transition"
+                    className="w-full h-10 pl-3.5 pr-12 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] focus-visible:border-[#234B24] focus-visible:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#234B24] font-mono text-sm font-bold text-[#234B24] transition-colors"
                   />
                   <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-bold text-[#4A5248]">
                     XP
@@ -2228,7 +2228,7 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
                     required
                     value={levelTripStepInput}
                     onChange={(e) => setLevelTripStepInput(Number(e.target.value))}
-                    className="w-full h-10 pl-3.5 pr-16 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] focus:border-[#234B24] focus:bg-white focus:outline-none font-mono text-sm font-bold text-[#234B24] transition"
+                    className="w-full h-10 pl-3.5 pr-16 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] focus-visible:border-[#234B24] focus-visible:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#234B24] font-mono text-sm font-bold text-[#234B24] transition-colors"
                   />
                   <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-bold text-[#4A5248]">
                     / level
@@ -2405,7 +2405,7 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
           aria-modal="true"
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
         >
-          <div className="bg-white rounded-[28px] w-full max-w-2xl p-6 shadow-2xl space-y-5 max-h-[90vh] overflow-y-auto">
+          <div className="bg-white rounded-[28px] w-full max-w-2xl p-6 shadow-2xl space-y-5 max-h-[90vh] overflow-y-auto overscroll-contain">
             <div className="flex items-center justify-between pb-3 border-b">
               <div>
                 <h3 className="text-base font-extrabold">{selectedUserForDetail.full_name}</h3>

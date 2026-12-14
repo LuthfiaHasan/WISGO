@@ -268,7 +268,7 @@ export const AdminNotificationBell: React.FC<AdminNotificationBellProps> = ({
           </div>
 
           {/* Daftar Item Terbaru Menunggu Aksi */}
-          <div className="max-h-[300px] overflow-y-auto divide-y divide-[#E4E9DA]">
+          <div className="max-h-[300px] overflow-y-auto overscroll-contain divide-y divide-[#E4E9DA]">
             {inbox.totalPending === 0 ? (
               <div className="p-6 text-center space-y-1.5">
                 <CheckCircle2 className="w-8 h-8 text-[#1E9E5A] mx-auto" />

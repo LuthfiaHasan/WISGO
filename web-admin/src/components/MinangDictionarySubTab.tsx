@@ -495,7 +495,7 @@ export const MinangDictionarySubTab: React.FC<MinangDictionarySubTabProps> = ({
               </button>
             </div>
 
-            <div className="flex-1 min-h-0 overflow-y-auto p-6 space-y-4">
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-6 space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="flex flex-col gap-1.5">
                   <label className="text-xs font-bold">Frasa Bahasa Minang *</label>

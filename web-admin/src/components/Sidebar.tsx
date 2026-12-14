@@ -139,7 +139,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               type="button"
               aria-current={isActive ? 'page' : undefined}
               onClick={() => handleItemClick(item.key)}
-              className={`w-full text-left rounded-xl transition-all duration-150 flex items-center min-h-[40px] text-xs font-semibold border ${collapsed
+              className={`w-full text-left rounded-xl transition-colors duration-150 flex items-center min-h-[40px] text-xs font-semibold border ${collapsed
                   ? 'justify-center p-2.5'
                   : 'justify-between px-3 py-2.5 gap-2.5'
                 } ${isActive
@@ -202,12 +202,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
     <>
       <aside
         aria-label="Navigasi Utama WISGO Admin"
-        className={`hidden lg:flex flex-col justify-between shrink-0 h-screen sticky top-0 z-30 bg-gradient-to-b from-[#2E6230] via-[#234B24] to-[#132B14] text-[#F6F3EC] border-r border-black/15 shadow-[4px_0_24px_rgba(19,43,20,0.12)] no-print transition-all duration-200 select-none ${isCollapsed ? 'w-[72px]' : 'w-60'
+        className={`hidden lg:flex flex-col justify-between shrink-0 h-screen sticky top-0 z-30 bg-gradient-to-b from-[#2E6230] via-[#234B24] to-[#132B14] text-[#F6F3EC] border-r border-black/15 shadow-[4px_0_24px_rgba(19,43,20,0.12)] no-print transition-[width] duration-200 select-none ${isCollapsed ? 'w-[72px]' : 'w-60'
           }`}
       >
         <div className="flex flex-col min-h-0 flex-1">
           <div
-            className={`border-b border-white/8 shrink-0 flex items-center justify-between transition-all duration-200 ${isCollapsed ? 'p-3 flex-col gap-2' : 'p-4'
+            className={`border-b border-white/8 shrink-0 flex items-center justify-between transition-[padding] duration-200 ${isCollapsed ? 'p-3 flex-col gap-2' : 'p-4'
               }`}
           >
             <div className="flex items-center gap-2.5 min-w-0">
@@ -215,6 +215,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <img
                   src="/assets/synced/logo_icon.png"
                   alt="WISGO"
+                  width={20}
+                  height={20}
                   onError={(e) => {
                     (e.target as HTMLImageElement).src = '/logo_icon.png';
                   }}
@@ -241,16 +243,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
               aria-label={isCollapsed ? 'Buka navigasi sidebar' : 'Lipat navigasi sidebar'}
             >
               {isCollapsed ? (
-                <PanelLeftOpen className="w-4 h-4" />
+                <PanelLeftOpen className="w-4 h-4" aria-hidden="true" />
               ) : (
-                <PanelLeftClose className="w-4 h-4" />
+                <PanelLeftClose className="w-4 h-4" aria-hidden="true" />
               )}
             </button>
           </div>
 
           <nav
             aria-label="Menu Utama"
-            className="flex-1 overflow-y-auto sidebar-scroll p-3 space-y-3"
+            className="flex-1 overflow-y-auto overscroll-contain sidebar-scroll p-3 space-y-3"
           >
             {renderNavList(isCollapsed)}
 
@@ -260,10 +262,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   type="button"
                   onClick={onOpenLandingPage}
                   title="Buka Beranda Publik"
-                  className={`w-full text-left rounded-xl text-white/70 hover:text-white hover:bg-white/8 transition-all flex items-center min-h-[36px] text-xs font-semibold ${isCollapsed ? 'justify-center p-2' : 'px-3 py-2 gap-2.5'
+                  className={`w-full text-left rounded-xl text-white/70 hover:text-white hover:bg-white/8 transition-colors flex items-center min-h-[36px] text-xs font-semibold ${isCollapsed ? 'justify-center p-2' : 'px-3 py-2 gap-2.5'
                     }`}
                 >
-                  <Globe className="w-4 h-4 shrink-0 text-[#A7F3D0]" />
+                  <Globe className="w-4 h-4 shrink-0 text-[#A7F3D0]" aria-hidden="true" />
                   {!isCollapsed && <span className="truncate">Beranda Publik</span>}
                 </button>
               )}
@@ -320,7 +322,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   className="p-1.5 rounded-lg text-white/75 hover:text-white hover:bg-white/15 transition-colors shrink-0"
                   aria-label="Keluar dari akun admin"
                 >
-                  <LogOut className="w-4 h-4" />
+                  <LogOut className="w-4 h-4" aria-hidden="true" />
                 </button>
               </div>
               {onLogoutAllDevices && (
@@ -330,7 +332,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   className="w-full px-2.5 py-1.5 rounded-xl bg-white/5 hover:bg-[#F26B4B]/20 border border-white/10 hover:border-[#F26B4B]/40 text-[11px] font-semibold text-white/80 hover:text-white flex items-center justify-center gap-1.5 transition-colors"
                   title="Cabut seluruh sesi aktif akun ini di semua perangkat"
                 >
-                  <MonitorOff className="w-3.5 h-3.5 shrink-0 text-[#FCA5A5]" />
+                  <MonitorOff className="w-3.5 h-3.5 shrink-0 text-[#FCA5A5]" aria-hidden="true" />
                   <span className="truncate">Keluar Semua Perangkat</span>
                 </button>
               )}
@@ -383,6 +385,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     <img
                       src="/assets/synced/logo_icon.png"
                       alt="WISGO"
+                      width={20}
+                      height={20}
                       onError={(e) => {
                         (e.target as HTMLImageElement).src = '/logo_icon.png';
                       }}
@@ -391,10 +395,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   </div>
                   <div>
                     <span className="font-extrabold text-sm tracking-tight text-white block leading-none">
-                      WISGO Sumbar
+                      WISGO
                     </span>
                     <span className="text-[10px] text-white/60 font-semibold tracking-wider uppercase block mt-0.5">
-                      Pusat Komando
+                      Admin Portal
                     </span>
                   </div>
                 </div>
@@ -405,11 +409,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   className="p-1.5 rounded-lg text-white/70 hover:text-white hover:bg-white/10 transition-colors"
                   aria-label="Tutup menu navigasi"
                 >
-                  <X className="w-5 h-5" />
+                  <X className="w-5 h-5" aria-hidden="true" />
                 </button>
               </div>
 
-              <nav className="flex-1 overflow-y-auto p-3 space-y-3">
+              <nav className="flex-1 overflow-y-auto overscroll-contain p-3 space-y-3">
                 {renderNavList(false)}
 
                 <div className="pt-3 border-t border-white/8 space-y-1">

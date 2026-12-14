@@ -281,7 +281,7 @@ export const EmergencyContactsManager: React.FC<EmergencyContactsManagerProps> =
 
           <div className="h-2 w-full rounded-full bg-white border border-[#CFD8BE] overflow-hidden">
             <div
-              className="h-full rounded-full bg-[#234B24] transition-all duration-300"
+              className="h-full rounded-full bg-[#234B24] transition-[width] duration-300"
               style={{
                 width: `${Math.round(
                   (coverageSummary.covered.length / Math.max(1, coverageSummary.total)) * 100

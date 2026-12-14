@@ -528,7 +528,7 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
         </div>
 
         {/* Scrollable Content */}
-        <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-6 bg-[#F6F3EC]/50">
+        <div className="flex-1 overflow-y-auto overscroll-contain p-5 sm:p-6 space-y-6 bg-[#F6F3EC]/50">
           {/* Form Tambah / Edit */}
           <form
             onSubmit={handleSubmit}
@@ -556,12 +556,14 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
                 </label>
                 <input
                   id="cat-name-input"
+                  name="category_name"
                   type="text"
+                  autoComplete="off"
                   required
                   value={nameInput}
                   onChange={(e) => handleNameChange(e.target.value)}
                   placeholder={isFacility ? 'Contoh: Area Kemah / Camping' : 'Contoh: Wisata Bahari'}
-                  className="w-full h-10 px-3.5 rounded-xl bg-[#F6F3EC] border border-[#234B24]/15 text-xs font-semibold text-[#1B1F1A] focus:outline-none focus:ring-2 focus:ring-[#234B24]"
+                  className="w-full h-10 px-3.5 rounded-xl bg-[#F6F3EC] border border-[#234B24]/15 text-xs font-semibold text-[#1B1F1A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#234B24]"
                 />
               </div>
 
@@ -571,14 +573,17 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
                 </label>
                 <input
                   id="cat-slug-input"
+                  name="category_slug"
                   type="text"
+                  autoComplete="off"
+                  spellCheck={false}
                   value={slugInput}
                   onChange={(e) => {
                     setSlugManual(true);
                     setSlugInput(toDestinationSlug(e.target.value));
                   }}
                   placeholder={isFacility ? 'area-kemah' : 'wisata-bahari'}
-                  className="w-full h-10 px-3.5 rounded-xl bg-[#F6F3EC] border border-[#234B24]/15 text-xs font-mono text-[#4A5248] focus:outline-none focus:ring-2 focus:ring-[#234B24]"
+                  className="w-full h-10 px-3.5 rounded-xl bg-[#F6F3EC] border border-[#234B24]/15 text-xs font-mono text-[#4A5248] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#234B24]"
                 />
               </div>
             </div>
@@ -591,11 +596,13 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
                   </label>
                   <input
                     id="cat-desc-input"
+                    name="category_description"
                     type="text"
+                    autoComplete="off"
                     value={descriptionInput}
                     onChange={(e) => setDescriptionInput(e.target.value)}
                     placeholder="Contoh: Pegunungan, bukit, ngarai, dan jalur pendakian alam Sumbar"
-                    className="w-full h-10 px-3.5 rounded-xl bg-[#F6F3EC] border border-[#234B24]/15 text-xs font-medium text-[#1B1F1A] focus:outline-none focus:ring-2 focus:ring-[#234B24]"
+                    className="w-full h-10 px-3.5 rounded-xl bg-[#F6F3EC] border border-[#234B24]/15 text-xs font-medium text-[#1B1F1A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#234B24]"
                   />
                 </div>
 
@@ -627,7 +634,7 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
                     aria-checked={requiresTrekkingInput}
                     aria-label="Memerlukan Jalur Trekking"
                     onClick={() => setRequiresTrekkingInput((prev) => !prev)}
-                    className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors focus:outline-none focus:ring-2 focus:ring-[#234B24] focus:ring-offset-1 ${
+                    className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#234B24] focus-visible:ring-offset-1 ${
                       requiresTrekkingInput ? 'bg-[#234B24]' : 'bg-[#CFD8BE]'
                     }`}
                   >

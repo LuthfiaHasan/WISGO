@@ -391,65 +391,86 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
             aria-label="Navigasi Utama WISGO"
             className="hidden md:flex items-center gap-6 text-xs font-semibold text-[#4A5248]"
           >
-            <button
-              type="button"
-              onClick={() => scrollToSection('aplikasi')}
+            <a
+              href="#aplikasi"
+              onClick={(e) => {
+                e.preventDefault();
+                scrollToSection('aplikasi');
+              }}
               className="hover:text-[#234B24] transition-colors"
             >
               Aplikasi WISGO
-            </button>
-            <button
-              type="button"
-              onClick={() => scrollToSection('destinasi')}
+            </a>
+            <a
+              href="#destinasi"
+              onClick={(e) => {
+                e.preventDefault();
+                scrollToSection('destinasi');
+              }}
               className="hover:text-[#234B24] transition-colors"
             >
               Destinasi
-            </button>
-            <button
-              type="button"
-              onClick={() => scrollToSection('tentang')}
+            </a>
+            <a
+              href="#tentang"
+              onClick={(e) => {
+                e.preventDefault();
+                scrollToSection('tentang');
+              }}
               className="hover:text-[#234B24] transition-colors"
             >
               Fitur
-            </button>
-            <button
-              type="button"
-              onClick={() => scrollToSection('trip-go')}
+            </a>
+            <a
+              href="#trip-go"
+              onClick={(e) => {
+                e.preventDefault();
+                scrollToSection('trip-go');
+              }}
               className="hover:text-[#234B24] transition-colors"
             >
               Trip Go
-            </button>
-            <button
-              type="button"
-              onClick={() => scrollToSection('panduan')}
+            </a>
+            <a
+              href="#panduan"
+              onClick={(e) => {
+                e.preventDefault();
+                scrollToSection('panduan');
+              }}
               className="hover:text-[#234B24] transition-colors"
             >
               Panduan
-            </button>
-            <button
-              type="button"
-              onClick={() => scrollToSection('faq')}
+            </a>
+            <a
+              href="#faq"
+              onClick={(e) => {
+                e.preventDefault();
+                scrollToSection('faq');
+              }}
               className="hover:text-[#234B24] transition-colors"
             >
               FAQ
-            </button>
+            </a>
           </nav>
 
           <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => scrollToSection('aplikasi')}
-              className="hidden sm:inline-flex px-3.5 py-2 rounded-full bg-[#F6F3EC] hover:bg-[#E4E9DA] text-[#234B24] border border-[#234B24]/15 text-xs font-bold transition-all items-center gap-1.5"
+            <a
+              href="#aplikasi"
+              onClick={(e) => {
+                e.preventDefault();
+                scrollToSection('aplikasi');
+              }}
+              className="hidden sm:inline-flex px-3.5 py-2 rounded-full bg-[#F6F3EC] hover:bg-[#E4E9DA] text-[#234B24] border border-[#234B24]/15 text-xs font-bold transition-colors items-center gap-1.5"
             >
-              <Smartphone className="w-3.5 h-3.5 text-[#F26B4B]" />
+              <Smartphone className="w-3.5 h-3.5 text-[#F26B4B]" aria-hidden="true" />
               <span>Aplikasi</span>
-            </button>
+            </a>
             <button
               type="button"
               onClick={onNavigateToLogin}
-              className="px-4 sm:px-5 py-2 rounded-full bg-[#234B24] hover:bg-[#1B3B1C] text-white text-xs font-bold shadow-sm transition-all inline-flex items-center gap-1.5"
+              className="px-4 sm:px-5 py-2 rounded-full bg-[#234B24] hover:bg-[#1B3B1C] text-white text-xs font-bold shadow-sm transition-colors inline-flex items-center gap-1.5"
             >
-              <LogIn className="w-3.5 h-3.5" />
+              <LogIn className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Masuk Admin</span>
             </button>
           </div>
@@ -467,7 +488,7 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
                 <span>Platform Ekosistem Pariwisata Cerdas Nusantara</span>
               </div>
 
-              <h1 className="font-serif text-4xl sm:text-5xl lg:text-[52px] font-bold tracking-tight text-[#1E3B1F] leading-[1.12]">
+              <h1 className="font-serif text-4xl sm:text-5xl lg:text-[52px] font-bold tracking-tight text-[#1E3B1F] leading-[1.12] text-balance">
                 Jelajahi Nusantara Lebih Cerdas Bersama{' '}
                 <span className="italic text-[#B5892B]">WISGO</span>
               </h1>
@@ -481,28 +502,34 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
 
               {/* Baris Tombol Aksi Promosi */}
               <div className="flex flex-wrap items-center gap-3 pt-1">
-                <button
-                  type="button"
-                  onClick={() => scrollToSection('aplikasi')}
-                  className="px-5 py-2.5 rounded-full bg-[#234B24] hover:bg-[#1B3B1C] text-white text-xs font-bold shadow-sm transition-all inline-flex items-center gap-2"
+                <a
+                  href="#aplikasi"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    scrollToSection('aplikasi');
+                  }}
+                  className="px-5 py-2.5 rounded-full bg-[#234B24] hover:bg-[#1B3B1C] text-white text-xs font-bold shadow-sm transition-colors inline-flex items-center gap-2"
                 >
-                  <Smartphone className="w-3.5 h-3.5 text-[#F26B4B]" />
+                  <Smartphone className="w-3.5 h-3.5 text-[#F26B4B]" aria-hidden="true" />
                   <span>Lihat Aplikasi WISGO</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => scrollToSection('destinasi')}
-                  className="px-5 py-2.5 rounded-full bg-white hover:bg-[#F6F3EC] text-[#234B24] border border-[#234B24]/15 text-xs font-bold shadow-sm transition-all inline-flex items-center gap-2"
+                </a>
+                <a
+                  href="#destinasi"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    scrollToSection('destinasi');
+                  }}
+                  className="px-5 py-2.5 rounded-full bg-white hover:bg-[#F6F3EC] text-[#234B24] border border-[#234B24]/15 text-xs font-bold shadow-sm transition-colors inline-flex items-center gap-2"
                 >
-                  <Compass className="w-3.5 h-3.5" />
+                  <Compass className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Jelajahi Destinasi</span>
-                </button>
+                </a>
                 <button
                   type="button"
                   onClick={onNavigateToLogin}
-                  className="px-4 py-2.5 rounded-full text-[#234B24] hover:bg-[#234B24]/5 text-xs font-bold transition-all inline-flex items-center gap-1.5"
+                  className="px-4 py-2.5 rounded-full text-[#234B24] hover:bg-[#234B24]/5 text-xs font-bold transition-colors inline-flex items-center gap-1.5"
                 >
-                  <LogIn className="w-3.5 h-3.5" />
+                  <LogIn className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Portal Admin</span>
                 </button>
               </div>
@@ -510,7 +537,7 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
               {/* 4 Kartu Statistik Ringkas */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3">
                 <div className="bg-white/95 rounded-2xl p-4 border border-[#234B24]/8 shadow-[0_4px_20px_rgba(35,75,36,0.04)]">
-                  <div className="text-2xl font-extrabold text-[#234B24] leading-none">
+                  <div className="text-2xl font-extrabold text-[#234B24] leading-none tabular-nums">
                     {destinations.length}+
                   </div>
                   <div className="text-[11px] font-bold text-[#1B1F1A] mt-2">
@@ -522,7 +549,7 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
                 </div>
 
                 <div className="bg-white/95 rounded-2xl p-4 border border-[#234B24]/8 shadow-[0_4px_20px_rgba(35,75,36,0.04)]">
-                  <div className="text-2xl font-extrabold text-[#234B24] leading-none">
+                  <div className="text-2xl font-extrabold text-[#234B24] leading-none tabular-nums">
                     360°
                   </div>
                   <div className="text-[11px] font-bold text-[#1B1F1A] mt-2">
@@ -534,7 +561,7 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
                 </div>
 
                 <div className="bg-white/95 rounded-2xl p-4 border border-[#234B24]/8 shadow-[0_4px_20px_rgba(35,75,36,0.04)]">
-                  <div className="text-2xl font-extrabold text-[#234B24] leading-none">
+                  <div className="text-2xl font-extrabold text-[#234B24] leading-none tabular-nums">
                     5+3
                   </div>
                   <div className="text-[11px] font-bold text-[#1B1F1A] mt-2">
@@ -546,7 +573,7 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
                 </div>
 
                 <div className="bg-white/95 rounded-2xl p-4 border border-[#234B24]/8 shadow-[0_4px_20px_rgba(35,75,36,0.04)]">
-                  <div className="text-2xl font-extrabold text-[#B5892B] leading-none">
+                  <div className="text-2xl font-extrabold text-[#B5892B] leading-none tabular-nums">
                     112
                   </div>
                   <div className="text-[11px] font-bold text-[#1B1F1A] mt-2">
@@ -566,7 +593,10 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
                   <img
                     src={activeSpotlight.image}
                     alt={activeSpotlight.name}
-                    className="w-full h-full object-cover transition-all duration-300"
+                    width={640}
+                    height={360}
+                    fetchPriority="high"
+                    className="w-full h-full object-cover transition-opacity duration-300"
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-[#163017]/90 via-[#163017]/20 to-transparent" />
                   <div className="absolute top-4 left-4 right-4 flex items-center justify-between gap-2">
@@ -641,7 +671,7 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
                   <button
                     type="button"
                     onClick={onNavigateToLogin}
-                    className="w-full py-3 rounded-full bg-[#234B24] hover:bg-[#1B3B1C] text-white text-xs font-extrabold shadow-sm transition-all flex items-center justify-center gap-2"
+                    className="w-full py-3 rounded-full bg-[#234B24] hover:bg-[#1B3B1C] text-white text-xs font-extrabold shadow-sm transition-colors flex items-center justify-center gap-2"
                   >
                     <LogIn className="w-3.5 h-3.5" />
                     <span>Masuk Portal Admin WISGO</span>
@@ -690,7 +720,7 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
                       key={item.title}
                       type="button"
                       onClick={() => setActiveAppScreen(item.targetScreen)}
-                      className={`text-left p-4 rounded-2xl border transition-all space-y-2 ${
+                      className={`text-left p-4 rounded-2xl border transition-[background-color,border-color,box-shadow] space-y-2 ${
                         isActiveCard
                           ? 'bg-[#EEF4EE]/60 border-[#234B24] shadow-[0_8px_24px_rgba(35,75,36,0.12)] ring-1 ring-[#234B24]/20'
                           : 'bg-white border-[#234B24]/8 shadow-[0_4px_18px_rgba(35,75,36,0.04)] hover:border-[#234B24]/35 hover:-translate-y-0.5'
@@ -808,7 +838,7 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
             {FEATURED_GALLERY.map((spot) => (
               <div
                 key={spot.name}
-                className="group bg-white rounded-3xl overflow-hidden border border-[#234B24]/10 shadow-[0_8px_28px_rgba(35,75,36,0.06)] hover:shadow-[0_14px_36px_rgba(35,75,36,0.12)] transition-all"
+                className="group bg-white rounded-3xl overflow-hidden border border-[#234B24]/10 shadow-[0_8px_28px_rgba(35,75,36,0.06)] hover:shadow-[0_14px_36px_rgba(35,75,36,0.12)] transition-shadow"
               >
                 <div className="relative h-48 overflow-hidden">
                   <img
@@ -858,7 +888,7 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
             {CORE_FEATURES.map((feature) => (
               <div
                 key={feature.title}
-                className="bg-white rounded-2xl p-7 border border-[#234B24]/8 shadow-[0_6px_24px_rgba(35,75,36,0.05)] hover:shadow-[0_12px_32px_rgba(35,75,36,0.09)] transition-all space-y-4"
+                className="bg-white rounded-2xl p-7 border border-[#234B24]/8 shadow-[0_6px_24px_rgba(35,75,36,0.05)] hover:shadow-[0_12px_32px_rgba(35,75,36,0.09)] transition-shadow space-y-4"
               >
                 <div
                   className={`w-11 h-11 rounded-xl ${feature.tint} p-2 flex items-center justify-center shrink-0`}
@@ -980,7 +1010,7 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
               <button
                 type="button"
                 onClick={() => setGuideTab('wisatawan')}
-                className={`px-5 py-2 rounded-full text-xs font-bold transition-all ${
+                className={`px-5 py-2 rounded-full text-xs font-bold transition-colors ${
                   guideTab === 'wisatawan'
                     ? 'bg-[#234B24] text-white shadow-sm'
                     : 'text-[#4A5248] hover:text-[#234B24]'
@@ -991,7 +1021,7 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
               <button
                 type="button"
                 onClick={() => setGuideTab('admin')}
-                className={`px-5 py-2 rounded-full text-xs font-bold transition-all ${
+                className={`px-5 py-2 rounded-full text-xs font-bold transition-colors ${
                   guideTab === 'admin'
                     ? 'bg-[#234B24] text-white shadow-sm'
                     : 'text-[#4A5248] hover:text-[#234B24]'
@@ -1043,7 +1073,7 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
               return (
                 <div
                   key={item.question}
-                  className="bg-white rounded-2xl border border-[#234B24]/8 shadow-[0_4px_16px_rgba(35,75,36,0.04)] overflow-hidden transition-all"
+                  className="bg-white rounded-2xl border border-[#234B24]/8 shadow-[0_4px_16px_rgba(35,75,36,0.04)] overflow-hidden transition-shadow"
                 >
                   <button
                     type="button"
@@ -1086,20 +1116,23 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
               Center untuk mengelola direktori, Trip Go, Challenge GPS, dan tanggap darurat SOS.
             </p>
             <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
-              <button
-                type="button"
-                onClick={() => scrollToSection('aplikasi')}
-                className="px-6 py-3 rounded-full bg-[#F26B4B] hover:bg-[#D95637] text-white text-xs font-extrabold shadow-sm transition-all inline-flex items-center gap-2"
+              <a
+                href="#aplikasi"
+                onClick={(e) => {
+                  e.preventDefault();
+                  scrollToSection('aplikasi');
+                }}
+                className="px-6 py-3 rounded-full bg-[#F26B4B] hover:bg-[#D95637] text-white text-xs font-extrabold shadow-sm transition-colors inline-flex items-center gap-2"
               >
-                <Smartphone className="w-3.5 h-3.5" />
+                <Smartphone className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Coba Aplikasi Wisatawan</span>
-              </button>
+              </a>
               <button
                 type="button"
                 onClick={onNavigateToLogin}
-                className="px-6 py-3 rounded-full bg-white hover:bg-[#F6F3EC] text-[#234B24] text-xs font-extrabold shadow-sm transition-all inline-flex items-center gap-2"
+                className="px-6 py-3 rounded-full bg-white hover:bg-[#F6F3EC] text-[#234B24] text-xs font-extrabold shadow-sm transition-colors inline-flex items-center gap-2"
               >
-                <LogIn className="w-3.5 h-3.5" />
+                <LogIn className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Masuk Portal Admin</span>
               </button>
             </div>
@@ -1110,6 +1143,8 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
               <img
                 src="/assets/synced/logo_icon.png"
                 alt="Logo Resmi WISGO"
+                width={20}
+                height={20}
                 className="w-5 h-5 object-contain"
                 onError={(e) => {
                   (e.target as HTMLImageElement).src = '/logo_icon.png';
@@ -1155,9 +1190,9 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
         type="button"
         onClick={scrollToTop}
         aria-label="Kembali ke atas"
-        className="fixed bottom-5 right-5 z-30 w-10 h-10 rounded-full bg-[#234B24] hover:bg-[#1B3B1C] text-white shadow-lg flex items-center justify-center transition-all"
+        className="fixed bottom-5 right-5 z-30 w-10 h-10 rounded-full bg-[#234B24] hover:bg-[#1B3B1C] text-white shadow-lg flex items-center justify-center transition-colors"
       >
-        <ArrowUp className="w-4 h-4" />
+        <ArrowUp className="w-4 h-4" aria-hidden="true" />
       </button>
     </div>
   );

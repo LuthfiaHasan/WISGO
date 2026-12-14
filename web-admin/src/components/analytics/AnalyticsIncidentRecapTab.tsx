@@ -167,7 +167,7 @@ export const AnalyticsIncidentRecapTab: React.FC<AnalyticsIncidentRecapTabProps>
 
           <div className="w-full h-3 rounded-full bg-[#F6F3EC] overflow-hidden flex border border-[#CFD8BE]">
             <div
-              className="bg-[#1E9E5A] h-full transition-all duration-500"
+              className="bg-[#1E9E5A] h-full transition-[width] duration-500"
               style={{ width: `${resolutionRatePct}%` }}
             />
           </div>
