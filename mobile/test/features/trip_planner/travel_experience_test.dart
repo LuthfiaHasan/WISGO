@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rancakin_mobile/core/models/user_profile.dart';
+import 'package:rancakin_mobile/core/network/api_client.dart';
 import 'package:rancakin_mobile/core/network/api_config.dart';
+import 'package:rancakin_mobile/features/gamification/services/gamification_service.dart';
 import 'package:rancakin_mobile/features/trip_planner/models/open_trip_model.dart';
 import 'package:rancakin_mobile/features/trip_planner/models/travel_experience_model.dart';
 import 'package:rancakin_mobile/features/trip_planner/models/weather_model.dart';
@@ -347,6 +349,74 @@ void main() {
       );
       expect(find.text('Tambah Item'), findsNothing);
       expect(find.byType(CheckboxListTile), findsNothing);
+    });
+
+    test('8. GamificationService.syncTripsFromBackend loads live /gamification/trips and resolves cover URL', () async {
+      final service = GamificationService.instance;
+      addTearDown(() {
+        service.tripsFetcherOverride = null;
+        ApiConfig.clearAuth();
+      });
+
+      ApiConfig.setAuthSession(
+        token: 'hdr.eyJzdWIiOiJ1c3ItdHJpcHMtMSJ9.valid_hmac_signature_more_than_32_chars_long',
+        user: const UserProfile(
+          id: 'usr-trips-1',
+          phoneNumber: '6281200001111',
+          fullName: 'Uda Wisata',
+          role: 'tourist',
+        ),
+      );
+
+      service.tripsFetcherOverride = ({String? userId}) async {
+        expect(userId, 'usr-trips-1');
+        return ApiResponse<dynamic>.success(
+          message: 'OK',
+          data: {
+            'user_id': 'usr-trips-1',
+            'summary': {
+              'visited_count': 1,
+              'total_destinations': 29,
+              'level': 2,
+              'level_title': 'Explorer',
+              'total_xp': 350,
+            },
+            'trips': [
+              {
+                'id': 'sv-001',
+                'destination_id': 'dest-001',
+                'destination_name': 'Lembah Harau',
+                'city_regency': 'Kab. Lima Puluh Kota',
+                'category': 'Alam & Geopark',
+                'visited_at': '2026-12-16T08:00:00Z',
+                'cover_image': '/api/v1/uploads/destinations/harau.jpg',
+                'source': 'GPS_CHECKIN',
+                'story_notes': 'Check-in GPS terverifikasi di Lembah Harau.',
+                'badge_title': 'Lencana Geopark Lembah Harau',
+              },
+            ],
+          },
+        );
+      };
+
+      await service.syncTripsFromBackend();
+
+      expect(service.userTrips.length, 1);
+      expect(service.userTrips.first.destinationId, 'dest-001');
+      expect(
+        service.userTrips.first.coverPhotoUrl,
+        endsWith('/api/v1/uploads/destinations/harau.jpg'),
+      );
+      expect(service.tripsSummary.visitedCount, 1);
+      expect(service.tripsSummary.totalDestinations, 29);
+      expect(service.tripsSummary.totalXp, 350);
+      expect(service.tripsSummary.levelTitle, 'Explorer');
+
+      // Saat logout / Mode Tamu -> daftar Jejak WISGO otomatis kosong
+      ApiConfig.clearAuth();
+      await service.syncTripsFromBackend();
+      expect(service.userTrips, isEmpty);
+      expect(service.tripsSummary.visitedCount, 0);
     });
   });
 }

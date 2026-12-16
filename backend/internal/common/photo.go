@@ -18,7 +18,7 @@ import (
 // DefaultMaxPhotoDataURILen batas panjang maksimal data URI foto (~5 MB binary setelah Base64)
 const (
 	DefaultMaxPhotoDataURILen = 7 * 1024 * 1024
-	MaxPublicPhotoBytes       = DefaultMaxPhotoBytes // 5 MB seragam seluruh foto publik
+	MaxPublicPhotoBytes       = DefaultMaxPhotoBytes // 5 MB seragam seluruh foto publik (Mobile, Web Admin & Backend)
 	defaultPublicUploadDir    = "./uploads"
 	defaultSupabasePublicBkt  = "destination-photos"
 )
@@ -79,6 +79,15 @@ func ValidatePhotoURL(photoURL string, maxDataURILen int, allowEmpty bool) error
 			if detected != "image/jpeg" && detected != "image/png" && detected != "image/webp" {
 				return ErrPhotoInvalidFormat
 			}
+			// Pindai isi file Base64 terhadap malware/polyglot/skrip tersembunyi
+			if scanErr := ScanUploadedFile(decoded); scanErr != nil {
+				return fmt.Errorf("%w: %w", ErrPhotoInvalidFormat, scanErr)
+			}
+			if detected == "image/webp" {
+				if webpErr := ValidateWebPStructure(decoded); webpErr != nil {
+					return fmt.Errorf("%w: %w", ErrPhotoInvalidFormat, webpErr)
+				}
+			}
 			return nil
 		}
 	}
@@ -119,6 +128,12 @@ func StorePublicPhoto(subDir string, rawBytes []byte) (url string, storage strin
 		if errors.Is(valErr, ErrMediaTooLarge) {
 			return "", "", ErrPhotoTooLarge
 		}
+		if errors.Is(valErr, ErrMediaScannerUnavailable) {
+			return "", "", valErr
+		}
+		if errors.Is(valErr, ErrMediaThreatDetected) {
+			return "", "", fmt.Errorf("%w: %w", ErrPhotoInvalidFormat, valErr)
+		}
 		return "", "", ErrPhotoInvalidFormat
 	}
 
@@ -139,6 +154,12 @@ func StorePanorama360Photo(subDir string, rawBytes []byte) (url string, storage 
 		}
 		if errors.Is(valErr, ErrMediaTooLarge) {
 			return "", "", ErrPanoramaTooLarge
+		}
+		if errors.Is(valErr, ErrMediaScannerUnavailable) {
+			return "", "", valErr
+		}
+		if errors.Is(valErr, ErrMediaThreatDetected) {
+			return "", "", fmt.Errorf("%w: %w", ErrPhotoInvalidFormat, valErr)
 		}
 		return "", "", ErrPhotoInvalidFormat
 	}

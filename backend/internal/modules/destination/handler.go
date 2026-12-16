@@ -1161,6 +1161,8 @@ func (h *Handler) UploadDestinationPhoto(c *gin.Context) {
 			errors.Is(err, common.ErrPhotoInvalidFormat) ||
 			errors.Is(err, common.ErrPhotoTooLarge) {
 			status = http.StatusBadRequest
+		} else if errors.Is(err, common.ErrMediaScannerUnavailable) {
+			status = http.StatusServiceUnavailable
 		}
 		c.JSON(status, gin.H{
 			"status":  "error",
@@ -1214,7 +1216,11 @@ func (h *Handler) UploadShareCardPhoto(c *gin.Context) {
 		}
 		res, err := h.service.SaveUploadedSharePhoto(rawBytes, fileHeader.Filename, fileHeader.Header.Get("Content-Type"), "multipart")
 		if err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": err.Error()})
+			status := http.StatusBadRequest
+			if errors.Is(err, common.ErrMediaScannerUnavailable) {
+				status = http.StatusServiceUnavailable
+			}
+			c.JSON(status, gin.H{"status": "error", "message": err.Error()})
 			return
 		}
 		c.JSON(http.StatusCreated, gin.H{
@@ -1367,10 +1373,19 @@ func (h *Handler) PostDestinationShareCard(c *gin.Context) {
 		}
 		if fileHeader, err := c.FormFile("photo"); err == nil && fileHeader != nil {
 			if f, openErr := fileHeader.Open(); openErr == nil {
-				rawBytes, readErr := io.ReadAll(io.LimitReader(f, (8<<20)+1))
+				rawBytes, readErr := io.ReadAll(io.LimitReader(f, common.DefaultMaxPhotoBytes+1))
 				_ = f.Close()
 				if readErr == nil && len(rawBytes) > 0 {
-					if uploaded, upErr := h.service.SaveUploadedSharePhoto(rawBytes, fileHeader.Filename, fileHeader.Header.Get("Content-Type"), "multipart"); upErr == nil && uploaded != nil {
+					uploaded, upErr := h.service.SaveUploadedSharePhoto(rawBytes, fileHeader.Filename, fileHeader.Header.Get("Content-Type"), "multipart")
+					if upErr != nil {
+						status := http.StatusBadRequest
+						if errors.Is(upErr, common.ErrMediaScannerUnavailable) {
+							status = http.StatusServiceUnavailable
+						}
+						c.JSON(status, gin.H{"status": "error", "message": upErr.Error()})
+						return
+					}
+					if uploaded != nil {
 						req.CustomPhotoURL = uploaded.PhotoURL
 					}
 				}

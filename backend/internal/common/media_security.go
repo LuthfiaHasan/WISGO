@@ -84,14 +84,19 @@ func validateAndCompressPhotoWithLimits(
 		return nil, "", "", 0, 0, fmt.Errorf("%w (maksimal %d MB)", ErrMediaTooLarge, maxInputBytes>>20)
 	}
 
+	// Pindai seluruh byte file terhadap malware (EICAR), file executable menyamar, skrip polyglot, & ClamAV (bila aktif)
+	if scanErr := ScanUploadedFile(rawBytes); scanErr != nil {
+		return nil, "", "", 0, 0, scanErr
+	}
+
 	detectedMime := strings.ToLower(http.DetectContentType(rawBytes))
 	switch detectedMime {
 	case "image/jpeg", "image/png":
 		// Lanjut ke decode & re-encode kriptografis aman di bawah
 	case "image/webp":
-		// Validasi ketat header RIFF....WEBP agar bukan file teks/SVG yang menyamar
-		if len(rawBytes) < 12 || string(rawBytes[0:4]) != "RIFF" || string(rawBytes[8:12]) != "WEBP" {
-			return nil, "", "", 0, 0, ErrMediaUnsupportedType
+		// Validasi ketat struktur kontainer RIFF/WEBP, tolak payload tempelan di ekor file & bom resolusi
+		if webpErr := ValidateWebPStructure(rawBytes); webpErr != nil {
+			return nil, "", "", 0, 0, webpErr
 		}
 		return rawBytes, "image/webp", ".webp", 0, 0, nil
 	default:

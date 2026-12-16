@@ -1396,3 +1396,81 @@ func TestShareTemplatesMigration_IdempotentAfter000009(t *testing.T) {
 		}
 	}
 }
+
+func TestGetGamificationTrips(t *testing.T) {
+	r, _ := setupTestRouter()
+
+	tokenUserA, _ := middleware.SignHMACToken(map[string]interface{}{
+		"sub":  "usr-trips-a",
+		"role": "tourist",
+		"exp":  time.Now().Add(1 * time.Hour).Unix(),
+	}, "")
+
+	// 1. User baru belum pernah check-in -> trips kosong, summary level 1, xp 0
+	wEmpty := httptest.NewRecorder()
+	reqEmpty := httptest.NewRequest(http.MethodGet, "/api/v1/gamification/trips?user_id=usr-trips-a", nil)
+	reqEmpty.Header.Set("Authorization", "Bearer "+tokenUserA)
+	r.ServeHTTP(wEmpty, reqEmpty)
+
+	if wEmpty.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK for new user trips, got %d: %s", wEmpty.Code, wEmpty.Body.String())
+	}
+	var emptyResp struct {
+		Status string                    `json:"status"`
+		Data   GamificationTripsResponse `json:"data"`
+	}
+	if err := json.Unmarshal(wEmpty.Body.Bytes(), &emptyResp); err != nil {
+		t.Fatalf("failed to parse trips response: %v", err)
+	}
+	if len(emptyResp.Data.Trips) != 0 || emptyResp.Data.Summary.VisitedCount != 0 || emptyResp.Data.Summary.TotalXP != 0 {
+		t.Fatalf("expected 0 trips for new user, got %+v", emptyResp.Data)
+	}
+
+	// 2. Lakukan Check-In GPS valid di dest-001 (Lembah Harau)
+	checkInBody, _ := json.Marshal(CheckInRequest{
+		UserID:        "usr-trips-a",
+		DestinationID: "dest-001",
+		Latitude:      -0.1023,
+		Longitude:     100.6728,
+	})
+	wCheck := httptest.NewRecorder()
+	reqCheck := httptest.NewRequest(http.MethodPost, "/api/v1/gamification/checkin", bytes.NewReader(checkInBody))
+	reqCheck.Header.Set("Content-Type", "application/json")
+	reqCheck.Header.Set("Authorization", "Bearer "+tokenUserA)
+	r.ServeHTTP(wCheck, reqCheck)
+	if wCheck.Code != http.StatusOK && wCheck.Code != http.StatusCreated {
+		t.Fatalf("expected checkin success, got %d: %s", wCheck.Code, wCheck.Body.String())
+	}
+
+	// 3. Panggil ulang GET /gamification/trips -> dest-001 otomatis muncul dengan XP & summary akurat
+	wPopulated := httptest.NewRecorder()
+	reqPopulated := httptest.NewRequest(http.MethodGet, "/api/v1/gamification/trips", nil)
+	reqPopulated.Header.Set("Authorization", "Bearer "+tokenUserA)
+	r.ServeHTTP(wPopulated, reqPopulated)
+
+	if wPopulated.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK after checkin, got %d: %s", wPopulated.Code, wPopulated.Body.String())
+	}
+	var popResp struct {
+		Status string                    `json:"status"`
+		Data   GamificationTripsResponse `json:"data"`
+	}
+	if err := json.Unmarshal(wPopulated.Body.Bytes(), &popResp); err != nil {
+		t.Fatalf("failed to parse populated trips response: %v", err)
+	}
+	if len(popResp.Data.Trips) != 1 || popResp.Data.Trips[0].DestinationID != "dest-001" {
+		t.Fatalf("expected 1 trip for dest-001, got %+v", popResp.Data.Trips)
+	}
+	if popResp.Data.Summary.VisitedCount != 1 || popResp.Data.Summary.TotalXP != CheckInXPBonus {
+		t.Fatalf("unexpected summary after checkin: %+v", popResp.Data.Summary)
+	}
+
+	// 4. Anti-IDOR: tokenUserA mencoba meminta user_id milik akun lain -> wajib ditolak 403 Forbidden
+	wIDOR := httptest.NewRecorder()
+	reqIDOR := httptest.NewRequest(http.MethodGet, "/api/v1/gamification/trips?user_id=usr-other-999", nil)
+	reqIDOR.Header.Set("Authorization", "Bearer "+tokenUserA)
+	r.ServeHTTP(wIDOR, reqIDOR)
+	if wIDOR.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 Forbidden on IDOR attempt, got %d: %s", wIDOR.Code, wIDOR.Body.String())
+	}
+}

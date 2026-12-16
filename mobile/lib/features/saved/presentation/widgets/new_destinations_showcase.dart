@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../../core/localization/app_locale.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_tokens.dart';
 import '../../../../core/widgets/wisgo_bottom_sheet_shell.dart';
@@ -7,7 +8,7 @@ import '../../../fair_price/data/models/fair_price_tariff_model.dart';
 import 'review_photo_helper.dart';
 
 String _formatCompactDistance(double distanceKm) {
-  if (distanceKm <= 0) return 'Sumatera Barat';
+  if (distanceKm <= 0) return AppLocale.tr('Sumatera Barat', 'West Sumatra');
   final formatted = distanceKm.truncateToDouble() == distanceKm
       ? distanceKm.toStringAsFixed(0)
       : distanceKm.toStringAsFixed(1);
@@ -58,12 +59,15 @@ class NewDestinationsShowcase extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: AppSpacing.sm),
-                  const Flexible(
+                  Flexible(
                     child: Text(
-                      'Baru Disetujui di Sekitarmu',
+                      AppLocale.tr(
+                        'Baru Disetujui di Sekitarmu',
+                        'Newly Approved Near You',
+                      ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
+                      style: const TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w800,
                         color: AppColors.ink,
@@ -79,16 +83,16 @@ class NewDestinationsShowcase extends StatelessWidget {
               InkWell(
                 onTap: onSeeAll,
                 borderRadius: AppRadius.brPill,
-                child: const Padding(
-                  padding: EdgeInsets.symmetric(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
                     horizontal: AppSpacing.sm,
                     vertical: AppSpacing.xs,
                   ),
                   child: Text(
-                    'Lihat Semua',
+                    AppLocale.tr('Lihat Semua', 'See All'),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
+                    style: const TextStyle(
                       fontSize: 11.5,
                       fontWeight: FontWeight.w700,
                       color: AppColors.forest,
@@ -190,9 +194,9 @@ class _NewDestinationCard extends StatelessWidget {
                             color: AppColors.terracotta,
                             borderRadius: AppRadius.brPill,
                           ),
-                          child: const Text(
-                            'BARU',
-                            style: TextStyle(
+                          child: Text(
+                            AppLocale.tr('BARU', 'NEW'),
+                            style: const TextStyle(
                               color: Colors.white,
                               fontSize: 11,
                               fontWeight: FontWeight.w800,
@@ -323,8 +327,11 @@ class NewDestinationDiscoveryPopup {
       backgroundColor: Colors.transparent,
       builder: (sheetCtx) {
         return WisgoBottomSheetShell(
-          title: 'Destinasi Baru di Sekitarmu',
-          subtitle: 'Baru disetujui & diverifikasi Dinas Pariwisata',
+          title: AppLocale.tr('Destinasi Baru di Sekitarmu', 'New Destination Near You'),
+          subtitle: AppLocale.tr(
+            'Baru disetujui & diverifikasi Dinas Pariwisata',
+            'Newly approved & verified by Tourism Office',
+          ),
           child: SingleChildScrollView(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -455,7 +462,7 @@ class NewDestinationDiscoveryPopup {
                 ],
                 const SizedBox(height: AppSpacing.xl),
                 WisgoButton(
-                  label: 'Jelajahi Lokasi',
+                  label: AppLocale.tr('Jelajahi Lokasi', 'Explore Location'),
                   width: double.infinity,
                   icon: const Icon(Icons.explore_rounded, size: 18),
                   onPressed: () {
@@ -465,7 +472,7 @@ class NewDestinationDiscoveryPopup {
                 ),
                 const SizedBox(height: AppSpacing.sm),
                 WisgoButton(
-                  label: 'Tutup',
+                  label: AppLocale.tr('Tutup', 'Close'),
                   variant: WisgoButtonVariant.outline,
                   size: WisgoButtonSize.medium,
                   width: double.infinity,

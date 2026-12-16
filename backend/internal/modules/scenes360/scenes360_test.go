@@ -242,7 +242,129 @@ func TestScenes360Suite(t *testing.T) {
 		}
 	})
 
-	t.Run("TC-S3-09: POST /api/v1/admin/scenes-360 multipart menyimpan file asli & menolak file non-gambar", func(t *testing.T) {
+	t.Run("TC-S3-09: Upsert Scene 360 dengan ID sama memperbarui tanpa duplikat", func(t *testing.T) {
+		createPayload := []byte(`{"id":"scn-upsert-test","destination_id":"dest-001","title":"Sudut Awal Harau","type":"aerial","panorama_url":"https://cdn.rancak.in/360/harau-upsert-1.jpg","initial_yaw":45,"initial_pitch":-5}`)
+		req1 := httptest.NewRequest(http.MethodPost, "/api/v1/scenes-360", bytes.NewBuffer(createPayload))
+		req1.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+		req1.Header.Set("Content-Type", "application/json")
+		rec1 := httptest.NewRecorder()
+		r.ServeHTTP(rec1, req1)
+		if rec1.Code != http.StatusCreated {
+			t.Fatalf("expected 201 Created, got %d: %s", rec1.Code, rec1.Body.String())
+		}
+
+		updatePayload := []byte(`{"id":"scn-upsert-test","destination_id":"dest-001","title":"Sudut Harau Diperbarui","type":"ground","panorama_url":"https://cdn.rancak.in/360/harau-upsert-2.jpg","initial_yaw":120,"initial_pitch":10}`)
+		req2 := httptest.NewRequest(http.MethodPost, "/api/v1/scenes-360", bytes.NewBuffer(updatePayload))
+		req2.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+		req2.Header.Set("Content-Type", "application/json")
+		rec2 := httptest.NewRecorder()
+		r.ServeHTTP(rec2, req2)
+		if rec2.Code != http.StatusCreated {
+			t.Fatalf("expected 201 Created on upsert, got %d: %s", rec2.Code, rec2.Body.String())
+		}
+
+		reqGet := httptest.NewRequest(http.MethodGet, "/api/v1/destinations/dest-001/scenes-360", nil)
+		recGet := httptest.NewRecorder()
+		r.ServeHTTP(recGet, reqGet)
+		var body Scenes360Response
+		if err := json.Unmarshal(recGet.Body.Bytes(), &body); err != nil {
+			t.Fatalf("failed to decode scenes response: %v", err)
+		}
+
+		matchCount := 0
+		for _, sc := range body.Scenes360 {
+			if sc.ID == "scn-upsert-test" {
+				matchCount++
+				if sc.Title != "Sudut Harau Diperbarui" || sc.Type != "ground" || sc.InitialYaw != 120 || sc.InitialPitch != 10 {
+					t.Fatalf("unexpected updated scene fields: %+v", sc)
+				}
+			}
+		}
+		if matchCount != 1 {
+			t.Fatalf("expected exactly 1 scene with id scn-upsert-test (no duplicate), got %d", matchCount)
+		}
+	})
+
+	t.Run("TC-S3-10: DELETE /api/v1/scenes-360/:sceneId menghapus scene, menolak non-admin, dan 404 jika tidak ada", func(t *testing.T) {
+		// 401 tanpa token
+		reqNoAuth := httptest.NewRequest(http.MethodDelete, "/api/v1/scenes-360/scn-upsert-test", nil)
+		recNoAuth := httptest.NewRecorder()
+		r.ServeHTTP(recNoAuth, reqNoAuth)
+		if recNoAuth.Code != http.StatusUnauthorized {
+			t.Fatalf("expected 401 Unauthorized, got %d", recNoAuth.Code)
+		}
+
+		// 403 role tourist
+		reqTourist := httptest.NewRequest(http.MethodDelete, "/api/v1/scenes-360/scn-upsert-test", nil)
+		reqTourist.Header.Set("Authorization", "Bearer "+middleware.TokenTourist)
+		recTourist := httptest.NewRecorder()
+		r.ServeHTTP(recTourist, reqTourist)
+		if recTourist.Code != http.StatusForbidden {
+			t.Fatalf("expected 403 Forbidden, got %d", recTourist.Code)
+		}
+
+		// 200 OK oleh Admin Dispar
+		reqDel := httptest.NewRequest(http.MethodDelete, "/api/v1/scenes-360/scn-upsert-test", nil)
+		reqDel.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+		recDel := httptest.NewRecorder()
+		r.ServeHTTP(recDel, reqDel)
+		if recDel.Code != http.StatusOK {
+			t.Fatalf("expected 200 OK on delete scene, got %d: %s", recDel.Code, recDel.Body.String())
+		}
+
+		// Pastikan tidak lagi muncul di GET
+		reqGet := httptest.NewRequest(http.MethodGet, "/api/v1/destinations/dest-001/scenes-360", nil)
+		recGet := httptest.NewRecorder()
+		r.ServeHTTP(recGet, reqGet)
+		var body Scenes360Response
+		_ = json.Unmarshal(recGet.Body.Bytes(), &body)
+		for _, sc := range body.Scenes360 {
+			if sc.ID == "scn-upsert-test" {
+				t.Fatalf("expected deleted scene scn-upsert-test to be removed from GET response")
+			}
+		}
+
+		// 404 saat hapus ulang ID yang sudah tidak ada
+		reqDelAgain := httptest.NewRequest(http.MethodDelete, "/api/v1/scenes-360/scn-upsert-test", nil)
+		reqDelAgain.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+		recDelAgain := httptest.NewRecorder()
+		r.ServeHTTP(recDelAgain, reqDelAgain)
+		if recDelAgain.Code != http.StatusNotFound {
+			t.Fatalf("expected 404 Not Found on deleting missing scene, got %d", recDelAgain.Code)
+		}
+	})
+
+	t.Run("TC-S3-11: Validasi keamanan foto panorama (tolak SVG/XSS & ukuran > 5 MB)", func(t *testing.T) {
+		// Tolak Data URI SVG/XSS
+		svgPayload := []byte(`{"destination_id":"dest-001","title":"Scene SVG","type":"aerial","panorama_url":"data:image/svg+xml;base64,PHN2ZyBvbmxvYWQ9YWxlcnQoMSk+PC9zdmc+"}`)
+		reqSvg := httptest.NewRequest(http.MethodPost, "/api/v1/scenes-360", bytes.NewBuffer(svgPayload))
+		reqSvg.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+		reqSvg.Header.Set("Content-Type", "application/json")
+		recSvg := httptest.NewRecorder()
+		r.ServeHTTP(recSvg, reqSvg)
+		if recSvg.Code != http.StatusBadRequest {
+			t.Fatalf("expected 400 Bad Request for SVG Data URI, got %d: %s", recSvg.Code, recSvg.Body.String())
+		}
+
+		// Tolak Data URI > 5 MB (413)
+		oversized := "data:image/png;base64," + base64.StdEncoding.EncodeToString([]byte(strings.Repeat("A", 5*1024*1024+1024)))
+		bodyBytes, _ := json.Marshal(map[string]interface{}{
+			"destination_id": "dest-001",
+			"title":          "Scene Terlalu Besar",
+			"type":           "aerial",
+			"panorama_url":   oversized,
+		})
+		reqBig := httptest.NewRequest(http.MethodPost, "/api/v1/scenes-360", bytes.NewBuffer(bodyBytes))
+		reqBig.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+		reqBig.Header.Set("Content-Type", "application/json")
+		recBig := httptest.NewRecorder()
+		r.ServeHTTP(recBig, reqBig)
+		if recBig.Code != http.StatusRequestEntityTooLarge {
+			t.Fatalf("expected 413 Request Entity Too Large for >5MB panorama, got %d: %s", recBig.Code, recBig.Body.String())
+		}
+	})
+
+	t.Run("TC-S3-12: POST /api/v1/admin/scenes-360 multipart menyimpan file asli & menolak file non-gambar", func(t *testing.T) {
 		tmpDir := t.TempDir()
 		t.Setenv("PUBLIC_UPLOAD_DIR", tmpDir)
 		t.Setenv("SUPABASE_URL", "")

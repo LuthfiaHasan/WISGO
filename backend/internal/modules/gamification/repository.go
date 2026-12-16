@@ -437,6 +437,7 @@ type Repository interface {
 	VerifyUserXP(userID, verifiedBy string, req VerifyUserXPRequest) (*AdminUserProfileItem, error)
 	ListShareTemplates() ([]PostingShareTemplateItem, error)
 	UpdateShareTemplate(id string, req UpdateShareTemplateRequest) (*PostingShareTemplateItem, error)
+	GetUserTrips(userID string) ([]GamificationTripItem, int, error)
 }
 
 func computeGeodeTier(stamps, required int) string {
@@ -1365,4 +1366,96 @@ func (r *inMemoryRepository) UpdateShareTemplate(id string, req UpdateShareTempl
 	r.shareTemplates[id] = existing
 	cp := existing
 	return &cp, nil
+}
+
+func (r *inMemoryRepository) GetUserTrips(userID string) ([]GamificationTripItem, int, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	type stampedTrip struct {
+		item GamificationTripItem
+		ts   time.Time
+	}
+
+	entries := make([]stampedTrip, 0)
+	if stamps, ok := r.passports[userID]; ok {
+		for spotID, ts := range stamps {
+			name := spotID
+			regency := "Sumatera Barat"
+			badge := "Penjelajah Nagari"
+			if spot, exists := r.allCatalog[strings.ToLower(spotID)]; exists {
+				name = spot.Name
+				if strings.TrimSpace(spot.Regency) != "" {
+					regency = spot.Regency
+				}
+				if strings.TrimSpace(spot.BadgeName) != "" {
+					badge = spot.BadgeName
+				}
+			}
+			entries = append(entries, stampedTrip{
+				ts: ts,
+				item: GamificationTripItem{
+					ID:              "trip-gps-" + spotID,
+					DestinationID:   spotID,
+					DestinationName: name,
+					CityRegency:     regency,
+					Category:        "Wisata Sumbar",
+					VisitedAt:       ts.UTC().Format(time.RFC3339),
+					CoverImage:      "",
+					Source:          "GPS_CHECKIN",
+					StoryNotes:      fmt.Sprintf("Check-in GPS terverifikasi di %s (%s).", name, regency),
+					BadgeTitle:      badge,
+					XPEarned:        CheckInXPBonus,
+				},
+			})
+		}
+	}
+
+	for _, adj := range r.xpAdjustments[userID] {
+		name := strings.TrimSpace(adj.DestinationName)
+		if name == "" {
+			name = "Destinasi Sumatera Barat"
+		}
+		badge := strings.TrimSpace(adj.BadgeTitle)
+		if badge == "" {
+			badge = "Penjelajah Terverifikasi"
+		}
+		notes := strings.TrimSpace(adj.Notes)
+		if notes == "" {
+			notes = fmt.Sprintf("Kunjungan terverifikasi admin (+%d XP).", adj.XPDelta)
+		}
+		entries = append(entries, stampedTrip{
+			ts: adj.CreatedAt,
+			item: GamificationTripItem{
+				ID:              adj.ID,
+				DestinationID:   adj.DestinationID,
+				DestinationName: name,
+				CityRegency:     "Sumatera Barat",
+				Category:        "Wisata Sumbar",
+				VisitedAt:       adj.CreatedAt.UTC().Format(time.RFC3339),
+				CoverImage:      "",
+				Source:          adj.Source,
+				StoryNotes:      notes,
+				BadgeTitle:      badge,
+				XPEarned:        adj.XPDelta,
+			},
+		})
+	}
+
+	sort.Slice(entries, func(i, j int) bool {
+		if !entries[i].ts.Equal(entries[j].ts) {
+			return entries[i].ts.After(entries[j].ts)
+		}
+		return entries[i].item.ID < entries[j].item.ID
+	})
+
+	trips := make([]GamificationTripItem, len(entries))
+	for i := range entries {
+		trips[i] = entries[i].item
+	}
+	totalDest := len(r.allCatalog)
+	if totalDest < 20 {
+		totalDest = 20
+	}
+	return trips, totalDest, nil
 }

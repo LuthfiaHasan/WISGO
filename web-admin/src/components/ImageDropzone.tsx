@@ -10,9 +10,12 @@ import {
   Sparkles,
 } from 'lucide-react';
 import {
+  ALLOWED_IMAGE_ACCEPT,
   formatByteSize,
   ImageOptimizationResult,
+  MAX_IMAGE_UPLOAD_BYTES,
   optimizeImageFile,
+  validateImageUploadFile,
 } from '../utils/imageOptimizer';
 
 interface ImageDropzoneProps {
@@ -46,8 +49,12 @@ export const ImageDropzone: React.FC<ImageDropzoneProps> = ({
 
   const processFile = async (file: File) => {
     setErrorMsg('');
-    if (!file.type.startsWith('image/')) {
-      setErrorMsg('File harus berformat gambar (.jpg, .jpeg, .png, .webp).');
+    const validation = await validateImageUploadFile(file, MAX_IMAGE_UPLOAD_BYTES);
+    if (!validation.valid) {
+      setErrorMsg(
+        validation.error || 'File harus berformat JPG, PNG, atau WebP (maksimal 5 MB).'
+      );
+      if (fileInputRef.current) fileInputRef.current.value = '';
       return;
     }
 
@@ -56,7 +63,9 @@ export const ImageDropzone: React.FC<ImageDropzoneProps> = ({
       const result = await optimizeImageFile(file, {
         maxWidth: maxDimension,
         maxHeight: isPanorama ? Math.round(maxDimension / 2) : maxDimension,
-        quality,
+        quality: isPanorama ? Math.max(0.86, quality) : Math.max(0.85, quality),
+        minQuality: 0.78,
+        targetMaxOutputBytes: isPanorama ? 1200 * 1024 : 650 * 1024,
         format: 'image/webp',
       });
 
@@ -123,7 +132,7 @@ export const ImageDropzone: React.FC<ImageDropzoneProps> = ({
       <input
         ref={fileInputRef}
         type="file"
-        accept="image/jpeg,image/png,image/webp,image/jpg"
+        accept={ALLOWED_IMAGE_ACCEPT}
         onChange={handleFileChange}
         className="hidden"
       />
@@ -236,7 +245,7 @@ export const ImageDropzone: React.FC<ImageDropzoneProps> = ({
                 : 'Klik untuk Memilih File atau Tarik & Lepas Foto'}
             </p>
             <p className="text-[11px] text-[#4A5248]">
-              Format: JPG, PNG, WEBP (Otomatis dikompresi ringan via HTML5 Canvas)
+              Format: JPG, PNG, WebP · Maks. 5 MB (Verifikasi Magic Bytes &amp; kompres tajam)
             </p>
           </div>
 

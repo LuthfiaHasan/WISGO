@@ -16,12 +16,14 @@ import {
 } from 'lucide-react';
 import { SosNewsCategory, SosNewsItem, SosNewsSeverity } from '../types/contract';
 import { SosNewsRepo } from '../services/dbRepository';
+import { sanitizeSafeExternalUrl } from '../utils/inputSecurity';
 import {
   deleteSosNewsWithBridge,
   fetchSosNewsWithBridge,
   saveSosNewsWithBridge,
 } from '../services/api';
 import { wisgoConfirm } from './ui/WisgoDialogHost';
+import { toSafeExternalUrl } from '../utils/inputSecurity';
 
 interface SosNewsSubTabProps {
   newsList: SosNewsItem[];
@@ -377,11 +379,11 @@ export const SosNewsSubTab: React.FC<SosNewsSubTabProps> = ({
       <div className="grid grid-cols-1 gap-3">
         {filtered.map((item) => {
           const domain = resolvePortalDomain(item);
-          const articleUrl =
-            item.source_url ||
-            (domain === 'sumbar.antaranews.com'
+          const fallbackPortalUrl =
+            domain === 'sumbar.antaranews.com'
               ? 'https://sumbar.antaranews.com/'
-              : 'https://sumbarkita.id/');
+              : 'https://sumbarkita.id/';
+          const articleUrl = sanitizeSafeExternalUrl(item.source_url, fallbackPortalUrl);
 
           return (
             <article
@@ -430,15 +432,21 @@ export const SosNewsSubTab: React.FC<SosNewsSubTabProps> = ({
                         minute: '2-digit',
                       })}
                     </p>
-                    <a
-                      href={articleUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-[11px] font-extrabold text-[#234B24] hover:underline inline-flex items-center gap-1"
-                    >
-                      <span>Baca di {domain}</span>
-                      <ExternalLink className="w-3 h-3" />
-                    </a>
+                    {(() => {
+                      const safeArticleUrl = toSafeExternalUrl(articleUrl);
+                      if (!safeArticleUrl) return null;
+                      return (
+                        <a
+                          href={safeArticleUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-[11px] font-extrabold text-[#234B24] hover:underline inline-flex items-center gap-1"
+                        >
+                          <span>Baca di {domain}</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
+                      );
+                    })()}
                   </div>
                 </div>
 

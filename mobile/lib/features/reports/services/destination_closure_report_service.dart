@@ -27,6 +27,7 @@ class ClosureReport {
   final String category; // 'Galodo / Lahar Dingin', 'Banjir Bandang', 'Longsor', 'Tutup Otoritas/Adat', 'Lokasi Fiktif'
   final String description;
   final String evidencePhoto;
+  final String reporterUserId;
   final String reporterName;
   final String reporterContact;
   final DateTime incidentDate;
@@ -43,6 +44,7 @@ class ClosureReport {
     required this.category,
     required this.description,
     required this.evidencePhoto,
+    this.reporterUserId = '',
     required this.reporterName,
     required this.reporterContact,
     DateTime? incidentDate,
@@ -56,6 +58,7 @@ class ClosureReport {
     String? status,
     String? adminNote,
     bool? syncedToServer,
+    String? reporterUserId,
   }) {
     return ClosureReport(
       id: id,
@@ -65,6 +68,7 @@ class ClosureReport {
       category: category,
       description: description,
       evidencePhoto: evidencePhoto,
+      reporterUserId: reporterUserId ?? this.reporterUserId,
       reporterName: reporterName,
       reporterContact: reporterContact,
       incidentDate: incidentDate,
@@ -115,6 +119,7 @@ class ClosureReport {
       category: reasonLabel,
       description: (json['description'] ?? '').toString(),
       evidencePhoto: (json['photo_evidence_url'] ?? '').toString(),
+      reporterUserId: (json['user_id'] ?? '').toString().trim(),
       reporterName: (json['reporter_name'] ?? 'Wisatawan Pelapor').toString(),
       reporterContact: (json['reporter_phone'] ?? '').toString(),
       incidentDate: incidentDate,
@@ -423,6 +428,7 @@ class DestinationClosureReportService {
       category: category,
       description: description,
       evidencePhoto: evidencePhoto,
+      reporterUserId: ApiConfig.currentUserId,
       reporterName: reporterName,
       reporterContact: reporterContact,
       incidentDate: incidentDate ?? now,
@@ -434,6 +440,40 @@ class DestinationClosureReportService {
     final updated = List<ClosureReport>.from(reports.value)..insert(0, report);
     reports.value = updated;
     return report;
+  }
+
+  /// Normalisasi digit nomor HP Indonesia agar `0812...`, `62812...`, `+62 812-...` setara.
+  static String _normalizePhoneDigits(String raw) {
+    final digits = raw.replaceAll(RegExp(r'\D'), '');
+    if (digits.isEmpty) return '';
+    if (digits.startsWith('62')) return '0${digits.substring(2)}';
+    return digits;
+  }
+
+  /// Hitung hanya laporan penutupan bencana milik akun aktif (tidak menghitung laporan pengguna lain).
+  int countReportsForUser({
+    required String userId,
+    String phone = '',
+  }) {
+    final cleanUid = userId.trim();
+    if (cleanUid.isEmpty) return 0;
+    final normUserPhone = _normalizePhoneDigits(phone);
+
+    int count = 0;
+    for (final r in reports.value) {
+      final reportUid = r.reporterUserId.trim();
+      if (reportUid.isNotEmpty) {
+        if (reportUid == cleanUid) count++;
+        continue;
+      }
+      if (normUserPhone.length >= 8) {
+        final reportPhone = _normalizePhoneDigits(r.reporterContact);
+        if (reportPhone.isNotEmpty && reportPhone == normUserPhone) {
+          count++;
+        }
+      }
+    }
+    return count;
   }
 
   /// Admin menyetujui dan menutup destinasi (memperbarui state lokal instan + sinkron ke Backend API `/admin/closure-reports/:id/approve`)

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../../core/localization/app_locale.dart';
 import '../../../../core/theme/app_colors.dart';
 
 /// Item 6B: Empty State UI (1:1 dari `wisgo_interactive_3d_prototype (1).html`).
@@ -46,9 +47,9 @@ class SavedEmptyState extends StatelessWidget {
               borderRadius: BorderRadius.circular(20),
               border: Border.all(color: AppColors.warmBorder),
             ),
-            child: const Text(
-              'DAFTAR TERSIMPAN KOSONG',
-              style: TextStyle(
+            child: Text(
+              AppLocale.tr('DAFTAR TERSIMPAN KOSONG', 'SAVED LIST EMPTY'),
+              style: const TextStyle(
                 fontSize: 11,
                 fontWeight: FontWeight.w800,
                 letterSpacing: 1.4,
@@ -57,10 +58,10 @@ class SavedEmptyState extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 14),
-          const Text(
-            'Belum Ada Destinasi Disimpan',
+          Text(
+            AppLocale.tr('Belum Ada Destinasi Disimpan', 'No Saved Destinations Yet'),
             textAlign: TextAlign.center,
-            style: TextStyle(
+            style: const TextStyle(
               fontSize: 18,
               fontWeight: FontWeight.w800,
               color: AppColors.ink,
@@ -68,10 +69,13 @@ class SavedEmptyState extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 6),
-          const Text(
-            'Simpan destinasi wisata dari wilayah Padang, Payakumbuh, Bukittinggi, atau Daerah Terpencil agar foto lokasi, panduan akses jalan, dan rincian biaya resmi tetap bisa dibuka tanpa sinyal.',
+          Text(
+            AppLocale.tr(
+              'Simpan destinasi wisata dari wilayah Padang, Payakumbuh, Bukittinggi, atau Daerah Terpencil agar foto lokasi, panduan akses jalan, dan rincian biaya resmi tetap bisa dibuka tanpa sinyal.',
+              'Save destinations from Padang, Payakumbuh, Bukittinggi, or remote areas so photos, road access guides, and official tariffs remain accessible offline.',
+            ),
             textAlign: TextAlign.center,
-            style: TextStyle(
+            style: const TextStyle(
               fontSize: 12,
               height: 1.55,
               fontWeight: FontWeight.w500,
@@ -92,9 +96,12 @@ class SavedEmptyState extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'DATA YANG TERSIMPAN LURING DI PERANGKAT:',
-                  style: TextStyle(
+                Text(
+                  AppLocale.tr(
+                    'DATA YANG TERSIMPAN LURING DI PERANGKAT:',
+                    'DATA STORED OFFLINE ON DEVICE:',
+                  ),
+                  style: const TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w800,
                     letterSpacing: 0.6,
@@ -102,20 +109,23 @@ class SavedEmptyState extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 8),
-                const Row(
+                Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
-                      'Foto & Panduan Medan Jalan',
-                      style: TextStyle(
+                      AppLocale.tr(
+                        'Foto & Panduan Medan Jalan',
+                        'Photos & Road Terrain Guide',
+                      ),
+                      style: const TextStyle(
                         fontSize: 11.5,
                         fontWeight: FontWeight.w500,
                         color: AppColors.muted,
                       ),
                     ),
                     Text(
-                      'Tersedia Luring',
-                      style: TextStyle(
+                      AppLocale.tr('Tersedia Luring', 'Available Offline'),
+                      style: const TextStyle(
                         fontSize: 11.5,
                         fontWeight: FontWeight.w700,
                         color: AppColors.ink,
@@ -127,20 +137,23 @@ class SavedEmptyState extends StatelessWidget {
                   padding: EdgeInsets.symmetric(vertical: 8),
                   child: Divider(height: 1, color: AppColors.warmBorder),
                 ),
-                const Row(
+                Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
-                      'Tarif Tiket & Parkir Resmi Perda',
-                      style: TextStyle(
+                      AppLocale.tr(
+                        'Tarif Tiket & Parkir Resmi Perda',
+                        'Official Ticket & Parking Tariffs',
+                      ),
+                      style: const TextStyle(
                         fontSize: 11.5,
                         fontWeight: FontWeight.w500,
                         color: AppColors.muted,
                       ),
                     ),
                     Text(
-                      'Vertikal Lengkap',
-                      style: TextStyle(
+                      AppLocale.tr('Vertikal Lengkap', 'Full Breakdown'),
+                      style: const TextStyle(
                         fontSize: 11.5,
                         fontWeight: FontWeight.w700,
                         color: AppColors.forest,
@@ -167,9 +180,12 @@ class SavedEmptyState extends StatelessWidget {
                   borderRadius: BorderRadius.circular(12),
                 ),
               ),
-              child: const Text(
-                'Muat 4 Destinasi Unggulan Sumbar',
-                style: TextStyle(
+              child: Text(
+                AppLocale.tr(
+                  'Muat 4 Destinasi Unggulan Sumbar',
+                  'Load 4 Featured West Sumatra Destinations',
+                ),
+                style: const TextStyle(
                   fontSize: 12.5,
                   fontWeight: FontWeight.w700,
                 ),
@@ -190,9 +206,12 @@ class SavedEmptyState extends StatelessWidget {
                     borderRadius: BorderRadius.circular(12),
                   ),
                 ),
-                child: const Text(
-                  'Cari dari Navigator Daerah',
-                  style: TextStyle(
+                child: Text(
+                  AppLocale.tr(
+                    'Cari dari Navigator Daerah',
+                    'Browse by Regional Navigator',
+                  ),
+                  style: const TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
                   ),

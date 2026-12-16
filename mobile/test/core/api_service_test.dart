@@ -220,5 +220,41 @@ void main() {
       expect(ApiConfig.currentUser?.origin, equals('Kota Bukittinggi'));
       expect(ApiConfig.currentUser?.isProfileComplete, isTrue);
     });
+
+    test('ApiService.checkHealth calls root /health (not /api/v1/health) without Authorization header', () async {
+      Uri? capturedUri;
+      String? capturedAuthHeader;
+
+      ApiConfig.useProduction('api.wisgo.id');
+      ApiConfig.setAuthToken('jwt-secret-token');
+
+      ApiClient.testHttpClient = MockClient((request) async {
+        capturedUri = request.url;
+        capturedAuthHeader = request.headers['Authorization'];
+        return http.Response(
+          jsonEncode({'status': 'ok', 'database': 'connected'}),
+          200,
+        );
+      });
+
+      final resp = await ApiService.checkHealth();
+      expect(resp.isSuccess, isTrue);
+      expect(capturedUri?.toString(), equals('https://api.wisgo.id/health'));
+      expect(capturedAuthHeader, isNull);
+
+      ApiConfig.useLocalhost();
+    });
+
+    test('ApiService.checkHealth returns friendly error without leaking raw exception', () async {
+      ApiConfig.useLocalhost();
+      ApiClient.testHttpClient = MockClient((request) async {
+        throw Exception('SocketException: 192.168.1.30:8080 refused');
+      });
+
+      final resp = await ApiService.checkHealth();
+      expect(resp.isSuccess, isFalse);
+      expect(resp.message.contains('192.168.1.30'), isFalse);
+      expect(resp.message.contains('SocketException'), isFalse);
+    });
   });
 }

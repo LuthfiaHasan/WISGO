@@ -5,9 +5,9 @@
 
 -- 1. Bersihkan data dummy yang tidak real
 DELETE FROM emergency_contacts 
-WHERE id NOT IN ('emg-001', 'emg-002', 'emg-003', 'emg-004', 'emg-005', 'emg-006');
+WHERE id NOT IN ('emg-001', 'emg-002', 'emg-003', 'emg-004');
 
--- 2. Sinkronisasi 6 Kontak Resmi Bencana Sumatera Barat Sesuai Data Real Lapangan
+-- 2. Sinkronisasi 4 Kontak Resmi Bencana Sumatera Barat Sesuai Data Real Lapangan
 INSERT INTO emergency_contacts (id, agency_name, agency_type, phone_number, city_regency, geog, created_by_admin_id, is_active, created_at)
 VALUES 
     (
@@ -50,28 +50,6 @@ VALUES
         '08116662114',
         'Kab. Padang Pariaman',
         ST_SetSRID(ST_MakePoint(100.2811, -0.6272), 4326)::geography,
-        'usr-003',
-        TRUE,
-        NOW()
-    ),
-    (
-        'emg-005',
-        'BPBD Pesisir Selatan',
-        'BPBD',
-        '085269380950',
-        'Kab. Pesisir Selatan',
-        ST_SetSRID(ST_MakePoint(100.5694, -1.3502), 4326)::geography,
-        'usr-003',
-        TRUE,
-        NOW()
-    ),
-    (
-        'emg-006',
-        'Damkar Bukittinggi',
-        'Damkar',
-        '085355157883',
-        'Kota Bukittinggi',
-        ST_SetSRID(ST_MakePoint(100.3692, -0.3055), 4326)::geography,
         'usr-003',
         TRUE,
         NOW()
