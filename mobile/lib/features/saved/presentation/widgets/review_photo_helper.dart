@@ -3,11 +3,11 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import '../../../../core/network/api_config.dart';
-import '../../../../core/security/secure_photo_picker.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/utils/photo_upload_helper.dart';
 
-/// Batas maksimal seragam ukuran binary bukti foto (5 MB)
-const int kMaxReviewPhotoBytes = kMaxUploadPhotoBytes;
+/// Batas maksimal seragam ukuran binary bukti foto ulasan (5 MB — seragam WISGO)
+const int kMaxReviewPhotoBytes = kMaxPhotoUploadBytes;
 
 const List<String> _kAllowedReviewPhotoDataPrefixes = [
   'data:image/jpeg;base64,',

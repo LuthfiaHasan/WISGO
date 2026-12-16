@@ -133,10 +133,16 @@ void main() {
                 onReviewSubmitted: (rev) => submitted = rev,
                 onPickPhoto: (source) async {
                   if (returnOversized) {
+                    final oversized = Uint8List(kMaxReviewPhotoBytes + 10)
+                      ..setRange(0, 12, const <int>[
+                        0x52, 0x49, 0x46, 0x46,
+                        0x00, 0x00, 0x00, 0x00,
+                        0x57, 0x45, 0x42, 0x50,
+                      ]);
                     return XFile.fromData(
-                      Uint8List(kMaxReviewPhotoBytes + 10),
-                      name: 'besar.jpg',
-                      mimeType: 'image/jpeg',
+                      oversized,
+                      name: 'besar.webp',
+                      mimeType: 'image/webp',
                     );
                   }
                   return XFile.fromData(

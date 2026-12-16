@@ -3,11 +3,9 @@ import 'dart:js_interop';
 import 'dart:typed_data';
 
 import 'package:web/web.dart' as web;
-import 'package:rancakin_mobile/core/security/secure_photo_picker.dart';
 
+import '../../../core/utils/photo_upload_helper.dart';
 import 'report_media_helper.dart';
-
-const int _kMaxPhotoBytes = kMaxUploadPhotoBytes; // 5 MB
 
 Future<PickedReportMedia> pickReportEvidencePhoto() {
   final completer = Completer<PickedReportMedia>();
@@ -33,32 +31,13 @@ Future<PickedReportMedia> pickReportEvidencePhoto() {
     }
 
     final fileName = file.name;
-    final lowerName = fileName.toLowerCase();
-    final isValidMime = file.type.startsWith('image/');
-    final isValidExt = lowerName.endsWith('.jpg') ||
-        lowerName.endsWith('.jpeg') ||
-        lowerName.endsWith('.png') ||
-        lowerName.endsWith('.webp');
-
-    if (!isValidMime && !isValidExt) {
-      if (!completer.isCompleted) {
-        completer.complete(
-          const PickedReportMedia(
-            errorMessage:
-                'Format file harus berupa foto (JPG, JPEG, PNG, atau WebP).',
-          ),
-        );
-      }
-      return;
-    }
-
     final sizeBytes = file.size;
-    if (sizeBytes > _kMaxPhotoBytes) {
+    if (sizeBytes > kMaxRawDecodeGuardBytes) {
       if (!completer.isCompleted) {
         completer.complete(
           PickedReportMedia(
             sizeBytes: sizeBytes,
-            errorMessage: 'Ukuran foto melebihi batas maksimal 5 MB.',
+            errorMessage: buildPhotoTooLargeMessage(sizeBytes),
           ),
         );
       }
@@ -67,39 +46,49 @@ Future<PickedReportMedia> pickReportEvidencePhoto() {
 
     final reader = web.FileReader();
     reader.onLoadEnd.listen((_) {
-      Uint8List? bytes;
+      Uint8List? rawBytes;
       final result = reader.result;
       if (result != null) {
         try {
-          bytes = (result as JSArrayBuffer).toDart.asUint8List();
+          rawBytes = (result as JSArrayBuffer).toDart.asUint8List();
         } catch (_) {
-          bytes = null;
+          rawBytes = null;
         }
       }
-      if (!completer.isCompleted) {
-        if (bytes != null) {
-          final validationError = SecurePhotoPicker.validatePhotoBytes(
-            bytes,
-            maxBytes: _kMaxPhotoBytes,
+      if (rawBytes == null || rawBytes.isEmpty) {
+        if (!completer.isCompleted) {
+          completer.complete(
+            const PickedReportMedia(
+              errorMessage: 'File foto kosong atau gagal dibaca.',
+            ),
           );
-          if (validationError != null) {
-            completer.complete(
-              PickedReportMedia(
-                sizeBytes: sizeBytes,
-                errorMessage: validationError,
-              ),
-            );
-            return;
-          }
         }
+        return;
+      }
+      preparePhotoForUpload(
+        rawBytes,
+        maxBytes: kMaxPhotoUploadBytes,
+      ).then((prepared) {
+        if (completer.isCompleted) return;
+        if (!prepared.isSuccess) {
+          completer.complete(
+            PickedReportMedia(
+              sizeBytes: rawBytes!.lengthInBytes,
+              errorMessage:
+                  prepared.errorMessage ?? kUnsupportedPhotoFormatMessage,
+            ),
+          );
+          return;
+        }
+        final cleanBytes = prepared.bytes!;
         completer.complete(
           PickedReportMedia(
             name: fileName,
-            bytes: bytes,
-            sizeBytes: sizeBytes,
+            bytes: cleanBytes,
+            sizeBytes: cleanBytes.lengthInBytes,
           ),
         );
-      }
+      });
     });
     reader.onerror = ((web.Event _) {
       if (!completer.isCompleted) {

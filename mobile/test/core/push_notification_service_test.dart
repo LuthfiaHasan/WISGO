@@ -688,15 +688,20 @@ void main() {
         );
         ApiConfig.setAuthSession(token: 'mock-jwt', user: user);
 
-        final oversizedPngBytes = Uint8List(5 * 1024 * 1024 + 64)
-          ..setRange(0, validPngBytes.length, validPngBytes);
+        // Gunakan header WebP > 5 MB (pass-through tanpa re-encode JPEG) untuk menguji penolakan batas 5 MB
+        final oversizedWebpBytes = Uint8List(5 * 1024 * 1024 + 64)
+          ..setRange(0, 12, const <int>[
+            0x52, 0x49, 0x46, 0x46, // RIFF
+            0x00, 0x00, 0x00, 0x00,
+            0x57, 0x45, 0x42, 0x50, // WEBP
+          ]);
         bool returnOversized = true;
         await tester.pumpWidget(
           MaterialApp(
             home: Scaffold(
               body: UsulDestinasiSheet(
                 onPickCoverImageBytes: (_) async => returnOversized
-                    ? oversizedPngBytes
+                    ? oversizedWebpBytes
                     : validPngBytes,
               ),
             ),
@@ -715,7 +720,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(
-          find.textContaining('Ukuran foto melebihi batas maksimal 5 MB'),
+          find.textContaining('melebihi batas maksimal 5 MB'),
           findsOneWidget,
         );
         expect(find.byType(ReviewPhotoImage), findsNothing);
