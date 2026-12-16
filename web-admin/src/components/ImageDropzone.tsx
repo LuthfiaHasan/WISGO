@@ -34,7 +34,7 @@ export const ImageDropzone: React.FC<ImageDropzoneProps> = ({
   onClear,
   isPanorama = false,
   maxDimension = isPanorama ? 2560 : 1600,
-  quality = isPanorama ? 0.82 : 0.8,
+  quality = isPanorama ? 0.86 : 0.86,
   helperText,
   required = false,
 }) => {
@@ -46,10 +46,6 @@ export const ImageDropzone: React.FC<ImageDropzoneProps> = ({
 
   const processFile = async (file: File) => {
     setErrorMsg('');
-    if (!file.type.startsWith('image/')) {
-      setErrorMsg('File harus berformat gambar (.jpg, .jpeg, .png, .webp).');
-      return;
-    }
 
     setIsProcessing(true);
     try {
@@ -63,6 +59,7 @@ export const ImageDropzone: React.FC<ImageDropzoneProps> = ({
       setMeta(result);
       onChange(result.dataUrl, result);
     } catch (err: unknown) {
+      if (fileInputRef.current) fileInputRef.current.value = '';
       setErrorMsg(
         err instanceof Error ? err.message : 'Gagal memproses gambar dari device.'
       );
@@ -236,7 +233,7 @@ export const ImageDropzone: React.FC<ImageDropzoneProps> = ({
                 : 'Klik untuk Memilih File atau Tarik & Lepas Foto'}
             </p>
             <p className="text-[11px] text-[#4A5248]">
-              Format: JPG, PNG, WEBP (Otomatis dikompresi ringan via HTML5 Canvas)
+              Format: JPG, PNG, WEBP · Maks 5 MB (Verifikasi Magic Bytes & kompresi tajam anti-burik)
             </p>
           </div>
 

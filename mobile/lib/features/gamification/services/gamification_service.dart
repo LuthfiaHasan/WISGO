@@ -10,6 +10,7 @@ import '../../../core/network/api_config.dart';
 import '../../../core/security/safe_logger.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../trip_planner/models/travel_experience_model.dart';
 import '../models/gamification_model.dart';
 
 /// Hasil pengajuan klaim hadiah tantangan 2-tahap (DALAM_PROGRES -> SIAP_KLAIM -> HADIAH_TERKIRIM)
@@ -55,6 +56,8 @@ class GamificationService extends ChangeNotifier {
   List<AdventurerGrade> _dynamicGrades =
       List<AdventurerGrade>.from(AdventurerGrade.allGrades);
   List<PostingShareTemplate> _shareTemplates = const [];
+  List<TravelExperience> _userTrips = const [];
+  JejakWisgoSummary _tripsSummary = const JejakWisgoSummary();
   late List<ChallengeMission> _challenges;
   late List<GamificationBadge> _badges;
   late List<CheckInActivity> _activityHistory;
@@ -65,6 +68,7 @@ class GamificationService extends ChangeNotifier {
   bool _hasLoadedLiveChallenges = false;
   int _passportSyncEpoch = 0;
   int _challengesSyncEpoch = 0;
+  int _tripsSyncEpoch = 0;
   String? _lastChallengeSyncError;
   String _lastSyncedUserId = '';
 
@@ -87,6 +91,9 @@ class GamificationService extends ChangeNotifier {
   Future<ApiResponse<dynamic>> Function()? shareTemplatesFetcherOverride;
 
   @visibleForTesting
+  Future<ApiResponse<dynamic>> Function({String? userId})? tripsFetcherOverride;
+
+  @visibleForTesting
   Future<ApiResponse<dynamic>> Function({
     required String challengeId,
     String? userId,
@@ -102,6 +109,8 @@ class GamificationService extends ChangeNotifier {
   List<AdventurerGrade> get grades => List.unmodifiable(_dynamicGrades);
   List<PostingShareTemplate> get shareTemplates =>
       List.unmodifiable(_shareTemplates);
+  List<TravelExperience> get userTrips => List.unmodifiable(_userTrips);
+  JejakWisgoSummary get tripsSummary => _tripsSummary;
   PostingShareTemplate get primaryShareTemplate =>
       _shareTemplates.isNotEmpty ? _shareTemplates.first : _fallbackShareTemplate;
   List<ChallengeMission> get challenges => List.unmodifiable(_challenges);
@@ -314,6 +323,8 @@ class GamificationService extends ChangeNotifier {
     _manualBonusXp = 0;
     _dynamicGrades = List<AdventurerGrade>.from(AdventurerGrade.allGrades);
     _shareTemplates = const [];
+    _userTrips = const [];
+    _tripsSummary = const JejakWisgoSummary();
     _isSyncingChallenges = false;
     _hasLoadedLiveChallenges = false;
     _lastChallengeSyncError = null;
@@ -608,6 +619,58 @@ class GamificationService extends ChangeNotifier {
         .toList();
   }
 
+  /// Sinkronkan riwayat Jejak WISGO nyata milik akun aktif dari backend (`GET /api/v1/gamification/trips`).
+  Future<void> syncTripsFromBackend() async {
+    final syncEpoch = ++_tripsSyncEpoch;
+    if (!ApiConfig.isAuthenticated || ApiConfig.currentUserId.isEmpty) {
+      _userTrips = const [];
+      _tripsSummary = const JejakWisgoSummary();
+      notifyListeners();
+      return;
+    }
+
+    try {
+      final fetcher = tripsFetcherOverride ?? ApiService.getGamificationTrips;
+      final res = await fetcher(userId: ApiConfig.currentUserId);
+      if (syncEpoch != _tripsSyncEpoch) return;
+      if (res.isSuccess && res.data is Map) {
+        final data = Map<String, dynamic>.from(res.data as Map);
+        final summary = data['summary'] is Map
+            ? JejakWisgoSummary.fromJson(
+                Map<String, dynamic>.from(data['summary'] as Map),
+              )
+            : JejakWisgoSummary(
+                visitedCount: completedStampsCount,
+                totalDestinations: 20,
+                level: currentGrade.level,
+                levelTitle: currentGrade.title,
+                totalXp: _currentXp,
+              );
+        final rawTrips = data['trips'];
+        final parsedTrips = <TravelExperience>[];
+        if (rawTrips is List) {
+          for (var i = 0; i < rawTrips.length; i++) {
+            final item = rawTrips[i];
+            if (item is Map) {
+              parsedTrips.add(
+                TravelExperience.fromJson(
+                  Map<String, dynamic>.from(item),
+                  summary: summary,
+                  stampIndex: rawTrips.length - i,
+                ),
+              );
+            }
+          }
+        }
+        _tripsSummary = summary;
+        _userTrips = parsedTrips;
+        notifyListeners();
+      }
+    } catch (e) {
+      SafeLogger.recordError('GamificationService.syncTripsFromBackend', e);
+    }
+  }
+
   /// Sinkronkan konfigurasi tingkatan (Adventurer Levels) dinamis dari server
   Future<void> syncLevelsFromBackend() async {
     try {
@@ -877,6 +940,9 @@ class GamificationService extends ChangeNotifier {
 
       if (syncEpoch == _passportSyncEpoch) {
         await syncChallengesFromBackend();
+        if (ApiConfig.isAuthenticated && ApiConfig.currentUserId.isNotEmpty) {
+          await syncTripsFromBackend();
+        }
       }
     } catch (_) {
       // Tetap gunakan daftar spot lokal saat offline / jaringan tidak terjangkau
@@ -948,6 +1014,7 @@ class GamificationService extends ChangeNotifier {
         );
         if (!allowLocalCheckInFallback) {
           await syncChallengesFromBackend();
+          await syncTripsFromBackend();
         }
         return result;
       }

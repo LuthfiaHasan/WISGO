@@ -42,6 +42,7 @@ import {
 import { TabCountBadge } from '../components/ui/StatusBadge';
 import { ModalShell } from '../components/ui/ModalShell';
 import { wisgoConfirm } from '../components/ui/WisgoDialogHost';
+import { optimizeImageFile } from '../utils/imageOptimizer';
 import {
   approveChallengeClaim,
   createChallenge,
@@ -994,16 +995,27 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
         ? 'Ikut berkontribusi memetakan wisata Sumbar'
         : 'Jelajahi ranah Minang tanpa sinyal di WISGO';
 
-  const handleCustomPreviewPhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleCustomPreviewPhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setCustomPreviewPhotoUrl(reader.result);
-      }
-    };
-    reader.readAsDataURL(file);
+    try {
+      const optimized = await optimizeImageFile(file, {
+        maxWidth: 1600,
+        maxHeight: 1600,
+        quality: 0.86,
+        format: 'image/webp',
+      });
+      setCustomPreviewPhotoUrl(optimized.dataUrl);
+    } catch (err: unknown) {
+      showToast(
+        err instanceof Error
+          ? err.message
+          : 'Foto pratinjau harus berupa gambar JPG, PNG, atau WebP asli maksimal 5 MB.',
+        'error'
+      );
+    } finally {
+      e.target.value = '';
+    }
   };
 
   return (
@@ -2074,8 +2086,8 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
                           <span>Uji Pratinjau dengan Foto Sendiri (Galeri Lokal)</span>
                           <input
                             type="file"
-                            accept="image/*"
-                            onChange={handleCustomPreviewPhotoUpload}
+                            accept="image/jpeg,image/png,image/webp"
+                            onChange={(e) => void handleCustomPreviewPhotoUpload(e)}
                             className="sr-only"
                           />
                         </label>

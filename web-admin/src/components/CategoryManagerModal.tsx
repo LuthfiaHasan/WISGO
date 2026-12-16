@@ -29,6 +29,12 @@ import {
   updateAdminCategoryWithBridge,
 } from '../services/api';
 import { wisgoConfirm } from './ui/WisgoDialogHost';
+import {
+  inspectImageFileMagicBytes,
+  MAX_ICON_BYTES,
+  sanitizeMultilineText,
+  sanitizePlainText,
+} from '../utils/inputSecurity';
 
 interface CategoryManagerModalProps {
   isOpen: boolean;
@@ -39,7 +45,7 @@ interface CategoryManagerModalProps {
   initialTab?: 'destination' | 'facility';
 }
 
-const MAX_ICON_BYTES = 1024 * 1024; // 1 MB
+const MAX_CATEGORY_NAME_LEN = 80;
 
 export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
   isOpen,
@@ -188,25 +194,22 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
     }
   };
 
-  const handleIconUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleIconUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     setUploadError('');
     const file = e.target.files?.[0];
     if (!file) return;
 
-    const isSvgOrPng =
-      file.type === 'image/svg+xml' ||
-      file.type === 'image/png' ||
-      /\.svg$/i.test(file.name) ||
-      /\.png$/i.test(file.name);
-
-    if (!isSvgOrPng) {
-      setUploadError('Format file harus SVG atau PNG.');
-      e.target.value = '';
-      return;
-    }
-
-    if (file.size > MAX_ICON_BYTES) {
-      setUploadError('Ukuran file ikon maksimal 1 MB.');
+    try {
+      await inspectImageFileMagicBytes(file, {
+        maxBytes: MAX_ICON_BYTES,
+        allowedFormats: ['image/png', 'image/webp'],
+      });
+    } catch (err: unknown) {
+      setUploadError(
+        err instanceof Error
+          ? err.message
+          : 'Ikon harus berupa gambar PNG atau WebP asli maksimal 1 MB (upload SVG diblokir demi keamanan).'
+      );
       e.target.value = '';
       return;
     }
@@ -226,12 +229,16 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isSaving) return;
-    const trimmedName = nameInput.trim();
+    const trimmedName = sanitizePlainText(nameInput, MAX_CATEGORY_NAME_LEN);
+    const cleanDescription = sanitizeMultilineText(descriptionInput, 500);
     if (!trimmedName) {
       showToast(`Nama ${entityLabel.toLowerCase()} wajib diisi.`, 'warning');
       return;
     }
-    const computedSlug = (slugInput.trim() || toDestinationSlug(trimmedName)).toLowerCase();
+    const computedSlug = sanitizePlainText(
+      slugInput.trim() || toDestinationSlug(trimmedName),
+      80
+    ).toLowerCase();
     const duplicate = items.find(
       (c) =>
         c.id !== editingId &&
@@ -252,14 +259,14 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
       const res = editingId
         ? await updateAdminCategoryWithBridge(editingId, {
             name: trimmedName,
-            description: descriptionInput.trim(),
+            description: cleanDescription,
             icon_url: iconUrl || presetIcons[0].url,
             requires_trekking: requiresTrekkingInput,
             slug: computedSlug,
           })
         : await createAdminCategoryWithBridge({
             name: trimmedName,
-            description: descriptionInput.trim(),
+            description: cleanDescription,
             icon_url: iconUrl || presetIcons[0].url,
             requires_trekking: requiresTrekkingInput,
             slug: computedSlug,
@@ -634,11 +641,11 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
               </div>
             )}
 
-            {/* Pemilih Ikon Preset atau Upload SVG/PNG <= 1MB */}
+            {/* Pemilih Ikon Preset atau Upload PNG/WebP <= 1MB (Anti Stored-XSS SVG) */}
             <div className="space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-bold text-[#1B1F1A]">
-                  Ikon {entityLabel} (Pilih Ikon Resmi atau Upload SVG/PNG maks 1 MB)
+                  Ikon {entityLabel} (Pilih Ikon Resmi atau Upload PNG/WebP maks 1 MB)
                 </span>
                 <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-[#F6F3EC] border border-[#234B24]/10 text-[11px] font-semibold text-[#234B24]">
                   <img src={iconUrl} alt="Pratinjau ikon" className="w-5 h-5 object-contain" />
@@ -678,12 +685,12 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
 
                 <label className="inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-dashed border-[#234B24]/35 bg-white hover:bg-[#F6F3EC] text-xs font-bold text-[#234B24] cursor-pointer transition">
                   <Upload className="w-3.5 h-3.5" />
-                  <span>Upload Ikon (SVG/PNG)</span>
+                  <span>Upload Ikon (PNG/WebP)</span>
                   <input
                     ref={fileInputRef}
                     type="file"
-                    accept=".svg,.png,image/svg+xml,image/png"
-                    onChange={handleIconUpload}
+                    accept=".png,.webp,image/png,image/webp"
+                    onChange={(e) => void handleIconUpload(e)}
                     className="sr-only"
                   />
                 </label>

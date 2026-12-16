@@ -31,6 +31,7 @@ import {
   formatRupiah,
   buildGoogleMapsUrl,
 } from '../utils/formatters';
+import { toSafeExternalUrl } from '../utils/inputSecurity';
 import { StatusBadge, TabCountBadge } from './ui/StatusBadge';
 import { ModalShell } from './ui/ModalShell';
 import { wisgoConfirm } from './ui/WisgoDialogHost';
@@ -2181,7 +2182,7 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
                   </span>
                   <a
                     href={
-                      selectedPlannerTrip.meeting_point_gmaps_url ||
+                      toSafeExternalUrl(selectedPlannerTrip.meeting_point_gmaps_url) ||
                       `https://maps.google.com/?q=${selectedPlannerTrip.meeting_point_lat},${selectedPlannerTrip.meeting_point_lng}`
                     }
                     target="_blank"
@@ -2739,7 +2740,10 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
                       type="button"
                       onClick={() => {
                         void fetchProtectedKycImageBlobUrl(activeDoc.url).then((resolved) => {
-                          const targetUrl = resolved || activeDoc.url;
+                          const targetUrl = toSafeExternalUrl(resolved || activeDoc.url, {
+                            allowBlob: true,
+                            allowRelative: true,
+                          });
                           if (targetUrl) {
                             window.open(targetUrl, '_blank', 'noopener,noreferrer');
                           }

@@ -22,6 +22,7 @@ import {
   saveSosNewsWithBridge,
 } from '../services/api';
 import { wisgoConfirm } from './ui/WisgoDialogHost';
+import { toSafeExternalUrl } from '../utils/inputSecurity';
 
 interface SosNewsSubTabProps {
   newsList: SosNewsItem[];
@@ -430,15 +431,21 @@ export const SosNewsSubTab: React.FC<SosNewsSubTabProps> = ({
                         minute: '2-digit',
                       })}
                     </p>
-                    <a
-                      href={articleUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-[11px] font-extrabold text-[#234B24] hover:underline inline-flex items-center gap-1"
-                    >
-                      <span>Baca di {domain}</span>
-                      <ExternalLink className="w-3 h-3" />
-                    </a>
+                    {(() => {
+                      const safeArticleUrl = toSafeExternalUrl(articleUrl);
+                      if (!safeArticleUrl) return null;
+                      return (
+                        <a
+                          href={safeArticleUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-[11px] font-extrabold text-[#234B24] hover:underline inline-flex items-center gap-1"
+                        >
+                          <span>Baca di {domain}</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
+                      );
+                    })()}
                   </div>
                 </div>
 

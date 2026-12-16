@@ -4,7 +4,10 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+
+	"github.com/gin-gonic/gin"
 
 	"github.com/LuthfiaHasan/WISGO/backend/internal/common"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/config"
@@ -99,5 +102,74 @@ func TestIntegratedGinRouter(t *testing.T) {
 				t.Fatalf("Expected status 'success' on %s, got: %s", tc.path, resp.Status)
 			}
 		})
+	}
+}
+
+func TestProductionModeDisablesDebugAndSafeRecovery(t *testing.T) {
+	t.Cleanup(func() {
+		gin.SetMode(gin.TestMode)
+		middleware.RefreshTestPresetTokens()
+	})
+
+	t.Setenv("APP_ENV", "production")
+	middleware.RefreshTestPresetTokens()
+	if middleware.TokenAdminDispar != "" || middleware.TokenPokdarwis != "" || middleware.TokenTourist != "" || middleware.TokenVendor != "" {
+		t.Fatal("Preset test tokens MUST be empty when APP_ENV=production")
+	}
+
+	cfg := &config.Config{
+		Port:             "8080",
+		Environment:      "production",
+		LogEncryptionKey: "test-production-encryption-key-min-32-chars",
+	}
+	r := setupRouter(cfg)
+
+	if gin.Mode() != gin.ReleaseMode {
+		t.Fatalf("Expected gin.ReleaseMode in production, got %s", gin.Mode())
+	}
+
+	// 1. Pastikan /health di produksi tidak membocorkan info versi framework atau env
+	reqHealth := httptest.NewRequest(http.MethodGet, "/health", nil)
+	wHealth := httptest.NewRecorder()
+	r.ServeHTTP(wHealth, reqHealth)
+
+	if wHealth.Code != http.StatusOK {
+		t.Fatalf("Expected 200 OK on /health in production, got %d", wHealth.Code)
+	}
+	var healthBody map[string]interface{}
+	if err := json.Unmarshal(wHealth.Body.Bytes(), &healthBody); err != nil {
+		t.Fatalf("Failed to parse /health JSON: %v", err)
+	}
+	if healthBody["status"] != "ok" {
+		t.Fatalf("Expected /health status 'ok', got %v", healthBody["status"])
+	}
+	if _, leaked := healthBody["engine"]; leaked {
+		t.Fatalf("/health MUST NOT leak 'engine' in production: %s", wHealth.Body.String())
+	}
+	if _, leaked := healthBody["env"]; leaked {
+		t.Fatalf("/health MUST NOT leak 'env' in production: %s", wHealth.Body.String())
+	}
+	if strings.Contains(wHealth.Body.String(), "Gin Web Framework") {
+		t.Fatalf("/health MUST NOT contain framework banner in production: %s", wHealth.Body.String())
+	}
+
+	// 2. Pastikan panic di produksi ditangani secara aman tanpa bocor stack trace / kredensial
+	r.GET("/internal-test-panic", func(c *gin.Context) {
+		panic("secret postgres://admin:supersecret@db.internal:5432/wisgo")
+	})
+
+	reqPanic := httptest.NewRequest(http.MethodGet, "/internal-test-panic", nil)
+	wPanic := httptest.NewRecorder()
+	r.ServeHTTP(wPanic, reqPanic)
+
+	if wPanic.Code != http.StatusInternalServerError {
+		t.Fatalf("Expected 500 on recovered panic, got %d. Body: %s", wPanic.Code, wPanic.Body.String())
+	}
+	panicBody := wPanic.Body.String()
+	if strings.Contains(panicBody, "supersecret") || strings.Contains(panicBody, "postgres://") || strings.Contains(panicBody, "goroutine") {
+		t.Fatalf("Recovered panic response MUST NOT leak internal details or stack trace: %s", panicBody)
+	}
+	if !strings.Contains(panicBody, "INTERNAL_SERVER_ERROR") || !strings.Contains(panicBody, "error_ref") {
+		t.Fatalf("Expected structured INTERNAL_SERVER_ERROR with error_ref, got: %s", panicBody)
 	}
 }

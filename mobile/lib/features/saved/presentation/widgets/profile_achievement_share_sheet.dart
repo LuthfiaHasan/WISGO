@@ -4,6 +4,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:rancakin_mobile/core/security/secure_photo_picker.dart';
+import '../../../../core/localization/app_locale.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_tokens.dart';
 import '../../../../core/widgets/wisgo_logo.dart';
@@ -216,19 +217,26 @@ class _ProfileAchievementShareSheetState
           _activeContributorPhotoIndex = _contributorPhotos.length - 1;
           _customPhotoBytes = bytes;
           _customPhotoName = picked.name;
-          _statusMessage =
-              'Foto #${_contributorPhotos.length} untuk "$_selectedDestination" ditambahkan (input per foto) ✓';
+          _statusMessage = AppLocale.tr(
+            'Foto #${_contributorPhotos.length} untuk "$_selectedDestination" ditambahkan (input per foto) ✓',
+            'Photo #${_contributorPhotos.length} for "$_selectedDestination" added (per-photo input) ✓',
+          );
         } else {
           _customPhotoBytes = bytes;
           _customPhotoName = picked.name;
-          _statusMessage = 'Foto pribadi terpasang pada kartu pencapaian ✓';
+          _statusMessage = AppLocale.tr(
+            'Foto pribadi terpasang pada kartu pencapaian ✓',
+            'Personal photo applied to achievement card ✓',
+          );
         }
       });
     } catch (_) {
       if (!mounted) return;
       setState(() {
-        _statusMessage =
-            'Gagal membuka ${source == ImageSource.camera ? "kamera" : "galeri"} — gunakan preset foto atau coba lagi.';
+        _statusMessage = AppLocale.tr(
+          'Gagal membuka ${source == ImageSource.camera ? "kamera" : "galeri"} — gunakan preset foto atau coba lagi.',
+          'Failed to open ${source == ImageSource.camera ? "camera" : "gallery"} — use a preset photo or try again.',
+        );
       });
     }
   }
@@ -258,7 +266,10 @@ class _ProfileAchievementShareSheetState
       if (bytes == null) {
         setState(() {
           _isExporting = false;
-          _statusMessage = 'Gagal merender kartu foto pencapaian.';
+          _statusMessage = AppLocale.tr(
+            'Gagal merender kartu foto pencapaian.',
+            'Failed to render achievement photo card.',
+          );
         });
         return;
       }
@@ -291,8 +302,14 @@ class _ProfileAchievementShareSheetState
       setState(() {
         _isExporting = false;
         _statusMessage = share
-            ? 'Kartu pencapaian siap dibagikan ke media sosial!'
-            : 'Kartu pencapaian berhasil disimpan.';
+            ? AppLocale.tr(
+                'Kartu pencapaian siap dibagikan ke media sosial!',
+                'Achievement card is ready to share on social media!',
+              )
+            : AppLocale.tr(
+                'Kartu pencapaian berhasil disimpan.',
+                'Achievement card saved successfully.',
+              );
       });
     }
   }
@@ -335,22 +352,28 @@ class _ProfileAchievementShareSheetState
               padding: const EdgeInsets.fromLTRB(18, 0, 12, 8),
               child: Row(
                 children: [
-                  const Expanded(
+                  Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Bagikan Pencapaian Profil',
-                          style: TextStyle(
+                          AppLocale.tr(
+                            'Bagikan Pencapaian Profil',
+                            'Share Profile Achievements',
+                          ),
+                          style: const TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w800,
                             color: AppColors.ink,
                           ),
                         ),
-                        SizedBox(height: 1),
+                        const SizedBox(height: 1),
                         Text(
-                          'Gunakan foto sendiri sebagai latar kartu Penjelajah / Kontributor',
-                          style: TextStyle(
+                          AppLocale.tr(
+                            'Gunakan foto sendiri sebagai latar kartu Penjelajah / Kontributor',
+                            'Use your own photo as the background of your Explorer / Contributor card',
+                          ),
+                          style: const TextStyle(
                             fontSize: 11.5,
                             color: AppColors.muted,
                           ),
@@ -380,7 +403,7 @@ class _ProfileAchievementShareSheetState
                   children: [
                     _buildModeTab(
                       key: const Key('profile_share_mode_penjelajah'),
-                      label: '+Penjelajah',
+                      label: AppLocale.tr('+Penjelajah', '+Explorer'),
                       icon: Icons.explore_rounded,
                       active: !_isContributor,
                       onTap: () =>
@@ -388,7 +411,7 @@ class _ProfileAchievementShareSheetState
                     ),
                     _buildModeTab(
                       key: const Key('profile_share_mode_kontributor'),
-                      label: '+Kontributor',
+                      label: AppLocale.tr('+Kontributor', '+Contributor'),
                       icon: Icons.volunteer_activism_rounded,
                       active: _isContributor,
                       onTap: () =>
@@ -434,8 +457,14 @@ class _ProfileAchievementShareSheetState
                     Expanded(
                       child: Text(
                         _isContributor
-                            ? 'Mode Kontributor: Pilih destinasi lalu unggah foto kontribusi satu per satu (per foto dengan keterangan sendiri).'
-                            : 'Mode Penjelajah: Bagikan pencapaian kunjungan, stempel Paspor Digital, & Grade Penjelajah dengan foto pribadimu.',
+                            ? AppLocale.tr(
+                                'Mode Kontributor: Pilih destinasi lalu unggah foto kontribusi satu per satu (per foto dengan keterangan sendiri).',
+                                'Contributor Mode: Select a destination and upload contribution photos one by one (each with its own caption).',
+                              )
+                            : AppLocale.tr(
+                                'Mode Penjelajah: Bagikan pencapaian kunjungan, stempel Paspor Digital, & Grade Penjelajah dengan foto pribadimu.',
+                                'Explorer Mode: Share your visits, Digital Passport stamps, & Explorer Grade with your own photo.',
+                              ),
                         style: AppTypography.caption.copyWith(
                           fontWeight: FontWeight.w600,
                           letterSpacing: 0,
@@ -599,8 +628,8 @@ class _ProfileAchievementShareSheetState
                                                 Flexible(
                                                   child: Text(
                                                     _isContributor
-                                                        ? 'KONTRIBUTOR WISGO'
-                                                        : 'PENJELAJAH WISGO',
+                                                        ? AppLocale.tr('KONTRIBUTOR WISGO', 'WISGO CONTRIBUTOR')
+                                                        : AppLocale.tr('PENJELAJAH WISGO', 'WISGO EXPLORER'),
                                                     maxLines: 1,
                                                     overflow:
                                                         TextOverflow.ellipsis,
@@ -675,8 +704,14 @@ class _ProfileAchievementShareSheetState
                                     // User Name & Achievement Title
                                     Text(
                                       _isContributor
-                                          ? 'PENCAPAIAN KONTRIBUTOR LOKASI'
-                                          : 'PENCAPAIAN PENJELAJAH LOKASI',
+                                          ? AppLocale.tr(
+                                              'PENCAPAIAN KONTRIBUTOR LOKASI',
+                                              'LOCATION CONTRIBUTOR ACHIEVEMENT',
+                                            )
+                                          : AppLocale.tr(
+                                              'PENCAPAIAN PENJELAJAH LOKASI',
+                                              'LOCATION EXPLORER ACHIEVEMENT',
+                                            ),
                                       style: const TextStyle(
                                         fontSize: 11,
                                         fontWeight: FontWeight.w800,
@@ -719,28 +754,28 @@ class _ProfileAchievementShareSheetState
                                           ? [
                                               _buildGlassStat(
                                                 '${widget.proposedCount}',
-                                                'Lokasi Diusulkan',
+                                                AppLocale.tr('Lokasi Diusulkan', 'Proposed Spots'),
                                               ),
                                               const SizedBox(width: 7),
                                               _buildGlassStat(
                                                 '${widget.reviewAndReportCount}',
-                                                'Ulasan & Lapor',
+                                                AppLocale.tr('Ulasan & Lapor', 'Reviews & Reports'),
                                               ),
                                               const SizedBox(width: 7),
                                               _buildGlassStat(
                                                 '${widget.hostedTripsCount}',
-                                                'Trip Dikelola',
+                                                AppLocale.tr('Trip Dikelola', 'Hosted Trips'),
                                               ),
                                             ]
                                           : [
                                               _buildGlassStat(
                                                 '${widget.totalCheckIns}',
-                                                'Check-In GPS',
+                                                AppLocale.tr('Check-In GPS', 'GPS Check-Ins'),
                                               ),
                                               const SizedBox(width: 7),
                                               _buildGlassStat(
                                                 '${widget.passportStamps}/${widget.passportTarget}',
-                                                'Stempel Nagari',
+                                                AppLocale.tr('Stempel Nagari', 'Nagari Stamps'),
                                               ),
                                               const SizedBox(width: 7),
                                               _buildGlassStat(
@@ -815,8 +850,14 @@ class _ProfileAchievementShareSheetState
                                             children: [
                                               Text(
                                                 _isContributor
-                                                    ? 'Ikut berkontribusi memetakan wisata Sumbar'
-                                                    : 'Jelajahi ranah Minang tanpa sinyal di WISGO',
+                                                    ? AppLocale.tr(
+                                                        'Ikut berkontribusi memetakan wisata Sumbar',
+                                                        'Helping map West Sumatra tourism',
+                                                      )
+                                                    : AppLocale.tr(
+                                                        'Jelajahi ranah Minang tanpa sinyal di WISGO',
+                                                        'Explore West Sumatra offline with WISGO',
+                                                      ),
                                                 style: const TextStyle(
                                                   fontSize: 11,
                                                   fontWeight: FontWeight.w700,
@@ -884,10 +925,10 @@ class _ProfileAchievementShareSheetState
                             ),
                             label: Text(
                               _isContributor
-                                  ? '+ Tambah Foto Kontribusi'
+                                  ? AppLocale.tr('+ Tambah Foto Kontribusi', '+ Add Contribution Photo')
                                   : (_customPhotoBytes != null
-                                      ? 'Ganti Foto Sendiri'
-                                      : 'Pilih Foto Sendiri'),
+                                      ? AppLocale.tr('Ganti Foto Sendiri', 'Change Own Photo')
+                                      : AppLocale.tr('Pilih Foto Sendiri', 'Choose Own Photo')),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
@@ -913,9 +954,9 @@ class _ProfileAchievementShareSheetState
                           key: const Key('profile_share_pick_camera'),
                           onPressed: () => _pickCustomPhoto(ImageSource.camera),
                           icon: const Icon(Icons.camera_alt_rounded, size: 16),
-                          label: const Text(
-                            'Kamera',
-                            style: TextStyle(
+                          label: Text(
+                            AppLocale.tr('Kamera', 'Camera'),
+                            style: const TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w800,
                             ),
@@ -958,7 +999,10 @@ class _ProfileAchievementShareSheetState
                                 const SizedBox(width: 6),
                                 Expanded(
                                   child: Text(
-                                    'Daftar Unggahan Kontributor (Input Per Foto)',
+                                    AppLocale.tr(
+                                      'Daftar Unggahan Kontributor (Input Per Foto)',
+                                      'Contributor Uploads (Per-Photo Input)',
+                                    ),
                                     style: AppTypography.bodySmall.copyWith(
                                       fontWeight: FontWeight.w800,
                                       color: AppColors.ink,
@@ -966,7 +1010,10 @@ class _ProfileAchievementShareSheetState
                                   ),
                                 ),
                                 Text(
-                                  '${_contributorPhotos.length} Foto',
+                                  AppLocale.tr(
+                                    '${_contributorPhotos.length} Foto',
+                                    '${_contributorPhotos.length} Photos',
+                                  ),
                                   style: AppTypography.withTabularFigures(
                                     AppTypography.caption.copyWith(
                                       color: AppColors.forest,
@@ -978,7 +1025,10 @@ class _ProfileAchievementShareSheetState
                             const SizedBox(height: 6),
                             if (_contributorPhotos.isEmpty)
                               Text(
-                                'Belum ada foto kontribusi untuk "$_selectedDestination". Ketuk "+ Tambah Foto Kontribusi" atau "Kamera" untuk mengunggah satu per satu per foto.',
+                                AppLocale.tr(
+                                  'Belum ada foto kontribusi untuk "$_selectedDestination". Ketuk "+ Tambah Foto Kontribusi" atau "Kamera" untuk mengunggah satu per satu per foto.',
+                                  'No contribution photos for "$_selectedDestination" yet. Tap "+ Add Contribution Photo" or "Camera" to upload one by one.',
+                                ),
                                 style: AppTypography.caption.copyWith(
                                   fontWeight: FontWeight.w500,
                                   letterSpacing: 0,
@@ -1033,7 +1083,10 @@ class _ProfileAchievementShareSheetState
                                                   CrossAxisAlignment.start,
                                               children: [
                                                 Text(
-                                                  'Foto #${i + 1} • ${item.destinationName}',
+                                                  AppLocale.tr(
+                                                    'Foto #${i + 1} • ${item.destinationName}',
+                                                    'Photo #${i + 1} • ${item.destinationName}',
+                                                  ),
                                                   maxLines: 1,
                                                   overflow:
                                                       TextOverflow.ellipsis,
@@ -1101,8 +1154,10 @@ class _ProfileAchievementShareSheetState
                                           color: AppColors.ink,
                                         ),
                                         decoration: InputDecoration(
-                                          hintText:
-                                              'Keterangan khusus foto #${i + 1} (opsional)...',
+                                          hintText: AppLocale.tr(
+                                            'Keterangan khusus foto #${i + 1} (opsional)...',
+                                            'Caption for photo #${i + 1} (optional)...',
+                                          ),
                                           hintStyle: AppTypography.caption
                                               .copyWith(
                                             fontWeight: FontWeight.w500,
@@ -1153,7 +1208,10 @@ class _ProfileAchievementShareSheetState
                           const SizedBox(width: 5),
                           Expanded(
                             child: Text(
-                              'Foto sendiri: $_customPhotoName',
+                              AppLocale.tr(
+                                'Foto sendiri: $_customPhotoName',
+                                'Own photo: $_customPhotoName',
+                              ),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
@@ -1189,9 +1247,12 @@ class _ProfileAchievementShareSheetState
                     const SizedBox(height: 10),
 
                     // Preset Foto Lanskap Sumbar (Bukan warna solid)
-                    const Text(
-                      'Atau pilih foto lanskap Sumatera Barat:',
-                      style: TextStyle(
+                    Text(
+                      AppLocale.tr(
+                        'Atau pilih foto lanskap Sumatera Barat:',
+                        'Or choose a West Sumatra landscape photo:',
+                      ),
+                      style: const TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w700,
                         color: AppColors.muted,
@@ -1298,9 +1359,9 @@ class _ProfileAchievementShareSheetState
                                 ? null
                                 : () => _handleSaveOrShare(share: false),
                             icon: const Icon(Icons.download_rounded, size: 17),
-                            label: const Text(
-                              'Simpan Foto',
-                              style: TextStyle(
+                            label: Text(
+                              AppLocale.tr('Simpan Foto', 'Save Photo'),
+                              style: const TextStyle(
                                 fontSize: 12.5,
                                 fontWeight: FontWeight.w800,
                               ),
@@ -1327,8 +1388,8 @@ class _ProfileAchievementShareSheetState
                             icon: const Icon(Icons.share_rounded, size: 17),
                             label: Text(
                               _isExporting
-                                  ? 'Menyiapkan...'
-                                  : 'Bagikan Pencapaian',
+                                  ? AppLocale.tr('Menyiapkan...', 'Preparing...')
+                                  : AppLocale.tr('Bagikan Pencapaian', 'Share Achievement'),
                               style: const TextStyle(
                                 fontSize: 12.5,
                                 fontWeight: FontWeight.w800,

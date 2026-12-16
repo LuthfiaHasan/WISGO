@@ -1,7 +1,10 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../../../../core/localization/app_locale.dart';
 import '../../../../core/network/api_config.dart';
+import '../../../../core/security/safe_logger.dart';
 import '../../../../core/services/api_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../services/auth_session.dart';
@@ -22,12 +25,17 @@ class OtpVerificationScreen extends StatefulWidget {
   final String? canonicalPhone;
   final String? devOtpCode;
 
+  /// Khusus unit test untuk mensimulasikan perilaku build rilis (`kDebugMode == false`).
+  @visibleForTesting
+  final bool? allowDevOtpAssistOverride;
+
   const OtpVerificationScreen({
     super.key,
     required this.phoneNumber,
     this.userName,
     this.canonicalPhone,
     this.devOtpCode,
+    this.allowDevOtpAssistOverride,
   });
 
   @override
@@ -46,13 +54,17 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
   Timer? _bannerDelayTimer;
   bool _isButtonPressed = false;
 
+  bool get _allowDevOtpAssist =>
+      widget.allowDevOtpAssistOverride ?? kDebugMode;
+
   @override
   void initState() {
     super.initState();
-    _activeDevOtp =
-        (widget.devOtpCode != null && widget.devOtpCode!.trim().isNotEmpty)
-            ? widget.devOtpCode!.trim()
-            : null;
+    _activeDevOtp = (_allowDevOtpAssist &&
+            widget.devOtpCode != null &&
+            widget.devOtpCode!.trim().isNotEmpty)
+        ? widget.devOtpCode!.trim()
+        : null;
     _startOtpCountdown();
 
     _controllers = List.generate(4, (_) => TextEditingController());
@@ -83,8 +95,8 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
       }
     });
 
-    // Tampilkan banner notifikasi WhatsApp dev bila backend/pengujian menyediakan devOtpCode
-    if (_activeDevOtp != null) {
+    // Tampilkan banner notifikasi WhatsApp dev hanya pada mode debug
+    if (_allowDevOtpAssist && _activeDevOtp != null) {
       _bannerDelayTimer = Timer(const Duration(milliseconds: 600), () {
         if (mounted) {
           setState(() => _showWaBanner = true);
@@ -111,10 +123,12 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
       phoneNumber: widget.canonicalPhone ?? widget.phoneNumber,
     );
     if (!mounted) return;
-    final refreshedDevOtp = response.data is Map
+    final refreshedDevOtp = (_allowDevOtpAssist && response.data is Map)
         ? response.data['otp_code_dev']?.toString().trim()
         : null;
-    if (refreshedDevOtp != null && refreshedDevOtp.isNotEmpty) {
+    if (_allowDevOtpAssist &&
+        refreshedDevOtp != null &&
+        refreshedDevOtp.isNotEmpty) {
       setState(() {
         _activeDevOtp = refreshedDevOtp;
         _showWaBanner = true;
@@ -127,14 +141,22 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
         behavior: SnackBarBehavior.floating,
         margin: const EdgeInsets.all(16),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-        content: const Row(
+        content: Row(
           children: [
-            Icon(Icons.info_outline_rounded, color: Colors.white, size: 20),
-            SizedBox(width: 12),
+            const Icon(Icons.info_outline_rounded, color: Colors.white, size: 20),
+            const SizedBox(width: 12),
             Expanded(
               child: Text(
-                'Kode OTP baru telah dicetak di Log Terminal backend Go.',
-                style: TextStyle(fontWeight: FontWeight.w600, color: Colors.white, fontSize: 13),
+                _allowDevOtpAssist
+                    ? AppLocale.tr(
+                        'Kode OTP baru telah dikirimkan (cek WhatsApp atau log server lokal).',
+                        'A new OTP code has been sent (check WhatsApp or local server logs).',
+                      )
+                    : AppLocale.tr(
+                        'Kode OTP baru telah dikirimkan ke WhatsApp Anda.',
+                        'A new OTP code has been sent to your WhatsApp.',
+                      ),
+                style: const TextStyle(fontWeight: FontWeight.w600, color: Colors.white, fontSize: 13),
               ),
             ),
           ],
@@ -292,7 +314,7 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(
-                    'Selamat Datang, $displayName!',
+                    AppLocale.tr('Selamat Datang, $displayName!', 'Welcome, $displayName!'),
                     style: const TextStyle(fontWeight: FontWeight.w700, color: Colors.white, fontSize: 14),
                   ),
                 ),
@@ -336,7 +358,10 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
                   child: Text(
                     response.message.isNotEmpty
                         ? response.message
-                        : 'Kode OTP tidak valid atau telah kedaluwarsa. Silakan coba lagi.',
+                        : AppLocale.tr(
+                            'Kode OTP tidak valid atau telah kedaluwarsa. Silakan coba lagi.',
+                            'Invalid or expired OTP code. Please try again.',
+                          ),
                     style: const TextStyle(fontWeight: FontWeight.w600, color: Colors.white, fontSize: 13),
                   ),
                 ),
@@ -347,6 +372,10 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
         );
       }
     } catch (e) {
+      SafeLogger.recordError(
+        'OtpVerificationScreen._verifyOtpAndFinish',
+        e,
+      );
       if (!mounted) return;
       setState(() {
         _clearOtpInputs();
@@ -367,7 +396,10 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
               const SizedBox(width: 12),
               Expanded(
                 child: Text(
-                  'Gagal memverifikasi OTP: $e',
+                  AppLocale.tr(
+                    'Terjadi gangguan koneksi saat memverifikasi OTP. Silakan coba lagi.',
+                    'Connection issue while verifying OTP. Please try again.',
+                  ),
                   style: const TextStyle(fontWeight: FontWeight.w600, color: Colors.white, fontSize: 13),
                 ),
               ),
@@ -455,18 +487,18 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
                         ),
                       ],
                     ),
-                    child: const Row(
+                    child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(
+                        const Icon(
                           Icons.arrow_back_ios_new_rounded,
                           size: 13,
                           color: AppColors.forest,
                         ),
-                        SizedBox(width: 4),
+                        const SizedBox(width: 4),
                         Text(
-                          'Kembali',
-                          style: TextStyle(
+                          AppLocale.tr('Kembali', 'Back'),
+                          style: const TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w700,
                             color: AppColors.forest,
@@ -527,18 +559,21 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
                                 borderRadius: BorderRadius.circular(20),
                                 border: Border.all(color: AppColors.sageBorder),
                               ),
-                              child: const Row(
+                              child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  Icon(
+                                  const Icon(
                                     Icons.chat_bubble_outline_rounded,
                                     size: 14,
                                     color: AppColors.forest,
                                   ),
-                                  SizedBox(width: 6),
+                                  const SizedBox(width: 6),
                                   Text(
-                                    'Pesan WhatsApp Terkirim',
-                                    style: TextStyle(
+                                    AppLocale.tr(
+                                      'Pesan WhatsApp Terkirim',
+                                      'WhatsApp Message Sent',
+                                    ),
+                                    style: const TextStyle(
                                       fontSize: 12,
                                       fontWeight: FontWeight.w700,
                                       color: AppColors.forest,
@@ -551,10 +586,10 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
                           const SizedBox(height: 14),
 
                           // Judul
-                          const Text(
-                            'Verifikasi Kode OTP',
+                          Text(
+                            AppLocale.tr('Verifikasi Kode OTP', 'Verify OTP Code'),
                             textAlign: TextAlign.center,
-                            style: TextStyle(
+                            style: const TextStyle(
                               fontSize: 28,
                               fontWeight: FontWeight.w800,
                               color: AppColors.forest,
@@ -565,10 +600,13 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
                           const SizedBox(height: 8),
 
                           // Subjudul
-                          const Text(
-                            'Kode verifikasi 4 digit telah dikirimkan melalui WhatsApp resmi ke nomor',
+                          Text(
+                            AppLocale.tr(
+                              'Kode verifikasi 4 digit telah dikirimkan melalui WhatsApp resmi ke nomor',
+                              'A 4-digit verification code has been sent via official WhatsApp to',
+                            ),
                             textAlign: TextAlign.center,
-                            style: TextStyle(
+                            style: const TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w400,
                               color: AppColors.muted,
@@ -590,9 +628,9 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
                               const SizedBox(width: 8),
                               GestureDetector(
                                 onTap: () => Navigator.pop(context),
-                                child: const Text(
-                                  'Ubah Nomor',
-                                  style: TextStyle(
+                                child: Text(
+                                  AppLocale.tr('Ubah Nomor', 'Change Number'),
+                                  style: const TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w700,
                                     color: AppColors.brush,
@@ -695,13 +733,13 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
                             }),
                           ),
 
-                          if (_activeDevOtp != null) ...[
+                          if (_allowDevOtpAssist && _activeDevOtp != null) ...[
                             const SizedBox(height: 12),
                             Center(
                               child: TextButton.icon(
                                 onPressed: () => _autoFillOtp(_activeDevOtp!),
                                 icon: const Icon(Icons.flash_on_rounded, size: 16),
-                                label: const Text('Isi Otomatis'),
+                                label: Text(AppLocale.tr('Isi Otomatis', 'Auto-Fill')),
                                 style: TextButton.styleFrom(
                                   foregroundColor: AppColors.forest,
                                 ),
@@ -715,7 +753,10 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
                           Center(
                             child: _otpSecondsLeft > 0
                                 ? Text(
-                                    'Belum menerima kode? Kirim ulang ($_otpSecondsLeft detik)',
+                                    AppLocale.tr(
+                                      'Belum menerima kode? Kirim ulang ($_otpSecondsLeft detik)',
+                                      'Didn\'t receive the code? Resend (${_otpSecondsLeft}s)',
+                                    ),
                                     style: const TextStyle(
                                       fontSize: 12,
                                       color: AppColors.muted,
@@ -724,9 +765,12 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
                                   )
                                 : GestureDetector(
                                     onTap: _triggerOtpNotification,
-                                    child: const Text(
-                                      'Kirim Ulang Kode WhatsApp',
-                                      style: TextStyle(
+                                    child: Text(
+                                      AppLocale.tr(
+                                        'Kirim Ulang Kode WhatsApp',
+                                        'Resend WhatsApp Code',
+                                      ),
+                                      style: const TextStyle(
                                         fontSize: 13,
                                         fontWeight: FontWeight.w700,
                                         color: AppColors.forest,
@@ -782,9 +826,12 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
                                             color: Colors.white,
                                           ),
                                         )
-                                      : const Text(
-                                          'Verifikasi & Masuk Aplikasi',
-                                          style: TextStyle(
+                                      : Text(
+                                          AppLocale.tr(
+                                            'Verifikasi & Masuk Aplikasi',
+                                            'Verify & Sign In',
+                                          ),
+                                          style: const TextStyle(
                                             fontSize: 16,
                                             fontWeight: FontWeight.w700,
                                             color: Colors.white,
@@ -802,8 +849,8 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
               ),
             ),
           ),
-          // 5. Banner Pesan Masuk WhatsApp Resmi (tampil saat backend/test memberi devOtpCode)
-          if (_activeDevOtp != null)
+          // 5. Banner Pesan Masuk WhatsApp Resmi (khusus mode debug saat backend/test memberi devOtpCode)
+          if (_allowDevOtpAssist && _activeDevOtp != null)
             AnimatedPositioned(
               duration: const Duration(milliseconds: 380),
               curve: Curves.easeOutCubic,
@@ -848,9 +895,12 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Text(
-                                'WhatsApp • Resmi WISGO',
-                                style: TextStyle(
+                              Text(
+                                AppLocale.tr(
+                                  'WhatsApp • Resmi WISGO',
+                                  'WhatsApp • Official WISGO',
+                                ),
+                                style: const TextStyle(
                                   color: Colors.white70,
                                   fontSize: 12,
                                   fontWeight: FontWeight.w600,
@@ -858,7 +908,10 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
                               ),
                               const SizedBox(height: 2),
                               Text(
-                                'Kode OTP Anda: $_activeDevOtp',
+                                AppLocale.tr(
+                                  'Kode OTP Anda: $_activeDevOtp',
+                                  'Your OTP Code: $_activeDevOtp',
+                                ),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
@@ -885,9 +938,9 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
                               borderRadius: BorderRadius.circular(12),
                             ),
                           ),
-                          child: const Text(
-                            'Gunakan Kode',
-                            style: TextStyle(
+                          child: Text(
+                            AppLocale.tr('Gunakan Kode', 'Use Code'),
+                            style: const TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w700,
                             ),

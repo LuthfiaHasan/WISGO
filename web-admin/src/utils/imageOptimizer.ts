@@ -3,6 +3,13 @@
 // Mencegah QuotaExceededError di localStorage & mempercepat render Web Admin
 // ============================================================================
 
+import {
+  inspectImageFileMagicBytes,
+  MAX_UPLOAD_PHOTO_BYTES,
+  VerifiedImageFormat,
+} from './inputSecurity';
+import { logSafeClientError } from './safeErrorLogger';
+
 export interface ImageOptimizationResult {
   dataUrl: string;
   width: number;
@@ -21,10 +28,13 @@ export interface CompressOptions {
   quality?: number; // 0.1 s.d 1.0
   format?: 'image/webp' | 'image/jpeg';
   forceEquirectangularCrop?: boolean;
+  maxBytes?: number;
+  allowedFormats?: VerifiedImageFormat[];
 }
 
 /**
- * Kompres file gambar dari device pengguna menggunakan HTML5 Canvas
+ * Validasi Magic Bytes (maks 5 MB default, blokir SVG/HTML/executable) lalu kompres
+ * gambar tajam anti-burik menggunakan HTML5 Canvas.
  */
 export async function optimizeImageFile(
   file: File,
@@ -32,10 +42,15 @@ export async function optimizeImageFile(
 ): Promise<ImageOptimizationResult> {
   const {
     maxWidth = 1600,
-    maxHeight = 1200,
-    quality = 0.82,
+    maxHeight = 1600,
+    quality = 0.86,
     format = 'image/webp',
+    maxBytes = MAX_UPLOAD_PHOTO_BYTES,
+    allowedFormats = ['image/jpeg', 'image/png', 'image/webp'],
   } = options;
+
+  // Verifikasi Magic Bytes biner asli & batas ukuran sebelum membaca seluruh file ke Canvas
+  await inspectImageFileMagicBytes(file, { maxBytes, allowedFormats });
 
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -141,7 +156,10 @@ export function safeSetLocalStorage(key: string, value: string): boolean {
     return true;
   } catch (err: unknown) {
     // QuotaExceededError handler
-    console.warn(`Penyimpanan localStorage penuh saat menulis kunci: ${key}. Melakukan pembersihan cache lama...`);
+    logSafeClientError(
+      'safeSetLocalStorage',
+      `Penyimpanan browser penuh saat menulis kunci: ${key}. Membersihkan cache sementara...`
+    );
     try {
       // Bersihkan kunci-kunci sementara lama jika ada
       const tempKeys = ['rancakin_cache_temp', 'rancakin_preview_temp'];
@@ -150,8 +168,8 @@ export function safeSetLocalStorage(key: string, value: string): boolean {
       }
       localStorage.setItem(key, value);
       return true;
-    } catch {
-      console.error('Penyimpanan browser tetap tidak mencukupi untuk menyimpan data ini.');
+    } catch (innerErr: unknown) {
+      logSafeClientError('safeSetLocalStorage.retry', innerErr);
       return false;
     }
   }

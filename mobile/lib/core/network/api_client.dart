@@ -100,6 +100,33 @@ class ApiClient {
     return Uri.parse(fullUrl);
   }
 
+  /// Request HTTP GET ke endpoint root server (di luar prefix `/api/v1`, mis. `/health`).
+  /// Tidak mengirim header `Authorization` agar cocok untuk endpoint diagnostik publik.
+  static Future<ApiResponse<dynamic>> getRoot(
+    String path, {
+    Map<String, String>? headers,
+  }) async {
+    try {
+      final cleanPath = path.startsWith('/') ? path : '/$path';
+      final rootBase = ApiConfig.baseUrl
+          .trim()
+          .replaceFirst(RegExp(r'/api/v\d+/?$'), '')
+          .replaceFirst(RegExp(r'/+$'), '');
+      final uri = Uri.parse('$rootBase$cleanPath');
+      final reqHeaders = <String, String>{
+        'Accept': 'application/json',
+        if (headers != null) ...headers,
+      };
+      final response = await _withClient(
+        (client) => client.get(uri, headers: reqHeaders),
+      );
+
+      return _handleResponse(response, path: cleanPath);
+    } catch (e) {
+      return _handleError(e);
+    }
+  }
+
   /// Request HTTP GET
   static Future<ApiResponse<dynamic>> get(
     String path, {

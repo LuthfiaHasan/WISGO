@@ -14,7 +14,6 @@ import {
   BMKGNowcastResponse,
   Category,
   Challenge,
-  DenahPoint,
   Destination,
   DestinationClosureReport,
   DestinationClosureReportCategory,
@@ -66,7 +65,6 @@ import {
 import {
   CategoriesRepo,
   ChallengesRepo,
-  DenahPointsRepo,
   DestinationReportsRepo,
   DestinationReviewsRepo,
   DestinationTrailsRepo,
@@ -359,6 +357,89 @@ export async function loginAdminGoogle(): Promise<AdminAuthResponse> {
   throw new Error(
     'Login Google SSO Admin wajib diverifikasi melalui OAuth server-side yang telah dikonfigurasi.'
   );
+}
+
+export interface ForgotPasswordResponse {
+  message: string;
+  expires_in: number;
+  reset_token_dev?: string;
+}
+
+export async function requestAdminPasswordReset(
+  email: string
+): Promise<ForgotPasswordResponse> {
+  const emailLower = email.trim().toLowerCase();
+  if (!emailLower || !emailLower.includes('@')) {
+    throw new Error('Masukkan alamat email administrator yang valid.');
+  }
+
+  try {
+    const res = await apiClient.post(
+      '/auth/forgot-password',
+      { email: emailLower },
+      { timeout: 8000 }
+    );
+    const data = res.data?.data || {};
+    return {
+      message:
+        res.data?.message ||
+        'Jika email terdaftar, token reset kata sandi telah dikirimkan dan berlaku 15 menit.',
+      expires_in: Number(data.expires_in || 900),
+      reset_token_dev:
+        import.meta.env.DEV && typeof data.reset_token_dev === 'string'
+          ? data.reset_token_dev
+          : undefined,
+    };
+  } catch (err: unknown) {
+    if (axios.isAxiosError(err)) {
+      const serverMsg = (err.response?.data as { message?: string } | undefined)?.message;
+      if (serverMsg) throw new Error(serverMsg);
+      if (!err.response) {
+        throw new Error('Tidak dapat terhubung ke server WISGO. Pastikan backend aktif.');
+      }
+    }
+    throw err instanceof Error
+      ? err
+      : new Error('Gagal memproses permintaan reset kata sandi.');
+  }
+}
+
+export async function confirmAdminPasswordReset(
+  token: string,
+  newPassword: string
+): Promise<{ message: string }> {
+  const cleanToken = token.trim();
+  if (!cleanToken) {
+    throw new Error('Token reset kata sandi wajib diisi.');
+  }
+
+  try {
+    const res = await apiClient.post(
+      '/auth/reset-password',
+      {
+        token: cleanToken,
+        new_password: newPassword,
+      },
+      { timeout: 8000 }
+    );
+    clearLocalAdminSession();
+    return {
+      message:
+        res.data?.message ||
+        'Kata sandi berhasil diperbarui dan seluruh sesi lama telah dicabut. Silakan masuk kembali.',
+    };
+  } catch (err: unknown) {
+    if (axios.isAxiosError(err)) {
+      const serverMsg = (err.response?.data as { message?: string } | undefined)?.message;
+      if (serverMsg) throw new Error(serverMsg);
+      if (!err.response) {
+        throw new Error('Tidak dapat terhubung ke server WISGO. Pastikan backend aktif.');
+      }
+    }
+    throw err instanceof Error
+      ? err
+      : new Error('Gagal mengatur ulang kata sandi.');
+  }
 }
 
 export function saveAdminSession(session: AdminAuthResponse): void {
@@ -1317,52 +1398,183 @@ export function resetDestinationsToDefault(): Destination[] {
   return DestinationsRepo.resetToDefault();
 }
 
+export async function fetchDestinationScenes360(destId: string): Promise<{
+  destinations: Destination[];
+  scenes: PanoramaScene[];
+  syncedRemote: boolean;
+}> {
+  const trimmedId = destId.trim();
+  if (!trimmedId) {
+    return { destinations: DestinationsRepo.getAll(), scenes: [], syncedRemote: false };
+  }
+
+  try {
+    const res = await apiClient.get<{
+      scenes_360?: Array<PanoramaScene & { type?: string }>;
+      data?: { scenes_360?: Array<PanoramaScene & { type?: string }> };
+    }>(`/destinations/${encodeURIComponent(trimmedId)}/scenes-360`, { timeout: 8000 });
+
+    if (res.status >= 200 && res.status < 300) {
+      const rawScenes = Array.isArray(res.data?.scenes_360)
+        ? res.data.scenes_360
+        : Array.isArray(res.data?.data?.scenes_360)
+        ? res.data.data.scenes_360
+        : [];
+      Studio360Repo.replaceByDestination(trimmedId, rawScenes);
+      const destinations = DestinationsRepo.getAll();
+      return {
+        destinations,
+        scenes: Studio360Repo.getScenes(trimmedId),
+        syncedRemote: true,
+      };
+    }
+  } catch {
+    // Fallback cache lokal bila server tidak terjangkau
+  }
+
+  return {
+    destinations: DestinationsRepo.getAll(),
+    scenes: Studio360Repo.getScenes(trimmedId),
+    syncedRemote: false,
+  };
+}
+
 export async function saveDestinationScene(
   destId: string,
   scene: PanoramaScene
-): Promise<Destination[]> {
-  Studio360Repo.saveScene({ ...scene, destination_id: destId });
+): Promise<{
+  destinations: Destination[];
+  savedScene: PanoramaScene;
+  syncedRemote: boolean;
+  errorMessage?: string;
+}> {
   try {
-    await apiClient.post('/scenes-360', {
-      destination_id: destId,
-      title: scene.title,
-      type: scene.scene_type,
-      panorama_url: scene.panorama_url,
-      initial_pitch: scene.initial_pitch,
-      initial_yaw: scene.initial_yaw,
-      is_default_scene: Boolean(scene.is_default_scene),
-    });
-  } catch {
-    // Fallback localStorage V3 aktif
+    const res = await apiClient.post<{
+      status?: string;
+      scene?: PanoramaScene & { type?: string };
+    }>(
+      '/scenes-360',
+      {
+        id: scene.id,
+        destination_id: destId,
+        title: scene.title,
+        type: scene.scene_type,
+        panorama_url: scene.panorama_url,
+        initial_pitch: scene.initial_pitch,
+        initial_yaw: scene.initial_yaw,
+        is_default_scene: Boolean(scene.is_default_scene),
+      },
+      { timeout: 15000 }
+    );
+
+    if (res.status >= 200 && res.status < 300) {
+      const remote = res.data?.scene;
+      const mergedScene: PanoramaScene = remote
+        ? {
+            ...scene,
+            id: remote.id || scene.id,
+            destination_id: remote.destination_id || destId,
+            title: remote.title || scene.title,
+            scene_type:
+              (remote.scene_type || remote.type || scene.scene_type) === 'aerial'
+                ? 'aerial'
+                : 'ground',
+            panorama_url: remote.panorama_url || scene.panorama_url,
+            initial_pitch:
+              remote.initial_pitch !== undefined ? Number(remote.initial_pitch) : scene.initial_pitch,
+            initial_yaw:
+              remote.initial_yaw !== undefined ? Number(remote.initial_yaw) : scene.initial_yaw,
+            is_default_scene:
+              remote.is_default_scene !== undefined
+                ? Boolean(remote.is_default_scene)
+                : Boolean(scene.is_default_scene),
+          }
+        : { ...scene, destination_id: destId };
+
+      Studio360Repo.saveScene(mergedScene);
+      return {
+        destinations: DestinationsRepo.getAll(),
+        savedScene: mergedScene,
+        syncedRemote: true,
+      };
+    }
+
+    return {
+      destinations: DestinationsRepo.getAll(),
+      savedScene: scene,
+      syncedRemote: false,
+      errorMessage: `Server mengembalikan status HTTP ${res.status}.`,
+    };
+  } catch (err) {
+    if (axios.isAxiosError(err) && err.response) {
+      return {
+        destinations: DestinationsRepo.getAll(),
+        savedScene: scene,
+        syncedRemote: false,
+        errorMessage: formatAdminAxiosError(err, 'Gagal menyimpan Scene 360° ke server.'),
+      };
+    }
+
+    // Fallback offline cache saat backend tidak terjangkau
+    const localScene = { ...scene, destination_id: destId };
+    Studio360Repo.saveScene(localScene);
+    return {
+      destinations: DestinationsRepo.getAll(),
+      savedScene: localScene,
+      syncedRemote: false,
+    };
   }
-  return DestinationsRepo.getAll();
 }
 
 export async function deleteDestinationScene(
   _destId: string,
   sceneId: string
-): Promise<Destination[]> {
+): Promise<{
+  destinations: Destination[];
+  syncedRemote: boolean;
+  errorMessage?: string;
+}> {
   void _destId;
-  Studio360Repo.deleteScene(sceneId);
   try {
-    await apiClient.delete(`/scenes-360/hotspots/${encodeURIComponent(sceneId)}`);
-  } catch {
-    // Fallback localStorage V3 aktif
+    const res = await apiClient.delete(`/scenes-360/${encodeURIComponent(sceneId)}`, {
+      timeout: 8000,
+    });
+    if (res.status >= 200 && res.status < 300) {
+      Studio360Repo.deleteScene(sceneId);
+      return {
+        destinations: DestinationsRepo.getAll(),
+        syncedRemote: true,
+      };
+    }
+    return {
+      destinations: DestinationsRepo.getAll(),
+      syncedRemote: false,
+      errorMessage: `Server mengembalikan status HTTP ${res.status}.`,
+    };
+  } catch (err) {
+    if (axios.isAxiosError(err) && err.response) {
+      // Bila scene memang sudah tidak ada di DB (404), bersihkan juga cache lokal agar konsisten
+      if (err.response.status === 404) {
+        Studio360Repo.deleteScene(sceneId);
+        return {
+          destinations: DestinationsRepo.getAll(),
+          syncedRemote: true,
+        };
+      }
+      return {
+        destinations: DestinationsRepo.getAll(),
+        syncedRemote: false,
+        errorMessage: formatAdminAxiosError(err, 'Gagal menghapus Scene 360° di server.'),
+      };
+    }
+
+    // Fallback offline cache saat server tidak dapat dijangkau
+    Studio360Repo.deleteScene(sceneId);
+    return {
+      destinations: DestinationsRepo.getAll(),
+      syncedRemote: false,
+    };
   }
-  return DestinationsRepo.getAll();
-}
-
-export async function saveDestinationDenahPoint(
-  destId: string,
-  point: DenahPoint
-): Promise<Destination[]> {
-  DenahPointsRepo.save({ ...point, destination_id: destId });
-  return DestinationsRepo.getAll();
-}
-
-export async function deleteDestinationDenahPoint(pointId: string): Promise<Destination[]> {
-  DenahPointsRepo.delete(pointId);
-  return DestinationsRepo.getAll();
 }
 
 // ============================================================================

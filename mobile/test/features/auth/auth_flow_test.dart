@@ -82,6 +82,26 @@ void main() {
       expect(tester.widget<ElevatedButton>(verifyBtn).onPressed, isNotNull);
     });
 
+    testWidgets('OtpVerificationScreen hides devOtpCode banner and autofill when release mode is simulated', (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: OtpVerificationScreen(
+            phoneNumber: '+62 812-7578-953',
+            canonicalPhone: '628127578953',
+            devOtpCode: '2486',
+            allowDevOtpAssistOverride: false,
+          ),
+        ),
+      );
+
+      await tester.pump(const Duration(milliseconds: 700));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Kode OTP Anda: 2486'), findsNothing);
+      expect(find.text('Isi Otomatis'), findsNothing);
+      expect(find.text('Gunakan Kode'), findsNothing);
+    });
+
     testWidgets('ApiConfig and ApiService session management reacts dynamically to auth changes', (tester) async {
       // Start in Unauthenticated / Guest state
       ApiConfig.clearAuth();

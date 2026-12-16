@@ -49,7 +49,15 @@ func init() {
 }
 
 // RefreshTestPresetTokens menandatangani ulang preset token pengujian dengan JWT_SECRET aktif.
+// Pada environment production, seluruh preset token dikosongkan agar tidak pernah aktif.
 func RefreshTestPresetTokens() {
+	if strings.EqualFold(strings.TrimSpace(os.Getenv("APP_ENV")), "production") {
+		TokenAdminDispar = ""
+		TokenPokdarwis = ""
+		TokenTourist = ""
+		TokenVendor = ""
+		return
+	}
 	now := time.Now()
 	exp := now.Add(24 * time.Hour).Unix()
 	TokenAdminDispar, _ = SignHMACToken(map[string]interface{}{

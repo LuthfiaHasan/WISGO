@@ -1,4 +1,6 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import '../../../../core/localization/app_locale.dart';
 import '../../../../core/services/api_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/wisgo_logo.dart';
@@ -87,7 +89,10 @@ class _LoginScreenState extends State<LoginScreen> {
     if (rawPhone.length < 8) {
       setState(() {
         _showError = true;
-        _errorMessage = 'Masukkan minimal 8 digit nomor WhatsApp setelah +62.';
+        _errorMessage = AppLocale.tr(
+          'Masukkan minimal 8 digit nomor WhatsApp setelah +62.',
+          'Enter at least 8 digits of your WhatsApp number after +62.',
+        );
       });
       return;
     }
@@ -111,7 +116,7 @@ class _LoginScreenState extends State<LoginScreen> {
       }
 
       final formattedPhone = '+62 ${_phoneController.text.trim()}';
-      final devOtp = response.data is Map
+      final devOtp = (kDebugMode && response.data is Map)
           ? response.data['otp_code_dev']?.toString()
           : null;
       final verified = await Navigator.of(context).push<bool>(
@@ -148,7 +153,10 @@ class _LoginScreenState extends State<LoginScreen> {
       if (!mounted) return;
       setState(() {
         _showError = true;
-        _errorMessage = 'Koneksi gagal. Periksa internet Anda lalu coba lagi.';
+        _errorMessage = AppLocale.tr(
+          'Koneksi gagal. Periksa internet Anda lalu coba lagi.',
+          'Connection failed. Please check your internet and try again.',
+        );
       });
     } finally {
       if (mounted) {
@@ -212,23 +220,26 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                     ),
                     const SizedBox(width: 12),
-                    const Expanded(
+                    Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Masuk dengan Apple ID',
-                            style: TextStyle(
+                            AppLocale.tr('Masuk dengan Apple ID', 'Sign in with Apple ID'),
+                            style: const TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.w800,
                               color: AppColors.ink,
                               letterSpacing: -0.2,
                             ),
                           ),
-                          SizedBox(height: 2),
+                          const SizedBox(height: 2),
                           Text(
-                            'Lanjutkan ke WISGO secara aman & privat',
-                            style: TextStyle(
+                            AppLocale.tr(
+                              'Lanjutkan ke WISGO secara aman & privat',
+                              'Continue to WISGO securely & privately',
+                            ),
+                            style: const TextStyle(
                               fontSize: 12,
                               color: AppColors.muted,
                             ),
@@ -255,7 +266,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   child: Column(
                     children: [
                       _buildGoogleAccountTile(
-                        name: 'Bagikan Email Apple ID',
+                        name: AppLocale.tr('Bagikan Email Apple ID', 'Share Apple ID Email'),
                         email: 'wisatawan.sumbar@icloud.com',
                         initialLetter: 'A',
                         avatarColor: AppColors.ink,
@@ -269,7 +280,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                       const Divider(height: 1, indent: 64, color: AppColors.warmBorder),
                       _buildGoogleAccountTile(
-                        name: 'Sembunyikan Email Saya',
+                        name: AppLocale.tr('Sembunyikan Email Saya', 'Hide My Email'),
                         email: 'private.relay@privaterelay.appleid.com',
                         initialLetter: 'P',
                         avatarColor: AppColors.forest,
@@ -285,9 +296,12 @@ class _LoginScreenState extends State<LoginScreen> {
                   ),
                 ),
                 const SizedBox(height: 14),
-                const Text(
-                  'Apple ID melindungi privasi Anda dan memungkinkan Anda masuk ke WISGO tanpa membagikan kata sandi.',
-                  style: TextStyle(
+                Text(
+                  AppLocale.tr(
+                    'Apple ID melindungi privasi Anda dan memungkinkan Anda masuk ke WISGO tanpa membagikan kata sandi.',
+                    'Apple ID protects your privacy and lets you sign in to WISGO without sharing your password.',
+                  ),
+                  style: const TextStyle(
                     fontSize: 12,
                     color: AppColors.muted,
                     height: 1.45,
@@ -328,7 +342,10 @@ class _LoginScreenState extends State<LoginScreen> {
             const SizedBox(width: 12),
             Expanded(
               child: Text(
-                'Masuk dengan Apple ID ($userName)…',
+                AppLocale.tr(
+                  'Masuk dengan Apple ID ($userName)…',
+                  'Signing in with Apple ID ($userName)…',
+                ),
                 style: const TextStyle(
                   fontWeight: FontWeight.w600,
                   color: Colors.white,
@@ -353,9 +370,12 @@ class _LoginScreenState extends State<LoginScreen> {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
           ),
-          content: const Text(
-            'Login Apple ID wajib melalui OAuth server yang aktif. Silakan masuk menggunakan nomor WhatsApp OTP.',
-            style: TextStyle(color: Colors.white, fontSize: 12.5),
+          content: Text(
+            AppLocale.tr(
+              'Login Apple ID wajib melalui OAuth server yang aktif. Silakan masuk menggunakan nomor WhatsApp OTP.',
+              'Apple ID login requires an active OAuth server. Please sign in using WhatsApp OTP.',
+            ),
+            style: const TextStyle(color: Colors.white, fontSize: 12.5),
           ),
         ),
       );
@@ -402,10 +422,13 @@ class _LoginScreenState extends State<LoginScreen> {
                       height: 24,
                       fit: BoxFit.contain, cacheWidth: 800),
                     const SizedBox(width: 12),
-                    const Expanded(
+                    Expanded(
                       child: Text(
-                        'Pilih akun untuk melanjutkan ke WISGO',
-                        style: TextStyle(
+                        AppLocale.tr(
+                          'Pilih akun untuk melanjutkan ke WISGO',
+                          'Choose an account to continue to WISGO',
+                        ),
+                        style: const TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.w700,
                           color: AppColors.ink,
@@ -481,10 +504,10 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                         ),
                         const SizedBox(width: 14),
-                        const Expanded(
+                        Expanded(
                           child: Text(
-                            'Gunakan akun lain',
-                            style: TextStyle(
+                            AppLocale.tr('Gunakan akun lain', 'Use another account'),
+                            style: const TextStyle(
                               fontSize: 14,
                               fontWeight: FontWeight.w600,
                               color: Color(0xFF1F2937),
@@ -502,7 +525,10 @@ class _LoginScreenState extends State<LoginScreen> {
 
                 // Catatan Kebijakan Privasi Akun Google
                 Text(
-                  'Untuk melanjutkan, Google akan membagikan nama, alamat email, dan foto profil Anda dengan WISGO. Sebelum menggunakan aplikasi, tinjau Kebijakan Privasi dan Ketentuan Layanan WISGO.',
+                  AppLocale.tr(
+                    'Untuk melanjutkan, Google akan membagikan nama, alamat email, dan foto profil Anda dengan WISGO. Sebelum menggunakan aplikasi, tinjau Kebijakan Privasi dan Ketentuan Layanan WISGO.',
+                    'To continue, Google will share your name, email address, and profile photo with WISGO. Review WISGO Privacy Policy and Terms of Service before continuing.',
+                  ),
                   style: TextStyle(
                     fontSize: 12,
                     color: Colors.grey.shade600,
@@ -620,7 +646,10 @@ class _LoginScreenState extends State<LoginScreen> {
             const SizedBox(width: 12),
             Expanded(
               child: Text(
-                'Masuk sebagai $userName ($userEmail)…',
+                AppLocale.tr(
+                  'Masuk sebagai $userName ($userEmail)…',
+                  'Signing in as $userName ($userEmail)…',
+                ),
                 style: const TextStyle(
                   fontWeight: FontWeight.w600,
                   color: Colors.white,
@@ -645,9 +674,12 @@ class _LoginScreenState extends State<LoginScreen> {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
           ),
-          content: const Text(
-            'Login Google wajib melalui OAuth server yang aktif. Silakan masuk menggunakan nomor WhatsApp OTP.',
-            style: TextStyle(color: Colors.white, fontSize: 12.5),
+          content: Text(
+            AppLocale.tr(
+              'Login Google wajib melalui OAuth server yang aktif. Silakan masuk menggunakan nomor WhatsApp OTP.',
+              'Google Sign-In requires an active OAuth server. Please sign in using WhatsApp OTP.',
+            ),
+            style: const TextStyle(color: Colors.white, fontSize: 12.5),
           ),
         ),
       );
@@ -739,18 +771,18 @@ class _LoginScreenState extends State<LoginScreen> {
                               ),
                             ],
                           ),
-                          child: const Row(
+                          child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Icon(
+                              const Icon(
                                 Icons.arrow_back_ios_new_rounded,
                                 size: 13,
                                 color: AppColors.forest,
                               ),
-                              SizedBox(width: 4),
+                              const SizedBox(width: 4),
                               Text(
-                                'Kembali',
-                                style: TextStyle(
+                                AppLocale.tr('Kembali', 'Back'),
+                                style: const TextStyle(
                                   fontSize: 13,
                                   fontWeight: FontWeight.w700,
                                   color: AppColors.forest,
@@ -811,10 +843,13 @@ class _LoginScreenState extends State<LoginScreen> {
                           const SizedBox(height: 10),
 
                           // Subjudul ringkas FE (tanpa judul besar agar card lebih pendek & elegan)
-                          const Text(
-                            'Masuk dengan nomor WhatsApp untuk mulai eksplorasi Sumatera Barat.',
+                          Text(
+                            AppLocale.tr(
+                              'Masuk dengan nomor WhatsApp untuk mulai eksplorasi Sumatera Barat.',
+                              'Sign in with your WhatsApp number to start exploring West Sumatra.',
+                            ),
                             textAlign: TextAlign.center,
-                            style: TextStyle(
+                            style: const TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w500,
                               color: AppColors.muted,
@@ -907,13 +942,13 @@ class _LoginScreenState extends State<LoginScreen> {
                                 if (_phoneController.text.isNotEmpty)
                                   GestureDetector(
                                     onTap: _clearPhoneInput,
-                                    child: const Padding(
-                                      padding: EdgeInsets.symmetric(
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
                                         horizontal: 12,
                                       ),
                                       child: Text(
-                                        'Hapus',
-                                        style: TextStyle(
+                                        AppLocale.tr('Hapus', 'Clear'),
+                                        style: const TextStyle(
                                           fontSize: 12,
                                           fontWeight: FontWeight.w700,
                                           color: AppColors.muted,
@@ -949,9 +984,9 @@ class _LoginScreenState extends State<LoginScreen> {
                                           : AppColors.muted,
                                     ),
                                     const SizedBox(width: 6),
-                                    const Text(
-                                      'Ingat saya',
-                                      style: TextStyle(
+                                    Text(
+                                      AppLocale.tr('Ingat saya', 'Remember me'),
+                                      style: const TextStyle(
                                         fontSize: 12,
                                         fontWeight: FontWeight.w600,
                                         color: AppColors.forest,
@@ -1046,9 +1081,9 @@ class _LoginScreenState extends State<LoginScreen> {
                                                 color: Colors.white,
                                               ),
                                             )
-                                          : const Text(
-                                              'Kirim Kode OTP 4 Digit',
-                                              style: TextStyle(
+                                          : Text(
+                                              AppLocale.tr('Kirim Kode OTP 4 Digit', 'Send 4-Digit OTP Code'),
+                                              style: const TextStyle(
                                                 fontSize: 15.5,
                                                 fontWeight: FontWeight.w700,
                                                 color: Colors.white,
@@ -1073,11 +1108,11 @@ class _LoginScreenState extends State<LoginScreen> {
                                   color: AppColors.sageBorder.withValues(alpha: 0.8),
                                 ),
                               ),
-                              const Padding(
-                                padding: EdgeInsets.symmetric(horizontal: 14),
+                              Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 14),
                                 child: Text(
-                                  'atau',
-                                  style: TextStyle(
+                                  AppLocale.tr('atau', 'or'),
+                                  style: const TextStyle(
                                     fontSize: 12.5,
                                     fontWeight: FontWeight.w600,
                                     color: AppColors.muted,
@@ -1134,19 +1169,22 @@ class _LoginScreenState extends State<LoginScreen> {
                                             color: AppColors.forest,
                                           ),
                                         )
-                                      : const Row(
+                                      : Row(
                                           mainAxisAlignment:
                                               MainAxisAlignment.center,
                                           children: [
-                                            Icon(
+                                            const Icon(
                                               Icons.apple,
                                               size: 21,
                                               color: AppColors.ink,
                                             ),
-                                            SizedBox(width: 10),
+                                            const SizedBox(width: 10),
                                             Text(
-                                              'Lanjutkan dengan Apple',
-                                              style: TextStyle(
+                                              AppLocale.tr(
+                                                'Lanjutkan dengan Apple',
+                                                'Continue with Apple',
+                                              ),
+                                              style: const TextStyle(
                                                 fontSize: 14.5,
                                                 fontWeight: FontWeight.w700,
                                                 color: AppColors.ink,
@@ -1211,9 +1249,12 @@ class _LoginScreenState extends State<LoginScreen> {
                                               height: 19,
                                               fit: BoxFit.contain, cacheWidth: 800),
                                             const SizedBox(width: 10),
-                                            const Text(
-                                              'Lanjutkan dengan Google',
-                                              style: TextStyle(
+                                            Text(
+                                              AppLocale.tr(
+                                                'Lanjutkan dengan Google',
+                                                'Continue with Google',
+                                              ),
+                                              style: const TextStyle(
                                                 fontSize: 14.5,
                                                 fontWeight: FontWeight.w700,
                                                 color: AppColors.ink,
@@ -1247,9 +1288,12 @@ class _LoginScreenState extends State<LoginScreen> {
                               style: TextButton.styleFrom(
                                 padding: const EdgeInsets.symmetric(vertical: 6),
                               ),
-                              child: const Text(
-                                'Jelajah Langsung sebagai Tamu',
-                                style: TextStyle(
+                              child: Text(
+                                AppLocale.tr(
+                                  'Jelajah Langsung sebagai Tamu',
+                                  'Explore Directly as Guest',
+                                ),
+                                style: const TextStyle(
                                   fontSize: 13,
                                   fontWeight: FontWeight.w600,
                                   color: AppColors.muted,
