@@ -250,15 +250,17 @@ func TestSpatialSuite(t *testing.T) {
 
 		var res EmergencyContactsResponse
 		_ = json.Unmarshal(rec.Body.Bytes(), &res)
-		if res.Total < 6 {
-			t.Fatalf("expected at least 6 emergency contacts, got %d", res.Total)
+		if res.Total < 4 {
+			t.Fatalf("expected at least 4 emergency contacts, got %d", res.Total)
 		}
 
 		hasBPBD := false
 		for _, c := range res.Contacts {
+			if c.ID == "emg-005" || c.ID == "emg-006" || c.PhoneNumber == "085269380950" || c.PhoneNumber == "085355157883" {
+				t.Fatalf("unexpected removed emergency contact still present: %+v", c)
+			}
 			if c.PhoneNumber == "(0751) 890721" || c.PhoneNumber == "08116606113" {
 				hasBPBD = true
-				break
 			}
 		}
 		if !hasBPBD {

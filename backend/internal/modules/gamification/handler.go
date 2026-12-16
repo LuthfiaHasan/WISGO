@@ -33,6 +33,7 @@ func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	rg.PUT("/gamification/admin/iconic-spots", adminOnly, h.UpdateIconicSpots)
 	rg.POST("/gamification/checkin", h.ValidateGPSCheckIn)
 	rg.GET("/gamification/passport", h.GetDigitalPassport)
+	rg.GET("/gamification/trips", h.GetUserTrips)
 	rg.POST("/gamification/certificate", h.GenerateGovernorCertificate)
 	rg.GET("/gamification/certificate", h.GenerateGovernorCertificate)
 	rg.GET("/gamification/certificate/download", h.DownloadGovernorCertificateHTML)
@@ -698,4 +699,21 @@ func (h *Handler) UpdateShareTemplate(c *gin.Context) {
 	}
 
 	common.Success(c, http.StatusOK, fmt.Sprintf("Template '%s' berhasil diperbarui", updated.TemplateName), updated)
+}
+
+// GetUserTrips menangani GET /api/v1/gamification/trips?user_id=<uid> (anti-IDOR)
+func (h *Handler) GetUserTrips(c *gin.Context) {
+	uid, errCode, errMsg := resolveVerifiedUserID(c, c.Query("user_id"))
+	if errCode != 0 {
+		common.Error(c, errCode, errMsg)
+		return
+	}
+
+	resp, err := h.service.GetUserTrips(uid)
+	if err != nil {
+		common.LogAndRespondInternalError(c, "Gagal memuat riwayat Jejak WISGO wisatawan.", err)
+		return
+	}
+
+	common.Success(c, http.StatusOK, fmt.Sprintf("Berhasil memuat %d riwayat Jejak WISGO", len(resp.Trips)), resp)
 }

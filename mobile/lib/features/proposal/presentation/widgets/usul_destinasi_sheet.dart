@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:rancakin_mobile/core/security/input_security.dart';
+import 'package:rancakin_mobile/core/security/secure_photo_picker.dart';
 
 import '../../../../core/network/api_config.dart';
 import '../../../../core/services/api_service.dart';
@@ -28,8 +30,6 @@ class _DuplicateMatchInfo {
     required this.detailMessage,
   });
 }
-
-const int _kMaxCoverPhotoBytes = 5 * 1024 * 1024;
 
 /// Formulir Usulan Destinasi Wisata Baru (Hidden Gem) & Riwayat Usulan Saya.
 /// - Menggunakan Geolocator nyata, ImagePicker wajib (<= 5 MB), 5 kategori master,
@@ -544,12 +544,11 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
             : Uri.encodeComponent('$_selectedRegion, Sumatera Barat'));
 
     final uri = Uri.parse('https://www.google.com/maps/search/?api=1&query=$query');
-    bool launched = false;
-    try {
-      launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
-    } catch (_) {
-      launched = false;
-    }
+    final launched = await InputSecurity.safeLaunchExternalUri(
+      uri,
+      mode: LaunchMode.externalApplication,
+      allowedSchemes: const {'https', 'http'},
+    );
     if (!mounted) return;
     if (!launched) {
       setState(() {
@@ -744,41 +743,23 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
         setState(() => _isPickingPhoto = false);
         return;
       }
-      if (bytes.isEmpty) {
+      final validationError = SecurePhotoPicker.validatePhotoBytes(
+        bytes,
+        maxBytes: kMaxReviewPhotoBytes,
+      );
+      if (validationError != null) {
         setState(() {
           _coverPhotoBytes = null;
           _coverPhotoDataUri = '';
           _coverPhotoLabel = '';
           _isPickingPhoto = false;
-          _photoError = 'File foto kosong. Silakan pilih foto lain.';
-        });
-        return;
-      }
-      final mime = _detectImageMime(bytes, file: pickedFile);
-      if (mime == null) {
-        setState(() {
-          _coverPhotoBytes = null;
-          _coverPhotoDataUri = '';
-          _coverPhotoLabel = '';
-          _isPickingPhoto = false;
-          _photoError =
-              'Format foto tidak didukung. Gunakan format JPG, PNG, atau WebP (maks. 5 MB).';
-        });
-        return;
-      }
-      if (bytes.length > _kMaxCoverPhotoBytes) {
-        final sizeMb = (bytes.length / (1024 * 1024)).toStringAsFixed(1);
-        setState(() {
-          _coverPhotoBytes = null;
-          _coverPhotoDataUri = '';
-          _coverPhotoLabel = '';
-          _isPickingPhoto = false;
-          _photoError =
-              'Ukuran foto ($sizeMb MB) melebihi batas 5 MB. Pilih foto JPG/PNG/WebP yang lebih kecil.';
+          _photoError = validationError;
         });
         return;
       }
 
+      final mime = SecurePhotoPicker.detectVerifiedImageMime(bytes) ??
+          _detectImageMime(bytes, file: pickedFile);
       setState(() {
         _coverPhotoBytes = bytes;
         _coverPhotoDataUri = 'data:$mime;base64,${base64Encode(bytes!)}';
@@ -813,28 +794,24 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
     try {
       final picked = await _imagePicker.pickImage(
         source: ImageSource.gallery,
-        maxWidth: 2048,
-        imageQuality: 82,
+        maxWidth: kPanoramaPhotoMaxWidth,
+        maxHeight: kPanoramaPhotoMaxHeight,
+        imageQuality: kHighQualityPhotoCompression,
       );
       if (picked == null) return;
       final bytes = await picked.readAsBytes();
       if (!mounted) return;
-      if (bytes.isEmpty) {
+      final validationError = SecurePhotoPicker.validatePhotoBytes(
+        bytes,
+        maxBytes: kMaxUploadPhotoBytes,
+      );
+      if (validationError != null) {
         setState(() {
           _photo360Bytes = null;
           _photo360Name = '';
-          _photo360Error = 'File foto 360° kosong. Silakan pilih file lain.';
+          _photo360Error = validationError;
         });
-        return;
-      }
-      final mime = _detectImageMime(bytes, file: picked);
-      if (mime == null) {
-        setState(() {
-          _photo360Bytes = null;
-          _photo360Name = '';
-          _photo360Error =
-              'Format foto 360° tidak didukung. Gunakan JPG, PNG, atau WebP.';
-        });
+        _showSnackBar(validationError, isError: true);
         return;
       }
       setState(() {

@@ -3,10 +3,11 @@ import 'dart:js_interop';
 import 'dart:typed_data';
 
 import 'package:web/web.dart' as web;
+import 'package:rancakin_mobile/core/security/secure_photo_picker.dart';
 
 import 'organizer_media_helper.dart';
 
-const int _kMaxPhotoBytes = 250 * 1024; // 250 KB
+const int _kMaxPhotoBytes = kMaxUploadPhotoBytes; // 5 MB
 
 Future<PickedPhotoResult> pickOrganizerPhotoMax250Kb({
   String defaultFileName = 'foto_ktp.jpg',
@@ -14,7 +15,7 @@ Future<PickedPhotoResult> pickOrganizerPhotoMax250Kb({
   final completer = Completer<PickedPhotoResult>();
   final input = web.HTMLInputElement()
     ..type = 'file'
-    ..accept = 'image/jpeg,image/jpg,image/png,image/webp,image/*';
+    ..accept = 'image/jpeg,image/jpg,image/png,image/webp';
 
   input.onchange = (web.Event _) {
     final files = input.files;
@@ -57,12 +58,12 @@ Future<PickedPhotoResult> pickOrganizerPhotoMax250Kb({
 
     final sizeBytes = file.size;
     if (sizeBytes > _kMaxPhotoBytes) {
-      final kb = (sizeBytes / 1024).ceil();
       if (!completer.isCompleted) {
         completer.complete(
           PickedPhotoResult(
             sizeBytes: sizeBytes,
-            errorMessage: 'Ukuran foto $kb KB melebihi batas maksimal 250 KB.',
+            errorMessage:
+                'Ukuran foto melebihi batas maksimal 5 MB. Silakan pilih foto lain.',
           ),
         );
       }
@@ -81,6 +82,21 @@ Future<PickedPhotoResult> pickOrganizerPhotoMax250Kb({
         }
       }
       if (!completer.isCompleted) {
+        if (bytes != null) {
+          final validationError = SecurePhotoPicker.validatePhotoBytes(
+            bytes,
+            maxBytes: _kMaxPhotoBytes,
+          );
+          if (validationError != null) {
+            completer.complete(
+              PickedPhotoResult(
+                sizeBytes: sizeBytes,
+                errorMessage: validationError,
+              ),
+            );
+            return;
+          }
+        }
         completer.complete(
           PickedPhotoResult(
             name: fileName,

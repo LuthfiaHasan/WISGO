@@ -1,11 +1,13 @@
 package scenes360
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
 
 	"github.com/gin-gonic/gin"
+	"github.com/LuthfiaHasan/WISGO/backend/internal/common"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/middleware"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/models"
 )
@@ -38,6 +40,7 @@ func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 
 	// Rute Langsung Sesuai Kontrak API_Contract_BE1_BE2.md
 	rg.POST("/scenes-360", adminAuth, h.CreateScene360CMS)
+	rg.DELETE("/scenes-360/:sceneId", adminAuth, h.DeleteSceneCMS)
 	rg.POST("/scenes-360/:sceneId/hotspots", adminAuth, h.UpsertHotspot360CMS)
 	rg.DELETE("/scenes-360/hotspots/:id", adminDisparOnly, h.DeleteHotspotCMS)
 
@@ -46,6 +49,7 @@ func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	admin.Use(adminAuth)
 	{
 		admin.POST("", h.CreateScene360CMS)
+		admin.DELETE("/:sceneId", h.DeleteSceneCMS)
 		admin.POST("/:sceneId/hotspots", h.UpsertHotspot360CMS)
 		admin.DELETE("/hotspots/:id", adminDisparOnly, h.DeleteHotspotCMS)
 	}
@@ -107,9 +111,8 @@ func (h *Handler) CreateScene360CMS(c *gin.Context) {
 		}
 		if req.PanoramaBase64 != "" {
 			uploadFormat = "base64"
-			if req.PanoramaURL == "" {
-				req.PanoramaURL = fmt.Sprintf("https://cdn.rancak.in/360/base64-inline-%s.jpg", req.DestinationID)
-			}
+		} else if strings.HasPrefix(strings.ToLower(strings.TrimSpace(req.PanoramaURL)), "data:image/") {
+			uploadFormat = "base64"
 		}
 	}
 
@@ -123,16 +126,74 @@ func (h *Handler) CreateScene360CMS(c *gin.Context) {
 			})
 			return
 		}
-		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": err.Error()})
+		if errors.Is(err, common.ErrMediaScannerUnavailable) {
+			c.JSON(http.StatusServiceUnavailable, gin.H{
+				"status":  "error",
+				"code":    "MEDIA_SCANNER_UNAVAILABLE",
+				"message": "Layanan pemindai keamanan gambar sedang tidak tersedia. Silakan coba beberapa saat lagi.",
+			})
+			return
+		}
+		if errors.Is(err, common.ErrPhotoTooLarge) {
+			c.JSON(http.StatusRequestEntityTooLarge, gin.H{
+				"status":  "error",
+				"code":    "PHOTO_TOO_LARGE",
+				"message": "Ukuran foto panorama melebihi batas maksimal 5 MB.",
+			})
+			return
+		}
+		if errors.Is(err, common.ErrPhotoInvalidFormat) || errors.Is(err, common.ErrMediaThreatDetected) {
+			c.JSON(http.StatusBadRequest, gin.H{
+				"status":  "error",
+				"code":    "INVALID_PANORAMA_PHOTO",
+				"message": "Foto panorama tidak valid atau terdeteksi tidak aman. Gunakan gambar JPG, PNG, atau WebP (maks. 5 MB).",
+			})
+			return
+		}
+		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "Gagal menyimpan Scene 360°."})
 		return
 	}
 
 	// Auto-invalidate In-Memory TTL Cache saat Admin mengubah kanvas 360°
-	h.cache.FlushAll()
+	if h.cache != nil {
+		h.cache.FlushAll()
+	}
 
 	c.JSON(http.StatusCreated, gin.H{
 		"status": "created",
 		"scene":  created,
+	})
+}
+
+// DeleteSceneCMS DELETE /api/v1/scenes-360/:sceneId & DELETE /api/v1/admin/scenes-360/:sceneId
+func (h *Handler) DeleteSceneCMS(c *gin.Context) {
+	sceneID := strings.TrimSpace(c.Param("sceneId"))
+	if sceneID == "" {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"status":  "error",
+			"code":    "INVALID_SCENE_ID",
+			"message": "ID Scene 360° wajib diisi.",
+		})
+		return
+	}
+
+	if err := h.service.DeleteScene(sceneID); err != nil {
+		c.JSON(http.StatusNotFound, gin.H{
+			"status":  "error",
+			"code":    "SCENE_NOT_FOUND",
+			"message": fmt.Sprintf("Scene 360° '%s' tidak ditemukan.", sceneID),
+		})
+		return
+	}
+
+	if h.cache != nil {
+		h.cache.FlushAll()
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"status":   "deleted",
+		"message":  fmt.Sprintf("Scene 360° '%s' berhasil dihapus.", sceneID),
+		"scene_id": sceneID,
 	})
 }
 

@@ -29,6 +29,7 @@ import {
   updateAdminCategoryWithBridge,
 } from '../services/api';
 import {
+  inspectImageFileMagicBytes,
   isAllowedRasterIconFile,
   sanitizePlainText,
   sanitizeSafeImageUrl,
@@ -193,7 +194,7 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
     }
   };
 
-  const handleIconUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleIconUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     setUploadError('');
     const file = e.target.files?.[0];
     if (!file) return;
@@ -207,6 +208,21 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
 
     if (file.size > MAX_ICON_BYTES) {
       setUploadError('Ukuran file ikon maksimal 1 MB.');
+      e.target.value = '';
+      return;
+    }
+
+    try {
+      await inspectImageFileMagicBytes(file, {
+        maxBytes: MAX_ICON_BYTES,
+        allowedFormats: ['image/png', 'image/webp', 'image/jpeg'],
+      });
+    } catch (err: unknown) {
+      setUploadError(
+        err instanceof Error
+          ? err.message
+          : 'Isi file tidak cocok dengan format gambar PNG, WebP, atau JPG asli.'
+      );
       e.target.value = '';
       return;
     }

@@ -313,33 +313,59 @@ export const AturanDestinasiRepo = {
 // ============================================================================
 // 4. STUDIO PANORAMA 360° REPO (Pure Panorama — Nol Hotspot)
 // ============================================================================
+function normalizePanoramaScene(
+  scene: PanoramaScene & { type?: string },
+  fallbackDestId?: string
+): PanoramaScene {
+  const rawType = String(scene.scene_type || scene.type || 'ground').toLowerCase();
+  const sceneType: 'ground' | 'aerial' =
+    rawType === 'aerial' || rawType === 'drone' ? 'aerial' : 'ground';
+  return {
+    id: scene.id,
+    destination_id: scene.destination_id || fallbackDestId || '',
+    title: scene.title,
+    scene_type: sceneType,
+    view_mode: scene.view_mode || 'photo_panorama',
+    image_resolution: scene.image_resolution || '4K Equirectangular Panorama',
+    panorama_url: scene.panorama_url || '/assets/synced/panorama_sumbar_default.jpg',
+    upload_format: scene.upload_format || 'equirectangular',
+    initial_pitch: Number(scene.initial_pitch ?? 0),
+    initial_yaw: Number(scene.initial_yaw ?? 0),
+    is_default_scene: Boolean(scene.is_default_scene),
+    created_at: scene.created_at || new Date().toISOString(),
+  };
+}
+
 export const Studio360Repo = {
   getScenes: (destId?: string): PanoramaScene[] => {
-    const scenes = readTable<PanoramaScene>(DB_KEYS.PANORAMA_SCENES, SEED_PANORAMA_SCENES);
+    const scenes = readTable<PanoramaScene>(DB_KEYS.PANORAMA_SCENES, SEED_PANORAMA_SCENES).map(
+      (s) => normalizePanoramaScene(s)
+    );
     return destId ? scenes.filter((s) => s.destination_id === destId) : scenes;
   },
-  saveScene: (scene: PanoramaScene): PanoramaScene[] => {
+  saveScene: (scene: PanoramaScene & { type?: string }): PanoramaScene[] => {
     const list = readTable<PanoramaScene>(DB_KEYS.PANORAMA_SCENES, SEED_PANORAMA_SCENES);
     const idx = list.findIndex((s) => s.id === scene.id);
     const updated = [...list];
-    const normalized: PanoramaScene = {
-      id: scene.id,
-      destination_id: scene.destination_id,
-      title: scene.title,
-      scene_type: scene.scene_type === 'aerial' ? 'aerial' : 'ground',
-      view_mode: scene.view_mode || 'photo_panorama',
-      image_resolution: scene.image_resolution || '4K Equirectangular Panorama',
-      panorama_url: scene.panorama_url || '/assets/synced/panorama_sumbar_default.jpg',
-      upload_format: scene.upload_format || 'equirectangular',
-      initial_pitch: Number(scene.initial_pitch ?? 0),
-      initial_yaw: Number(scene.initial_yaw ?? 0),
-      is_default_scene: Boolean(scene.is_default_scene),
-      created_at: scene.created_at || new Date().toISOString(),
-    };
+    const normalized = normalizePanoramaScene(scene);
     if (idx >= 0) updated[idx] = normalized;
     else updated.push(normalized);
     writeTable(DB_KEYS.PANORAMA_SCENES, updated);
     return updated;
+  },
+  replaceByDestination: (
+    destId: string,
+    remoteScenes: Array<PanoramaScene & { type?: string }>
+  ): PanoramaScene[] => {
+    const others = readTable<PanoramaScene>(DB_KEYS.PANORAMA_SCENES, SEED_PANORAMA_SCENES).filter(
+      (s) => s.destination_id !== destId
+    );
+    const normalized = remoteScenes
+      .filter((s) => s && s.id)
+      .map((s) => normalizePanoramaScene(s, destId));
+    const merged = [...others, ...normalized];
+    writeTable(DB_KEYS.PANORAMA_SCENES, merged);
+    return merged;
   },
   deleteScene: (sceneId: string): PanoramaScene[] => {
     const filtered = readTable<PanoramaScene>(DB_KEYS.PANORAMA_SCENES, SEED_PANORAMA_SCENES).filter(
@@ -661,6 +687,13 @@ export const DestinationsRepo = {
       arr.push(r);
       rulesByDest.set(r.destination_id, arr);
     });
+    const existingScenes = Studio360Repo.getScenes();
+    const scenesByDest = new Map<string, PanoramaScene[]>();
+    existingScenes.forEach((s) => {
+      const arr = scenesByDest.get(s.destination_id) || [];
+      arr.push(s);
+      scenesByDest.set(s.destination_id, arr);
+    });
 
     for (const raw of remoteDestinations) {
       const localMatch = localById.get(raw.id) || (raw.slug ? localBySlug.get(raw.slug) : undefined);
@@ -709,11 +742,21 @@ export const DestinationsRepo = {
           }))
         );
       }
+
+      if (Array.isArray(raw.scenes_360)) {
+        scenesByDest.set(
+          cleanCore.id,
+          raw.scenes_360
+            .filter((s) => s && s.id)
+            .map((s) => normalizePanoramaScene(s as PanoramaScene & { type?: string }, cleanCore.id))
+        );
+      }
     }
 
     writeTable(DB_KEYS.DESTINATIONS, nextCores);
     writeTable(DB_KEYS.INDIKATOR_MEDAN, Array.from(medanMap.values()));
     writeTable(DB_KEYS.ATURAN_DESTINASI, Array.from(rulesByDest.values()).flat());
+    writeTable(DB_KEYS.PANORAMA_SCENES, Array.from(scenesByDest.values()).flat());
 
     return DestinationsRepo.getAll();
   },

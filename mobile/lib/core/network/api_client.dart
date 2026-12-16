@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:http/http.dart' as http;
+import '../security/safe_logger.dart';
 import 'api_config.dart';
 
 /// Model standar pembungkus respon API WISGO
@@ -99,6 +100,33 @@ class ApiClient {
     return Uri.parse(fullUrl);
   }
 
+  /// Request HTTP GET ke endpoint root server (di luar prefix `/api/v1`, mis. `/health`).
+  /// Tidak mengirim header `Authorization` agar cocok untuk endpoint diagnostik publik.
+  static Future<ApiResponse<dynamic>> getRoot(
+    String path, {
+    Map<String, String>? headers,
+  }) async {
+    try {
+      final cleanPath = path.startsWith('/') ? path : '/$path';
+      final rootBase = ApiConfig.baseUrl
+          .trim()
+          .replaceFirst(RegExp(r'/api/v\d+/?$'), '')
+          .replaceFirst(RegExp(r'/+$'), '');
+      final uri = Uri.parse('$rootBase$cleanPath');
+      final reqHeaders = <String, String>{
+        'Accept': 'application/json',
+        if (headers != null) ...headers,
+      };
+      final response = await _withClient(
+        (client) => client.get(uri, headers: reqHeaders),
+      );
+
+      return _handleResponse(response, path: cleanPath);
+    } catch (e) {
+      return _handleError(e);
+    }
+  }
+
   /// Request HTTP GET
   static Future<ApiResponse<dynamic>> get(
     String path, {
@@ -111,7 +139,7 @@ class ApiClient {
         (client) => client.get(uri, headers: _buildHeaders(headers)),
       );
 
-      return _handleResponse(response);
+      return _handleResponse(response, path: path);
     } catch (e) {
       return _handleError(e);
     }
@@ -130,7 +158,7 @@ class ApiClient {
         (client) => client.post(uri, headers: _buildHeaders(headers), body: encodedBody),
       );
 
-      return _handleResponse(response);
+      return _handleResponse(response, path: path);
     } catch (e) {
       return _handleError(e);
     }
@@ -149,7 +177,7 @@ class ApiClient {
         (client) => client.put(uri, headers: _buildHeaders(headers), body: encodedBody),
       );
 
-      return _handleResponse(response);
+      return _handleResponse(response, path: path);
     } catch (e) {
       return _handleError(e);
     }
@@ -169,7 +197,7 @@ class ApiClient {
         (client) => client.delete(uri, headers: _buildHeaders(headers), body: encodedBody),
       );
 
-      return _handleResponse(response);
+      return _handleResponse(response, path: path);
     } catch (e) {
       return _handleError(e);
     }
@@ -204,7 +232,7 @@ class ApiClient {
 
       final streamed = await client.send(request).timeout(ApiConfig.timeout);
       final response = await http.Response.fromStream(streamed);
-      return _handleResponse(response);
+      return _handleResponse(response, path: path);
     } catch (e) {
       return _handleError(e);
     } finally {
@@ -214,8 +242,23 @@ class ApiClient {
     }
   }
 
+  static bool _shouldSkipAutoSessionExpiry(String path) {
+    final normalized = path.trim().toLowerCase();
+    return normalized.contains('/auth/logout') ||
+        normalized.contains('/auth/verify-otp') ||
+        normalized.contains('/auth/request-otp');
+  }
+
   /// Mengurai respon JSON seragam dari backend WISGO
-  static ApiResponse<dynamic> _handleResponse(http.Response response) {
+  static ApiResponse<dynamic> _handleResponse(
+    http.Response response, {
+    String path = '',
+  }) {
+    if (response.statusCode == 401 &&
+        ApiConfig.isAuthenticated &&
+        !_shouldSkipAutoSessionExpiry(path)) {
+      ApiConfig.notifySessionExpired();
+    }
     try {
       final decoded = jsonDecode(utf8.decode(response.bodyBytes));
       final isSuccess = response.statusCode >= 200 && response.statusCode < 300;
@@ -252,22 +295,25 @@ class ApiClient {
     }
   }
 
-  /// Penanganan error jaringan, offline, timeout, & soket
+  /// Penanganan error jaringan, offline, timeout, & soket tanpa membocorkan detail internal
   static ApiResponse<dynamic> _handleError(dynamic error) {
     if (error is TimeoutException) {
+      SafeLogger.recordError('ApiClient', error, contextNote: 'timeout');
       return ApiResponse.error(
         message: 'Waktu permintaan habis (Request Timeout). Silakan periksa koneksi internet Anda.',
         statusCode: 408,
       );
     }
     if (error is SocketException) {
+      SafeLogger.recordError('ApiClient', error, contextNote: 'offline');
       return ApiResponse.error(
         message: 'Tidak dapat terhubung ke server backend WISGO. Pastikan server aktif atau periksa koneksi Anda.',
         statusCode: 503,
       );
     }
+    SafeLogger.recordError('ApiClient', error, contextNote: 'network');
     return ApiResponse.error(
-      message: 'Terjadi kesalahan jaringan: ${error.toString()}',
+      message: 'Terjadi gangguan koneksi sementara. Silakan periksa internet Anda dan coba lagi.',
       statusCode: 500,
     );
   }

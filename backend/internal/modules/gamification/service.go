@@ -73,6 +73,7 @@ type Service interface {
 	VerifyUserXP(userID, verifiedBy string, req VerifyUserXPRequest) (*AdminUserProfileItem, error)
 	ListShareTemplates() ([]PostingShareTemplateItem, error)
 	UpdateShareTemplate(id string, req UpdateShareTemplateRequest) (*PostingShareTemplateItem, error)
+	GetUserTrips(userID string) (*GamificationTripsResponse, error)
 }
 
 type service struct {
@@ -678,4 +679,55 @@ func (s *service) UpdateShareTemplate(id string, req UpdateShareTemplateRequest)
 		return nil, &ChallengeValidationError{Msg: "qr_download_url wajib berupa URL http:// atau https:// yang valid"}
 	}
 	return s.repo.UpdateShareTemplate(tid, req)
+}
+
+func (s *service) GetUserTrips(userID string) (*GamificationTripsResponse, error) {
+	uid := strings.TrimSpace(userID)
+	if uid == "" {
+		return &GamificationTripsResponse{
+			UserID: "",
+			Summary: GamificationTripSummary{
+				VisitedCount:      0,
+				TotalDestinations: 20,
+				Level:             1,
+				LevelTitle:        "Wisatawan Pemula",
+				TotalXP:           0,
+			},
+			Trips: []GamificationTripItem{},
+		}, nil
+	}
+
+	trips, totalDestinations, err := s.repo.GetUserTrips(uid)
+	if err != nil {
+		return nil, err
+	}
+	if trips == nil {
+		trips = []GamificationTripItem{}
+	}
+
+	passport, err := s.GetDigitalPassport(uid)
+	if err != nil {
+		return nil, err
+	}
+
+	levelTitle := strings.TrimSpace(passport.LevelName)
+	if levelTitle == "" {
+		levelTitle = "Wisatawan Pemula"
+	}
+	currentLevel := passport.CurrentLevel
+	if currentLevel <= 0 {
+		currentLevel = 1
+	}
+
+	return &GamificationTripsResponse{
+		UserID: uid,
+		Summary: GamificationTripSummary{
+			VisitedCount:      len(trips),
+			TotalDestinations: totalDestinations,
+			Level:             currentLevel,
+			LevelTitle:        levelTitle,
+			TotalXP:           passport.TotalXP,
+		},
+		Trips: trips,
+	}, nil
 }

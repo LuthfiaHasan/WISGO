@@ -715,7 +715,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(
-          find.textContaining('melebihi batas 5 MB'),
+          find.textContaining('Ukuran foto melebihi batas maksimal 5 MB'),
           findsOneWidget,
         );
         expect(find.byType(ReviewPhotoImage), findsNothing);

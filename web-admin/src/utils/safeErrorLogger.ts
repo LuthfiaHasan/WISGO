@@ -9,7 +9,8 @@ const MAX_ENCRYPTED_LOG_ENTRIES = 25;
 const SENSITIVE_PATTERNS: RegExp[] = [
   /Bearer\s+[A-Za-z0-9\-_.~+/]+=*/gi,
   /eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g,
-  /(password|kata_sandi|new_password|token|refresh_token|reset_token|secret|authorization|cookie)\s*[:=]\s*["']?[^\s"',}]+["']?/gi,
+  /(password|passwd|kata_sandi|new_password|token|refresh_token|reset_token|secret|api_key|authorization|cookie)\s*[:=]\s*["']?[^\s"',}]+["']?/gi,
+  /\b(?:62|0)8[1-9][0-9]{7,11}\b/g,
 ];
 
 let ephemeralAesKeyPromise: Promise<CryptoKey | null> | null = null;
@@ -53,6 +54,16 @@ export function redactSensitiveText(raw: string): string {
     out = out.replace(pattern, '[REDACTED]');
   }
   return out;
+}
+
+export function redactSensitiveError(raw: unknown): string {
+  const rawStr =
+    raw instanceof Error
+      ? raw.message
+      : typeof raw === 'string'
+        ? raw
+        : 'Terjadi kesalahan sistem.';
+  return redactSensitiveText(rawStr).replace(/[\r\n]+/g, ' ').trim();
 }
 
 function toBase64(bytes: Uint8Array): string {
@@ -100,7 +111,6 @@ export function logSafeError(context: string, err: unknown): void {
   });
 
   if (typeof import.meta !== 'undefined' && import.meta.env?.DEV) {
-    // Di mode development, hanya tampilkan konteks ringkas yang sudah disamarkan (bukan raw error object)
     console.warn(`[WISGO:${redactSensitiveText(context)}]`, redactSensitiveText(rawMessage));
   }
 
@@ -120,15 +130,30 @@ export function logSafeError(context: string, err: unknown): void {
   });
 }
 
+export function logSafeClientError(scope: string, error: unknown): void {
+  logSafeError(scope, error);
+}
+
 /**
  * Mengembalikan pesan error bersih untuk ditampilkan ke pengguna (tanpa stack trace teknis).
  */
 export function getSafeUserErrorMessage(err: unknown, fallback: string): string {
   if (err instanceof Error && err.message.trim()) {
     const cleaned = redactSensitiveText(err.message.trim());
-    if (!/stack|syntaxerror|typeerror|referenceerror|econnrefused/i.test(cleaned)) {
+    if (
+      !/stack|syntaxerror|typeerror|referenceerror|econnrefused|network error|failed to fetch|status code 5\d\d/i.test(
+        cleaned
+      )
+    ) {
       return cleaned;
     }
   }
   return fallback;
+}
+
+export function toFriendlyApiError(
+  error: unknown,
+  fallback = 'Terjadi gangguan sementara. Silakan coba beberapa saat lagi.'
+): string {
+  return getSafeUserErrorMessage(error, fallback);
 }

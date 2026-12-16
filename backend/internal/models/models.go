@@ -566,28 +566,6 @@ func GetDefaultEmergencyContacts() []EmergencyContact {
 			Longitude:    100.2811,
 			IsActive:     true,
 		},
-		{
-			ID:           "emg-005",
-			CorridorCode: "MANDEH-PESSEL",
-			AgencyType:   "BPBD",
-			AgencyName:   "BPBD Pesisir Selatan",
-			PhoneNumber:  "085269380950",
-			City:         "Kab. Pesisir Selatan",
-			Latitude:     -1.3502,
-			Longitude:    100.5694,
-			IsActive:     true,
-		},
-		{
-			ID:           "emg-006",
-			CorridorCode: "MALALAK-AGAM",
-			AgencyType:   "Damkar",
-			AgencyName:   "Damkar Bukittinggi",
-			PhoneNumber:  "085355157883",
-			City:         "Kota Bukittinggi",
-			Latitude:     -0.3055,
-			Longitude:    100.3692,
-			IsActive:     true,
-		},
 	}
 }
 

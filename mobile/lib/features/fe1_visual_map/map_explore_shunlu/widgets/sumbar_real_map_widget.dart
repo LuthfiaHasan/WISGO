@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:rancakin_mobile/core/security/input_security.dart';
 import '../../../../core/config/mapbox_config.dart';
 import '../../../../core/localization/app_locale.dart';
 import '../../../../core/services/network_gps_monitor_service.dart';
@@ -760,17 +761,26 @@ Future<bool> launchWisgoGoogleMapsRoute({
       'destination': '$lat,$lng',
       'travelmode': 'driving',
     });
-    if (await launchUrl(directionsUri, mode: LaunchMode.externalApplication)) {
+    if (await InputSecurity.safeLaunchExternalUri(
+      directionsUri,
+      mode: LaunchMode.externalApplication,
+    )) {
       return true;
     }
 
     final encodedLabel = Uri.encodeComponent(destinationName ?? '$lat,$lng');
     final geoUri = Uri.parse('geo:$lat,$lng?q=$lat,$lng($encodedLabel)');
-    if (await launchUrl(geoUri, mode: LaunchMode.externalApplication)) {
+    if (await InputSecurity.safeLaunchExternalUri(
+      geoUri,
+      mode: LaunchMode.externalApplication,
+    )) {
       return true;
     }
 
-    return await launchUrl(directionsUri, mode: LaunchMode.platformDefault);
+    return await InputSecurity.safeLaunchExternalUri(
+      directionsUri,
+      mode: LaunchMode.platformDefault,
+    );
   } catch (_) {
     return false;
   } finally {
@@ -789,14 +799,23 @@ Future<bool> launchWisgoGoogleMapsSearch(String query) async {
       'api': '1',
       'query': query,
     });
-    if (await launchUrl(searchUri, mode: LaunchMode.externalApplication)) {
+    if (await InputSecurity.safeLaunchExternalUri(
+      searchUri,
+      mode: LaunchMode.externalApplication,
+    )) {
       return true;
     }
     final geoSearchUri = Uri.parse('geo:0,0?q=${Uri.encodeComponent(query)}');
-    if (await launchUrl(geoSearchUri, mode: LaunchMode.externalApplication)) {
+    if (await InputSecurity.safeLaunchExternalUri(
+      geoSearchUri,
+      mode: LaunchMode.externalApplication,
+    )) {
       return true;
     }
-    return await launchUrl(searchUri, mode: LaunchMode.platformDefault);
+    return await InputSecurity.safeLaunchExternalUri(
+      searchUri,
+      mode: LaunchMode.platformDefault,
+    );
   } catch (_) {
     return false;
   } finally {

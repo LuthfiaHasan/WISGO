@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/models/user_profile.dart';
 import '../../../core/network/api_config.dart';
+import '../../../core/security/secure_token_storage.dart';
 import '../../../core/services/api_service.dart';
 import '../../trip_planner/models/open_trip_model.dart';
 import '../../trip_planner/services/trip_eticket_store.dart';
@@ -17,7 +18,9 @@ class AuthSession extends ChangeNotifier {
   static final AuthSession _instance = AuthSession._internal();
   static AuthSession get instance => _instance;
 
-  AuthSession._internal();
+  AuthSession._internal() {
+    ApiConfig.onSessionExpired = setGuestMode;
+  }
 
   static const String defaultAvatarAsset = 'assets/images/avatar_default.png';
   static const int deletionGracePeriodDays = 7;
@@ -128,7 +131,32 @@ class AuthSession extends ChangeNotifier {
           _provinceName = (map['provinceName'] ?? 'Sumatera Barat').toString();
           _cityId = (map['cityId'] ?? '1371').toString();
           _cityName = (map['cityName'] ?? 'Kota Padang').toString();
-          final savedToken = (map['authToken'] ?? '').toString().trim();
+          final legacyPlainToken = (map['authToken'] ?? '').toString().trim();
+          final secureToken = (await SecureTokenStorage.readAuthToken() ?? '').trim();
+          final savedToken = secureToken.isNotEmpty ? secureToken : legacyPlainToken;
+
+          // Migrasi satu kali: jika token masih ada di SharedPreferences polos,
+          // pindahkan ke brankas terenkripsi lalu hapus versi polosnya.
+          if (legacyPlainToken.isNotEmpty) {
+            if (secureToken.isEmpty &&
+                !ApiConfig.isRejectedFakeToken(legacyPlainToken) &&
+                !ApiConfig.isJwtExpired(legacyPlainToken)) {
+              await SecureTokenStorage.writeAuthToken(legacyPlainToken);
+            }
+            map.remove('authToken');
+            await prefs.setString(_prefKeyProfileJson, jsonEncode(map));
+          }
+
+          // Tolak token palsu/kosong/kedaluwarsa agar tidak memulihkan sesi tak sah
+          if (ApiConfig.isRejectedFakeToken(savedToken) ||
+              ApiConfig.isJwtExpired(savedToken)) {
+            await SecureTokenStorage.deleteAuthToken();
+            await prefs.setBool(_prefKeyLoggedIn, false);
+            await prefs.remove(_prefKeyProfileJson);
+            ApiConfig.clearAuth();
+            return false;
+          }
+
           final savedUserId = (map['userId'] ?? '').toString().trim();
           final restoredName = (map['name'] ?? 'Wisatawan WISGO').toString();
           final restoredPhone = (map['phone'] ?? '').toString();
@@ -156,23 +184,21 @@ class AuthSession extends ChangeNotifier {
                   ? restoredAvatarMode
                   : 'default_3d');
 
-          if (savedToken.isNotEmpty || savedUserId.isNotEmpty) {
-            ApiConfig.setAuthSession(
-              token: savedToken.isNotEmpty ? savedToken : null,
-              user: UserProfile(
-                id: savedUserId,
-                phoneNumber: restoredPhone,
-                fullName: restoredName,
-                role: restoredRole,
-                avatarUrl: restoredAvatarUrl,
-                origin: restoredOrigin,
-                email: restoredEmail,
-                emergencyContactName: restoredEmergencyName,
-                emergencyContactPhone: restoredEmergencyPhone,
-                isProfileComplete: restoredComplete,
-              ),
-            );
-          }
+          ApiConfig.setAuthSession(
+            token: savedToken,
+            user: UserProfile(
+              id: savedUserId,
+              phoneNumber: restoredPhone,
+              fullName: restoredName,
+              role: restoredRole,
+              avatarUrl: restoredAvatarUrl,
+              origin: restoredOrigin,
+              email: restoredEmail,
+              emergencyContactName: restoredEmergencyName,
+              emergencyContactPhone: restoredEmergencyPhone,
+              isProfileComplete: restoredComplete,
+            ),
+          );
           setAuthenticatedUser(
             name: restoredName,
             phone: restoredPhone,
@@ -197,14 +223,17 @@ class AuthSession extends ChangeNotifier {
   Future<void> _persistSessionState() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      if (_isGuest) {
+      if (_isGuest || !ApiConfig.isAuthenticated) {
+        await SecureTokenStorage.deleteAuthToken();
         await prefs.setBool(_prefKeyLoggedIn, false);
         await prefs.remove(_prefKeyProfileJson);
         return;
       }
+      // Simpan JWT secara terenkripsi di brankas sistem (Android Keystore / iOS Keychain)
+      // JANGAN pernah menulis authToken ke SharedPreferences polos.
+      await SecureTokenStorage.writeAuthToken(ApiConfig.authToken);
       await prefs.setBool(_prefKeyLoggedIn, true);
       final payload = <String, dynamic>{
-        'authToken': ApiConfig.authToken ?? '',
         'userId': ApiConfig.currentUser?.id ?? '',
         'name': _userName,
         'phone': _userPhone,
@@ -256,6 +285,24 @@ class AuthSession extends ChangeNotifier {
           .toUpperCase();
     }
     return '${parts.first[0]}${parts.last[0]}'.toUpperCase();
+  }
+
+  /// Keluar secara penuh: langsung bersihkan sesi lokal (agar UI responsif meski offline),
+  /// hapus token dari brankas terenkripsi, dan cabut token di Backend Go (`/auth/logout` / `/auth/logout-all`).
+  Future<void> logoutFromServer({bool allDevices = false}) async {
+    final tokenToRevoke = ApiConfig.isAuthenticated ? ApiConfig.authToken : null;
+    setGuestMode();
+    try {
+      await SecureTokenStorage.deleteAuthToken();
+      if (tokenToRevoke != null && tokenToRevoke.isNotEmpty) {
+        await ApiService.revokeTokenOnServer(
+          token: tokenToRevoke,
+          allDevices: allDevices,
+        );
+      }
+    } catch (_) {
+      // Tetap aman jika perangkat sedang offline saat keluar
+    }
   }
 
   void setGuestMode() {
@@ -435,7 +482,18 @@ class AuthSession extends ChangeNotifier {
     String emergencyContactRelation = 'Orang Tua',
     bool isProfileComplete = false,
     bool persist = true,
+    String? authToken,
   }) {
+    final effectiveToken = (authToken != null && !ApiConfig.isRejectedFakeToken(authToken))
+        ? authToken.trim()
+        : (ApiConfig.isAuthenticated ? ApiConfig.authToken : null);
+
+    // Tolak keras membuat token palsu lokal jika tidak ada token sah dari server
+    if (effectiveToken == null) {
+      setGuestMode();
+      return;
+    }
+
     _isGuest = false;
     _userName = name.trim().isEmpty ? 'Wisatawan WISGO' : name.trim();
     _userPhone = phone.trim();
@@ -452,7 +510,7 @@ class AuthSession extends ChangeNotifier {
     final canonicalPhone = _userPhone.replaceAll(RegExp(r'\D'), '');
     final existing = ApiConfig.currentUser;
     ApiConfig.setAuthSession(
-      token: ApiConfig.authToken ?? 'wisgo-otp-session-${DateTime.now().millisecondsSinceEpoch}',
+      token: effectiveToken,
       user: UserProfile(
         id: existing?.id.isNotEmpty == true
             ? existing!.id

@@ -1222,8 +1222,8 @@ export const SEED_HAZARD_ALERTS: HazardAlert[] = [
     message: 'Gunakan gigi rendah saat menuruni Kelok 44 dan bunyikan klakson di tikungan blind spot.',
     detour_route: 'Alternatif kendaraan besar via Lubuk Basung – Palembayan.',
     detour_route_geojson: null,
-    nearest_rescue_post: 'Posko Damkar Bukittinggi & BPBD Agam',
-    emergency_contact: '085355157883',
+    nearest_rescue_post: 'Posko Siaga BPBD Sumatera Barat',
+    emergency_contact: '(0751) 890721',
     triggered_by_admin: 'usr-admin-01',
     updated_at: '2026-11-24T08:45:00Z',
   },
@@ -1258,7 +1258,7 @@ export const SEED_SOS_SIGNALS: SosSignal[] = [
 ];
 
 // ============================================================================
-// 16. 6 KONTAK DARURAT REAL SUMBAR (Migrasi 000004_seed_real_emergency_contacts.sql)
+// 16. 4 KONTAK DARURAT REAL SUMBAR (Migrasi 000004 & 000027)
 // ============================================================================
 export const SEED_EMERGENCY_CONTACTS: EmergencyContact[] = [
   {
@@ -1322,38 +1322,6 @@ export const SEED_EMERGENCY_CONTACTS: EmergencyContact[] = [
     latitude: -0.6272,
     longitude: 100.2811,
     geog: 'SRID=4326;POINT(100.281100 -0.627200)',
-    created_by_admin_id: 'usr-admin-01',
-    is_active: true,
-  },
-  {
-    id: 'emg-005',
-    agency_name: 'BPBD Pesisir Selatan',
-    agency_type: 'BPBD',
-    phone_number: '085269380950',
-    whatsapp_number: '6285269380950',
-    city_regency: 'Kab. Pesisir Selatan',
-    address: 'Jl. H. Agus Salim, Painan',
-    description: 'Posko kebencanaan & keselamatan wisata bahari Mandeh dan Carocok Painan.',
-    is_24_hours: true,
-    latitude: -1.3502,
-    longitude: 100.5694,
-    geog: 'SRID=4326;POINT(100.569400 -1.350200)',
-    created_by_admin_id: 'usr-admin-01',
-    is_active: true,
-  },
-  {
-    id: 'emg-006',
-    agency_name: 'Damkar Bukittinggi',
-    agency_type: 'Damkar',
-    phone_number: '085355157883',
-    whatsapp_number: '6285355157883',
-    city_regency: 'Kota Bukittinggi',
-    address: 'Jl. Perintis Kemerdekaan, Kota Bukittinggi',
-    description: 'Penyelamatan darurat & dukungan respons cepat kawasan Jam Gadang, Ngarai Sianok, dan Agam.',
-    is_24_hours: true,
-    latitude: -0.3055,
-    longitude: 100.3692,
-    geog: 'SRID=4326;POINT(100.369200 -0.305500)',
     created_by_admin_id: 'usr-admin-01',
     is_active: true,
   },

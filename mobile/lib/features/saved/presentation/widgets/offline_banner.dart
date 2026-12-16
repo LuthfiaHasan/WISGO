@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../../core/localization/app_locale.dart';
 import '../../../../core/theme/app_colors.dart';
 
 /// Global Static Offline Notification Banner (Item 6 dari `wisgo_interactive_3d_prototype (1).html`).
@@ -47,10 +48,13 @@ class OfflineBanner extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: 6),
-                    const Flexible(
+                    Flexible(
                       child: Text(
-                        'MODE TANPA KONEKSI INTERNET',
-                        style: TextStyle(
+                        AppLocale.tr(
+                          'MODE TANPA KONEKSI INTERNET',
+                          'OFFLINE MODE',
+                        ),
+                        style: const TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w800,
                           letterSpacing: 0.5,
@@ -62,9 +66,12 @@ class OfflineBanner extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 3),
-                const Text(
-                  'Menampilkan katalog daerah, bookmark tersimpan, dan rincian biaya resmi vertikal dari memori perangkat.',
-                  style: TextStyle(
+                Text(
+                  AppLocale.tr(
+                    'Menampilkan katalog daerah, bookmark tersimpan, dan rincian biaya resmi vertikal dari memori perangkat.',
+                    'Showing regional catalog, saved bookmarks, and official tariff breakdowns from device storage.',
+                  ),
+                  style: const TextStyle(
                     fontSize: 11,
                     height: 1.35,
                     fontWeight: FontWeight.w500,
@@ -90,9 +97,9 @@ class OfflineBanner extends StatelessWidget {
                     color: AppColors.terracotta.withValues(alpha: 0.30),
                   ),
                 ),
-                child: const Text(
-                  'Aktifkan',
-                  style: TextStyle(
+                child: Text(
+                  AppLocale.tr('Aktifkan', 'Reconnect'),
+                  style: const TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
                     color: AppColors.terracotta,

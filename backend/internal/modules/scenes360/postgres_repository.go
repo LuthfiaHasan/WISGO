@@ -114,11 +114,34 @@ func (r *postgresRepository) AddScene360CMS(scene models.Scene360) models.Scene3
 			spatial_audio_url, initial_pitch, initial_yaw, is_default_scene
 		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 		ON CONFLICT (id) DO UPDATE SET
-			title = EXCLUDED.title, panorama_url = EXCLUDED.panorama_url;
+			title = EXCLUDED.title,
+			scene_type = EXCLUDED.scene_type,
+			panorama_url = EXCLUDED.panorama_url,
+			upload_format = EXCLUDED.upload_format,
+			spatial_audio_url = EXCLUDED.spatial_audio_url,
+			initial_pitch = EXCLUDED.initial_pitch,
+			initial_yaw = EXCLUDED.initial_yaw,
+			is_default_scene = EXCLUDED.is_default_scene;
 	`, created.ID, created.DestinationID, created.Title, created.Type, created.PanoramaURL,
 		created.UploadFormat, created.SpatialAudioURL, created.InitialPitch, created.InitialYaw, created.IsDefaultScene)
 
 	return created
+}
+
+func (r *postgresRepository) DeleteSceneCMS(sceneID string) error {
+	trimmed := strings.TrimSpace(sceneID)
+	if trimmed == "" {
+		return r.fallback.DeleteSceneCMS(trimmed)
+	}
+
+	res, dbErr := r.db.Exec(`DELETE FROM panorama_scenes WHERE LOWER(id) = LOWER($1);`, trimmed)
+	fbErr := r.fallback.DeleteSceneCMS(trimmed)
+	if dbErr == nil {
+		if affected, err := res.RowsAffected(); err == nil && affected > 0 {
+			return nil
+		}
+	}
+	return fbErr
 }
 
 func (r *postgresRepository) AddHotspotToSceneCMS(sceneID string, pin models.Hotspot360) (*models.Scene360, models.Hotspot360, error) {

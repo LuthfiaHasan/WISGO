@@ -5,7 +5,6 @@
 import axios from 'axios';
 import type {
   Category,
-  DenahPoint,
   Destination,
   DestinationClosureReport,
   DestinationClosureReportCategory,
@@ -27,7 +26,6 @@ import {
 } from '../../data/mockDestinations';
 import {
   CategoriesRepo,
-  DenahPointsRepo,
   DestinationReportsRepo,
   DestinationTrailsRepo,
   DestinationsRepo,
@@ -798,49 +796,142 @@ export function resetDestinationsToDefault(): Destination[] {
   return DestinationsRepo.resetToDefault();
 }
 
+export async function fetchDestinationScenes360(destId: string): Promise<{
+  destinations: Destination[];
+  scenes: PanoramaScene[];
+  syncedRemote: boolean;
+}> {
+  const trimmedId = destId.trim();
+  if (!trimmedId) {
+    return { destinations: DestinationsRepo.getAll(), scenes: [], syncedRemote: false };
+  }
+
+  try {
+    const res = await apiClient.get<{
+      scenes_360?: Array<PanoramaScene & { type?: string }>;
+      data?: { scenes_360?: Array<PanoramaScene & { type?: string }> };
+    }>(`/destinations/${encodeURIComponent(trimmedId)}/scenes-360`, { timeout: 8000 });
+
+    if (res.status >= 200 && res.status < 300) {
+      const rawScenes = Array.isArray(res.data?.scenes_360)
+        ? res.data.scenes_360
+        : Array.isArray(res.data?.data?.scenes_360)
+        ? res.data.data.scenes_360
+        : [];
+      Studio360Repo.replaceByDestination(trimmedId, rawScenes);
+      const destinations = DestinationsRepo.getAll();
+      return {
+        destinations,
+        scenes: Studio360Repo.getScenes(trimmedId),
+        syncedRemote: true,
+      };
+    }
+  } catch {
+    // Fallback cache lokal
+  }
+
+  return {
+    destinations: DestinationsRepo.getAll(),
+    scenes: Studio360Repo.getScenes(trimmedId),
+    syncedRemote: false,
+  };
+}
+
 export async function saveDestinationScene(
   destId: string,
   scene: PanoramaScene
-): Promise<Destination[]> {
-  Studio360Repo.saveScene({ ...scene, destination_id: destId });
+): Promise<{
+  destinations: Destination[];
+  savedScene: PanoramaScene;
+  syncedRemote: boolean;
+  errorMessage?: string;
+}> {
   try {
-    await apiClient.post('/scenes-360', {
-      destination_id: destId,
-      title: scene.title,
-      type: scene.scene_type,
-      panorama_url: scene.panorama_url,
-      initial_pitch: scene.initial_pitch,
-      initial_yaw: scene.initial_yaw,
-      is_default_scene: Boolean(scene.is_default_scene),
-    });
-  } catch {
-    // Fallback localStorage V3 aktif
+    const res = await apiClient.post<{
+      status?: string;
+      scene?: PanoramaScene & { type?: string };
+    }>(
+      '/scenes-360',
+      {
+        id: scene.id,
+        destination_id: destId,
+        title: scene.title,
+        type: scene.scene_type,
+        panorama_url: scene.panorama_url,
+        initial_pitch: scene.initial_pitch,
+        initial_yaw: scene.initial_yaw,
+        is_default_scene: Boolean(scene.is_default_scene),
+      },
+      { timeout: 15000 }
+    );
+
+    if (res.status >= 200 && res.status < 300) {
+      const remoteScene = res.data?.scene;
+      const mergedScene: PanoramaScene = {
+        ...scene,
+        ...(remoteScene || {}),
+        destination_id: destId,
+        scene_type:
+          (remoteScene?.scene_type || remoteScene?.type || scene.scene_type) === 'aerial'
+            ? 'aerial'
+            : 'ground',
+      };
+      Studio360Repo.saveScene(mergedScene);
+      return {
+        destinations: DestinationsRepo.getAll(),
+        savedScene: mergedScene,
+        syncedRemote: true,
+      };
+    }
+
+    return {
+      destinations: DestinationsRepo.getAll(),
+      savedScene: scene,
+      syncedRemote: false,
+      errorMessage: `Server mengembalikan status HTTP ${res.status}.`,
+    };
+  } catch (err) {
+    return {
+      destinations: DestinationsRepo.getAll(),
+      savedScene: scene,
+      syncedRemote: false,
+      errorMessage: extractApiErrorMessage(err, 'Gagal menyimpan scene panorama 360° ke server.'),
+    };
   }
-  return DestinationsRepo.getAll();
 }
 
 export async function deleteDestinationScene(
   _destId: string,
   sceneId: string
-): Promise<Destination[]> {
+): Promise<{
+  destinations: Destination[];
+  syncedRemote: boolean;
+  errorMessage?: string;
+}> {
   void _destId;
-  // Catatan integrasi BE-1: endpoint DELETE /api/v1/admin/scenes-360/:sceneId belum tersedia di server
-  // (hanya ada DELETE /scenes-360/hotspots/:id untuk hotspot), jadi jangan tembak endpoint hotspot.
-  Studio360Repo.deleteScene(sceneId);
-  return DestinationsRepo.getAll();
-}
-
-export async function saveDestinationDenahPoint(
-  destId: string,
-  point: DenahPoint
-): Promise<Destination[]> {
-  DenahPointsRepo.save({ ...point, destination_id: destId });
-  return DestinationsRepo.getAll();
-}
-
-export async function deleteDestinationDenahPoint(pointId: string): Promise<Destination[]> {
-  DenahPointsRepo.delete(pointId);
-  return DestinationsRepo.getAll();
+  try {
+    const res = await apiClient.delete(`/scenes-360/${encodeURIComponent(sceneId)}`, {
+      timeout: 8000,
+    });
+    if (res.status >= 200 && res.status < 300) {
+      Studio360Repo.deleteScene(sceneId);
+      return {
+        destinations: DestinationsRepo.getAll(),
+        syncedRemote: true,
+      };
+    }
+    return {
+      destinations: DestinationsRepo.getAll(),
+      syncedRemote: false,
+      errorMessage: `Server mengembalikan status HTTP ${res.status}.`,
+    };
+  } catch (err) {
+    return {
+      destinations: DestinationsRepo.getAll(),
+      syncedRemote: false,
+      errorMessage: extractApiErrorMessage(err, 'Gagal menghapus scene panorama 360° di server.'),
+    };
+  }
 }
 
 

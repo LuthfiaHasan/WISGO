@@ -13,6 +13,7 @@ import (
 type Repository interface {
 	GetScenes360ByDestinationID(destID, destName, cityRegency string) []models.Scene360
 	AddScene360CMS(scene models.Scene360) models.Scene360
+	DeleteSceneCMS(sceneID string) error
 	AddHotspotToSceneCMS(sceneID string, pin models.Hotspot360) (*models.Scene360, models.Hotspot360, error)
 	FindSceneByID(sceneID string) (*models.Scene360, error)
 	GetHotspotsBySceneID(sceneID string) ([]models.Hotspot360, error)
@@ -90,11 +91,50 @@ func (r *inMemoryRepository) AddScene360CMS(scene models.Scene360) models.Scene3
 
 	destKey := strings.ToLower(strings.TrimSpace(scene.DestinationID))
 	existing := r.scenes360[destKey]
+	scene.ID = strings.TrimSpace(scene.ID)
+	if len(scene.ID) > 36 {
+		scene.ID = scene.ID[:36]
+	}
 	if scene.ID == "" {
 		scene.ID = fmt.Sprintf("scene-%s-%02d", destKey, len(existing)+1)
+		if len(scene.ID) > 36 {
+			scene.ID = scene.ID[:36]
+		}
 	}
+
+	// Upsert in-place jika scene dengan ID yang sama sudah ada (mencegah duplikat saat edit / simpan sudut awal)
+	for i, sc := range existing {
+		if strings.EqualFold(sc.ID, scene.ID) {
+			if len(scene.Hotspots) == 0 && len(sc.Hotspots) > 0 {
+				scene.Hotspots = sc.Hotspots
+			}
+			r.scenes360[destKey][i] = scene
+			return scene
+		}
+	}
+
 	r.scenes360[destKey] = append(r.scenes360[destKey], scene)
 	return scene
+}
+
+func (r *inMemoryRepository) DeleteSceneCMS(sceneID string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	targetID := strings.ToLower(strings.TrimSpace(sceneID))
+	if targetID == "" {
+		return errors.New("SCENE_NOT_FOUND")
+	}
+
+	for destID, scenes := range r.scenes360 {
+		for idx, sc := range scenes {
+			if strings.ToLower(sc.ID) == targetID {
+				r.scenes360[destID] = append(scenes[:idx], scenes[idx+1:]...)
+				return nil
+			}
+		}
+	}
+	return errors.New("SCENE_NOT_FOUND")
 }
 
 func (r *inMemoryRepository) AddHotspotToSceneCMS(sceneID string, pin models.Hotspot360) (*models.Scene360, models.Hotspot360, error) {

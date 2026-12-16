@@ -3,16 +3,17 @@ import 'dart:js_interop';
 import 'dart:typed_data';
 
 import 'package:web/web.dart' as web;
+import 'package:rancakin_mobile/core/security/secure_photo_picker.dart';
 
 import 'report_media_helper.dart';
 
-const int _kMaxPhotoBytes = 5 * 1024 * 1024; // 5 MB
+const int _kMaxPhotoBytes = kMaxUploadPhotoBytes; // 5 MB
 
 Future<PickedReportMedia> pickReportEvidencePhoto() {
   final completer = Completer<PickedReportMedia>();
   final input = web.HTMLInputElement()
     ..type = 'file'
-    ..accept = 'image/jpeg,image/jpg,image/png,image/webp,image/*';
+    ..accept = 'image/jpeg,image/jpg,image/png,image/webp';
 
   input.onChange.listen((_) {
     final files = input.files;
@@ -37,15 +38,14 @@ Future<PickedReportMedia> pickReportEvidencePhoto() {
     final isValidExt = lowerName.endsWith('.jpg') ||
         lowerName.endsWith('.jpeg') ||
         lowerName.endsWith('.png') ||
-        lowerName.endsWith('.webp') ||
-        lowerName.endsWith('.heic');
+        lowerName.endsWith('.webp');
 
     if (!isValidMime && !isValidExt) {
       if (!completer.isCompleted) {
         completer.complete(
           const PickedReportMedia(
             errorMessage:
-                'Format file harus berupa foto (JPG, JPEG, PNG, WebP, dll).',
+                'Format file harus berupa foto (JPG, JPEG, PNG, atau WebP).',
           ),
         );
       }
@@ -77,6 +77,21 @@ Future<PickedReportMedia> pickReportEvidencePhoto() {
         }
       }
       if (!completer.isCompleted) {
+        if (bytes != null) {
+          final validationError = SecurePhotoPicker.validatePhotoBytes(
+            bytes,
+            maxBytes: _kMaxPhotoBytes,
+          );
+          if (validationError != null) {
+            completer.complete(
+              PickedReportMedia(
+                sizeBytes: sizeBytes,
+                errorMessage: validationError,
+              ),
+            );
+            return;
+          }
+        }
         completer.complete(
           PickedReportMedia(
             name: fileName,

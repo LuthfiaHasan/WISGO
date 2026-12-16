@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:rancakin_mobile/core/security/secure_photo_picker.dart';
 import '../../../../core/localization/app_locale.dart';
 import '../../../../core/models/user_profile.dart';
 import '../../../../core/network/api_config.dart';
@@ -300,18 +301,17 @@ class _EditProfileScreenState extends State<EditProfileScreen>
       final rawBytes = await picked.readAsBytes();
       if (!mounted) return;
 
-      // Validasi batas aman ukuran file sebelum crop (maks 5 MB raw -> crop ~200 KB)
-      if (rawBytes.lengthInBytes > 5 * 1024 * 1024) {
+      // Validasi batas aman ukuran (maks 5 MB) & keaslian isi foto (Magic Bytes) sebelum crop
+      final photoValidationError = SecurePhotoPicker.validatePhotoBytes(
+        rawBytes,
+        maxBytes: kMaxUploadPhotoBytes,
+      );
+      if (photoValidationError != null) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             backgroundColor: AppColors.terracotta,
             behavior: SnackBarBehavior.floating,
-            content: Text(
-              AppLocale.tr(
-                'Ukuran foto terlalu besar. Pilih foto maksimal 5 MB.',
-                'Photo is too large. Please choose a photo under 5 MB.',
-              ),
-            ),
+            content: Text(photoValidationError),
           ),
         );
         return;

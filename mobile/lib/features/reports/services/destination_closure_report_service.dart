@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import '../../../core/network/api_config.dart';
+import '../../../core/security/input_security.dart';
+import '../../../core/security/safe_logger.dart';
 
 /// Hasil pengiriman laporan penutupan destinasi ke Backend (atau fallback lokal saat offline)
 class ClosureReportSubmissionResult {
@@ -25,6 +27,7 @@ class ClosureReport {
   final String category; // 'Galodo / Lahar Dingin', 'Banjir Bandang', 'Longsor', 'Tutup Otoritas/Adat', 'Lokasi Fiktif'
   final String description;
   final String evidencePhoto;
+  final String reporterUserId;
   final String reporterName;
   final String reporterContact;
   final DateTime incidentDate;
@@ -41,6 +44,7 @@ class ClosureReport {
     required this.category,
     required this.description,
     required this.evidencePhoto,
+    this.reporterUserId = '',
     required this.reporterName,
     required this.reporterContact,
     DateTime? incidentDate,
@@ -54,6 +58,7 @@ class ClosureReport {
     String? status,
     String? adminNote,
     bool? syncedToServer,
+    String? reporterUserId,
   }) {
     return ClosureReport(
       id: id,
@@ -63,6 +68,7 @@ class ClosureReport {
       category: category,
       description: description,
       evidencePhoto: evidencePhoto,
+      reporterUserId: reporterUserId ?? this.reporterUserId,
       reporterName: reporterName,
       reporterContact: reporterContact,
       incidentDate: incidentDate,
@@ -113,6 +119,7 @@ class ClosureReport {
       category: reasonLabel,
       description: (json['description'] ?? '').toString(),
       evidencePhoto: (json['photo_evidence_url'] ?? '').toString(),
+      reporterUserId: (json['user_id'] ?? '').toString().trim(),
       reporterName: (json['reporter_name'] ?? 'Wisatawan Pelapor').toString(),
       reporterContact: (json['reporter_phone'] ?? '').toString(),
       incidentDate: incidentDate,
@@ -152,10 +159,6 @@ class DestinationClosureReportService {
   DestinationClosureReportService._();
   static final DestinationClosureReportService instance =
       DestinationClosureReportService._();
-
-  // Token demo Admin Dispar Sumbar (digunakan saat demo tombol Admin di Mobile jika akun bukan admin)
-  static const String _demoAdminBearerToken =
-      'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1c2VyLWFkbWluLWRpc3Bhci0wMSIsIm5hbWUiOiJBZG1pbiBEaXNwYXIgU3VtYmFyIChGUy0xKSIsInJvbGUiOiJhZG1pbl9kaXNwYXIifQ.rancakin_sig_admin';
 
   bool _isSyncing = false;
   DateTime? _lastSyncedAt;
@@ -278,7 +281,11 @@ class DestinationClosureReportService {
       _lastSyncedAt = DateTime.now();
       return true;
     } catch (e) {
-      debugPrint('DestinationClosureReportService.syncFromBackend offline fallback: $e');
+      SafeLogger.recordError(
+        'ClosureReportService',
+        e,
+        contextNote: 'syncFromBackend offline fallback',
+      );
       return false;
     } finally {
       _isSyncing = false;
@@ -313,16 +320,28 @@ class DestinationClosureReportService {
         request.headers['Authorization'] = 'Bearer ${ApiConfig.authToken!.trim()}';
       }
 
+      final safeDestTitle =
+          InputSecurity.sanitizePlainText(destinationTitle, maxLength: 140);
+      final safeRegion =
+          InputSecurity.sanitizePlainText(region, maxLength: 100);
+      final safeCategory =
+          InputSecurity.sanitizePlainText(category, maxLength: 80);
+      final safeDescription =
+          InputSecurity.sanitizeMultilineText(description, maxLength: 1500);
+      final safeReporterName =
+          InputSecurity.sanitizePlainText(reporterName, maxLength: 100);
+      final safeReporterContact = InputSecurity.sanitizePhone(reporterContact);
+
       request.fields['destination_id'] = destinationId;
-      request.fields['destination_name'] = destinationTitle;
-      request.fields['city_regency'] = region;
+      request.fields['destination_name'] = safeDestTitle;
+      request.fields['city_regency'] = safeRegion;
       request.fields['user_id'] = (userId != null && userId.trim().isNotEmpty)
           ? userId.trim()
-          : (ApiConfig.currentUser?.id ?? 'usr-001');
-      request.fields['reporter_name'] = reporterName;
-      request.fields['reporter_phone'] = reporterContact;
-      request.fields['closure_reason'] = category;
-      request.fields['description'] = description;
+          : ApiConfig.currentUserId;
+      request.fields['reporter_name'] = safeReporterName;
+      request.fields['reporter_phone'] = safeReporterContact;
+      request.fields['closure_reason'] = safeCategory;
+      request.fields['description'] = safeDescription;
       request.fields['incident_date'] = incident.toIso8601String().split('T').first;
       request.fields['photo_evidence_url'] = evidencePhoto;
       request.fields['is_permanent'] = 'true';
@@ -361,7 +380,11 @@ class DestinationClosureReportService {
         }
       }
     } catch (e) {
-      debugPrint('DestinationClosureReportService.submitReportToBackend offline fallback: $e');
+      SafeLogger.recordError(
+        'ClosureReportService',
+        e,
+        contextNote: 'submitReportToBackend offline fallback',
+      );
     }
 
     // Fallback offline aman: simpan di perangkat lokal agar laporan pelapor tidak hilang
@@ -405,6 +428,7 @@ class DestinationClosureReportService {
       category: category,
       description: description,
       evidencePhoto: evidencePhoto,
+      reporterUserId: ApiConfig.currentUserId,
       reporterName: reporterName,
       reporterContact: reporterContact,
       incidentDate: incidentDate ?? now,
@@ -416,6 +440,40 @@ class DestinationClosureReportService {
     final updated = List<ClosureReport>.from(reports.value)..insert(0, report);
     reports.value = updated;
     return report;
+  }
+
+  /// Normalisasi digit nomor HP Indonesia agar `0812...`, `62812...`, `+62 812-...` setara.
+  static String _normalizePhoneDigits(String raw) {
+    final digits = raw.replaceAll(RegExp(r'\D'), '');
+    if (digits.isEmpty) return '';
+    if (digits.startsWith('62')) return '0${digits.substring(2)}';
+    return digits;
+  }
+
+  /// Hitung hanya laporan penutupan bencana milik akun aktif (tidak menghitung laporan pengguna lain).
+  int countReportsForUser({
+    required String userId,
+    String phone = '',
+  }) {
+    final cleanUid = userId.trim();
+    if (cleanUid.isEmpty) return 0;
+    final normUserPhone = _normalizePhoneDigits(phone);
+
+    int count = 0;
+    for (final r in reports.value) {
+      final reportUid = r.reporterUserId.trim();
+      if (reportUid.isNotEmpty) {
+        if (reportUid == cleanUid) count++;
+        continue;
+      }
+      if (normUserPhone.length >= 8) {
+        final reportPhone = _normalizePhoneDigits(r.reporterContact);
+        if (reportPhone.isNotEmpty && reportPhone == normUserPhone) {
+          count++;
+        }
+      }
+    }
+    return count;
   }
 
   /// Admin menyetujui dan menutup destinasi (memperbarui state lokal instan + sinkron ke Backend API `/admin/closure-reports/:id/approve`)
@@ -431,13 +489,22 @@ class DestinationClosureReportService {
     );
 
     try {
+      final token = ApiConfig.isAuthenticated ? ApiConfig.authToken : null;
+      final role = ApiConfig.currentUserRole.toLowerCase();
+      final isAdminSession =
+          token != null && (role == 'admin_dispar' || role == 'admin');
+      if (!isAdminSession) {
+        return false;
+      }
+
       final uri = Uri.parse(
         '${ApiConfig.baseUrl}/admin/closure-reports/${Uri.encodeComponent(reportId)}/approve',
       );
-      final token = (ApiConfig.authToken != null &&
-              ApiConfig.authToken!.contains('admin'))
-          ? ApiConfig.authToken!
-          : _demoAdminBearerToken;
+      final safeAdminNote = InputSecurity.sanitizeMultilineText(
+        customAdminNote ??
+            'Laporan telah diverifikasi lapangan oleh $verifiedBy. Destinasi resmi ditutup di WISGO.',
+        maxLength: 500,
+      );
 
       final response = await http
           .post(
@@ -448,9 +515,8 @@ class DestinationClosureReportService {
               'Authorization': 'Bearer $token',
             },
             body: jsonEncode({
-              'admin_id': ApiConfig.currentUser?.id ?? 'usr-003',
-              'admin_notes': customAdminNote ??
-                  'Laporan telah diverifikasi lapangan oleh $verifiedBy. Destinasi resmi ditutup di WISGO.',
+              'admin_id': ApiConfig.currentUserId,
+              'admin_notes': safeAdminNote,
             }),
           )
           .timeout(ApiConfig.timeout);
@@ -460,7 +526,11 @@ class DestinationClosureReportService {
         return true;
       }
     } catch (e) {
-      debugPrint('approveAndCloseDestinationAsync offline fallback: $e');
+      SafeLogger.recordError(
+        'ClosureReportService',
+        e,
+        contextNote: 'approveAndCloseDestinationAsync offline fallback',
+      );
     }
     return false;
   }
@@ -526,13 +596,17 @@ class DestinationClosureReportService {
   Future<bool> reopenDestinationAsync(String reportOrDestId) async {
     reopenDestination(reportOrDestId);
     try {
+      final token = ApiConfig.isAuthenticated ? ApiConfig.authToken : null;
+      final role = ApiConfig.currentUserRole.toLowerCase();
+      final isAdminSession =
+          token != null && (role == 'admin_dispar' || role == 'admin');
+      if (!isAdminSession) {
+        return false;
+      }
+
       final uri = Uri.parse(
         '${ApiConfig.baseUrl}/admin/closure-reports/${Uri.encodeComponent(reportOrDestId)}/reopen',
       );
-      final token = (ApiConfig.authToken != null &&
-              ApiConfig.authToken!.contains('admin'))
-          ? ApiConfig.authToken!
-          : _demoAdminBearerToken;
 
       final response = await http
           .post(
@@ -543,7 +617,7 @@ class DestinationClosureReportService {
               'Authorization': 'Bearer $token',
             },
             body: jsonEncode({
-              'admin_id': ApiConfig.currentUser?.id ?? 'usr-003',
+              'admin_id': ApiConfig.currentUserId,
               'admin_notes':
                   'Lokasi wisata telah selesai direvitalisasi dan dibuka kembali di WISGO.',
             }),
@@ -555,7 +629,11 @@ class DestinationClosureReportService {
         return true;
       }
     } catch (e) {
-      debugPrint('reopenDestinationAsync offline fallback: $e');
+      SafeLogger.recordError(
+        'ClosureReportService',
+        e,
+        contextNote: 'reopenDestinationAsync offline fallback',
+      );
     }
     return false;
   }
