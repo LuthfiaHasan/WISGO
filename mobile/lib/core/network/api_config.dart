@@ -11,6 +11,12 @@ class ApiConfig {
   // Base URL default untuk pengujian lokal di browser Web / Desktop Windows
   static const String _envBaseUrl = String.fromEnvironment('API_BASE_URL');
 
+  // Web OAuth 2.0 Client ID Google (diset via --dart-define=GOOGLE_SERVER_CLIENT_ID=...)
+  static const String googleServerClientId = String.fromEnvironment(
+    'GOOGLE_SERVER_CLIENT_ID',
+    defaultValue: '',
+  );
+
  // Default aman ke lokal, bisa di-override saat run tanpa ubah kode
   static String baseUrl = _envBaseUrl.isNotEmpty
       ? _envBaseUrl

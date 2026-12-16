@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"context"
 	"crypto/rand"
 	"errors"
 	"fmt"
@@ -27,6 +28,14 @@ var (
 	ErrAccountDeletionBlocked = errors.New("akun tidak dapat dihapus karena masih memiliki transaksi Escrow Open Trip yang aktif")
 	ErrAdminDeletionForbidden = errors.New("akun administrator tidak dapat dihapus melalui aplikasi wisatawan")
 	ErrDeletionNotScheduled   = errors.New("tidak ada pengajuan penghapusan akun yang aktif")
+	ErrGoogleAuthNotConfigured = errors.New("login Google belum dikonfigurasi pada server")
+	ErrGoogleTokenInvalid      = errors.New("token autentikasi Google tidak valid atau telah kedaluwarsa")
+	ErrGoogleEmailUnverified   = errors.New("email pada akun Google Anda belum terverifikasi")
+	ErrGoogleAdminForbidden    = errors.New("akun administrator wajib masuk melalui portal admin menggunakan kata sandi")
+	ErrGoogleEmailConflict     = errors.New("email Google ini sudah terdaftar pada akun WhatsApp lain. Silakan masuk menggunakan nomor WhatsApp")
+	ErrProfileInvalidPhone     = errors.New("format nomor WhatsApp tidak valid (gunakan awalan 08 atau 628)")
+	ErrProfilePhoneTaken       = errors.New("nomor WhatsApp tersebut sudah digunakan oleh akun lain")
+	ErrProfileEmailTaken       = errors.New("alamat email tersebut sudah digunakan oleh akun lain")
 )
 
 const (
@@ -44,6 +53,7 @@ type Service interface {
 	VerifyOTP(phone, code string, options ...string) (*models.User, string, error)
 	VerifyOTPSession(phone, code string, options ...string) (*models.User, string, bool, error)
 	IssueSessionTokens(user *models.User, userAgent, ipAddr string) (accessToken string, refreshToken string, expiresIn int64, err error)
+	LoginWithGoogle(ctx context.Context, idToken, accessToken, userAgent, ipAddr string) (*AuthResponse, error)
 	AdminLogin(email, password, userAgent, ipAddr string) (*AuthResponse, error)
 	RefreshSession(refreshToken, userAgent, ipAddr string) (*AuthResponse, error)
 	Logout(jti string, expUnix int64, refreshToken string) error
@@ -67,6 +77,7 @@ type authService struct {
 	whitelistedDev  map[string]struct{}
 	accessTokenTTL  time.Duration
 	refreshTokenTTL time.Duration
+	googleVerifier  GoogleTokenVerifier
 }
 
 // NewService membuat instance baru dari AuthService dengan opsi pembatasan bypass dev
@@ -75,7 +86,11 @@ func NewService(repo Repository, allowDevBypass ...bool) Service {
 	if len(allowDevBypass) > 0 {
 		bypass = allowDevBypass[0]
 	}
+	return NewServiceWithGoogle(repo, bypass, nil)
+}
 
+// NewServiceWithGoogle membuat instance AuthService beserta verifier OIDC Google opsional.
+func NewServiceWithGoogle(repo Repository, allowDevBypass bool, verifier GoogleTokenVerifier) Service {
 	whitelist := map[string]struct{}{
 		"628127578953":  {}, // Nomor demo resmi rancak.in
 		"6281211112222": {}, // Nomor demo pengujian otomatis
@@ -85,10 +100,11 @@ func NewService(repo Repository, allowDevBypass ...bool) Service {
 
 	return &authService{
 		repo:            repo,
-		allowDevBypass:  bypass,
+		allowDevBypass:  allowDevBypass,
 		whitelistedDev:  whitelist,
 		accessTokenTTL:  defaultAccessTokenTTL,
 		refreshTokenTTL: defaultRefreshTokenTTL,
+		googleVerifier:  verifier,
 	}
 }
 
@@ -286,6 +302,123 @@ func (s *authService) VerifyOTPSession(phone, code string, options ...string) (*
 		return nil, "", false, err
 	}
 	return user, accessToken, isNewUser, nil
+}
+
+func (s *authService) LoginWithGoogle(ctx context.Context, idToken, accessToken, userAgent, ipAddr string) (*AuthResponse, error) {
+	if s.googleVerifier == nil {
+		return nil, ErrGoogleAuthNotConfigured
+	}
+
+	var (
+		identity *GoogleIdentity
+		err      error
+	)
+	if strings.TrimSpace(idToken) != "" {
+		identity, err = s.googleVerifier.Verify(ctx, idToken)
+	} else if strings.TrimSpace(accessToken) != "" {
+		identity, err = s.googleVerifier.VerifyAccessToken(ctx, accessToken)
+	} else {
+		return nil, ErrGoogleTokenInvalid
+	}
+	if err != nil {
+		return nil, err
+	}
+	if identity == nil || strings.TrimSpace(identity.Sub) == "" || strings.TrimSpace(identity.Email) == "" {
+		return nil, ErrGoogleTokenInvalid
+	}
+	if !identity.EmailVerified {
+		return nil, ErrGoogleEmailUnverified
+	}
+
+	sub := strings.TrimSpace(identity.Sub)
+	email := strings.ToLower(strings.TrimSpace(identity.Email))
+
+	// 1. Cari akun aktif berdasarkan Google OIDC Subject ID (stabil meski email berubah)
+	user, found := s.repo.FindUserByGoogleSub(sub)
+	if found && user != nil && user.DeletionScheduledAt != nil && !time.Now().UTC().Before(*user.DeletionScheduledAt) {
+		_ = s.finalizeAndRevokeUser(user.ID)
+		user = nil
+		found = false
+	}
+
+	if found && user != nil {
+		if isProtectedAdminRole(user.Role) {
+			return nil, ErrGoogleAdminForbidden
+		}
+		updated := false
+		if strings.TrimSpace(user.AvatarURL) == "" && strings.TrimSpace(identity.Picture) != "" {
+			user.AvatarURL = strings.TrimSpace(identity.Picture)
+			updated = true
+		}
+		if isPlaceholderName(user.FullName) && strings.TrimSpace(identity.Name) != "" {
+			user.FullName = strings.TrimSpace(identity.Name)
+			updated = true
+		}
+		if updated {
+			_ = s.repo.CreateUser(*user)
+		}
+
+		accessToken, refreshToken, expiresIn, err := s.IssueSessionTokens(user, userAgent, ipAddr)
+		if err != nil {
+			return nil, err
+		}
+		return &AuthResponse{
+			Token:             accessToken,
+			RefreshToken:      refreshToken,
+			ExpiresIn:         expiresIn,
+			User:              *user,
+			LoginChoice:       "wisata",
+			IsNewUser:         false,
+			IsProfileComplete: user.IsProfileComplete,
+		}, nil
+	}
+
+	// 2. Cek apakah email sudah dimiliki akun lain (cegah login admin & cegah pre-hijacking akun OTP)
+	if cred, emailExists := s.repo.FindUserCredentialsByEmail(email); emailExists && cred != nil {
+		if cred.User.DeletionScheduledAt != nil && !time.Now().UTC().Before(*cred.User.DeletionScheduledAt) {
+			_ = s.finalizeAndRevokeUser(cred.User.ID)
+		} else if isProtectedAdminRole(cred.User.Role) {
+			return nil, ErrGoogleAdminForbidden
+		} else {
+			return nil, ErrGoogleEmailConflict
+		}
+	}
+
+	// 3. Buat akun wisatawan baru yang tertaut ke google_sub
+	fullName := strings.TrimSpace(identity.Name)
+	if fullName == "" {
+		fullName = "Wisatawan Ranah Minang"
+	}
+	idBuf := make([]byte, 6)
+	_, _ = rand.Read(idBuf)
+	newUser := models.User{
+		ID:                fmt.Sprintf("usr-%x", idBuf),
+		PhoneNumber:       "",
+		FullName:          fullName,
+		Role:              "tourist",
+		Email:             email,
+		AvatarURL:         strings.TrimSpace(identity.Picture),
+		GoogleSub:         sub,
+		IsProfileComplete: false,
+		CreatedAt:         time.Now(),
+	}
+	if err := s.repo.CreateUser(newUser); err != nil {
+		return nil, err
+	}
+
+	accessToken, refreshToken, expiresIn, err := s.IssueSessionTokens(&newUser, userAgent, ipAddr)
+	if err != nil {
+		return nil, err
+	}
+	return &AuthResponse{
+		Token:             accessToken,
+		RefreshToken:      refreshToken,
+		ExpiresIn:         expiresIn,
+		User:              newUser,
+		LoginChoice:       "wisata",
+		IsNewUser:         true,
+		IsProfileComplete: false,
+	}, nil
 }
 
 func (s *authService) AdminLogin(email, password, userAgent, ipAddr string) (*AuthResponse, error) {
@@ -622,6 +755,26 @@ func (s *authService) UpdateProfile(userID string, req UpdateProfileRequest) (*m
 			if parsed, err := mail.ParseAddress(trimmedEmail); err != nil || parsed.Address != trimmedEmail {
 				return nil, ErrProfileInvalidEmail
 			}
+			lowerEmail := strings.ToLower(trimmedEmail)
+			if cred, exists := s.repo.FindUserCredentialsByEmail(lowerEmail); exists && cred != nil && cred.User.ID != id {
+				return nil, ErrProfileEmailTaken
+			}
+			req.Email = &lowerEmail
+		}
+	}
+	if req.PhoneNumber != nil {
+		trimmedPhone := strings.TrimSpace(*req.PhoneNumber)
+		if trimmedPhone == "" {
+			req.PhoneNumber = nil
+		} else {
+			normPhone, err := NormalizePhoneNumber(trimmedPhone)
+			if err != nil {
+				return nil, ErrProfileInvalidPhone
+			}
+			if other, exists := s.repo.FindUserByPhone(normPhone); exists && other != nil && other.ID != id {
+				return nil, ErrProfilePhoneTaken
+			}
+			req.PhoneNumber = &normPhone
 		}
 	}
 

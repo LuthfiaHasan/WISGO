@@ -30,10 +30,13 @@ class CompleteProfileScreen extends StatefulWidget {
 
 class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
   final TextEditingController _nameController = TextEditingController();
+  final TextEditingController _phoneDigitsController = TextEditingController();
   final TextEditingController _emailController = TextEditingController();
   final TextEditingController _emergencyNameController = TextEditingController();
   final TextEditingController _emergencyPhoneDigitsController =
       TextEditingController();
+
+  bool get _hasVerifiedPhone => widget.phoneNumber.trim().isNotEmpty;
 
   late IndonesiaProvince _selectedProvince;
   late IndonesiaCity _selectedCity;
@@ -55,6 +58,24 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
         IndonesiaRegionService.instance.resolveInitialSelection(rawOrigin);
     _selectedProvince = resolved.province;
     _selectedCity = resolved.city;
+    const placeholderNames = <String>{
+      '',
+      'Tamu WISGO',
+      'Wisatawan',
+      'Wisatawan WISGO',
+      'Wisatawan Ranah Minang',
+      'Vendor Event Ranah Minang',
+    };
+    final initialName = session.userName.trim();
+    if (!placeholderNames.contains(initialName)) {
+      _nameController.text = initialName;
+    }
+    if (!_hasVerifiedPhone &&
+        session.userPhone.trim().isNotEmpty &&
+        session.userPhone.trim() != '-') {
+      _phoneDigitsController.text =
+          extractIndonesianLocalDigits(session.userPhone);
+    }
     if (session.userEmail.trim().isNotEmpty) {
       _emailController.text = session.userEmail.trim();
     }
@@ -145,6 +166,7 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
   @override
   void dispose() {
     _nameController.dispose();
+    _phoneDigitsController.dispose();
     _emailController.dispose();
     _emergencyNameController.dispose();
     _emergencyPhoneDigitsController.dispose();
@@ -184,6 +206,21 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
       );
       return;
     }
+    final rawPhoneDigits = _phoneDigitsController.text.replaceAll(RegExp(r'\D'), '');
+    if (!_hasVerifiedPhone &&
+        rawPhoneDigits.isNotEmpty &&
+        rawPhoneDigits.length < 8) {
+      setState(
+        () => _errorText = AppLocale.tr(
+          'Nomor WhatsApp minimal 8 digit setelah +62.',
+          'WhatsApp number must be at least 8 digits after +62.',
+        ),
+      );
+      return;
+    }
+    final formattedOptionalPhone = !_hasVerifiedPhone && rawPhoneDigits.isNotEmpty
+        ? formatIndonesianPhone(rawPhoneDigits, allowEmpty: true)
+        : null;
     final resolvedEmergencyName = InputSecurity.sanitizePlainText(
       _emergencyNameController.text,
       maxLength: 100,
@@ -202,6 +239,7 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
       fullName: name,
       origin: resolvedOrigin,
       email: resolvedEmail,
+      phoneNumber: formattedOptionalPhone,
       emergencyContactName: resolvedEmergencyName,
       emergencyContactPhone: formattedEmergencyPhone,
       isProfileComplete: true,
@@ -235,7 +273,7 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
           : name,
       phone: (serverUser?.phoneNumber.trim().isNotEmpty ?? false)
           ? serverUser!.phoneNumber.trim()
-          : widget.phoneNumber,
+          : (formattedOptionalPhone ?? widget.phoneNumber),
       origin: (serverUser?.origin.trim().isNotEmpty ?? false)
           ? serverUser!.origin.trim()
           : resolvedOrigin,
@@ -368,7 +406,7 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
               ),
               const SizedBox(height: 12),
 
-              // Badge Nomor WhatsApp Terverifikasi (Ringkas 1 Baris)
+              // Badge Identitas Terverifikasi (WhatsApp atau Google)
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
                 decoration: BoxDecoration(
@@ -386,7 +424,12 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        widget.phoneNumber,
+                        _hasVerifiedPhone
+                            ? widget.phoneNumber
+                            : (AuthSession.instance.userEmail.isNotEmpty
+                                ? AuthSession.instance.userEmail
+                                : AppLocale.tr('Akun Google', 'Google Account')),
+                        overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w700,
@@ -395,8 +438,11 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
                         ),
                       ),
                     ),
+                    const SizedBox(width: 8),
                     Text(
-                      AppLocale.tr('WA Terverifikasi', 'WA Verified'),
+                      _hasVerifiedPhone
+                          ? AppLocale.tr('WA Terverifikasi', 'WA Verified')
+                          : AppLocale.tr('Google Terverifikasi', 'Google Verified'),
                       style: const TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w700,
@@ -476,6 +522,35 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
                       icon: Icons.mail_outline_rounded,
                       keyboardType: TextInputType.emailAddress,
                     ),
+                    if (!_hasVerifiedPhone) ...[
+                      const SizedBox(height: 12),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          _buildLabel(AppLocale.tr('Nomor WhatsApp (+62)', 'WhatsApp Number (+62)')),
+                          Text(
+                            AppLocale.tr('Opsional', 'Optional'),
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.muted,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 5),
+                      _buildInput(
+                        controller: _phoneDigitsController,
+                        hint: AppLocale.tr('Contoh: 812-3456-7890', 'Example: 812-3456-7890'),
+                        icon: Icons.phone_android_rounded,
+                        keyboardType: TextInputType.phone,
+                        onChanged: (_) {
+                          if (_errorText != null) {
+                            setState(() => _errorText = null);
+                          }
+                        },
+                      ),
+                    ],
                   ],
                 ),
               ),
