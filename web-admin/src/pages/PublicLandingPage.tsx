@@ -1,6 +1,5 @@
 import React, { useMemo, useState } from 'react';
 import {
-  LogIn,
   Compass,
   MapPin,
   Plus,
@@ -17,40 +16,41 @@ import {
   CheckCircle2,
   PhoneCall,
   Download,
+  Search,
+  Lock,
+  ArrowRight,
+  Calendar,
+  Users,
+  X,
 } from 'lucide-react';
 import { Destination } from '../types/contract';
 import { MobileAppMockup, MobilePreviewScreen } from '../components/MobileAppMockup';
+import {
+  PublicDestinationTeaser,
+  PublicDestinationTeaserModal,
+} from '../components/PublicDestinationTeaserModal';
+import { sanitizeSafeImageUrl } from '../utils/inputSecurity';
 
 interface PublicLandingPageProps {
   destinations: Destination[];
-  onNavigateToLogin: () => void;
 }
 
-interface HeroSpotlightItem {
-  id: string;
-  name: string;
-  city_regency: string;
-  category: string;
-  image: string;
-  vehicle: string;
-  trekking: string;
-  signal: string;
-  weather: string;
-  radiusM: number;
-}
-
-const DEFAULT_HERO_SPOTLIGHTS: HeroSpotlightItem[] = [
+const DEFAULT_HERO_SPOTLIGHTS: PublicDestinationTeaser[] = [
   {
     id: 'harau',
     name: 'Lembah Harau (Aka Barayun & Sarasah Bunta)',
     city_regency: 'Kab. Lima Puluh Kota',
     category: 'Gunung & Alam',
     image: '/assets/scenery/harau.jpg',
+    description:
+      'Tebing granit menjulang tinggi dengan air terjun alami, hamparan sawah hijau, dan jalur jelajah santai untuk keluarga maupun petualang.',
     vehicle: 'Motor, Mobil Pribadi, Bus',
     trekking: 'Datar / Mudah',
     signal: '4G Kuat',
     weather: '24°C · Cerah Berawan',
+    operatingHours: '07.00 – 18.00 WIB',
     radiusM: 200,
+    facilities: ['Parkir Luas', 'Mushola', 'Toilet', 'Spot Foto', 'Kuliner'],
   },
   {
     id: 'pagaruyung',
@@ -58,11 +58,15 @@ const DEFAULT_HERO_SPOTLIGHTS: HeroSpotlightItem[] = [
     city_regency: 'Kab. Tanah Datar',
     category: 'Budaya & Nagari',
     image: '/assets/scenery/pagaruyung.jpg',
+    description:
+      'Ikon arsitektur Rumah Gadang megah penuh ukiran filosofis Minangkabau, koleksi pusaka sejarah, dan pengalaman busana adat.',
     vehicle: 'Motor, Mobil Pribadi, Bus',
     trekking: '',
     signal: '4G Kuat',
     weather: '26°C · Cerah',
+    operatingHours: '08.00 – 17.30 WIB',
     radiusM: 200,
+    facilities: ['Parkir Bus', 'Mushola', 'Toilet', 'Pusat Informasi', 'Kuliner'],
   },
   {
     id: 'mandeh',
@@ -70,11 +74,15 @@ const DEFAULT_HERO_SPOTLIGHTS: HeroSpotlightItem[] = [
     city_regency: 'Kab. Pesisir Selatan',
     category: 'Pantai & Bahari',
     image: '/assets/scenery/mandeh.jpg',
+    description:
+      'Gugusan pulau tropis berair jernih yang tenang, ideal untuk island hopping, snorkeling, dan menikmati panorama teluk dari puncak.',
     vehicle: 'Mobil Pribadi, Perahu / Boat',
     trekking: '',
     signal: 'Sinyal Lemah',
     weather: '29°C · Cerah Berawan',
+    operatingHours: '07.30 – 17.30 WIB',
     radiusM: 200,
+    facilities: ['Dermaga Boat', 'Mushola', 'Toilet', 'Gazebo', 'Kuliner Laut'],
   },
   {
     id: 'jam-gadang',
@@ -82,11 +90,15 @@ const DEFAULT_HERO_SPOTLIGHTS: HeroSpotlightItem[] = [
     city_regency: 'Kota Bukittinggi',
     category: 'Budaya & Nagari',
     image: '/assets/scenery/jam_gadang.jpg',
+    description:
+      'Menara jam bersejarah di jantung kota sejuk Bukittinggi yang dikelilingi plaza pejalan kaki, kuliner khas, dan pusat oleh-oleh.',
     vehicle: 'Motor, Mobil Pribadi, Bus',
     trekking: '',
     signal: '4G Kuat',
     weather: '22°C · Sejuk Berawan',
+    operatingHours: '24 Jam',
     radiusM: 200,
+    facilities: ['Area Pejalan Kaki', 'Mushola', 'Toilet', 'Kuliner', 'Oleh-oleh'],
   },
 ];
 
@@ -100,36 +112,49 @@ const SHOWCASE_CATEGORIES = [
   { name: 'Kuliner', icon: '/assets/icons/ikon-peta/pin_kuliner.png' },
 ];
 
-const FEATURED_GALLERY = [
-  {
-    name: 'Lembah Harau',
-    region: 'Kab. Lima Puluh Kota',
-    category: 'Gunung & Alam',
-    tag: 'Panorama 360° & Jalur Trekking',
-    image: '/assets/scenery/harau.jpg',
-  },
-  {
-    name: 'Istano Basa Pagaruyung',
-    region: 'Kab. Tanah Datar',
-    category: 'Budaya & Nagari',
-    tag: 'Paspor Digital & Audio Budaya',
-    image: '/assets/scenery/activity_pagaruyung.jpg',
-  },
-  {
-    name: 'Air Terjun Lembah Anai',
-    region: 'Kab. Tanah Datar',
-    category: 'Air Terjun',
-    tag: 'Info Cuaca Live & Check-In GPS',
-    image: '/assets/scenery/activity_lembah_anai.jpg',
-  },
-  {
-    name: 'Nagari Pariangan',
-    region: 'Kab. Tanah Datar',
-    category: 'Budaya & Nagari',
-    tag: 'Desa Terindah & Etika Adat',
-    image: '/assets/scenery/activity_pariangan.jpg',
-  },
+const FALLBACK_SCENERY_IMAGES = [
+  '/assets/scenery/harau.jpg',
+  '/assets/scenery/activity_pagaruyung.jpg',
+  '/assets/scenery/mandeh.jpg',
+  '/assets/scenery/activity_lembah_anai.jpg',
+  '/assets/scenery/activity_pariangan.jpg',
+  '/assets/scenery/maninjau.jpg',
+  '/assets/scenery/jam_gadang.jpg',
+  '/assets/scenery/activity_kelok9.jpg',
 ];
+
+const TRIP_GO_TEASERS = [
+  {
+    id: 'tg-1',
+    title: 'Eksplorasi Lembah Harau & Kelok 9',
+    region: 'Kab. Lima Puluh Kota',
+    schedule: 'Setiap Akhir Pekan · 1 Hari',
+    priceLabel: 'Mulai Rp 150.000 / orang',
+    seatsLabel: 'Tersisa 4 kursi',
+    image: '/assets/scenery/harau.jpg',
+    tag: 'Escrow Terverifikasi',
+  },
+  {
+    id: 'tg-2',
+    title: 'Island Hopping Kawasan Mandeh',
+    region: 'Kab. Pesisir Selatan',
+    schedule: 'Sabtu & Minggu · Full Day',
+    priceLabel: 'Mulai Rp 275.000 / orang',
+    seatsLabel: 'Tersisa 3 kursi',
+    image: '/assets/scenery/mandeh.jpg',
+    tag: 'Pemandu Bersertifikat',
+  },
+  {
+    id: 'tg-3',
+    title: 'Jejak Budaya Pagaruyung & Pariangan',
+    region: 'Kab. Tanah Datar',
+    schedule: 'Jumat – Minggu · 1 Hari',
+    priceLabel: 'Mulai Rp 185.000 / orang',
+    seatsLabel: 'Tersisa 5 kursi',
+    image: '/assets/scenery/activity_pariangan.jpg',
+    tag: 'e-Tiket & Grup Chat',
+  },
+] as const;
 
 const APP_HIGHLIGHTS: Array<{
   icon: React.ComponentType<{ className?: string }>;
@@ -141,14 +166,14 @@ const APP_HIGHLIGHTS: Array<{
   {
     icon: Map,
     title: 'Peta Offline & Rute Searah (Shunlu)',
-    desc: 'Jelajahi jalur trekking tanpa sinyal internet, lengkap dengan pengingat keluar jalur & pencarian RM Padang/SPBU/Masjid searah rute.',
+    desc: 'Jelajahi jalur trekking tanpa sinyal internet, lengkap dengan pengingat keluar jalur & pencarian RM/SPBU/Masjid searah rute.',
     targetScreen: 'peta',
     matchScreens: ['peta'],
   },
   {
     icon: Camera,
     title: 'Paspor Digital & Kartu Share Foto 4:5',
-    desc: 'Kumpulkan 10 stempel ikonik, naikkan 5 Level Petualang & 3 Tier Kontributor, lalu bagikan pencapaian memakai foto perjalananmu sendiri.',
+    desc: 'Kumpulkan stempel destinasi ikonik, naikkan 5 Level Petualang & 3 Tier Kontributor, lalu bagikan pencapaian memakai foto perjalananmu sendiri.',
     targetScreen: 'share',
     matchScreens: ['share', 'profil', 'checkin'],
   },
@@ -200,7 +225,7 @@ const CORE_FEATURES = [
   {
     title: 'Panorama View 360° Aerial & Ground',
     description:
-      'Eksplorasi visual imersif setiap sudut destinasi secara jernih sebelum wisatawan berangkat — terhubung langsung dengan CMS Studio 360°.',
+      'Eksplorasi visual imersif setiap sudut destinasi secara jernih sebelum berangkat langsung dari layar ponselmu di Aplikasi WISGO.',
     icon: '/assets/icons/ikon-kategori/cat_tur360.png',
     tint: 'bg-[#F8F3E6]',
   },
@@ -212,16 +237,16 @@ const CORE_FEATURES = [
     tint: 'bg-[#EEF4EE]',
   },
   {
-    title: 'Komando SOS, BMKG & Alat Bantu Offline',
+    title: 'Siaga SOS, BMKG & Alat Bantu Offline',
     description:
-      'Pencarian nomor darurat lintas wilayah siap panggil langsung (Direct Call), berita wisata & peringatan BMKG live, plus sirine & senter Morse offline.',
+      'Pencarian nomor darurat lintas wilayah siap panggil langsung (Direct Call), berita wisata & peringatan cuaca live, plus sirine & senter Morse offline.',
     icon: '/assets/icons/ikon-kategori/cat_darurat.png',
     tint: 'bg-[#FBF0EC]',
   },
   {
-    title: 'Kamus Budaya Lokal & Analitik Pariwisata',
+    title: 'Kamus Audio Bahasa & Etika Lokal',
     description:
-      'Kamus frasa bahasa daerah berbasis suara untuk wisatawan, berdampingan dengan dashboard analitik asal wisatawan & sebaran kunjungan untuk pengelola.',
+      'Kamus frasa bahasa daerah berbasis suara lengkap dengan panduan sopan santun dan adat setempat agar perjalanan lebih berkesan.',
     icon: '/assets/icons/ikon-kategori/cat_kamus.png',
     tint: 'bg-[#F8F3E6]',
   },
@@ -231,53 +256,53 @@ const GUIDE_STEPS = {
   wisatawan: [
     {
       step: '01',
-      title: 'Jelajahi Destinasi & Cek Medan',
+      title: 'Intip Destinasi & Cek Medan di Web',
       description:
-        'Pilih dari 7 kategori wisata, lihat Panorama 360°, cek akses kendaraan, sinyal seluler, cuaca BMKG, serta rute offline sebelum berangkat.',
+        'Cari destinasi tujuanmu di halaman ini untuk mengecek akses kendaraan, kondisi sinyal, cuaca, dan fasilitas utama secara cepat.',
     },
     {
       step: '02',
-      title: 'Check-In GPS & Kumpulkan Stempel',
+      title: 'Unduh Aplikasi WISGO (Gratis)',
       description:
-        'Lakukan check-in di dalam radius lokasi untuk meraih poin, stempel Paspor Digital, naik level, dan bagikan kartu pencapaian berlatar foto sendiri.',
+        'Pasang aplikasi WISGO di ponselmu untuk membuka Peta Offline tanpa sinyal, Panorama 360° interaktif, dan Rute Searah (Shunlu).',
     },
     {
       step: '03',
-      title: 'Ikut Trip Go atau Usul Wisata Baru',
+      title: 'Check-In GPS & Kumpulkan Stempel',
       description:
-        'Gabung open trip ber-Escrow aman dengan e-Tiket & Grup Chat In-App, atau usulkan hidden gem baru untuk meraih lencana Kontributor.',
+        'Saat tiba di lokasi, lakukan check-in GPS untuk meraih poin XP, stempel Paspor Digital, naik level, dan bagikan kartu pencapaian berlatar foto sendiri.',
     },
     {
       step: '04',
-      title: 'Siaga SOS & Kamus Budaya Lokal',
+      title: 'Jelajah Aman dengan SOS & Kamus',
       description:
         'Gunakan Kamus Audio Bahasa Daerah saat berinteraksi dengan warga lokal, serta manfaatkan Direct Call darurat, sirine, dan senter Morse.',
     },
   ],
-  admin: [
+  kontributor: [
     {
       step: '01',
-      title: 'Masuk Portal Command Center',
+      title: 'Usulkan Destinasi Hidden Gem',
       description:
-        'Login menggunakan kredensial resmi Dinas Pariwisata atau pengelola destinasi terverifikasi.',
+        'Menemukan tempat wisata baru yang belum terdaftar? Kirim foto, titik GPS, akses jalan, dan tips kelestarian langsung dari aplikasi.',
     },
     {
       step: '02',
-      title: 'Kurasi Destinasi, Kategori & Usulan',
+      title: 'Perbarui Info Kondisi Lapangan',
       description:
-        'Kelola direktori destinasi, master kategori & fasilitas, jalur trekking offline, kamus budaya lokal, serta setujui usulan destinasi wisatawan.',
+        'Bantu wisatawan lain lewat ulasan jujur atau laporan kondisi terkini (seperti penutupan sementara atau cuaca ekstrem).',
     },
     {
       step: '03',
-      title: 'Verifikasi Trip Go, Escrow & Challenge',
+      title: 'Raih 3 Tingkatan Tier Kontributor',
       description:
-        'Periksa berkas KYC penyelenggara, awasi dana Escrow & roster peserta, serta atur 5 Level Petualang, 10 Spot Paspor, dan kartu share.',
+        'Setiap kontribusi terverifikasi menaikkan reputasimu dari Kontributor Pemula, Kontributor Aktif, hingga Kontributor Utama.',
     },
     {
       step: '04',
-      title: 'Pantau SOS Daerah & Analitik',
+      title: 'Gabung atau Selenggarakan Trip Go',
       description:
-        'Kelola direktori nomor darurat per wilayah, berita bencana RSS, moderasi laporan penutupan lokasi, serta pantau grafik asal wisatawan.',
+        'Ikuti open trip ber-Escrow aman atau daftarkan diri sebagai penyelenggara Trip Go terverifikasi untuk memandu wisatawan.',
     },
   ],
 };
@@ -289,60 +314,139 @@ const FAQ_ITEMS = [
       'Ya. Wisatawan dapat mengunduh dan menggunakan seluruh fitur inti WISGO — direktori destinasi, Panorama 360°, peta offline, Kamus Audio Bahasa Daerah, Check-in Paspor Digital, Usul Destinasi, hingga menu Siaga SOS — secara gratis. Biaya hanya berlaku jika wisatawan mendaftar paket open trip berbayar di Trip Go.',
   },
   {
+    question: 'Apa bedanya melihat di website ini dengan di Aplikasi WISGO?',
+    answer:
+      'Website ini memudahkan kamu mencari referensi awal destinasi, mengecek kesiapan medan (akses kendaraan, sinyal, cuaca), dan melihat cuplikan Trip Go. Untuk navigasi Peta Offline tanpa sinyal, Panorama 360° interaktif, Check-In Stempel Paspor GPS, Grup Chat Trip Go, Kamus Audio, dan Sirine/Morse SOS, seluruhnya tersedia penuh di Aplikasi Wisatawan WISGO.',
+  },
+  {
     question: 'Bisakah wisatawan mengusulkan destinasi baru atau hidden gem?',
     answer:
-      'Tentu. Lewat fitur Usul Destinasi di aplikasi WISGO, wisatawan dapat mengirimkan lokasi baru lengkap dengan foto, titik GPS, kategori, akses kendaraan, kondisi sinyal, fasilitas, dan tips adat. Setelah dikurasi oleh admin Dispar, lokasi akan tayang dan pengusul memperoleh kredit Kontributor.',
+      'Tentu. Lewat fitur Usul Destinasi di aplikasi WISGO, wisatawan dapat mengirimkan lokasi baru lengkap dengan foto, titik GPS, kategori, akses kendaraan, kondisi sinyal, fasilitas, dan tips adat. Setelah diverifikasi, lokasi akan tayang dan pengusul memperoleh kredit Kontributor.',
   },
   {
     question: 'Bagaimana keamanan pembayaran dan koordinasi di Trip Go?',
     answer:
-      'Setiap penyelenggara Trip Go wajib melewati verifikasi KYC (KTP, SK Pokdarwis, Sertifikat Pemandu). Dana peserta ditampung aman di rekening Escrow WISGO, tiket diterbitkan sebagai e-Tiket digital, kontak darurat tercatat, dan koordinasi berlangsung 100% di dalam Grup Chat In-App WISGO.',
+      'Setiap penyelenggara Trip Go wajib melewati verifikasi identitas (e-KTP, SK Pokdarwis, dan Sertifikat Pemandu). Dana peserta ditampung aman di rekening Escrow WISGO, tiket diterbitkan sebagai e-Tiket digital, kontak darurat tercatat, dan koordinasi berlangsung 100% di dalam Grup Chat In-App WISGO.',
   },
   {
     question: 'Bagaimana jika terjadi keadaan darurat di area tanpa sinyal (blank spot)?',
     answer:
       'Mode Siaga SOS di aplikasi WISGO tetap berfungsi tanpa internet dengan alat bantu fisik Sirine Darurat dan Senter Sinyal SOS Morse, serta menyediakan akses cepat panggilan langsung (Direct Call) ke 112, 115, dan nomor instansi darurat resmi di setiap daerah.',
   },
-  {
-    question: 'Siapa yang dapat masuk ke Portal Admin WISGO di website ini?',
-    answer:
-      'Portal Admin diperuntukkan bagi operator resmi Dinas Pariwisata, Pokdarwis, pengelola destinasi terverifikasi, serta tim pemantau keselamatan wisata untuk mengelola data secara terpadu dan real-time.',
-  },
 ];
 
-export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
-  destinations,
-  onNavigateToLogin,
-}) => {
+function mapCategoryBucket(rawCategory: string): string {
+  const lower = (rawCategory || '').toLowerCase();
+  if (lower.includes('air terjun')) return 'Air Terjun';
+  if (lower.includes('pantai') || lower.includes('bahari') || lower.includes('pulau')) {
+    return 'Pantai & Bahari';
+  }
+  if (lower.includes('budaya') || lower.includes('nagari') || lower.includes('sejarah')) {
+    return 'Budaya & Nagari';
+  }
+  if (lower.includes('hidden')) return 'Hidden Gem';
+  if (lower.includes('religi') || lower.includes('masjid')) return 'Religi';
+  if (lower.includes('kuliner')) return 'Kuliner';
+  return 'Gunung & Alam';
+}
+
+export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({ destinations }) => {
   const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0);
-  const [guideTab, setGuideTab] = useState<'wisatawan' | 'admin'>('wisatawan');
+  const [guideTab, setGuideTab] = useState<'wisatawan' | 'kontributor'>('wisatawan');
   const [activeSpotlightIdx, setActiveSpotlightIdx] = useState<number>(0);
   const [activeAppScreen, setActiveAppScreen] = useState<MobilePreviewScreen>('beranda');
   const [downloadNotice, setDownloadNotice] = useState<string>('');
+  const [heroSearchInput, setHeroSearchInput] = useState<string>('');
+  const [gallerySearch, setGallerySearch] = useState<string>('');
+  const [selectedCategory, setSelectedCategory] = useState<string>('Semua');
+  const [showAllTeasers, setShowAllTeasers] = useState<boolean>(false);
+  const [selectedTeaser, setSelectedTeaser] = useState<PublicDestinationTeaser | null>(null);
 
-  const heroSpotlights: HeroSpotlightItem[] = useMemo(() => {
-    if (!destinations || destinations.length === 0) return DEFAULT_HERO_SPOTLIGHTS;
-    return DEFAULT_HERO_SPOTLIGHTS.map((preset, idx) => {
-      const matched =
-        destinations.find((d) =>
-          d.name.toLowerCase().includes(preset.id.replace('-', ' '))
-        ) || (idx === 0 ? destinations[0] : undefined);
-      if (!matched) return preset;
+  const publicDestinations: PublicDestinationTeaser[] = useMemo(() => {
+    const activeDests = (destinations || []).filter((d) => {
+      if (d.operational_status === 'permanently_closed') return false;
+      const status = (d.verification_status || '').trim().toLowerCase();
+      return !status || status === 'verified' || status === 'approved';
+    });
+
+    if (activeDests.length === 0) return DEFAULT_HERO_SPOTLIGHTS;
+
+    return activeDests.map((d, idx) => {
+      const candidateImg =
+        sanitizeSafeImageUrl(d.cover_image) ||
+        sanitizeSafeImageUrl(d.gallery_images?.[0]) ||
+        FALLBACK_SCENERY_IMAGES[idx % FALLBACK_SCENERY_IMAGES.length];
+
       return {
-        ...preset,
-        name: matched.name || preset.name,
-        city_regency: matched.city_regency || preset.city_regency,
-        category: matched.category || preset.category,
-        vehicle: matched.medan_indicator?.vehicle_access || preset.vehicle,
-        trekking: matched.medan_indicator?.trekking_level ?? preset.trekking,
-        signal: matched.medan_indicator?.cellular_signal || preset.signal,
-        weather: matched.weather
-          ? `${matched.weather.temperature_c}°C · ${matched.weather.condition}`
-          : preset.weather,
-        radiusM: matched.checkin_radius_m ?? preset.radiusM,
+        id: d.id,
+        name: d.name,
+        city_regency: d.city_regency || 'Nusantara',
+        category: d.category || mapCategoryBucket(d.category),
+        image: candidateImg,
+        description:
+          d.description ||
+          'Destinasi wisata pilihan yang dilengkapi panduan kesiapan medan, cuaca, dan akses lokasi di ekosistem WISGO.',
+        vehicle: d.medan_indicator?.vehicle_access || 'Motor, Mobil Pribadi',
+        trekking: d.medan_indicator?.trekking_level || '',
+        signal: d.medan_indicator?.cellular_signal || '4G Kuat',
+        weather: d.weather
+          ? `${d.weather.temperature_c}°C · ${d.weather.condition}`
+          : '26°C · Cerah Berawan',
+        operatingHours: d.opening_hours || '08.00 – 17.30 WIB',
+        radiusM: d.checkin_radius_m ?? 200,
+        facilities: Array.isArray(d.medan_indicator?.facilities_list)
+          ? d.medan_indicator.facilities_list
+          : [],
       };
     });
   }, [destinations]);
+
+  const heroSpotlights: PublicDestinationTeaser[] = useMemo(() => {
+    if (!destinations || destinations.length === 0) return DEFAULT_HERO_SPOTLIGHTS;
+    return DEFAULT_HERO_SPOTLIGHTS.map((preset, idx) => {
+      const matched =
+        publicDestinations.find((d) =>
+          d.name.toLowerCase().includes(preset.id.replace('-', ' '))
+        ) || (idx === 0 ? publicDestinations[0] : undefined);
+      if (!matched) return preset;
+      return {
+        ...preset,
+        id: matched.id,
+        name: matched.name || preset.name,
+        city_regency: matched.city_regency || preset.city_regency,
+        category: matched.category || preset.category,
+        description: matched.description || preset.description,
+        vehicle: matched.vehicle || preset.vehicle,
+        trekking: matched.trekking ?? preset.trekking,
+        signal: matched.signal || preset.signal,
+        weather: matched.weather || preset.weather,
+        operatingHours: matched.operatingHours || preset.operatingHours,
+        radiusM: matched.radiusM ?? preset.radiusM,
+        facilities: matched.facilities.length > 0 ? matched.facilities : preset.facilities,
+      };
+    });
+  }, [destinations, publicDestinations]);
+
+  const filteredTeasers = useMemo(() => {
+    const q = gallerySearch.trim().toLowerCase();
+    return publicDestinations.filter((item) => {
+      const matchCat =
+        selectedCategory === 'Semua' ||
+        item.category.toLowerCase() === selectedCategory.toLowerCase() ||
+        mapCategoryBucket(item.category).toLowerCase() === selectedCategory.toLowerCase();
+      if (!matchCat) return false;
+      if (!q) return true;
+      return (
+        item.name.toLowerCase().includes(q) ||
+        item.city_regency.toLowerCase().includes(q) ||
+        item.category.toLowerCase().includes(q) ||
+        item.description.toLowerCase().includes(q)
+      );
+    });
+  }, [publicDestinations, gallerySearch, selectedCategory]);
+
+  const visibleTeasers = showAllTeasers ? filteredTeasers : filteredTeasers.slice(0, 8);
+  const hiddenRemainingCount = Math.max(0, filteredTeasers.length - visibleTeasers.length);
 
   const activeSpotlight = heroSpotlights[activeSpotlightIdx] || heroSpotlights[0];
 
@@ -357,9 +461,24 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const handleRequestDownloadApp = (customReason?: string) => {
+    setDownloadNotice(
+      customReason ||
+        'Paket rilis Android WISGO tersedia gratis melalui kanal distribusi resmi tim WISGO & mitra pariwisata setempat.'
+    );
+    scrollToSection('unduh-aplikasi');
+  };
+
+  const handleHeroSearchSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    setGallerySearch(heroSearchInput.trim());
+    setSelectedCategory('Semua');
+    scrollToSection('destinasi');
+  };
+
   return (
     <div className="min-h-screen bg-gradient-to-b from-[#EDF3EE] via-[#F6F3EC] to-[#F6F3EC] text-[#1B1F1A] font-sans antialiased selection:bg-[#234B24]/15 selection:text-[#234B24] overflow-x-clip">
-      {/* 1. STICKY HEADER */}
+      {/* 1. STICKY HEADER (100% FOKUS WISATAWAN — TANPA TOMBOL ADMIN) */}
       <header className="sticky top-0 z-40 h-16 bg-white/90 backdrop-blur-md border-b border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.04)] flex items-center">
         <div className="w-full max-w-6xl mx-auto px-4 sm:px-6 flex items-center justify-between gap-4">
           <button
@@ -371,6 +490,8 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
               <img
                 src="/assets/synced/logo_icon.png"
                 alt="Logo Resmi WISGO"
+                width={24}
+                height={24}
                 className="w-full h-full object-contain"
                 onError={(e) => {
                   (e.target as HTMLImageElement).src = '/logo_icon.png';
@@ -392,16 +513,6 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
             className="hidden md:flex items-center gap-6 text-xs font-semibold text-[#4A5248]"
           >
             <a
-              href="#aplikasi"
-              onClick={(e) => {
-                e.preventDefault();
-                scrollToSection('aplikasi');
-              }}
-              className="hover:text-[#234B24] transition-colors"
-            >
-              Aplikasi WISGO
-            </a>
-            <a
               href="#destinasi"
               onClick={(e) => {
                 e.preventDefault();
@@ -410,6 +521,16 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
               className="hover:text-[#234B24] transition-colors"
             >
               Destinasi
+            </a>
+            <a
+              href="#aplikasi"
+              onClick={(e) => {
+                e.preventDefault();
+                scrollToSection('aplikasi');
+              }}
+              className="hover:text-[#234B24] transition-colors"
+            >
+              Aplikasi WISGO
             </a>
             <a
               href="#tentang"
@@ -455,37 +576,29 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
 
           <div className="flex items-center gap-2 shrink-0">
             <a
-              href="#aplikasi"
+              href="#unduh-aplikasi"
               onClick={(e) => {
                 e.preventDefault();
-                scrollToSection('aplikasi');
+                scrollToSection('unduh-aplikasi');
               }}
-              className="hidden sm:inline-flex px-3.5 py-2 rounded-full bg-[#F6F3EC] hover:bg-[#E4E9DA] text-[#234B24] border border-[#234B24]/15 text-xs font-bold transition-colors items-center gap-1.5"
-            >
-              <Smartphone className="w-3.5 h-3.5 text-[#F26B4B]" aria-hidden="true" />
-              <span>Aplikasi</span>
-            </a>
-            <button
-              type="button"
-              onClick={onNavigateToLogin}
               className="px-4 sm:px-5 py-2 rounded-full bg-[#234B24] hover:bg-[#1B3B1C] text-white text-xs font-bold shadow-sm transition-colors inline-flex items-center gap-1.5"
             >
-              <LogIn className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Masuk Admin</span>
-            </button>
+              <Download className="w-3.5 h-3.5 text-[#A7F3D0]" aria-hidden="true" />
+              <span>Unduh Aplikasi</span>
+            </a>
           </div>
         </div>
       </header>
 
-      {/* 2. HERO SECTION */}
+      {/* 2. HERO SECTION — CARI WISATA + INTIP DESTINASI + AJAKAN APLIKASI */}
       <section className="pt-10 pb-14 sm:pt-14 sm:pb-18 lg:pt-16 lg:pb-20">
         <div className="max-w-6xl mx-auto px-4 sm:px-6">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-start">
-            {/* Kolom Kiri: Editorial Headline + Promosi Aplikasi & Portal */}
+            {/* Kolom Kiri: Headline + Kotak Pencarian Wisata Cepat */}
             <div className="lg:col-span-7 space-y-6 pt-1 sm:pt-3">
               <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/85 border border-[#234B24]/10 text-[11px] font-bold tracking-wider uppercase text-[#234B24]">
                 <span className="w-2 h-2 rounded-full bg-[#1E9E5A]" />
-                <span>Platform Ekosistem Pariwisata Cerdas Nusantara</span>
+                <span>Panduan &amp; Aplikasi Wisata Cerdas Nusantara</span>
               </div>
 
               <h1 className="font-serif text-4xl sm:text-5xl lg:text-[52px] font-bold tracking-tight text-[#1E3B1F] leading-[1.12] text-balance">
@@ -494,25 +607,44 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
               </h1>
 
               <p className="text-sm sm:text-[15px] text-[#4A5248] leading-relaxed max-w-xl">
-                Satu ekosistem terpadu yang menghubungkan <strong>Aplikasi Wisatawan</strong> dan{' '}
-                <strong>Portal Command Center Pariwisata</strong>: peta offline &amp; Panorama 360°,
-                Paspor Digital berhadiah, Trip Go ber-Escrow aman, Kamus Budaya Lokal, hingga
-                Komando SOS 24/7 lintas daerah.
+                Intip destinasi impian lengkap dengan info akses kendaraan, kondisi sinyal, dan
+                cuaca lapangan. Penasaran lebih jauh? Buka <strong>Peta Offline</strong>,{' '}
+                <strong>Panorama 360°</strong>, <strong>Paspor Digital</strong>, hingga{' '}
+                <strong>Trip Go ber-Escrow</strong> langsung di Aplikasi WISGO.
               </p>
 
-              {/* Baris Tombol Aksi Promosi */}
-              <div className="flex flex-wrap items-center gap-3 pt-1">
-                <a
-                  href="#aplikasi"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    scrollToSection('aplikasi');
-                  }}
-                  className="px-5 py-2.5 rounded-full bg-[#234B24] hover:bg-[#1B3B1C] text-white text-xs font-bold shadow-sm transition-colors inline-flex items-center gap-2"
+              {/* Pencarian Wisata Cepat (Langsung Pancing Eksplorasi di Web) */}
+              <form
+                onSubmit={handleHeroSearchSubmit}
+                className="max-w-xl bg-white rounded-full p-1.5 border border-[#234B24]/15 shadow-[0_6px_24px_rgba(35,75,36,0.08)] flex items-center gap-2"
+              >
+                <div className="flex-1 flex items-center gap-2.5 pl-3.5 min-w-0">
+                  <Search className="w-4 h-4 text-[#5A655A] shrink-0" aria-hidden="true" />
+                  <label htmlFor="hero-destination-search" className="visually-hidden">
+                    Cari destinasi wisata
+                  </label>
+                  <input
+                    id="hero-destination-search"
+                    name="q"
+                    type="search"
+                    autoComplete="off"
+                    value={heroSearchInput}
+                    onChange={(e) => setHeroSearchInput(e.target.value)}
+                    placeholder="Cari wisata: Lembah Harau, Mandeh, Pagaruyung…"
+                    className="w-full bg-transparent text-xs sm:text-sm text-[#1B1F1A] placeholder:text-[#767676] focus-visible:outline-none"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  className="px-5 py-2.5 rounded-full bg-[#234B24] hover:bg-[#1B3B1C] text-white text-xs font-extrabold transition-colors shrink-0 inline-flex items-center gap-1.5"
                 >
-                  <Smartphone className="w-3.5 h-3.5 text-[#F26B4B]" aria-hidden="true" />
-                  <span>Lihat Aplikasi WISGO</span>
-                </a>
+                  <span>Cari Wisata</span>
+                  <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              </form>
+
+              {/* Baris Tombol Aksi */}
+              <div className="flex flex-wrap items-center gap-3">
                 <a
                   href="#destinasi"
                   onClick={(e) => {
@@ -522,23 +654,26 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
                   className="px-5 py-2.5 rounded-full bg-white hover:bg-[#F6F3EC] text-[#234B24] border border-[#234B24]/15 text-xs font-bold shadow-sm transition-colors inline-flex items-center gap-2"
                 >
                   <Compass className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Jelajahi Destinasi</span>
+                  <span>Intip Destinasi Populer</span>
                 </a>
-                <button
-                  type="button"
-                  onClick={onNavigateToLogin}
-                  className="px-4 py-2.5 rounded-full text-[#234B24] hover:bg-[#234B24]/5 text-xs font-bold transition-colors inline-flex items-center gap-1.5"
+                <a
+                  href="#aplikasi"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    scrollToSection('aplikasi');
+                  }}
+                  className="px-5 py-2.5 rounded-full bg-[#F26B4B]/10 hover:bg-[#F26B4B]/18 text-[#C2410C] text-xs font-extrabold transition-colors inline-flex items-center gap-2"
                 >
-                  <LogIn className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Portal Admin</span>
-                </button>
+                  <Smartphone className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Lihat Tampilan Aplikasi</span>
+                </a>
               </div>
 
               {/* 4 Kartu Statistik Ringkas */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
                 <div className="bg-white/95 rounded-2xl p-4 border border-[#234B24]/8 shadow-[0_4px_20px_rgba(35,75,36,0.04)]">
                   <div className="text-2xl font-extrabold text-[#234B24] leading-none tabular-nums">
-                    {destinations.length}+
+                    {publicDestinations.length}+
                   </div>
                   <div className="text-[11px] font-bold text-[#1B1F1A] mt-2">
                     Destinasi Aktif
@@ -556,7 +691,7 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
                     Panorama Virtual
                   </div>
                   <div className="text-[10px] text-[#5A655A] mt-0.5">
-                    Pratinjau Imersif
+                    Tersedia di Aplikasi
                   </div>
                 </div>
 
@@ -612,7 +747,7 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
                       {activeSpotlight.name}
                     </h2>
                     <p className="text-xs text-white/85 flex items-center gap-1.5 mt-1">
-                      <MapPin className="w-3.5 h-3.5 text-[#A7F3D0] shrink-0" />
+                      <MapPin className="w-3.5 h-3.5 text-[#A7F3D0] shrink-0" aria-hidden="true" />
                       <span>
                         {activeSpotlight.city_regency} · {activeSpotlight.category}
                       </span>
@@ -657,7 +792,7 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
                         key={spot.id}
                         type="button"
                         onClick={() => setActiveSpotlightIdx(idx)}
-                        className={`px-2 py-1.5 rounded-xl text-[10px] font-bold truncate border transition ${
+                        className={`px-2 py-1.5 rounded-xl text-[10px] font-bold truncate border transition-colors ${
                           activeSpotlightIdx === idx
                             ? 'bg-[#234B24] text-white border-[#234B24]'
                             : 'bg-[#F6F3EC] text-[#4A5248] border-[#234B24]/10 hover:border-[#234B24]/30'
@@ -670,11 +805,12 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
 
                   <button
                     type="button"
-                    onClick={onNavigateToLogin}
+                    onClick={() => setSelectedTeaser(activeSpotlight)}
                     className="w-full py-3 rounded-full bg-[#234B24] hover:bg-[#1B3B1C] text-white text-xs font-extrabold shadow-sm transition-colors flex items-center justify-center gap-2"
                   >
-                    <LogIn className="w-3.5 h-3.5" />
-                    <span>Masuk Portal Admin WISGO</span>
+                    <Compass className="w-3.5 h-3.5 text-[#A7F3D0]" aria-hidden="true" />
+                    <span>Intip Detail &amp; Fitur Destinasi</span>
+                    <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
                   </button>
                 </div>
               </div>
@@ -683,19 +819,239 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
         </div>
       </section>
 
-      {/* 3. SHOWCASE APLIKASI WISATAWAN (PROMOSI APLIKASI ANDROID / iOS) */}
-      <section id="aplikasi" className="py-16 sm:py-20 bg-white/60 border-y border-[#234B24]/8">
+      {/* 3. GALERI DESTINASI INTERAKTIF (TEASER: CARI, FILTER, KLIK UNTUK INTIP → UNDUH APP) */}
+      <section id="destinasi" className="py-16 sm:py-20 bg-white/60 border-y border-[#234B24]/10">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 space-y-8">
+          <div className="max-w-2xl mx-auto text-center space-y-3">
+            <span className="text-[11px] font-extrabold tracking-widest uppercase text-[#B5892B] block">
+              Eksplorasi Destinasi Pilihan
+            </span>
+            <h2 className="font-serif text-3xl sm:text-4xl font-bold tracking-tight text-[#1E3B1F] text-balance">
+              Intip Destinasi Wisata, Cek Medannya Sebelum Berangkat
+            </h2>
+            <p className="text-xs sm:text-sm text-[#5A655A] leading-relaxed">
+              Pilih kategori atau cari lokasi incaranmu, lalu klik kartu untuk melihat pratinjau
+              singkat. Peta Offline, Panorama 360°, dan Check-In GPS terbuka penuh di Aplikasi WISGO.
+            </p>
+          </div>
+
+          {/* Filter Kategori + Input Pencarian Galeri */}
+          <div className="space-y-4">
+            <div className="max-w-md mx-auto relative">
+              <Search
+                className="w-4 h-4 text-[#5A655A] absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none"
+                aria-hidden="true"
+              />
+              <label htmlFor="gallery-destination-search" className="visually-hidden">
+                Filter destinasi berdasarkan nama atau kabupaten/kota
+              </label>
+              <input
+                id="gallery-destination-search"
+                name="gallery_q"
+                type="search"
+                autoComplete="off"
+                value={gallerySearch}
+                onChange={(e) => setGallerySearch(e.target.value)}
+                placeholder="Filter nama destinasi atau kab/kota…"
+                className="w-full h-11 pl-10 pr-10 rounded-full bg-white border border-[#234B24]/15 text-xs font-medium text-[#1B1F1A] shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#234B24]"
+              />
+              {gallerySearch && (
+                <button
+                  type="button"
+                  aria-label="Hapus pencarian destinasi"
+                  onClick={() => setGallerySearch('')}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 p-1 rounded-full text-[#5A655A] hover:bg-[#F6F3EC]"
+                >
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedCategory('Semua');
+                  setShowAllTeasers(false);
+                }}
+                className={`px-4 py-2 rounded-full text-xs font-bold border transition-colors ${
+                  selectedCategory === 'Semua'
+                    ? 'bg-[#234B24] text-white border-[#234B24] shadow-xs'
+                    : 'bg-white text-[#1E3B1F] border-[#234B24]/15 hover:border-[#234B24]/35'
+                }`}
+              >
+                <span className="tabular-nums">Semua ({publicDestinations.length})</span>
+              </button>
+              {SHOWCASE_CATEGORIES.map((cat) => {
+                const isSelected = selectedCategory === cat.name;
+                return (
+                  <button
+                    key={cat.name}
+                    type="button"
+                    onClick={() => {
+                      setSelectedCategory(cat.name);
+                      setShowAllTeasers(false);
+                    }}
+                    className={`inline-flex items-center gap-2 px-4 py-2 rounded-full border text-xs font-bold transition-colors ${
+                      isSelected
+                        ? 'bg-[#234B24] text-white border-[#234B24] shadow-xs'
+                        : 'bg-white text-[#1E3B1F] border-[#234B24]/12 hover:border-[#234B24]/35'
+                    }`}
+                  >
+                    <img
+                      src={cat.icon}
+                      alt=""
+                      width={16}
+                      height={16}
+                      className="w-4 h-4 object-contain shrink-0"
+                    />
+                    <span>{cat.name}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Grid Kartu Destinasi Interaktif (Maks 8 Teaser di Web) */}
+          {visibleTeasers.length === 0 ? (
+            <div className="p-8 rounded-3xl bg-white border border-dashed border-[#CFD8BE] text-center space-y-2">
+              <p className="text-sm font-extrabold text-[#1E3B1F]">
+                Destinasi &ldquo;{gallerySearch}&rdquo; belum ditemukan di pratinjau web
+              </p>
+              <p className="text-xs text-[#5A655A]">
+                Coba kata kunci lain, atau jelajahi seluruh daftar &amp; usulkan destinasi baru langsung di Aplikasi WISGO.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setGallerySearch('');
+                  setSelectedCategory('Semua');
+                }}
+                className="mt-2 px-4 py-2 rounded-full bg-[#234B24] text-white text-xs font-bold hover:bg-[#1B3B1C] transition-colors"
+              >
+                Tampilkan Semua Destinasi
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+              {visibleTeasers.map((spot) => (
+                <button
+                  key={spot.id}
+                  type="button"
+                  onClick={() => setSelectedTeaser(spot)}
+                  className="group text-left bg-white rounded-3xl overflow-hidden border border-[#234B24]/10 shadow-[0_8px_28px_rgba(35,75,36,0.06)] hover:shadow-[0_14px_36px_rgba(35,75,36,0.12)] transition-shadow flex flex-col"
+                >
+                  <div className="relative h-44 w-full overflow-hidden bg-[#1B3B1C]">
+                    <img
+                      src={spot.image}
+                      alt={spot.name}
+                      width={400}
+                      height={240}
+                      loading="lazy"
+                      onError={(e) => {
+                        (e.target as HTMLImageElement).src = '/assets/scenery/harau.jpg';
+                      }}
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-[#163017]/85 via-transparent to-transparent" />
+                    <span className="absolute top-3 left-3 px-2.5 py-0.5 rounded-full bg-white/95 text-[#234B24] text-[10px] font-extrabold shadow-xs">
+                      {spot.category}
+                    </span>
+                    <div className="absolute bottom-3 left-3.5 right-3.5 text-white">
+                      <div className="text-sm font-extrabold leading-tight line-clamp-1">
+                        {spot.name}
+                      </div>
+                      <div className="text-[10px] text-white/85 flex items-center gap-1 mt-0.5">
+                        <MapPin className="w-3 h-3 text-[#A7F3D0] shrink-0" aria-hidden="true" />
+                        <span className="truncate">{spot.city_regency}</span>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="p-3.5 flex-1 flex flex-col justify-between gap-2.5 w-full">
+                    <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold text-[#4A5248]">
+                      <span className="px-2 py-0.5 rounded-full bg-[#F6F3EC] border border-[#234B24]/10 truncate max-w-[140px]">
+                        {spot.vehicle}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full bg-[#EEF4EE] text-[#234B24]">
+                        {spot.signal}
+                      </span>
+                    </div>
+                    <div className="pt-2 border-t border-[#234B24]/10 flex items-center justify-between text-[11px] font-extrabold text-[#234B24]">
+                      <span>Lihat Pratinjau</span>
+                      <ArrowRight
+                        className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform"
+                        aria-hidden="true"
+                      />
+                    </div>
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
+
+          {filteredTeasers.length > 8 && (
+            <div className="flex justify-center">
+              <button
+                type="button"
+                onClick={() => setShowAllTeasers((prev) => !prev)}
+                className="px-5 py-2.5 rounded-full bg-white hover:bg-[#F6F3EC] text-[#234B24] border border-[#234B24]/20 text-xs font-extrabold shadow-xs transition-colors inline-flex items-center gap-2 tabular-nums"
+              >
+                {showAllTeasers ? (
+                  <span>Ringkas ke 8 Destinasi</span>
+                ) : (
+                  <span>Tampilkan Semua Destinasi (+{hiddenRemainingCount} lainnya)</span>
+                )}
+              </button>
+            </div>
+          )}
+
+          {/* Banner Pancingan Sisa Destinasi + Fitur Eksklusif Aplikasi */}
+          <div className="rounded-3xl bg-white border border-[#234B24]/12 p-5 sm:p-6 shadow-[0_8px_28px_rgba(35,75,36,0.06)] flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="flex items-start gap-3.5 min-w-0">
+              <div className="w-11 h-11 rounded-2xl bg-[#EEF4EE] text-[#234B24] flex items-center justify-center shrink-0">
+                <Lock className="w-5 h-5" aria-hidden="true" />
+              </div>
+              <div className="space-y-1 min-w-0">
+                <div className="text-sm font-extrabold text-[#1E3B1F]">
+                  {hiddenRemainingCount > 0
+                    ? `+${hiddenRemainingCount} Destinasi Lainnya, Peta Offline & Panorama 360° Ada di Aplikasi`
+                    : 'Buka Peta Offline, Panorama 360°, & Check-In Stempel GPS di Aplikasi WISGO'}
+                </div>
+                <p className="text-xs text-[#5A655A] leading-relaxed">
+                  Di website ini kamu baru melihat cuplikan awal. Pasang Aplikasi WISGO untuk
+                  navigasi jalur tanpa sinyal, audio budaya lokal, dan klaim stempel Paspor Digital.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                handleRequestDownloadApp(
+                  'Akses seluruh direktori destinasi, Peta Offline, Panorama 360°, dan Paspor Digital gratis di Aplikasi Wisatawan WISGO.'
+                )
+              }
+              className="px-5 py-2.5 rounded-full bg-[#234B24] hover:bg-[#1B3B1C] text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 shrink-0 shadow-sm transition-colors"
+            >
+              <Download className="w-3.5 h-3.5 text-[#A7F3D0]" aria-hidden="true" />
+              <span>Buka Lengkap di Aplikasi</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* 4. SHOWCASE APLIKASI WISATAWAN (INTERAKTIF 1:1 + KARTU UNDUH) */}
+      <section id="aplikasi" className="py-16 sm:py-20">
         <div className="max-w-6xl mx-auto px-4 sm:px-6">
           <div className="max-w-2xl mx-auto text-center space-y-3 mb-12">
             <span className="text-[11px] font-extrabold tracking-widest uppercase text-[#B5892B] block">
               Aplikasi Wisatawan WISGO
             </span>
-            <h2 className="font-serif text-3xl sm:text-4xl font-bold tracking-tight text-[#1E3B1F]">
-              Teman Perjalanan Lengkap di Genggaman Wisatawan
+            <h2 className="font-serif text-3xl sm:text-4xl font-bold tracking-tight text-[#1E3B1F] text-balance">
+              Teman Perjalanan Lengkap di Genggamanmu
             </h2>
             <p className="text-xs sm:text-sm text-[#5A655A] leading-relaxed">
-              Dirancang untuk kebutuhan nyata wisatawan di berbagai daerah Nusantara — tetap siap
-              dipakai saat sinyal melemah di pegunungan, lengkap dengan budaya lokal dan siaga darurat.
+              Klik fitur di sebelah kanan untuk melihat langsung tampilan asli di dalam Aplikasi
+              WISGO — tetap siap dipakai bahkan saat sinyal melemah di pegunungan.
             </p>
           </div>
 
@@ -705,7 +1061,7 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
               <MobileAppMockup
                 activeScreen={activeAppScreen}
                 onChangeScreen={setActiveAppScreen}
-                destinationCount={destinations.length || 28}
+                destinationCount={publicDestinations.length || 28}
               />
             </div>
 
@@ -728,7 +1084,7 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
                     >
                       <div className="flex items-center justify-between gap-2">
                         <div
-                          className={`w-9 h-9 rounded-xl flex items-center justify-center transition ${
+                          className={`w-9 h-9 rounded-xl flex items-center justify-center transition-colors ${
                             isActiveCard
                               ? 'bg-[#234B24] text-white'
                               : 'bg-[#EEF4EE] text-[#234B24]'
@@ -737,7 +1093,7 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
                           <IconComp className="w-4 h-4" />
                         </div>
                         <span
-                          className={`px-2 py-0.5 rounded-full text-[9.5px] font-extrabold transition ${
+                          className={`px-2 py-0.5 rounded-full text-[9.5px] font-extrabold transition-colors ${
                             isActiveCard
                               ? 'bg-[#234B24] text-white'
                               : 'bg-[#F6F3EC] text-[#5A655A]'
@@ -758,10 +1114,13 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
               </div>
 
               {/* Kartu Unduh Aplikasi */}
-              <div className="p-5 rounded-3xl bg-[#234B24] text-white flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-[0_12px_32px_rgba(35,75,36,0.16)]">
+              <div
+                id="unduh-aplikasi"
+                className="p-5 sm:p-6 rounded-3xl bg-[#234B24] text-white flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-[0_12px_32px_rgba(35,75,36,0.16)]"
+              >
                 <div className="space-y-1">
                   <div className="inline-flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wider text-[#A7F3D0]">
-                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>Gratis untuk Wisatawan Nusantara &amp; Mancanegara</span>
                   </div>
                   <div className="text-base font-extrabold">
@@ -776,19 +1135,23 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
                     type="button"
                     onClick={() =>
                       setDownloadNotice(
-                        'Paket rilis Android WISGO tersedia melalui kanal distribusi resmi tim WISGO & mitra Dinas Pariwisata.'
+                        'Paket rilis Android WISGO tersedia gratis melalui kanal distribusi resmi tim WISGO & mitra pariwisata setempat.'
                       )
                     }
-                    className="px-4 py-2.5 rounded-full bg-white hover:bg-[#F6F3EC] text-[#234B24] text-xs font-extrabold inline-flex items-center gap-1.5 shadow-sm transition"
+                    className="px-5 py-2.5 rounded-full bg-white hover:bg-[#F6F3EC] text-[#234B24] text-xs font-extrabold inline-flex items-center gap-1.5 shadow-sm transition-colors"
                   >
-                    <Download className="w-3.5 h-3.5" />
+                    <Download className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>Unduh Android</span>
                   </button>
                 </div>
               </div>
 
               {downloadNotice && (
-                <div className="p-3.5 rounded-2xl bg-[#EEF4EE] border border-[#234B24]/20 text-xs text-[#1E3B1F] flex items-center justify-between gap-3">
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="p-3.5 rounded-2xl bg-[#EEF4EE] border border-[#234B24]/20 text-xs text-[#1E3B1F] flex items-center justify-between gap-3"
+                >
                   <span>{downloadNotice}</span>
                   <button
                     type="button"
@@ -804,83 +1167,19 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
         </div>
       </section>
 
-      {/* 4. GALERI DESTINASI PILIHAN & 7 KATEGORI WISATA */}
-      <section id="destinasi" className="py-16 sm:py-20">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 space-y-10">
-          <div className="max-w-2xl mx-auto text-center space-y-3">
-            <span className="text-[11px] font-extrabold tracking-widest uppercase text-[#B5892B] block">
-              Eksplorasi Destinasi Pilihan
-            </span>
-            <h2 className="font-serif text-3xl sm:text-4xl font-bold tracking-tight text-[#1E3B1F]">
-              7 Kategori Wisata, Dari Puncak Gunung Hingga Desa Budaya
-            </h2>
-            <p className="text-xs sm:text-sm text-[#5A655A] leading-relaxed">
-              Setiap destinasi dikurasi bersama indikator medan lapangan yang jujur agar wisatawan
-              selalu siap sebelum melangkah.
-            </p>
-          </div>
-
-          {/* 7 Kategori Chip */}
-          <div className="flex flex-wrap items-center justify-center gap-2.5">
-            {SHOWCASE_CATEGORIES.map((cat) => (
-              <div
-                key={cat.name}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white border border-[#234B24]/10 shadow-xs text-xs font-bold text-[#1E3B1F]"
-              >
-                <img src={cat.icon} alt="" className="w-4 h-4 object-contain shrink-0" />
-                <span>{cat.name}</span>
-              </div>
-            ))}
-          </div>
-
-          {/* 4 Kartu Foto Asli Sumbar */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-            {FEATURED_GALLERY.map((spot) => (
-              <div
-                key={spot.name}
-                className="group bg-white rounded-3xl overflow-hidden border border-[#234B24]/10 shadow-[0_8px_28px_rgba(35,75,36,0.06)] hover:shadow-[0_14px_36px_rgba(35,75,36,0.12)] transition-shadow"
-              >
-                <div className="relative h-48 overflow-hidden">
-                  <img
-                    src={spot.image}
-                    alt={spot.name}
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-t from-[#163017]/80 via-transparent to-transparent" />
-                  <span className="absolute top-3 left-3 px-2.5 py-0.5 rounded-full bg-white/95 text-[#234B24] text-[10px] font-extrabold shadow-xs">
-                    {spot.category}
-                  </span>
-                  <div className="absolute bottom-3 left-3.5 right-3.5 text-white">
-                    <div className="text-sm font-extrabold leading-tight">{spot.name}</div>
-                    <div className="text-[10px] text-white/85 flex items-center gap-1 mt-0.5">
-                      <MapPin className="w-3 h-3 text-[#A7F3D0]" />
-                      <span>{spot.region}</span>
-                    </div>
-                  </div>
-                </div>
-                <div className="px-4 py-3 flex items-center justify-between text-[11px] font-bold text-[#234B24]">
-                  <span>{spot.tag}</span>
-                  <Sparkles className="w-3.5 h-3.5 text-[#B5892B] shrink-0" />
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* 5. FITUR INTI EKOSISTEM WISGO (Grid 3x2) */}
+      {/* 5. FITUR INTI APLIKASI WISGO (Grid 3x2) */}
       <section id="tentang" className="py-14 sm:py-16">
         <div className="max-w-6xl mx-auto px-4 sm:px-6">
           <div className="max-w-2xl mx-auto text-center space-y-3 mb-12">
             <span className="text-[11px] font-extrabold tracking-widest uppercase text-[#B5892B] block">
-              Ekosistem Terintegrasi
+              Kenapa Memilih WISGO?
             </span>
-            <h2 className="font-serif text-3xl sm:text-4xl font-bold tracking-tight text-[#1E3B1F]">
-              Apa yang Bisa Dilakukan di WISGO?
+            <h2 className="font-serif text-3xl sm:text-4xl font-bold tracking-tight text-[#1E3B1F] text-balance">
+              Semua Kebutuhan Perjalanan dalam Satu Aplikasi
             </h2>
             <p className="text-xs sm:text-sm text-[#5A655A] leading-relaxed">
-              WISGO menyatukan pengalaman wisatawan di lapangan dan pengawasan Dinas Pariwisata
-              dalam satu platform digital yang transparan, aman, dan real-time.
+              Dari riset lokasi, navigasi tanpa sinyal, budaya lokal, sampai keamanan darurat —
+              semua dirancang agar perjalananmu lebih tenang dan bermakna.
             </p>
           </div>
 
@@ -896,6 +1195,8 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
                   <img
                     src={feature.icon}
                     alt=""
+                    width={28}
+                    height={28}
                     className="w-full h-full object-contain"
                   />
                 </div>
@@ -913,23 +1214,89 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
         </div>
       </section>
 
-      {/* 6. SOROTAN LAYANAN: TRIP GO TERVERIFIKASI (3 Pilar) */}
+      {/* 6. SOROTAN LAYANAN: TRIP GO TERVERIFIKASI + TEASER JADWAL POPULER */}
       <section id="trip-go" className="py-14 sm:py-16">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 space-y-8">
           <div className="max-w-2xl mx-auto text-center space-y-2.5">
             <span className="text-[11px] font-extrabold tracking-widest uppercase text-[#B5892B] block">
               Layanan Open Trip Resmi
             </span>
-            <h2 className="font-serif text-2xl sm:text-3xl font-bold text-[#1E3B1F]">
+            <h2 className="font-serif text-2xl sm:text-3xl font-bold text-[#1E3B1F] text-balance">
               Trip Go Aman dengan KYC, Escrow &amp; Kontak Darurat
             </h2>
+            <p className="text-xs sm:text-sm text-[#5A655A] leading-relaxed">
+              Intip beberapa agenda open trip favorit di bawah ini — pendaftaran kursi, pembayaran
+              Escrow, e-Tiket QR, dan Grup Chat peserta tersedia langsung di Aplikasi WISGO.
+            </p>
           </div>
 
+          {/* 3 Kartu Cuplikan Jadwal Trip Go Populer (Teaser Read-Only) */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+            {TRIP_GO_TEASERS.map((trip) => (
+              <div
+                key={trip.id}
+                className="bg-white rounded-3xl overflow-hidden border border-[#234B24]/10 shadow-[0_6px_24px_rgba(35,75,36,0.06)] flex flex-col justify-between"
+              >
+                <div>
+                  <div className="relative h-40 overflow-hidden bg-[#1B3B1C]">
+                    <img
+                      src={trip.image}
+                      alt={trip.title}
+                      width={480}
+                      height={240}
+                      loading="lazy"
+                      className="w-full h-full object-cover"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-[#163017]/80 via-transparent to-transparent" />
+                    <span className="absolute top-3 left-3 px-2.5 py-0.5 rounded-full bg-[#234B24]/90 text-[#A7F3D0] text-[10px] font-extrabold">
+                      {trip.tag}
+                    </span>
+                    <span className="absolute bottom-3 left-3.5 text-white text-xs font-extrabold">
+                      {trip.region}
+                    </span>
+                  </div>
+                  <div className="p-5 space-y-2.5">
+                    <h3 className="text-sm font-extrabold text-[#1E3B1F] leading-snug">
+                      {trip.title}
+                    </h3>
+                    <div className="flex flex-wrap items-center gap-3 text-[11px] text-[#5A655A]">
+                      <span className="inline-flex items-center gap-1">
+                        <Calendar className="w-3.5 h-3.5 text-[#234B24]" aria-hidden="true" />
+                        <span>{trip.schedule}</span>
+                      </span>
+                      <span className="inline-flex items-center gap-1 font-bold text-[#C2410C]">
+                        <Users className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>{trip.seatsLabel}</span>
+                      </span>
+                    </div>
+                  </div>
+                </div>
+                <div className="px-5 pb-5 pt-2 border-t border-[#234B24]/8 flex items-center justify-between gap-2">
+                  <span className="text-xs font-extrabold text-[#234B24] tabular-nums">
+                    {trip.priceLabel}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleRequestDownloadApp(
+                        `Ingin gabung "${trip.title}"? Pesan kursi dengan perlindungan dana Escrow & e-Tiket QR di Aplikasi WISGO.`
+                      )
+                    }
+                    className="px-3.5 py-1.5 rounded-full bg-[#EEF4EE] hover:bg-[#234B24] text-[#234B24] hover:text-white text-[11px] font-extrabold transition-colors"
+                  >
+                    Pesan di App →
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* 3 Pilar Perlindungan Trip Go */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
             <div className="bg-white rounded-2xl p-7 border border-[#234B24]/8 shadow-[0_6px_24px_rgba(35,75,36,0.05)] space-y-4">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-xl bg-[#EEF4EE] text-[#234B24] flex items-center justify-center shrink-0">
-                  <ShieldCheck className="w-5 h-5" />
+                  <ShieldCheck className="w-5 h-5" aria-hidden="true" />
                 </div>
                 <div>
                   <h3 className="text-sm font-extrabold text-[#1E3B1F]">
@@ -950,7 +1317,7 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
             <div className="bg-white rounded-2xl p-7 border border-[#234B24]/8 shadow-[0_6px_24px_rgba(35,75,36,0.05)] space-y-4">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-xl bg-[#F8F3E6] text-[#B5892B] flex items-center justify-center shrink-0">
-                  <Ticket className="w-5 h-5" />
+                  <Ticket className="w-5 h-5" aria-hidden="true" />
                 </div>
                 <div>
                   <h3 className="text-sm font-extrabold text-[#1E3B1F]">
@@ -970,7 +1337,7 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
             <div className="bg-white rounded-2xl p-7 border border-[#234B24]/8 shadow-[0_6px_24px_rgba(35,75,36,0.05)] space-y-4">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-xl bg-[#FBF0EC] text-[#D95637] flex items-center justify-center shrink-0">
-                  <PhoneCall className="w-5 h-5" />
+                  <PhoneCall className="w-5 h-5" aria-hidden="true" />
                 </div>
                 <div>
                   <h3 className="text-sm font-extrabold text-[#1E3B1F]">
@@ -990,18 +1357,19 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
         </div>
       </section>
 
-      {/* 7. PANDUAN PENGGUNAAN WISGO */}
+      {/* 7. PANDUAN PENGGUNAAN WISGO (WISATAWAN & KONTRIBUTOR) */}
       <section id="panduan" className="py-14 sm:py-16">
         <div className="max-w-6xl mx-auto px-4 sm:px-6">
           <div className="max-w-2xl mx-auto text-center space-y-3 mb-8">
             <span className="text-[11px] font-extrabold tracking-widest uppercase text-[#B5892B] block">
               Panduan Penggunaan
             </span>
-            <h2 className="font-serif text-2xl sm:text-3xl font-bold text-[#1E3B1F]">
-              Langkah Cepat Menggunakan WISGO
+            <h2 className="font-serif text-2xl sm:text-3xl font-bold text-[#1E3B1F] text-balance">
+              Langkah Cepat Mulai Petualanganmu
             </h2>
             <p className="text-xs sm:text-sm text-[#5A655A] leading-relaxed">
-              Alur ringkas untuk wisatawan di lapangan dan admin pengelola pariwisata di berbagai daerah.
+              Dari riset destinasi di website hingga eksplorasi penuh &amp; berbagi rekomendasi di
+              Aplikasi WISGO.
             </p>
           </div>
 
@@ -1020,14 +1388,14 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => setGuideTab('admin')}
+                onClick={() => setGuideTab('kontributor')}
                 className={`px-5 py-2 rounded-full text-xs font-bold transition-colors ${
-                  guideTab === 'admin'
+                  guideTab === 'kontributor'
                     ? 'bg-[#234B24] text-white shadow-sm'
                     : 'text-[#4A5248] hover:text-[#234B24]'
                 }`}
               >
-                Untuk Admin &amp; Operator
+                Untuk Kontributor &amp; Trip Go
               </button>
             </div>
           </div>
@@ -1062,7 +1430,7 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
             <span className="text-[11px] font-extrabold tracking-widest uppercase text-[#B5892B] block">
               Pertanyaan Umum
             </span>
-            <h2 className="font-serif text-2xl sm:text-3xl font-bold text-[#1E3B1F]">
+            <h2 className="font-serif text-2xl sm:text-3xl font-bold text-[#1E3B1F] text-balance">
               Pertanyaan yang Sering Diajukan
             </h2>
           </div>
@@ -1083,9 +1451,9 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
                   >
                     <span>{item.question}</span>
                     {isOpen ? (
-                      <Minus className="w-4 h-4 text-[#B5892B] shrink-0" />
+                      <Minus className="w-4 h-4 text-[#B5892B] shrink-0" aria-hidden="true" />
                     ) : (
-                      <Plus className="w-4 h-4 text-[#B5892B] shrink-0" />
+                      <Plus className="w-4 h-4 text-[#B5892B] shrink-0" aria-hidden="true" />
                     )}
                   </button>
                   {isOpen && (
@@ -1100,41 +1468,41 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
         </div>
       </section>
 
-      {/* 9. DARK FOREST GREEN CTA BANNER + FOOTER */}
+      {/* 9. DARK FOREST GREEN CTA BANNER + FOOTER (100% WISATAWAN — 0 LINK ADMIN) */}
       <section className="pt-6 pb-12 sm:pb-16">
         <div className="max-w-5xl mx-auto px-4 sm:px-6">
           <div className="rounded-3xl bg-gradient-to-r from-[#1A381B] via-[#234B24] to-[#2B592C] text-white px-6 py-12 sm:px-12 sm:py-14 text-center space-y-4 shadow-[0_14px_36px_rgba(35,75,36,0.18)]">
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 text-[#A7F3D0] text-[10px] font-extrabold uppercase tracking-wider">
-              <Sparkles className="w-3 h-3" />
-              <span>Wisatawan &amp; Pengelola Pariwisata</span>
+              <Sparkles className="w-3 h-3" aria-hidden="true" />
+              <span>Gratis untuk Wisatawan</span>
             </span>
-            <h2 className="font-serif text-2xl sm:text-3xl font-bold tracking-tight text-white">
-              Mulai Petualangan &amp; Kelola Wisata Cerdas Bersama WISGO
+            <h2 className="font-serif text-2xl sm:text-3xl font-bold tracking-tight text-white text-balance">
+              Sudah Ketemu Tujuan Liburanmu? Lanjutkan di Aplikasi WISGO
             </h2>
             <p className="text-xs sm:text-sm text-white/80 max-w-xl mx-auto leading-relaxed">
-              Jelajahi destinasi Nusantara lewat Aplikasi WISGO atau masuk ke Portal Command
-              Center untuk mengelola direktori, Trip Go, Challenge GPS, dan tanggap darurat SOS.
+              Buka Peta Offline tanpa sinyal, Panorama 360°, Paspor Digital berhadiah, Kamus Audio
+              Bahasa Daerah, hingga Trip Go ber-Escrow aman langsung dari ponselmu.
             </p>
             <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
-              <a
-                href="#aplikasi"
-                onClick={(e) => {
-                  e.preventDefault();
-                  scrollToSection('aplikasi');
-                }}
-                className="px-6 py-3 rounded-full bg-[#F26B4B] hover:bg-[#D95637] text-white text-xs font-extrabold shadow-sm transition-colors inline-flex items-center gap-2"
-              >
-                <Smartphone className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Coba Aplikasi Wisatawan</span>
-              </a>
               <button
                 type="button"
-                onClick={onNavigateToLogin}
+                onClick={() => handleRequestDownloadApp()}
+                className="px-6 py-3 rounded-full bg-[#F26B4B] hover:bg-[#D95637] text-white text-xs font-extrabold shadow-sm transition-colors inline-flex items-center gap-2"
+              >
+                <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Unduh Aplikasi WISGO</span>
+              </button>
+              <a
+                href="#destinasi"
+                onClick={(e) => {
+                  e.preventDefault();
+                  scrollToSection('destinasi');
+                }}
                 className="px-6 py-3 rounded-full bg-white hover:bg-[#F6F3EC] text-[#234B24] text-xs font-extrabold shadow-sm transition-colors inline-flex items-center gap-2"
               >
-                <LogIn className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Masuk Portal Admin</span>
-              </button>
+                <Compass className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Cari Destinasi Lain</span>
+              </a>
             </div>
           </div>
 
@@ -1156,27 +1524,46 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center justify-center gap-5 font-semibold">
-              <button
-                type="button"
-                onClick={() => scrollToSection('aplikasi')}
-                className="hover:text-[#234B24] transition-colors"
-              >
-                Aplikasi WISGO
-              </button>
-              <button
-                type="button"
-                onClick={() => scrollToSection('destinasi')}
+              <a
+                href="#destinasi"
+                onClick={(e) => {
+                  e.preventDefault();
+                  scrollToSection('destinasi');
+                }}
                 className="hover:text-[#234B24] transition-colors"
               >
                 Destinasi
-              </button>
-              <button
-                type="button"
-                onClick={onNavigateToLogin}
+              </a>
+              <a
+                href="#aplikasi"
+                onClick={(e) => {
+                  e.preventDefault();
+                  scrollToSection('aplikasi');
+                }}
                 className="hover:text-[#234B24] transition-colors"
               >
-                Portal Admin
-              </button>
+                Aplikasi WISGO
+              </a>
+              <a
+                href="#trip-go"
+                onClick={(e) => {
+                  e.preventDefault();
+                  scrollToSection('trip-go');
+                }}
+                className="hover:text-[#234B24] transition-colors"
+              >
+                Trip Go
+              </a>
+              <a
+                href="#faq"
+                onClick={(e) => {
+                  e.preventDefault();
+                  scrollToSection('faq');
+                }}
+                className="hover:text-[#234B24] transition-colors"
+              >
+                FAQ
+              </a>
               <a href="tel:112" className="text-[#D95637] hover:underline">
                 Darurat 112
               </a>
@@ -1194,6 +1581,13 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
       >
         <ArrowUp className="w-4 h-4" aria-hidden="true" />
       </button>
+
+      {/* Modal Pratinjau Destinasi (Teaser Web → Unduh Aplikasi) */}
+      <PublicDestinationTeaserModal
+        destination={selectedTeaser}
+        onClose={() => setSelectedTeaser(null)}
+        onRequestDownloadApp={handleRequestDownloadApp}
+      />
     </div>
   );
 };

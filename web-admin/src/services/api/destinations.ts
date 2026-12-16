@@ -824,12 +824,9 @@ export async function deleteDestinationScene(
   sceneId: string
 ): Promise<Destination[]> {
   void _destId;
+  // Catatan integrasi BE-1: endpoint DELETE /api/v1/admin/scenes-360/:sceneId belum tersedia di server
+  // (hanya ada DELETE /scenes-360/hotspots/:id untuk hotspot), jadi jangan tembak endpoint hotspot.
   Studio360Repo.deleteScene(sceneId);
-  try {
-    await apiClient.delete(`/scenes-360/hotspots/${encodeURIComponent(sceneId)}`);
-  } catch {
-    // Fallback localStorage V3 aktif
-  }
   return DestinationsRepo.getAll();
 }
 

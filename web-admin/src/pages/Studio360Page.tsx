@@ -28,6 +28,28 @@ interface Studio360PageProps {
 }
 
 const FALLBACK_PANORAMA = '/assets/synced/panorama_sumbar_default.jpg';
+const MIN_ZOOM = 1.0;
+const MAX_ZOOM = 2.2;
+const ZOOM_STEP = 0.2;
+const MIN_PITCH = -22;
+const MAX_PITCH = 22;
+
+const normalizeYaw = (yaw: number): number =>
+  ((((yaw + 180) % 360) + 360) % 360) - 180;
+
+const clampPitch = (pitch: number): number =>
+  Math.max(MIN_PITCH, Math.min(MAX_PITCH, pitch));
+
+const clampZoom = (zoom: number): number =>
+  Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Number(zoom.toFixed(1))));
+
+const getSceneTypeLabel = (sceneType?: 'aerial' | 'ground'): string =>
+  sceneType === 'ground' ? 'Ground' : 'Aerial';
+
+const destinationNameCollator = new Intl.Collator('id', {
+  numeric: true,
+  sensitivity: 'base',
+});
 
 export const Studio360Page: React.FC<Studio360PageProps> = ({
   destinations,
@@ -36,7 +58,11 @@ export const Studio360Page: React.FC<Studio360PageProps> = ({
   initialDestId,
 }) => {
   const destSelectId = useId();
-  const activeTab = 'panorama' as const;
+  const modalTitleId = useId();
+  const sceneTitleInputId = useId();
+  const sceneTypeSelectId = useId();
+  const sceneYawInputId = useId();
+  const scenePitchInputId = useId();
   const [selectedDestId, setSelectedDestId] = useState<string>(
     initialDestId || destinations[0]?.id || 'dest-001'
   );
@@ -45,9 +71,21 @@ export const Studio360Page: React.FC<Studio360PageProps> = ({
     if (initialDestId) setSelectedDestId(initialDestId);
   }, [initialDestId]);
 
+  const sortedDestinationGroups = useMemo(() => {
+    const sorted = [...destinations].sort((a, b) =>
+      destinationNameCollator.compare(a.name, b.name)
+    );
+    const withScenes = sorted.filter((d) => (d.scenes_360?.length || 0) > 0);
+    const withoutScenes = sorted.filter((d) => (d.scenes_360?.length || 0) === 0);
+    return { withScenes, withoutScenes, totalWithScenes: withScenes.length };
+  }, [destinations]);
+
   const selectedDestination = useMemo(
-    () => destinations.find((d) => d.id === selectedDestId) || destinations[0],
-    [destinations, selectedDestId]
+    () =>
+      destinations.find((d) => d.id === selectedDestId) ||
+      sortedDestinationGroups.withScenes[0] ||
+      destinations[0],
+    [destinations, selectedDestId, sortedDestinationGroups.withScenes]
   );
 
   const currentScenes: PanoramaScene[] = selectedDestination?.scenes_360 || [];
@@ -68,22 +106,39 @@ export const Studio360Page: React.FC<Studio360PageProps> = ({
   // ============================================================================
   const [cameraYaw, setCameraYaw] = useState<number>(activeScene?.initial_yaw || 0);
   const [cameraPitch, setCameraPitch] = useState<number>(activeScene?.initial_pitch || 0);
-  const [zoomLevel, setZoomLevel] = useState<number>(1.0);
+  const [zoomLevel, setZoomLevel] = useState<number>(MIN_ZOOM);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
+  const [isPanoramaLoading, setIsPanoramaLoading] = useState<boolean>(false);
+  const [imageVersion, setImageVersion] = useState<number>(0);
+  const [isSavingCamera, setIsSavingCamera] = useState<boolean>(false);
 
   const canvasContainerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const loadedImageRef = useRef<HTMLImageElement | null>(null);
   const isDraggingRef = useRef(false);
-  const lastMousePosRef = useRef({ x: 0, y: 0 });
+  const activePointerIdRef = useRef<number | null>(null);
+  const lastPointerPosRef = useRef({ x: 0, y: 0 });
 
-  // Scene CRUD Modal
+  // Scene CRUD Modal (native <dialog>)
+  const sceneDialogRef = useRef<HTMLDialogElement>(null);
   const [isSceneModalOpen, setIsSceneModalOpen] = useState(false);
+  const [isSavingScene, setIsSavingScene] = useState(false);
   const [editingScene, setEditingScene] = useState<PanoramaScene | null>(null);
   const [sceneTitle, setSceneTitle] = useState('');
   const [sceneType, setSceneType] = useState<'aerial' | 'ground'>('aerial');
   const [sceneUrl, setSceneUrl] = useState('');
   const [scenePitch, setScenePitch] = useState(0);
   const [sceneYaw, setSceneYaw] = useState(0);
+
+  useEffect(() => {
+    const dialog = sceneDialogRef.current;
+    if (!dialog) return;
+    if (isSceneModalOpen && !dialog.open) {
+      dialog.showModal();
+    } else if (!isSceneModalOpen && dialog.open) {
+      dialog.close();
+    }
+  }, [isSceneModalOpen]);
 
   useEffect(() => {
     if (activeScene) {
@@ -93,110 +148,194 @@ export const Studio360Page: React.FC<Studio360PageProps> = ({
     }
   }, [activeScene?.id]);
 
-  // Render Pure Panorama onto HTML5 Canvas (Zero Floating Pins)
   useEffect(() => {
-    if (activeTab !== 'panorama') return;
+    if (!isFullscreen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setIsFullscreen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isFullscreen]);
+
+  // 1) Muat & cache Image hanya saat URL panorama berubah (bukan setiap frame drag)
+  useEffect(() => {
+    let cancelled = false;
+    const targetUrl = activeScene?.panorama_url || FALLBACK_PANORAMA;
+    setIsPanoramaLoading(true);
+
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      if (cancelled) return;
+      loadedImageRef.current = img;
+      setIsPanoramaLoading(false);
+      setImageVersion((v) => v + 1);
+    };
+    img.onerror = () => {
+      if (cancelled) return;
+      if (!img.src.endsWith(FALLBACK_PANORAMA)) {
+        img.src = FALLBACK_PANORAMA;
+      } else {
+        setIsPanoramaLoading(false);
+      }
+    };
+    img.src = targetUrl;
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeScene?.panorama_url]);
+
+  // 2) Gambar ulang canvas secara ringan via requestAnimationFrame saat kamera berubah
+  useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    const img = loadedImageRef.current;
+    if (!canvas || !img || !img.complete || img.naturalWidth <= 0) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    let cancelled = false;
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onerror = () => {
-      if (!img.src.endsWith(FALLBACK_PANORAMA)) {
-        img.src = FALLBACK_PANORAMA;
-      }
-    };
-    img.src = activeScene?.panorama_url || FALLBACK_PANORAMA;
-
-    const drawFrame = () => {
-      if (cancelled) return;
+    const rafId = window.requestAnimationFrame(() => {
       const width = canvas.width;
       const height = canvas.height;
       ctx.clearRect(0, 0, width, height);
 
-      if (img.complete && img.naturalWidth > 0) {
-        // Seamless mirrored 360° tiling (selaras Mobile virtual_tour_360_screen.dart — bebas garis sambungan tengah)
-        const zoom = Math.max(1.0, Math.min(2.2, zoomLevel));
-        const tileH = Math.round(height * 1.18 * zoom);
-        const imgAspect = img.naturalWidth / Math.max(1, img.naturalHeight);
-        const tileW = Math.max(width, Math.round(tileH * imgAspect));
-        const cycleW = tileW * 2; // 1 normal + 1 mirrored = 360° seamless loop
+      // Seamless mirrored 360° tiling (selaras Mobile virtual_tour_360_screen.dart)
+      const zoom = clampZoom(zoomLevel);
+      const tileH = Math.round(height * 1.18 * zoom);
+      const imgAspect = img.naturalWidth / Math.max(1, img.naturalHeight);
+      const tileW = Math.max(width, Math.round(tileH * imgAspect));
+      const cycleW = tileW * 2;
 
-        const normYaw = ((cameraYaw % 360) + 360) % 360;
-        const offsetX = (normYaw / 360) * cycleW;
+      const normYaw = ((cameraYaw % 360) + 360) % 360;
+      const offsetX = (normYaw / 360) * cycleW;
 
-        const clampedPitch = Math.max(-22, Math.min(22, cameraPitch));
-        const maxShiftY = Math.max(0, (tileH - height) / 2);
-        const drawY = -maxShiftY + (clampedPitch / 22) * maxShiftY;
+      const clampedPitchVal = clampPitch(cameraPitch);
+      const maxShiftY = Math.max(0, (tileH - height) / 2);
+      const drawY = -maxShiftY + (clampedPitchVal / MAX_PITCH) * maxShiftY;
 
-        const startIdx = Math.floor(offsetX / tileW) - 1;
-        for (let i = startIdx; i <= startIdx + 3; i++) {
-          const drawX = i * tileW - offsetX;
-          if (drawX + tileW < 0 || drawX > width) continue;
-          const isMirrored = Math.abs(i) % 2 === 1;
-          ctx.save();
-          if (isMirrored) {
-            ctx.translate(drawX + tileW, drawY);
-            ctx.scale(-1, 1);
-            ctx.drawImage(img, 0, 0, tileW, tileH);
-          } else {
-            ctx.drawImage(img, drawX, drawY, tileW, tileH);
-          }
-          ctx.restore();
+      const startIdx = Math.floor(offsetX / tileW) - 1;
+      for (let i = startIdx; i <= startIdx + 3; i++) {
+        const drawX = i * tileW - offsetX;
+        if (drawX + tileW < 0 || drawX > width) continue;
+        const isMirrored = Math.abs(i) % 2 === 1;
+        ctx.save();
+        if (isMirrored) {
+          ctx.translate(drawX + tileW, drawY);
+          ctx.scale(-1, 1);
+          ctx.drawImage(img, 0, 0, tileW, tileH);
+        } else {
+          ctx.drawImage(img, drawX, drawY, tileW, tileH);
         }
+        ctx.restore();
       }
-    };
+    });
 
-    img.onload = drawFrame;
-    drawFrame();
-    return () => {
-      cancelled = true;
-    };
-  }, [activeTab, activeScene?.panorama_url, cameraYaw, cameraPitch, zoomLevel]);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [cameraYaw, cameraPitch, zoomLevel, imageVersion]);
 
-  const handleMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
+  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
     isDraggingRef.current = true;
-    lastMousePosRef.current = { x: e.clientX, y: e.clientY };
+    activePointerIdRef.current = e.pointerId;
+    lastPointerPosRef.current = { x: e.clientX, y: e.clientY };
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore if capture is unsupported
+    }
   };
 
-  const handleMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    if (!isDraggingRef.current) return;
-    const dx = e.clientX - lastMousePosRef.current.x;
-    const dy = e.clientY - lastMousePosRef.current.y;
-    lastMousePosRef.current = { x: e.clientX, y: e.clientY };
+  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!isDraggingRef.current || activePointerIdRef.current !== e.pointerId) return;
+    const dx = e.clientX - lastPointerPosRef.current.x;
+    const dy = e.clientY - lastPointerPosRef.current.y;
+    lastPointerPosRef.current = { x: e.clientX, y: e.clientY };
     const sensitivity = 0.25 / zoomLevel;
 
-    setCameraYaw((prev) => {
-      const next = prev - dx * sensitivity;
-      return ((((next + 180) % 360) + 360) % 360) - 180;
-    });
-    setCameraPitch((prev) => Math.max(-22, Math.min(22, prev + dy * sensitivity)));
+    setCameraYaw((prev) => normalizeYaw(prev - dx * sensitivity));
+    setCameraPitch((prev) => clampPitch(prev + dy * sensitivity));
   };
 
-  const handleMouseUp = () => {
-    isDraggingRef.current = false;
+  const handlePointerEnd = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (activePointerIdRef.current === e.pointerId) {
+      try {
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+          e.currentTarget.releasePointerCapture(e.pointerId);
+        }
+      } catch {
+        // ignore
+      }
+      isDraggingRef.current = false;
+      activePointerIdRef.current = null;
+    }
   };
+
+  const handleCanvasKeyDown = (e: React.KeyboardEvent<HTMLCanvasElement>) => {
+    const stepYaw = 8;
+    const stepPitch = 4;
+    if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      setCameraYaw((prev) => normalizeYaw(prev - stepYaw));
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      setCameraYaw((prev) => normalizeYaw(prev + stepYaw));
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setCameraPitch((prev) => clampPitch(prev + stepPitch));
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setCameraPitch((prev) => clampPitch(prev - stepPitch));
+    } else if (e.key === '+' || e.key === '=') {
+      e.preventDefault();
+      setZoomLevel((z) => clampZoom(z + ZOOM_STEP));
+    } else if (e.key === '-' || e.key === '_') {
+      e.preventDefault();
+      setZoomLevel((z) => clampZoom(z - ZOOM_STEP));
+    } else if (e.key === '0') {
+      e.preventDefault();
+      setCameraYaw(activeScene?.initial_yaw || 0);
+      setCameraPitch(activeScene?.initial_pitch || 0);
+      setZoomLevel(MIN_ZOOM);
+    }
+  };
+
+  const savedYaw = Math.round(activeScene?.initial_yaw || 0);
+  const savedPitch = Math.round(activeScene?.initial_pitch || 0);
+  const currentYawRounded = Math.round(cameraYaw);
+  const currentPitchRounded = Math.round(cameraPitch);
+  const hasUnsavedCameraAngle = Boolean(
+    activeScene &&
+      (currentYawRounded !== savedYaw || currentPitchRounded !== savedPitch)
+  );
+  const isAtDefaultView =
+    currentYawRounded === savedYaw &&
+    currentPitchRounded === savedPitch &&
+    zoomLevel === MIN_ZOOM;
 
   const handleSaveDefaultCamera = async () => {
-    if (!selectedDestination || !activeScene) return;
-    const updated = await saveDestinationScene(selectedDestination.id, {
-      ...activeScene,
-      initial_yaw: Math.round(cameraYaw),
-      initial_pitch: Math.round(cameraPitch),
-    });
-    onUpdateDestinations(updated);
-    showToast(
-      `Sudut pandang default tersimpan: Yaw ${Math.round(cameraYaw)}°, Pitch ${Math.round(cameraPitch)}°.`,
-      'success'
-    );
+    if (!selectedDestination || !activeScene || isSavingCamera) return;
+    setIsSavingCamera(true);
+    try {
+      const updated = await saveDestinationScene(selectedDestination.id, {
+        ...activeScene,
+        initial_yaw: currentYawRounded,
+        initial_pitch: currentPitchRounded,
+      });
+      onUpdateDestinations(updated);
+      showToast(
+        `Sudut pandang awal tersimpan: Yaw ${currentYawRounded}°, Pitch ${currentPitchRounded}°.`,
+        'success'
+      );
+    } finally {
+      setIsSavingCamera(false);
+    }
   };
 
   const handleSaveSceneSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedDestination) return;
+    if (!selectedDestination || isSavingScene) return;
     if (!sceneTitle.trim()) {
       showToast('Judul scene panorama wajib diisi.', 'warning');
       return;
@@ -211,22 +350,27 @@ export const Studio360Page: React.FC<Studio360PageProps> = ({
       image_resolution: '4K Equirectangular Panorama',
       panorama_url: sceneUrl.trim() || FALLBACK_PANORAMA,
       upload_format: 'equirectangular',
-      initial_pitch: Number(scenePitch),
-      initial_yaw: Number(sceneYaw),
+      initial_pitch: Math.round(clampPitch(Number(scenePitch) || 0)),
+      initial_yaw: Math.round(normalizeYaw(Number(sceneYaw) || 0)),
       is_default_scene: editingScene ? editingScene.is_default_scene : currentScenes.length === 0,
       created_at: editingScene?.created_at || new Date().toISOString(),
     };
 
-    const updated = await saveDestinationScene(selectedDestination.id, nextScene);
-    onUpdateDestinations(updated);
-    setSelectedSceneId(nextScene.id);
-    setIsSceneModalOpen(false);
-    showToast(
-      editingScene
-        ? `Scene "${nextScene.title}" berhasil diperbarui.`
-        : `Scene Pure Panorama 360° "${nextScene.title}" berhasil ditambahkan.`,
-      'success'
-    );
+    setIsSavingScene(true);
+    try {
+      const updated = await saveDestinationScene(selectedDestination.id, nextScene);
+      onUpdateDestinations(updated);
+      setSelectedSceneId(nextScene.id);
+      setIsSceneModalOpen(false);
+      showToast(
+        editingScene
+          ? `Scene "${nextScene.title}" berhasil diperbarui.`
+          : `Scene Panorama 360° "${nextScene.title}" berhasil ditambahkan.`,
+        'success'
+      );
+    } finally {
+      setIsSavingScene(false);
+    }
   };
 
   const handleDeleteScene = async (scene: PanoramaScene) => {
@@ -243,265 +387,493 @@ export const Studio360Page: React.FC<Studio360PageProps> = ({
     showToast(`Scene "${scene.title}" berhasil dihapus.`, 'info');
   };
 
+  const openAddSceneModal = () => {
+    setEditingScene(null);
+    setSceneTitle('');
+    setSceneType('aerial');
+    setSceneUrl('');
+    setScenePitch(Math.round(cameraPitch));
+    setSceneYaw(Math.round(cameraYaw));
+    setIsSceneModalOpen(true);
+  };
+
+  const openEditSceneModal = (scene: PanoramaScene) => {
+    setEditingScene(scene);
+    setSceneTitle(scene.title);
+    setSceneType(scene.scene_type);
+    setSceneUrl(scene.panorama_url);
+    setScenePitch(scene.initial_pitch);
+    setSceneYaw(scene.initial_yaw);
+    setIsSceneModalOpen(true);
+  };
+
   return (
-    <div className="space-y-6">
-      <header className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3.5">
+    <div className="space-y-4">
+      <header className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
         <div className="min-w-0 space-y-1">
-          <h1 className="text-xl lg:text-2xl font-extrabold text-[#1B1F1A] tracking-tight leading-tight">
-            Studio Panorama 360°
-          </h1>
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-xl lg:text-2xl font-extrabold text-[#1B1F1A] tracking-tight leading-tight">
+              Studio Panorama 360°
+            </h1>
+            <span className="tabular-nums text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#E4E9DA] text-[#234B24]">
+              {sortedDestinationGroups.totalWithScenes} / {destinations.length} destinasi punya 360°
+            </span>
+          </div>
           <p className="text-xs text-[#4A5248] leading-relaxed">
-            Kelola foto panorama equirectangular 360° (Aerial &amp; Ground) untuk seluruh destinasi wisata.
+            Kelola foto panorama equirectangular 360° (Aerial &amp; Ground) dan atur sudut pandang awal tiap destinasi.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <label htmlFor={destSelectId} className="text-xs font-bold text-[#1B1F1A] hidden sm:inline">
             Destinasi:
           </label>
           <select
             id={destSelectId}
-            value={selectedDestId}
+            value={selectedDestination?.id || selectedDestId}
             onChange={(e) => setSelectedDestId(e.target.value)}
-            className="h-10 px-3 py-1.5 rounded-xl bg-white border border-[#234B24]/15 text-xs font-bold text-[#1B1F1A] shadow-sm"
+            className="h-10 max-w-full sm:max-w-[340px] px-3 py-1.5 rounded-xl bg-white border border-[#234B24]/15 text-xs font-bold text-[#1B1F1A] shadow-sm truncate"
           >
-            {destinations.map((d) => (
-              <option key={d.id} value={d.id}>
-                {d.name} ({d.scenes_360?.length || 0} Scene 360°)
-              </option>
-            ))}
+            {sortedDestinationGroups.withScenes.length > 0 && (
+              <optgroup
+                label={`Sudah Ada Panorama 360° (${sortedDestinationGroups.withScenes.length})`}
+              >
+                {sortedDestinationGroups.withScenes.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name} ({d.scenes_360?.length || 0} Scene)
+                  </option>
+                ))}
+              </optgroup>
+            )}
+            {sortedDestinationGroups.withoutScenes.length > 0 && (
+              <optgroup
+                label={`Belum Ada Scene Kustom (${sortedDestinationGroups.withoutScenes.length})`}
+              >
+                {sortedDestinationGroups.withoutScenes.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name} (Bawaan)
+                  </option>
+                ))}
+              </optgroup>
+            )}
           </select>
         </div>
       </header>
 
       {/* ==================================================================== */}
-      {/* PURE PANORAMA 360° (BERSIH TANPA PIN)                                */}
+      {/* LAYOUT STUDIO 2-KOLOM: VIEWER UTAMA KIRI + PANEL SCENE/KAMERA KANAN  */}
       {/* ==================================================================== */}
-      <div className="space-y-5">
-          {/* Scene Switcher Bar */}
-          <div className="bg-white p-3.5 rounded-2xl border border-[#234B24]/10 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs font-bold text-[#4A5248] flex items-center gap-1.5 mr-1">
-                <Layers className="w-4 h-4 text-[#234B24]" /> Scene 360°:
+      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_320px] gap-4 items-start">
+        {/* KIRI: Pure Panorama Canvas — Pas 1 Layar Laptop */}
+        <div
+          ref={canvasContainerRef}
+          className={`relative bg-[#1B1F1A] rounded-3xl overflow-hidden border border-[#234B24]/15 shadow-lg ${
+            isFullscreen
+              ? 'fixed inset-0 z-50 rounded-none border-0'
+              : 'h-[440px] lg:h-[calc(100vh-195px)] min-h-[420px] max-h-[600px]'
+          }`}
+        >
+          <canvas
+            ref={canvasRef}
+            width={1280}
+            height={640}
+            tabIndex={0}
+            role="application"
+            aria-label={`Viewer panorama 360 derajat ${
+              activeScene?.title || selectedDestination?.name || ''
+            }. Gunakan geser atau tombol panah untuk melihat sekeliling, tambah dan kurang untuk zoom, nol untuk reset.`}
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={handlePointerEnd}
+            onPointerCancel={handlePointerEnd}
+            onKeyDown={handleCanvasKeyDown}
+            className="w-full h-full object-cover cursor-grab active:cursor-grabbing select-none touch-none"
+          />
+
+          {isPanoramaLoading && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="absolute inset-0 flex items-center justify-center bg-black/35 backdrop-blur-[2px] pointer-events-none"
+            >
+              <span className="px-3.5 py-1.5 rounded-full bg-black/70 text-white text-xs font-bold border border-white/15">
+                Memuat panorama…
               </span>
-              {currentScenes.length === 0 ? (
-                <span className="text-xs text-[#767676] italic">
-                  Menggunakan panorama bawaan Sumbar (belum ada scene kustom)
+            </div>
+          )}
+
+          {/* Soft bottom vignette for clean contrast */}
+          <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/50 via-black/15 to-transparent pointer-events-none" />
+
+          {/* Minimal Top HUD */}
+          <div className="absolute top-4 left-4 right-4 flex items-center justify-between gap-2 pointer-events-none">
+            <div className="bg-black/40 backdrop-blur-md text-white px-3.5 py-1.5 rounded-full border border-white/15 inline-flex items-center gap-2 pointer-events-auto max-w-[70%]">
+              <span className="px-2 py-0.5 rounded-full bg-white/15 text-[10px] font-extrabold uppercase tracking-wider text-[#A7F3D0] shrink-0">
+                360° {getSceneTypeLabel(activeScene?.scene_type)}
+              </span>
+              <span className="text-xs font-bold truncate">
+                {activeScene?.title ||
+                  `${selectedDestination?.name || 'Destinasi'} — Panorama Bawaan`}
+              </span>
+            </div>
+
+            <div className="tabular-nums bg-black/35 backdrop-blur-md text-white/95 px-3 py-1.5 rounded-full border border-white/15 text-[11px] font-mono pointer-events-auto shrink-0">
+              {Math.round(cameraYaw)}° · {Math.round(cameraPitch)}° · {zoomLevel.toFixed(1)}x
+            </div>
+          </div>
+
+          {/* Minimal Bottom Controls */}
+          <div className="absolute bottom-4 left-4 right-4 flex items-center justify-between gap-2 pointer-events-none">
+            <div className="bg-black/40 backdrop-blur-md text-white/90 px-3.5 py-1.5 rounded-full border border-white/10 text-[11px] font-medium pointer-events-auto inline-flex items-center gap-1.5">
+              <Compass className="w-3.5 h-3.5 text-[#A7F3D0]" aria-hidden="true" />
+              <span>
+                {isFullscreen
+                  ? 'Geser atau pakai tombol panah · Tekan Esc untuk keluar'
+                  : 'Geser atau pakai tombol panah untuk jelajah 360°'}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1 bg-black/40 backdrop-blur-md p-1 rounded-full border border-white/15 pointer-events-auto">
+              <button
+                type="button"
+                disabled={zoomLevel <= MIN_ZOOM}
+                onClick={() => setZoomLevel((z) => clampZoom(z - ZOOM_STEP))}
+                aria-label="Perkecil zoom"
+                className="p-2 rounded-full text-white hover:bg-white/15 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+              >
+                <ZoomOut className="w-4 h-4" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                disabled={zoomLevel >= MAX_ZOOM}
+                onClick={() => setZoomLevel((z) => clampZoom(z + ZOOM_STEP))}
+                aria-label="Perbesar zoom"
+                className="p-2 rounded-full text-white hover:bg-white/15 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+              >
+                <ZoomIn className="w-4 h-4" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setCameraYaw(activeScene?.initial_yaw || 0);
+                  setCameraPitch(activeScene?.initial_pitch || 0);
+                  setZoomLevel(MIN_ZOOM);
+                }}
+                aria-label="Reset sudut pandang"
+                className="p-2 rounded-full text-white hover:bg-white/15 transition-colors"
+              >
+                <RotateCcw className="w-4 h-4" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsFullscreen((f) => !f)}
+                aria-label={isFullscreen ? 'Keluar layar penuh' : 'Layar penuh'}
+                className="p-2 rounded-full text-white hover:bg-white/15 transition-colors"
+              >
+                {isFullscreen ? (
+                  <Minimize2 className="w-4 h-4" aria-hidden="true" />
+                ) : (
+                  <Maximize2 className="w-4 h-4" aria-hidden="true" />
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* KANAN: Panel Daftar Scene Ber-Thumbnail & Inspektor Sudut Kamera */}
+        <aside className="space-y-3.5 min-w-0">
+          <section
+            aria-label="Daftar Scene 360"
+            className="bg-white rounded-2xl border border-[#234B24]/10 shadow-sm overflow-hidden"
+          >
+            <div className="px-4 py-3 bg-[#FAF8F3] border-b border-[#234B24]/10 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <Layers className="w-4 h-4 text-[#234B24] shrink-0" aria-hidden="true" />
+                <h2 className="text-xs font-extrabold uppercase tracking-wider text-[#234B24] truncate">
+                  Daftar Scene
+                </h2>
+                <span className="tabular-nums text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-[#E4E9DA] text-[#234B24]">
+                  {currentScenes.length}
                 </span>
+              </div>
+
+              <button
+                type="button"
+                onClick={openAddSceneModal}
+                className="h-8 px-2.5 rounded-xl bg-[#234B24] hover:bg-[#1B3B1C] text-[#F6F3EC] font-bold text-[11px] inline-flex items-center gap-1 transition-colors shrink-0"
+              >
+                <Plus className="w-3.5 h-3.5 text-[#F26B4B]" aria-hidden="true" />
+                <span>Tambah</span>
+              </button>
+            </div>
+
+            <div className="p-3 space-y-2 max-h-[300px] overflow-y-auto overscroll-contain">
+              {currentScenes.length === 0 ? (
+                <div className="py-6 px-3 text-center rounded-xl bg-[#FAF8F3] border border-dashed border-[#CFD8BE] space-y-2.5">
+                  <div className="w-9 h-9 rounded-full bg-[#E4E9DA] text-[#234B24] flex items-center justify-center mx-auto">
+                    <Camera className="w-4 h-4" aria-hidden="true" />
+                  </div>
+                  <div className="space-y-0.5">
+                    <p className="text-xs font-bold text-[#1B1F1A]">
+                      Belum ada scene 360° kustom
+                    </p>
+                    <p className="text-[11px] text-[#5A655A] leading-snug">
+                      Viewer menampilkan panorama bawaan Sumbar sampai Anda menambahkan scene.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={openAddSceneModal}
+                    className="h-8 px-3 rounded-xl bg-[#234B24] hover:bg-[#1B3B1C] text-white font-bold text-[11px] inline-flex items-center gap-1.5 transition-colors"
+                  >
+                    <Plus className="w-3.5 h-3.5 text-[#F26B4B]" aria-hidden="true" />
+                    <span>Tambah Scene Pertama</span>
+                  </button>
+                </div>
               ) : (
                 currentScenes.map((scene) => {
                   const isActive = activeScene?.id === scene.id;
                   return (
-                    <div key={scene.id} className="inline-flex items-center gap-1">
+                    <div
+                      key={scene.id}
+                      className={`group rounded-xl border p-2 transition-colors flex items-start gap-2.5 ${
+                        isActive
+                          ? 'bg-[#234B24]/5 border-[#234B24] shadow-xs'
+                          : 'bg-white border-[#E4E9DA] hover:bg-[#FAF8F3] hover:border-[#CFD8BE]'
+                      }`}
+                    >
                       <button
                         type="button"
                         onClick={() => setSelectedSceneId(scene.id)}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 ${
-                          isActive
-                            ? 'bg-[#234B24] text-white'
-                            : 'bg-[#F6F3EC] text-[#1B1F1A] hover:bg-[#E4E9DA]'
-                        }`}
+                        aria-current={isActive ? 'true' : undefined}
+                        className="flex items-start gap-2.5 min-w-0 flex-1 text-left"
                       >
-                        <span className="px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase bg-black/15">
-                          {scene.scene_type === 'aerial' ? 'Panorama Luas' : 'Sudut Dekat'}
-                        </span>
-                        <span>{scene.title}</span>
+                        <img
+                          src={scene.panorama_url || FALLBACK_PANORAMA}
+                          alt=""
+                          width={64}
+                          height={44}
+                          loading="lazy"
+                          onError={(e) => {
+                            const target = e.target as HTMLImageElement;
+                            if (!target.src.endsWith(FALLBACK_PANORAMA)) {
+                              target.src = FALLBACK_PANORAMA;
+                            }
+                          }}
+                          className="w-16 h-11 rounded-lg object-cover bg-[#E4E9DA] shrink-0"
+                        />
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex flex-wrap items-center gap-1">
+                            <span
+                              className={`px-1.5 py-0.5 rounded text-[9.5px] font-extrabold uppercase leading-none ${
+                                isActive
+                                  ? 'bg-[#234B24] text-white'
+                                  : 'bg-[#E4E9DA] text-[#234B24]'
+                              }`}
+                            >
+                              {getSceneTypeLabel(scene.scene_type)}
+                            </span>
+                            {scene.is_default_scene && (
+                              <span className="px-1.5 py-0.5 rounded text-[9.5px] font-bold bg-[#F26B4B]/15 text-[#D95637] leading-none">
+                                Utama
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs font-bold text-[#1B1F1A] leading-snug line-clamp-2">
+                            {scene.title}
+                          </p>
+                        </div>
                       </button>
-                      {isActive && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditingScene(scene);
-                              setSceneTitle(scene.title);
-                              setSceneType(scene.scene_type);
-                              setSceneUrl(scene.panorama_url);
-                              setScenePitch(scene.initial_pitch);
-                              setSceneYaw(scene.initial_yaw);
-                              setIsSceneModalOpen(true);
-                            }}
-                            title="Edit Scene"
-                            className="p-1.5 rounded-lg bg-[#F6F3EC] hover:bg-[#E4E9DA] text-[#234B24]"
-                          >
-                            <Edit3 className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteScene(scene)}
-                            title="Hapus Scene"
-                            className="p-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-700"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </>
-                      )}
+
+                      <div className="flex flex-col gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => openEditSceneModal(scene)}
+                          aria-label={`Edit scene ${scene.title}`}
+                          title="Edit Scene"
+                          className="p-1.5 rounded-lg bg-[#F6F3EC] hover:bg-[#E4E9DA] text-[#234B24] transition-colors"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteScene(scene)}
+                          aria-label={`Hapus scene ${scene.title}`}
+                          title="Hapus Scene"
+                          className="p-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 transition-colors"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                      </div>
                     </div>
                   );
                 })
               )}
             </div>
+          </section>
 
-            <div className="flex items-center gap-2">
-              {activeScene && (
-                <button
-                  type="button"
-                  onClick={handleSaveDefaultCamera}
-                  className="h-9 px-3.5 rounded-xl bg-[#F6F3EC] hover:bg-[#E4E9DA] border border-[#234B24]/15 text-[#234B24] font-bold text-xs inline-flex items-center gap-1.5 transition"
-                >
-                  <Save className="w-3.5 h-3.5" />
-                  <span>Simpan Sudut Awal</span>
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => {
-                  setEditingScene(null);
-                  setSceneTitle('');
-                  setSceneType('aerial');
-                  setSceneUrl('');
-                  setScenePitch(0);
-                  setSceneYaw(0);
-                  setIsSceneModalOpen(true);
-                }}
-                className="h-9 px-3.5 rounded-xl bg-[#234B24] hover:bg-[#1B3B1C] text-[#F6F3EC] font-bold text-xs inline-flex items-center gap-1.5"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Tambah Scene 360°</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Pure Panorama Canvas — Clean Mobile-Style HUD */}
-          <div
-            ref={canvasContainerRef}
-            className={`relative bg-[#1B1F1A] rounded-3xl overflow-hidden border border-[#234B24]/15 shadow-lg ${
-              isFullscreen ? 'fixed inset-4 z-50' : 'h-[500px]'
-            }`}
+          <section
+            aria-label="Inspektor Sudut Awal Kamera"
+            className="bg-white rounded-2xl border border-[#234B24]/10 shadow-sm p-4 space-y-3"
           >
-            <canvas
-              ref={canvasRef}
-              width={1280}
-              height={640}
-              onMouseDown={handleMouseDown}
-              onMouseMove={handleMouseMove}
-              onMouseUp={handleMouseUp}
-              onMouseLeave={handleMouseUp}
-              className="w-full h-full object-cover cursor-grab active:cursor-grabbing select-none"
-            />
-
-            {/* Soft bottom vignette for clean contrast */}
-            <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/45 via-black/15 to-transparent pointer-events-none" />
-
-            {/* Minimal Top HUD (Clean seperti Mobile) */}
-            <div className="absolute top-4 left-4 right-4 flex items-center justify-between gap-2 pointer-events-none">
-              <div className="bg-black/35 backdrop-blur-md text-white px-3.5 py-1.5 rounded-full border border-white/15 inline-flex items-center gap-2 pointer-events-auto max-w-[70%]">
-                <span className="px-2 py-0.5 rounded-full bg-white/15 text-[10px] font-extrabold uppercase tracking-wider text-[#A7F3D0] shrink-0">
-                  360° {activeScene?.scene_type === 'ground' ? 'Ground' : 'Aerial'}
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-xs font-extrabold uppercase tracking-wider text-[#234B24]">
+                Sudut Awal Kamera
+              </h2>
+              {activeScene ? (
+                <span
+                  className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${
+                    hasUnsavedCameraAngle
+                      ? 'bg-[#F26B4B]/15 text-[#D95637]'
+                      : 'bg-[#E4E9DA] text-[#234B24]'
+                  }`}
+                >
+                  {hasUnsavedCameraAngle ? 'Belum disimpan' : 'Tersimpan'}
                 </span>
-                <span className="text-xs font-bold truncate">
-                  {activeScene?.title || ` — Panorama 360°`}
+              ) : (
+                <span className="text-[10.5px] font-semibold text-[#5A655A]">
+                  Bawaan
                 </span>
+              )}
+            </div>
+
+            <div className="grid grid-cols-3 gap-2 text-center tabular-nums">
+              <div className="rounded-xl bg-[#FAF8F3] border border-[#E4E9DA] py-2 px-1.5">
+                <p className="text-[10px] font-semibold text-[#5A655A]">Yaw</p>
+                <p className="text-xs font-extrabold font-mono text-[#1B1F1A] mt-0.5">
+                  {currentYawRounded}°
+                </p>
               </div>
-
-              <div className="bg-black/30 backdrop-blur-md text-white/90 px-3 py-1.5 rounded-full border border-white/15 text-[11px] font-mono pointer-events-auto">
-                {Math.round(cameraYaw)}° · {Math.round(cameraPitch)}° · {zoomLevel.toFixed(1)}x
+              <div className="rounded-xl bg-[#FAF8F3] border border-[#E4E9DA] py-2 px-1.5">
+                <p className="text-[10px] font-semibold text-[#5A655A]">Pitch</p>
+                <p className="text-xs font-extrabold font-mono text-[#1B1F1A] mt-0.5">
+                  {currentPitchRounded}°
+                </p>
+              </div>
+              <div className="rounded-xl bg-[#FAF8F3] border border-[#E4E9DA] py-2 px-1.5">
+                <p className="text-[10px] font-semibold text-[#5A655A]">Zoom</p>
+                <p className="text-xs font-extrabold font-mono text-[#1B1F1A] mt-0.5">
+                  {zoomLevel.toFixed(1)}x
+                </p>
               </div>
             </div>
 
-            {/* Minimal Bottom Controls */}
-            <div className="absolute bottom-4 left-4 right-4 flex items-center justify-between gap-2 pointer-events-none">
-              <div className="bg-black/35 backdrop-blur-md text-white/90 px-3.5 py-1.5 rounded-full border border-white/10 text-[11px] font-medium pointer-events-auto inline-flex items-center gap-1.5">
-                <Compass className="w-3.5 h-3.5 text-[#A7F3D0]" />
-                <span>Geser untuk jelajah 360°</span>
-              </div>
+            {activeScene ? (
+              <>
+                <p className="tabular-nums text-[11px] text-[#5A655A]">
+                  Tersimpan saat ini:{' '}
+                  <strong className="font-mono text-[#1B1F1A]">
+                    Yaw {savedYaw}° · Pitch {savedPitch}°
+                  </strong>
+                </p>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={isSavingCamera || !hasUnsavedCameraAngle}
+                    onClick={handleSaveDefaultCamera}
+                    className={`flex-1 h-9 px-3 rounded-xl font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-colors disabled:cursor-not-allowed ${
+                      hasUnsavedCameraAngle
+                        ? 'bg-[#234B24] hover:bg-[#1B3B1C] text-white shadow-xs disabled:opacity-60'
+                        : 'bg-[#F6F3EC] text-[#5A655A] border border-[#E4E9DA]'
+                    }`}
+                  >
+                    <Save className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>
+                      {isSavingCamera
+                        ? 'Menyimpan…'
+                        : hasUnsavedCameraAngle
+                          ? 'Simpan Sudut Awal'
+                          : 'Sudut Sudah Sesuai'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isAtDefaultView}
+                    onClick={() => {
+                      setCameraYaw(activeScene.initial_yaw || 0);
+                      setCameraPitch(activeScene.initial_pitch || 0);
+                      setZoomLevel(MIN_ZOOM);
+                    }}
+                    title="Kembalikan ke sudut tersimpan"
+                    aria-label="Kembalikan ke sudut tersimpan"
+                    className="h-9 px-2.5 rounded-xl bg-[#F6F3EC] hover:bg-[#E4E9DA] border border-[#234B24]/15 text-[#234B24] disabled:opacity-40 disabled:cursor-not-allowed transition-colors inline-flex items-center justify-center"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              </>
+            ) : (
+              <p className="text-[11px] text-[#5A655A] leading-snug">
+                Tambahkan scene kustom terlebih dahulu untuk menyimpan sudut pandang awal destinasi ini.
+              </p>
+            )}
+          </section>
+        </aside>
+      </div>
 
-              <div className="flex items-center gap-1 bg-black/35 backdrop-blur-md p-1 rounded-full border border-white/15 pointer-events-auto">
-                <button
-                  type="button"
-                  onClick={() => setZoomLevel((z) => Math.max(0.8, Number((z - 0.2).toFixed(1))))}
-                  aria-label="Perkecil zoom"
-                  className="p-2 rounded-xl text-white hover:bg-white/15"
-                >
-                  <ZoomOut className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setZoomLevel((z) => Math.min(2.2, Number((z + 0.2).toFixed(1))))}
-                  aria-label="Perbesar zoom"
-                  className="p-2 rounded-xl text-white hover:bg-white/15"
-                >
-                  <ZoomIn className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCameraYaw(activeScene?.initial_yaw || 0);
-                    setCameraPitch(activeScene?.initial_pitch || 0);
-                    setZoomLevel(1.0);
-                  }}
-                  aria-label="Reset sudut pandang"
-                  className="p-2 rounded-xl text-white hover:bg-white/15"
-                >
-                  <RotateCcw className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setIsFullscreen((f) => !f)}
-                  aria-label="Layar penuh"
-                  className="p-2 rounded-xl text-white hover:bg-white/15"
-                >
-                  {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-
-      {/* MODAL TAMBAH/EDIT SCENE 360° */}
-      {isSceneModalOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
-        >
+      {/* MODAL TAMBAH/EDIT SCENE 360° (Native <dialog>) */}
+      <dialog
+        ref={sceneDialogRef}
+        aria-labelledby={modalTitleId}
+        onClose={() => setIsSceneModalOpen(false)}
+        className="m-auto p-0 bg-transparent w-[calc(100%-2rem)] max-w-lg overflow-visible"
+      >
+        {isSceneModalOpen && (
           <form
             onSubmit={handleSaveSceneSubmit}
-            className="bg-white rounded-[28px] w-full max-w-lg p-6 shadow-2xl border border-[#234B24]/15 space-y-4 max-h-[90vh] overflow-y-auto overscroll-contain"
+            className="bg-white rounded-[28px] w-full p-6 shadow-2xl border border-[#234B24]/15 space-y-4 max-h-[90vh] overflow-y-auto overscroll-contain text-left"
           >
             <div className="flex items-center justify-between pb-3 border-b border-[#E4E9DA]">
-              <h3 className="text-base font-extrabold text-[#1B1F1A]">
-                {editingScene ? 'Edit Scene Panorama 360°' : 'Tambah Scene Pure Panorama 360°'}
-              </h3>
+              <h1 id={modalTitleId} className="text-base font-extrabold text-[#1B1F1A]">
+                {editingScene ? 'Edit Scene Panorama 360°' : 'Tambah Scene Panorama 360°'}
+              </h1>
               <button
                 type="button"
+                aria-label="Tutup modal scene"
                 onClick={() => setIsSceneModalOpen(false)}
-                className="p-1.5 rounded-full hover:bg-gray-100"
+                className="p-1.5 rounded-full text-[#4A5248] hover:text-[#1B1F1A] hover:bg-[#F6F3EC] transition-colors"
               >
-                <X className="w-5 h-5" />
+                <X className="w-5 h-5" aria-hidden="true" />
               </button>
             </div>
 
             <div>
-              <label className="block text-xs font-bold mb-1">Judul Scene Panorama *</label>
+              <label
+                htmlFor={sceneTitleInputId}
+                className="block text-xs font-bold text-[#1B1F1A] mb-1"
+              >
+                Judul Scene Panorama *
+              </label>
               <input
+                id={sceneTitleInputId}
+                name="scene_title"
                 type="text"
+                autoComplete="off"
+                autoFocus
                 required
                 value={sceneTitle}
                 onChange={(e) => setSceneTitle(e.target.value)}
-                placeholder="Contoh: Panorama Luas Tebing Granit Harau"
-                className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] text-xs font-bold"
+                placeholder="Contoh: Tebing Granit Lembah Harau…"
+                className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] text-xs font-bold text-[#1B1F1A]"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-bold mb-1">Sudut Pengambilan</label>
+              <label
+                htmlFor={sceneTypeSelectId}
+                className="block text-xs font-bold text-[#1B1F1A] mb-1"
+              >
+                Sudut Pengambilan
+              </label>
               <select
+                id={sceneTypeSelectId}
+                name="scene_type"
                 value={sceneType}
                 onChange={(e) => setSceneType(e.target.value as 'aerial' | 'ground')}
-                className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] text-xs font-bold"
+                className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] text-xs font-bold text-[#1B1F1A]"
               >
-                <option value="aerial">Panorama Luas (Aerial / Drone)</option>
-                <option value="ground">Sudut Dekat (Ground View)</option>
+                <option value="aerial">Aerial (Panorama Luas / Drone)</option>
+                <option value="ground">Ground (Sudut Dekat / Permukaan)</option>
               </select>
             </div>
 
@@ -513,45 +885,84 @@ export const Studio360Page: React.FC<Studio360PageProps> = ({
               helperText="Kosongkan untuk menggunakan panorama bawaan Sumbar."
             />
 
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-bold mb-1">Initial Yaw (°)</label>
-                <input
-                  type="number"
-                  value={sceneYaw}
-                  onChange={(e) => setSceneYaw(Number(e.target.value))}
-                  className="w-full min-h-[40px] px-3 py-1.5 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] text-xs font-mono"
-                />
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-[#1B1F1A]">
+                  Sudut Pandang Awal
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSceneYaw(currentYawRounded);
+                    setScenePitch(currentPitchRounded);
+                  }}
+                  className="text-[11px] font-bold text-[#234B24] hover:underline"
+                >
+                  Ambil dari sudut kamera aktif ({currentYawRounded}° / {currentPitchRounded}°)
+                </button>
               </div>
-              <div>
-                <label className="block text-xs font-bold mb-1">Initial Pitch (°)</label>
-                <input
-                  type="number"
-                  value={scenePitch}
-                  onChange={(e) => setScenePitch(Number(e.target.value))}
-                  className="w-full min-h-[40px] px-3 py-1.5 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] text-xs font-mono"
-                />
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label
+                    htmlFor={sceneYawInputId}
+                    className="block text-[11px] font-bold text-[#4A5248] mb-1"
+                  >
+                    Initial Yaw (-180° s.d. 180°)
+                  </label>
+                  <input
+                    id={sceneYawInputId}
+                    name="initial_yaw"
+                    type="number"
+                    min={-180}
+                    max={180}
+                    step={1}
+                    value={sceneYaw}
+                    onChange={(e) => setSceneYaw(Number(e.target.value))}
+                    className="w-full min-h-[40px] px-3 py-1.5 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] text-xs font-mono tabular-nums text-[#1B1F1A]"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor={scenePitchInputId}
+                    className="block text-[11px] font-bold text-[#4A5248] mb-1"
+                  >
+                    Initial Pitch ({MIN_PITCH}° s.d. {MAX_PITCH}°)
+                  </label>
+                  <input
+                    id={scenePitchInputId}
+                    name="initial_pitch"
+                    type="number"
+                    min={MIN_PITCH}
+                    max={MAX_PITCH}
+                    step={1}
+                    value={scenePitch}
+                    onChange={(e) => setScenePitch(Number(e.target.value))}
+                    className="w-full min-h-[40px] px-3 py-1.5 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] text-xs font-mono tabular-nums text-[#1B1F1A]"
+                  />
+                </div>
               </div>
             </div>
 
             <div className="pt-3 border-t border-[#E4E9DA] flex justify-end gap-2">
               <button
                 type="button"
+                disabled={isSavingScene}
                 onClick={() => setIsSceneModalOpen(false)}
-                className="px-4 py-2 rounded-xl text-xs font-bold text-[#4A5248]"
+                className="px-4 py-2 rounded-xl text-xs font-bold text-[#4A5248] hover:bg-[#F6F3EC] transition-colors"
               >
                 Batal
               </button>
               <button
                 type="submit"
-                className="px-5 py-2 rounded-xl bg-[#234B24] text-white text-xs font-bold"
+                disabled={isSavingScene}
+                className="px-5 py-2 rounded-xl bg-[#234B24] hover:bg-[#1B3B1C] disabled:opacity-60 text-white text-xs font-bold transition-colors"
               >
-                Simpan Scene 360°
+                {isSavingScene ? 'Menyimpan…' : 'Simpan Scene 360°'}
               </button>
             </div>
           </form>
-        </div>
-      )}
+        )}
+      </dialog>
 
     </div>
   );

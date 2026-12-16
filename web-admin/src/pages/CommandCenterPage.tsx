@@ -1,14 +1,19 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   Battery,
+  CloudLightning,
   ExternalLink,
   Flashlight,
   LifeBuoy,
   Phone,
+  RefreshCw,
+  ShieldAlert,
   Truck,
   Volume2,
 } from 'lucide-react';
 import {
+  BMKGNowcastResponse,
   HazardAlert,
   HazardSeverity,
   SosNewsItem,
@@ -24,6 +29,14 @@ import {
   SosNewsRepo,
   SosSignalsRepo,
 } from '../services/dbRepository';
+import {
+  fetchBMKGNowcastAlertsWithBridge,
+  fetchHazardAlerts,
+  fetchSosTickets,
+  setBMKGEmergencyOverrideWithBridge,
+  updateHazardAlert,
+  updateSosTicketStatus,
+} from '../services/api';
 import { EmergencyContactsManager } from '../components/EmergencyContactsManager';
 import { SosNewsSubTab } from '../components/SosNewsSubTab';
 import { StatusBadge, TabCountBadge } from '../components/ui/StatusBadge';
@@ -55,40 +68,145 @@ export const CommandCenterPage: React.FC<CommandCenterPageProps> = ({
   const [hazardMessage, setHazardMessage] = useState('');
   const [hazardDetour, setHazardDetour] = useState('');
 
-  const syncSidebarBadge = (signals: SosSignal[], hazards: HazardAlert[]) => {
-    const activeSos = signals.filter((s) => s.status !== 'Evakuasi Selesai').length;
-    const activeHazards = hazards.filter(
-      (h) => h.severity === 'Siaga' || h.severity === 'Awas Tutup Total'
-    ).length;
-    onUpdateBadgeCount?.(activeSos, activeHazards);
+  const [bmkgData, setBmkgData] = useState<BMKGNowcastResponse | null>(null);
+  const [bmkgOnline, setBmkgOnline] = useState<boolean>(false);
+  const [syncingCommand, setSyncingCommand] = useState<boolean>(false);
+  const [savingSos, setSavingSos] = useState<boolean>(false);
+  const [savingHazard, setSavingHazard] = useState<boolean>(false);
+  const [showBmkgOverrideModal, setShowBmkgOverrideModal] = useState<boolean>(false);
+  const [bmkgTitle, setBmkgTitle] = useState(
+    'Peringatan Dini Cuaca Ekstrem & Galodo di Sumatera Barat'
+  );
+  const [bmkgDescription, setBmkgDescription] = useState(
+    'Hujan lebat disertai angin kencang dan potensi longsor/galodo. Wisatawan diimbau menunda perjalanan ke kawasan lembah, sungai, dan jalur ekstrem.'
+  );
+  const [bmkgAffectedAreas, setBmkgAffectedAreas] = useState(
+    'Kab. Agam, Tanah Datar, Padang Panjang, Lima Puluh Kota'
+  );
+  const [savingBmkgOverride, setSavingBmkgOverride] = useState<boolean>(false);
+
+  const syncSidebarBadge = useCallback(
+    (signals: SosSignal[], hazards: HazardAlert[]) => {
+      const activeSos = signals.filter((s) => s.status !== 'Evakuasi Selesai').length;
+      const activeHazards = hazards.filter(
+        (h) => h.severity === 'Siaga' || h.severity === 'Awas Tutup Total'
+      ).length;
+      onUpdateBadgeCount?.(activeSos, activeHazards);
+    },
+    [onUpdateBadgeCount]
+  );
+
+  const loadCommandCenterLive = useCallback(
+    async (forceRefreshBmkg = false, notify = false) => {
+      setSyncingCommand(true);
+      try {
+        const [signals, hazards, bmkgRes] = await Promise.all([
+          fetchSosTickets(),
+          fetchHazardAlerts(),
+          fetchBMKGNowcastAlertsWithBridge('sumbar', forceRefreshBmkg),
+        ]);
+        setSosSignals(signals);
+        setHazardAlerts(hazards);
+        setBmkgData(bmkgRes.data);
+        setBmkgOnline(bmkgRes.online);
+        syncSidebarBadge(signals, hazards);
+        if (notify) {
+          showToast(
+            bmkgRes.online
+              ? 'Data SOS, Jalur Rawan, dan BMKG Nowcast disinkronkan dari server.'
+              : 'Menampilkan data lokal (server sedang tidak terjangkau).',
+            bmkgRes.online ? 'success' : 'info'
+          );
+        }
+      } finally {
+        setSyncingCommand(false);
+      }
+    },
+    [showToast, syncSidebarBadge]
+  );
+
+  useEffect(() => {
+    void loadCommandCenterLive(false, false);
+  }, [loadCommandCenterLive]);
+
+  const handleUpdateSosStatus = async () => {
+    if (!selectedSos || savingSos) return;
+    setSavingSos(true);
+    try {
+      const updated = await updateSosTicketStatus(
+        selectedSos.id,
+        selectedSosStatus,
+        assignedSarUnit.trim() || selectedSos.sar_unit_assigned
+      );
+      setSosSignals(updated);
+      setSelectedSos(null);
+      syncSidebarBadge(updated, hazardAlerts);
+      showToast(
+        `Log koordinasi SOS ${selectedSos.sos_code} diperbarui: ${selectedSosStatus}`,
+        'success'
+      );
+    } finally {
+      setSavingSos(false);
+    }
   };
 
-  const handleUpdateSosStatus = () => {
-    if (!selectedSos) return;
-    const updated = SosSignalsRepo.save({
-      ...selectedSos,
-      status: selectedSosStatus,
-      sar_unit_assigned: assignedSarUnit.trim() || selectedSos.sar_unit_assigned,
-    });
-    setSosSignals(updated);
-    setSelectedSos(null);
-    syncSidebarBadge(updated, hazardAlerts);
-    showToast(`Log koordinasi SOS ${selectedSos.sos_code} diperbarui: ${selectedSosStatus}`, 'success');
-  };
-
-  const handleSaveHazardAlert = (e: React.FormEvent) => {
+  const handleSaveHazardAlert = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedHazard) return;
-    const updated = HazardAlertsRepo.save({
-      ...selectedHazard,
-      severity: hazardSeverity,
-      message: hazardMessage.trim(),
-      detour_route: hazardDetour.trim(),
-    });
-    setHazardAlerts(updated);
-    setSelectedHazard(null);
-    syncSidebarBadge(sosSignals, updated);
-    showToast(`Status koridor "${selectedHazard.location}" diperbarui: ${hazardSeverity}`, 'success');
+    if (!selectedHazard || savingHazard) return;
+    setSavingHazard(true);
+    try {
+      const updated = await updateHazardAlert(
+        selectedHazard.id,
+        hazardSeverity,
+        hazardMessage.trim(),
+        hazardDetour.trim()
+      );
+      setHazardAlerts(updated);
+      setSelectedHazard(null);
+      syncSidebarBadge(sosSignals, updated);
+      showToast(
+        `Status koridor "${selectedHazard.location}" diperbarui: ${hazardSeverity}`,
+        'success'
+      );
+    } finally {
+      setSavingHazard(false);
+    }
+  };
+
+  const handleToggleBmkgOverride = async (activate: boolean) => {
+    if (savingBmkgOverride) return;
+    setSavingBmkgOverride(true);
+    try {
+      const res = await setBMKGEmergencyOverrideWithBridge(
+        activate
+          ? {
+              active: true,
+              title: bmkgTitle.trim(),
+              description: bmkgDescription.trim(),
+              affected_areas: bmkgAffectedAreas.trim(),
+              triggered_by: 'Admin Dispar Sumbar',
+            }
+          : { active: false }
+      );
+      if (res.syncedRemote && res.data) {
+        setBmkgData(res.data);
+        setBmkgOnline(true);
+        setShowBmkgOverrideModal(false);
+        showToast(
+          activate
+            ? 'Mode Darurat BMKG AKTIF — Banner darurat kini tampil di Beranda Aplikasi Mobile.'
+            : 'Mode Darurat BMKG dinonaktifkan — Beranda Mobile kembali normal.',
+          activate ? 'warning' : 'success'
+        );
+      } else {
+        showToast(
+          res.message || 'Gagal menghubungi server untuk mengubah status darurat BMKG.',
+          'error'
+        );
+      }
+    } finally {
+      setSavingBmkgOverride(false);
+    }
   };
 
   const activeSosCount = sosSignals.filter((s) => s.status !== 'Evakuasi Selesai').length;
@@ -104,9 +222,20 @@ export const CommandCenterPage: React.FC<CommandCenterPageProps> = ({
             Kelola direktori nomor darurat Direct Call, antrean sinyal SOS GPS, dan berita bencana terkini.
           </p>
         </div>
-        <div className="flex items-center gap-2 text-xs font-semibold text-[#234B24] bg-white px-3 py-1.5 rounded-xl border border-[#234B24]/10 shadow-sm shrink-0">
-          <span className="w-2 h-2 rounded-full bg-[#1E9E5A] animate-pulse" />
-          <span>Siaga 24/7 · Polisi, Satpol PP &amp; BPBD</span>
+        <div className="flex items-center gap-2 shrink-0 flex-wrap">
+          <button
+            type="button"
+            onClick={() => void loadCommandCenterLive(true, true)}
+            disabled={syncingCommand}
+            className="h-9 px-3 rounded-xl bg-white border border-[#234B24]/15 text-xs font-bold text-[#234B24] hover:bg-[#F6F3EC] inline-flex items-center gap-1.5 shadow-sm transition disabled:opacity-60"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${syncingCommand ? 'animate-spin' : ''}`} />
+            <span>Sinkron Server</span>
+          </button>
+          <div className="flex items-center gap-2 text-xs font-semibold text-[#234B24] bg-white px-3 py-1.5 rounded-xl border border-[#234B24]/10 shadow-sm">
+            <span className="w-2 h-2 rounded-full bg-[#1E9E5A] animate-pulse" />
+            <span>Siaga 24/7 · Polisi, Satpol PP &amp; BPBD</span>
+          </div>
         </div>
       </header>
 
@@ -186,6 +315,155 @@ export const CommandCenterPage: React.FC<CommandCenterPageProps> = ({
 
           {/* DIREKTORI KONTAK DARURAT & PENGADUAN HAL NEGATIF (DIRECT CALL SOS SEARCH MOBILE) */}
           <EmergencyContactsManager showToast={showToast} />
+
+          {/* BMKG NOWCAST LIVE & OVERRIDE BANNER DARURAT BERANDA MOBILE */}
+          <section className="bg-white rounded-2xl p-5 border border-[#234B24]/10 shadow-sm space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#234B24]/10">
+              <div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h3 className="font-extrabold text-sm text-[#1B1F1A] flex items-center gap-2">
+                    <CloudLightning className="w-4 h-4 text-[#D95637]" />
+                    <span>BMKG Nowcast Sumbar &amp; Banner Darurat Mobile</span>
+                  </h3>
+                  <StatusBadge
+                    tone={
+                      bmkgData?.is_emergency || bmkgData?.admin_override_active
+                        ? 'danger'
+                        : bmkgData?.has_active_sumbar_alert
+                          ? 'warning'
+                          : 'success'
+                    }
+                  >
+                    {bmkgData?.sumbar_status || 'KONDUSIF'}
+                  </StatusBadge>
+                  <StatusBadge tone={bmkgOnline ? 'info' : 'neutral'}>
+                    {bmkgOnline ? 'RSS BMKG Live' : 'Offline Fallback'}
+                  </StatusBadge>
+                </div>
+                <p className="text-xs text-[#4A5248] mt-1">
+                  {bmkgData?.sumbar_summary ||
+                    'Pantau peringatan dini cuaca ekstrem BMKG dan aktifkan override banner darurat di Beranda Aplikasi Mobile bila terjadi bencana mendadak.'}
+                </p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                {bmkgData?.admin_override_active ? (
+                  <button
+                    type="button"
+                    disabled={savingBmkgOverride}
+                    onClick={() => void handleToggleBmkgOverride(false)}
+                    className="h-9 px-3.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold inline-flex items-center gap-1.5 transition disabled:opacity-60"
+                  >
+                    <ShieldAlert className="w-3.5 h-3.5" />
+                    <span>Nonaktifkan Mode Darurat</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setShowBmkgOverrideModal(true)}
+                    className="h-9 px-3.5 rounded-xl bg-[#D95637] hover:bg-[#BF4426] text-white text-xs font-bold inline-flex items-center gap-1.5 transition"
+                  >
+                    <AlertTriangle className="w-3.5 h-3.5" />
+                    <span>Aktifkan Banner Darurat Mobile</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {bmkgData && bmkgData.alerts.length > 0 && (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {bmkgData.alerts.slice(0, 4).map((alert) => (
+                  <div
+                    key={alert.id}
+                    className="p-3.5 rounded-xl bg-[#FFF6F3] border border-[#F26B4B]/25 text-xs space-y-1"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-extrabold text-[#9A3412]">{alert.title}</span>
+                      <StatusBadge tone={alert.is_emergency ? 'danger' : 'warning'}>
+                        {alert.severity}
+                      </StatusBadge>
+                    </div>
+                    <p className="text-[11px] text-[#4A5248] leading-relaxed">
+                      {alert.description}
+                    </p>
+                    {alert.affected_areas && (
+                      <div className="text-[10px] font-bold text-[#7C2D12]">
+                        Wilayah terdampak: {alert.affected_areas}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          {/* STATUS KORIDOR JALUR RAWAN EKSTREM SUMBAR */}
+          <section className="bg-white rounded-2xl p-5 border border-[#234B24]/10 shadow-sm space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[#234B24]/10">
+              <div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h3 className="font-extrabold text-sm text-[#1B1F1A] flex items-center gap-2">
+                    <AlertTriangle className="w-4 h-4 text-amber-600" />
+                    <span>Status Koridor Jalur Rawan Ekstrem</span>
+                  </h3>
+                  <StatusBadge tone="neutral">{hazardAlerts.length} Koridor</StatusBadge>
+                </div>
+                <p className="text-xs text-[#4A5248] mt-0.5">
+                  Perbarui status siaga jalur (Sitinjau Lauik, Lembah Anai, Kelok 9, Kelok 44) agar langsung tersinkron ke server.
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {hazardAlerts.map((hz) => (
+                <div
+                  key={hz.id}
+                  className="p-4 rounded-2xl bg-[#F6F3EC]/70 border border-[#234B24]/12 space-y-2 text-xs"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="font-extrabold text-sm text-[#1B1F1A]">{hz.location}</div>
+                      <div className="text-[11px] text-[#4A5248]">
+                        {hz.city_regency} · {hz.hazard_type}
+                      </div>
+                    </div>
+                    <StatusBadge
+                      tone={
+                        hz.severity === 'Awas Tutup Total'
+                          ? 'danger'
+                          : hz.severity === 'Siaga'
+                            ? 'warning'
+                            : hz.severity === 'Waspada'
+                              ? 'info'
+                              : 'success'
+                      }
+                    >
+                      {hz.severity}
+                    </StatusBadge>
+                  </div>
+                  <p className="text-[11px] text-[#1B1F1A] leading-relaxed">{hz.message}</p>
+                  {hz.detour_route && (
+                    <div className="text-[11px] text-[#234B24] font-semibold">
+                      Rute Alternatif: {hz.detour_route}
+                    </div>
+                  )}
+                  <div className="pt-2 border-t border-[#234B24]/10 flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedHazard(hz);
+                        setHazardSeverity(hz.severity);
+                        setHazardMessage(hz.message || '');
+                        setHazardDetour(hz.detour_route || '');
+                      }}
+                      className="px-3 py-1.5 rounded-xl bg-white hover:bg-[#234B24] text-[#234B24] hover:text-white border border-[#234B24]/20 text-xs font-bold transition"
+                    >
+                      Ubah Status Jalur
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
 
           {/* ANTREAN SINYAL DARURAT SOS (ONLINE GPS) */}
           <section className="bg-white rounded-2xl p-5 border border-[#234B24]/10 shadow-sm space-y-4">
@@ -379,10 +657,11 @@ export const CommandCenterPage: React.FC<CommandCenterPageProps> = ({
               </button>
               <button
                 type="button"
-                onClick={handleUpdateSosStatus}
-                className="px-5 py-2 rounded-xl bg-[#234B24] text-white text-xs font-bold"
+                disabled={savingSos}
+                onClick={() => void handleUpdateSosStatus()}
+                className="px-5 py-2 rounded-xl bg-[#234B24] text-white text-xs font-bold disabled:opacity-60"
               >
-                Simpan
+                {savingSos ? 'Menyimpan...' : 'Simpan'}
               </button>
             </div>
           </div>
@@ -447,9 +726,83 @@ export const CommandCenterPage: React.FC<CommandCenterPageProps> = ({
               </button>
               <button
                 type="submit"
-                className="px-5 py-2 rounded-xl bg-[#234B24] text-white text-xs font-bold"
+                disabled={savingHazard}
+                className="px-5 py-2 rounded-xl bg-[#234B24] text-white text-xs font-bold disabled:opacity-60"
               >
-                Simpan Status
+                {savingHazard ? 'Menyimpan...' : 'Simpan Status'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* MODAL AKTIFKAN OVERRIDE BANNER DARURAT BMKG */}
+      {showBmkgOverrideModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
+        >
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void handleToggleBmkgOverride(true);
+            }}
+            className="bg-white rounded-[28px] w-full max-w-lg p-6 shadow-2xl space-y-4"
+          >
+            <div>
+              <h3 className="text-base font-extrabold text-[#9A3412]">
+                Aktifkan Banner Darurat BMKG di Beranda Mobile
+              </h3>
+              <p className="text-xs text-[#4A5248] mt-1">
+                Peringatan ini akan langsung muncul sebagai banner prioritas merah di halaman Beranda seluruh pengguna aplikasi WISGO.
+              </p>
+            </div>
+            <div className="space-y-3 text-xs">
+              <div>
+                <label className="block font-bold mb-1">Judul Peringatan Darurat</label>
+                <input
+                  type="text"
+                  required
+                  value={bmkgTitle}
+                  onChange={(e) => setBmkgTitle(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE]"
+                />
+              </div>
+              <div>
+                <label className="block font-bold mb-1">Wilayah Terdampak</label>
+                <input
+                  type="text"
+                  value={bmkgAffectedAreas}
+                  onChange={(e) => setBmkgAffectedAreas(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE]"
+                />
+              </div>
+              <div>
+                <label className="block font-bold mb-1">Pesan Imbauan Keselamatan</label>
+                <textarea
+                  rows={3}
+                  required
+                  value={bmkgDescription}
+                  onChange={(e) => setBmkgDescription(e.target.value)}
+                  className="w-full p-3 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE]"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t">
+              <button
+                type="button"
+                onClick={() => setShowBmkgOverrideModal(false)}
+                className="px-4 py-2 text-xs font-bold text-[#4A5248]"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={savingBmkgOverride}
+                className="px-5 py-2 rounded-xl bg-[#D95637] hover:bg-[#BF4426] text-white text-xs font-bold disabled:opacity-60"
+              >
+                {savingBmkgOverride ? 'Mengaktifkan...' : 'Siarkan Darurat BMKG'}
               </button>
             </div>
           </form>

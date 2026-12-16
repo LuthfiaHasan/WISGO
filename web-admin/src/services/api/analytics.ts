@@ -18,15 +18,55 @@ import {
 } from '../dbRepository';
 import { apiClient, extractApiErrorMessage } from './client';
 
+interface RemoteSystemNotificationItem {
+  id?: string;
+  user_id?: string;
+  notification_type?: string;
+  title?: string;
+  message?: string;
+  reference_id?: string;
+  target_scope?: string;
+  radius_km?: number;
+  is_read?: boolean;
+  created_at?: string;
+}
+
 export async function fetchSystemNotifications(): Promise<Notifikasi[]> {
   try {
-    const res = await apiClient.get('/notifications');
-    const remoteList = res.data?.notifications as Notifikasi[] | undefined;
-    if (res.status >= 200 && res.status < 300 && Array.isArray(remoteList) && remoteList.length > 0) {
-      return NotifikasiRepo.getAll();
+    const res = await apiClient.get<{ notifications?: RemoteSystemNotificationItem[] }>(
+      '/notifications'
+    );
+    const remoteList = res.data?.notifications;
+    if (res.status >= 200 && res.status < 300 && Array.isArray(remoteList)) {
+      return remoteList.map((item, idx) => {
+        const createdAt = item.created_at || new Date().toISOString();
+        const scope =
+          item.target_scope === 'province' || item.target_scope === 'radius'
+            ? item.target_scope
+            : 'all';
+        return {
+          id: item.id || `remote-notif-${idx + 1}`,
+          user_id: item.user_id || undefined,
+          notification_type: item.notification_type || 'system',
+          type: item.notification_type || 'system',
+          title: item.title || 'Notifikasi Sistem WISGO',
+          message: item.message || '',
+          reference_id: item.reference_id || null,
+          ref_id: item.reference_id || undefined,
+          target_scope: scope,
+          target_radius_km:
+            typeof item.radius_km === 'number' && item.radius_km > 0
+              ? item.radius_km
+              : undefined,
+          is_read: Boolean(item.is_read),
+          is_delivered: true,
+          created_at: createdAt,
+          broadcasted_at: createdAt,
+        };
+      });
     }
   } catch {
-    // Fallback localStorage V3 aktif
+    // Fallback localStorage V3 hanya saat server tidak dapat dijangkau
   }
   return NotifikasiRepo.getAll();
 }
@@ -58,8 +98,84 @@ export async function broadcastSystemNotification(
   return { notifications, newlyBroadcasted };
 }
 
+export interface DisparAnalyticsSummaryData {
+  total_visits: number;
+  total_qr_scans: number;
+  total_escrow_turnover: number;
+  total_umkm_partners: number;
+  regency_density_heatmap: Array<{
+    regency_name: string;
+    occupancy: string;
+    active_guests: number;
+  }>;
+  top_destinations: Array<{
+    destination_id: string;
+    destination_name: string;
+    regency: string;
+    total_checkins: number;
+  }>;
+}
+
 export async function fetchRegencyHeatmap(): Promise<RegencyHeatmapData[]> {
-  return RegencyHeatmapRepo.getAll();
+  const res = await fetchDisparAnalyticsSummaryWithBridge();
+  return res.heatmap;
+}
+
+export async function fetchDisparAnalyticsSummaryWithBridge(): Promise<{
+  summary: DisparAnalyticsSummaryData | null;
+  heatmap: RegencyHeatmapData[];
+  syncedRemote: boolean;
+}> {
+  const baseline = RegencyHeatmapRepo.getAll();
+  try {
+    const res = await apiClient.get<{
+      data?: Partial<DisparAnalyticsSummaryData> | null;
+    }>('/analytics/dispar/summary', { timeout: 6000 });
+    const payload = res.data?.data;
+    if (res.status >= 200 && res.status < 300 && payload && typeof payload === 'object') {
+      const densityItems = Array.isArray(payload.regency_density_heatmap)
+        ? payload.regency_density_heatmap
+        : [];
+      const densityByName = new Map(
+        densityItems.map((item) => [item.regency_name.toLowerCase().trim(), item])
+      );
+      const mergedHeatmap: RegencyHeatmapData[] = baseline.map((row) => {
+        const hit =
+          densityByName.get(row.name.toLowerCase().trim()) ||
+          densityByName.get(row.name.replace(/^(Kab\.|Kota)\s+/i, '').toLowerCase().trim());
+        if (!hit) return row;
+        const occ = (hit.occupancy || '').toLowerCase();
+        const crowdStatus: RegencyHeatmapData['crowd_status'] =
+          occ === 'tinggi' || occ === 'overload'
+            ? 'Ramai'
+            : occ === 'sedang'
+              ? 'Sedang'
+              : 'Sepi';
+        return {
+          ...row,
+          visitor_count_week: Math.max(0, Number(hit.active_guests ?? row.visitor_count_week) || 0),
+          crowd_status: crowdStatus,
+        };
+      });
+      return {
+        summary: {
+          total_visits: Number(payload.total_visits ?? 0) || 0,
+          total_qr_scans: Number(payload.total_qr_scans ?? 0) || 0,
+          total_escrow_turnover: Number(payload.total_escrow_turnover ?? 0) || 0,
+          total_umkm_partners: Number(payload.total_umkm_partners ?? 0) || 0,
+          regency_density_heatmap: densityItems,
+          top_destinations: Array.isArray(payload.top_destinations)
+            ? payload.top_destinations
+            : [],
+        },
+        heatmap: mergedHeatmap,
+        syncedRemote: true,
+      };
+    }
+  } catch {
+    // Fallback ke RegencyHeatmapRepo lokal saat offline
+  }
+  return { summary: null, heatmap: baseline, syncedRemote: false };
 }
 
 // ============================================================================
@@ -96,21 +212,29 @@ export async function runSystemBenchmark(
   let latencyP99 = Math.floor(62 + Math.random() * 20);
   let spatialMs = Math.floor(28 + Math.random() * 22);
 
+  let throughput = Number(current.requests_per_second || 480);
+  let memMb = Number(current.memory_allocated_mb || 128);
+
   try {
     const res = await apiClient.post('/system/benchmark/run', { concurrency });
     const sla = res.data?.sla_verification;
     if (res.status >= 200 && res.status < 300 && sla) {
-      latencyP50 = Math.max(2, Math.round(Number(sla.p50_latency_ms ?? latencyP50)));
-      latencyP95 = Math.max(5, Math.round(Number(sla.p95_latency_ms ?? latencyP95)));
-      latencyP99 = Math.max(8, Math.round(Number(sla.p99_latency_ms ?? latencyP99)));
+      latencyP50 = Math.max(1, Math.round(Number(sla.p50_latency_ms ?? latencyP50)));
+      latencyP95 = Math.max(1, Math.round(Number(sla.p95_latency_ms ?? latencyP95)));
+      latencyP99 = Math.max(1, Math.round(Number(sla.p99_latency_ms ?? latencyP99)));
       spatialMs = latencyP95;
+      if (Number(sla.throughput_qps) > 0) {
+        throughput = Math.round(Number(sla.throughput_qps));
+      } else if (latencyP50 > 0) {
+        throughput = Math.round((concurrency * 1000) / Math.max(latencyP50, 1));
+      }
+      if (Number(sla.memory_usage_mb) > 0) {
+        memMb = Math.round(Number(sla.memory_usage_mb));
+      }
     }
   } catch {
-    // Fallback local simulation
+    // Fallback local cache values
   }
-
-  const throughput = Math.floor(480 + Math.random() * 160);
-  const memMb = Math.floor(118 + Math.random() * 18);
 
   const newRun: BenchmarkRunResult = {
     run_id: `run-${Date.now()}`,

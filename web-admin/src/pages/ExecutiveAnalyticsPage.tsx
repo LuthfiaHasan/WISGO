@@ -32,7 +32,10 @@ import {
 import {
   fetchAdminOpenTripPaymentsWithBridge,
   fetchAdminOpenTripsWithBridge,
-  fetchRegencyHeatmap,
+  fetchClosureReportsWithBridge,
+  fetchDisparAnalyticsSummaryWithBridge,
+  fetchHazardAlerts,
+  fetchSosTickets,
 } from '../services/api';
 import {
   ApiTelemetryLogsRepo,
@@ -175,6 +178,13 @@ export const ExecutiveAnalyticsPage: React.FC<ExecutiveAnalyticsPageProps> = ({
   const [liveTransactions, setLiveTransactions] = useState<OpenTripTransaction[]>(() =>
     OpenTripTransactionsRepo.getAll()
   );
+  const [liveClosureReports, setLiveClosureReports] = useState<DestinationClosureReport[]>(() =>
+    DestinationReportsRepo.getAll()
+  );
+  const [liveHazards, setLiveHazards] = useState<HazardAlert[]>(() => HazardAlertsRepo.getAll());
+  const [liveSosSignals, setLiveSosSignals] = useState<SosSignal[]>(() =>
+    SosSignalsRepo.getAll()
+  );
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [searchRegency, setSearchRegency] = useState<string>('');
   const [reportPeriod, setReportPeriod] = useState<'month' | 'quarter' | 'year'>('month');
@@ -256,14 +266,21 @@ export const ExecutiveAnalyticsPage: React.FC<ExecutiveAnalyticsPageProps> = ({
   useEffect(() => {
     const loadAnalytics = async () => {
       try {
-        const [heat, tripsRes, paymentsRes] = await Promise.all([
-          fetchRegencyHeatmap(),
-          fetchAdminOpenTripsWithBridge(),
-          fetchAdminOpenTripPaymentsWithBridge(),
-        ]);
-        setHeatmapData(heat);
+        const [summaryRes, tripsRes, paymentsRes, closuresRes, hazardsRes, sosRes] =
+          await Promise.all([
+            fetchDisparAnalyticsSummaryWithBridge(),
+            fetchAdminOpenTripsWithBridge(),
+            fetchAdminOpenTripPaymentsWithBridge(),
+            fetchClosureReportsWithBridge(),
+            fetchHazardAlerts(),
+            fetchSosTickets(),
+          ]);
+        setHeatmapData(summaryRes.heatmap);
         setLiveOpenTrips(tripsRes.trips);
         setLiveTransactions(paymentsRes.payments);
+        setLiveClosureReports(closuresRes.reports);
+        setLiveHazards(hazardsRes);
+        setLiveSosSignals(sosRes);
       } catch {
         showToast('Gagal memuat data sebaran wilayah.', 'error');
       }
@@ -514,9 +531,9 @@ export const ExecutiveAnalyticsPage: React.FC<ExecutiveAnalyticsPageProps> = ({
     resolutionRatePct,
     liveIncidentActionLog,
   } = useMemo(() => {
-    const allClosureReports: DestinationClosureReport[] = DestinationReportsRepo.getAll();
-    const allHazards: HazardAlert[] = HazardAlertsRepo.getAll();
-    const allSos: SosSignal[] = SosSignalsRepo.getAll();
+    const allClosureReports: DestinationClosureReport[] = liveClosureReports;
+    const allHazards: HazardAlert[] = liveHazards;
+    const allSos: SosSignal[] = liveSosSignals;
 
     const filteredClosures = allClosureReports.filter((r) => {
       if (
@@ -644,7 +661,17 @@ export const ExecutiveAnalyticsPage: React.FC<ExecutiveAnalyticsPageProps> = ({
       resolutionRatePct: rate,
       liveIncidentActionLog: actionRows.slice(0, 8),
     };
-  }, [matchingDestIdSet, selectedRegion, selectedCategory, periodPreset, customStartDate, customEndDate]);
+  }, [
+    liveClosureReports,
+    liveHazards,
+    liveSosSignals,
+    matchingDestIdSet,
+    selectedRegion,
+    selectedCategory,
+    periodPreset,
+    customStartDate,
+    customEndDate,
+  ]);
 
   // CSV Export
   const handleExportCSV = () => {

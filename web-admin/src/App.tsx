@@ -112,14 +112,39 @@ export const App: React.FC = () => {
   );
   const [tripGoCount, setTripGoCount] = useState<number>(() => OpenTripsRepo.getAll().length);
 
-  const [publicView, setPublicView] = useState<'landing' | 'login' | null>(() => {
-    const path = window.location.pathname;
-    const hash = window.location.hash;
-    if (path.includes('/login') || hash.includes('/login')) return 'login';
-    if (path.includes('/admin') || hash.includes('/admin')) return null;
+  const resolvePublicViewFromUrl = useCallback((): 'landing' | 'login' | null => {
+    const path = window.location.pathname.toLowerCase();
+    const hash = window.location.hash.toLowerCase();
     const stored = getStoredAdminSession();
-    return stored ? null : 'landing';
-  });
+    if (path.includes('/login') || hash.includes('/login')) {
+      return stored ? null : 'login';
+    }
+    if (path.includes('/admin') || hash.includes('/admin')) {
+      return stored ? null : 'login';
+    }
+    return 'landing';
+  }, []);
+
+  const [publicView, setPublicView] = useState<'landing' | 'login' | null>(() =>
+    resolvePublicViewFromUrl()
+  );
+
+  const navigatePublicView = useCallback((nextView: 'landing' | 'login' | null) => {
+    setPublicView(nextView);
+    const targetPath =
+      nextView === 'landing' ? '/' : nextView === 'login' ? '/login' : '/admin';
+    if (window.location.pathname !== targetPath) {
+      window.history.pushState(null, '', targetPath);
+    }
+  }, []);
+
+  useEffect(() => {
+    const handlePopState = () => {
+      setPublicView(resolvePublicViewFromUrl());
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [resolvePublicViewFromUrl]);
 
   const [studioNavTarget] = useState<{
     destId?: string;
@@ -239,7 +264,7 @@ export const App: React.FC = () => {
           claimsRes.status === 'fulfilled'
             ? claimsRes.value.filter((c) => {
               const st = (c.status || '').toUpperCase();
-              return st === 'MENUNGGU_VERIFIKASI' || st === 'PENDING';
+              return st === 'SIAP_KLAIM' || st === 'MENUNGGU_VERIFIKASI' || st === 'PENDING';
             })
             : [];
 
@@ -308,7 +333,7 @@ export const App: React.FC = () => {
     const onSessionExpired = (event: Event) => {
       const custom = event as CustomEvent<{ reason?: string }>;
       setSession(null);
-      setPublicView('login');
+      navigatePublicView('login');
       showToast(
         custom.detail?.reason ||
         'Sesi administrator telah berakhir. Silakan masuk kembali.',
@@ -317,7 +342,7 @@ export const App: React.FC = () => {
     };
     window.addEventListener(SESSION_EXPIRED_EVENT, onSessionExpired);
     return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onSessionExpired);
-  }, [showToast]);
+  }, [navigatePublicView, showToast]);
 
   // Validasi sesi aktif ke GET /api/v1/auth/me setiap kali sesi dimuat
   const verifiedTokenRef = useRef<string | null>(null);
@@ -334,7 +359,7 @@ export const App: React.FC = () => {
       if (cancelled) return;
       if (!res.valid) {
         setSession(null);
-        setPublicView('login');
+        navigatePublicView('login');
         showToast(
           res.reason || 'Sesi tidak valid atau telah dicabut. Silakan login kembali.',
           'warning'
@@ -365,9 +390,13 @@ export const App: React.FC = () => {
     const path = window.location.pathname;
     const hash = window.location.hash;
     if (path.includes('/login') || hash.includes('/login')) {
-      setPublicView('login');
+      if (session) {
+        navigatePublicView(null);
+      } else {
+        setPublicView('login');
+      }
     }
-  }, []);
+  }, [session, navigatePublicView]);
 
   const handleSaveDestination = async (
     updated: Destination,
@@ -410,7 +439,7 @@ export const App: React.FC = () => {
   const handleLogout = async () => {
     const res = await logoutAdminJWT();
     setSession(null);
-    setPublicView('login');
+    navigatePublicView('login');
     showToast(
       res.revokedRemote
         ? 'Anda berhasil keluar dan sesi telah dicabut di server.'
@@ -432,17 +461,14 @@ export const App: React.FC = () => {
 
     const res = await logoutAllAdminDevices();
     setSession(null);
-    setPublicView('login');
+    navigatePublicView('login');
     showToast(res.message, res.revokedRemote ? 'success' : 'warning');
   };
 
   if (publicView === 'landing') {
     return (
       <Suspense fallback={<PageLoadingFallback fullScreen />}>
-        <PublicLandingPage
-          destinations={destinations}
-          onNavigateToLogin={() => setPublicView('login')}
-        />
+        <PublicLandingPage destinations={destinations} />
       </Suspense>
     );
   }
@@ -454,13 +480,13 @@ export const App: React.FC = () => {
           onLoginSuccess={(newSession) => {
             setSession(newSession);
             setActiveMenu(getDefaultMenuForRole(newSession.user.role));
-            setPublicView(null);
+            navigatePublicView(null);
             showToast(
               `Selamat datang, ${newSession.user.full_name}. Sesi terverifikasi aktif.`,
               'success'
             );
           }}
-          onBackToLanding={() => setPublicView('landing')}
+          onBackToLanding={() => navigatePublicView('landing')}
           backendOnline={backendOnline}
         />
       </Suspense>
@@ -625,7 +651,7 @@ export const App: React.FC = () => {
         pendingTripAlerts={pendingInbox.pendingTrips.length}
         pendingChallengeAlerts={pendingInbox.pendingClaims.length}
         activeEmergencyCount={activeEmergencyCount}
-        onOpenLandingPage={() => setPublicView('landing')}
+        onOpenLandingPage={() => navigatePublicView('landing')}
         onLogout={() => void handleLogout()}
         onLogoutAllDevices={() => void handleLogoutAllDevices()}
         isMobileOpen={mobileSidebarOpen}

@@ -391,7 +391,7 @@ export const AdminNotificationBell: React.FC<AdminNotificationBellProps> = ({
                         </span>
                       </div>
                       <div className="text-xs font-extrabold text-[#1B1F1A] truncate mt-0.5">
-                        {claim.user_name} — {claim.challenge_title}
+                        {claim.tourist_name || claim.user_name || 'Wisatawan'} — {claim.challenge_title}
                       </div>
                     </div>
                     <ChevronRight className="w-4 h-4 text-[#767676] shrink-0 mt-2" />

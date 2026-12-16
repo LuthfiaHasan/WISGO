@@ -18,7 +18,7 @@ import {
   SosNewsRepo,
   SosSignalsRepo,
 } from '../dbRepository';
-import { apiClient } from './client';
+import { apiClient, extractApiErrorMessage } from './client';
 
 // ============================================================================
 // 3. PUSAT KOMANDO: SOS, JALUR EKSTREM & KONTAK DARURAT DIRECT CALL
@@ -236,10 +236,13 @@ function mapBMKGResponse(raw: Record<string, unknown>, scope: 'sumbar' | 'all'):
 }
 
 export async function fetchBMKGNowcastAlertsWithBridge(
-  scope: 'sumbar' | 'all' = 'sumbar'
+  scope: 'sumbar' | 'all' = 'sumbar',
+  refresh = false
 ): Promise<{ data: BMKGNowcastResponse; online: boolean }> {
   try {
-    const res = await apiClient.get('/spatial/bmkg-alerts', { params: { scope } });
+    const res = await apiClient.get('/spatial/bmkg-alerts', {
+      params: refresh ? { scope, refresh: 'true' } : { scope },
+    });
     if (res.status >= 200 && res.status < 300 && res.data) {
       const mapped = mapBMKGResponse(res.data as Record<string, unknown>, scope);
       return { data: mapped, online: true };
@@ -268,6 +271,47 @@ export async function fetchBMKGNowcastAlertsWithBridge(
       alerts: [],
     },
     online: false,
+  };
+}
+
+export async function setBMKGEmergencyOverrideWithBridge(payload: {
+  active: boolean;
+  title?: string;
+  description?: string;
+  affected_areas?: string;
+  valid_until?: string;
+  triggered_by?: string;
+}): Promise<{
+  data: BMKGNowcastResponse | null;
+  syncedRemote: boolean;
+  message?: string;
+}> {
+  try {
+    const res = await apiClient.post('/admin/spatial/bmkg-emergency', payload, {
+      timeout: 6000,
+    });
+    if (res.status >= 200 && res.status < 300 && res.data) {
+      const inner = (res.data?.data ?? res.data) as Record<string, unknown>;
+      return {
+        data: mapBMKGResponse(inner, 'sumbar'),
+        syncedRemote: true,
+        message: typeof res.data?.message === 'string' ? res.data.message : undefined,
+      };
+    }
+  } catch (err: unknown) {
+    return {
+      data: null,
+      syncedRemote: false,
+      message: extractApiErrorMessage(
+        err,
+        'Gagal memperbarui status darurat BMKG di server.'
+      ),
+    };
+  }
+  return {
+    data: null,
+    syncedRemote: false,
+    message: 'Server tidak mengembalikan respons valid untuk mode darurat BMKG.',
   };
 }
 

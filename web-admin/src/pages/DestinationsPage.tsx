@@ -21,6 +21,9 @@ import {
   FolderKanban,
   Award,
   Bell,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Layers,
   Radar,
   Image as ImageIcon,
@@ -104,7 +107,7 @@ interface DestinationsPageProps {
   onInboxChanged?: () => void;
 }
 
-type SortColumn = 'name' | 'city_regency' | 'checkin_radius';
+type SortColumn = 'name' | 'city_regency' | 'checkin_radius' | 'checkin_points' | 'updated_at';
 type SortDirection = 'ascending' | 'descending';
 type EditorTabKey = 'A' | 'B' | 'C';
 
@@ -164,6 +167,8 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
   const [sortCol, setSortCol] = useState<SortColumn>('name');
   const [sortDir, setSortDir] = useState<SortDirection>('ascending');
   const [sortAnnouncement, setSortAnnouncement] = useState<string>('');
+  const [currentPage, setCurrentPage] = useState<number>(1);
+  const [pageSize, setPageSize] = useState<number>(10);
 
   const [editingDest, setEditingDest] = useState<Destination | null>(null);
   const [isNewDest, setIsNewDest] = useState<boolean>(false);
@@ -171,6 +176,9 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
   const [notifyRadiusKm, setNotifyRadiusKm] = useState<number>(
     DEFAULT_NOTIFY_RADIUS_KM
   );
+  const [showRadiusPopover, setShowRadiusPopover] = useState<boolean>(false);
+  const radiusPopoverRef = useRef<HTMLDivElement>(null);
+  const radiusTriggerRef = useRef<HTMLButtonElement>(null);
   const [editorTab, setEditorTab] = useState<EditorTabKey>('A');
   const [editorError, setEditorError] = useState<string>('');
   const [isSaving, setIsSaving] = useState<boolean>(false);
@@ -300,6 +308,31 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
   }, [activeSubTab]);
 
   useEffect(() => {
+    if (!showRadiusPopover) return;
+    const handlePointerDown = (event: MouseEvent) => {
+      if (
+        radiusPopoverRef.current &&
+        !radiusPopoverRef.current.contains(event.target as Node)
+      ) {
+        setShowRadiusPopover(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.stopPropagation();
+        setShowRadiusPopover(false);
+        radiusTriggerRef.current?.focus();
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [showRadiusPopover]);
+
+  useEffect(() => {
     const dialog = editorDialogRef.current;
     if (!dialog) return;
     if (editingDest && !dialog.open) dialog.showModal();
@@ -348,9 +381,53 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
       if (sortCol === 'checkin_radius') {
         return factor * ((a.checkin_radius_m ?? DEFAULT_CHECKIN_RADIUS_M) - (b.checkin_radius_m ?? DEFAULT_CHECKIN_RADIUS_M));
       }
+      if (sortCol === 'checkin_points') {
+        return factor * ((a.checkin_points ?? 50) - (b.checkin_points ?? 50));
+      }
+      if (sortCol === 'updated_at') {
+        const timeA = Date.parse(a.updated_at || a.created_at || '') || 0;
+        const timeB = Date.parse(b.updated_at || b.created_at || '') || 0;
+        return factor * (timeA - timeB);
+      }
       return 0;
     });
   }, [destinations, searchQuery, selectedRegency, selectedCategory, sortCol, sortDir]);
+
+  const effectivePageSize = pageSize <= 0 ? Math.max(filteredAndSortedDestinations.length, 1) : pageSize;
+  const totalPages = Math.max(1, Math.ceil(filteredAndSortedDestinations.length / effectivePageSize));
+  const safeCurrentPage = Math.min(currentPage, totalPages);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchQuery, selectedRegency, selectedCategory, sortCol, sortDir, pageSize]);
+
+  const paginatedDestinations = useMemo(() => {
+    if (pageSize <= 0) return filteredAndSortedDestinations;
+    const startIdx = (safeCurrentPage - 1) * pageSize;
+    return filteredAndSortedDestinations.slice(startIdx, startIdx + pageSize);
+  }, [filteredAndSortedDestinations, pageSize, safeCurrentPage]);
+
+  const pageRangeStart =
+    filteredAndSortedDestinations.length === 0
+      ? 0
+      : pageSize <= 0
+        ? 1
+        : (safeCurrentPage - 1) * pageSize + 1;
+  const pageRangeEnd =
+    filteredAndSortedDestinations.length === 0
+      ? 0
+      : pageSize <= 0
+        ? filteredAndSortedDestinations.length
+        : Math.min(safeCurrentPage * pageSize, filteredAndSortedDestinations.length);
+
+  const sortSelectValue = `${sortCol}:${sortDir}`;
+  const handleSortPresetChange = (value: string) => {
+    const [nextCol, nextDir] = value.split(':') as [SortColumn, SortDirection];
+    if (!nextCol || !nextDir) return;
+    setSortCol(nextCol);
+    setSortDir(nextDir);
+    setSortAnnouncement(`Urutan tabel diubah ke ${value}.`);
+  };
 
   const stats = useMemo(() => {
     const total = destinations.length;
@@ -1077,6 +1154,70 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                 <Layers className="w-3.5 h-3.5 text-[#234B24]" aria-hidden="true" />
                 <span>Master Fasilitas ({masterFacilities.length})</span>
               </button>
+              <div ref={radiusPopoverRef} className="relative">
+                <button
+                  ref={radiusTriggerRef}
+                  type="button"
+                  aria-expanded={showRadiusPopover}
+                  aria-haspopup="dialog"
+                  onClick={() => setShowRadiusPopover((prev) => !prev)}
+                  className={`h-9 px-3 rounded-xl border font-bold text-xs flex items-center gap-1.5 shadow-sm transition-colors duration-200 ${
+                    showRadiusPopover
+                      ? 'bg-[#234B24] border-[#234B24] text-white'
+                      : 'bg-white border-[#234B24]/20 hover:bg-[#F6F3EC] text-[#234B24]'
+                  }`}
+                >
+                  <Bell
+                    className={`w-3.5 h-3.5 ${
+                      showRadiusPopover ? 'text-[#F26B4B]' : 'text-[#F26B4B]'
+                    }`}
+                    aria-hidden="true"
+                  />
+                  <span className="tabular-nums">Radius Push ({notifyRadiusKm} km)</span>
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 transition-transform duration-150 ${
+                      showRadiusPopover ? 'rotate-180' : ''
+                    }`}
+                    aria-hidden="true"
+                  />
+                </button>
+
+                {showRadiusPopover && (
+                  <div
+                    role="dialog"
+                    aria-label="Pengaturan Radius Push dan Beranda Global"
+                    className="absolute right-0 top-full mt-2 z-30 w-[360px] max-w-[92vw] rounded-2xl bg-white border border-[#234B24]/15 shadow-xl p-4 space-y-2.5"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-extrabold text-[#1B1F1A]">
+                          Pengaturan Radius Global
+                        </p>
+                        <p className="text-[11px] text-[#4A5248] leading-snug mt-0.5">
+                          Berlaku untuk notifikasi push destinasi baru &amp; jangkauan beranda wisatawan (bukan filter tabel).
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        aria-label="Tutup pengaturan radius"
+                        onClick={() => {
+                          setShowRadiusPopover(false);
+                          radiusTriggerRef.current?.focus();
+                        }}
+                        className="p-1 rounded-lg text-[#4A5248] hover:text-[#1B1F1A] hover:bg-[#F6F3EC] transition-colors shrink-0"
+                      >
+                        <X className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                    </div>
+                    <DiscoveryRadiusControl
+                      label="Radius Push & Beranda:"
+                      radiusKm={notifyRadiusKm}
+                      onChange={setNotifyRadiusKm}
+                      showToast={showToast}
+                    />
+                  </div>
+                )}
+              </div>
               <button
                 type="button"
                 onClick={handleOpenNewModal}
@@ -1245,10 +1386,11 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                     id="search-destination"
                     name="q"
                     type="search"
+                    autoComplete="off"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Ketik nama destinasi, kabupaten, kategori, atau fasilitas..."
-                    className="w-full min-h-[48px] pl-10 pr-4 py-2.5 rounded-2xl bg-[#F6F3EC] border border-[#CFD8BE] text-sm text-[#1B1F1A] font-medium"
+                    placeholder="Ketik nama destinasi, kabupaten, kategori, atau fasilitas…"
+                    className="w-full min-h-[44px] pl-10 pr-4 py-2 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] text-sm text-[#1B1F1A] font-medium"
                   />
                 </div>
               </div>
@@ -1261,7 +1403,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                   id="filter-regency"
                   value={selectedRegency}
                   onChange={(e) => setSelectedRegency(e.target.value)}
-                  className="w-full min-h-[48px] px-3.5 py-2.5 rounded-2xl bg-[#F6F3EC] border border-[#CFD8BE] text-xs font-bold text-[#1B1F1A]"
+                  className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] text-xs font-bold text-[#1B1F1A]"
                 >
                   {SUMBAR_REGENCIES.map((reg) => (
                     <option key={reg} value={reg}>
@@ -1279,7 +1421,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                   id="filter-category"
                   value={selectedCategory}
                   onChange={(e) => setSelectedCategory(e.target.value)}
-                  className="w-full min-h-[48px] px-3.5 py-2.5 rounded-2xl bg-[#F6F3EC] border border-[#CFD8BE] text-xs font-bold text-[#1B1F1A]"
+                  className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] text-xs font-bold text-[#1B1F1A]"
                 >
                   <option value="Semua Kategori">Semua Kategori</option>
                   {activeDestCategories.map((cat) => (
@@ -1297,7 +1439,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
               className="mt-3.5 pt-3.5 border-t border-[#234B24]/10 flex flex-wrap items-center justify-between gap-3 text-xs text-[#4A5248]"
             >
               <div className="flex flex-wrap items-center gap-3">
-                <span>
+                <span className="tabular-nums">
                   Menampilkan{' '}
                   <strong className="text-[#1B1F1A]">{filteredAndSortedDestinations.length}</strong>{' '}
                   dari <strong>{destinations.length}</strong> destinasi terdaftar
@@ -1319,14 +1461,6 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                     </button>
                   )}
               </div>
-
-              <DiscoveryRadiusControl
-                compact
-                label="Radius Push & Beranda:"
-                radiusKm={notifyRadiusKm}
-                onChange={setNotifyRadiusKm}
-                showToast={showToast}
-              />
             </div>
           </search>
 
@@ -1334,310 +1468,442 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
             {sortAnnouncement}
           </div>
 
-          <div
-            tabIndex={0}
-            role="region"
-            aria-labelledby="destinations-table-caption"
-            className="table-wrapper bg-white rounded-2xl border border-[#234B24]/8 shadow-[0_4px_24px_rgba(35,75,36,0.04)] overflow-hidden"
-          >
-            <table className="wisgo-table text-left text-sm">
-              <caption
-                id="destinations-table-caption"
-                className="p-4 lg:px-6 text-left font-bold text-xs uppercase tracking-wider text-[#234B24] bg-[#F6F3EC]/70 border-b border-[#234B24]/8"
-              >
-                Direktori Resmi Destinasi Wisata Sumatera Barat — Master Kategori, Fasilitas &amp; Radius Check-In GPS
-              </caption>
-              <thead className="bg-[#F6F3EC]/90 text-[#234B24] text-[11px] font-extrabold uppercase tracking-wider border-b border-[#234B24]/10">
-                <tr>
-                  <th scope="col" aria-sort={sortCol === 'name' ? sortDir : undefined}>
-                    <button
-                      type="button"
-                      onClick={() => handleSortClick('name', 'Nama Destinasi')}
-                    >
-                      <span>Destinasi Wisata</span>
-                      {renderSortIcon('name')}
-                    </button>
-                  </th>
-                  <th scope="col" aria-sort={sortCol === 'city_regency' ? sortDir : undefined}>
-                    <button
-                      type="button"
-                      onClick={() => handleSortClick('city_regency', 'Wilayah Kabupaten/Kota')}
-                    >
-                      <span>Wilayah &amp; Kategori</span>
-                      {renderSortIcon('city_regency')}
-                    </button>
-                  </th>
-                  <th scope="col" aria-sort={sortCol === 'checkin_radius' ? sortDir : undefined}>
-                    <button
-                      type="button"
-                      onClick={() => handleSortClick('checkin_radius', 'Radius Check-In GPS')}
-                    >
-                      <span>Check-In &amp; Peta Offline</span>
-                      {renderSortIcon('checkin_radius')}
-                    </button>
-                  </th>
-                  <th scope="col" className="py-3.5 px-4 font-bold">
-                    4 Indikator Kesiapan Medan
-                  </th>
-                  <th scope="col" className="py-3.5 px-4 font-bold">
-                    Tips Menjaga Tempat
-                  </th>
-                  <th scope="col" className="py-3.5 px-5 font-bold text-right">
-                    Tindakan Pengelolaan
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#E4E9DA]">
-                {filteredAndSortedDestinations.map((dest) => {
-                  const medan = dest.medan_indicator;
-                  const primaryTip = dest.tips?.[0] || dest.aturan_destinasi?.[0];
-                  const extraPhotosCount = dest.gallery_images?.length || 0;
+          <div className="bg-white rounded-2xl border border-[#234B24]/10 shadow-[0_4px_24px_rgba(35,75,36,0.04)] overflow-hidden">
+            <div className="px-4 py-3 lg:px-5 bg-[#FAF8F3] border-b border-[#234B24]/10 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2 min-w-0">
+                <h2 className="text-xs font-extrabold uppercase tracking-wider text-[#234B24] truncate">
+                  Direktori Destinasi
+                </h2>
+                <span className="tabular-nums text-[11px] font-bold px-2 py-0.5 rounded-full bg-[#E4E9DA] text-[#234B24] shrink-0">
+                  {filteredAndSortedDestinations.length}
+                </span>
+              </div>
 
-                  return (
-                    <tr key={dest.id} className="hover:bg-[#FAF8F3] transition-colors align-top">
-                      <th
-                        scope="row"
-                        className="py-5 px-5 font-bold text-[#1B1F1A] min-w-[260px] border-r border-[#234B24]/10/60"
+              <div className="flex flex-wrap items-center gap-2">
+                <label
+                  htmlFor="sort-destinations"
+                  className="text-[11px] font-bold text-[#4A5248] whitespace-nowrap"
+                >
+                  Urutkan:
+                </label>
+                <select
+                  id="sort-destinations"
+                  value={sortSelectValue}
+                  onChange={(e) => handleSortPresetChange(e.target.value)}
+                  className="min-h-[34px] px-2.5 py-1 rounded-xl bg-white border border-[#CFD8BE] text-xs font-bold text-[#1B1F1A]"
+                >
+                  <option value="name:ascending">Nama (A–Z)</option>
+                  <option value="name:descending">Nama (Z–A)</option>
+                  <option value="updated_at:descending">Terbaru Diperbarui</option>
+                  <option value="city_regency:ascending">Wilayah (A–Z)</option>
+                  <option value="city_regency:descending">Wilayah (Z–A)</option>
+                  <option value="checkin_points:descending">Poin Tertinggi</option>
+                  <option value="checkin_radius:ascending">Radius Check-In (Terkecil)</option>
+                  <option value="checkin_radius:descending">Radius Check-In (Terbesar)</option>
+                </select>
+              </div>
+            </div>
+
+            <div
+              tabIndex={0}
+              role="region"
+              aria-labelledby="destinations-table-caption"
+              className="table-wrapper"
+            >
+              <table className="wisgo-table text-left text-sm">
+                <caption
+                  id="destinations-table-caption"
+                  className="visually-hidden"
+                >
+                  Direktori Resmi Destinasi Wisata Sumatera Barat
+                </caption>
+                <thead className="bg-[#F6F3EC] text-[#234B24] text-[11px] font-extrabold uppercase tracking-wider border-b border-[#234B24]/10">
+                  <tr>
+                    <th scope="col" aria-sort={sortCol === 'name' ? sortDir : undefined}>
+                      <button
+                        type="button"
+                        aria-description="Sortable"
+                        onClick={() => handleSortClick('name', 'Nama Destinasi')}
                       >
-                        <div className="flex items-start gap-3.5">
-                          <div className="relative w-16 h-16 shrink-0">
-                            <img
-                              src={dest.cover_image}
-                              alt=""
-                              loading="lazy"
-                              className="w-16 h-16 rounded-2xl object-cover bg-[#E4E9DA] shadow-sm"
-                            />
-                            {extraPhotosCount > 0 && (
-                              <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded-md bg-black/75 text-white text-[9px] font-bold inline-flex items-center gap-0.5">
-                                <ImageIcon className="w-2.5 h-2.5" />+{extraPhotosCount}
-                              </span>
-                            )}
-                          </div>
-                          <div className="min-w-0 space-y-1">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded bg-[#E4E9DA] text-[#234B24]">
-                                {dest.id.toUpperCase()}
-                              </span>
-                              {dest.is_hidden_gem && (
-                                <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-purple-100 text-purple-800">
-                                  Hidden Gem
-                                </span>
-                              )}
-                            </div>
-                            <div className="text-sm font-extrabold text-[#1B1F1A] leading-snug">
-                              {dest.name}
-                            </div>
-                            {dest.contributors && dest.contributors.length > 0 ? (
-                              <div className="text-[10px] font-bold text-[#234B24] bg-[#E4E9DA]/80 border border-[#CFD8BE] rounded-lg px-2 py-0.5 inline-block">
-                                Diusulkan oleh: {dest.contributors.map((c) => c.name).join(', ')}
-                              </div>
-                            ) : (dest.contributor_name || dest.submitted_by_user_id) ? (
-                              <div className="text-[10px] font-bold text-[#234B24] bg-[#E4E9DA]/80 border border-[#CFD8BE] rounded-lg px-2 py-0.5 inline-block">
-                                Diusulkan oleh: {dest.contributor_name || dest.submitted_by_user_id}
-                              </div>
-                            ) : null}
-                          </div>
-                        </div>
-                      </th>
-
-                      <td className="py-5 px-4 min-w-[185px]">
-                        <div className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#234B24]">
-                          <MapPin className="w-3.5 h-3.5 shrink-0 text-[#F26B4B]" aria-hidden="true" />
-                          <span>{dest.city_regency}</span>
-                        </div>
-                        <div className="mt-1.5 flex items-center gap-1.5">
-                          <img
-                            src={resolveCategoryIcon(dest.category_id, dest.category)}
-                            alt={dest.category}
-                            className="w-6 h-6 shrink-0 object-contain"
-                          />
-                          <span className="inline-block text-xs font-semibold px-2.5 py-0.5 rounded-full bg-[#F6F3EC] border border-[#CFD8BE] text-[#1B1F1A]">
-                            {dest.category}
-                          </span>
-                        </div>
-                        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                          {renderPointsBadge(dest)}
-                          {isDestinationNewActive(dest) && (() => {
-                            const remDays = getRemainingNewDays(dest);
-                            return (
-                              <span
-                                title={
-                                  dest.new_until
-                                    ? `Highlight Lokasi Baru otomatis berakhir pada ${new Date(dest.new_until).toLocaleDateString('id-ID')}`
-                                    : 'Highlight Lokasi Baru (14 hari)'
-                                }
-                                className="px-2 py-0.5 rounded-full text-[10px] font-black bg-[#F26B4B]/15 text-[#D95637] border border-[#F26B4B]/30"
-                              >
-                                Lokasi Baru{remDays ? ` (${remDays} hr)` : ' (14 hr)'}
-                              </span>
-                            );
-                          })()}
-                          {dest.operational_status === 'temporarily_closed' && (
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-100 text-amber-900 border border-amber-300">
-                              Tutup Sementara
-                            </span>
-                          )}
-                          {dest.operational_status === 'permanently_closed' && (
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-slate-200 text-slate-800 border border-slate-300">
-                              Diarsipkan
-                            </span>
-                          )}
-                        </div>
-                        {dest.submitted_by_name && (
-                          <div className="mt-1 text-[10px] font-semibold text-[#5A655A]">
-                            Pengusul: <strong className="text-[#234B24]">{dest.submitted_by_name}</strong>
-                          </div>
-                        )}
-                      </td>
-
-                      <td className="py-5 px-4 min-w-[200px]" data-value={dest.checkin_radius_m ?? DEFAULT_CHECKIN_RADIUS_M}>
-                        <div className="space-y-1.5 text-xs text-[#4A5248]">
-                          <div className="flex items-center gap-1.5">
-                            <Radar className="w-4 h-4 text-[#234B24] shrink-0" aria-hidden="true" />
-                            <span>
-                              Radius Check-In:{' '}
-                              <strong className="text-[#234B24]">
-                                {dest.checkin_radius_m || DEFAULT_CHECKIN_RADIUS_M} m
-                              </strong>
-                            </span>
-                          </div>
-                          <div className="text-[11px] text-[#5A655A]">
-                            Peta Offline:{' '}
-                            <strong className="text-[#1B1F1A]">
-                              {dest.offline_radius_km || 15} km
-                            </strong>
-                          </div>
-                          {dest.opening_hours && (
-                            <div className="text-[11px] text-[#5A655A]">
-                              Jam:{' '}
-                              <strong className="text-[#1B1F1A]">{dest.opening_hours}</strong>
-                            </div>
-                          )}
-                          <a
-                            href={`https://www.google.com/maps/search/?api=1&query=${dest.latitude},${dest.longitude}`}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex items-center gap-1 text-[11px] font-bold text-[#234B24] hover:underline"
-                          >
-                            <ExternalLink className="w-3 h-3" aria-hidden="true" />
-                            <span>Buka Peta Lokasi</span>
-                          </a>
-                        </div>
-                      </td>
-
-                      <td className="py-5 px-4 min-w-[250px]">
-                        {medan ? (
-                          <div className="flex flex-wrap gap-1.5 text-[11px]">
-                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#F6F3EC] border border-[#CFD8BE] font-semibold text-[#1B1F1A]">
-                              <img
-                                src="/assets/icons/ikon-detail/det_kendaraan.png"
-                                alt=""
-                                className="w-4 h-4 object-contain shrink-0"
-                              />
-                              {medan.vehicle_access}
-                            </span>
-                            {medan.trekking_level && medan.trekking_level.trim() && (
-                              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#F6F3EC] border border-[#CFD8BE] font-semibold text-[#1B1F1A]">
-                                <img
-                                  src="/assets/icons/ikon-fasilitas/fac_trekking.png"
-                                  alt=""
-                                  className="w-4 h-4 object-contain shrink-0"
-                                />
-                                {medan.trekking_level}
-                              </span>
-                            )}
-                            {medan.cellular_signal && medan.cellular_signal.trim() && (
-                              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#F6F3EC] border border-[#CFD8BE] font-semibold text-[#1B1F1A]">
-                                <img
-                                  src="/assets/icons/ikon-detail/det_sinyal.png"
-                                  alt=""
-                                  className="w-4 h-4 object-contain shrink-0"
-                                />
-                                {medan.cellular_signal}
-                              </span>
-                            )}
-                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#F6F3EC] text-[#4A5248] font-medium">
-                              <img
-                                src="/assets/icons/ikon-fasilitas/fac_gazebo.png"
-                                alt=""
-                                className="w-4 h-4 object-contain shrink-0"
-                              />
-                              {medan.facilities_list && medan.facilities_list.length > 0
-                                ? `${medan.facilities_list.length} Fasilitas`
-                                : medan.facilities}
-                            </span>
-                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#E4E9DA] text-[#234B24] font-bold">
-                              <img
-                                src="/assets/icons/ikon-fasilitas/fac_pemandu.png"
-                                alt=""
-                                className="w-4 h-4 object-contain shrink-0"
-                              />
-                              {medan.guide_need}
-                            </span>
-                          </div>
-                        ) : (
-                          <span className="text-xs text-[#4A5248]">Belum ditetapkan</span>
-                        )}
-                      </td>
-
-                      <td className="py-5 px-4 min-w-[230px]">
-                        {primaryTip ? (
-                          <div className="p-3 rounded-2xl bg-[#E4E9DA]/60 border border-[#CFD8BE] text-xs text-[#1B1F1A]">
-                            <div className="flex items-center gap-1 font-bold text-[#234B24] mb-1">
-                              <Sparkles className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                              <span>{primaryTip.title || 'Tips Menjaga Tempat Ini'}</span>
-                            </div>
-                            <p className="text-[11px] leading-relaxed line-clamp-3">
-                              {primaryTip.content}
-                            </p>
-                          </div>
-                        ) : (
-                          <span className="text-xs text-[#4A5248]">-</span>
-                        )}
-                      </td>
-
-                      <td className="py-4 px-4 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center gap-1.5 justify-end">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setViewingOrigin('directory');
-                              setViewingDest(dest);
-                            }}
-                            className="min-h-[36px] px-3 py-1.5 rounded-xl bg-stone-50 hover:bg-[#234B24]/8 text-[#234B24] border border-[#234B24]/12 font-bold text-xs inline-flex items-center gap-1.5 transition"
-                          >
-                            <Eye className="w-3.5 h-3.5" aria-hidden="true" />
-                            <span>Detail</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => handleOpenEditModal(dest)}
-                            className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-[#234B24] hover:bg-[#1B3B1C] text-white font-bold text-xs inline-flex items-center gap-1.5 transition shadow-sm"
-                          >
-                            <Edit3 className="w-3.5 h-3.5 text-[#F26B4B]" aria-hidden="true" />
-                            <span>Edit</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            aria-label={`Hapus destinasi ${dest.name}`}
-                            onClick={() => {
-                              setDeletingOrigin('directory');
-                              setDeletingDest(dest);
-                            }}
-                            title="Hapus Destinasi"
-                            className="min-h-[36px] p-2 rounded-xl bg-[#F26B4B]/10 hover:bg-[#F26B4B] hover:text-white text-[#D95637] border border-[#F26B4B]/20 transition"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                          </button>
-                        </div>
+                        <span>Destinasi Wisata</span>
+                        {renderSortIcon('name')}
+                      </button>
+                    </th>
+                    <th scope="col" aria-sort={sortCol === 'city_regency' ? sortDir : undefined}>
+                      <button
+                        type="button"
+                        aria-description="Sortable"
+                        onClick={() => handleSortClick('city_regency', 'Wilayah Kabupaten/Kota')}
+                      >
+                        <span>Wilayah &amp; Kategori</span>
+                        {renderSortIcon('city_regency')}
+                      </button>
+                    </th>
+                    <th scope="col" aria-sort={sortCol === 'checkin_radius' ? sortDir : undefined}>
+                      <button
+                        type="button"
+                        aria-description="Sortable"
+                        onClick={() => handleSortClick('checkin_radius', 'Radius Check-In GPS')}
+                      >
+                        <span>Check-In &amp; Peta</span>
+                        {renderSortIcon('checkin_radius')}
+                      </button>
+                    </th>
+                    <th scope="col" className="py-3 px-4 font-extrabold">
+                      Kesiapan Medan
+                    </th>
+                    <th scope="col" className="sticky-actions-col py-3 px-4 font-extrabold text-right">
+                      Tindakan
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E4E9DA]">
+                  {filteredAndSortedDestinations.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="py-12 px-6 text-center">
+                        <p className="text-sm font-bold text-[#1B1F1A]">
+                          Tidak ada destinasi yang sesuai filter.
+                        </p>
+                        <p className="text-xs text-[#4A5248] mt-1">
+                          Coba ubah kata kunci pencarian atau atur ulang filter wilayah &amp; kategori.
+                        </p>
                       </td>
                     </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                  ) : (
+                    paginatedDestinations.map((dest) => {
+                      const medan = dest.medan_indicator;
+                      const tipsList = dest.tips?.length
+                        ? dest.tips
+                        : dest.aturan_destinasi || [];
+                      const tipsCount = tipsList.length;
+                      const primaryTip = tipsList[0];
+                      const extraPhotosCount = dest.gallery_images?.length || 0;
+                      const showSeparateHiddenGemBadge =
+                        Boolean(dest.is_hidden_gem) &&
+                        (dest.category || '').trim().toLowerCase() !== 'hidden gem';
+
+                      return (
+                        <tr key={dest.id} className="hover:bg-[#FAF8F3] transition-colors align-middle">
+                          <th
+                            scope="row"
+                            className="py-3.5 px-4 font-bold text-[#1B1F1A] min-w-[240px] max-w-[300px] border-r border-[#234B24]/10"
+                          >
+                            <div className="flex items-start gap-3">
+                              <div className="relative w-12 h-12 shrink-0 mt-0.5">
+                                <img
+                                  src={dest.cover_image}
+                                  alt=""
+                                  width={48}
+                                  height={48}
+                                  loading="lazy"
+                                  className="w-12 h-12 rounded-xl object-cover bg-[#E4E9DA] shadow-xs"
+                                />
+                                {extraPhotosCount > 0 && (
+                                  <span className="tabular-nums absolute -bottom-1 -right-1 px-1 py-0.5 rounded-md bg-[#1B1F1A]/85 text-white text-[9px] font-bold inline-flex items-center gap-0.5 leading-none">
+                                    <ImageIcon className="w-2.5 h-2.5" aria-hidden="true" />+{extraPhotosCount}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="min-w-0 flex-1 space-y-1">
+                                <div className="text-[13.5px] font-extrabold text-[#1B1F1A] leading-snug line-clamp-2">
+                                  {dest.name}
+                                </div>
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span
+                                    translate="no"
+                                    className="tabular-nums font-mono text-[10.5px] font-semibold text-[#5A655A]"
+                                  >
+                                    {dest.id.toUpperCase()}
+                                  </span>
+                                  {showSeparateHiddenGemBadge && (
+                                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-purple-100 text-purple-800 leading-none">
+                                      Hidden Gem
+                                    </span>
+                                  )}
+                                  {isDestinationNewActive(dest) && (() => {
+                                    const remDays = getRemainingNewDays(dest);
+                                    return (
+                                      <span
+                                        title={
+                                          dest.new_until
+                                            ? `Highlight Lokasi Baru otomatis berakhir pada ${new Date(dest.new_until).toLocaleDateString('id-ID')}`
+                                            : 'Highlight Lokasi Baru (14 hari)'
+                                        }
+                                        className="tabular-nums px-1.5 py-0.5 rounded text-[10px] font-extrabold bg-[#F26B4B]/15 text-[#D95637] leading-none"
+                                      >
+                                        Baru{remDays ? ` · ${remDays}h` : ''}
+                                      </span>
+                                    );
+                                  })()}
+                                  {dest.operational_status === 'temporarily_closed' && (
+                                    <span className="px-1.5 py-0.5 rounded text-[10px] font-extrabold bg-amber-100 text-amber-900 leading-none">
+                                      Tutup Sementara
+                                    </span>
+                                  )}
+                                  {dest.operational_status === 'permanently_closed' && (
+                                    <span className="px-1.5 py-0.5 rounded text-[10px] font-extrabold bg-slate-200 text-slate-800 leading-none">
+                                      Diarsipkan
+                                    </span>
+                                  )}
+                                </div>
+                                {dest.contributors && dest.contributors.length > 0 ? (
+                                  <div className="text-[10.5px] font-medium text-[#4A5248] truncate">
+                                    Usulan: {dest.contributors.map((c) => c.name).join(', ')}
+                                  </div>
+                                ) : (dest.contributor_name || dest.submitted_by_user_id) ? (
+                                  <div className="text-[10.5px] font-medium text-[#4A5248] truncate">
+                                    Usulan: {dest.contributor_name || dest.submitted_by_user_id}
+                                  </div>
+                                ) : null}
+                              </div>
+                            </div>
+                          </th>
+
+                          <td className="py-3.5 px-4 min-w-[175px]">
+                            <div className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#234B24]">
+                              <MapPin className="w-3.5 h-3.5 shrink-0 text-[#F26B4B]" aria-hidden="true" />
+                              <span className="truncate">{dest.city_regency}</span>
+                            </div>
+                            <div className="mt-1 flex items-center gap-1.5">
+                              <img
+                                src={resolveCategoryIcon(dest.category_id, dest.category)}
+                                alt=""
+                                width={18}
+                                height={18}
+                                className="w-[18px] h-[18px] shrink-0 object-contain"
+                              />
+                              <span className="text-xs font-semibold text-[#1B1F1A] truncate">
+                                {dest.category}
+                              </span>
+                            </div>
+                            <div className="mt-1.5 flex flex-wrap items-center gap-1.5 tabular-nums">
+                              {renderPointsBadge(dest)}
+                            </div>
+                            {dest.submitted_by_name && (
+                              <div className="mt-1 text-[10px] font-medium text-[#5A655A] truncate">
+                                Pengusul: <strong className="text-[#234B24]">{dest.submitted_by_name}</strong>
+                              </div>
+                            )}
+                          </td>
+
+                          <td
+                            className="py-3.5 px-4 min-w-[165px]"
+                            data-value={dest.checkin_radius_m ?? DEFAULT_CHECKIN_RADIUS_M}
+                          >
+                            <div className="space-y-1 text-xs text-[#4A5248] tabular-nums">
+                              <div className="flex items-center gap-1.5">
+                                <Radar className="w-3.5 h-3.5 text-[#234B24] shrink-0" aria-hidden="true" />
+                                <span>
+                                  <strong className="text-[#234B24]">
+                                    {dest.checkin_radius_m || DEFAULT_CHECKIN_RADIUS_M} m
+                                  </strong>
+                                  <span className="text-[#5A655A]">
+                                    {' '}· Offline {dest.offline_radius_km || 15} km
+                                  </span>
+                                </span>
+                              </div>
+                              {dest.opening_hours && (
+                                <div className="text-[11px] text-[#5A655A] truncate">
+                                  Jam: <strong className="text-[#1B1F1A]">{dest.opening_hours}</strong>
+                                </div>
+                              )}
+                              <a
+                                href={`https://www.google.com/maps/search/?api=1&query=${dest.latitude},${dest.longitude}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 text-[11px] font-bold text-[#234B24] hover:underline"
+                              >
+                                <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                                <span>Buka Peta</span>
+                              </a>
+                            </div>
+                          </td>
+
+                          <td className="py-3.5 px-4 min-w-[210px] max-w-[260px]">
+                            {medan ? (
+                              <div className="space-y-1.5 text-[11px]">
+                                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[#1B1F1A] font-semibold">
+                                  <span className="inline-flex items-center gap-1">
+                                    <img
+                                      src="/assets/icons/ikon-detail/det_kendaraan.png"
+                                      alt=""
+                                      width={14}
+                                      height={14}
+                                      className="w-3.5 h-3.5 object-contain shrink-0"
+                                    />
+                                    <span>{medan.vehicle_access}</span>
+                                  </span>
+                                  {medan.trekking_level && medan.trekking_level.trim() && (
+                                    <span className="inline-flex items-center gap-1">
+                                      <img
+                                        src="/assets/icons/ikon-fasilitas/fac_trekking.png"
+                                        alt=""
+                                        width={14}
+                                        height={14}
+                                        className="w-3.5 h-3.5 object-contain shrink-0"
+                                      />
+                                      <span>{medan.trekking_level}</span>
+                                    </span>
+                                  )}
+                                  {medan.cellular_signal && medan.cellular_signal.trim() && (
+                                    <span className="inline-flex items-center gap-1 text-[#4A5248]">
+                                      <img
+                                        src="/assets/icons/ikon-detail/det_sinyal.png"
+                                        alt=""
+                                        width={14}
+                                        height={14}
+                                        className="w-3.5 h-3.5 object-contain shrink-0"
+                                      />
+                                      <span>{medan.cellular_signal}</span>
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="flex flex-wrap items-center gap-1.5 tabular-nums">
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#F6F3EC] text-[#4A5248] font-medium">
+                                    <img
+                                      src="/assets/icons/ikon-fasilitas/fac_gazebo.png"
+                                      alt=""
+                                      width={13}
+                                      height={13}
+                                      className="w-3.5 h-3.5 object-contain shrink-0"
+                                    />
+                                    {medan.facilities_list && medan.facilities_list.length > 0
+                                      ? `${medan.facilities_list.length} Fasilitas`
+                                      : medan.facilities}
+                                  </span>
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#E4E9DA] text-[#234B24] font-bold">
+                                    <img
+                                      src="/assets/icons/ikon-fasilitas/fac_pemandu.png"
+                                      alt=""
+                                      width={13}
+                                      height={13}
+                                      className="w-3.5 h-3.5 object-contain shrink-0"
+                                    />
+                                    {medan.guide_need}
+                                  </span>
+                                  {tipsCount > 0 && (
+                                    <span
+                                      title={primaryTip?.content || 'Lihat detail untuk membaca tips lengkap'}
+                                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#FAF8F3] border border-[#CFD8BE] text-[#234B24] font-semibold"
+                                    >
+                                      <Sparkles className="w-3 h-3 shrink-0" aria-hidden="true" />
+                                      <span>{tipsCount} Tips</span>
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            ) : (
+                              <span className="text-xs text-[#4A5248]">Belum ditetapkan</span>
+                            )}
+                          </td>
+
+                          <td className="sticky-actions-col py-3.5 px-4 text-right whitespace-nowrap">
+                            <div className="inline-flex items-center gap-1.5 justify-end">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setViewingOrigin('directory');
+                                  setViewingDest(dest);
+                                }}
+                                className="min-h-[34px] px-2.5 py-1.5 rounded-xl bg-stone-50 hover:bg-[#234B24]/10 text-[#234B24] border border-[#234B24]/15 font-bold text-xs inline-flex items-center gap-1 transition-colors"
+                              >
+                                <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+                                <span>Detail</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => handleOpenEditModal(dest)}
+                                className="min-h-[34px] px-3 py-1.5 rounded-xl bg-[#234B24] hover:bg-[#1B3B1C] text-white font-bold text-xs inline-flex items-center gap-1 transition-colors shadow-xs"
+                              >
+                                <Edit3 className="w-3.5 h-3.5 text-[#F26B4B]" aria-hidden="true" />
+                                <span>Edit</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                aria-label={`Hapus destinasi ${dest.name}`}
+                                onClick={() => {
+                                  setDeletingOrigin('directory');
+                                  setDeletingDest(dest);
+                                }}
+                                title="Hapus Destinasi"
+                                className="min-h-[34px] p-2 rounded-xl bg-[#F26B4B]/10 hover:bg-[#F26B4B] hover:text-white text-[#D95637] border border-[#F26B4B]/20 transition-colors"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            {filteredAndSortedDestinations.length > 0 && (
+              <div className="px-4 py-3 lg:px-5 bg-[#FAF8F3] border-t border-[#234B24]/10 flex flex-wrap items-center justify-between gap-3 text-xs text-[#4A5248]">
+                <span className="tabular-nums">
+                  Menampilkan{' '}
+                  <strong className="text-[#1B1F1A]">
+                    {pageRangeStart}–{pageRangeEnd}
+                  </strong>{' '}
+                  dari <strong className="text-[#1B1F1A]">{filteredAndSortedDestinations.length}</strong>{' '}
+                  destinasi
+                </span>
+
+                <div className="flex flex-wrap items-center gap-3">
+                  <div className="flex items-center gap-1.5">
+                    <label
+                      htmlFor="destinations-page-size"
+                      className="text-[11px] font-semibold text-[#4A5248]"
+                    >
+                      Baris:
+                    </label>
+                    <select
+                      id="destinations-page-size"
+                      value={pageSize}
+                      onChange={(e) => setPageSize(Number(e.target.value))}
+                      className="min-h-[32px] px-2 py-1 rounded-lg bg-white border border-[#CFD8BE] text-xs font-bold text-[#1B1F1A] tabular-nums"
+                    >
+                      <option value={10}>10</option>
+                      <option value={25}>25</option>
+                      <option value={50}>50</option>
+                      <option value={0}>Semua</option>
+                    </select>
+                  </div>
+
+                  {pageSize > 0 && totalPages > 1 && (
+                    <div className="inline-flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={safeCurrentPage <= 1}
+                        onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                        aria-label="Halaman sebelumnya"
+                        className="min-h-[32px] px-2.5 py-1 rounded-lg bg-white border border-[#CFD8BE] text-[#1B1F1A] font-bold hover:bg-[#F6F3EC] disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-1 transition-colors"
+                      >
+                        <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span className="hidden sm:inline">Sebelumnya</span>
+                      </button>
+                      <span className="tabular-nums px-2 font-bold text-[#1B1F1A]">
+                        {safeCurrentPage} / {totalPages}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={safeCurrentPage >= totalPages}
+                        onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                        aria-label="Halaman berikutnya"
+                        className="min-h-[32px] px-2.5 py-1 rounded-lg bg-white border border-[#CFD8BE] text-[#1B1F1A] font-bold hover:bg-[#F6F3EC] disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-1 transition-colors"
+                      >
+                        <span className="hidden sm:inline">Berikutnya</span>
+                        <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         </>
       )}

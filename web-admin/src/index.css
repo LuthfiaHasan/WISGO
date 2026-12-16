@@ -182,7 +182,7 @@ dialog::backdrop {
 .table-wrapper {
   overflow: auto;
   max-inline-size: 100%;
-  max-block-size: min(740px, 80vh);
+  max-block-size: min(740px, 78vh);
   container-type: inline-size;
 }
 
@@ -190,18 +190,17 @@ dialog::backdrop {
   border-collapse: separate;
   border-spacing: 0;
   width: 100%;
-  min-inline-size: 920px;
+  min-inline-size: 860px;
   --label-2: "Wilayah & Kategori";
-  --label-3: "Jarak & Radius GPS";
-  --label-4: "4 Indikator Medan";
-  --label-5: "Edukasi & Adat";
-  --label-6: "Tindakan";
+  --label-3: "Check-In & Peta";
+  --label-4: "Kesiapan Medan";
+  --label-5: "Tindakan";
 }
 
 .wisgo-table thead {
   position: sticky;
   inset-block-start: 0;
-  z-index: 2;
+  z-index: 3;
 }
 
 .wisgo-table thead th:has(> button) {
@@ -210,21 +209,25 @@ dialog::backdrop {
 
 .wisgo-table thead th > button {
   width: 100%;
-  min-height: 48px;
-  padding: 0.875rem 1rem;
+  min-height: 44px;
+  padding: 0.75rem 1rem;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
   text-align: left;
-  font-weight: 700;
+  font-size: inherit;
+  font-weight: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
   color: inherit;
   background: transparent;
   cursor: pointer;
+  transition: background-color 150ms ease;
 }
 
 .wisgo-table thead th > button:hover {
-  background-color: rgba(255, 255, 255, 0.08);
+  background-color: rgba(35, 75, 36, 0.06);
 }
 
 .wisgo-table tbody th {
@@ -234,8 +237,25 @@ dialog::backdrop {
   background-color: #FFFFFF;
 }
 
-.wisgo-table tbody tr:hover th {
+.wisgo-table tbody tr:hover th,
+.wisgo-table tbody tr:hover td.sticky-actions-col {
   background-color: #FAF8F3;
+}
+
+.wisgo-table thead th.sticky-actions-col {
+  position: sticky;
+  inset-inline-end: 0;
+  z-index: 4;
+  background-color: #F6F3EC;
+  box-shadow: -6px 0 12px -8px rgba(35, 75, 36, 0.14);
+}
+
+.wisgo-table tbody td.sticky-actions-col {
+  position: sticky;
+  inset-inline-end: 0;
+  z-index: 1;
+  background-color: #FFFFFF;
+  box-shadow: -6px 0 12px -8px rgba(35, 75, 36, 0.12);
 }
 
 @container (width < 640px) {
@@ -271,6 +291,12 @@ dialog::backdrop {
     background: var(--sage-100);
   }
 
+  .wisgo-table tbody td.sticky-actions-col {
+    position: static;
+    box-shadow: none;
+    background-color: transparent;
+  }
+
   .wisgo-table td:nth-child(2)::before {
     content: var(--label-2) ": ";
     font-weight: 700;
@@ -300,15 +326,6 @@ dialog::backdrop {
 
   .wisgo-table td:nth-child(5)::before {
     content: var(--label-5) ": ";
-    font-weight: 700;
-    display: block;
-    font-size: 0.75rem;
-    color: #4A5248;
-    margin-bottom: 0.25rem;
-  }
-
-  .wisgo-table td:nth-child(6)::before {
-    content: var(--label-6) ": ";
     font-weight: 700;
     display: block;
     font-size: 0.75rem;

@@ -1401,6 +1401,10 @@ export const ChallengePage: React.FC<ChallengePageProps> = ({
               onChangeSelectedPassportUserId={setSelectedPassportUserId}
               onOpenUnifiedLevelEditor={handleOpenUnifiedLevelEditor}
               onOpenEditSpot={handleOpenEditSpot}
+              onOpenContributorsDirectory={() => {
+                setProfileRoleFilter('KONTRIBUTOR');
+                setActiveTab('profiles');
+              }}
             />
           )}
 
