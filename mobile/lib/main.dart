@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'core/localization/app_locale.dart';
 import 'core/theme/app_theme.dart';
 import 'features/auth/presentation/screens/splash_screen.dart';
 import 'features/auth/services/auth_session.dart';
@@ -9,6 +10,7 @@ import 'features/saved/presentation/screens/saved_places_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await AppLocale.init();
   final restored = await AuthSession.instance.restorePersistedSession();
   if (restored) {
     unawaited(AuthSession.instance.refreshSessionFromServer());
@@ -30,13 +32,22 @@ class WisgoApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final alreadyLoggedIn = !AuthSession.instance.isGuest;
-    return MaterialApp(
-      title: 'WISGO - Wisata Pintar Sumatera Barat',
-      debugShowCheckedModeBanner: false,
-      theme: AppTheme.lightTheme,
-      home: alreadyLoggedIn
-          ? const SavedPlacesScreen(isGuest: false)
-          : const SplashScreen(),
+    return ValueListenableBuilder<String>(
+      valueListenable: AppLocale.notifier,
+      builder: (context, lang, _) {
+        return MaterialApp(
+          title: AppLocale.tr(
+            'WISGO - Wisata Pintar Sumatera Barat',
+            'WISGO - West Sumatra Smart Tourism',
+          ),
+          locale: Locale(lang),
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.lightTheme,
+          home: alreadyLoggedIn
+              ? const SavedPlacesScreen(isGuest: false)
+              : const SplashScreen(),
+        );
+      },
     );
   }
 }

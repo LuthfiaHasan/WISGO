@@ -1,6 +1,8 @@
 package main
 
 import (
+	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"os"
@@ -29,11 +31,21 @@ import (
 
 // setupRouter menginisialisasi router Gin dengan seluruh modul Clean 3-Layer Architecture (BE-1 & BE-2)
 func setupRouter(cfg *config.Config) *gin.Engine {
-	if cfg.Environment == "production" {
+	isProd := strings.EqualFold(strings.TrimSpace(cfg.Environment), "production")
+	var r *gin.Engine
+	if isProd {
 		gin.SetMode(gin.ReleaseMode)
+		r = gin.New()
+		r.Use(gin.CustomRecoveryWithWriter(io.Discard, func(c *gin.Context, recovered interface{}) {
+			common.LogAndRespondInternalError(
+				c,
+				"Terjadi gangguan sementara pada server. Silakan coba beberapa saat lagi.",
+				fmt.Errorf("panic recovered: %v", recovered),
+			)
+		}))
+	} else {
+		r = gin.Default()
 	}
-
-	r := gin.Default()
 	// Hanya percayai header proxy (X-Forwarded-For / X-Real-IP) dari reverse proxy lokal (Nginx aaPanel)
 	_ = r.SetTrustedProxies([]string{"127.0.0.1", "::1"})
 	r.Use(middleware.CORSMiddleware())
@@ -50,7 +62,9 @@ func setupRouter(cfg *config.Config) *gin.Engine {
 	apiUploadsGroup.Static("/", uploadDir)
 
 	db := database.GetDB()
-	middleware.RefreshTestPresetTokens()
+	if !isProd {
+		middleware.RefreshTestPresetTokens()
+	}
 	common.ConfigureSecureLogger(cfg.LogEncryptionKey, db, "logs/encrypted_errors.log")
 	r.Use(middleware.TelemetryAuditMiddleware(db))
 
@@ -59,6 +73,13 @@ func setupRouter(cfg *config.Config) *gin.Engine {
 		dbStatus := "connected"
 		if !database.IsConnected() {
 			dbStatus = "offline"
+		}
+		if isProd {
+			c.JSON(http.StatusOK, gin.H{
+				"status":   "ok",
+				"database": dbStatus,
+			})
+			return
 		}
 		c.JSON(http.StatusOK, gin.H{
 			"status":   "ok",

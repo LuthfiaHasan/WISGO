@@ -8,6 +8,7 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [react()],
     build: {
+      sourcemap: false,
       rollupOptions: {
         output: {
           manualChunks(id) {
@@ -43,6 +44,7 @@ export default defineConfig(({ mode }) => {
         },
       },
     },
+    esbuild: mode === 'production' ? { drop: ['debugger'] } : undefined,
     server: {
       port: 3000,
       host: true,

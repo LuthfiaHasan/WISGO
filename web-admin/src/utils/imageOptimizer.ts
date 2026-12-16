@@ -30,6 +30,8 @@ export interface CompressOptions {
   minQuality?: number; // batas bawah kualitas agar tidak burik (default 0.78)
   targetMaxOutputBytes?: number; // target ukuran hasil kompresi (default 650 KB)
   maxInputBytes?: number; // batas maksimal file mentah (default 5 MB)
+  maxBytes?: number; // alias kompatibilitas batas ukuran input
+  allowedFormats?: AllowedRasterImageMime[];
   format?: 'image/webp' | 'image/jpeg';
   forceEquirectangularCrop?: boolean;
 }
@@ -82,12 +84,13 @@ export function detectImageMimeFromMagicBytes(
 /**
  * Validasi ketat file gambar sebelum diproses Canvas:
  * 1) Tolak ukuran kosong atau > 5 MB
- * 2) Tolak keras SVG / tipe non-raster
+ * 2) Tolak keras SVG / tipe non-raster / binary executable / skrip polyglot
  * 3) Verifikasi Magic Bytes biner asli (JPG / PNG / WebP)
  */
 export async function validateImageUploadFile(
   file: File,
-  maxBytes = MAX_IMAGE_UPLOAD_BYTES
+  maxBytes = MAX_IMAGE_UPLOAD_BYTES,
+  allowedFormats: AllowedRasterImageMime[] = ['image/jpeg', 'image/png', 'image/webp']
 ): Promise<{
   valid: boolean;
   detectedMime?: AllowedRasterImageMime;
@@ -99,7 +102,7 @@ export async function validateImageUploadFile(
 
   const lowerName = (file.name || '').toLowerCase();
   const lowerType = (file.type || '').toLowerCase();
-  if (lowerType === 'image/svg+xml' || lowerName.endsWith('.svg')) {
+  if (lowerType === 'image/svg+xml' || /\.svgz?$/i.test(lowerName)) {
     return {
       valid: false,
       error: 'File SVG tidak diizinkan demi keamanan. Gunakan JPG, PNG, atau WebP.',
@@ -118,9 +121,39 @@ export async function validateImageUploadFile(
   }
 
   try {
-    const headerBuffer = await file.slice(0, 16).arrayBuffer();
-    const detectedMime = detectImageMimeFromMagicBytes(new Uint8Array(headerBuffer));
-    if (!detectedMime) {
+    const headerBuffer = await file.slice(0, Math.min(file.size, 512)).arrayBuffer();
+    const bytes = new Uint8Array(headerBuffer);
+
+    // Tolak executable / arsip berbahaya (PE MZ, ELF, ZIP)
+    if (
+      bytes.length >= 4 &&
+      ((bytes[0] === 0x4d && bytes[1] === 0x5a) ||
+        (bytes[0] === 0x7f && bytes[1] === 0x45 && bytes[2] === 0x4c && bytes[3] === 0x46) ||
+        (bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04))
+    ) {
+      return {
+        valid: false,
+        error: 'File ditolak oleh pemindai keamanan karena terdeteksi bukan gambar asli.',
+      };
+    }
+
+    // Tolak skrip HTML/SVG/PHP di header awal
+    const previewText = new TextDecoder('latin1').decode(bytes).toLowerCase();
+    if (
+      previewText.includes('<svg') ||
+      previewText.includes('<script') ||
+      previewText.includes('<?php') ||
+      previewText.includes('<!doctype html') ||
+      previewText.includes('<html')
+    ) {
+      return {
+        valid: false,
+        error: 'File ditolak karena terdeteksi mengandung kode HTML/SVG/skrip berbahaya.',
+      };
+    }
+
+    const detectedMime = detectImageMimeFromMagicBytes(bytes);
+    if (!detectedMime || !allowedFormats.includes(detectedMime)) {
       return {
         valid: false,
         error:
@@ -144,7 +177,6 @@ function drawSharpResizedCanvas(
   let currentWidth = img.naturalWidth || img.width;
   let currentHeight = img.naturalHeight || img.height;
 
-  // Jika perlu mengecilkan lebih dari 2x, lakukan bertahap agar detail tetap tajam
   let sourceCanvas: HTMLCanvasElement | HTMLImageElement = img;
   while (currentWidth * 0.5 > targetWidth && currentHeight * 0.5 > targetHeight) {
     const nextWidth = Math.max(targetWidth, Math.round(currentWidth * 0.5));
@@ -195,11 +227,14 @@ export async function optimizeImageFile(
     quality = 0.86,
     minQuality = 0.78,
     targetMaxOutputBytes = 650 * 1024,
-    maxInputBytes = MAX_IMAGE_UPLOAD_BYTES,
+    maxInputBytes,
+    maxBytes,
+    allowedFormats = ['image/jpeg', 'image/png', 'image/webp'],
     format = 'image/webp',
   } = options;
 
-  const check = await validateImageUploadFile(file, maxInputBytes);
+  const effectiveMaxBytes = maxInputBytes ?? maxBytes ?? MAX_IMAGE_UPLOAD_BYTES;
+  const check = await validateImageUploadFile(file, effectiveMaxBytes, allowedFormats);
   if (!check.valid) {
     throw new Error(check.error || 'File gambar tidak valid.');
   }
@@ -232,7 +267,6 @@ export async function optimizeImageFile(
 
           const canvas = drawSharpResizedCanvas(img, targetWidth, targetHeight);
 
-          // Kompresi adaptif: jaga kualitas >= minQuality (default 0.78) agar tidak burik
           let outputMime: 'image/webp' | 'image/jpeg' = format;
           let currentQuality = Math.min(0.95, Math.max(minQuality, quality));
           let dataUrl = canvas.toDataURL(outputMime, currentQuality);

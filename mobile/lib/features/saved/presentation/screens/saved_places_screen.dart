@@ -4019,7 +4019,10 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                     child: Column(
                       children: [
                         Text(
-                          'Belum ada destinasi untuk filter ${wisgoCategoryDisplayLabel(_currentExploreType)} di ${wisgoRegionDisplayLabel(_currentExploreRegion)}',
+                          AppLocale.tr(
+                            'Belum ada destinasi untuk filter ${wisgoCategoryDisplayLabel(_currentExploreType)} di ${wisgoRegionDisplayLabel(_currentExploreRegion)}',
+                            'No destinations found for ${wisgoCategoryDisplayLabel(_currentExploreType)} in ${wisgoRegionDisplayLabel(_currentExploreRegion)}',
+                          ),
                           textAlign: TextAlign.center,
                           style: const TextStyle(
                             fontSize: 13.5,
@@ -4028,10 +4031,13 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                           ),
                         ),
                         const SizedBox(height: 4),
-                        const Text(
-                          'Silakan pilih wilayah lain atau reset filter untuk melihat seluruh destinasi Sumbar.',
+                        Text(
+                          AppLocale.tr(
+                            'Silakan pilih wilayah lain atau reset filter untuk melihat seluruh destinasi Sumbar.',
+                            'Please select another region or reset filters to view all West Sumatra destinations.',
+                          ),
                           textAlign: TextAlign.center,
-                          style: TextStyle(
+                          style: const TextStyle(
                             fontSize: 11.5,
                             color: AppColors.muted,
                           ),
@@ -4050,9 +4056,12 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                               borderRadius: BorderRadius.circular(12),
                             ),
                           ),
-                          child: const Text(
-                            'Reset Filter Wilayah & Kategori',
-                            style: TextStyle(
+                          child: Text(
+                            AppLocale.tr(
+                              'Reset Filter Wilayah & Kategori',
+                              'Reset Region & Category Filters',
+                            ),
+                            style: const TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w700,
                             ),
@@ -4335,7 +4344,10 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Tooltip(
-                            message: 'Baca Panduan Trip Go (1–8)',
+                            message: AppLocale.tr(
+                              'Baca Panduan Trip Go (1–8)',
+                              'Read Trip Go Guide (1–8)',
+                            ),
                             child: InkWell(
                               mouseCursor: SystemMouseCursors.click,
                               onTap: _openTripGoGuideModal,
@@ -4350,18 +4362,18 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                                   borderRadius: BorderRadius.circular(999),
                                   border: Border.all(color: AppColors.warmBorder),
                                 ),
-                                child: const Row(
+                                child: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    Icon(
+                                    const Icon(
                                       Icons.menu_book_rounded,
                                       size: 14,
                                       color: AppColors.forest,
                                     ),
-                                    SizedBox(width: 5),
+                                    const SizedBox(width: 5),
                                     Text(
-                                      'Panduan',
-                                      style: TextStyle(
+                                      AppLocale.tr('Panduan', 'Guide'),
+                                      style: const TextStyle(
                                         fontSize: 11.5,
                                         fontWeight: FontWeight.w700,
                                         color: AppColors.forest,
@@ -4393,7 +4405,10 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                                 ),
                                 const SizedBox(width: 5),
                                 Text(
-                                  '${publicApprovedTrips.length} Aktif',
+                                  AppLocale.tr(
+                                    '${publicApprovedTrips.length} Aktif',
+                                    '${publicApprovedTrips.length} Active',
+                                  ),
                                   style: const TextStyle(
                                     fontSize: 11.5,
                                     fontWeight: FontWeight.w700,
@@ -4408,9 +4423,12 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                     ],
                   ),
                   const SizedBox(height: 5),
-                  const Text(
-                    'Jelajahi destinasi impian bareng teman baru & pemandu lokal berlisensi — aman, terarah, dan seru!',
-                    style: TextStyle(
+                  Text(
+                    AppLocale.tr(
+                      'Jelajahi destinasi impian bareng teman baru & pemandu lokal berlisensi — aman, terarah, dan seru!',
+                      'Explore dream destinations with new friends & licensed local guides — safe, guided, and fun!',
+                    ),
+                    style: const TextStyle(
                       fontSize: 12.5,
                       fontWeight: FontWeight.w500,
                       color: AppColors.muted,
@@ -4448,7 +4466,10 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                         color: AppColors.ink,
                       ),
                       decoration: InputDecoration(
-                        hintText: 'Cari Trip Go, destinasi, atau pemandu...',
+                        hintText: AppLocale.tr(
+                          'Cari Trip Go, destinasi, atau pemandu...',
+                          'Search Trip Go, destinations, or guides...',
+                        ),
                         hintStyle: const TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w400,
@@ -4480,7 +4501,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                           child: FilterChip(
                             selected: isSelected,
                             label: Text(
-                              category,
+                              AppLocale.translateCategory(category),
                               style: TextStyle(
                                 fontSize: 11,
                                 fontWeight: FontWeight.w700,
@@ -4523,7 +4544,10 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                         ),
                         Expanded(
                           child: Text(
-                            'OPEN TRIP SAYA (${filteredMyTrips.length})',
+                            AppLocale.tr(
+                              'OPEN TRIP SAYA (${filteredMyTrips.length})',
+                              'MY OPEN TRIPS (${filteredMyTrips.length})',
+                            ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
@@ -4548,9 +4572,12 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                               borderRadius: BorderRadius.circular(999),
                               border: Border.all(color: AppColors.sageBorder),
                             ),
-                            child: const Text(
-                              'Prioritas Penyelenggara',
-                              style: TextStyle(
+                            child: Text(
+                              AppLocale.tr(
+                                'Prioritas Penyelenggara',
+                                'Organizer Priority',
+                              ),
+                              style: const TextStyle(
                                 fontSize: 11,
                                 fontWeight: FontWeight.w700,
                                 color: AppColors.forest,
@@ -4632,7 +4659,10 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                       ),
                       Expanded(
                         child: Text(
-                          'Jadwal Trip Go Terbuka (${filteredTrips.length})',
+                          AppLocale.tr(
+                            'Jadwal Trip Go Terbuka (${filteredTrips.length})',
+                            'Open Trip Go Schedules (${filteredTrips.length})',
+                          ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
@@ -4654,9 +4684,9 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                           borderRadius: BorderRadius.circular(999),
                           border: Border.all(color: AppColors.warmBorder),
                         ),
-                        child: const Text(
-                          '1 Destinasi Tunggal',
-                          style: TextStyle(
+                        child: Text(
+                          AppLocale.tr('1 Destinasi Tunggal', 'Single Destination'),
+                          style: const TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w600,
                             color: AppColors.muted,
@@ -4677,13 +4707,19 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                                 ? WisgoNoticeVariant.maintenance
                                 : WisgoNoticeVariant.warning,
                             title: _isOpenTripMaintenance
-                                ? 'Trip Go Sedang Dalam Perbaikan'
-                                : 'Layanan Trip Go Belum Terjangkau',
+                                ? AppLocale.tr(
+                                    'Trip Go Sedang Dalam Perbaikan',
+                                    'Trip Go Under Maintenance',
+                                  )
+                                : AppLocale.tr(
+                                    'Layanan Trip Go Belum Terjangkau',
+                                    'Trip Go Service Unreachable',
+                                  ),
                             message: _openTripServiceError!,
-                            primaryActionLabel: 'Coba Lagi',
+                            primaryActionLabel: AppLocale.tr('Coba Lagi', 'Retry'),
                             onPrimaryAction: () =>
                                 _fetchOpenTripsFromBackend(showFeedback: true),
-                            secondaryActionLabel: 'Detail Info',
+                            secondaryActionLabel: AppLocale.tr('Detail Info', 'Details'),
                             onSecondaryAction: () =>
                                 _maybeShowTripGoStatusPopup(force: true),
                           );
@@ -4694,29 +4730,41 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                         if (_activeOpenTrips.isEmpty) {
                           return WisgoStatusNoticeCard(
                             variant: WisgoNoticeVariant.empty,
-                            badgeLabel: 'Belum Ada Jadwal',
+                            badgeLabel: AppLocale.tr('Belum Ada Jadwal', 'No Schedules Yet'),
                             icon: Icons.hiking_rounded,
-                            title: 'Belum Ada Trip Go Tersedia',
-                            message:
-                                'Saat ini belum ada jadwal Trip Go yang dibuka. Anda bisa memuat ulang atau membuka jadwal baru melalui tombol Buat Trip Go.',
-                            primaryActionLabel: 'Muat Ulang',
+                            title: AppLocale.tr(
+                              'Belum Ada Trip Go Tersedia',
+                              'No Trip Go Available Yet',
+                            ),
+                            message: AppLocale.tr(
+                              'Saat ini belum ada jadwal Trip Go yang dibuka. Anda bisa memuat ulang atau membuka jadwal baru melalui tombol Buat Trip Go.',
+                              'There are currently no open Trip Go schedules. You can refresh or host a new trip using the Create Trip Go button.',
+                            ),
+                            primaryActionLabel: AppLocale.tr('Muat Ulang', 'Refresh'),
                             onPrimaryAction: () =>
                                 _fetchOpenTripsFromBackend(showFeedback: true),
-                            secondaryActionLabel: 'Lihat Info',
+                            secondaryActionLabel: AppLocale.tr('Lihat Info', 'View Info'),
                             onSecondaryAction: () =>
                                 _maybeShowTripGoStatusPopup(force: true),
                           );
                         }
                         return WisgoStatusNoticeCard(
                           variant: WisgoNoticeVariant.empty,
-                          badgeLabel: 'Tidak Ditemukan',
+                          badgeLabel: AppLocale.tr('Tidak Ditemukan', 'Not Found'),
                           icon: Icons.search_off_rounded,
-                          title: 'Trip Go Tidak Ditemukan',
+                          title: AppLocale.tr('Trip Go Tidak Ditemukan', 'No Trip Go Found'),
                           message: hasActiveFilter
-                              ? 'Tidak ada jadwal Trip Go yang cocok dengan filter atau kata kunci pencarian Anda.'
-                              : 'Belum ada Trip Go tersedia untuk kategori ini.',
-                          primaryActionLabel:
-                              hasActiveFilter ? 'Reset Filter' : 'Muat Ulang',
+                              ? AppLocale.tr(
+                                  'Tidak ada jadwal Trip Go yang cocok dengan filter atau kata kunci pencarian Anda.',
+                                  'No Trip Go schedules match your current filter or search keyword.',
+                                )
+                              : AppLocale.tr(
+                                  'Belum ada Trip Go tersedia untuk kategori ini.',
+                                  'No Trip Go schedules available for this category yet.',
+                                ),
+                          primaryActionLabel: hasActiveFilter
+                              ? AppLocale.tr('Reset Filter', 'Reset Filters')
+                              : AppLocale.tr('Muat Ulang', 'Refresh'),
                           onPrimaryAction: hasActiveFilter
                               ? () => setState(() {
                                     _openTripFilterCategory = 'Semua';
@@ -4875,7 +4923,9 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                isAuthed ? 'TERSINKRONISASI CLOUD' : 'AKUN BELUM MASUK',
+                                isAuthed
+                                    ? AppLocale.tr('TERSINKRONISASI CLOUD', 'CLOUD SYNCED')
+                                    : AppLocale.tr('AKUN BELUM MASUK', 'NOT SIGNED IN'),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
@@ -4888,8 +4938,11 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                               const SizedBox(height: 2),
                               Text(
                                 isAuthed
-                                    ? 'Destinasi Tersimpan (${savedPlaces.length})'
-                                    : 'Destinasi Tersimpan',
+                                    ? AppLocale.tr(
+                                        'Destinasi Tersimpan (${savedPlaces.length})',
+                                        'Saved Destinations (${savedPlaces.length})',
+                                      )
+                                    : AppLocale.tr('Destinasi Tersimpan', 'Saved Destinations'),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
@@ -4939,7 +4992,10 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                               const SizedBox(width: 8),
                               Expanded(
                                 child: Text(
-                                  'Tersinkronisasi ke cloud (${ApiConfig.currentUserName})',
+                                  AppLocale.tr(
+                                    'Tersinkronisasi ke cloud (${ApiConfig.currentUserName})',
+                                    'Synced to cloud (${ApiConfig.currentUserName})',
+                                  ),
                                   style: const TextStyle(
                                     fontSize: 11,
                                     fontWeight: FontWeight.w600,
@@ -4986,20 +5042,26 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                                       ),
                                     ),
                                     const SizedBox(height: 16),
-                                    const Text(
-                                      'Simpan Destinasi Favorit Anda',
+                                    Text(
+                                      AppLocale.tr(
+                                        'Simpan Destinasi Favorit Anda',
+                                        'Save Your Favorite Destinations',
+                                      ),
                                       textAlign: TextAlign.center,
-                                      style: TextStyle(
+                                      style: const TextStyle(
                                         fontSize: 16,
                                         fontWeight: FontWeight.w800,
                                         color: AppColors.ink,
                                       ),
                                     ),
                                     const SizedBox(height: 8),
-                                    const Text(
-                                      'Masuk dengan akun WhatsApp untuk menyimpan dan melihat daftar destinasi favorit Anda. Data tersimpan tetap aman di cloud meskipun Anda keluar akun.',
+                                    Text(
+                                      AppLocale.tr(
+                                        'Masuk dengan akun WhatsApp untuk menyimpan dan melihat daftar destinasi favorit Anda. Data tersimpan tetap aman di cloud meskipun Anda keluar akun.',
+                                        'Sign in with WhatsApp to save and view your favorite destinations. Your bookmarks stay safely synced in the cloud even after signing out.',
+                                      ),
                                       textAlign: TextAlign.center,
-                                      style: TextStyle(
+                                      style: const TextStyle(
                                         fontSize: 12.5,
                                         height: 1.5,
                                         color: AppColors.muted,
@@ -5020,9 +5082,12 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                                           );
                                         },
                                         icon: const Icon(Icons.login_rounded, size: 18),
-                                        label: const Text(
-                                          'Masuk dengan WhatsApp',
-                                          style: TextStyle(
+                                        label: Text(
+                                          AppLocale.tr(
+                                            'Masuk dengan WhatsApp',
+                                            'Sign In with WhatsApp',
+                                          ),
+                                          style: const TextStyle(
                                             fontSize: 13.5,
                                             fontWeight: FontWeight.w700,
                                           ),
@@ -5064,20 +5129,26 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                                           color: AppColors.forest,
                                         ),
                                         const SizedBox(height: 12),
-                                        const Text(
-                                          'Belum Ada Destinasi Disimpan',
+                                        Text(
+                                          AppLocale.tr(
+                                            'Belum Ada Destinasi Disimpan',
+                                            'No Saved Destinations Yet',
+                                          ),
                                           textAlign: TextAlign.center,
-                                          style: TextStyle(
+                                          style: const TextStyle(
                                             fontSize: 15.5,
                                             fontWeight: FontWeight.w800,
                                             color: AppColors.ink,
                                           ),
                                         ),
                                         const SizedBox(height: 6),
-                                        const Text(
-                                          'Ketuk ikon bookmark pada destinasi wisata Sumbar untuk menyimpannya ke akun cloud Anda.',
+                                        Text(
+                                          AppLocale.tr(
+                                            'Ketuk ikon bookmark pada destinasi wisata Sumbar untuk menyimpannya ke akun cloud Anda.',
+                                            'Tap the bookmark icon on any West Sumatra destination to save it to your cloud account.',
+                                          ),
                                           textAlign: TextAlign.center,
-                                          style: TextStyle(
+                                          style: const TextStyle(
                                             fontSize: 12,
                                             height: 1.45,
                                             color: AppColors.muted,
@@ -5094,9 +5165,12 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                                               borderRadius: BorderRadius.circular(12),
                                             ),
                                           ),
-                                          child: const Text(
-                                            'Jelajahi Destinasi',
-                                            style: TextStyle(fontWeight: FontWeight.w700),
+                                          child: Text(
+                                            AppLocale.tr(
+                                              'Jelajahi Destinasi',
+                                              'Explore Destinations',
+                                            ),
+                                            style: const TextStyle(fontWeight: FontWeight.w700),
                                           ),
                                         ),
                                       ],
@@ -5969,12 +6043,12 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                         Expanded(
                           child: Row(
                             children: [
-                              const Flexible(
+                              Flexible(
                                 child: Text(
-                                  'Pusat Notifikasi',
+                                  AppLocale.tr('Pusat Notifikasi', 'Notification Center'),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
+                                  style: const TextStyle(
                                     fontSize: 17,
                                     fontWeight: FontWeight.w800,
                                     color: AppColors.ink,
@@ -5990,7 +6064,10 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                                     borderRadius: BorderRadius.circular(10),
                                   ),
                                   child: Text(
-                                    '$_unreadNotificationCount Baru',
+                                    AppLocale.tr(
+                                      '$_unreadNotificationCount Baru',
+                                      '$_unreadNotificationCount New',
+                                    ),
                                     style: const TextStyle(
                                       fontSize: 11,
                                       fontWeight: FontWeight.w800,
@@ -6020,11 +6097,11 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                                   });
                                   setNotifState(() {});
                                 },
-                                child: const Padding(
-                                  padding: EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                                   child: Text(
-                                    'Tandai Dibaca',
-                                    style: TextStyle(
+                                    AppLocale.tr('Tandai Dibaca', 'Mark Read'),
+                                    style: const TextStyle(
                                       fontSize: 11,
                                       fontWeight: FontWeight.w700,
                                       color: AppColors.forest,
@@ -6066,7 +6143,10 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'Pop-up Wilayah: ${AuthSession.instance.provinceName}',
+                                AppLocale.tr(
+                                  'Pop-up Wilayah: ${AuthSession.instance.provinceName}',
+                                  'Regional Pop-up: ${AuthSession.instance.provinceName}',
+                                ),
                                 style: const TextStyle(
                                   fontSize: 11.5,
                                   fontWeight: FontWeight.w800,
@@ -6074,7 +6154,10 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                                 ),
                               ),
                               Text(
-                                'Menampilkan destinasi wisata baru di sekitar wilayah Anda (radius ≤ ${_activeDiscoveryRadiusKm.round()} km)',
+                                AppLocale.tr(
+                                  'Menampilkan destinasi wisata baru di sekitar wilayah Anda (radius ≤ ${_activeDiscoveryRadiusKm.round()} km)',
+                                  'Showing newly added destinations near your area (radius ≤ ${_activeDiscoveryRadiusKm.round()} km)',
+                                ),
                                 style: const TextStyle(
                                   fontSize: 11,
                                   color: AppColors.muted,
@@ -6112,9 +6195,9 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                               borderRadius: BorderRadius.circular(10),
                             ),
                           ),
-                          child: const Text(
-                            'Lihat Pop-up',
-                            style: TextStyle(
+                          child: Text(
+                            AppLocale.tr('Lihat Pop-up', 'View Pop-up'),
+                            style: const TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.w700,
                             ),
@@ -6125,15 +6208,15 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                   ),
                   Expanded(
                     child: _appNotifications.isEmpty
-                        ? const Center(
+                        ? Center(
                             child: Column(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
-                                Icon(Icons.notifications_off_outlined, size: 48, color: AppColors.muted),
-                                SizedBox(height: 12),
+                                const Icon(Icons.notifications_off_outlined, size: 48, color: AppColors.muted),
+                                const SizedBox(height: 12),
                                 Text(
-                                  'Belum ada notifikasi',
-                                  style: TextStyle(
+                                  AppLocale.tr('Belum ada notifikasi', 'No notifications yet'),
+                                  style: const TextStyle(
                                     fontSize: 14,
                                     fontWeight: FontWeight.w700,
                                     color: AppColors.muted,
@@ -8101,9 +8184,9 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                                 color: AppColors.forest,
                               ),
                               const SizedBox(width: 4),
-                              const Text(
-                                'Belum ada ulasan',
-                                style: TextStyle(
+                              Text(
+                                AppLocale.tr('Belum ada ulasan', 'No reviews yet'),
+                                style: const TextStyle(
                                   fontSize: 11.5,
                                   fontWeight: FontWeight.w600,
                                   color: AppColors.muted,
@@ -8291,23 +8374,23 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
               ),
             ),
             const SizedBox(width: 10),
-            const Expanded(
+            Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'PEMBERITAHUAN',
-                    style: TextStyle(
+                    AppLocale.tr('PEMBERITAHUAN', 'NOTICE'),
+                    style: const TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w800,
                       letterSpacing: 0.8,
                       color: AppColors.terracotta,
                     ),
                   ),
-                  SizedBox(height: 1),
+                  const SizedBox(height: 1),
                   Text(
-                    'Lokasi Wisata Ditutup',
-                    style: TextStyle(
+                    AppLocale.tr('Lokasi Wisata Ditutup', 'Destination Closed'),
+                    style: const TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.w800,
                       color: AppColors.ink,
@@ -8345,9 +8428,12 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                     ),
                   ),
                   const SizedBox(height: 2),
-                  const Text(
-                    'Status: Resmi Ditutup dari WISGO',
-                    style: TextStyle(
+                  Text(
+                    AppLocale.tr(
+                      'Status: Resmi Ditutup dari WISGO',
+                      'Status: Officially Closed on WISGO',
+                    ),
+                    style: const TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w700,
                       color: AppColors.terracotta,
@@ -8356,7 +8442,10 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                   if (closure != null) ...[
                     const SizedBox(height: 6),
                     Text(
-                      'Penyebab: ${closure.reason}',
+                      AppLocale.tr(
+                        'Penyebab: ${closure.reason}',
+                        'Reason: ${closure.reason}',
+                      ),
                       style: const TextStyle(
                         fontSize: 11.5,
                         fontWeight: FontWeight.w700,
@@ -8374,7 +8463,10 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      'Divalidasi oleh: ${closure.verifiedBy}',
+                      AppLocale.tr(
+                        'Divalidasi oleh: ${closure.verifiedBy}',
+                        'Verified by: ${closure.verifiedBy}',
+                      ),
                       style: const TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w600,
@@ -8383,9 +8475,12 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                     ),
                   ] else ...[
                     const SizedBox(height: 6),
-                    const Text(
-                      'Lokasi ini dilaporkan terdampak bencana alam / ditutup permanen oleh otoritas demi mitigasi keselamatan jiwa wisatawan.',
-                      style: TextStyle(
+                    Text(
+                      AppLocale.tr(
+                        'Lokasi ini dilaporkan terdampak bencana alam / ditutup permanen oleh otoritas demi mitigasi keselamatan jiwa wisatawan.',
+                        'This location is reported affected by a disaster or closed by authorities for visitor safety.',
+                      ),
+                      style: const TextStyle(
                         fontSize: 11,
                         color: AppColors.ink,
                         height: 1.35,
@@ -8396,19 +8491,22 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
               ),
             ),
             const SizedBox(height: 10),
-            const Row(
+            Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(
+                const Icon(
                   Icons.info_outline_rounded,
                   size: 14,
                   color: AppColors.muted,
                 ),
-                SizedBox(width: 6),
+                const SizedBox(width: 6),
                 Expanded(
                   child: Text(
-                    'Seluruh rute navigasi dan pemesanan layanan dinonaktifkan sementara.',
-                    style: TextStyle(
+                    AppLocale.tr(
+                      'Seluruh rute navigasi dan pemesanan layanan dinonaktifkan sementara.',
+                      'All navigation routes and service bookings are temporarily disabled.',
+                    ),
+                    style: const TextStyle(
                       fontSize: 11,
                       color: AppColors.muted,
                     ),
@@ -8432,9 +8530,9 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                     ),
                     padding: const EdgeInsets.symmetric(vertical: 10),
                   ),
-                  child: const Text(
-                    'Mengerti',
-                    style: TextStyle(
+                  child: Text(
+                    AppLocale.tr('Mengerti', 'Got It'),
+                    style: const TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w700,
                     ),
@@ -8457,8 +8555,8 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                     ),
                     padding: const EdgeInsets.symmetric(vertical: 10),
                   ),
-                  child: const Text(
-                    'Lihat Info',
+                  child: Text(
+                    AppLocale.tr('Lihat Info', 'View Info'),
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w800,
@@ -8519,9 +8617,11 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
   // ===========================================================================
   void _openUsulDestinasiModal() {
     _runWithAuthGuard(
-      title: 'Masuk untuk Usul Wisata',
-      description:
-          'Masuk dengan akun WISGO agar usulan destinasi wisata baru Anda dapat diverifikasi dan dicatat atas nama Anda.',
+      title: AppLocale.tr('Masuk untuk Usul Wisata', 'Sign In to Propose Spot'),
+      description: AppLocale.tr(
+        'Masuk dengan akun WISGO agar usulan destinasi wisata baru Anda dapat diverifikasi dan dicatat atas nama Anda.',
+        'Sign in to your WISGO account so your proposed destination can be verified and credited to you.',
+      ),
       onAllowed: () {
         showModalBottomSheet(
           context: context,
@@ -8588,27 +8688,30 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                       ),
                     ),
                     const SizedBox(width: 11),
-                    const Expanded(
+                    Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Status Usulan Terdaftar',
+                            AppLocale.tr('Status Usulan Terdaftar', 'Proposal Registered'),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
+                            style: const TextStyle(
                               fontSize: 15.5,
                               fontWeight: FontWeight.w800,
                               color: AppColors.ink,
                               letterSpacing: -0.2,
                             ),
                           ),
-                          SizedBox(height: 1),
+                          const SizedBox(height: 1),
                           Text(
-                            'Pengajuan destinasi wisata baru',
+                            AppLocale.tr(
+                              'Pengajuan destinasi wisata baru',
+                              'New tourist destination submission',
+                            ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
+                            style: const TextStyle(
                               fontSize: 11.5,
                               fontWeight: FontWeight.w500,
                               color: AppColors.muted,
@@ -8647,9 +8750,12 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text(
-                            'Destinasi yang Diusulkan',
-                            style: TextStyle(
+                          Text(
+                            AppLocale.tr(
+                              'Destinasi yang Diusulkan',
+                              'Proposed Destination',
+                            ),
+                            style: const TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.w600,
                               color: AppColors.muted,
@@ -8680,21 +8786,24 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                                 color: AppColors.warning.withValues(alpha: 0.45),
                               ),
                             ),
-                            child: const Row(
+                            child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Icon(
+                                const Icon(
                                   Icons.schedule_rounded,
                                   size: 14,
                                   color: AppColors.warningDark,
                                 ),
-                                SizedBox(width: 6),
+                                const SizedBox(width: 6),
                                 Flexible(
                                   child: Text(
-                                    'Menunggu Verifikasi Admin',
+                                    AppLocale.tr(
+                                      'Menunggu Verifikasi Admin',
+                                      'Awaiting Admin Verification',
+                                    ),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
+                                    style: const TextStyle(
                                       fontSize: 11.5,
                                       fontWeight: FontWeight.w700,
                                       color: AppColors.warningDark,
@@ -8717,19 +8826,22 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                         borderRadius: BorderRadius.circular(12),
                         border: Border.all(color: AppColors.sageBorder),
                       ),
-                      child: const Row(
+                      child: Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Icon(
+                          const Icon(
                             Icons.info_outline_rounded,
                             size: 16,
                             color: AppColors.forest,
                           ),
-                          SizedBox(width: 8),
+                          const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              'Usulan Anda telah tercatat. Destinasi akan resmi tayang di katalog WISGO setelah disetujui oleh tim admin. Anda dapat memantau perkembangannya di Riwayat Usulan Saya.',
-                              style: TextStyle(
+                              AppLocale.tr(
+                                'Usulan Anda telah tercatat. Destinasi akan resmi tayang di katalog WISGO setelah disetujui oleh tim admin. Anda dapat memantau perkembangannya di Riwayat Usulan Saya.',
+                                'Your submission has been recorded. The destination will appear in the WISGO catalog once approved by our admin team. You can track its status in My Proposals.',
+                              ),
+                              style: const TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w500,
                                 color: AppColors.ink,
@@ -8754,8 +8866,11 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                             borderRadius: BorderRadius.circular(13),
                           ),
                         ),
-                        child: const Text(
-                          'Mengerti & Pantau Status',
+                        child: Text(
+                          AppLocale.tr(
+                            'Mengerti & Pantau Status',
+                            'Got It & Track Status',
+                          ),
                           style: TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w700,
@@ -8907,7 +9022,10 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                 children: [
                   Expanded(
                     child: Text(
-                      'Panduan Skala Tingkatan WISGO',
+                      AppLocale.tr(
+                        'Panduan Skala Tingkatan WISGO',
+                        'WISGO Level & Tier Guide',
+                      ),
                       style: AppTypography.h2,
                     ),
                   ),
@@ -8918,12 +9036,18 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                 ],
               ),
               Text(
-                'Sistem tingkatan dipisahkan antara Penjelajah/Penyelenggara (5 Grade) dan Kontributor (3 Tier).',
+                AppLocale.tr(
+                  'Sistem tingkatan dipisahkan antara Penjelajah/Penyelenggara (5 Grade) dan Kontributor (3 Tier).',
+                  'Levels are split between Explorer/Organizer (5 Grades) and Contributor (3 Tiers).',
+                ),
                 style: AppTypography.bodySmall,
               ),
               const SizedBox(height: 14),
               Text(
-                '1. Skala Penjelajah / Penyelenggara (Grade 1–5)',
+                AppLocale.tr(
+                  '1. Skala Penjelajah / Penyelenggara (Grade 1–5)',
+                  '1. Explorer / Organizer Scale (Grade 1–5)',
+                ),
                 style: AppTypography.title.copyWith(color: AppColors.forest),
               ),
               const SizedBox(height: 8),
@@ -8979,7 +9103,10 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                             if (g.perks.isNotEmpty) ...[
                               const SizedBox(height: 2),
                               Text(
-                                'Keuntungan: ${g.perks}',
+                                AppLocale.tr(
+                                  'Keuntungan: ${g.perks}',
+                                  'Perks: ${g.perks}',
+                                ),
                                 style: AppTypography.caption.copyWith(
                                   fontWeight: FontWeight.w500,
                                   letterSpacing: 0,
@@ -8995,15 +9122,24 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
               }),
               const SizedBox(height: 12),
               Text(
-                '2. Skala Khusus Kontributor (3 Tier)',
+                AppLocale.tr(
+                  '2. Skala Khusus Kontributor (3 Tier)',
+                  '2. Contributor Tier Scale (3 Tiers)',
+                ),
                 style: AppTypography.title.copyWith(color: AppColors.forest),
               ),
               const SizedBox(height: 8),
               ...ContributorTier.allTiers.map((t) {
                 final active = t.tier == currentContribTier.tier;
                 final rangeLabel = t.nextTierTarget == null
-                    ? '${t.minContributions}+ kontribusi'
-                    : '${t.minContributions}–${t.nextTierTarget! - 1} kontribusi';
+                    ? AppLocale.tr(
+                        '${t.minContributions}+ kontribusi',
+                        '${t.minContributions}+ contributions',
+                      )
+                    : AppLocale.tr(
+                        '${t.minContributions}–${t.nextTierTarget! - 1} kontribusi',
+                        '${t.minContributions}–${t.nextTierTarget! - 1} contributions',
+                      );
                 return Container(
                   margin: const EdgeInsets.only(bottom: 8),
                   padding: const EdgeInsets.all(12),
@@ -9063,13 +9199,44 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
     );
   }
 
+  /// Sumber tunggal (single source of truth) perhitungan statistik & Tier Kontributor
+  /// khusus akun aktif agar kartu atas, tab +Kontributor, dan fitur Bagikan selalu 100% sinkron.
+  ({
+    int proposedCount,
+    int reviewAndReportCount,
+    int hostedTripsCount,
+    int totalContrib,
+    ContributorTier tier,
+  }) _computeContributorStats() {
+    final proposedCount = UsulDestinasiSheet.submittedCount;
+    final ratingStore = OrganizerRatingStore.instance;
+    final myReportCount = ApiConfig.isAuthenticated
+        ? DestinationClosureReportService.instance.countReportsForUser(
+            userId: ApiConfig.currentUserId,
+            phone: ApiConfig.currentUserPhone,
+          )
+        : 0;
+    final reviewAndReportCount = ratingStore.allReviews.length + myReportCount;
+    final hostedTripsCount = ratingStore.completedTripsAsOrganizer;
+    final totalContrib =
+        proposedCount + reviewAndReportCount + hostedTripsCount;
+    final tier = ContributorTier.fromContributionCount(totalContrib);
+    return (
+      proposedCount: proposedCount,
+      reviewAndReportCount: reviewAndReportCount,
+      hostedTripsCount: hostedTripsCount,
+      totalContrib: totalContrib,
+      tier: tier,
+    );
+  }
+
   void _openProfileAchievementShare({
     required String profileDisplayName,
     ProfileShareMode initialMode = ProfileShareMode.penjelajah,
   }) {
     final gameService = GamificationService.instance;
     final challenge = gameService.primaryChallenge;
-    final ratingStore = OrganizerRatingStore.instance;
+    final contribStats = _computeContributorStats();
     final visitedLocs = gameService.activityHistory
         .map((a) => a.destinationTitle)
         .toSet()
@@ -9090,10 +9257,9 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
       passportTarget: challenge.targetCheckpoints,
       totalXp: gameService.currentXp,
       visitedLocations: visitedLocs,
-      proposedCount: UsulDestinasiSheet.submittedCount,
-      reviewAndReportCount:
-          ratingStore.allReviews.length + DestinationClosureReportService.instance.reports.value.length,
-      hostedTripsCount: ratingStore.completedTripsAsOrganizer,
+      proposedCount: contribStats.proposedCount,
+      reviewAndReportCount: contribStats.reviewAndReportCount,
+      hostedTripsCount: contribStats.hostedTripsCount,
       contributedLocations: contributedLocs,
       initialMode: initialMode,
     );
@@ -9134,7 +9300,9 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          isLoggedIn ? 'AKUN WISGO' : 'MODE TAMU',
+                          isLoggedIn
+                              ? AppLocale.tr('AKUN WISGO', 'WISGO ACCOUNT')
+                              : AppLocale.tr('MODE TAMU', 'GUEST MODE'),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
@@ -9146,7 +9314,9 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                         ),
                         const SizedBox(height: 1),
                         Text(
-                          isLoggedIn ? 'Profil Saya' : 'Akun Tamu',
+                          isLoggedIn
+                              ? AppLocale.tr('Profil Saya', 'My Profile')
+                              : AppLocale.tr('Akun Tamu', 'Guest Account'),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
@@ -9174,23 +9344,23 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                               : ProfileShareMode.penjelajah,
                         ),
                         borderRadius: BorderRadius.circular(20),
-                        child: const Padding(
-                          padding: EdgeInsets.symmetric(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
                             horizontal: 11,
                             vertical: 6,
                           ),
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Icon(
+                              const Icon(
                                 Icons.share_rounded,
                                 size: 13,
                                 color: AppColors.goldSoft,
                               ),
-                              SizedBox(width: 5),
+                              const SizedBox(width: 5),
                               Text(
-                                'Bagikan',
-                                style: TextStyle(
+                                AppLocale.tr('Bagikan', 'Share'),
+                                style: const TextStyle(
                                   fontSize: 11,
                                   fontWeight: FontWeight.w800,
                                   color: Colors.white,
@@ -9231,7 +9401,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                         Text(
                           isLoggedIn
                               ? AppLocale.tr('Terverifikasi', 'Verified')
-                              : 'Tamu',
+                              : AppLocale.tr('Tamu', 'Guest'),
                           style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w800,
@@ -9280,19 +9450,19 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                           _buildProfileSubTabButton(
                             key: const Key('profile_tab_penjelajah'),
                             index: 0,
-                            label: '+Penjelajah',
+                            label: AppLocale.tr('+Penjelajah', '+Explorer'),
                             icon: Icons.explore_rounded,
                           ),
                           _buildProfileSubTabButton(
                             key: const Key('profile_tab_kontributor'),
                             index: 1,
-                            label: '+Kontributor',
+                            label: AppLocale.tr('+Kontributor', '+Contributor'),
                             icon: Icons.volunteer_activism_rounded,
                           ),
                           _buildProfileSubTabButton(
                             key: const Key('profile_tab_akun'),
                             index: 2,
-                            label: 'e-Tiket',
+                            label: AppLocale.tr('e-Tiket', 'e-Tickets'),
                             icon: Icons.confirmation_number_rounded,
                           ),
                         ],
@@ -9700,21 +9870,24 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                       ),
                     ),
                     const SizedBox(height: 3),
-                    const Row(
+                    Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(
+                        const Icon(
                           Icons.verified_user_rounded,
                           size: 11,
                           color: AppColors.forest,
                         ),
-                        SizedBox(width: 4),
+                        const SizedBox(width: 4),
                         Flexible(
                           child: Text(
-                            'OTP WhatsApp Terverifikasi',
+                            AppLocale.tr(
+                              'OTP WhatsApp Terverifikasi',
+                              'WhatsApp OTP Verified',
+                            ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
+                            style: const TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.w700,
                               color: AppColors.forest,
@@ -9772,11 +9945,13 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
             animation: Listenable.merge([
               GamificationService.instance,
               UsulDestinasiSheet.submittedRevision,
+              OrganizerRatingStore.instance,
+              DestinationClosureReportService.instance.reports,
             ]),
             builder: (context, _) {
               final gameService = GamificationService.instance;
               final grade = gameService.currentGrade;
-              final contribCount = UsulDestinasiSheet.submittedCount;
+              final contribStats = _computeContributorStats();
               return Wrap(
                 spacing: 6,
                 runSpacing: 6,
@@ -9797,7 +9972,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                         const SizedBox(width: 4),
                         Flexible(
                           child: Text(
-                            'Penjelajah',
+                            AppLocale.tr('Penjelajah', 'Explorer'),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
@@ -9812,8 +9987,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                   ),
                   Builder(
                     builder: (_) {
-                      final cTier =
-                          ContributorTier.fromContributionCount(contribCount);
+                      final cTier = contribStats.tier;
                       return Container(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 9,
@@ -9859,10 +10033,13 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
             animation: Listenable.merge([
               GamificationService.instance,
               UsulDestinasiSheet.submittedRevision,
+              OrganizerRatingStore.instance,
+              DestinationClosureReportService.instance.reports,
             ]),
             builder: (context, _) {
               final gameService = GamificationService.instance;
               final grade = gameService.currentGrade;
+              final contribStats = _computeContributorStats();
               return Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
@@ -9881,10 +10058,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                             onTap: () => _showGradeScaleGuideSheet(
                               context,
                               currentGrade: grade,
-                              currentContribTier:
-                                  ContributorTier.fromContributionCount(
-                                UsulDestinasiSheet.submittedCount,
-                              ),
+                              currentContribTier: contribStats.tier,
                             ),
                             borderRadius: BorderRadius.circular(8),
                             child: Row(
@@ -10005,8 +10179,8 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                         ),
                         Expanded(
                           child: _buildCompactProfileStat(
-                            value: '${UsulDestinasiSheet.submittedCount}',
-                            label: 'Kontribusi',
+                            value: '${contribStats.totalContrib}',
+                            label: AppLocale.tr('Kontribusi', 'Contributions'),
                             onTap: () =>
                                 setState(() => _profileSubTabIndex = 1),
                           ),
@@ -10055,9 +10229,12 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                     : ProfileShareMode.penjelajah,
               ),
               icon: const Icon(Icons.photo_camera_back_rounded, size: 16),
-              label: const Text(
-                'Bagikan Pencapaian Lokasi (Foto Sendiri)',
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+              label: Text(
+                AppLocale.tr(
+                  'Bagikan Pencapaian Lokasi (Foto Sendiri)',
+                  'Share Location Achievement (Own Photo)',
+                ),
+                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
               ),
               style: OutlinedButton.styleFrom(
                 foregroundColor: AppColors.forest,
@@ -10100,25 +10277,28 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                       color: AppColors.terracotta.withValues(alpha: 0.35),
                     ),
                   ),
-                  child: const Row(
+                  child: Row(
                     children: [
-                      Icon(
+                      const Icon(
                         Icons.info_outline_rounded,
                         size: 18,
                         color: AppColors.terracotta,
                       ),
-                      SizedBox(width: 8),
+                      const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          'Profil belum lengkap — Lengkapi sekarang',
-                          style: TextStyle(
+                          AppLocale.tr(
+                            'Profil belum lengkap — Lengkapi sekarang',
+                            'Profile incomplete — Complete now',
+                          ),
+                          style: const TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w700,
                             color: AppColors.terracotta,
                           ),
                         ),
                       ),
-                      Icon(
+                      const Icon(
                         Icons.chevron_right_rounded,
                         size: 18,
                         color: AppColors.terracotta,
@@ -10259,7 +10439,10 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                                 children: [
                                   Expanded(
                                     child: Text(
-                                      '${challenge.currentCheckpoints} dari ${challenge.targetCheckpoints} Destinasi Nagari',
+                                      AppLocale.tr(
+                                        '${challenge.currentCheckpoints} dari ${challenge.targetCheckpoints} Destinasi Nagari',
+                                        '${challenge.currentCheckpoints} of ${challenge.targetCheckpoints} Nagari Destinations',
+                                      ),
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: const TextStyle(
@@ -10271,7 +10454,10 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                                   ),
                                   const SizedBox(width: 8),
                                   Text(
-                                    '${challenge.progressPercent}% • Tantangan',
+                                    AppLocale.tr(
+                                      '${challenge.progressPercent}% • Tantangan',
+                                      '${challenge.progressPercent}% • Challenge',
+                                    ),
                                     style: const TextStyle(
                                       fontSize: 11.5,
                                       fontWeight: FontWeight.w800,
@@ -10317,7 +10503,10 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                             ),
                             const SizedBox(width: 8),
                             Text(
-                              '${gameService.unlockedBadgeCount} Terbuka • ${gameService.lockedBadgeCount} Terkunci',
+                              AppLocale.tr(
+                                '${gameService.unlockedBadgeCount} Terbuka • ${gameService.lockedBadgeCount} Terkunci',
+                                '${gameService.unlockedBadgeCount} Unlocked • ${gameService.lockedBadgeCount} Locked',
+                              ),
                               style: const TextStyle(
                                 fontSize: 11,
                                 color: Color(0xFFE2E6E0),
@@ -10390,9 +10579,9 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                                   Icons.share_rounded,
                                   size: 15,
                                 ),
-                                label: const Text(
-                                  'Bagikan Foto',
-                                  style: TextStyle(
+                                label: Text(
+                                  AppLocale.tr('Bagikan Foto', 'Share Photo'),
+                                  style: const TextStyle(
                                     fontSize: 11.5,
                                     fontWeight: FontWeight.w800,
                                   ),
@@ -10434,8 +10623,8 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                 icon: Icons.qr_code_scanner_rounded,
                 iconBg: AppColors.sage,
                 iconColor: AppColors.forest,
-                title: '+ Check-In Lokasi',
-                subtitle: 'Verifikasi GPS < 100m',
+                title: AppLocale.tr('+ Check-In Lokasi', '+ Location Check-In'),
+                subtitle: AppLocale.tr('Verifikasi GPS < 100m', 'GPS Verification < 100m'),
                 onTap: _openQrScannerModal,
               ),
             ),
@@ -10445,8 +10634,8 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                 icon: Icons.map_rounded,
                 iconBg: AppColors.infoBg,
                 iconColor: AppColors.info,
-                title: '+ Jelajah Peta',
-                subtitle: 'Temukan spot sekitar',
+                title: AppLocale.tr('+ Jelajah Peta', '+ Explore Map'),
+                subtitle: AppLocale.tr('Temukan spot sekitar', 'Find nearby spots'),
                 onTap: () => setState(() => _activeTabIndex = 3),
               ),
             ),
@@ -10540,10 +10729,13 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                   borderRadius: BorderRadius.circular(18),
                   border: Border.all(color: AppColors.warmBorder),
                 ),
-                child: const Text(
-                  'Belum ada aktivitas. Mulai check-in di destinasi pertamamu!',
+                child: Text(
+                  AppLocale.tr(
+                    'Belum ada aktivitas. Mulai check-in di destinasi pertamamu!',
+                    'No activity yet. Start checking in at your first destination!',
+                  ),
                   textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 12, color: AppColors.muted),
+                  style: const TextStyle(fontSize: 12, color: AppColors.muted),
                 ),
               );
             }
@@ -10748,14 +10940,8 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
         final proposals = UsulDestinasiSheet.submittedSummaries;
         final ratingStore = OrganizerRatingStore.instance;
         final reviews = ratingStore.allReviews;
-        final reportCount =
-            DestinationClosureReportService.instance.reports.value.length;
-        final totalContrib = proposals.length +
-            reviews.length +
-            reportCount +
-            ratingStore.completedTripsAsOrganizer;
-        final contributorTier =
-            ContributorTier.fromContributionCount(totalContrib);
+        final contribStats = _computeContributorStats();
+        final contributorTier = contribStats.tier;
         final tierTitle =
             'Tier ${contributorTier.tier}/3 • ${contributorTier.name}';
 
@@ -10812,9 +10998,12 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                                       AppColors.goldSoft.withValues(alpha: 0.6),
                                 ),
                               ),
-                              child: const Text(
-                                'KONTRIBUTOR WISGO SUMBAR',
-                                style: TextStyle(
+                              child: Text(
+                                AppLocale.tr(
+                                  'KONTRIBUTOR WISGO SUMBAR',
+                                  'WISGO WEST SUMATRA CONTRIBUTOR',
+                                ),
+                                style: const TextStyle(
                                   fontSize: 11,
                                   fontWeight: FontWeight.w800,
                                   letterSpacing: 0.8,
@@ -10848,9 +11037,12 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                           ),
                         ),
                         const SizedBox(height: 4),
-                        const Text(
-                          'Bantu memetakan wisata baru, kelola Open Trip berlisensi, dan jaga akurasi informasi lapangan Sumatera Barat.',
-                          style: TextStyle(
+                        Text(
+                          AppLocale.tr(
+                            'Bantu memetakan wisata baru, kelola Open Trip berlisensi, dan jaga akurasi informasi lapangan Sumatera Barat.',
+                            'Help map new destinations, host licensed Open Trips, and keep West Sumatra field information accurate.',
+                          ),
+                          style: const TextStyle(
                             fontSize: 11.5,
                             color: Color(0xFFE2E6E0),
                             height: 1.38,
@@ -10860,18 +11052,18 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                         Row(
                           children: [
                             _buildPhotoCardMiniStat(
-                              '${proposals.length}',
-                              'Usul Wisata',
+                              '${contribStats.proposedCount}',
+                              AppLocale.tr('Usul Wisata', 'Proposals'),
                             ),
                             const SizedBox(width: 8),
                             _buildPhotoCardMiniStat(
-                              '${reviews.length + reportCount}',
-                              'Ulasan/Lapor',
+                              '${contribStats.reviewAndReportCount}',
+                              AppLocale.tr('Ulasan/Lapor', 'Reviews/Reports'),
                             ),
                             const SizedBox(width: 8),
                             _buildPhotoCardMiniStat(
-                              '${ratingStore.completedTripsAsOrganizer}',
-                              'Trip Dikelola',
+                              '${contribStats.hostedTripsCount}',
+                              AppLocale.tr('Trip Dikelola', 'Hosted Trips'),
                             ),
                           ],
                         ),
@@ -10886,9 +11078,9 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                                   Icons.add_location_alt_rounded,
                                   size: 16,
                                 ),
-                                label: const Text(
-                                  '+ Usul Wisata',
-                                  style: TextStyle(
+                                label: Text(
+                                  AppLocale.tr('+ Usul Wisata', '+ Propose Spot'),
+                                  style: const TextStyle(
                                     fontSize: 11.5,
                                     fontWeight: FontWeight.w800,
                                   ),
@@ -10919,9 +11111,9 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                                   Icons.share_rounded,
                                   size: 15,
                                 ),
-                                label: const Text(
-                                  'Bagikan Foto',
-                                  style: TextStyle(
+                                label: Text(
+                                  AppLocale.tr('Bagikan Foto', 'Share Photo'),
+                                  style: const TextStyle(
                                     fontSize: 11.5,
                                     fontWeight: FontWeight.w800,
                                   ),
@@ -10961,8 +11153,8 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                     icon: Icons.add_location_alt_rounded,
                     iconBg: AppColors.sage,
                     iconColor: AppColors.forest,
-                    title: '+ Usul Destinasi',
-                    subtitle: 'Tambahkan spot baru',
+                    title: AppLocale.tr('+ Usul Destinasi', '+ Propose Spot'),
+                    subtitle: AppLocale.tr('Tambahkan spot baru', 'Add a new place'),
                     onTap: _openUsulDestinasiModal,
                   ),
                 ),
@@ -10972,8 +11164,8 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                     icon: Icons.hiking_rounded,
                     iconBg: AppColors.warningBg,
                     iconColor: AppColors.warningDark,
-                    title: '+ Kelola Trip Go',
-                    subtitle: 'Hub Penyelenggara',
+                    title: AppLocale.tr('+ Kelola Trip Go', '+ Manage Trip Go'),
+                    subtitle: AppLocale.tr('Hub Penyelenggara', 'Organizer Hub'),
                     onTap: _openTripGoGuideModal,
                   ),
                 ),
@@ -10995,21 +11187,21 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Expanded(
+                      Expanded(
                         child: Row(
                           children: [
-                            Icon(
+                            const Icon(
                               Icons.location_on_rounded,
                               size: 18,
                               color: AppColors.forest,
                             ),
-                            SizedBox(width: 6),
+                            const SizedBox(width: 6),
                             Expanded(
                               child: Text(
-                                'Usulan Destinasi Saya',
+                                AppLocale.tr('Usulan Destinasi Saya', 'My Destination Proposals'),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
+                                style: const TextStyle(
                                   fontSize: 14,
                                   fontWeight: FontWeight.w800,
                                   color: AppColors.ink,
@@ -11030,7 +11222,10 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                           borderRadius: BorderRadius.circular(999),
                         ),
                         child: Text(
-                          '${proposals.length} Lokasi',
+                          AppLocale.tr(
+                            '${proposals.length} Lokasi',
+                            '${proposals.length} Spots',
+                          ),
                           style: const TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w800,
@@ -11050,9 +11245,12 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                         borderRadius: BorderRadius.circular(12),
                         border: Border.all(color: AppColors.warmBorder),
                       ),
-                      child: const Text(
-                        'Belum ada lokasi wisata yang Anda usulkan. Tekan "+ Usul Wisata" untuk menambahkan destinasi baru dan tercatat sebagai Kontributor WISGO.',
-                        style: TextStyle(
+                      child: Text(
+                        AppLocale.tr(
+                          'Belum ada lokasi wisata yang Anda usulkan. Tekan "+ Usul Wisata" untuk menambahkan destinasi baru dan tercatat sebagai Kontributor WISGO.',
+                          'You haven\'t proposed any destinations yet. Tap "+ Propose Spot" to add a new place and become a WISGO Contributor.',
+                        ),
+                        style: const TextStyle(
                           fontSize: 11.5,
                           color: AppColors.muted,
                           height: 1.4,
@@ -11112,9 +11310,9 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                                 color: AppColors.warningBg,
                                 borderRadius: BorderRadius.circular(999),
                               ),
-                              child: const Text(
-                                'Verifikasi',
-                                style: TextStyle(
+                              child: Text(
+                                AppLocale.tr('Verifikasi', 'Reviewing'),
+                                style: const TextStyle(
                                   fontSize: 11,
                                   fontWeight: FontWeight.w800,
                                   color: AppColors.warningDark,
@@ -11144,21 +11342,24 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Expanded(
+                      Expanded(
                         child: Row(
                           children: [
-                            Icon(
+                            const Icon(
                               Icons.workspace_premium_rounded,
                               size: 18,
                               color: AppColors.goldMinang,
                             ),
-                            SizedBox(width: 6),
+                            const SizedBox(width: 6),
                             Expanded(
                               child: Text(
-                                'Pencapaian Penyelenggara',
+                                AppLocale.tr(
+                                  'Pencapaian Penyelenggara',
+                                  'Organizer Achievements',
+                                ),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
+                                style: const TextStyle(
                                   fontSize: 14,
                                   fontWeight: FontWeight.w800,
                                   color: AppColors.ink,
@@ -11188,7 +11389,10 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                             ),
                             const SizedBox(width: 3),
                             Text(
-                              '${ratingStore.overallAccountRating} (${reviews.length} Ulasan)',
+                              AppLocale.tr(
+                                '${ratingStore.overallAccountRating} (${reviews.length} Ulasan)',
+                                '${ratingStore.overallAccountRating} (${reviews.length} Reviews)',
+                              ),
                               style: const TextStyle(
                                 fontSize: 11,
                                 fontWeight: FontWeight.w800,
@@ -11220,9 +11424,9 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                                   color: AppColors.forest,
                                 ),
                               ),
-                              const Text(
-                                'Trip Selesai',
-                                style: TextStyle(
+                              Text(
+                                AppLocale.tr('Trip Selesai', 'Completed Trips'),
+                                style: const TextStyle(
                                   fontSize: 11,
                                   fontWeight: FontWeight.w700,
                                   color: AppColors.forest,
@@ -11245,17 +11449,17 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                             children: [
                               Text(
                                 ratingStore.overallAccountRating >= 4.8
-                                    ? 'Pemandu Prima'
-                                    : 'Terverifikasi',
+                                    ? AppLocale.tr('Pemandu Prima', 'Top Guide')
+                                    : AppLocale.tr('Terverifikasi', 'Verified'),
                                 style: const TextStyle(
                                   fontSize: 12.5,
                                   fontWeight: FontWeight.w800,
                                   color: AppColors.ink,
                                 ),
                               ),
-                              const Text(
-                                'Lencana Akun',
-                                style: TextStyle(
+                              Text(
+                                AppLocale.tr('Lencana Akun', 'Account Badge'),
+                                style: const TextStyle(
                                   fontSize: 11,
                                   fontWeight: FontWeight.w600,
                                   color: AppColors.muted,
@@ -11284,7 +11488,10 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                             children: [
                               Expanded(
                                 child: Text(
-                                  'Ulasan Terbaru • ${reviews.first.reviewerName}',
+                                  AppLocale.tr(
+                                    'Ulasan Terbaru • ${reviews.first.reviewerName}',
+                                    'Latest Review • ${reviews.first.reviewerName}',
+                                  ),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
@@ -11353,21 +11560,21 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Expanded(
+                      Expanded(
                         child: Row(
                           children: [
-                            Icon(
+                            const Icon(
                               Icons.confirmation_number_rounded,
                               size: 18,
                               color: AppColors.forest,
                             ),
-                            SizedBox(width: 6),
+                            const SizedBox(width: 6),
                             Expanded(
                               child: Text(
-                                'Riwayat e-Tiket Trip Go',
+                                AppLocale.tr('Riwayat e-Tiket Trip Go', 'Trip Go e-Ticket History'),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
+                                style: const TextStyle(
                                   fontSize: 14.5,
                                   fontWeight: FontWeight.w800,
                                   color: AppColors.ink,
@@ -11388,7 +11595,10 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                           borderRadius: BorderRadius.circular(999),
                         ),
                         child: Text(
-                          '${tickets.length} Tiket',
+                          AppLocale.tr(
+                            '${tickets.length} Tiket',
+                            '${tickets.length} Tickets',
+                          ),
                           style: const TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w800,
@@ -11408,9 +11618,12 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                         borderRadius: BorderRadius.circular(12),
                         border: Border.all(color: AppColors.warmBorder),
                       ),
-                      child: const Text(
-                        'Belum ada e-Tiket Trip Go. Setelah Anda melakukan Daftar & Bayar di Trip Go, e-Tiket resmi akan otomatis tersimpan di sini & di Notifikasi untuk diunduh/print PDF.',
-                        style: TextStyle(
+                      child: Text(
+                        AppLocale.tr(
+                          'Belum ada e-Tiket Trip Go. Setelah Anda melakukan Daftar & Bayar di Trip Go, e-Tiket resmi akan otomatis tersimpan di sini & di Notifikasi untuk diunduh/print PDF.',
+                          'No Trip Go e-Tickets yet. Once you register & pay for a Trip Go, your official e-Ticket will appear here & in Notifications for PDF download.',
+                        ),
+                        style: const TextStyle(
                           fontSize: 11.5,
                           color: AppColors.muted,
                           height: 1.4,
@@ -11478,7 +11691,10 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                             ),
                             const SizedBox(height: 2),
                             Text(
-                              '${t.departureDate} • ${t.departureTime} • ${t.participantCount} Orang',
+                              AppLocale.tr(
+                                '${t.departureDate} • ${t.departureTime} • ${t.participantCount} Orang',
+                                '${t.departureDate} • ${t.departureTime} • ${t.participantCount} Pax',
+                              ),
                               style: const TextStyle(
                                 fontSize: 11,
                                 color: AppColors.muted,
@@ -11503,9 +11719,9 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                                       Icons.qr_code_2_rounded,
                                       size: 15,
                                     ),
-                                    label: const Text(
-                                      'Lihat Tiket',
-                                      style: TextStyle(
+                                    label: Text(
+                                      AppLocale.tr('Lihat Tiket', 'View Ticket'),
+                                      style: const TextStyle(
                                         fontSize: 11.5,
                                         fontWeight: FontWeight.w700,
                                       ),
@@ -12055,133 +12271,156 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
   }
 
   Widget _buildTravelExperienceProfileSection() {
-    final jejakTrips = ApiConfig.isAuthenticated ? kSampleTravelExperiences : <TravelExperience>[];
-    final latestTrip = jejakTrips.isNotEmpty ? jejakTrips.first : null;
+    return AnimatedBuilder(
+      animation: GamificationService.instance,
+      builder: (context, _) {
+        final gameService = GamificationService.instance;
+        final jejakTrips = ApiConfig.isAuthenticated
+            ? gameService.userTrips
+            : <TravelExperience>[];
+        final latestTrip = jejakTrips.isNotEmpty ? jejakTrips.first : null;
+        final summary = gameService.tripsSummary;
+        final visitedCount = ApiConfig.isAuthenticated
+            ? (summary.visitedCount > 0 ? summary.visitedCount : jejakTrips.length)
+            : 0;
+        final totalDestinations = summary.totalDestinations > 0 ? summary.totalDestinations : 20;
+        final displayLevelTitle = ApiConfig.isAuthenticated
+            ? (summary.levelTitle.isNotEmpty ? summary.levelTitle : gameService.currentGrade.title)
+            : 'Pemula';
+        final displayXp = ApiConfig.isAuthenticated
+            ? (summary.totalXp > 0 ? summary.totalXp : gameService.currentXp)
+            : 0;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        // Section Header: Jejak WISGO (Item 1-2 Kampanye Sosial)
-        Padding(
-          padding: const EdgeInsets.only(left: 4, bottom: 8),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Row(
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Section Header: Jejak WISGO (Item 1-2 Kampanye Sosial)
+            Padding(
+              padding: const EdgeInsets.only(left: 4, bottom: 8),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Icon(
-                          Icons.travel_explore_rounded,
-                          color: AppColors.forest,
-                          size: 19,
+                        const Row(
+                          children: [
+                            Icon(
+                              Icons.travel_explore_rounded,
+                              color: AppColors.forest,
+                              size: 19,
+                            ),
+                            SizedBox(width: 6),
+                            Text(
+                              'Jejak WISGO',
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.ink,
+                                letterSpacing: -0.2,
+                              ),
+                            ),
+                          ],
                         ),
-                        SizedBox(width: 6),
+                        const SizedBox(height: 2),
                         Text(
-                          'Jejak WISGO',
+                          AppLocale.tr(
+                            'Pamerkan momen wisatamu ke IG Story, TikTok, atau WA Status',
+                            'Share your travel moments to IG Story, TikTok, or WA Status',
+                          ),
                           style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.ink,
-                            letterSpacing: -0.2,
+                            fontSize: 11,
+                            color: AppColors.ink.withValues(alpha: 0.65),
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'Pamerkan momen wisatamu ke IG Story, TikTok, atau WA Status',
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: AppColors.successBg,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: AppColors.successBorder),
+                    ),
+                    child: const Text(
+                      'Viral Share',
                       style: TextStyle(
                         fontSize: 11,
-                        color: AppColors.ink.withValues(alpha: 0.65),
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.success,
                       ),
                     ),
-                  ],
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: AppColors.successBg,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: AppColors.successBorder),
-                ),
-                child: const Text(
-                  'Viral Share',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.success,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-
-        // Compact Summary Card Jejak WISGO + tombol Lihat Semua
-        Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: AppColors.warmBorder),
-            boxShadow: [
-              BoxShadow(
-                color: AppColors.ink.withValues(alpha: 0.03),
-                blurRadius: 10,
-                offset: const Offset(0, 3),
-              ),
-            ],
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  _buildAggregatedStatItem(
-                    latestTrip != null ? '${latestTrip.visitedCount}/${latestTrip.totalDestinations}' : '0/20',
-                    '',
-                    'Destinasi',
-                    Icons.explore_rounded,
-                    AppColors.forest,
-                  ),
-                  _buildAggregatedDivider(),
-                  _buildAggregatedStatItem(
-                    latestTrip != null ? '#${latestTrip.stampNumber}' : '#0',
-                    '',
-                    'Stempel',
-                    Icons.verified_rounded,
-                    AppColors.success,
-                  ),
-                  _buildAggregatedDivider(),
-                  _buildAggregatedStatItem(
-                    latestTrip != null ? latestTrip.levelTitle : 'Pemula',
-                    '',
-                    'Gelar',
-                    Icons.military_tech_rounded,
-                    AppColors.warning,
-                  ),
-                  _buildAggregatedDivider(),
-                  _buildAggregatedStatItem(
-                    latestTrip != null ? '450' : '0',
-                    'XP',
-                    'Poin Wisata',
-                    Icons.stars_rounded,
-                    AppColors.info,
                   ),
                 ],
               ),
+            ),
+
+            // Compact Summary Card Jejak WISGO + tombol Lihat Semua
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: AppColors.warmBorder),
+                boxShadow: [
+                  BoxShadow(
+                    color: AppColors.ink.withValues(alpha: 0.03),
+                    blurRadius: 10,
+                    offset: const Offset(0, 3),
+                  ),
+                ],
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      _buildAggregatedStatItem(
+                        '$visitedCount/$totalDestinations',
+                        '',
+                        AppLocale.tr('Destinasi', 'Destinations'),
+                        Icons.explore_rounded,
+                        AppColors.forest,
+                      ),
+                      _buildAggregatedDivider(),
+                      _buildAggregatedStatItem(
+                        latestTrip != null ? '#${latestTrip.stampNumber}' : '#0',
+                        '',
+                        AppLocale.tr('Stempel', 'Stamps'),
+                        Icons.verified_rounded,
+                        AppColors.success,
+                      ),
+                      _buildAggregatedDivider(),
+                      _buildAggregatedStatItem(
+                        displayLevelTitle,
+                        '',
+                        AppLocale.tr('Gelar', 'Title'),
+                        Icons.military_tech_rounded,
+                        AppColors.warning,
+                      ),
+                      _buildAggregatedDivider(),
+                      _buildAggregatedStatItem(
+                        '$displayXp',
+                        'XP',
+                        AppLocale.tr('Poin Wisata', 'Travel XP'),
+                        Icons.stars_rounded,
+                        AppColors.info,
+                      ),
+                    ],
+                  ),
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 12),
                 child: Divider(height: 1, color: AppColors.warmBorder),
               ),
               if (latestTrip == null) ...[
-                const Text(
-                  'Belum ada jejak wisata. Check-in GPS atau ikuti Trip Go untuk menorehkan jejak pertamamu.',
-                  style: TextStyle(
+                Text(
+                  AppLocale.tr(
+                    'Belum ada jejak wisata. Check-in GPS atau ikuti Trip Go untuk menorehkan jejak pertamamu.',
+                    'No travel footprints yet. Check in via GPS or join a Trip Go to record your first journey.',
+                  ),
+                  style: const TextStyle(
                     fontSize: 11.5,
                     color: AppColors.muted,
                     height: 1.4,
@@ -12197,9 +12436,12 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                         setState(() => _activeTabIndex = 0);
                       },
                       icon: const Icon(Icons.explore_rounded, size: 15),
-                      label: const Text(
-                        'Jelajahi Destinasi Sekarang',
-                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+                      label: Text(
+                        AppLocale.tr(
+                          'Jelajahi Destinasi Sekarang',
+                          'Explore Destinations Now',
+                        ),
+                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
                       ),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppColors.forest,
@@ -12239,7 +12481,10 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Jejak Terbaru • ${latestTrip.tripDate}',
+                              AppLocale.tr(
+                                'Jejak Terbaru • ${latestTrip.tripDate}',
+                                'Latest Footprint • ${latestTrip.tripDate}',
+                              ),
                               style: const TextStyle(
                                 fontSize: 11,
                                 fontWeight: FontWeight.w600,
@@ -12273,7 +12518,10 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                       onPressed: () => _showAllJejakWisgoSheet(jejakTrips),
                       icon: const Icon(Icons.collections_bookmark_rounded, size: 16),
                       label: Text(
-                        'Lihat Semua Jejak WISGO (${jejakTrips.length})',
+                        AppLocale.tr(
+                          'Lihat Semua Jejak WISGO (${jejakTrips.length})',
+                          'View All WISGO Footprints (${jejakTrips.length})',
+                        ),
                         style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
                       ),
                       style: ElevatedButton.styleFrom(
@@ -12292,6 +12540,8 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
           ),
         ),
       ],
+    );
+      },
     );
   }
 
@@ -12336,7 +12586,10 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Semua Jejak WISGO (${jejakTrips.length})',
+                            AppLocale.tr(
+                              'Semua Jejak WISGO (${jejakTrips.length})',
+                              'All WISGO Footprints (${jejakTrips.length})',
+                            ),
                             style: const TextStyle(
                               fontSize: 15.5,
                               fontWeight: FontWeight.w800,
@@ -12344,7 +12597,10 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                             ),
                           ),
                           Text(
-                            'Pilih jejak untuk lihat detail atau bagikan stiker & kartu',
+                            AppLocale.tr(
+                              'Pilih jejak untuk lihat detail atau bagikan stiker & kartu',
+                              'Select a footprint to view details or share stickers & cards',
+                            ),
                             style: TextStyle(
                               fontSize: 11,
                               color: AppColors.ink.withValues(alpha: 0.65),
@@ -12356,7 +12612,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                     IconButton(
                       onPressed: () => Navigator.of(sheetCtx).pop(),
                       icon: const Icon(Icons.close_rounded, color: AppColors.ink),
-                      tooltip: 'Tutup',
+                      tooltip: AppLocale.tr('Tutup', 'Close'),
                     ),
                   ],
                 ),
@@ -12474,11 +12730,17 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceAround,
               children: [
-                _buildMiniExpMetric('Stempel', '#${exp.stampNumber}'),
+                _buildMiniExpMetric(AppLocale.tr('Stempel', 'Stamp'), '#${exp.stampNumber}'),
                 _buildMiniExpDivider(),
-                _buildMiniExpMetric('Progres', '${exp.visitedCount}/${exp.totalDestinations} Destinasi'),
+                _buildMiniExpMetric(
+                  AppLocale.tr('Progres', 'Progress'),
+                  AppLocale.tr(
+                    '${exp.visitedCount}/${exp.totalDestinations} Destinasi',
+                    '${exp.visitedCount}/${exp.totalDestinations} Spots',
+                  ),
+                ),
                 _buildMiniExpDivider(),
-                _buildMiniExpMetric('Gelar', exp.levelTitle),
+                _buildMiniExpMetric(AppLocale.tr('Gelar', 'Title'), exp.levelTitle),
               ],
             ),
           ),
@@ -12531,9 +12793,9 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                     child: OutlinedButton.icon(
                       onPressed: () => _openTravelExperienceDetailModal(exp),
                       icon: const Icon(Icons.info_outline_rounded, size: 14),
-                      label: const Text(
-                        'Detail Jejak',
-                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800),
+                      label: Text(
+                        AppLocale.tr('Detail Jejak', 'Footprint Details'),
+                        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800),
                       ),
                       style: OutlinedButton.styleFrom(
                         foregroundColor: AppColors.forest,
@@ -12553,9 +12815,9 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                     child: ElevatedButton.icon(
                       onPressed: () => _openTravelShareCardModal(exp),
                       icon: const Icon(Icons.share_rounded, size: 14),
-                      label: const Text(
-                        'Stiker & Kartu',
-                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800),
+                      label: Text(
+                        AppLocale.tr('Stiker & Kartu', 'Stickers & Card'),
+                        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800),
                       ),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppColors.forest,

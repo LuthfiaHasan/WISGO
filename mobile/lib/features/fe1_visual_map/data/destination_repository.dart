@@ -949,8 +949,8 @@ class DestinationRepository {
       slopeGradientDeg: 20,
       message: 'Gunakan gigi rendah saat menurun. Bunyikan klakson di tikungan tanpa cermin cembung.',
       detourRoute: 'Alternatif: Jalur Pariaman - Lubuk Basung.',
-      nearestRescuePost: 'Posko Siaga Damkar & Penyelamatan',
-      emergencyContact: '085355157883 (Damkar Bukittinggi)',
+      nearestRescuePost: 'Posko Siaga BPBD Sumatera Barat',
+      emergencyContact: '(0751) 890721 (BPBD Sumatera Barat)',
     ),
   ];
 
@@ -994,26 +994,6 @@ class DestinationRepository {
       city: 'Kab. Padang Pariaman',
       latitude: -0.6272,
       longitude: 100.2811,
-    ),
-    EmergencyContactModel(
-      id: 'emg-005',
-      corridorCode: 'MANDEH-PESSEL',
-      agencyType: 'BPBD',
-      agencyName: 'BPBD Pesisir Selatan',
-      phoneNumber: '085269380950',
-      city: 'Kab. Pesisir Selatan',
-      latitude: -1.3502,
-      longitude: 100.5694,
-    ),
-    EmergencyContactModel(
-      id: 'emg-006',
-      corridorCode: 'MALALAK-AGAM',
-      agencyType: 'Damkar',
-      agencyName: 'Damkar Bukittinggi',
-      phoneNumber: '085355157883',
-      city: 'Kota Bukittinggi',
-      latitude: -0.3055,
-      longitude: 100.3692,
     ),
   ];
 

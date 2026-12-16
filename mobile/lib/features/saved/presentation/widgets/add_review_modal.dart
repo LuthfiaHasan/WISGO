@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:rancakin_mobile/core/security/input_security.dart';
 import 'package:rancakin_mobile/core/security/secure_photo_picker.dart';
+import '../../../../core/localization/app_locale.dart';
 import '../../../../core/services/api_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_tokens.dart';
@@ -59,15 +60,15 @@ class _AddReviewModalState extends State<AddReviewModal> {
   String _ratingDescriptor(int stars) {
     switch (stars) {
       case 5:
-        return '5 Bintang — Sangat Memuaskan';
+        return AppLocale.tr('5 Bintang — Sangat Memuaskan', '5 Stars — Excellent');
       case 4:
-        return '4 Bintang — Bagus & Tertib';
+        return AppLocale.tr('4 Bintang — Bagus & Tertib', '4 Stars — Great & Well-Kept');
       case 3:
-        return '3 Bintang — Cukup Baik';
+        return AppLocale.tr('3 Bintang — Cukup Baik', '3 Stars — Good Enough');
       case 2:
-        return '2 Bintang — Kurang Memuaskan';
+        return AppLocale.tr('2 Bintang — Kurang Memuaskan', '2 Stars — Needs Improvement');
       default:
-        return '1 Bintang — Perlu Perbaikan';
+        return AppLocale.tr('1 Bintang — Perlu Perbaikan', '1 Star — Poor');
     }
   }
 
@@ -130,7 +131,10 @@ class _AddReviewModalState extends State<AddReviewModal> {
       if (!mounted) return;
       setState(() {
         _isPickingPhoto = false;
-        _photoError = 'Gagal membaca foto dari perangkat. Coba ulangi lagi.';
+        _photoError = AppLocale.tr(
+          'Gagal membaca foto dari perangkat. Coba ulangi lagi.',
+          'Failed to read photo from device. Please try again.',
+        );
       });
     }
   }
@@ -162,8 +166,10 @@ class _AddReviewModalState extends State<AddReviewModal> {
     if (comment.length < kMinGroundReportChars) {
       final missing = kMinGroundReportChars - comment.length;
       setState(() {
-        _commentError =
-            'Ulasan minimal $kMinGroundReportChars karakter (kurang $missing karakter lagi).';
+        _commentError = AppLocale.tr(
+          'Ulasan minimal $kMinGroundReportChars karakter (kurang $missing karakter lagi).',
+          'Review must be at least $kMinGroundReportChars characters ($missing more needed).',
+        );
       });
       _commentFocusNode.requestFocus();
       return;
@@ -173,7 +179,7 @@ class _AddReviewModalState extends State<AddReviewModal> {
 
     AuthGuard.check(
       context,
-      featureName: 'Kirim Ulasan Destinasi',
+      featureName: AppLocale.tr('Kirim Ulasan Destinasi', 'Submit Destination Review'),
       requireCompleteProfile: true,
       onAuthenticated: _submitReviewToApi,
     );
@@ -217,7 +223,10 @@ class _AddReviewModalState extends State<AddReviewModal> {
         content: Text(
           resp.message.isNotEmpty
               ? resp.message
-              : 'Gagal mengirim ulasan ke server. Silakan coba lagi.',
+              : AppLocale.tr(
+                  'Gagal mengirim ulasan ke server. Silakan coba lagi.',
+                  'Failed to submit review to server. Please try again.',
+                ),
         ),
       ),
     );
@@ -242,7 +251,7 @@ class _AddReviewModalState extends State<AddReviewModal> {
     final isLengthValid = commentLength >= kMinGroundReportChars;
 
     return WisgoBottomSheetShell(
-      title: 'Ulasan Nyata & Bukti Foto',
+      title: AppLocale.tr('Ulasan Nyata & Bukti Foto', 'Real Review & Photo Proof'),
       subtitle: '${widget.destination.title} • ${widget.destination.subRegion}',
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -280,7 +289,10 @@ class _AddReviewModalState extends State<AddReviewModal> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'Verifikasi Hybrid GPS Otomatis',
+                                AppLocale.tr(
+                                  'Verifikasi Hybrid GPS Otomatis',
+                                  'Automatic Hybrid GPS Verification',
+                                ),
                                 style: AppTypography.bodySmall.copyWith(
                                   fontWeight: FontWeight.w800,
                                   color: AppColors.forest,
@@ -288,7 +300,10 @@ class _AddReviewModalState extends State<AddReviewModal> {
                               ),
                               const SizedBox(height: 2),
                               Text(
-                                'Badge Terverifikasi GPS aktif otomatis jika Anda sudah Check-In Paspor Minang di destinasi ini.',
+                                AppLocale.tr(
+                                  'Badge Terverifikasi GPS aktif otomatis jika Anda sudah Check-In Paspor Minang di destinasi ini.',
+                                  'The GPS Verified badge activates automatically if you have checked in with Minang Passport at this destination.',
+                                ),
                                 style: AppTypography.caption.copyWith(
                                   fontWeight: FontWeight.w500,
                                   color: AppColors.muted,
@@ -303,7 +318,7 @@ class _AddReviewModalState extends State<AddReviewModal> {
                   const SizedBox(height: AppSpacing.lg),
 
                   // 2. Penilaian Rating (1-5 bilangan bulat, zero emoji, touch target >= 44x44)
-                  _buildEyebrow('PENILAIAN RATING'),
+                  _buildEyebrow(AppLocale.tr('PENILAIAN RATING', 'RATING')),
                   const SizedBox(height: AppSpacing.sm),
                   Container(
                     width: double.infinity,
@@ -355,7 +370,7 @@ class _AddReviewModalState extends State<AddReviewModal> {
                   const SizedBox(height: AppSpacing.lg),
 
                   // 3. Bukti Foto Nyata Opsional (Placeholder visual + Kamera / Galeri seragam)
-                  _buildEyebrow('BUKTI FOTO (OPSIONAL)'),
+                  _buildEyebrow(AppLocale.tr('BUKTI FOTO (OPSIONAL)', 'PHOTO PROOF (OPTIONAL)')),
                   const SizedBox(height: AppSpacing.sm),
                   Container(
                     width: double.infinity,
@@ -446,7 +461,10 @@ class _AddReviewModalState extends State<AddReviewModal> {
                                   ),
                                   const SizedBox(height: AppSpacing.xs),
                                   Text(
-                                    'Belum ada foto terlampir (Opsional)',
+                                    AppLocale.tr(
+                                      'Belum ada foto terlampir (Opsional)',
+                                      'No photo attached yet (Optional)',
+                                    ),
                                     style: AppTypography.bodySmall.copyWith(
                                       fontWeight: FontWeight.w700,
                                       color: AppColors.ink,
@@ -454,7 +472,10 @@ class _AddReviewModalState extends State<AddReviewModal> {
                                   ),
                                   const SizedBox(height: 2),
                                   Text(
-                                    'Ketuk kotak ini atau tombol di bawah (maks. 2 MB)',
+                                    AppLocale.tr(
+                                      'Ketuk kotak ini atau tombol di bawah (maks. 2 MB)',
+                                      'Tap here or use the buttons below (max 2 MB)',
+                                    ),
                                     textAlign: TextAlign.center,
                                     style: AppTypography.caption.copyWith(
                                       fontWeight: FontWeight.w500,
@@ -472,7 +493,7 @@ class _AddReviewModalState extends State<AddReviewModal> {
                             Expanded(
                               child: WisgoButton(
                                 key: const Key('btn_review_pick_camera'),
-                                label: 'Kamera',
+                                label: AppLocale.tr('Kamera', 'Camera'),
                                 size: WisgoButtonSize.medium,
                                 variant: WisgoButtonVariant.outline,
                                 isLoading: _isPickingPhoto,
@@ -484,7 +505,7 @@ class _AddReviewModalState extends State<AddReviewModal> {
                             Expanded(
                               child: WisgoButton(
                                 key: const Key('btn_review_pick_gallery'),
-                                label: 'Galeri',
+                                label: AppLocale.tr('Galeri', 'Gallery'),
                                 size: WisgoButtonSize.medium,
                                 variant: WisgoButtonVariant.outline,
                                 isLoading: _isPickingPhoto,
@@ -508,7 +529,7 @@ class _AddReviewModalState extends State<AddReviewModal> {
                   const SizedBox(height: AppSpacing.lg),
 
                   // 4. Ulasan Lokasi (border bersih tanpa labelText menabrak hint)
-                  _buildEyebrow('ULASAN LOKASI'),
+                  _buildEyebrow(AppLocale.tr('ULASAN LOKASI', 'LOCATION REVIEW')),
                   const SizedBox(height: AppSpacing.sm),
                   Semantics(
                     label: 'Pengalaman dan kondisi nyata di lokasi',
@@ -527,7 +548,10 @@ class _AddReviewModalState extends State<AddReviewModal> {
                       },
                       style: AppTypography.body,
                       decoration: InputDecoration(
-                        hintText: 'Ceritakan kebersihan fasilitas, tiket Perda, dan suasana lokasi…',
+                        hintText: AppLocale.tr(
+                          'Ceritakan kebersihan fasilitas, tiket Perda, dan suasana lokasi…',
+                          'Share facility cleanliness, official ticket rates, and the atmosphere…',
+                        ),
                         hintStyle: AppTypography.bodySmall.copyWith(color: AppColors.muted),
                         filled: true,
                         fillColor: AppColors.bgCard,
@@ -565,8 +589,14 @@ class _AddReviewModalState extends State<AddReviewModal> {
                           ),
                           child: Text(
                             isLengthValid
-                                ? 'Memenuhi syarat ($commentLength/$kMinGroundReportChars)'
-                                : 'Minimal $kMinGroundReportChars karakter (kurang ${kMinGroundReportChars - commentLength} lagi)',
+                                ? AppLocale.tr(
+                                    'Memenuhi syarat ($commentLength/$kMinGroundReportChars)',
+                                    'Requirement met ($commentLength/$kMinGroundReportChars)',
+                                  )
+                                : AppLocale.tr(
+                                    'Minimal $kMinGroundReportChars karakter (kurang ${kMinGroundReportChars - commentLength} lagi)',
+                                    'Minimum $kMinGroundReportChars chars (${kMinGroundReportChars - commentLength} more)',
+                                  ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: AppTypography.caption.copyWith(
@@ -578,7 +608,7 @@ class _AddReviewModalState extends State<AddReviewModal> {
                       ),
                       const SizedBox(width: AppSpacing.sm),
                       Text(
-                        '$commentLength kar.',
+                        AppLocale.tr('$commentLength kar.', '$commentLength chars'),
                         style: AppTypography.caption.copyWith(
                           color: AppColors.ink,
                           fontFeatures: const [FontFeature.tabularFigures()],
@@ -597,7 +627,7 @@ class _AddReviewModalState extends State<AddReviewModal> {
                   const SizedBox(height: AppSpacing.lg),
 
                   // 5. Tag Kondisi Tunggal Kanonik (proporsional, rapi, tanpa celah berlebih)
-                  _buildEyebrow('TAG KONDISI (OPSIONAL)'),
+                  _buildEyebrow(AppLocale.tr('TAG KONDISI (OPSIONAL)', 'CONDITION TAGS (OPTIONAL)')),
                   const SizedBox(height: AppSpacing.sm),
                   Wrap(
                     spacing: AppSpacing.sm,
@@ -647,7 +677,9 @@ class _AddReviewModalState extends State<AddReviewModal> {
             child: WisgoButton(
               key: const Key('btn_submit_add_review'),
               width: double.infinity,
-              label: _isSubmitting ? 'Mengirim Ulasan…' : 'Kirim Ulasan ke WISGO',
+              label: _isSubmitting
+                  ? AppLocale.tr('Mengirim Ulasan…', 'Submitting Review…')
+                  : AppLocale.tr('Kirim Ulasan ke WISGO', 'Submit Review to WISGO'),
               isLoading: _isSubmitting,
               icon: const Icon(Icons.send_rounded, size: 16),
               onPressed: _isSubmitting ? null : _submitReview,

@@ -17,14 +17,8 @@ class ApiService {
 
   /// Cek status koneksi server backend dan database cloud Supabase
   static Future<ApiResponse<dynamic>> checkHealth() async {
-    // Memanggil endpoint /health di root server
-    final cleanBase = ApiConfig.baseUrl.replaceAll('/api/v1', '');
-    try {
-      final response = await ApiClient.get('/health', headers: {'Origin': cleanBase});
-      return response;
-    } catch (e) {
-      return ApiResponse.error(message: 'Gagal menghubungi server: $e');
-    }
+    // Memanggil endpoint /health di root server (bukan /api/v1/health)
+    return ApiClient.getRoot('/health');
   }
 
   // ============================================================================

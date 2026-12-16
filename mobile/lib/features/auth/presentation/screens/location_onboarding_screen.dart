@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../widgets/location_waterfall_360_bg.dart';
+import '../../../../core/localization/app_locale.dart';
 import '../../../../core/services/network_gps_monitor_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../saved/presentation/screens/saved_places_screen.dart';
@@ -147,10 +148,10 @@ class _LocationOnboardingScreenState extends State<LocationOnboardingScreen> {
                           const SizedBox(height: 20),
 
                           // Tipografi Judul & Subjudul
-                          const Text(
-                            'Izinkan Akses Lokasi',
+                          Text(
+                            AppLocale.tr('Izinkan Akses Lokasi', 'Allow Location Access'),
                             textAlign: TextAlign.center,
-                            style: TextStyle(
+                            style: const TextStyle(
                               fontSize: 26,
                               fontWeight: FontWeight.w800,
                               color: AppColors.forest,
@@ -159,10 +160,13 @@ class _LocationOnboardingScreenState extends State<LocationOnboardingScreen> {
                             ),
                           ),
                           const SizedBox(height: 10),
-                          const Text(
-                            'Aktifkan lokasi perangkat Anda untuk navigasi rute yang akurat dan informasi destinasi terdekat.',
+                          Text(
+                            AppLocale.tr(
+                              'Aktifkan lokasi perangkat Anda untuk navigasi rute yang akurat dan informasi destinasi terdekat.',
+                              'Enable device location for accurate route navigation and nearby destination recommendations.',
+                            ),
                             textAlign: TextAlign.center,
-                            style: TextStyle(
+                            style: const TextStyle(
                               fontSize: 13.5,
                               fontWeight: FontWeight.w500,
                               color: AppColors.muted,
@@ -204,11 +208,11 @@ class _LocationOnboardingScreenState extends State<LocationOnboardingScreen> {
                                     ),
                                   ),
                                   child: _isLockingGps
-                                      ? const Row(
+                                      ? Row(
                                           mainAxisAlignment:
                                               MainAxisAlignment.center,
                                           children: [
-                                            SizedBox(
+                                            const SizedBox(
                                               width: 16,
                                               height: 16,
                                               child: CircularProgressIndicator(
@@ -216,12 +220,15 @@ class _LocationOnboardingScreenState extends State<LocationOnboardingScreen> {
                                                 color: AppColors.cream,
                                               ),
                                             ),
-                                            SizedBox(width: 10),
+                                            const SizedBox(width: 10),
                                             Flexible(
                                               child: Text(
-                                                'Menyesuaikan Titik Lokasi Sumatera Barat…',
+                                                AppLocale.tr(
+                                                  'Menyesuaikan Titik Lokasi Sumatera Barat…',
+                                                  'Locating your position in West Sumatra…',
+                                                ),
                                                 overflow: TextOverflow.ellipsis,
-                                                style: TextStyle(
+                                                style: const TextStyle(
                                                   fontSize: 13.5,
                                                   fontWeight: FontWeight.w700,
                                                   color: AppColors.cream,
@@ -230,9 +237,9 @@ class _LocationOnboardingScreenState extends State<LocationOnboardingScreen> {
                                             ),
                                           ],
                                         )
-                                      : const Text(
-                                          'Izinkan Akses Lokasi',
-                                          style: TextStyle(
+                                      : Text(
+                                          AppLocale.tr('Izinkan Akses Lokasi', 'Allow Location Access'),
+                                          style: const TextStyle(
                                             fontSize: 15.5,
                                             fontWeight: FontWeight.w700,
                                             color: Colors.white,
@@ -287,9 +294,9 @@ class _LocationOnboardingScreenState extends State<LocationOnboardingScreen> {
                         ],
                       ),
                       alignment: Alignment.center,
-                      child: const Text(
-                        'Lewati',
-                        style: TextStyle(
+                      child: Text(
+                        AppLocale.tr('Lewati', 'Skip'),
+                        style: const TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w700,
                           color: AppColors.forest,
