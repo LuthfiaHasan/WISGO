@@ -1,7 +1,12 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { ImagePlus, Link2, Loader2, Star, Trash2, UploadCloud } from 'lucide-react';
-import { optimizeImageFile } from '../utils/imageOptimizer';
-import { toSafeImageUrl } from '../utils/inputSecurity';
+import {
+  ALLOWED_IMAGE_ACCEPT,
+  MAX_IMAGE_UPLOAD_BYTES,
+  optimizeImageFile,
+  validateImageUploadFile,
+} from '../utils/imageOptimizer';
+import { sanitizeSafeImageUrl } from '../utils/inputSecurity';
 
 interface MultiImageGalleryUploaderProps {
   coverImage?: string;
@@ -59,33 +64,37 @@ export const MultiImageGalleryUploader: React.FC<MultiImageGalleryUploaderProps>
     try {
       const selectedFiles = Array.from(files).slice(0, remainingSlots);
       const uploadedUrls: string[] = [];
-      let lastError = '';
+      const rejectedReasons: string[] = [];
       for (const file of selectedFiles) {
-        try {
-          const optimized = await optimizeImageFile(file, {
-            maxWidth: 1600,
-            maxHeight: 1600,
-            quality: 0.86,
-            format: 'image/webp',
-          });
-          uploadedUrls.push(optimized.dataUrl);
-        } catch (fileErr: unknown) {
-          lastError =
-            fileErr instanceof Error
-              ? fileErr.message
-              : 'Format file tidak valid (wajib JPG, PNG, atau WebP asli maks 5 MB).';
+        const check = await validateImageUploadFile(file, MAX_IMAGE_UPLOAD_BYTES);
+        if (!check.valid) {
+          rejectedReasons.push(`${file.name}: ${check.error || 'Format/ukuran ditolak'}`);
+          continue;
         }
+        const optimized = await optimizeImageFile(file, {
+          maxWidth: 1600,
+          maxHeight: 1200,
+          quality: 0.86,
+          minQuality: 0.78,
+          targetMaxOutputBytes: 650 * 1024,
+          format: 'image/webp',
+        });
+        uploadedUrls.push(optimized.dataUrl);
       }
       if (uploadedUrls.length > 0) {
         emitPhotos([...allPhotos, ...uploadedUrls]);
-        if (lastError) {
-          setErrorMsg(`Sebagian file ditolak: ${lastError}`);
-        }
-      } else {
-        setErrorMsg(lastError || 'Tidak ada file gambar valid (JPG/PNG/WebP maks 5 MB) yang dipilih.');
       }
-    } catch {
-      setErrorMsg('Sebagian foto gagal diproses. Pastikan format JPG, PNG, atau WebP asli maks 5 MB.');
+      if (rejectedReasons.length > 0) {
+        setErrorMsg(rejectedReasons[0]);
+      } else if (uploadedUrls.length === 0) {
+        setErrorMsg('Tidak ada file gambar valid (JPG, PNG, WebP maks. 5 MB) yang dipilih.');
+      }
+    } catch (err: unknown) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'Sebagian foto gagal diproses. Pastikan format JPG, PNG, atau WebP valid (maks. 5 MB).'
+      );
     } finally {
       setIsProcessing(false);
       if (inputRef.current) inputRef.current.value = '';
@@ -100,10 +109,10 @@ export const MultiImageGalleryUploader: React.FC<MultiImageGalleryUploaderProps>
       setErrorMsg(`Maksimal ${maxPhotos} foto per destinasi.`);
       return;
     }
-    const safeUrl = toSafeImageUrl(clean);
+    const safeUrl = sanitizeSafeImageUrl(clean);
     if (!safeUrl) {
       setErrorMsg(
-        'Tautan gambar tidak valid atau diblokir demi keamanan. Gunakan https://..., /assets/..., atau gambar JPG/PNG/WebP.'
+        'Tautan gambar tidak valid atau diblokir (gunakan https://..., /assets/..., atau gambar raster PNG/JPG/WebP; SVG & javascript: ditolak).'
       );
       return;
     }
@@ -157,7 +166,7 @@ export const MultiImageGalleryUploader: React.FC<MultiImageGalleryUploaderProps>
                   : 'Tarik & lepas beberapa foto di sini, atau pilih dari perangkat'}
               </div>
               <div className="text-[11px] text-[#5A655A]">
-                JPG, PNG, WebP · Maks 5 MB/foto · Verifikasi Magic Bytes &amp; kompresi tajam
+                JPG, PNG, WebP (maks. 5 MB) · Verifikasi Magic Bytes &amp; kompres tajam
               </div>
             </div>
           </div>
@@ -174,7 +183,7 @@ export const MultiImageGalleryUploader: React.FC<MultiImageGalleryUploaderProps>
           <input
             ref={inputRef}
             type="file"
-            accept="image/jpeg,image/png,image/webp"
+            accept={ALLOWED_IMAGE_ACCEPT}
             multiple
             onChange={(e) => handleFiles(e.target.files)}
             className="sr-only"

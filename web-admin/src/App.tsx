@@ -1,8 +1,9 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
   Info,
+  Loader2,
   Menu,
   X,
   XCircle,
@@ -48,15 +49,45 @@ import {
   AdminPendingInbox,
   DestinationSubTabTarget,
 } from './components/AdminNotificationBell';
-import { LoginPage } from './pages/LoginPage';
-import { DestinationsPage } from './pages/DestinationsPage';
-import { Studio360Page } from './pages/Studio360Page';
-import { ChallengePage } from './pages/ChallengePage';
-import { CommandCenterPage } from './pages/CommandCenterPage';
-import { TripGoPage } from './pages/TripGoPage';
-import { PublicLandingPage } from './pages/PublicLandingPage';
-import { ExecutiveAnalyticsPage } from './pages/ExecutiveAnalyticsPage';
 import { WisgoDialogHost, wisgoConfirm } from './components/ui/WisgoDialogHost';
+
+// Lazy-load 8 halaman utama agar bundle awal ringan & cepat dimuat
+const LoginPage = lazy(() =>
+  import('./pages/LoginPage').then((m) => ({ default: m.LoginPage }))
+);
+const DestinationsPage = lazy(() =>
+  import('./pages/DestinationsPage').then((m) => ({ default: m.DestinationsPage }))
+);
+const Studio360Page = lazy(() =>
+  import('./pages/Studio360Page').then((m) => ({ default: m.Studio360Page }))
+);
+const ChallengePage = lazy(() =>
+  import('./pages/ChallengePage').then((m) => ({ default: m.ChallengePage }))
+);
+const CommandCenterPage = lazy(() =>
+  import('./pages/CommandCenterPage').then((m) => ({ default: m.CommandCenterPage }))
+);
+const TripGoPage = lazy(() =>
+  import('./pages/TripGoPage').then((m) => ({ default: m.TripGoPage }))
+);
+const PublicLandingPage = lazy(() =>
+  import('./pages/PublicLandingPage').then((m) => ({ default: m.PublicLandingPage }))
+);
+const ExecutiveAnalyticsPage = lazy(() =>
+  import('./pages/ExecutiveAnalyticsPage').then((m) => ({ default: m.ExecutiveAnalyticsPage }))
+);
+
+const PageLoadingFallback: React.FC<{ fullScreen?: boolean }> = ({ fullScreen = false }) => (
+  <div
+    className={`flex items-center justify-center bg-[#F6F3EC] text-[#234B24] ${fullScreen ? 'min-h-screen' : 'min-h-[360px] rounded-2xl'
+      }`}
+  >
+    <div className="flex items-center gap-2.5 px-4 py-2.5 rounded-2xl bg-white border border-[#234B24]/15 shadow-sm text-xs font-bold">
+      <Loader2 className="w-4 h-4 animate-spin text-[#234B24]" aria-hidden="true" />
+      <span>Memuat halaman WISGO...</span>
+    </div>
+  </div>
+);
 
 function computeLiveEmergencyBadge(): number {
   const activeSos = SosSignalsRepo.getAll().filter(
@@ -181,17 +212,17 @@ export const App: React.FC = () => {
         const pendingSubmissions: Destination[] =
           subRes.status === 'fulfilled'
             ? subRes.value.items.filter(
-                (item) =>
-                  !item.verification_status ||
-                  item.verification_status.toLowerCase() === 'pending'
-              )
+              (item) =>
+                !item.verification_status ||
+                item.verification_status.toLowerCase() === 'pending'
+            )
             : [];
 
         const pendingClosureReports: DestinationClosureReport[] =
           closureRes.status === 'fulfilled'
             ? closureRes.value.reports.filter(
-                (r) => r.status === 'pending' || r.status === 'PENDING_REVIEW'
-              )
+              (r) => r.status === 'pending' || r.status === 'PENDING_REVIEW'
+            )
             : [];
 
         const allTrips: OpenTrip[] =
@@ -207,9 +238,9 @@ export const App: React.FC = () => {
         const pendingClaims: UserChallengeReward[] =
           claimsRes.status === 'fulfilled'
             ? claimsRes.value.filter((c) => {
-                const st = (c.status || '').toUpperCase();
-                return st === 'MENUNGGU_VERIFIKASI' || st === 'PENDING';
-              })
+              const st = (c.status || '').toUpperCase();
+              return st === 'MENUNGGU_VERIFIKASI' || st === 'PENDING';
+            })
             : [];
 
         const totalPending =
@@ -280,7 +311,7 @@ export const App: React.FC = () => {
       setPublicView('login');
       showToast(
         custom.detail?.reason ||
-          'Sesi administrator telah berakhir. Silakan masuk kembali.',
+        'Sesi administrator telah berakhir. Silakan masuk kembali.',
         'warning'
       );
     };
@@ -407,28 +438,32 @@ export const App: React.FC = () => {
 
   if (publicView === 'landing') {
     return (
-      <PublicLandingPage
-        destinations={destinations}
-        onNavigateToLogin={() => setPublicView('login')}
-      />
+      <Suspense fallback={<PageLoadingFallback fullScreen />}>
+        <PublicLandingPage
+          destinations={destinations}
+          onNavigateToLogin={() => setPublicView('login')}
+        />
+      </Suspense>
     );
   }
 
   if (publicView === 'login' || !session) {
     return (
-      <LoginPage
-        onLoginSuccess={(newSession) => {
-          setSession(newSession);
-          setActiveMenu(getDefaultMenuForRole(newSession.user.role));
-          setPublicView(null);
-          showToast(
-            `Selamat datang, ${newSession.user.full_name}. Sesi terverifikasi aktif.`,
-            'success'
-          );
-        }}
-        onBackToLanding={() => setPublicView('landing')}
-        backendOnline={backendOnline}
-      />
+      <Suspense fallback={<PageLoadingFallback fullScreen />}>
+        <LoginPage
+          onLoginSuccess={(newSession) => {
+            setSession(newSession);
+            setActiveMenu(getDefaultMenuForRole(newSession.user.role));
+            setPublicView(null);
+            showToast(
+              `Selamat datang, ${newSession.user.full_name}. Sesi terverifikasi aktif.`,
+              'success'
+            );
+          }}
+          onBackToLanding={() => setPublicView('landing')}
+          backendOnline={backendOnline}
+        />
+      </Suspense>
     );
   }
 
@@ -471,7 +506,7 @@ export const App: React.FC = () => {
     switch (effectiveMenu) {
       case 'destinations':
         return (
-          <div className="p-4 sm:p-6 lg:p-8">
+          <div className="px-4 pt-3 pb-6 sm:px-6 sm:pt-4 sm:pb-6 lg:px-8 lg:pt-5 lg:pb-8">
             <DestinationsPage
               destinations={destinations}
               backendOnline={backendOnline}
@@ -492,7 +527,7 @@ export const App: React.FC = () => {
         );
       case 'cms_360':
         return (
-          <div className="p-4 sm:p-6 lg:p-8">
+          <div className="px-4 pt-3 pb-6 sm:px-6 sm:pt-4 sm:pb-6 lg:px-8 lg:pt-5 lg:pb-8">
             <Studio360Page
               destinations={destinations}
               onUpdateDestinations={setDestinations}
@@ -504,13 +539,13 @@ export const App: React.FC = () => {
         );
       case 'challenges':
         return (
-          <div className="p-4 sm:p-6 lg:p-8">
+          <div className="px-4 pt-3 pb-6 sm:px-6 sm:pt-4 sm:pb-6 lg:px-8 lg:pt-5 lg:pb-8">
             <ChallengePage destinations={destinations} showToast={showToast} />
           </div>
         );
       case 'command_center':
         return (
-          <div className="p-4 sm:p-6 lg:p-8">
+          <div className="px-4 pt-3 pb-6 sm:px-6 sm:pt-4 sm:pb-6 lg:px-8 lg:pt-5 lg:pb-8">
             <CommandCenterPage
               showToast={showToast}
               onUpdateBadgeCount={(activeSos, activeHazardCount) => {
@@ -521,7 +556,7 @@ export const App: React.FC = () => {
         );
       case 'trip_go':
         return (
-          <div className="p-4 sm:p-6 lg:p-8">
+          <div className="px-4 pt-3 pb-6 sm:px-6 sm:pt-4 sm:pb-6 lg:px-8 lg:pt-5 lg:pb-8">
             <TripGoPage
               destinations={destinations}
               onTripsChanged={() => {
@@ -534,7 +569,7 @@ export const App: React.FC = () => {
         );
       case 'dispar_analytics':
         return (
-          <div className="p-4 sm:p-6 lg:p-8">
+          <div className="px-4 pt-3 pb-6 sm:px-6 sm:pt-4 sm:pb-6 lg:px-8 lg:pt-5 lg:pb-8">
             <ExecutiveAnalyticsPage
               destinations={destinations}
               showToast={showToast}
@@ -635,9 +670,8 @@ export const App: React.FC = () => {
             />
             <span className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/90 border border-[#234B24]/12 text-[11px] font-bold text-[#234B24]">
               <span
-                className={`w-1.5 h-1.5 rounded-full ${
-                  backendOnline ? 'bg-[#1E9E5A] animate-pulse' : 'bg-[#F59E0B]'
-                }`}
+                className={`w-1.5 h-1.5 rounded-full ${backendOnline ? 'bg-[#1E9E5A] animate-pulse' : 'bg-[#F59E0B]'
+                  }`}
               />
               <span>{backendOnline ? 'Server Terhubung' : 'Mode Offline'}</span>
             </span>
@@ -685,7 +719,9 @@ export const App: React.FC = () => {
 
         <WisgoDialogHost />
 
-        <div className="flex-1">{renderMainContent()}</div>
+        <div className="flex-1">
+          <Suspense fallback={<PageLoadingFallback />}>{renderMainContent()}</Suspense>
+        </div>
       </main>
     </div>
   );

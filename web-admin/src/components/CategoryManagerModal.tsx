@@ -28,13 +28,13 @@ import {
   fetchAdminCategoriesWithBridge,
   updateAdminCategoryWithBridge,
 } from '../services/api';
-import { wisgoConfirm } from './ui/WisgoDialogHost';
 import {
   inspectImageFileMagicBytes,
-  MAX_ICON_BYTES,
-  sanitizeMultilineText,
+  isAllowedRasterIconFile,
   sanitizePlainText,
+  sanitizeSafeImageUrl,
 } from '../utils/inputSecurity';
+import { wisgoConfirm } from './ui/WisgoDialogHost';
 
 interface CategoryManagerModalProps {
   isOpen: boolean;
@@ -45,7 +45,7 @@ interface CategoryManagerModalProps {
   initialTab?: 'destination' | 'facility';
 }
 
-const MAX_CATEGORY_NAME_LEN = 80;
+const MAX_ICON_BYTES = 1024 * 1024; // 1 MB
 
 export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
   isOpen,
@@ -199,16 +199,29 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
     const file = e.target.files?.[0];
     if (!file) return;
 
+    // Blokir file SVG demi mencegah XSS; hanya izinkan ikon raster aman (PNG, WebP, JPG)
+    if (!isAllowedRasterIconFile(file)) {
+      setUploadError('Format file harus PNG, WebP, atau JPG (file SVG diblokir demi keamanan XSS).');
+      e.target.value = '';
+      return;
+    }
+
+    if (file.size > MAX_ICON_BYTES) {
+      setUploadError('Ukuran file ikon maksimal 1 MB.');
+      e.target.value = '';
+      return;
+    }
+
     try {
       await inspectImageFileMagicBytes(file, {
         maxBytes: MAX_ICON_BYTES,
-        allowedFormats: ['image/png', 'image/webp'],
+        allowedFormats: ['image/png', 'image/webp', 'image/jpeg'],
       });
     } catch (err: unknown) {
       setUploadError(
         err instanceof Error
           ? err.message
-          : 'Ikon harus berupa gambar PNG atau WebP asli maksimal 1 MB (upload SVG diblokir demi keamanan).'
+          : 'Isi file tidak cocok dengan format gambar PNG, WebP, atau JPG asli.'
       );
       e.target.value = '';
       return;
@@ -217,7 +230,12 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === 'string') {
-        setIconUrl(reader.result);
+        const safeDataUrl = sanitizeSafeImageUrl(reader.result);
+        if (!safeDataUrl) {
+          setUploadError('Konten gambar tidak valid atau diblokir oleh kebijakan keamanan.');
+          return;
+        }
+        setIconUrl(safeDataUrl);
       }
     };
     reader.onerror = () => {
@@ -229,16 +247,14 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isSaving) return;
-    const trimmedName = sanitizePlainText(nameInput, MAX_CATEGORY_NAME_LEN);
-    const cleanDescription = sanitizeMultilineText(descriptionInput, 500);
+    const trimmedName = sanitizePlainText(nameInput, 80);
     if (!trimmedName) {
       showToast(`Nama ${entityLabel.toLowerCase()} wajib diisi.`, 'warning');
       return;
     }
-    const computedSlug = sanitizePlainText(
-      slugInput.trim() || toDestinationSlug(trimmedName),
-      80
-    ).toLowerCase();
+    const cleanDescription = sanitizePlainText(descriptionInput, 260);
+    const computedSlug = toDestinationSlug(sanitizePlainText(slugInput, 80) || trimmedName);
+    const safeIconUrl = sanitizeSafeImageUrl(iconUrl) || presetIcons[0].url;
     const duplicate = items.find(
       (c) =>
         c.id !== editingId &&
@@ -260,14 +276,14 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
         ? await updateAdminCategoryWithBridge(editingId, {
             name: trimmedName,
             description: cleanDescription,
-            icon_url: iconUrl || presetIcons[0].url,
+            icon_url: safeIconUrl,
             requires_trekking: requiresTrekkingInput,
             slug: computedSlug,
           })
         : await createAdminCategoryWithBridge({
             name: trimmedName,
             description: cleanDescription,
-            icon_url: iconUrl || presetIcons[0].url,
+            icon_url: safeIconUrl,
             requires_trekking: requiresTrekkingInput,
             slug: computedSlug,
           });
@@ -641,11 +657,11 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
               </div>
             )}
 
-            {/* Pemilih Ikon Preset atau Upload PNG/WebP <= 1MB (Anti Stored-XSS SVG) */}
+            {/* Pemilih Ikon Preset atau Upload PNG/WebP/JPG <= 1MB */}
             <div className="space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-bold text-[#1B1F1A]">
-                  Ikon {entityLabel} (Pilih Ikon Resmi atau Upload PNG/WebP maks 1 MB)
+                  Ikon {entityLabel} (Pilih Ikon Resmi atau Upload PNG/WebP/JPG maks 1 MB)
                 </span>
                 <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-[#F6F3EC] border border-[#234B24]/10 text-[11px] font-semibold text-[#234B24]">
                   <img src={iconUrl} alt="Pratinjau ikon" className="w-5 h-5 object-contain" />
@@ -685,12 +701,12 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
 
                 <label className="inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-dashed border-[#234B24]/35 bg-white hover:bg-[#F6F3EC] text-xs font-bold text-[#234B24] cursor-pointer transition">
                   <Upload className="w-3.5 h-3.5" />
-                  <span>Upload Ikon (PNG/WebP)</span>
+                  <span>Upload Ikon (PNG/WebP/JPG)</span>
                   <input
                     ref={fileInputRef}
                     type="file"
-                    accept=".png,.webp,image/png,image/webp"
-                    onChange={(e) => void handleIconUpload(e)}
+                    accept=".png,.webp,.jpg,.jpeg,image/png,image/webp,image/jpeg"
+                    onChange={handleIconUpload}
                     className="sr-only"
                   />
                 </label>

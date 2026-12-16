@@ -1,6 +1,5 @@
 // ============================================================================
-// WISGO WEB ADMIN - UTILITAS KEAMANAN INPUT, URL ANTI-XSS, & MAGIC BYTES FOTO
-// Menutup poin keamanan #7, #8, #10, #18, #19, dan #20 di sisi browser Admin.
+// VALIDASI, SANITASI INPUT, PROTEKSI ANTI-XSS & MAGIC BYTES FOTO — WEB ADMIN WISGO
 // ============================================================================
 
 export const MAX_UPLOAD_PHOTO_BYTES = 5 * 1024 * 1024; // 5 MB standar foto WISGO
@@ -8,45 +7,69 @@ export const MAX_ICON_BYTES = 1 * 1024 * 1024; // 1 MB khusus ikon kategori PNG/
 
 export type VerifiedImageFormat = 'image/jpeg' | 'image/png' | 'image/webp';
 
-const CONTROL_CHARS_REGEX = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g;
-const DANGEROUS_TAG_BLOCK_REGEX = /<(script|style|iframe|object|embed|svg)[^>]*>[\s\S]*?<\/\1>/gi;
-const HTML_TAG_REGEX = /<[^>]*>/g;
-const EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
+const CONTROL_CHAR_REGEX = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g;
+const DANGEROUS_TAG_BLOCK_REGEX =
+  /<(script|style|iframe|object|embed|svg)[^>]*>[\s\S]*?<\/\1>/gi;
+const HTML_TAG_REGEX = /<\/?[a-z][^>]*>/gi;
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+const SAFE_RASTER_DATA_IMAGE_REGEX =
+  /^data:image\/(?:png|jpeg|jpg|webp|gif);base64,[a-z0-9+/=\s]+$/i;
 
 /**
- * Bersihkan input teks satu baris dari tag HTML/skrip berbahaya & karakter kontrol tersembunyi.
+ * Membersihkan input teks satu baris dari karakter kontrol berbahaya dan tag HTML/script.
  */
-export function sanitizePlainText(raw: string, maxLength = 240): string {
-  if (!raw) return '';
-  const cleaned = raw
-    .replace(CONTROL_CHARS_REGEX, '')
+export function sanitizePlainText(input: string, maxLength = 500): string {
+  const cleaned = String(input ?? '')
+    .replace(CONTROL_CHAR_REGEX, '')
     .replace(DANGEROUS_TAG_BLOCK_REGEX, '')
     .replace(HTML_TAG_REGEX, '')
     .replace(/\s+/g, ' ')
     .trim();
-  return maxLength > 0 ? cleaned.slice(0, maxLength) : cleaned;
+  return maxLength > 0 && cleaned.length > maxLength ? cleaned.slice(0, maxLength) : cleaned;
 }
 
 /**
- * Bersihkan input teks multi-baris (deskripsi/catatan) sambil mempertahankan baris baru.
+ * Membersihkan input teks multi-baris (deskripsi/catatan) sambil mempertahankan baris baru.
  */
-export function sanitizeMultilineText(raw: string, maxLength = 2000): string {
-  if (!raw) return '';
-  const cleaned = raw
-    .replace(CONTROL_CHARS_REGEX, '')
+export function sanitizeMultilineText(input: string, maxLength = 4000): string {
+  const cleaned = String(input ?? '')
+    .replace(CONTROL_CHAR_REGEX, '')
     .replace(DANGEROUS_TAG_BLOCK_REGEX, '')
     .replace(HTML_TAG_REGEX, '')
     .replace(/\r\n/g, '\n')
     .trim();
-  return maxLength > 0 ? cleaned.slice(0, maxLength) : cleaned;
+  return maxLength > 0 && cleaned.length > maxLength ? cleaned.slice(0, maxLength) : cleaned;
 }
 
 /**
- * Validasi format alamat email standar.
+ * Validasi format alamat email standar (helper ringkas).
  */
 export function isValidEmail(raw: string): boolean {
-  const clean = sanitizePlainText(raw, 160).toLowerCase();
+  const clean = sanitizePlainText(raw, 254).toLowerCase();
   return EMAIL_REGEX.test(clean);
+}
+
+/**
+ * Validasi & normalisasi alamat email kedinasan.
+ */
+export function validateEmailInput(rawEmail: string): {
+  valid: boolean;
+  normalized: string;
+  error?: string;
+} {
+  const normalized = sanitizePlainText(rawEmail, 254).toLowerCase();
+  if (!normalized) {
+    return { valid: false, normalized, error: 'Alamat email kedinasan wajib diisi.' };
+  }
+  if (!EMAIL_REGEX.test(normalized)) {
+    return {
+      valid: false,
+      normalized,
+      error: 'Masukkan format email kedinasan yang valid (contoh: admin@wisgo.id).',
+    };
+  }
+  return { valid: true, normalized };
 }
 
 /**
@@ -71,23 +94,75 @@ export function validateStrongPassword(password: string): string {
 }
 
 /**
- * Saring URL eksternal untuk mencegah serangan XSS protokol (javascript:, vbscript:, data:).
- * Opsi allowBlob hanya digunakan untuk Object URL hasil fetch berkas KYC terproteksi.
+ * Validasi kata sandi terpusat (konsisten >= 8 karakter antara HTML & JS).
+ */
+export function validatePasswordInput(
+  password: string,
+  options?: { requireComplexity?: boolean }
+): { valid: boolean; error?: string } {
+  const raw = String(password ?? '');
+  if (!raw) {
+    return { valid: false, error: 'Kata sandi wajib diisi.' };
+  }
+  if (raw.length < 8) {
+    return { valid: false, error: 'Kata sandi minimal terdiri dari 8 karakter.' };
+  }
+  if (raw.length > 128) {
+    return { valid: false, error: 'Kata sandi maksimal 128 karakter.' };
+  }
+  if (options?.requireComplexity) {
+    const hasUpper = /[A-Z]/.test(raw);
+    const hasLower = /[a-z]/.test(raw);
+    const hasDigit = /\d/.test(raw);
+    if (raw.length < 10 || !hasUpper || !hasLower || !hasDigit) {
+      return {
+        valid: false,
+        error:
+          'Kata sandi baru minimal 10 karakter dan wajib mengandung huruf besar, huruf kecil, serta angka.',
+      };
+    }
+  }
+  return { valid: true };
+}
+
+/**
+ * Memastikan tautan eksternal pada <a href="..."> hanya memakai protokol http:// atau https://
+ * sehingga protokol berbahaya seperti javascript:, data:, vbscript: diblokir total.
+ */
+export function sanitizeSafeExternalUrl(
+  rawUrl: string | undefined | null,
+  fallback = '#'
+): string {
+  const trimmed = String(rawUrl ?? '').replace(CONTROL_CHAR_REGEX, '').trim();
+  if (!trimmed) return fallback;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.toString();
+    }
+    return fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+/**
+ * Saring URL eksternal dengan opsi allowBlob/allowRelative (anti-XSS protokol).
  */
 export function toSafeExternalUrl(
   raw?: string | null,
   options: { allowBlob?: boolean; allowRelative?: boolean } = {}
 ): string | null {
   const { allowBlob = false, allowRelative = false } = options;
-  const trimmed = (raw || '').trim();
+  const trimmed = String(raw ?? '').trim();
   if (!trimmed) return null;
 
-  // Tolak protocol-relative (//evil.com) dan karakter kontrol
-  if (trimmed.startsWith('//') || CONTROL_CHARS_REGEX.test(trimmed)) {
+  if (trimmed.startsWith('//') || CONTROL_CHAR_REGEX.test(trimmed)) {
     return null;
   }
 
   if (allowRelative && trimmed.startsWith('/')) {
+    if (trimmed.includes('..') || /\.svg(\?|$)/i.test(trimmed)) return null;
     return trimmed;
   }
 
@@ -108,30 +183,85 @@ export function toSafeExternalUrl(
 }
 
 /**
- * Saring URL gambar (https/http, path relatif lokal, atau Data URI JPEG/PNG/WebP aman).
- * Menolak keras data:image/svg+xml, data:text/html, dan javascript:.
+ * Validasi URL aman sebelum memanggil window.open (mengizinkan http/https, blob KYC terautentikasi,
+ * dan path lokal /uploads/ atau /assets/; memblokir javascript: dan data:image/svg+xml).
  */
-export function toSafeImageUrl(raw?: string | null): string | null {
-  const trimmed = (raw || '').trim();
+export function sanitizeSafeWindowOpenUrl(rawUrl: string | undefined | null): string | null {
+  const trimmed = String(rawUrl ?? '').replace(CONTROL_CHAR_REGEX, '').trim();
   if (!trimmed) return null;
-  if (trimmed.startsWith('//') || CONTROL_CHARS_REGEX.test(trimmed)) {
-    return null;
-  }
 
-  const lower = trimmed.toLowerCase();
-  if (
-    lower.startsWith('data:image/jpeg;base64,') ||
-    lower.startsWith('data:image/png;base64,') ||
-    lower.startsWith('data:image/webp;base64,')
-  ) {
+  if (trimmed.startsWith('/uploads/') || trimmed.startsWith('/assets/')) {
+    if (trimmed.includes('..') || /\.svg(\?|$)/i.test(trimmed)) {
+      return null;
+    }
     return trimmed;
   }
 
-  if (lower.startsWith('data:')) {
+  try {
+    const parsed = new URL(trimmed);
+    if (
+      parsed.protocol === 'https:' ||
+      parsed.protocol === 'http:' ||
+      parsed.protocol === 'blob:'
+    ) {
+      return parsed.toString();
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Validasi URL gambar aman untuk <img src> dan input galeri.
+ * Mengizinkan http(s), path lokal /assets/ atau /uploads/, dan data URL raster (PNG/JPG/WebP/GIF).
+ * Memblokir keras data:image/svg+xml, javascript:, dan protokol tak dikenal.
+ */
+export function sanitizeSafeImageUrl(rawUrl: string | undefined | null): string | null {
+  const trimmed = String(rawUrl ?? '').replace(CONTROL_CHAR_REGEX, '').trim();
+  if (!trimmed) return null;
+
+  if (/^data:image\/svg\+xml/i.test(trimmed) || /^javascript:/i.test(trimmed)) {
     return null;
   }
 
-  return toSafeExternalUrl(trimmed, { allowRelative: true });
+  if (trimmed.startsWith('data:image/')) {
+    return SAFE_RASTER_DATA_IMAGE_REGEX.test(trimmed) ? trimmed : null;
+  }
+
+  if (trimmed.startsWith('/assets/') || trimmed.startsWith('/uploads/')) {
+    if (trimmed.includes('..')) return null;
+    return trimmed;
+  }
+
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.toString();
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function toSafeImageUrl(raw?: string | null): string | null {
+  return sanitizeSafeImageUrl(raw);
+}
+
+/**
+ * Memeriksa apakah file ikon kategori yang diunggah adalah format raster aman (PNG, WebP, JPG/JPEG).
+ * File .svg / image/svg+xml ditolak keras demi mencegah XSS.
+ */
+export function isAllowedRasterIconFile(file: { name: string; type: string }): boolean {
+  const mime = (file.type || '').toLowerCase();
+  const name = (file.name || '').toLowerCase();
+  if (mime === 'image/svg+xml' || name.endsWith('.svg')) {
+    return false;
+  }
+  const allowedMimes = new Set(['image/png', 'image/webp', 'image/jpeg', 'image/jpg']);
+  const allowedExt = /\.(png|webp|jpe?g)$/i.test(name);
+  return allowedMimes.has(mime) || (!mime && allowedExt);
 }
 
 /**
@@ -161,7 +291,6 @@ export async function inspectImageFileMagicBytes(
     throw new Error(`Ukuran file terlalu besar. Maksimal ${limitMb} MB per foto.`);
   }
 
-  // Tolak cepat berdasarkan ekstensi/MIME SVG yang rawan Stored XSS
   if (
     file.type.toLowerCase() === 'image/svg+xml' ||
     /\.svgz?$/i.test(file.name)
@@ -179,7 +308,6 @@ export async function inspectImageFileMagicBytes(
     throw new Error('File gambar rusak atau terlalu kecil untuk diverifikasi.');
   }
 
-  // Cek header executable/arsip berbahaya (MZ, ELF, PK ZIP, %PDF-)
   const isPE = bytes[0] === 0x4d && bytes[1] === 0x5a;
   const isELF =
     bytes[0] === 0x7f && bytes[1] === 0x45 && bytes[2] === 0x4c && bytes[3] === 0x46;
@@ -189,7 +317,6 @@ export async function inspectImageFileMagicBytes(
     throw new Error('File ditolak oleh pemindai keamanan karena terdeteksi bukan gambar asli.');
   }
 
-  // Cek signature teks berbahaya di 512 byte awal (<svg, <script, <?php, <html)
   const previewText = new TextDecoder('latin1').decode(bytes).toLowerCase();
   if (
     previewText.includes('<svg') ||
@@ -201,7 +328,6 @@ export async function inspectImageFileMagicBytes(
     throw new Error('File ditolak karena terdeteksi mengandung kode HTML/SVG/skrip berbahaya.');
   }
 
-  // Verifikasi Magic Bytes gambar asli
   const isJPEG = bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
   const isPNG =
     bytes[0] === 0x89 &&

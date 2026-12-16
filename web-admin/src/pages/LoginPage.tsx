@@ -9,6 +9,7 @@ import {
   MapPin,
   KeyRound,
   CheckCircle2,
+  Mail,
 } from 'lucide-react';
 import { AdminAuthResponse } from '../types/contract';
 import {
@@ -17,9 +18,9 @@ import {
   requestAdminPasswordReset,
 } from '../services/api';
 import {
-  isValidEmail,
   sanitizePlainText,
-  validateStrongPassword,
+  validateEmailInput,
+  validatePasswordInput,
 } from '../utils/inputSecurity';
 
 interface LoginPageProps {
@@ -66,21 +67,11 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   onBackToLanding,
   backendOnline,
 }) => {
+  const [authMode, setAuthMode] = useState<'login' | 'forgot' | 'reset'>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [activeSlide, setActiveSlide] = useState(0);
-
-  const [authView, setAuthView] = useState<'login' | 'forgot' | 'reset'>('login');
-  const [resetEmail, setResetEmail] = useState('');
-  const [resetToken, setResetToken] = useState('');
-  const [devResetTokenHint, setDevResetTokenHint] = useState('');
-  const [newPassword, setNewPassword] = useState('');
-  const [confirmNewPassword, setConfirmNewPassword] = useState('');
-  const [showNewPassword, setShowNewPassword] = useState(false);
-  const [resetInfoMessage, setResetInfoMessage] = useState('');
-  const [resetErrorMessage, setResetErrorMessage] = useState('');
-  const [resetSubmitting, setResetSubmitting] = useState(false);
 
   const [emailTouched, setEmailTouched] = useState(false);
   const [passwordTouched, setPasswordTouched] = useState(false);
@@ -89,6 +80,14 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   const [formError, setFormError] = useState('');
   const [formSuccess, setFormSuccess] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  // State khusus Lupa & Reset Kata Sandi
+  const [resetEmail, setResetEmail] = useState('');
+  const [resetToken, setResetToken] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [devResetTokenHint, setDevResetTokenHint] = useState('');
 
   const emailRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
@@ -102,18 +101,24 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   }, []);
 
   const validateEmailField = (val: string): string => {
-    const clean = sanitizePlainText(val, 160);
-    if (!clean) return 'Alamat email kedinasan wajib diisi.';
-    if (!isValidEmail(clean)) {
-      return 'Masukkan format email kedinasan yang valid (contoh: admin@wisgo.id).';
-    }
-    return '';
+    const res = validateEmailInput(val);
+    return res.valid ? '' : res.error || 'Alamat email kedinasan tidak valid.';
   };
 
   const validatePasswordField = (val: string): string => {
-    if (!val) return 'Kata sandi wajib diisi.';
-    if (val.length < 8) return 'Kata sandi minimal terdiri dari 8 karakter.';
-    return '';
+    const res = validatePasswordInput(val);
+    return res.valid ? '' : res.error || 'Kata sandi tidak valid.';
+  };
+
+  const switchAuthMode = (nextMode: 'login' | 'forgot' | 'reset') => {
+    setAuthMode(nextMode);
+    setFormError('');
+    setFormSuccess('');
+    setEmailError('');
+    setPasswordError('');
+    if (nextMode === 'forgot' && email.trim()) {
+      setResetEmail(email.trim());
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -121,8 +126,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     setFormError('');
     setFormSuccess('');
 
-    const cleanEmail = sanitizePlainText(email, 160).toLowerCase();
-    const eErr = validateEmailField(cleanEmail);
+    const eErr = validateEmailField(email);
     const pErr = validatePasswordField(password);
     setEmailError(eErr);
     setPasswordError(pErr);
@@ -138,8 +142,9 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 
     setSubmitting(true);
     try {
+      const normalizedEmail = validateEmailInput(email).normalized;
       const session = await loginAdminJWT({
-        email: cleanEmail,
+        email: normalizedEmail,
         password,
         role: 'admin_dispar',
       });
@@ -153,76 +158,70 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     }
   };
 
-  const handleRequestPasswordReset = async (e: React.FormEvent<HTMLFormElement>) => {
+  const handleForgotSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    setResetErrorMessage('');
-    setResetInfoMessage('');
+    setFormError('');
+    setFormSuccess('');
     setDevResetTokenHint('');
 
-    const cleanEmail = sanitizePlainText(resetEmail || email, 160).toLowerCase();
-    const eErr = validateEmailField(cleanEmail);
-    if (eErr) {
-      setResetErrorMessage(eErr);
+    const emailCheck = validateEmailInput(resetEmail);
+    if (!emailCheck.valid) {
+      setFormError(emailCheck.error || 'Alamat email tidak valid.');
       return;
     }
 
-    setResetSubmitting(true);
+    setSubmitting(true);
     try {
-      const res = await requestAdminPasswordReset(cleanEmail);
-      setResetEmail(cleanEmail);
-      setResetInfoMessage(res.message);
-      if (import.meta.env.DEV && res.reset_token_dev) {
-        setDevResetTokenHint(res.reset_token_dev);
-        setResetToken(res.reset_token_dev);
+      const res = await requestAdminPasswordReset(emailCheck.normalized);
+      if (!res.ok) {
+        setFormError(res.message);
+        return;
       }
-      setAuthView('reset');
-    } catch (err) {
-      setResetErrorMessage(
-        err instanceof Error ? err.message : 'Gagal mengirim permintaan reset kata sandi.'
-      );
+      setFormSuccess(res.message);
+      if (res.devResetToken) {
+        setDevResetTokenHint(res.devResetToken);
+        setResetToken(res.devResetToken);
+      }
     } finally {
-      setResetSubmitting(false);
+      setSubmitting(false);
     }
   };
 
-  const handleConfirmPasswordReset = async (e: React.FormEvent<HTMLFormElement>) => {
+  const handleResetSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    setResetErrorMessage('');
+    setFormError('');
+    setFormSuccess('');
 
-    const cleanToken = sanitizePlainText(resetToken, 200);
+    const cleanToken = sanitizePlainText(resetToken, 256);
     if (!cleanToken) {
-      setResetErrorMessage('Token reset kata sandi wajib diisi.');
+      setFormError('Token reset kata sandi wajib diisi.');
       return;
     }
-    const pwdErr = validateStrongPassword(newPassword);
-    if (pwdErr) {
-      setResetErrorMessage(pwdErr);
+    const passCheck = validatePasswordInput(newPassword, { requireComplexity: true });
+    if (!passCheck.valid) {
+      setFormError(passCheck.error || 'Kata sandi baru belum memenuhi syarat keamanan.');
       return;
     }
     if (newPassword !== confirmNewPassword) {
-      setResetErrorMessage('Konfirmasi kata sandi baru tidak cocok.');
+      setFormError('Konfirmasi kata sandi baru tidak cocok.');
       return;
     }
 
-    setResetSubmitting(true);
+    setSubmitting(true);
     try {
       const res = await confirmAdminPasswordReset(cleanToken, newPassword);
-      setAuthView('login');
-      setEmail(resetEmail || email);
-      setPassword('');
+      if (!res.ok) {
+        setFormError(res.message);
+        return;
+      }
       setResetToken('');
-      setDevResetTokenHint('');
       setNewPassword('');
       setConfirmNewPassword('');
-      setResetInfoMessage('');
-      setFormError('');
+      setDevResetTokenHint('');
+      setAuthMode('login');
       setFormSuccess(res.message);
-    } catch (err) {
-      setResetErrorMessage(
-        err instanceof Error ? err.message : 'Gagal mengatur ulang kata sandi.'
-      );
     } finally {
-      setResetSubmitting(false);
+      setSubmitting(false);
     }
   };
 
@@ -350,11 +349,11 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                 id="login-heading"
                 className="text-xl font-extrabold text-[#1B1F1A] tracking-tight"
               >
-                {authView === 'login'
+                {authMode === 'login'
                   ? 'Masuk Portal Admin'
-                  : authView === 'forgot'
+                  : authMode === 'forgot'
                     ? 'Lupa Kata Sandi'
-                    : 'Atur Kata Sandi Baru'}
+                    : 'Atur Ulang Kata Sandi'}
               </h2>
               <span
                 className={`px-2.5 py-1 rounded-full text-[10px] font-bold border ${
@@ -367,15 +366,38 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               </span>
             </div>
             <p className="text-xs text-[#5A655A] mt-1">
-              {authView === 'login'
+              {authMode === 'login'
                 ? 'Otentikasi akun resmi operator & pengelola pariwisata WISGO'
-                : authView === 'forgot'
-                  ? 'Masukkan email kedinasan untuk meminta token reset satu kali pakai (berlaku 15 menit).'
-                  : 'Masukkan token reset dan buat kata sandi kuat (min. 10 karakter, huruf besar, huruf kecil, & angka).'}
+                : authMode === 'forgot'
+                  ? 'Masukkan email kedinasan Anda untuk meminta token reset sekali pakai (berlaku 15 menit).'
+                  : 'Masukkan token reset dan buat kata sandi baru minimal 10 karakter (huruf besar, huruf kecil, dan angka).'}
             </p>
           </div>
 
-          {authView === 'login' && (
+          {formSuccess && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="mb-4 p-3 rounded-xl bg-emerald-50 border border-emerald-300 text-xs font-semibold text-emerald-900 flex items-start gap-2"
+            >
+              <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" aria-hidden="true" />
+              <div className="space-y-1.5 min-w-0">
+                <p>{formSuccess}</p>
+                {devResetTokenHint && authMode === 'forgot' && (
+                  <button
+                    type="button"
+                    onClick={() => switchAuthMode('reset')}
+                    className="inline-flex items-center gap-1 text-[11px] font-extrabold text-[#234B24] underline"
+                  >
+                    <KeyRound className="w-3 h-3" />
+                    <span>Lanjut ke Form Atur Ulang Kata Sandi →</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {authMode === 'login' && (
           <form
             method="post"
             action="/api/v1/auth/admin/login"
@@ -492,18 +514,23 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                   <span>{passwordError}</span>
                 </p>
               )}
-            </div>
-
-            {formSuccess && (
-              <div
-                role="status"
-                aria-live="polite"
-                className="p-3 rounded-xl bg-emerald-50 border border-emerald-300 text-xs font-bold text-emerald-900 flex items-center gap-2"
-              >
-                <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" aria-hidden="true" />
-                <span>{formSuccess}</span>
+              <div className="w-full flex items-center justify-between pt-0.5">
+                <button
+                  type="button"
+                  onClick={() => switchAuthMode('forgot')}
+                  className="text-[11px] font-bold text-[#234B24] hover:underline"
+                >
+                  Lupa Kata Sandi?
+                </button>
+                <button
+                  type="button"
+                  onClick={() => switchAuthMode('reset')}
+                  className="text-[11px] font-semibold text-[#5A655A] hover:text-[#234B24] hover:underline"
+                >
+                  Sudah punya token reset?
+                </button>
               </div>
-            )}
+            </div>
 
             {formError && (
               <div
@@ -527,181 +554,156 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                 {submitting ? 'Mengotentikasi...' : 'Masuk sebagai Administrator'}
               </span>
             </button>
+          </form>
+          )}
+
+          {authMode === 'forgot' && (
+          <form onSubmit={handleForgotSubmit} noValidate className="space-y-4">
+            <div className="flex flex-col items-start gap-1.5">
+              <label htmlFor="reset-email" className="text-xs font-bold text-[#1B1F1A]">
+                Alamat Email Kedinasan Terdaftar
+              </label>
+              <input
+                id="reset-email"
+                type="email"
+                value={resetEmail}
+                onChange={(e) => setResetEmail(e.target.value)}
+                placeholder="admin@wisgo.id"
+                autoComplete="email"
+                required
+                className="w-full h-11 px-3.5 rounded-xl bg-[#F6F3EC] border border-[#234B24]/15 text-sm text-[#1B1F1A] font-medium focus:outline-none focus:ring-2 focus:ring-[#234B24]"
+              />
+            </div>
+
+            {formError && (
+              <div
+                role="status"
+                aria-live="polite"
+                className="p-3 rounded-xl bg-[#F26B4B]/15 border border-[#F26B4B] text-xs font-bold text-[#1B1F1A] flex items-center gap-2"
+              >
+                <AlertCircle className="w-4 h-4 text-[#F26B4B] shrink-0" aria-hidden="true" />
+                <span>{formError}</span>
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={submitting}
+              className="w-full h-11 rounded-xl bg-[#234B24] hover:bg-[#1B3B1C] disabled:opacity-60 text-[#F6F3EC] font-bold text-xs flex items-center justify-center gap-2 shadow-sm transition"
+            >
+              <Mail className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{submitting ? 'Mengirim Permintaan...' : 'Kirim Permintaan Reset'}</span>
+            </button>
 
             <div className="flex items-center justify-between pt-1">
               <button
                 type="button"
-                onClick={() => {
-                  setResetEmail(email);
-                  setResetErrorMessage('');
-                  setResetInfoMessage('');
-                  setDevResetTokenHint('');
-                  setAuthView('forgot');
-                }}
-                className="text-xs font-bold text-[#234B24] hover:underline inline-flex items-center gap-1"
+                onClick={() => switchAuthMode('login')}
+                className="text-xs font-bold text-[#234B24] hover:underline"
               >
-                <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Lupa Kata Sandi?</span>
+                ← Kembali ke Login
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  setResetErrorMessage('');
-                  setAuthView('reset');
-                }}
-                className="text-[11px] font-semibold text-[#5A655A] hover:text-[#234B24] hover:underline"
+                onClick={() => switchAuthMode('reset')}
+                className="text-xs font-semibold text-[#5A655A] hover:text-[#234B24] hover:underline"
               >
-                Sudah punya token reset?
+                Masukkan Token Reset →
               </button>
             </div>
           </form>
           )}
 
-          {authView === 'forgot' && (
-            <form onSubmit={handleRequestPasswordReset} noValidate className="space-y-4">
-              <div className="flex flex-col items-start gap-1.5">
-                <label htmlFor="reset-email" className="text-xs font-bold text-[#1B1F1A]">
-                  Alamat Email Kedinasan
+          {authMode === 'reset' && (
+          <form onSubmit={handleResetSubmit} noValidate className="space-y-3.5">
+            <div className="flex flex-col items-start gap-1.5">
+              <label htmlFor="reset-token" className="text-xs font-bold text-[#1B1F1A]">
+                Token Reset (Sekali Pakai)
+              </label>
+              <input
+                id="reset-token"
+                type="text"
+                value={resetToken}
+                onChange={(e) => setResetToken(e.target.value)}
+                placeholder="Tempel token reset kata sandi"
+                autoComplete="off"
+                spellCheck={false}
+                required
+                className="w-full h-10 px-3.5 rounded-xl bg-[#F6F3EC] border border-[#234B24]/15 text-xs font-mono text-[#1B1F1A] focus:outline-none focus:ring-2 focus:ring-[#234B24]"
+              />
+            </div>
+
+            <div className="flex flex-col items-start gap-1.5">
+              <div className="w-full flex items-center justify-between">
+                <label htmlFor="reset-new-password" className="text-xs font-bold text-[#1B1F1A]">
+                  Kata Sandi Baru (Min. 10 Karakter)
                 </label>
-                <input
-                  id="reset-email"
-                  type="email"
-                  value={resetEmail}
-                  onChange={(e) => setResetEmail(e.target.value)}
-                  placeholder="admin@wisgo.sumbarprov.go.id"
-                  autoComplete="email"
-                  required
-                  className="w-full h-11 px-3.5 rounded-xl bg-[#F6F3EC] border border-[#234B24]/15 text-sm text-[#1B1F1A] font-medium focus:outline-none focus:ring-2 focus:ring-[#234B24]"
-                />
+                <button
+                  type="button"
+                  onClick={() => setShowNewPassword((prev) => !prev)}
+                  className="inline-flex items-center gap-1 text-[11px] font-bold text-[#234B24] hover:underline"
+                >
+                  {showNewPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                  <span>{showNewPassword ? 'Sembunyikan' : 'Tampilkan'}</span>
+                </button>
               </div>
+              <input
+                id="reset-new-password"
+                type={showNewPassword ? 'text' : 'password'}
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                autoComplete="new-password"
+                minLength={10}
+                required
+                placeholder="Huruf besar, huruf kecil, dan angka"
+                className="w-full h-10 px-3.5 rounded-xl bg-[#F6F3EC] border border-[#234B24]/15 text-sm text-[#1B1F1A] focus:outline-none focus:ring-2 focus:ring-[#234B24]"
+              />
+            </div>
 
-              {resetErrorMessage && (
-                <div className="p-3 rounded-xl bg-[#F26B4B]/15 border border-[#F26B4B] text-xs font-bold text-[#1B1F1A] flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 text-[#F26B4B] shrink-0" aria-hidden="true" />
-                  <span>{resetErrorMessage}</span>
-                </div>
-              )}
+            <div className="flex flex-col items-start gap-1.5">
+              <label htmlFor="reset-confirm-password" className="text-xs font-bold text-[#1B1F1A]">
+                Konfirmasi Kata Sandi Baru
+              </label>
+              <input
+                id="reset-confirm-password"
+                type={showNewPassword ? 'text' : 'password'}
+                value={confirmNewPassword}
+                onChange={(e) => setConfirmNewPassword(e.target.value)}
+                autoComplete="new-password"
+                minLength={10}
+                required
+                className="w-full h-10 px-3.5 rounded-xl bg-[#F6F3EC] border border-[#234B24]/15 text-sm text-[#1B1F1A] focus:outline-none focus:ring-2 focus:ring-[#234B24]"
+              />
+            </div>
 
-              <button
-                type="submit"
-                disabled={resetSubmitting}
-                className="w-full h-11 rounded-xl bg-[#234B24] hover:bg-[#1B3B1C] disabled:opacity-60 text-[#F6F3EC] font-bold text-xs flex items-center justify-center gap-2 shadow-sm transition"
+            {formError && (
+              <div
+                role="status"
+                aria-live="polite"
+                className="p-3 rounded-xl bg-[#F26B4B]/15 border border-[#F26B4B] text-xs font-bold text-[#1B1F1A] flex items-center gap-2"
               >
-                <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>{resetSubmitting ? 'Memproses...' : 'Kirim Permintaan Reset Sandi'}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setResetErrorMessage('');
-                  setAuthView('login');
-                }}
-                className="w-full text-center text-xs font-bold text-[#234B24] hover:underline pt-1"
-              >
-                Kembali ke Halaman Masuk
-              </button>
-            </form>
-          )}
-
-          {authView === 'reset' && (
-            <form onSubmit={handleConfirmPasswordReset} noValidate className="space-y-3.5">
-              {resetInfoMessage && (
-                <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-300 text-xs font-semibold text-emerald-900 space-y-1">
-                  <p>{resetInfoMessage}</p>
-                  {import.meta.env.DEV && devResetTokenHint && (
-                    <p className="text-[11px] font-mono break-all text-[#234B24]">
-                      Token uji lokal (DEV): {devResetTokenHint}
-                    </p>
-                  )}
-                </div>
-              )}
-
-              <div className="flex flex-col items-start gap-1.5">
-                <label htmlFor="reset-token" className="text-xs font-bold text-[#1B1F1A]">
-                  Token Reset Kata Sandi
-                </label>
-                <input
-                  id="reset-token"
-                  type="text"
-                  value={resetToken}
-                  onChange={(e) => setResetToken(e.target.value)}
-                  placeholder="Tempel token reset satu kali pakai"
-                  autoComplete="off"
-                  required
-                  className="w-full h-11 px-3.5 rounded-xl bg-[#F6F3EC] border border-[#234B24]/15 text-xs font-mono text-[#1B1F1A] focus:outline-none focus:ring-2 focus:ring-[#234B24]"
-                />
+                <AlertCircle className="w-4 h-4 text-[#F26B4B] shrink-0" aria-hidden="true" />
+                <span>{formError}</span>
               </div>
+            )}
 
-              <div className="flex flex-col items-start gap-1.5">
-                <div className="w-full flex items-center justify-between">
-                  <label htmlFor="reset-new-password" className="text-xs font-bold text-[#1B1F1A]">
-                    Kata Sandi Baru (Min. 10 Karakter Kuat)
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => setShowNewPassword((prev) => !prev)}
-                    className="inline-flex items-center gap-1 text-[11px] font-bold text-[#234B24] hover:underline"
-                  >
-                    {showNewPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                    <span>{showNewPassword ? 'Sembunyikan' : 'Tampilkan'}</span>
-                  </button>
-                </div>
-                <input
-                  id="reset-new-password"
-                  type={showNewPassword ? 'text' : 'password'}
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  autoComplete="new-password"
-                  minLength={10}
-                  required
-                  className="w-full h-11 px-3.5 rounded-xl bg-[#F6F3EC] border border-[#234B24]/15 text-sm text-[#1B1F1A] font-medium focus:outline-none focus:ring-2 focus:ring-[#234B24]"
-                />
-              </div>
+            <button
+              type="submit"
+              disabled={submitting}
+              className="w-full h-11 rounded-xl bg-[#234B24] hover:bg-[#1B3B1C] disabled:opacity-60 text-[#F6F3EC] font-bold text-xs flex items-center justify-center gap-2 shadow-sm transition"
+            >
+              <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{submitting ? 'Menyimpan Kata Sandi...' : 'Simpan Kata Sandi Baru'}</span>
+            </button>
 
-              <div className="flex flex-col items-start gap-1.5">
-                <label htmlFor="reset-confirm-password" className="text-xs font-bold text-[#1B1F1A]">
-                  Konfirmasi Kata Sandi Baru
-                </label>
-                <input
-                  id="reset-confirm-password"
-                  type={showNewPassword ? 'text' : 'password'}
-                  value={confirmNewPassword}
-                  onChange={(e) => setConfirmNewPassword(e.target.value)}
-                  autoComplete="new-password"
-                  minLength={10}
-                  required
-                  className="w-full h-11 px-3.5 rounded-xl bg-[#F6F3EC] border border-[#234B24]/15 text-sm text-[#1B1F1A] font-medium focus:outline-none focus:ring-2 focus:ring-[#234B24]"
-                />
-              </div>
-
-              {resetErrorMessage && (
-                <div className="p-3 rounded-xl bg-[#F26B4B]/15 border border-[#F26B4B] text-xs font-bold text-[#1B1F1A] flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 text-[#F26B4B] shrink-0" aria-hidden="true" />
-                  <span>{resetErrorMessage}</span>
-                </div>
-              )}
-
-              <button
-                type="submit"
-                disabled={resetSubmitting}
-                className="w-full h-11 rounded-xl bg-[#234B24] hover:bg-[#1B3B1C] disabled:opacity-60 text-[#F6F3EC] font-bold text-xs flex items-center justify-center gap-2 shadow-sm transition"
-              >
-                <Lock className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>{resetSubmitting ? 'Menyimpan Sandi Baru...' : 'Simpan Kata Sandi Baru'}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setResetErrorMessage('');
-                  setAuthView('login');
-                }}
-                className="w-full text-center text-xs font-bold text-[#234B24] hover:underline pt-1"
-              >
-                Kembali ke Halaman Masuk
-              </button>
-            </form>
+            <button
+              type="button"
+              onClick={() => switchAuthMode('login')}
+              className="w-full text-center text-xs font-bold text-[#234B24] hover:underline pt-1"
+            >
+              ← Kembali ke Login
+            </button>
+          </form>
           )}
 
           <p className="mt-5 text-center text-[11px] text-[#767676]">

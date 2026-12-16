@@ -48,6 +48,9 @@ import {
 import { SUMBAR_REGENCIES } from '../data/mockDestinations';
 import { SystemHealthBenchmarkSubTab } from '../components/SystemHealthBenchmarkSubTab';
 import { VisitorOriginsAnalyticsPanel } from '../components/VisitorOriginsAnalyticsPanel';
+import { AnalyticsTripEscrowTab } from '../components/analytics/AnalyticsTripEscrowTab';
+import { AnalyticsIncidentRecapTab } from '../components/analytics/AnalyticsIncidentRecapTab';
+import { AnalyticsExportReportTab } from '../components/analytics/AnalyticsExportReportTab';
 
 export type AnalyticsSubTab =
   | 'heatmap_prediction'
@@ -716,7 +719,7 @@ export const ExecutiveAnalyticsPage: React.FC<ExecutiveAnalyticsPageProps> = ({
   };
 
   return (
-    <div className="space-y-6">
+    <>
       {/* 0. DOKUMEN CETAK RESMI (Print Only) */}
       <div id="executive-report-print" className="hidden print:block text-black bg-white">
         <div className="border-b-4 border-double border-black pb-4 text-center mb-6">
@@ -834,6 +837,7 @@ export const ExecutiveAnalyticsPage: React.FC<ExecutiveAnalyticsPageProps> = ({
         </div>
       </div>
 
+      <div className="space-y-5">
       {/* 1. HEADER UTAMA */}
       <header className="no-print flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
@@ -1411,392 +1415,34 @@ export const ExecutiveAnalyticsPage: React.FC<ExecutiveAnalyticsPageProps> = ({
 
       {/* TAB 2: TRIP GO ESCROW (100% LIVE) */}
       {activeTab === 'trip_escrow' && (
-        <div className="space-y-6 no-print">
-          {/* Rekap Transaksi Escrow Trip Go */}
-          <section className="bg-white rounded-3xl p-6 lg:p-7 shadow-sm border border-[#234B24]/10 space-y-5">
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-[#234B24]/10 pb-5">
-              <div>
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-[#234B24] text-white">
-                    REKENING ESCROW WISGO
-                  </span>
-                  <span className="text-xs font-bold text-[#F26B4B]">KHUSUS TRIP GO</span>
-                </div>
-                <h3 className="text-base lg:text-lg font-extrabold text-[#1B1F1A] mt-1 flex items-center gap-2">
-                  <CreditCard className="w-5 h-5 text-[#234B24]" />
-                  <span>Rekapitulasi Transaksi Escrow Trip Go</span>
-                </h3>
-                <p className="text-xs text-[#4A5248] mt-0.5">
-                  Transaksi Escrow dalam aplikasi berlaku khusus untuk paket Trip Go resmi terverifikasi.
-                </p>
-              </div>
-
-              <div className="p-3 rounded-2xl bg-[#234B24]/10 border border-[#234B24]/20 text-right">
-                <span className="text-[10px] font-bold text-[#4A5248] block uppercase">
-                  Total Omset Escrow Trip Go
-                </span>
-                <strong className="text-lg font-black text-[#234B24] font-mono">
-                  Rp {tripGoTotalRevenue.toLocaleString('id-ID')}
-                </strong>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div className="p-4 rounded-2xl bg-[#F6F3EC] border border-[#CFD8BE]">
-                <span className="text-[10px] font-extrabold uppercase text-[#767676] block">
-                  Total Transaksi Trip Go
-                </span>
-                <span className="text-xl font-black text-[#1B1F1A] mt-1 block font-mono">
-                  {tripGoTransactions.length} Transaksi
-                </span>
-              </div>
-              <div className="p-4 rounded-2xl bg-[#DCFCE7] border border-[#86EFAC]">
-                <span className="text-[10px] font-extrabold uppercase text-[#166534] block">
-                  Pembayaran Lunas
-                </span>
-                <span className="text-xl font-black text-[#166534] mt-1 block font-mono">
-                  {tripGoSuccessCount} Sukses
-                </span>
-              </div>
-              <div className="p-4 rounded-2xl bg-[#FEF3C7] border border-[#FCD34D]">
-                <span className="text-[10px] font-extrabold uppercase text-[#92400E] block">
-                  Kuota Trip Go Terjadwal
-                </span>
-                <span className="text-xl font-black text-[#92400E] mt-1 block font-mono">
-                  {scheduledTripGoPax} Kuota
-                </span>
-              </div>
-            </div>
-
-            <div className="overflow-x-auto rounded-2xl border border-[#CFD8BE]">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-[#234B24] text-[#F6F3EC] font-bold">
-                  <tr>
-                    <th className="py-2.5 px-3">Kode</th>
-                    <th className="py-2.5 px-3">Agenda Trip Go</th>
-                    <th className="py-2.5 px-3">Peserta</th>
-                    <th className="py-2.5 px-3">Kuota</th>
-                    <th className="py-2.5 px-3">Nominal</th>
-                    <th className="py-2.5 px-3">Kanal</th>
-                    <th className="py-2.5 px-3 text-right">Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#E4E9DA]">
-                  {tripGoTransactions.slice(0, 6).map((tx) => (
-                    <tr key={tx.id} className="hover:bg-[#F6F3EC]/50">
-                      <td className="py-2.5 px-3 font-mono font-bold text-[#234B24]">
-                        {tx.transaction_code}
-                      </td>
-                      <td className="py-2.5 px-3 font-medium text-[#1B1F1A]">{tx.trip_title}</td>
-                      <td className="py-2.5 px-3 font-medium text-[#1B1F1A]">
-                        {tx.participant_name}
-                      </td>
-                      <td className="py-2.5 px-3 text-[#4A5248]">{tx.seats_booked} Orang</td>
-                      <td className="py-2.5 px-3 font-mono font-bold text-[#1B1F1A]">
-                        Rp {tx.amount_idr.toLocaleString('id-ID')}
-                      </td>
-                      <td className="py-2.5 px-3 font-mono text-[10px] text-[#767676]">
-                        {tx.payment_channel}
-                      </td>
-                      <td className="py-2.5 px-3 text-right">
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-black ${tx.status === 'BERHASIL'
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : 'bg-amber-100 text-amber-800'
-                            }`}
-                        >
-                          {tx.status}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
-        </div>
+        <AnalyticsTripEscrowTab
+          tripGoTransactions={tripGoTransactions}
+          tripGoTotalRevenue={tripGoTotalRevenue}
+          tripGoSuccessCount={tripGoSuccessCount}
+          scheduledTripGoPax={scheduledTripGoPax}
+        />
       )}
 
       {/* TAB 3: REKAPITULASI INSIDEN & SOS (100% LIVE) */}
       {activeTab === 'incident_recap' && (
-        <div className="space-y-6 no-print">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            <div className="lg:col-span-6 bg-white rounded-3xl p-6 lg:p-7 shadow-sm border border-[#234B24]/10 flex flex-col justify-between space-y-6">
-              <div>
-                <h3 className="text-base lg:text-lg font-extrabold text-[#1B1F1A] flex items-center gap-2">
-                  <AlertTriangle className="w-5 h-5 text-[#F26B4B]" />
-                  <span>Komposisi Laporan &amp; Alert Lapangan (Live)</span>
-                </h3>
-                <p className="text-xs text-[#4A5248] mt-0.5">
-                  Agregasi langsung dari Laporan Penutupan Lokasi, Jalur Ekstrem, dan Sinyal Darurat SOS.
-                </p>
-              </div>
-
-              <div className="flex flex-col sm:flex-row items-center justify-center gap-6 py-2">
-                {(() => {
-                  let cumulativeOffset = 0;
-                  const circ = 238.76;
-                  return (
-                    <div className="relative w-44 h-44 shrink-0 flex items-center justify-center">
-                      <svg viewBox="0 0 100 100" className="w-full h-full -rotate-90">
-                        <circle
-                          cx="50"
-                          cy="50"
-                          r="38"
-                          fill="none"
-                          stroke="#F6F3EC"
-                          strokeWidth="16"
-                        />
-                        {totalIncidentsCount > 0 ? (
-                          reactiveIncidentCategories.map((cat, idx) => {
-                            const strokeLen = (cat.percentage / 100) * circ;
-                            const offset = -cumulativeOffset;
-                            cumulativeOffset += strokeLen;
-                            return (
-                              <circle
-                                key={idx}
-                                cx="50"
-                                cy="50"
-                                r="38"
-                                fill="none"
-                                stroke={cat.color}
-                                strokeWidth="16"
-                                strokeDasharray={`${strokeLen.toFixed(1)} ${circ}`}
-                                strokeDashoffset={offset.toFixed(1)}
-                              />
-                            );
-                          })
-                        ) : (
-                          <circle
-                            cx="50"
-                            cy="50"
-                            r="38"
-                            fill="none"
-                            stroke="#E4E9DA"
-                            strokeWidth="16"
-                          />
-                        )}
-                      </svg>
-                      <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-                        <span className="text-2xl font-black text-[#1B1F1A]">
-                          {totalIncidentsCount}
-                        </span>
-                        <span className="text-[10px] font-bold text-[#767676] uppercase">
-                          Total Item
-                        </span>
-                      </div>
-                    </div>
-                  );
-                })()}
-
-                <div className="space-y-2.5 w-full">
-                  {reactiveIncidentCategories.map((cat, idx) => (
-                    <div key={idx} className="flex items-center justify-between text-xs">
-                      <div className="flex items-center gap-2">
-                        <span
-                          className="w-3 h-3 rounded-full shrink-0"
-                          style={{ backgroundColor: cat.color }}
-                        />
-                        <span className="font-semibold text-[#1B1F1A]">{cat.name}</span>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <span className="font-extrabold text-[#1B1F1A]">{cat.count}</span>
-                        <span
-                          className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${cat.badgeBg} ${cat.badgeText}`}
-                        >
-                          {cat.percentage}%
-                        </span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            <div className="lg:col-span-6 bg-white rounded-3xl p-6 lg:p-7 shadow-sm border border-[#234B24]/10 flex flex-col justify-between space-y-6">
-              <div>
-                <h3 className="text-base lg:text-lg font-extrabold text-[#1B1F1A] flex items-center gap-2">
-                  <ShieldCheck className="w-5 h-5 text-[#234B24]" />
-                  <span>Rasio Penyelesaian &amp; SLA Penindakan</span>
-                </h3>
-                <p className="text-xs text-[#4A5248] mt-0.5">
-                  Dihitung real-time dari status tiket selesai di Pusat Komando SOS.
-                </p>
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div className="bg-[#E4E9DA]/50 p-4 rounded-2xl border border-[#CFD8BE]">
-                  <span className="text-[11px] font-bold uppercase text-[#234B24] block">
-                    Tingkat Penyelesaian Live
-                  </span>
-                  <div className="mt-2 text-3xl font-black text-[#234B24]">
-                    {resolutionRatePct}%
-                  </div>
-                  <span className="text-[11px] text-[#166534] font-bold mt-1 block">
-                    {resolvedIncidentsCount} dari {totalIncidentsCount} item tuntas
-                  </span>
-                </div>
-
-                <div className="bg-[#F6F3EC] p-4 rounded-2xl border border-[#CFD8BE]">
-                  <span className="text-[11px] font-bold uppercase text-[#D95637] block">
-                    Target Standar Respons
-                  </span>
-                  <div className="mt-2 text-3xl font-black text-[#D95637]">&lt; 30 Menit</div>
-                  <span className="text-[11px] text-[#4A5248] font-bold mt-1 block">
-                    Hotline 112 / 115 + 6 Instansi Sumbar
-                  </span>
-                </div>
-              </div>
-
-              <div className="w-full h-3 rounded-full bg-[#F6F3EC] overflow-hidden flex border border-[#CFD8BE]">
-                <div
-                  className="bg-[#1E9E5A] h-full transition-all duration-500"
-                  style={{ width: `${resolutionRatePct}%` }}
-                />
-              </div>
-            </div>
-          </div>
-
-          <section className="bg-white rounded-3xl p-6 lg:p-7 shadow-sm border border-[#234B24]/10 space-y-4">
-            <div className="flex items-center justify-between">
-              <h4 className="text-sm lg:text-base font-extrabold text-[#1B1F1A] flex items-center gap-2">
-                <Clock className="w-4 h-4 text-[#234B24]" />
-                <span>Log Aksi Lapangan Live (Penutupan Lokasi, Jalur Ekstrem &amp; SOS)</span>
-              </h4>
-              <span className="text-xs font-bold text-[#1E9E5A]">
-                {liveIncidentActionLog.length} Catatan Terbaru
-              </span>
-            </div>
-
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="border-b border-[#234B24]/10 text-[#4A5248] font-bold">
-                    <th className="py-2.5 px-3">Waktu</th>
-                    <th className="py-2.5 px-3">Lokasi</th>
-                    <th className="py-2.5 px-3">Jenis Insiden</th>
-                    <th className="py-2.5 px-3">Posko / Petugas</th>
-                    <th className="py-2.5 px-3">Catatan Aksi</th>
-                    <th className="py-2.5 px-3 text-right">Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#E4E9DA]">
-                  {liveIncidentActionLog.length === 0 ? (
-                    <tr>
-                      <td colSpan={6} className="py-8 text-center text-[#767676]">
-                        Tidak ada catatan insiden untuk filter wilayah/periode aktif.
-                      </td>
-                    </tr>
-                  ) : (
-                    liveIncidentActionLog.map((row) => (
-                      <tr key={row.id} className="hover:bg-[#F6F3EC]/50">
-                        <td className="py-3 px-3 font-mono text-[11px] text-[#767676] whitespace-nowrap">
-                          {row.time}
-                        </td>
-                        <td className="py-3 px-3 font-bold text-[#1B1F1A]">{row.destination}</td>
-                        <td className="py-3 px-3 font-semibold text-[#234B24]">
-                          {row.incidentType}
-                        </td>
-                        <td className="py-3 px-3 text-[#4A5248]">{row.officer}</td>
-                        <td className="py-3 px-3 text-[#4A5248] max-w-xs">{row.actionTaken}</td>
-                        <td className="py-3 px-3 text-right whitespace-nowrap">
-                          <span
-                            className={`px-2 py-0.5 rounded-full text-[10px] font-black ${row.status === 'Selesai' || row.status === 'Evakuasi Selesai'
-                                ? 'bg-emerald-100 text-emerald-800'
-                                : row.status === 'Awas Tutup Total' || row.status === 'Siaga'
-                                  ? 'bg-red-100 text-red-700'
-                                  : 'bg-amber-100 text-amber-800'
-                              }`}
-                          >
-                            {row.status}
-                          </span>
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </section>
-        </div>
+        <AnalyticsIncidentRecapTab
+          reactiveIncidentCategories={reactiveIncidentCategories}
+          totalIncidentsCount={totalIncidentsCount}
+          resolvedIncidentsCount={resolvedIncidentsCount}
+          resolutionRatePct={resolutionRatePct}
+          liveIncidentActionLog={liveIncidentActionLog}
+        />
       )}
 
       {/* TAB 4: EKSPOR LAPORAN RESMI */}
       {activeTab === 'export_report' && (
-        <div className="space-y-6 no-print">
-          <section className="bg-white rounded-3xl p-6 lg:p-7 shadow-sm border border-[#234B24]/10 space-y-6">
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-[#234B24]/10 pb-5">
-              <div>
-                <h3 className="text-base lg:text-lg font-extrabold text-[#1B1F1A] flex items-center gap-2">
-                  <FileText className="w-5 h-5 text-[#234B24]" />
-                  <span>Pusat Penerbitan Laporan Eksekutif Dinas Pariwisata Sumbar</span>
-                </h3>
-                <p className="text-xs text-[#4A5248] mt-0.5">
-                  Cetak dokumen PDF ber-Kop Surat resmi atau unduh CSV sesuai filter aktif.
-                </p>
-              </div>
-
-              <div className="flex items-center gap-2 shrink-0">
-                <span className="text-xs font-bold text-[#4A5248]">Rentang:</span>
-                <select
-                  value={reportPeriod}
-                  onChange={(e) => setReportPeriod(e.target.value as 'month' | 'quarter' | 'year')}
-                  className="min-h-[42px] px-3.5 py-1.5 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] text-xs font-bold text-[#1B1F1A]"
-                >
-                  <option value="month">Bulan Berjalan</option>
-                  <option value="quarter">Kuartal Berjalan</option>
-                  <option value="year">Tahun Anggaran Berjalan</option>
-                </select>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              <div className="p-6 rounded-2xl bg-[#F6F3EC] border border-[#CFD8BE] flex flex-col justify-between space-y-4">
-                <div className="space-y-2">
-                  <div className="w-10 h-10 rounded-xl bg-[#234B24] text-white flex items-center justify-center">
-                    <Printer className="w-5 h-5" />
-                  </div>
-                  <h4 className="text-base font-extrabold text-[#1B1F1A]">
-                    Laporan Eksekutif Resmi Dispar (PDF)
-                  </h4>
-                  <p className="text-xs text-[#4A5248]">
-                    Ber-Kop Surat resmi, rekap kunjungan, omset Escrow Trip Go, sebaran wilayah utama, serta pengesahan tertanggal {todayFormatted}.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={handlePrintOfficialReport}
-                  className="min-h-[46px] w-full px-5 py-2.5 rounded-xl bg-[#234B24] hover:bg-[#1B3B1C] text-white text-xs font-bold flex items-center justify-center gap-2 shadow-sm transition"
-                >
-                  <Printer className="w-4 h-4 text-[#A7F3D0]" />
-                  <span>Cetak / Unduh PDF Resmi Dispar</span>
-                </button>
-              </div>
-
-              <div className="p-6 rounded-2xl bg-[#F6F3EC] border border-[#CFD8BE] flex flex-col justify-between space-y-4">
-                <div className="space-y-2">
-                  <div className="w-10 h-10 rounded-xl bg-[#1E9E5A] text-white flex items-center justify-center">
-                    <FileSpreadsheet className="w-5 h-5" />
-                  </div>
-                  <h4 className="text-base font-extrabold text-[#1B1F1A]">
-                    Data Mentah Spasial 19 Kab/Kota (CSV)
-                  </h4>
-                  <p className="text-xs text-[#4A5248]">
-                    Dataset tabular seluruh 19 Kab/Kota, kepadatan, rasio domestik/wisman, serta rekapitulasi Trip Go.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleExportCSV}
-                  className="min-h-[46px] w-full px-5 py-2.5 rounded-xl bg-white hover:bg-gray-50 text-[#234B24] border border-[#CFD8BE] text-xs font-bold flex items-center justify-center gap-2 shadow-sm transition"
-                >
-                  <Download className="w-4 h-4 text-[#234B24]" />
-                  <span>Unduh Berkas CSV (Excel)</span>
-                </button>
-              </div>
-            </div>
-          </section>
-        </div>
+        <AnalyticsExportReportTab
+          reportPeriod={reportPeriod}
+          todayFormatted={todayFormatted}
+          onChangeReportPeriod={setReportPeriod}
+          onPrintOfficialReport={handlePrintOfficialReport}
+          onExportCSV={handleExportCSV}
+        />
       )}
 
       {/* TAB 1B: DISTRIBUSI ASAL WISATAWAN DISPAR (LIVE GET /analytics/dispar/visitor-origins) */}
@@ -1810,6 +1456,7 @@ export const ExecutiveAnalyticsPage: React.FC<ExecutiveAnalyticsPageProps> = ({
           <SystemHealthBenchmarkSubTab showToast={showToast} />
         </div>
       )}
-    </div>
+      </div>
+    </>
   );
 };
