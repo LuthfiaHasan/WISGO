@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:rancakin_mobile/core/security/input_security.dart';
 
+import '../../../../core/localization/app_locale.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/wisgo_destination_image.dart';
 import '../../../../core/widgets/wisgo_facility_icon.dart';
@@ -190,12 +192,15 @@ class _DestinationStoryShareSheetState
     if (!mounted) return;
     setState(() => _isCapturing = false);
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
+      SnackBar(
         backgroundColor: AppColors.forest,
         behavior: SnackBarBehavior.floating,
-        duration: Duration(seconds: 2),
+        duration: const Duration(seconds: 2),
         content: Text(
-          'Gambar kartu & tautan Google Maps siap dibagikan!',
+          AppLocale.tr(
+            'Gambar kartu & tautan Google Maps siap dibagikan!',
+            'Card image & Google Maps link are ready to share!',
+          ),
         ),
       ),
     );
@@ -228,10 +233,15 @@ class _DestinationStoryShareSheetState
       await Clipboard.setData(ClipboardData(text: _googleMapsDirectUrl));
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
+        SnackBar(
           backgroundColor: AppColors.forest,
           behavior: SnackBarBehavior.floating,
-          content: Text('Tautan Google Maps berhasil disalin!'),
+          content: Text(
+            AppLocale.tr(
+              'Tautan Google Maps berhasil disalin!',
+              'Google Maps link copied!',
+            ),
+          ),
         ),
       );
     }
@@ -287,7 +297,11 @@ class _DestinationStoryShareSheetState
         behavior: SnackBarBehavior.floating,
         duration: const Duration(seconds: 2),
         content: Text(
-          customNotice ?? 'Tautan & rute Google Maps berhasil disalin!',
+          customNotice ??
+              AppLocale.tr(
+                'Tautan & rute Google Maps berhasil disalin!',
+                'Link & Google Maps route copied!',
+              ),
         ),
       ),
     );
@@ -298,11 +312,16 @@ class _DestinationStoryShareSheetState
     await Clipboard.setData(ClipboardData(text: _shareMessage));
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
+      SnackBar(
         backgroundColor: AppColors.forest,
         behavior: SnackBarBehavior.floating,
-        duration: Duration(seconds: 2),
-        content: Text('Info lengkap & tautan Google Maps disalin ke catatan!'),
+        duration: const Duration(seconds: 2),
+        content: Text(
+          AppLocale.tr(
+            'Info lengkap & tautan Google Maps disalin ke catatan!',
+            'Full details & Google Maps link copied to clipboard!',
+          ),
+        ),
       ),
     );
   }
@@ -365,19 +384,17 @@ class _DestinationStoryShareSheetState
     }
 
     if (uri != null) {
-      try {
-        final launched = await launchUrl(
-          uri,
-          mode: LaunchMode.externalApplication,
-        );
-        if (!launched) {
-          await _copyLink(
-            customNotice: 'Tautan disalin untuk dibagikan ke aplikasi.',
-          );
-        }
-      } catch (_) {
+      final launched = await InputSecurity.safeLaunchExternalUri(
+        uri,
+        mode: LaunchMode.externalApplication,
+        allowedSchemes: const {'https', 'http'},
+      );
+      if (!launched) {
         await _copyLink(
-          customNotice: 'Tautan disalin untuk dibagikan ke aplikasi.',
+          customNotice: AppLocale.tr(
+            'Tautan disalin untuk dibagikan ke aplikasi.',
+            'Link copied to share with other apps.',
+          ),
         );
       }
     }
@@ -441,7 +458,9 @@ class _DestinationStoryShareSheetState
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
-                      _isOpenTrip ? 'Bagikan Trip Go' : 'Bagikan Destinasi',
+                      _isOpenTrip
+                          ? AppLocale.tr('Bagikan Trip Go', 'Share Trip Go')
+                          : AppLocale.tr('Bagikan Destinasi', 'Share Destination'),
                       style: const TextStyle(
                         fontSize: 15.5,
                         fontWeight: FontWeight.w800,
@@ -459,9 +478,9 @@ class _DestinationStoryShareSheetState
                             size: 15,
                             color: AppColors.forest,
                           ),
-                          label: const Text(
-                            'Simpan Gambar',
-                            style: TextStyle(
+                          label: Text(
+                            AppLocale.tr('Simpan Gambar', 'Save Image'),
+                            style: const TextStyle(
                               fontSize: 11.5,
                               fontWeight: FontWeight.w800,
                               color: AppColors.forest,
@@ -523,7 +542,7 @@ class _DestinationStoryShareSheetState
                   padding: const EdgeInsets.symmetric(horizontal: 14),
                   children: [
                     _buildCircleShareApp(
-                      label: 'Salin\nTautan',
+                      label: AppLocale.tr('Salin\nTautan', 'Copy\nLink'),
                       onTap: () => _shareToChannel('copy'),
                       circle: Container(
                         decoration: const BoxDecoration(
@@ -577,7 +596,7 @@ class _DestinationStoryShareSheetState
                       ),
                     ),
                     _buildCircleShareApp(
-                      label: 'Pesan IG',
+                      label: AppLocale.tr('Pesan IG', 'IG DM'),
                       onTap: () => _shareToChannel('instagram_dm'),
                       circle: Container(
                         decoration: const BoxDecoration(
@@ -615,7 +634,7 @@ class _DestinationStoryShareSheetState
                       ),
                     ),
                     _buildCircleShareApp(
-                      label: 'Pesan',
+                      label: AppLocale.tr('Pesan', 'Message'),
                       onTap: () => _shareToChannel('sms'),
                       circle: Container(
                         decoration: const BoxDecoration(
@@ -649,7 +668,7 @@ class _DestinationStoryShareSheetState
                       ),
                     ),
                     _buildCircleShareApp(
-                      label: 'Postingan',
+                      label: AppLocale.tr('Postingan', 'Post'),
                       onTap: () => _shareToChannel('facebook'),
                       circle: Container(
                         decoration: const BoxDecoration(
@@ -738,7 +757,7 @@ class _DestinationStoryShareSheetState
                       ),
                     ),
                     _buildCircleShareApp(
-                      label: 'Lainnya',
+                      label: AppLocale.tr('Lainnya', 'More'),
                       onTap: () => _shareToChannel('more'),
                       circle: Container(
                         decoration: BoxDecoration(
@@ -784,8 +803,8 @@ class _DestinationStoryShareSheetState
                               children: [
                                 Text(
                                   _linkCopied
-                                      ? 'Tautan Berhasil Disalin'
-                                      : 'Salin Tautan',
+                                      ? AppLocale.tr('Tautan Berhasil Disalin', 'Link Copied')
+                                      : AppLocale.tr('Salin Tautan', 'Copy Link'),
                                   style: TextStyle(
                                     fontSize: 13,
                                     fontWeight: FontWeight.w700,
@@ -822,8 +841,8 @@ class _DestinationStoryShareSheetState
                               borderRadius: const BorderRadius.vertical(
                                 top: Radius.circular(16),
                               ),
-                              child: const Padding(
-                                padding: EdgeInsets.symmetric(
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
                                   horizontal: 16,
                                   vertical: 12,
                                 ),
@@ -832,14 +851,17 @@ class _DestinationStoryShareSheetState
                                       MainAxisAlignment.spaceBetween,
                                   children: [
                                     Text(
-                                      'Tambahkan ke Catatan Cepat Baru',
-                                      style: TextStyle(
+                                      AppLocale.tr(
+                                        'Tambahkan ke Catatan Cepat Baru',
+                                        'Copy to Quick Notes',
+                                      ),
+                                      style: const TextStyle(
                                         fontSize: 13,
                                         fontWeight: FontWeight.w600,
                                         color: AppColors.ink,
                                       ),
                                     ),
-                                    Icon(
+                                    const Icon(
                                       Icons.note_add_outlined,
                                       size: 18,
                                       color: AppColors.ink,
@@ -857,8 +879,8 @@ class _DestinationStoryShareSheetState
                               borderRadius: const BorderRadius.vertical(
                                 bottom: Radius.circular(16),
                               ),
-                              child: const Padding(
-                                padding: EdgeInsets.symmetric(
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
                                   horizontal: 16,
                                   vertical: 12,
                                 ),
@@ -867,14 +889,17 @@ class _DestinationStoryShareSheetState
                                       MainAxisAlignment.spaceBetween,
                                   children: [
                                     Text(
-                                      'Teruskan ke Chat WhatsApp',
-                                      style: TextStyle(
+                                      AppLocale.tr(
+                                        'Teruskan ke Chat WhatsApp',
+                                        'Forward to WhatsApp Chat',
+                                      ),
+                                      style: const TextStyle(
                                         fontSize: 13,
                                         fontWeight: FontWeight.w600,
                                         color: AppColors.ink,
                                       ),
                                     ),
-                                    Icon(
+                                    const Icon(
                                       Icons.send_rounded,
                                       size: 18,
                                       color: AppColors.forest,
@@ -1007,7 +1032,10 @@ class _DestinationStoryShareSheetState
                             ),
                             const SizedBox(width: 4),
                             Text(
-                              'Foto: ${place.resolvedProposerName}',
+                              AppLocale.tr(
+                                'Foto: ${place.resolvedProposerName}',
+                                'Photo: ${place.resolvedProposerName}',
+                              ),
                               style: const TextStyle(
                                 fontSize: 11,
                                 fontWeight: FontWeight.w700,
@@ -1228,7 +1256,7 @@ class _DestinationStoryShareSheetState
                           borderRadius: BorderRadius.circular(999),
                         ),
                         child: Text(
-                          trip.category,
+                          AppLocale.translateCategory(trip.category),
                           style: const TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w700,
@@ -1249,8 +1277,11 @@ class _DestinationStoryShareSheetState
                         ),
                         child: Text(
                           availableSeats > 0
-                              ? 'Sisa $availableSeats Kuota'
-                              : 'Penuh',
+                              ? AppLocale.tr(
+                                  'Sisa $availableSeats Kuota',
+                                  '$availableSeats Spots Left',
+                                )
+                              : AppLocale.tr('Penuh', 'Full'),
                           style: const TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w700,
@@ -1359,7 +1390,10 @@ class _DestinationStoryShareSheetState
                     const SizedBox(width: 6),
                     Expanded(
                       child: Text(
-                        'Titik Kumpul: ${trip.meetingPointName}',
+                        AppLocale.tr(
+                          'Titik Kumpul: ${trip.meetingPointName}',
+                          'Meeting Point: ${trip.meetingPointName}',
+                        ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
@@ -1400,7 +1434,10 @@ class _DestinationStoryShareSheetState
                       ),
                     ),
                     Text(
-                      'Rp ${_formatRupiah(trip.pricePerPerson)} / org',
+                      AppLocale.tr(
+                        'Rp ${_formatRupiah(trip.pricePerPerson)} / org',
+                        'Rp ${_formatRupiah(trip.pricePerPerson)} / pax',
+                      ),
                       style: const TextStyle(
                         fontSize: 13.5,
                         fontWeight: FontWeight.w800,

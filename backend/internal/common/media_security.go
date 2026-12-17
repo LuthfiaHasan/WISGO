@@ -14,22 +14,27 @@ import (
 )
 
 const (
-	DefaultMaxPhotoBytes    = 5 << 20  // 5 MB
-	DefaultMaxPhotoEdgePx   = 1600     // 1600px sisi terpanjang: tajam di layar Retina/mobile tanpa boros kuota
-	DefaultPhotoJPEGQuality = 86       // Kualitas 86: tajam & detail tetap terjaga (anti burik), ukuran hemat 60-80%
-	MaxPhotoDimensionPx     = 6000     // Batas anti decompression-bomb (pixel flood)
-	MaxPhotoTotalPixels     = 25000000 // Maksimal 25 MP
+	DefaultMaxPhotoBytes      = 5 << 20  // 5 MB batas standar seluruh foto reguler
+	DefaultMaxPhotoEdgePx     = 1920     // 1920px (Full HD) sisi terpanjang: tajam di layar Retina/mobile/desktop
+	DefaultPhotoJPEGQuality   = 86       // Kualitas 86: tajam & detail tetap terjaga (anti burik), ukuran hemat 60-80%
+	MaxPhotoDimensionPx       = 6000     // Batas anti decompression-bomb foto reguler
+	MaxPhotoTotalPixels       = 25000000 // Maksimal 25 MP untuk foto reguler
+	MaxPanorama360Bytes       = 15 << 20 // 15 MB khusus foto panorama 360° equirectangular
+	MaxPanorama360EdgePx      = 4096     // 4K equirectangular (4096x2048): tajam saat di-zoom di sphere viewer 360°
+	Panorama360JPEGQuality    = 88       // Kualitas 88 menjaga detail tajam panorama 360°
+	MaxPanorama360DimensionPx = 12000    // Mendukung kamera 360° 8K (Insta360 / DJI / Ricoh Theta)
+	MaxPanorama360TotalPixels = 72000000 // Maksimal 72 MP anti decompression-bomb 360°
 )
 
 var (
 	ErrMediaEmpty            = errors.New("file media tidak boleh kosong")
 	ErrMediaTooLarge         = errors.New("ukuran file melebihi batas keamanan maksimal")
 	ErrMediaUnsupportedType  = errors.New("format file tidak didukung atau gagal verifikasi magic bytes")
-	ErrMediaDecompressionBmb = errors.New("resolusi gambar melebihi batas keamanan (maksimal 6000x6000 piksel)")
+	ErrMediaDecompressionBmb = errors.New("resolusi gambar melebihi batas keamanan")
 )
 
 // ValidateAndCompressPhoto memverifikasi magic bytes, menolak decompression bomb & polyglot/SVG/HTML,
-// melakukan downscale tajam dengan filter Catmull-Rom (maks sisi terpanjang 1600px),
+// melakukan downscale tajam dengan filter Catmull-Rom (maks sisi terpanjang 1920px),
 // serta meng-encode ulang (JPEG Q86 atau PNG alpha) untuk menghapus seluruh metadata EXIF/GPS & skrip tersembunyi.
 func ValidateAndCompressPhoto(rawBytes []byte, maxInputBytes int, maxEdgePx int, jpegQuality int) ([]byte, string, string, int, int, error) {
 	if maxInputBytes <= 0 {
@@ -41,7 +46,37 @@ func ValidateAndCompressPhoto(rawBytes []byte, maxInputBytes int, maxEdgePx int,
 	if jpegQuality < 70 || jpegQuality > 95 {
 		jpegQuality = DefaultPhotoJPEGQuality
 	}
+	return validateAndCompressPhotoWithLimits(
+		rawBytes,
+		maxInputBytes,
+		maxEdgePx,
+		jpegQuality,
+		MaxPhotoDimensionPx,
+		MaxPhotoTotalPixels,
+	)
+}
 
+// ValidateAndCompressPanorama360 memvalidasi & mengompresi foto panorama 360° equirectangular
+// dengan batas input 15 MB, batas dimensi anti-bomb 12000px (72 MP), serta downscale tajam maks 4096px JPEG Q88.
+func ValidateAndCompressPanorama360(rawBytes []byte) ([]byte, string, string, int, int, error) {
+	return validateAndCompressPhotoWithLimits(
+		rawBytes,
+		MaxPanorama360Bytes,
+		MaxPanorama360EdgePx,
+		Panorama360JPEGQuality,
+		MaxPanorama360DimensionPx,
+		MaxPanorama360TotalPixels,
+	)
+}
+
+func validateAndCompressPhotoWithLimits(
+	rawBytes []byte,
+	maxInputBytes int,
+	maxEdgePx int,
+	jpegQuality int,
+	maxDimPx int,
+	maxTotalPixels int64,
+) ([]byte, string, string, int, int, error) {
 	if len(rawBytes) == 0 {
 		return nil, "", "", 0, 0, ErrMediaEmpty
 	}
@@ -49,14 +84,19 @@ func ValidateAndCompressPhoto(rawBytes []byte, maxInputBytes int, maxEdgePx int,
 		return nil, "", "", 0, 0, fmt.Errorf("%w (maksimal %d MB)", ErrMediaTooLarge, maxInputBytes>>20)
 	}
 
+	// Pindai seluruh byte file terhadap malware (EICAR), file executable menyamar, skrip polyglot, & ClamAV (bila aktif)
+	if scanErr := ScanUploadedFile(rawBytes); scanErr != nil {
+		return nil, "", "", 0, 0, scanErr
+	}
+
 	detectedMime := strings.ToLower(http.DetectContentType(rawBytes))
 	switch detectedMime {
 	case "image/jpeg", "image/png":
 		// Lanjut ke decode & re-encode kriptografis aman di bawah
 	case "image/webp":
-		// Validasi ketat header RIFF....WEBP agar bukan file teks/SVG yang menyamar
-		if len(rawBytes) < 12 || string(rawBytes[0:4]) != "RIFF" || string(rawBytes[8:12]) != "WEBP" {
-			return nil, "", "", 0, 0, ErrMediaUnsupportedType
+		// Validasi ketat struktur kontainer RIFF/WEBP, tolak payload tempelan di ekor file & bom resolusi
+		if webpErr := ValidateWebPStructure(rawBytes); webpErr != nil {
+			return nil, "", "", 0, 0, webpErr
 		}
 		return rawBytes, "image/webp", ".webp", 0, 0, nil
 	default:
@@ -69,9 +109,9 @@ func ValidateAndCompressPhoto(rawBytes []byte, maxInputBytes int, maxEdgePx int,
 		return nil, "", "", 0, 0, fmt.Errorf("%w: struktur gambar rusak atau tidak valid", ErrMediaUnsupportedType)
 	}
 	if cfg.Width <= 0 || cfg.Height <= 0 ||
-		cfg.Width > MaxPhotoDimensionPx || cfg.Height > MaxPhotoDimensionPx ||
-		int64(cfg.Width)*int64(cfg.Height) > MaxPhotoTotalPixels {
-		return nil, "", "", 0, 0, ErrMediaDecompressionBmb
+		cfg.Width > maxDimPx || cfg.Height > maxDimPx ||
+		int64(cfg.Width)*int64(cfg.Height) > maxTotalPixels {
+		return nil, "", "", 0, 0, fmt.Errorf("%w (maksimal %dx%d piksel)", ErrMediaDecompressionBmb, maxDimPx, maxDimPx)
 	}
 
 	// 2. Decode penuh seluruh piksel (membuang EXIF GPS & trailing polyglot payload)

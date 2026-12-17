@@ -1,10 +1,11 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Battery,
   ExternalLink,
   Flashlight,
   LifeBuoy,
   Phone,
+  RefreshCw,
   Truck,
   Volume2,
 } from 'lucide-react';
@@ -24,10 +25,17 @@ import {
   SosNewsRepo,
   SosSignalsRepo,
 } from '../services/dbRepository';
+import {
+  fetchHazardAlerts,
+  fetchSosTickets,
+  updateHazardAlert,
+  updateSosTicketStatus,
+} from '../services/api';
 import { EmergencyContactsManager } from '../components/EmergencyContactsManager';
 import { SosNewsSubTab } from '../components/SosNewsSubTab';
 import { StatusBadge, TabCountBadge } from '../components/ui/StatusBadge';
 import { buildGoogleMapsUrl } from '../utils/formatters';
+import { sanitizeMultilineText, sanitizePlainText } from '../utils/inputSecurity';
 
 interface CommandCenterPageProps {
   showToast: (message: string, type?: 'success' | 'info' | 'warning' | 'error') => void;
@@ -54,59 +62,148 @@ export const CommandCenterPage: React.FC<CommandCenterPageProps> = ({
   const [hazardSeverity, setHazardSeverity] = useState<HazardSeverity>('Normal');
   const [hazardMessage, setHazardMessage] = useState('');
   const [hazardDetour, setHazardDetour] = useState('');
+  const [isRefreshingLive, setIsRefreshingLive] = useState(false);
+  const [isSavingAction, setIsSavingAction] = useState(false);
 
-  const syncSidebarBadge = (signals: SosSignal[], hazards: HazardAlert[]) => {
+  const onUpdateBadgeCountRef = useRef(onUpdateBadgeCount);
+  onUpdateBadgeCountRef.current = onUpdateBadgeCount;
+
+  const syncSidebarBadge = useCallback((signals: SosSignal[], hazards: HazardAlert[]) => {
     const activeSos = signals.filter((s) => s.status !== 'Evakuasi Selesai').length;
     const activeHazards = hazards.filter(
       (h) => h.severity === 'Siaga' || h.severity === 'Awas Tutup Total'
     ).length;
-    onUpdateBadgeCount?.(activeSos, activeHazards);
+    onUpdateBadgeCountRef.current?.(activeSos, activeHazards);
+  }, []);
+
+  const loadLiveCommandCenterData = useCallback(
+    async (notifyUser = false) => {
+      setIsRefreshingLive(true);
+      try {
+        const [sosRes, hazardRes] = await Promise.all([
+          fetchSosTickets(),
+          fetchHazardAlerts(),
+        ]);
+        setSosSignals(sosRes.signals);
+        setHazardAlerts(hazardRes.hazards);
+        syncSidebarBadge(sosRes.signals, hazardRes.hazards);
+
+        if (notifyUser) {
+          if (sosRes.online && hazardRes.online) {
+            showToast(
+              `Data Pusat Komando disinkronkan dari server (${sosRes.signals.length} tiket SOS, ${hazardRes.hazards.length} koridor).`,
+              'success'
+            );
+          } else {
+            showToast(
+              sosRes.errorMessage ||
+                hazardRes.errorMessage ||
+                'Server belum terjangkau — menampilkan cache lokal terakhir.',
+              'warning'
+            );
+          }
+        }
+      } finally {
+        setIsRefreshingLive(false);
+      }
+    },
+    [showToast, syncSidebarBadge]
+  );
+
+  useEffect(() => {
+    void loadLiveCommandCenterData(false);
+  }, [loadLiveCommandCenterData]);
+
+  const handleUpdateSosStatus = async () => {
+    if (!selectedSos || isSavingAction) return;
+    setIsSavingAction(true);
+    try {
+      const cleanUnit =
+        sanitizePlainText(assignedSarUnit, 140) || selectedSos.sar_unit_assigned || '';
+      const res = await updateSosTicketStatus(
+        selectedSos.id,
+        selectedSosStatus,
+        cleanUnit
+      );
+      if (!res.syncedRemote) {
+        showToast(
+          res.errorMessage || 'Gagal memperbarui status SOS ke server.',
+          'error'
+        );
+        return;
+      }
+      setSosSignals(res.signals);
+      setSelectedSos(null);
+      syncSidebarBadge(res.signals, hazardAlerts);
+      showToast(
+        `Log koordinasi SOS ${selectedSos.sos_code} diperbarui di server: ${selectedSosStatus}`,
+        'success'
+      );
+    } finally {
+      setIsSavingAction(false);
+    }
   };
 
-  const handleUpdateSosStatus = () => {
-    if (!selectedSos) return;
-    const updated = SosSignalsRepo.save({
-      ...selectedSos,
-      status: selectedSosStatus,
-      sar_unit_assigned: assignedSarUnit.trim() || selectedSos.sar_unit_assigned,
-    });
-    setSosSignals(updated);
-    setSelectedSos(null);
-    syncSidebarBadge(updated, hazardAlerts);
-    showToast(`Log koordinasi SOS ${selectedSos.sos_code} diperbarui: ${selectedSosStatus}`, 'success');
-  };
-
-  const handleSaveHazardAlert = (e: React.FormEvent) => {
+  const handleSaveHazardAlert = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedHazard) return;
-    const updated = HazardAlertsRepo.save({
-      ...selectedHazard,
-      severity: hazardSeverity,
-      message: hazardMessage.trim(),
-      detour_route: hazardDetour.trim(),
-    });
-    setHazardAlerts(updated);
-    setSelectedHazard(null);
-    syncSidebarBadge(sosSignals, updated);
-    showToast(`Status koridor "${selectedHazard.location}" diperbarui: ${hazardSeverity}`, 'success');
+    if (!selectedHazard || isSavingAction) return;
+    setIsSavingAction(true);
+    try {
+      const cleanMsg = sanitizeMultilineText(hazardMessage, 600);
+      const cleanDetour = sanitizePlainText(hazardDetour, 280);
+      const res = await updateHazardAlert(
+        selectedHazard.id,
+        hazardSeverity,
+        cleanMsg,
+        cleanDetour,
+        selectedHazard.corridor_code
+      );
+      if (!res.syncedRemote) {
+        showToast(
+          res.errorMessage || 'Gagal memperbarui status koridor ke server.',
+          'error'
+        );
+        return;
+      }
+      setHazardAlerts(res.hazards);
+      setSelectedHazard(null);
+      syncSidebarBadge(sosSignals, res.hazards);
+      showToast(
+        `Status koridor "${selectedHazard.location}" diperbarui di server: ${hazardSeverity}`,
+        'success'
+      );
+    } finally {
+      setIsSavingAction(false);
+    }
   };
 
   const activeSosCount = sosSignals.filter((s) => s.status !== 'Evakuasi Selesai').length;
 
   return (
     <div className="space-y-6">
-      <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-xl lg:text-2xl font-extrabold text-[#1B1F1A]">
-            Pusat Komando SOS &amp; Direktori Kontak Darurat
+      <header className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3.5">
+        <div className="min-w-0 space-y-1">
+          <h1 className="text-xl lg:text-2xl font-extrabold text-[#1B1F1A] tracking-tight leading-tight">
+            Pusat Komando SOS &amp; Kontak Darurat
           </h1>
-          <p className="text-xs text-[#4A5248] mt-0.5">
-            Kelola direktori nomor darurat &amp; pengaduan (Direct Call dari pencarian SOS), antrean sinyal SOS GPS, serta berita bencana.
+          <p className="text-xs text-[#4A5248] leading-relaxed">
+            Kelola direktori nomor darurat Direct Call, antrean sinyal SOS GPS, dan berita bencana terkini.
           </p>
         </div>
-        <div className="flex items-center gap-2 text-xs font-semibold text-[#234B24] bg-white px-3 py-1.5 rounded-xl border border-[#234B24]/10 shadow-sm shrink-0">
-          <span className="w-2 h-2 rounded-full bg-[#1E9E5A] animate-pulse" />
-          <span>Siaga 24/7 · Polisi Pariwisata, Satpol PP &amp; BPBD</span>
+        <div className="flex items-center gap-2 shrink-0 flex-wrap">
+          <button
+            type="button"
+            disabled={isRefreshingLive}
+            onClick={() => void loadLiveCommandCenterData(true)}
+            className="h-9 px-3 rounded-xl bg-white hover:bg-[#F6F3EC] disabled:opacity-60 border border-[#234B24]/15 text-[#234B24] text-xs font-bold inline-flex items-center gap-1.5 shadow-sm transition"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingLive ? 'animate-spin' : ''}`} />
+            <span>{isRefreshingLive ? 'Menyegarkan...' : 'Segarkan Live'}</span>
+          </button>
+          <div className="flex items-center gap-2 text-xs font-semibold text-[#234B24] bg-white px-3 py-1.5 rounded-xl border border-[#234B24]/10 shadow-sm shrink-0">
+            <span className="w-2 h-2 rounded-full bg-[#1E9E5A] animate-pulse" />
+            <span>Siaga 24/7 · Polisi, Satpol PP &amp; BPBD</span>
+          </div>
         </div>
       </header>
 
@@ -379,10 +476,11 @@ export const CommandCenterPage: React.FC<CommandCenterPageProps> = ({
               </button>
               <button
                 type="button"
-                onClick={handleUpdateSosStatus}
-                className="px-5 py-2 rounded-xl bg-[#234B24] text-white text-xs font-bold"
+                disabled={isSavingAction}
+                onClick={() => void handleUpdateSosStatus()}
+                className="px-5 py-2 rounded-xl bg-[#234B24] disabled:opacity-60 text-white text-xs font-bold"
               >
-                Simpan
+                {isSavingAction ? 'Menyimpan...' : 'Simpan'}
               </button>
             </div>
           </div>
@@ -447,9 +545,10 @@ export const CommandCenterPage: React.FC<CommandCenterPageProps> = ({
               </button>
               <button
                 type="submit"
-                className="px-5 py-2 rounded-xl bg-[#234B24] text-white text-xs font-bold"
+                disabled={isSavingAction}
+                className="px-5 py-2 rounded-xl bg-[#234B24] disabled:opacity-60 text-white text-xs font-bold"
               >
-                Simpan Status
+                {isSavingAction ? 'Menyimpan...' : 'Simpan Status'}
               </button>
             </div>
           </form>

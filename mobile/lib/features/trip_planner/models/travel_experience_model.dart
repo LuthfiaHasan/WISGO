@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/network/api_config.dart';
 import '../../../core/theme/app_colors.dart';
 
 /// Model Ringkasan Jejak WISGO Akun Wisatawan (BE-2 Summary)
@@ -194,6 +195,11 @@ class TravelExperience {
       }
     }
 
+    final rawCover = json['cover_image']?.toString().trim() ?? '';
+    final resolvedCover = rawCover.isNotEmpty
+        ? ApiConfig.resolveMediaUrl(rawCover)
+        : 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=1200&q=80';
+
     return TravelExperience(
       id: json['id']?.toString() ?? '',
       destinationId: json['destination_id']?.toString() ?? '',
@@ -201,8 +207,7 @@ class TravelExperience {
       cityRegency: json['city_regency']?.toString() ?? 'Sumatera Barat',
       category: json['category']?.toString() ?? 'Wisata Alam',
       tripDate: formattedDate,
-      coverPhotoUrl: json['cover_image']?.toString() ??
-          'https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=1200&q=80',
+      coverPhotoUrl: resolvedCover,
       source: json['source']?.toString() ?? 'GPS_CHECKIN',
       openTripId: json['open_trip_id']?.toString() ?? '',
       storyNotes: json['story_notes']?.toString() ??

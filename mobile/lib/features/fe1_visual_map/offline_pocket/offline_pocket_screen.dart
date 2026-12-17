@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:rancakin_mobile/core/localization/app_locale.dart';
 import '../../../core/config/mapbox_config.dart';
 import '../../../core/services/network_gps_monitor_service.dart';
 import '../../../core/theme/app_colors.dart';
@@ -81,19 +82,56 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
     });
   }
 
+  String _styleLabel(OfflineMapStyle style) {
+    switch (style) {
+      case OfflineMapStyle.jalan:
+        return AppLocale.tr(style.label, 'Street');
+      case OfflineMapStyle.medan:
+        return AppLocale.tr(style.label, 'Terrain');
+      case OfflineMapStyle.satelit:
+        return AppLocale.tr(style.label, 'Satellite');
+    }
+  }
+
+  String _stylesLabel(DownloadedMapArea area) =>
+      area.effectiveStyles.map(_styleLabel).join(' • ');
+
+  String _radiusScopeLabel(double radiusKm) {
+    if (!AppLocale.isEn) {
+      return OfflineMapTileService.radiusScopeLabel(radiusKm);
+    }
+    if (radiusKm <= 5) return 'Tourist Area (Full Detail)';
+    if (radiusKm <= 15) return 'District & Access Roads';
+    if (radiusKm <= 30) return '1 Regency / Tourist Corridor';
+    if (radiusKm <= 50) return 'Cross-City / Long Route';
+    return '1 Province / Across West Sumatra';
+  }
+
   String _presetDisplayName(OfflineRegionPreset preset) {
     if (!preset.isCurrentLocationPreset) return preset.name;
     switch (_monitor.gpsStatus) {
       case GpsFixStatus.locked:
-        return 'Sekitar Lokasi Saya (GPS Aktif)';
+        return AppLocale.tr(
+          'Sekitar Lokasi Saya (GPS Aktif)',
+          'Around My Location (GPS Active)',
+        );
       case GpsFixStatus.lastKnown:
-        return 'Sekitar Lokasi Saya (Posisi Terakhir)';
+        return AppLocale.tr(
+          'Sekitar Lokasi Saya (Posisi Terakhir)',
+          'Around My Location (Last Position)',
+        );
       case GpsFixStatus.simulated:
-        return 'Sekitar Lokasi Saya (Simulasi Padang)';
+        return AppLocale.tr(
+          'Sekitar Lokasi Saya (Simulasi Padang)',
+          'Around My Location (Padang Sim)',
+        );
       case GpsFixStatus.searching:
       case GpsFixStatus.permissionDenied:
       case GpsFixStatus.serviceDisabled:
-        return 'Sekitar Lokasi Saya (GPS)';
+        return AppLocale.tr(
+          'Sekitar Lokasi Saya (GPS)',
+          'Around My Location (GPS)',
+        );
     }
   }
 
@@ -129,10 +167,13 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
     );
 
     if (!mounted) return;
-    final styleText = _selectedStyles.map((s) => s.label).join(' + ');
+    final styleText = _selectedStyles.map(_styleLabel).join(' + ');
     final msg = savedCount > 0
-        ? 'Peta area "$resolvedName" (Radius ${_selectedRadiusKm.toStringAsFixed(0)} km • $styleText • $savedCount ubin) siap digunakan offline!'
-        : 'Unduhan peta dihentikan.';
+        ? AppLocale.tr(
+            'Peta area "$resolvedName" (Radius ${_selectedRadiusKm.toStringAsFixed(0)} km • $styleText • $savedCount ubin) siap digunakan offline!',
+            'Map "$resolvedName" (Radius ${_selectedRadiusKm.toStringAsFixed(0)} km • $styleText • $savedCount tiles) is ready offline!',
+          )
+        : AppLocale.tr('Unduhan peta dihentikan.', 'Map download stopped.');
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         backgroundColor: savedCount > 0 ? AppColors.forest : AppColors.muted,
@@ -159,8 +200,14 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
         behavior: SnackBarBehavior.floating,
         content: Text(
           savedCount > 0
-              ? 'Tile "${area.name}" ($savedCount ubin) siap digunakan tanpa sinyal di HP ini!'
-              : 'Unduhan tile dihentikan.',
+              ? AppLocale.tr(
+                  'Tile "${area.name}" ($savedCount ubin) siap digunakan tanpa sinyal di HP ini!',
+                  'Tiles for "${area.name}" ($savedCount tiles) are ready offline on this device!',
+                )
+              : AppLocale.tr(
+                  'Unduhan tile dihentikan.',
+                  'Tile download stopped.',
+                ),
           style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
         ),
       ),
@@ -171,10 +218,15 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
     await _tileService.clearAllOfflineTiles();
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
+      SnackBar(
         backgroundColor: AppColors.ink,
         behavior: SnackBarBehavior.floating,
-        content: Text('Seluruh peta offline di perangkat berhasil dibersihkan.'),
+        content: Text(
+          AppLocale.tr(
+            'Seluruh peta offline di perangkat berhasil dibersihkan.',
+            'All offline maps on this device have been cleared.',
+          ),
+        ),
       ),
     );
   }
@@ -214,10 +266,13 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
                     size: 20,
                   ),
                   const SizedBox(width: 8),
-                  const Expanded(
+                  Expanded(
                     child: Text(
-                      'Pratinjau Peta Offline & GPS Satelit',
-                      style: TextStyle(
+                      AppLocale.tr(
+                        'Pratinjau Peta Offline & GPS Satelit',
+                        'Offline Map & Satellite GPS Preview',
+                      ),
+                      style: const TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w800,
                         color: AppColors.ink,
@@ -234,7 +289,7 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
                 ],
               ),
               Text(
-                '${_monitor.gpsNote} • ${_tileService.cachedTileCount} ubin tersimpan',
+                '${_monitor.gpsNote} • ${_tileService.cachedTileCount} ${AppLocale.tr('ubin tersimpan', 'tiles saved')}',
                 style: const TextStyle(fontSize: 12, color: AppColors.muted),
               ),
               const SizedBox(height: 12),
@@ -261,10 +316,15 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
     return Scaffold(
       backgroundColor: AppColors.cream,
       appBar: AppBar(
-        title: const FittedBox(
+        title: FittedBox(
           fit: BoxFit.scaleDown,
           alignment: Alignment.centerLeft,
-          child: Text('Kantong Offline (Mode Zero-Signal)'),
+          child: Text(
+            AppLocale.tr(
+              'Kantong Offline (Mode Zero-Signal)',
+              'Offline Pocket (Zero-Signal Mode)',
+            ),
+          ),
         ),
       ),
       body: SingleChildScrollView(
@@ -304,8 +364,14 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
                       Expanded(
                         child: Text(
                           _isAirplaneModeSimulated
-                              ? 'Simulasi Mode Pesawat (100% Luring Aktif)'
-                              : 'Mode Zero-Signal (Area Blank Spot)',
+                              ? AppLocale.tr(
+                                  'Simulasi Mode Pesawat (100% Luring Aktif)',
+                                  'Airplane Mode Simulation (100% Offline)',
+                                )
+                              : AppLocale.tr(
+                                  'Mode Zero-Signal (Area Blank Spot)',
+                                  'Zero-Signal Mode (Blank Spot Area)',
+                                ),
                           style: TextStyle(
                             fontSize: 14.5,
                             fontWeight: FontWeight.w800,
@@ -320,8 +386,14 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
                   const SizedBox(height: 7),
                   Text(
                     _isAirplaneModeSimulated
-                        ? 'Koneksi internet dinonaktifkan. Peta Offline tersimpan & GPS satelit tetap berjalan otomatis agar Anda tidak tersesat.'
-                        : 'Unduh peta wilayah (5–100 km) sebelum berangkat. Saat sinyal hilang, WISGO otomatis membuka Peta Offline bersama GPS satelit.',
+                        ? AppLocale.tr(
+                            'Koneksi internet dinonaktifkan. Peta Offline tersimpan & GPS satelit tetap berjalan otomatis agar Anda tidak tersesat.',
+                            'Internet disabled. Saved Offline Maps & satellite GPS keep running automatically so you never get lost.',
+                          )
+                        : AppLocale.tr(
+                            'Unduh peta wilayah (5–100 km) sebelum berangkat. Saat sinyal hilang, WISGO otomatis membuka Peta Offline bersama GPS satelit.',
+                            'Download area maps (5–100 km) before departure. When signal drops, WISGO automatically opens Offline Maps with satellite GPS.',
+                          ),
                     style: const TextStyle(
                       fontSize: 12.5,
                       color: AppColors.ink,
@@ -332,7 +404,10 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
                   Row(
                     children: [
                       Text(
-                        'Uji Mode Pesawat:',
+                        AppLocale.tr(
+                          'Uji Mode Pesawat:',
+                          'Test Airplane Mode:',
+                        ),
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.bold,
@@ -357,8 +432,14 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
                                   val ? AppColors.terracotta : AppColors.forest,
                               content: Text(
                                 val
-                                    ? 'Mode Pesawat Aktif: Peta Offline & GPS Satelit siaga…'
-                                    : 'Kembali ke mode daring normal.',
+                                    ? AppLocale.tr(
+                                        'Mode Pesawat Aktif: Peta Offline & GPS Satelit siaga…',
+                                        'Airplane Mode On: Offline Map & Satellite GPS ready…',
+                                      )
+                                    : AppLocale.tr(
+                                        'Kembali ke mode daring normal.',
+                                        'Returned to normal online mode.',
+                                      ),
                               ),
                             ),
                           );
@@ -421,16 +502,19 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text(
-                              'Unduh Peta Offline Baru',
-                              style: TextStyle(
+                            Text(
+                              AppLocale.tr(
+                                'Unduh Peta Offline Baru',
+                                'Download New Offline Map',
+                              ),
+                              style: const TextStyle(
                                 fontSize: 14.5,
                                 fontWeight: FontWeight.w800,
                                 color: AppColors.ink,
                               ),
                             ),
                             Text(
-                              '${MapboxConfig.activeProviderLabel} • Cakupan luas 5–100 km',
+                              '${MapboxConfig.activeProviderLabel} • ${AppLocale.tr('Cakupan luas 5–100 km', 'Wide coverage 5–100 km')}',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
@@ -446,9 +530,12 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
                   const SizedBox(height: 14),
 
                   // Pilih Lokasi / Wilayah
-                  const Text(
-                    '1. Pilih Wilayah / Destinasi',
-                    style: TextStyle(
+                  Text(
+                    AppLocale.tr(
+                      '1. Pilih Wilayah / Destinasi',
+                      '1. Select Area / Destination',
+                    ),
+                    style: const TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w800,
                       color: AppColors.ink,
@@ -534,9 +621,12 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
                   const SizedBox(height: 14),
 
                   // Pilih Radius (5 / 15 / 30 / 50 / 100 km)
-                  const Text(
-                    '2. Pilih Radius Cakupan Peta',
-                    style: TextStyle(
+                  Text(
+                    AppLocale.tr(
+                      '2. Pilih Radius Cakupan Peta',
+                      '2. Select Map Coverage Radius',
+                    ),
+                    style: const TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w800,
                       color: AppColors.ink,
@@ -583,14 +673,17 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
                   const SizedBox(height: 14),
 
                   // 3. Pilih Gaya Peta Offline (Default ringan: Medan; bisa pilih 1–3 gaya)
-                  const Row(
+                  Row(
                     children: [
                       Expanded(
                         child: Text(
-                          '3. Pilih Gaya Peta Offline',
+                          AppLocale.tr(
+                            '3. Pilih Gaya Peta Offline',
+                            '3. Select Offline Map Style',
+                          ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
+                          style: const TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w800,
                             color: AppColors.ink,
@@ -598,8 +691,11 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
                         ),
                       ),
                       Text(
-                        'Bisa pilih 1–3 gaya',
-                        style: TextStyle(
+                        AppLocale.tr(
+                          'Bisa pilih 1–3 gaya',
+                          'Choose 1–3 styles',
+                        ),
+                        style: const TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
                           color: AppColors.muted,
@@ -651,7 +747,7 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
                                   const SizedBox(width: 4),
                                   Flexible(
                                     child: Text(
-                                      style.label,
+                                      _styleLabel(style),
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
@@ -695,9 +791,7 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
                             const SizedBox(width: 6),
                             Expanded(
                               child: Text(
-                                OfflineMapTileService.radiusScopeLabel(
-                                  _selectedRadiusKm,
-                                ),
+                                _radiusScopeLabel(_selectedRadiusKm),
                                 style: const TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w800,
@@ -709,7 +803,10 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
                         ),
                         const SizedBox(height: 3),
                         Text(
-                          'Zoom z${estimate.minZoom}–z${estimate.maxZoom} • ±${estimate.tileCount} tile • Estimasi ${estimate.estimatedMb.toStringAsFixed(1)} MB',
+                          AppLocale.tr(
+                            'Zoom z${estimate.minZoom}–z${estimate.maxZoom} • ±${estimate.tileCount} tile • Estimasi ${estimate.estimatedMb.toStringAsFixed(1)} MB',
+                            'Zoom z${estimate.minZoom}–z${estimate.maxZoom} • ±${estimate.tileCount} tiles • Est. ${estimate.estimatedMb.toStringAsFixed(1)} MB',
+                          ),
                           style: const TextStyle(
                             fontSize: 11.2,
                             color: AppColors.muted,
@@ -738,7 +835,10 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
                       children: [
                         Expanded(
                           child: Text(
-                            'Mengunduh ${_tileService.activeDownloadLabel}…',
+                            AppLocale.tr(
+                              'Mengunduh ${_tileService.activeDownloadLabel}…',
+                              'Downloading ${_tileService.activeDownloadLabel}…',
+                            ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
@@ -778,8 +878,14 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
                             ),
                             label: Text(
                               _tileService.isDownloading
-                                  ? 'Hentikan Unduhan'
-                                  : 'Unduh Peta (${_selectedRadiusKm.toStringAsFixed(0)} km)',
+                                  ? AppLocale.tr(
+                                      'Hentikan Unduhan',
+                                      'Stop Download',
+                                    )
+                                  : AppLocale.tr(
+                                      'Unduh Peta (${_selectedRadiusKm.toStringAsFixed(0)} km)',
+                                      'Download Map (${_selectedRadiusKm.toStringAsFixed(0)} km)',
+                                    ),
                               style: const TextStyle(
                                 fontSize: 12.5,
                                 fontWeight: FontWeight.w800,
@@ -804,9 +910,9 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
                         child: OutlinedButton.icon(
                           onPressed: _openOfflineMapPreviewSheet,
                           icon: const Icon(Icons.map_outlined, size: 17),
-                          label: const Text(
-                            'Lihat Peta',
-                            style: TextStyle(
+                          label: Text(
+                            AppLocale.tr('Lihat Peta', 'View Map'),
+                            style: const TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w700,
                             ),
@@ -872,21 +978,27 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
                 ),
               ),
               const SizedBox(width: 10),
-              const Expanded(
+              Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Pemicu Sebelum Masuk Blank Spot',
-                      style: TextStyle(
+                      AppLocale.tr(
+                        'Pemicu Sebelum Masuk Blank Spot',
+                        'Blank Spot Approach Trigger',
+                      ),
+                      style: const TextStyle(
                         fontSize: 14,
                         fontWeight: FontWeight.w800,
                         color: AppColors.ink,
                       ),
                     ),
                     Text(
-                      'Hanya aktif untuk wisata Blank Spot / Sinyal Lemah',
-                      style: TextStyle(
+                      AppLocale.tr(
+                        'Hanya aktif untuk wisata Blank Spot / Sinyal Lemah',
+                        'Active only for Blank Spot / Weak Signal areas',
+                      ),
+                      style: const TextStyle(
                         fontSize: 11,
                         color: AppColors.muted,
                       ),
@@ -904,9 +1016,12 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
           ),
           if (enabled) ...[
             const SizedBox(height: 12),
-            const Text(
-              'Aktif saat jarak menuju area blank spot:',
-              style: TextStyle(
+            Text(
+              AppLocale.tr(
+                'Aktif saat jarak menuju area blank spot:',
+                'Trigger when approaching blank spot:',
+              ),
+              style: const TextStyle(
                 fontSize: 11.5,
                 fontWeight: FontWeight.w700,
                 color: AppColors.ink,
@@ -950,9 +1065,12 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
               }).toList(),
             ),
             const SizedBox(height: 11),
-            const Text(
-              'Radius cakupan peta yang disiapkan:',
-              style: TextStyle(
+            Text(
+              AppLocale.tr(
+                'Radius cakupan peta yang disiapkan:',
+                'Prepared map coverage radius:',
+              ),
+              style: const TextStyle(
                 fontSize: 11.5,
                 fontWeight: FontWeight.w700,
                 color: AppColors.ink,
@@ -1010,9 +1128,12 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
-                          'Unduh Otomatis Langsung',
-                          style: TextStyle(
+                        Text(
+                          AppLocale.tr(
+                            'Unduh Otomatis Langsung',
+                            'Silent Auto-Download',
+                          ),
+                          style: const TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w800,
                             color: AppColors.ink,
@@ -1020,8 +1141,14 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
                         ),
                         Text(
                           autoSilent
-                              ? 'Aktif: langsung unduh peta ${downloadKm.toStringAsFixed(0)} km otomatis saat jarak ≤ ${triggerKm.toStringAsFixed(0)} km.'
-                              : 'Nonaktif: munculkan konfirmasi 1-klik saat jarak ≤ ${triggerKm.toStringAsFixed(0)} km.',
+                              ? AppLocale.tr(
+                                  'Aktif: langsung unduh peta ${downloadKm.toStringAsFixed(0)} km otomatis saat jarak ≤ ${triggerKm.toStringAsFixed(0)} km.',
+                                  'On: auto-download ${downloadKm.toStringAsFixed(0)} km map when within ≤ ${triggerKm.toStringAsFixed(0)} km.',
+                                )
+                              : AppLocale.tr(
+                                  'Nonaktif: munculkan konfirmasi 1-klik saat jarak ≤ ${triggerKm.toStringAsFixed(0)} km.',
+                                  'Off: show 1-tap prompt when within ≤ ${triggerKm.toStringAsFixed(0)} km.',
+                                ),
                           style: const TextStyle(
                             fontSize: 11,
                             color: AppColors.muted,
@@ -1090,9 +1217,12 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
-                      'Peta Lokasi Offline Saya',
-                      style: TextStyle(
+                    Text(
+                      AppLocale.tr(
+                        'Peta Lokasi Offline Saya',
+                        'My Offline Area Maps',
+                      ),
+                      style: const TextStyle(
                         fontSize: 14.5,
                         fontWeight: FontWeight.w800,
                         color: AppColors.ink,
@@ -1100,8 +1230,14 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
                     ),
                     Text(
                       areas.isEmpty
-                          ? 'Belum ada peta yang diunduh di perangkat ini'
-                          : '${areas.length} lokasi tersimpan • ${usedMb.toStringAsFixed(1)} MB di memori HP',
+                          ? AppLocale.tr(
+                              'Belum ada peta yang diunduh di perangkat ini',
+                              'No maps downloaded on this device yet',
+                            )
+                          : AppLocale.tr(
+                              '${areas.length} lokasi tersimpan • ${usedMb.toStringAsFixed(1)} MB di memori HP',
+                              '${areas.length} saved areas • ${usedMb.toStringAsFixed(1)} MB on device',
+                            ),
                       style: const TextStyle(
                         fontSize: 11.2,
                         color: AppColors.muted,
@@ -1119,9 +1255,9 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
                     minimumSize: Size.zero,
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),
-                  child: const Text(
-                    'Hapus Semua',
-                    style: TextStyle(
+                  child: Text(
+                    AppLocale.tr('Hapus Semua', 'Clear All'),
+                    style: const TextStyle(
                       fontSize: 11.2,
                       fontWeight: FontWeight.w700,
                     ),
@@ -1139,27 +1275,33 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
                 borderRadius: BorderRadius.circular(14),
                 border: Border.all(color: AppColors.warmBorder),
               ),
-              child: const Column(
+              child: Column(
                 children: [
-                  Icon(
+                  const Icon(
                     Icons.map_outlined,
                     size: 28,
                     color: AppColors.muted,
                   ),
-                  SizedBox(height: 6),
+                  const SizedBox(height: 6),
                   Text(
-                    'Belum Ada Peta Offline Tersimpan',
-                    style: TextStyle(
+                    AppLocale.tr(
+                      'Belum Ada Peta Offline Tersimpan',
+                      'No Saved Offline Maps Yet',
+                    ),
+                    style: const TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w800,
                       color: AppColors.ink,
                     ),
                   ),
-                  SizedBox(height: 4),
+                  const SizedBox(height: 4),
                   Text(
-                    'Unduh peta wilayah di bawah (radius 5–100 km) atau klik tombol "Simpan Offline" di halaman Detail Wisata. Semua hasil unduhan akan muncul di sini.',
+                    AppLocale.tr(
+                      'Unduh peta wilayah di bawah (radius 5–100 km) atau klik tombol "Simpan Offline" di halaman Detail Wisata. Semua hasil unduhan akan muncul di sini.',
+                      'Download an area map below (5–100 km radius) or tap "Save Offline" on a Destination page. All downloads appear here.',
+                    ),
                     textAlign: TextAlign.center,
-                    style: TextStyle(
+                    style: const TextStyle(
                       fontSize: 11.5,
                       color: AppColors.muted,
                       height: 1.4,
@@ -1246,8 +1388,14 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
                                             area.needsLocalDownload
                                                 ? '☁ Cloud'
                                                 : (area.syncedToBackend
-                                                    ? '✓ Siap • Cloud'
-                                                    : '✓ Siap'),
+                                                    ? AppLocale.tr(
+                                                        '✓ Siap • Cloud',
+                                                        '✓ Ready • Cloud',
+                                                      )
+                                                    : AppLocale.tr(
+                                                        '✓ Siap',
+                                                        '✓ Ready',
+                                                      )),
                                             style: TextStyle(
                                               fontSize: 11,
                                               fontWeight: FontWeight.w800,
@@ -1262,8 +1410,11 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
                                     const SizedBox(height: 2),
                                     Text(
                                       area.needsLocalDownload
-                                          ? 'Radius ${area.radiusKm.toStringAsFixed(0)} km • Belum diunduh di HP ini'
-                                          : 'Radius ${area.radiusKm.toStringAsFixed(0)} km • ${area.stylesLabel} • ${area.sizeMb.toStringAsFixed(1)} MB',
+                                          ? AppLocale.tr(
+                                              'Radius ${area.radiusKm.toStringAsFixed(0)} km • Belum diunduh di HP ini',
+                                              'Radius ${area.radiusKm.toStringAsFixed(0)} km • Not downloaded on this device',
+                                            )
+                                          : 'Radius ${area.radiusKm.toStringAsFixed(0)} km • ${_stylesLabel(area)} • ${area.sizeMb.toStringAsFixed(1)} MB',
                                       style: TextStyle(
                                         fontSize: 11,
                                         fontWeight: FontWeight.w700,
@@ -1273,7 +1424,7 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
                                       ),
                                     ),
                                     Text(
-                                      '${area.regency} • Tiket ${area.entryFee}',
+                                      '${area.regency} • ${AppLocale.tr('Tiket', 'Ticket')} ${area.entryFee}',
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: const TextStyle(
@@ -1317,8 +1468,14 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
                                     ),
                                     label: Text(
                                       area.needsLocalDownload
-                                          ? 'Unduh Tile di HP Ini'
-                                          : 'Buka Peta Offline',
+                                          ? AppLocale.tr(
+                                              'Unduh Tile di HP Ini',
+                                              'Download Tiles Here',
+                                            )
+                                          : AppLocale.tr(
+                                              'Buka Peta Offline',
+                                              'Open Offline Map',
+                                            ),
                                       style: const TextStyle(
                                         fontSize: 11.5,
                                         fontWeight: FontWeight.w800,
@@ -1342,7 +1499,10 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
                                 width: 36,
                                 height: 36,
                                 child: IconButton(
-                                  tooltip: 'Hapus Peta Offline',
+                                  tooltip: AppLocale.tr(
+                                    'Hapus Peta Offline',
+                                    'Delete Offline Map',
+                                  ),
                                   padding: EdgeInsets.zero,
                                   onPressed: () =>
                                       _tileService.removeSavedArea(area.id),

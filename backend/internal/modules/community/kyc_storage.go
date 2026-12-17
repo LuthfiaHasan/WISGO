@@ -15,31 +15,18 @@ import (
 )
 
 const (
-	maxKYCFileBytes        = 512 * 1024 // 512 KB (selaras batas 250 KB FE dengan margin aman)
-	defaultPrivateKYCDir   = "./private_uploads/kyc"
-	defaultSupabaseKYCBkt  = "open-trip-kyc"
+	maxKYCFileBytes       = common.DefaultMaxPhotoBytes // 5 MB seragam dengan batas upload foto WISGO
+	maxKYCEdgePx          = 1600                        // 1600px menjaga teks KTP/Lisensi terbaca jelas tanpa boros storage
+	defaultPrivateKYCDir  = "./private_uploads/kyc"
+	defaultSupabaseKYCBkt = "open-trip-kyc"
 )
 
 var (
 	ErrKYCFileEmpty       = errors.New("File dokumen KYC wajib diunggah")
-	ErrKYCFileTooLarge    = errors.New("Ukuran file dokumen KYC melebihi batas maksimal 512 KB")
+	ErrKYCFileTooLarge    = errors.New("Ukuran file dokumen KYC melebihi batas maksimal 5 MB")
 	ErrKYCFileInvalidType = errors.New("Format file KYC tidak valid (gunakan JPG, PNG, atau WEBP)")
 	ErrKYCDocTypeInvalid  = errors.New("doc_type tidak valid (gunakan 'ktp' atau 'license')")
 )
-
-func detectKYCImageExt(data []byte) (string, string, error) {
-	mime := http.DetectContentType(data)
-	switch mime {
-	case "image/jpeg":
-		return mime, ".jpg", nil
-	case "image/png":
-		return mime, ".png", nil
-	case "image/webp":
-		return mime, ".webp", nil
-	default:
-		return "", "", ErrKYCFileInvalidType
-	}
-}
 
 func sanitizePathSegment(raw string) string {
 	cleaned := strings.TrimSpace(raw)
@@ -68,13 +55,13 @@ func storeKYCDocument(userID, docType string, data []byte) (*UploadKYCDocumentRe
 	if len(data) == 0 {
 		return nil, ErrKYCFileEmpty
 	}
-	if len(data) > maxKYCFileBytes {
-		return nil, ErrKYCFileTooLarge
-	}
 
-	// Re-encode & kompresi tajam dokumen KYC (<=1600px, Q86) untuk menghapus metadata EXIF & anti-polyglot
-	cleanBytes, mime, ext, _, _, err := common.ValidateAndCompressPhoto(data, maxKYCFileBytes, common.DefaultMaxPhotoEdgePx, common.DefaultPhotoJPEGQuality)
+	// Re-encode & kompresi tajam dokumen KYC (<=1600px, Q86, maks 5 MB) untuk menghapus metadata EXIF & anti-polyglot
+	cleanBytes, mime, ext, _, _, err := common.ValidateAndCompressPhoto(data, maxKYCFileBytes, maxKYCEdgePx, common.DefaultPhotoJPEGQuality)
 	if err != nil {
+		if errors.Is(err, common.ErrMediaTooLarge) {
+			return nil, ErrKYCFileTooLarge
+		}
 		return nil, ErrKYCFileInvalidType
 	}
 	data = cleanBytes

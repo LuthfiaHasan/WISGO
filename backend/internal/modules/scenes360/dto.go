@@ -34,8 +34,9 @@ type Scenes360Response struct {
 	Scenes360       []models.Scene360 `json:"scenes_360"`
 }
 
-// CreateScene360Request payload pembuatan kanvas 360° baru dari CMS Studio Web Admin FS-1
+// CreateScene360Request payload pembuatan / pembaruan kanvas 360° dari CMS Studio Web Admin FS-1
 type CreateScene360Request struct {
+	ID              string  `json:"id,omitempty"`
 	DestinationID   string  `json:"destination_id"`
 	Title           string  `json:"title"`
 	Type            string  `json:"type"` // aerial | ground

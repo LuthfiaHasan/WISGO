@@ -1,6 +1,7 @@
 import '../network/api_client.dart';
 import '../network/api_config.dart';
 import '../models/user_profile.dart';
+import '../security/input_security.dart';
 
 /// ==============================================================================
 /// WISGO (Rancak.in) - JEMBATAN LAYANAN API TERPADU (UNIFIED API SERVICE)
@@ -16,14 +17,8 @@ class ApiService {
 
   /// Cek status koneksi server backend dan database cloud Supabase
   static Future<ApiResponse<dynamic>> checkHealth() async {
-    // Memanggil endpoint /health di root server
-    final cleanBase = ApiConfig.baseUrl.replaceAll('/api/v1', '');
-    try {
-      final response = await ApiClient.get('/health', headers: {'Origin': cleanBase});
-      return response;
-    } catch (e) {
-      return ApiResponse.error(message: 'Gagal menghubungi server: $e');
-    }
+    // Memanggil endpoint /health di root server (bukan /api/v1/health)
+    return ApiClient.getRoot('/health');
   }
 
   // ============================================================================
@@ -56,6 +51,12 @@ class ApiService {
     if (response.isSuccess && response.data is Map<String, dynamic>) {
       final map = response.data as Map<String, dynamic>;
       final token = map['token']?.toString();
+      if (ApiConfig.isRejectedFakeToken(token)) {
+        return ApiResponse.error(
+          message: 'Token autentikasi dari server tidak valid.',
+          statusCode: 401,
+        );
+      }
       final userMap = map['user'];
       final hasExplicitTopFlag = map.containsKey('is_profile_complete');
       final hasExplicitUserFlag =
@@ -93,14 +94,28 @@ class ApiService {
     String? emergencyContactPhone,
     bool isProfileComplete = true,
   }) async {
+    final safeName = InputSecurity.sanitizePlainText(fullName, maxLength: 100);
+    final safeOrigin = origin != null
+        ? InputSecurity.sanitizePlainText(origin, maxLength: 120)
+        : null;
+    final safeEmail = email != null
+        ? InputSecurity.sanitizePlainText(email, maxLength: 254)
+        : null;
+    final safeEmergencyName = emergencyContactName != null
+        ? InputSecurity.sanitizePlainText(emergencyContactName, maxLength: 100)
+        : null;
+    final safeEmergencyPhone = emergencyContactPhone != null
+        ? InputSecurity.sanitizePhone(emergencyContactPhone)
+        : null;
+
     final body = <String, dynamic>{
-      'full_name': fullName.trim(),
-      if (origin != null) 'origin': origin.trim(),
-      if (email != null) 'email': email.trim(),
-      if (emergencyContactName != null)
-        'emergency_contact_name': emergencyContactName.trim(),
-      if (emergencyContactPhone != null)
-        'emergency_contact_phone': emergencyContactPhone.trim(),
+      'full_name': safeName,
+      if (safeOrigin != null) 'origin': safeOrigin,
+      if (safeEmail != null) 'email': safeEmail,
+      if (safeEmergencyName != null)
+        'emergency_contact_name': safeEmergencyName,
+      if (safeEmergencyPhone != null)
+        'emergency_contact_phone': safeEmergencyPhone,
       'is_profile_complete': isProfileComplete,
     };
     final response = await ApiClient.put('/auth/profile', body: body);
@@ -124,9 +139,10 @@ class ApiService {
     required String destinationId,
     String? userId,
   }) async {
+    final cleanId = Uri.encodeComponent(destinationId.trim());
     final uid = userId ?? ApiConfig.currentUserId;
-    return await ApiClient.post('/users/saved/$destinationId', body: {
-      'destination_id': destinationId,
+    return await ApiClient.post('/users/saved/$cleanId', body: {
+      'destination_id': destinationId.trim(),
       'user_id': uid,
     });
   }
@@ -141,12 +157,54 @@ class ApiService {
     return await toggleSavedPlace(destinationId: destinationId, userId: userId);
   }
 
-  /// Logout wisatawan dan bersihkan sesi auth in-memory
-  static void logout() {
+  /// Kirim pencabutan token langsung ke server menggunakan token yang diberikan.
+  static Future<ApiResponse<dynamic>> revokeTokenOnServer({
+    required String token,
+    bool allDevices = false,
+  }) async {
+    final cleanToken = token.trim();
+    if (cleanToken.isEmpty || ApiConfig.isRejectedFakeToken(cleanToken)) {
+      return ApiResponse.success(message: 'Tidak ada token server untuk dicabut.');
+    }
+    final endpoint = allDevices ? '/auth/logout-all' : '/auth/logout';
+    return await ApiClient.post(
+      endpoint,
+      body: const <String, dynamic>{},
+      headers: <String, String>{'Authorization': 'Bearer $cleanToken'},
+    );
+  }
+
+  /// Logout wisatawan dari server (mencabut JWT JTI di backend) lalu bersihkan sesi lokal.
+  /// - `allDevices = false` -> `POST /api/v1/auth/logout` (keluar di perangkat ini saja)
+  /// - `allDevices = true`  -> `POST /api/v1/auth/logout-all` (keluar di seluruh perangkat)
+  static Future<ApiResponse<dynamic>> logoutFromServer({
+    bool allDevices = false,
+  }) async {
+    final tokenToRevoke = ApiConfig.isAuthenticated ? ApiConfig.authToken : null;
     lastVerifyIsNewUser = false;
     lastVerifyProfileComplete = false;
     lastVerifyHasProfileCompleteFlag = false;
     ApiConfig.clearAuth();
+    if (tokenToRevoke != null && tokenToRevoke.isNotEmpty) {
+      return await revokeTokenOnServer(
+        token: tokenToRevoke,
+        allDevices: allDevices,
+      );
+    }
+    return ApiResponse.success(message: 'Sesi lokal dibersihkan.');
+  }
+
+  /// Logout wisatawan (kompatibilitas pemanggil sinkron lama) — langsung bersihkan sesi lokal
+  /// secara sinkron sambil tetap mencabut token di server secara asinkron.
+  static void logout() {
+    final tokenToRevoke = ApiConfig.isAuthenticated ? ApiConfig.authToken : null;
+    lastVerifyIsNewUser = false;
+    lastVerifyProfileComplete = false;
+    lastVerifyHasProfileCompleteFlag = false;
+    ApiConfig.clearAuth();
+    if (tokenToRevoke != null && tokenToRevoke.isNotEmpty) {
+      revokeTokenOnServer(token: tokenToRevoke, allDevices: false);
+    }
   }
 
   /// Ajukan penghapusan akun dengan masa tenggang 7 hari (`POST /api/v1/auth/delete-account`)
@@ -300,197 +358,11 @@ class ApiService {
   }
 
   // ============================================================================
-  // 6. MITRA NAGARI MINANGKABAU (BE-2 · PILAR 5)
+  // 6–9. MODUL DORMANT (MITRA/PARTNERS, ITINERARY, GROUP ROOM, & ESCROW)
+  // Dinonaktifkan sesuai kesepakatan DBML v2 26 tabel di backend/cmd/api/main.go
+  // agar tidak memicu request 404 ke server produksi. Dapat dipulihkan dari Git
+  // apabila modul terkait diaktifkan kembali di masa mendatang.
   // ============================================================================
-
-  /// Ambil katalog 5 kategori mitra nagari Minang dengan filter level pedas 0–5
-  static Future<ApiResponse<dynamic>> getPartners({
-    String? category, // Homestay Rumah Gadang, Kuliner Halal, Transport & Perahu, dll.
-    int? spicyLevel,  // 0-5
-    String? nagari,
-  }) async {
-    final params = <String, String>{};
-    if (category != null && category.isNotEmpty) params['category'] = category;
-    if (spicyLevel != null) params['spicy_level'] = spicyLevel.toString();
-    if (nagari != null && nagari.isNotEmpty) params['nagari'] = nagari;
-
-    return await ApiClient.get('/partners', queryParams: params);
-  }
-
-  /// Ambil detail spesifik mitra nagari berdasarkan ID
-  static Future<ApiResponse<dynamic>> getPartnerDetail(String partnerId) async {
-    return await ApiClient.get('/partners/$partnerId');
-  }
-
-  // ============================================================================
-  // 7. ITINERARY 7 HARI & AUTO-GENERATOR (BE-2 · PILAR 4)
-  // ============================================================================
-
-  /// Ambil daftar rencana perjalanan milik wisatawan
-  static Future<ApiResponse<dynamic>> getItineraries({String userId = 'usr-001'}) async {
-    return await ApiClient.get('/itineraries', queryParams: {'user_id': userId});
-  }
-
-  /// Ambil detail lengkap satu rencana perjalanan beserta rincian per jam
-  static Future<ApiResponse<dynamic>> getItineraryDetail(String itineraryId) async {
-    return await ApiClient.get('/itineraries/$itineraryId');
-  }
-
-  /// Buat rencana perjalanan otomatis cerdas berdasarkan preferensi rombongan
-  static Future<ApiResponse<dynamic>> generateAutoItinerary({
-    required int totalDays,
-    required String arrivalPoint, // BIM / Darat
-    required String groupProfile, // keluarga, petualang, budaya, kuliner
-    String userId = 'usr-001',
-  }) async {
-    return await ApiClient.post('/itineraries/generate', body: {
-      'total_days': totalDays,
-      'arrival_point': arrivalPoint,
-      'group_profile': groupProfile,
-      'user_id': userId,
-    });
-  }
-
-  /// Simpan atau perbarui rencana perjalanan
-  static Future<ApiResponse<dynamic>> saveItinerary(Map<String, dynamic> itinerary) async {
-    return await ApiClient.post('/itineraries/save', body: itinerary);
-  }
-
-  // ============================================================================
-  // 8. PRIVATE GROUP ROOM, VOTING & RADAR ROMBONGAN (BE-2 · PILAR 4)
-  // ============================================================================
-
-  /// Buat ruang rombongan baru via kode/link WhatsApp
-  static Future<ApiResponse<dynamic>> createGroupRoom({
-    required String title,
-    String leaderId = 'usr-001',
-    String? leaderPhone,
-    String? leaderName,
-  }) async {
-    return await ApiClient.post('/groups/create', body: {
-      'title': title,
-      'leader_id': leaderId,
-      'leader_phone': leaderPhone ?? '6281211112222',
-      'leader_name': leaderName ?? 'Leader Rombongan',
-    });
-  }
-
-  /// Ambil data ruang rombongan & daftar anggota berdasarkan kode ruang
-  static Future<ApiResponse<dynamic>> getGroupRoom(String roomCode) async {
-    return await ApiClient.get('/groups/$roomCode');
-  }
-
-  /// Gabung ke ruang rombongan yang dibagikan via link WhatsApp
-  static Future<ApiResponse<dynamic>> joinGroupRoom({
-    required String roomCode,
-    required String userId,
-    required String fullName,
-    required String phoneNumber,
-  }) async {
-    return await ApiClient.post('/groups/join', body: {
-      'room_code': roomCode,
-      'user_id': userId,
-      'full_name': fullName,
-      'phone_number': phoneNumber,
-    });
-  }
-
-  /// Lakukan voting live destinasi/homestay bersama rombongan
-  static Future<ApiResponse<dynamic>> submitGroupVote({
-    required String roomCode,
-    required String userId,
-    required String destinationId,
-    required String voteType, // upvote / downvote
-  }) async {
-    return await ApiClient.post('/groups/vote', body: {
-      'room_code': roomCode,
-      'user_id': userId,
-      'destination_id': destinationId,
-      'vote_type': voteType,
-    });
-  }
-
-  /// Ambil rekapitulasi hasil voting destinasi rombongan
-  static Future<ApiResponse<dynamic>> getGroupVotes(String roomCode) async {
-    return await ApiClient.get('/groups/$roomCode/votes');
-  }
-
-  /// Kirim sinyal ping lokasi GPS anggota rombongan (Radar Lapangan)
-  static Future<ApiResponse<dynamic>> pingGroupRadar({
-    required String roomCode,
-    required String userId,
-    required double latitude,
-    required double longitude,
-    required String memberName,
-  }) async {
-    return await ApiClient.post('/groups/radar/ping', body: {
-      'room_code': roomCode,
-      'user_id': userId,
-      'latitude': latitude,
-      'longitude': longitude,
-      'member_name': memberName,
-    });
-  }
-
-  /// Ambil feed radar posisi seluruh anggota rombongan
-  static Future<ApiResponse<dynamic>> getGroupRadar(String roomCode) async {
-    return await ApiClient.get('/groups/$roomCode/radar');
-  }
-
-  // ============================================================================
-  // 9. ESCROW, QUICK BOOKING & E-TICKET QR (BE-2 · PILAR 5)
-  // ============================================================================
-
-  /// Buat pemesanan baru (dana ditahan di Escrow Rekening Bersama)
-  static Future<ApiResponse<dynamic>> createBooking({
-    required String partnerId,
-    String userId = 'usr-001',
-    required double totalAmount,
-    String currency = 'IDR', // IDR / MYR
-  }) async {
-    return await ApiClient.post('/escrow/bookings', body: {
-      'partner_id': partnerId,
-      'user_id': userId,
-      'total_amount': totalAmount,
-      'currency': currency,
-    });
-  }
-
-  /// Buat pemesanan baru dari payload Map/Json
-  static Future<ApiResponse<dynamic>> createBookingFromMap(Map<String, dynamic> payload) async {
-    return await ApiClient.post('/escrow/bookings', body: payload);
-  }
-
-  /// Ambil string kode QR E-Ticket resmi setelah dikonfirmasi mitra
-  static Future<ApiResponse<dynamic>> getTicketQR(String bookingId) async {
-    return await ApiClient.get('/bookings/$bookingId/ticket-qr');
-  }
-
-  /// Pindai QR tiket oleh Mitra Nagari saat tamu tiba untuk mencairkan saldo Escrow
-  static Future<ApiResponse<dynamic>> scanRedeemEscrow({
-    required String qrCodeTicket,
-    required String partnerId,
-  }) async {
-    return await ApiClient.post('/escrow/scan-redeem', body: {
-      'qr_code_ticket': qrCodeTicket,
-      'partner_id': partnerId,
-    });
-  }
-
-  /// Simulasi balasan WhatsApp Mitra: '1' untuk Terima atau '0' untuk Tolak
-  static Future<ApiResponse<dynamic>> simulateWaWebhook({
-    required String bookingId,
-    required String partnerPhone,
-    required String action, // "1" = Terima & Terbitkan QR, "0" = Tolak & Refund
-    String currency = 'IDR',
-  }) async {
-    return await ApiClient.post('/bookings/wa-webhook', body: {
-      'booking_id': bookingId,
-      'partner_phone': partnerPhone,
-      'action': action,
-      'currency': currency,
-    });
-  }
 
   // ============================================================================
   // 10. KOMUNITAS & SHARED TRIPS (BE-2 · PILAR 6)
@@ -1331,15 +1203,25 @@ class ApiService {
         ? userName.trim()
         : ApiConfig.currentUserName;
 
+    final safeComment = InputSecurity.sanitizeMultilineText(
+      reviewComment,
+      maxLength: 1500,
+    );
+    final safeTags = tags
+        .map((t) => InputSecurity.sanitizePlainText(t, maxLength: 40))
+        .where((t) => t.isNotEmpty)
+        .toList();
+
     return await ApiClient.post(
       '/destinations/$cleanId/reviews',
       body: {
         'user_id': uid,
-        if (resolvedName.isNotEmpty) 'user_name': resolvedName,
-        'rating': rating,
-        'review_comment': reviewComment,
+        if (resolvedName.isNotEmpty)
+          'user_name': InputSecurity.sanitizePlainText(resolvedName, maxLength: 100),
+        'rating': rating.clamp(1, 5),
+        'review_comment': safeComment,
         if (photoUrl != null && photoUrl.trim().isNotEmpty) 'photo_url': photoUrl.trim(),
-        if (tags.isNotEmpty) 'tags': tags,
+        if (safeTags.isNotEmpty) 'tags': safeTags,
       },
     );
   }

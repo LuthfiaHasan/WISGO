@@ -15,9 +15,14 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { Destination, PanoramaScene } from '../types/contract';
-import { deleteDestinationScene, saveDestinationScene } from '../services/api';
+import {
+  deleteDestinationScene,
+  fetchDestinationScenes360,
+  saveDestinationScene,
+} from '../services/api';
 import { ImageDropzone } from '../components/ImageDropzone';
 import { wisgoConfirm } from '../components/ui/WisgoDialogHost';
+import { sanitizePlainText } from '../utils/inputSecurity';
 
 interface Studio360PageProps {
   destinations: Destination[];
@@ -44,6 +49,23 @@ export const Studio360Page: React.FC<Studio360PageProps> = ({
   useEffect(() => {
     if (initialDestId) setSelectedDestId(initialDestId);
   }, [initialDestId]);
+
+  // Tarik daftar scene 360° terbaru dari server setiap kali destinasi aktif diganti
+  const onUpdateDestinationsRef = useRef(onUpdateDestinations);
+  onUpdateDestinationsRef.current = onUpdateDestinations;
+
+  useEffect(() => {
+    if (!selectedDestId) return;
+    let cancelled = false;
+    void fetchDestinationScenes360(selectedDestId).then((res) => {
+      if (!cancelled && res.syncedRemote) {
+        onUpdateDestinationsRef.current(res.destinations);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedDestId]);
 
   const selectedDestination = useMemo(
     () => destinations.find((d) => d.id === selectedDestId) || destinations[0],
@@ -182,22 +204,29 @@ export const Studio360Page: React.FC<Studio360PageProps> = ({
 
   const handleSaveDefaultCamera = async () => {
     if (!selectedDestination || !activeScene) return;
-    const updated = await saveDestinationScene(selectedDestination.id, {
+    const result = await saveDestinationScene(selectedDestination.id, {
       ...activeScene,
       initial_yaw: Math.round(cameraYaw),
       initial_pitch: Math.round(cameraPitch),
     });
-    onUpdateDestinations(updated);
+    if (result.errorMessage) {
+      showToast(result.errorMessage, 'error');
+      return;
+    }
+    onUpdateDestinations(result.destinations);
     showToast(
-      `Sudut pandang default tersimpan: Yaw ${Math.round(cameraYaw)}°, Pitch ${Math.round(cameraPitch)}°.`,
-      'success'
+      result.syncedRemote
+        ? `Sudut pandang default tersimpan ke server: Yaw ${Math.round(cameraYaw)}°, Pitch ${Math.round(cameraPitch)}°.`
+        : `Sudut pandang default disimpan sementara di perangkat (server luring): Yaw ${Math.round(cameraYaw)}°, Pitch ${Math.round(cameraPitch)}°.`,
+      result.syncedRemote ? 'success' : 'warning'
     );
   };
 
   const handleSaveSceneSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedDestination) return;
-    if (!sceneTitle.trim()) {
+    const cleanTitle = sanitizePlainText(sceneTitle, 160);
+    if (!cleanTitle) {
       showToast('Judul scene panorama wajib diisi.', 'warning');
       return;
     }
@@ -205,7 +234,7 @@ export const Studio360Page: React.FC<Studio360PageProps> = ({
     const nextScene: PanoramaScene = {
       id: editingScene ? editingScene.id : `scn-${Date.now().toString(36)}`,
       destination_id: selectedDestination.id,
-      title: sceneTitle.trim(),
+      title: cleanTitle,
       scene_type: sceneType,
       view_mode: 'photo_panorama',
       image_resolution: '4K Equirectangular Panorama',
@@ -217,16 +246,27 @@ export const Studio360Page: React.FC<Studio360PageProps> = ({
       created_at: editingScene?.created_at || new Date().toISOString(),
     };
 
-    const updated = await saveDestinationScene(selectedDestination.id, nextScene);
-    onUpdateDestinations(updated);
-    setSelectedSceneId(nextScene.id);
+    const result = await saveDestinationScene(selectedDestination.id, nextScene);
+    if (result.errorMessage) {
+      showToast(result.errorMessage, 'error');
+      return;
+    }
+    onUpdateDestinations(result.destinations);
+    setSelectedSceneId(result.savedScene.id);
     setIsSceneModalOpen(false);
-    showToast(
-      editingScene
-        ? `Scene "${nextScene.title}" berhasil diperbarui.`
-        : `Scene Pure Panorama 360° "${nextScene.title}" berhasil ditambahkan.`,
-      'success'
-    );
+    if (result.syncedRemote) {
+      showToast(
+        editingScene
+          ? `Scene "${result.savedScene.title}" berhasil diperbarui di server.`
+          : `Scene Pure Panorama 360° "${result.savedScene.title}" berhasil disimpan ke server.`,
+        'success'
+      );
+    } else {
+      showToast(
+        `Scene "${result.savedScene.title}" disimpan sementara di perangkat (server sedang luring).`,
+        'warning'
+      );
+    }
   };
 
   const handleDeleteScene = async (scene: PanoramaScene) => {
@@ -238,20 +278,29 @@ export const Studio360Page: React.FC<Studio360PageProps> = ({
       tone: 'danger',
     });
     if (!confirmed) return;
-    const updated = await deleteDestinationScene(selectedDestination.id, scene.id);
-    onUpdateDestinations(updated);
-    showToast(`Scene "${scene.title}" berhasil dihapus.`, 'info');
+    const result = await deleteDestinationScene(selectedDestination.id, scene.id);
+    if (result.errorMessage) {
+      showToast(result.errorMessage, 'error');
+      return;
+    }
+    onUpdateDestinations(result.destinations);
+    showToast(
+      result.syncedRemote
+        ? `Scene "${scene.title}" berhasil dihapus dari server.`
+        : `Scene "${scene.title}" dihapus dari cache lokal (server sedang luring).`,
+      result.syncedRemote ? 'info' : 'warning'
+    );
   };
 
   return (
     <div className="space-y-6">
-      <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-xl lg:text-2xl font-extrabold text-[#1B1F1A]">
-            Studio Panorama 360° (Bersih Tanpa Pin)
+      <header className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3.5">
+        <div className="min-w-0 space-y-1">
+          <h1 className="text-xl lg:text-2xl font-extrabold text-[#1B1F1A] tracking-tight leading-tight">
+            Studio Panorama 360°
           </h1>
-          <p className="text-xs text-[#4A5248] mt-0.5">
-            Kelola foto panorama equirectangular 360° (Aerial &amp; Ground) untuk seluruh destinasi wisata Sumatera Barat.
+          <p className="text-xs text-[#4A5248] leading-relaxed">
+            Kelola foto panorama equirectangular 360° (Aerial &amp; Ground) untuk seluruh destinasi wisata.
           </p>
         </div>
 

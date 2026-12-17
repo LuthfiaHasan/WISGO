@@ -3909,5 +3909,104 @@ func TestETicketEndToEnd_PaymentIDBookingCodeRedeemAndRefundHistory(t *testing.T
 	}
 }
 
+func TestOpenTripPayment_OverlappingTripGuardOptionB(t *testing.T) {
+	r, h := setupTestRouter()
+
+	createAndApprove := func(hostID, title, depISO, duration string) string {
+		body, _ := json.Marshal(CreateSharedTripRequest{
+			UserID:           hostID,
+			Title:            title,
+			DestinationRoute: "Lembah Harau",
+			DepartureDate:    depISO,
+			Duration:         duration,
+			AvailableSeats:   5,
+			CostPerPerson:    100000,
+			ContactWA:        "6281200000001",
+		})
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/community/shared-trips", bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		if w.Code != http.StatusCreated {
+			t.Fatalf("create trip %s failed: %d %s", title, w.Code, w.Body.String())
+		}
+		var resp common.ResponseStandar
+		_ = json.Unmarshal(w.Body.Bytes(), &resp)
+		id := resp.Data.(map[string]interface{})["trip"].(map[string]interface{})["id"].(string)
+		if _, _, err := h.service.VerifyOpenTrip(id, VerifyOpenTripRequest{Action: "approve", AdminID: "adm-1"}); err != nil {
+			t.Fatalf("approve %s failed: %v", id, err)
+		}
+		return id
+	}
+
+	// Trip A: 20 Des 2026 06:00 WIB (= 19 Des 23:00Z), 2 Hari 1 Malam (20-21 Des WIB)
+	tripA := createAndApprove("usr-host-a", "Trip Harau 2D1N", "2026-12-20T06:00:00+07:00", "2 Hari 1 Malam")
+	// Trip B: 20 Des 2026 09:00 WIB (= 20 Des 02:00Z), 1 Hari (bentrok WIB meski beda tanggal UTC!)
+	tripB := createAndApprove("usr-host-b", "Trip Mandeh Pagi", "2026-12-20T09:00:00+07:00", "1 Hari")
+	// Trip C: 21 Des 2026 08:00 WIB (bentrok hari ke-2 dari Trip A!)
+	tripC := createAndApprove("usr-host-c", "Trip Maninjau", "2026-12-21T08:00:00+07:00", "1 Hari")
+	// Trip D: 25 Des 2026 08:00 WIB (tidak bentrok -> harus diizinkan)
+	tripD := createAndApprove("usr-host-d", "Trip Natal Bukittinggi", "2026-12-25T08:00:00+07:00", "1 Hari")
+
+	seats := 1
+	createPay := func(tripID, userID string) *httptest.ResponseRecorder {
+		body, _ := json.Marshal(CreateOpenTripPaymentRequest{
+			UserID:           userID,
+			FullName:         "Peserta Uji",
+			PhoneNumber:      "6281234567890",
+			EmergencyContact: "Ibu (081298765432)",
+			Seats:            &seats,
+			PaymentMethod:    PaymentMethodQRIS,
+		})
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/community/shared-trips/"+tripID+"/payments", bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		return w
+	}
+	confirmPay := func(tripID, payID, userID string) *httptest.ResponseRecorder {
+		body, _ := json.Marshal(ConfirmOpenTripPaymentRequest{UserID: userID})
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/community/shared-trips/"+tripID+"/payments/"+payID+"/confirm", bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		return w
+	}
+
+	// 1. Race condition: buka 2 PENDING paralel (Trip A & Trip B), konfirmasi Trip A -> sukses, lalu konfirmasi Trip B -> 409 Conflict!
+	wA := createPay(tripA, "usr-p-overlap")
+	wB := createPay(tripB, "usr-p-overlap")
+	if wA.Code != http.StatusCreated || wB.Code != http.StatusCreated {
+		t.Fatalf("Expected both initial PENDING checkouts 201, got A=%d B=%d", wA.Code, wB.Code)
+	}
+	var respA, respB common.ResponseStandar
+	_ = json.Unmarshal(wA.Body.Bytes(), &respA)
+	_ = json.Unmarshal(wB.Body.Bytes(), &respB)
+	payIDA := respA.Data.(map[string]interface{})["payment"].(map[string]interface{})["id"].(string)
+	payIDB := respB.Data.(map[string]interface{})["payment"].(map[string]interface{})["id"].(string)
+
+	if cw := confirmPay(tripA, payIDA, "usr-p-overlap"); cw.Code != http.StatusOK {
+		t.Fatalf("Expected Trip A confirm 200, got %d: %s", cw.Code, cw.Body.String())
+	}
+	if cw := confirmPay(tripB, payIDB, "usr-p-overlap"); cw.Code != http.StatusConflict || !strings.Contains(cw.Body.String(), "Trip Harau 2D1N") {
+		t.Fatalf("Expected 409 Conflict on parallel Trip B confirm naming Trip Harau 2D1N, got %d: %s", cw.Code, cw.Body.String())
+	}
+
+	// 2. Multi-day overlap: daftar Trip C (21 Des) saat punya Trip A (20-21 Des) -> 409 Conflict
+	if wC := createPay(tripC, "usr-p-overlap"); wC.Code != http.StatusConflict || !strings.Contains(wC.Body.String(), "Trip Harau 2D1N") {
+		t.Fatalf("Expected 409 Conflict on multi-day Trip C, got %d: %s", wC.Code, wC.Body.String())
+	}
+
+	// 3. Tanggal berbeda: daftar Trip D (25 Des) -> 201 Created (diizinkan!)
+	if wD := createPay(tripD, "usr-p-overlap"); wD.Code != http.StatusCreated {
+		t.Fatalf("Expected 201 Created for non-overlapping Trip D, got %d: %s", wD.Code, wD.Body.String())
+	}
+
+	// 4. Opsi B: Host Trip A (usr-host-a) mencoba daftar sebagai peserta di Trip B (tanggal bentrok) -> 409 Conflict!
+	if wHost := createPay(tripB, "usr-host-a"); wHost.Code != http.StatusConflict || !strings.Contains(wHost.Body.String(), "Host penyelenggara") {
+		t.Fatalf("Expected 409 Conflict when approved Host joins overlapping trip, got %d: %s", wHost.Code, wHost.Body.String())
+	}
+}
+
 
 

@@ -23,7 +23,6 @@ import {
   MessageSquare,
   Pin,
   RefreshCw,
-  FileText,
   Eye,
 } from 'lucide-react';
 import {
@@ -32,8 +31,9 @@ import {
   buildGoogleMapsUrl,
 } from '../utils/formatters';
 import { StatusBadge, TabCountBadge } from './ui/StatusBadge';
-import { ModalShell } from './ui/ModalShell';
 import { wisgoConfirm } from './ui/WisgoDialogHost';
+import { ProtectedKycPreview } from './tripgo/ProtectedKycPreview';
+import { OrganizerKycModal } from './tripgo/OrganizerKycModal';
 import {
   Destination,
   EscrowStatus,
@@ -54,7 +54,6 @@ import {
 import {
   fetchAdminOpenTripPaymentsWithBridge,
   fetchAdminOpenTripsWithBridge,
-  fetchProtectedKycImageBlobUrl,
   fetchTripChatMessagesWithBridge,
   purgeExpiredTripChatsWithBridge,
   verifyAdminOpenTripWithBridge,
@@ -78,72 +77,6 @@ type TripGoModuleSubTab =
   | 'organizers_verification'
   | 'transactions_recap'
   | 'packing_templates';
-
-const ProtectedKycPreview: React.FC<{
-  url?: string;
-  alt: string;
-  className?: string;
-  onError?: () => void;
-}> = ({ url, alt, className = 'w-full max-h-64 object-contain bg-white', onError }) => {
-  const [resolvedSrc, setResolvedSrc] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [failed, setFailed] = useState(false);
-
-  useEffect(() => {
-    let active = true;
-    let objectUrlToRevoke: string | null = null;
-    setResolvedSrc(null);
-    setFailed(false);
-    if (!url || !url.trim()) {
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    fetchProtectedKycImageBlobUrl(url)
-      .then((blobOrUrl) => {
-        if (!active) {
-          if (blobOrUrl && blobOrUrl.startsWith('blob:')) URL.revokeObjectURL(blobOrUrl);
-          return;
-        }
-        if (!blobOrUrl) {
-          setFailed(true);
-          onError?.();
-          return;
-        }
-        if (blobOrUrl.startsWith('blob:')) objectUrlToRevoke = blobOrUrl;
-        setResolvedSrc(blobOrUrl);
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-      if (objectUrlToRevoke) URL.revokeObjectURL(objectUrlToRevoke);
-    };
-  }, [url]);
-
-  if (loading) {
-    return (
-      <div className="py-6 text-center text-[11px] font-semibold text-[#5A655A]">
-        Memuat pratinjau dokumen terenkripsi...
-      </div>
-    );
-  }
-  if (failed || !resolvedSrc) {
-    return null;
-  }
-  return (
-    <img
-      src={resolvedSrc}
-      alt={alt}
-      onError={() => {
-        setFailed(true);
-        onError?.();
-      }}
-      className={className}
-    />
-  );
-};
 
 export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
   destinations,
@@ -2515,373 +2448,17 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
       )}
 
       {/* MODAL VERIFIKASI KYC PENYELENGGARA (2-KOLOM TERSTRUKTUR + 3 SLOT BERKAS JELAS) */}
-      {selectedOrganizerFor7Points && (() => {
-        const org = selectedOrganizerFor7Points;
-        const docItems: Array<{
-          key: 'ktp' | 'sk' | 'cert';
-          stepLabel: string;
-          shortTitle: string;
-          fullTitle: string;
-          requirement: string;
-          url?: string;
-        }> = [
-          {
-            key: 'ktp',
-            stepLabel: 'Berkas 1 · Wajib',
-            shortTitle: 'e-KTP Asli',
-            fullTitle: 'Dokumen e-KTP Dukcapil (≤250 KB)',
-            requirement: 'Wajib diunggah seluruh penyelenggara Trip Go',
-            url: org.doc_ktp_url,
-          },
-          {
-            key: 'sk',
-            stepLabel: 'Berkas 2 · Legalitas',
-            shortTitle: 'SK Pokdarwis',
-            fullTitle: 'SK Pokdarwis / Rekomendasi Nagari',
-            requirement: 'Bukti naungan resmi komunitas atau asosiasi lokal',
-            url: org.doc_sk_pokdarwis_url,
-          },
-          {
-            key: 'cert',
-            stepLabel: 'Berkas 3 · Kompetensi',
-            shortTitle: 'Sertifikat HPI/BNSP',
-            fullTitle: 'Sertifikat Pemandu HPI / BNSP / BST',
-            requirement: 'Wajib untuk jalur berat (hard) & wisata bahari',
-            url: org.doc_guide_cert_url,
-          },
-        ];
-        const activeDoc = docItems.find((d) => d.key === kycPreviewDoc) || docItems[0];
-        const uploadedDocsCount = docItems.filter((d) => Boolean(d.url)).length;
-        const missingDocNames = docItems.filter((d) => !d.url).map((d) => d.shortTitle);
-
-        const publicCriteria = [
-          {
-            no: 1,
-            title: 'Lisensi Kepemanduan HPI / Pokdarwis',
-            value: org.license_number || 'Belum ada nomor lisensi terverifikasi',
-          },
-          {
-            no: 2,
-            title: 'Sertifikasi Kompetensi & P3K BNSP',
-            value: org.special_competency || 'Belum melampirkan sertifikasi kompetensi',
-          },
-          {
-            no: 3,
-            title: 'Rating & Rekam Jejak Trip Go Selesai',
-            value: `Rating ${org.rating || 4.95} ★ · ${org.completed_trips || 0} Perjalanan Selesai`,
-          },
-          {
-            no: 4,
-            title: 'Media Sosial & Jam Terbang Lapangan',
-            value: `${org.social_media || '-'} · ${org.experience_years || '-'}`,
-          },
-          {
-            no: 5,
-            title: 'Perlindungan Rekening Penampung (Escrow)',
-            value:
-              org.escrow_protection_note ||
-              'Dana peserta ditahan di Rekening Escrow WISGO dan diteruskan setelah perjalanan tuntas tanpa insiden.',
-          },
-        ];
-
-        return (
-          <ModalShell
-            isOpen={true}
-            onClose={() => setSelectedOrganizerFor7Points(null)}
-            headerTone="forest"
-            maxWidthClass="max-w-4xl"
-            title={org.name}
-            subtitle={`${org.agency_name} · Kontak Internal: +${org.phone_number}`}
-            badge={
-              <>
-                <StatusBadge
-                  tone={
-                    org.status === 'Terverifikasi'
-                      ? 'success'
-                      : org.status === 'Menunggu'
-                        ? 'warning'
-                        : 'danger'
-                  }
-                >
-                  {org.status}
-                </StatusBadge>
-                <span className="text-[10px] font-bold uppercase tracking-wider text-white/80">
-                  Pemeriksaan Berkas KYC ({uploadedDocsCount}/3 Dokumen)
-                </span>
-              </>
-            }
-            footer={
-              <div className="w-full flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                {org.status === 'Menunggu' ? (
-                  <input
-                    type="text"
-                    value={kycRejectionNote}
-                    onChange={(e) => setKycRejectionNote(e.target.value)}
-                    placeholder="Catatan penolakan atau permintaan kelengkapan berkas (opsional)..."
-                    className="flex-1 min-h-[38px] px-3 py-1.5 rounded-xl bg-[#F6F3EC] border border-[#234B24]/15 text-xs text-[#1B1F1A]"
-                  />
-                ) : (
-                  <span className="text-xs text-[#4A5248]">
-                    Status saat ini: <strong className="text-[#1B1F1A]">{org.status}</strong> ·{' '}
-                    {uploadedDocsCount}/3 berkas terunggah
-                  </span>
-                )}
-                <div className="flex items-center justify-end gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => setSelectedOrganizerFor7Points(null)}
-                    className="px-4 py-2 rounded-xl bg-[#F6F3EC] hover:bg-[#234B24]/10 text-[#1B1F1A] text-xs font-bold transition whitespace-nowrap"
-                  >
-                    Tutup
-                  </button>
-                  {org.status !== 'Ditolak' && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        handleUpdateOrganizerStatus(org.id, 'Ditolak', kycRejectionNote);
-                        setSelectedOrganizerFor7Points(null);
-                      }}
-                      className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold transition whitespace-nowrap"
-                    >
-                      Tolak
-                    </button>
-                  )}
-                  {org.status !== 'Terverifikasi' && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        handleUpdateOrganizerStatus(org.id, 'Terverifikasi');
-                        setSelectedOrganizerFor7Points(null);
-                      }}
-                      className="px-5 py-2 rounded-xl bg-[#234B24] hover:bg-[#1B3B1C] text-white text-xs font-bold transition whitespace-nowrap shadow-xs"
-                    >
-                      Setujui Penyelenggara
-                    </button>
-                  )}
-                </div>
-              </div>
-            }
-          >
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 text-xs items-start">
-              {/* KOLOM KIRI: PEMERIKSA 3 BERKAS LEGALITAS (SEJAJAR & TIDAK AMBIGU) */}
-              <section className="lg:col-span-7 bg-white rounded-2xl p-4 sm:p-5 border border-[#234B24]/12 space-y-4">
-                <div className="flex items-center justify-between gap-2 flex-wrap border-b border-[#234B24]/8 pb-3">
-                  <div>
-                    <span className="text-[10px] font-extrabold uppercase tracking-wider text-amber-800 block">
-                      Seksi 1 · Rahasia Internal Admin
-                    </span>
-                    <h4 className="text-sm font-extrabold text-[#1B1F1A]">
-                      Berkas Legalitas Penyelenggara
-                    </h4>
-                  </div>
-                  <StatusBadge tone={uploadedDocsCount === 3 ? 'success' : 'warning'}>
-                    {uploadedDocsCount}/3 Berkas Terunggah
-                  </StatusBadge>
-                </div>
-
-                {/* 3 Kartu Pemilih Berkas — Selalu Tampil Ketiganya */}
-                <div className="grid grid-cols-3 gap-2" role="tablist" aria-label="Pilih berkas legalitas">
-                  {docItems.map((doc) => {
-                    const isSelected = kycPreviewDoc === doc.key;
-                    const hasFile = Boolean(doc.url);
-                    return (
-                      <button
-                        key={doc.key}
-                        type="button"
-                        role="tab"
-                        aria-selected={isSelected}
-                        onClick={() => {
-                          setKycPreviewDoc(doc.key);
-                          setKycImgError(false);
-                        }}
-                        className={`p-2.5 rounded-xl border text-left transition space-y-1 ${
-                          isSelected
-                            ? 'bg-[#234B24] text-white border-[#234B24] shadow-xs'
-                            : 'bg-[#F6F3EC] text-[#1B1F1A] border-[#CFD8BE] hover:border-[#234B24]/40'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-1">
-                          <span
-                            className={`text-[9px] font-bold uppercase tracking-wide ${
-                              isSelected ? 'text-white/75' : 'text-[#4A5248]'
-                            }`}
-                          >
-                            {doc.stepLabel.split(' · ')[0]}
-                          </span>
-                          <span
-                            className={`px-1.5 py-0.5 rounded text-[9px] font-extrabold ${
-                              hasFile
-                                ? isSelected
-                                  ? 'bg-white/20 text-white'
-                                  : 'bg-[#1E9E5A]/15 text-[#166534]'
-                                : isSelected
-                                  ? 'bg-amber-400/25 text-amber-100'
-                                  : 'bg-amber-100 text-amber-800'
-                            }`}
-                          >
-                            {hasFile ? 'Ada' : 'Kosong'}
-                          </span>
-                        </div>
-                        <div className="font-extrabold text-[11px] truncate">{doc.shortTitle}</div>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {/* Header Metadata Berkas Aktif + Tombol Buka Penuh */}
-                <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE]">
-                  <div className="min-w-0">
-                    <div className="font-bold text-[#1B1F1A] truncate">{activeDoc.fullTitle}</div>
-                    <div className="text-[11px] text-[#4A5248] truncate">{activeDoc.requirement}</div>
-                  </div>
-                  {activeDoc.url ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        void fetchProtectedKycImageBlobUrl(activeDoc.url).then((resolved) => {
-                          const targetUrl = resolved || activeDoc.url;
-                          if (targetUrl) {
-                            window.open(targetUrl, '_blank', 'noopener,noreferrer');
-                          }
-                        });
-                      }}
-                      className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-[#234B24]/5 border border-[#234B24]/20 text-[#234B24] text-[11px] font-bold inline-flex items-center gap-1 shrink-0 transition"
-                    >
-                      <ExternalLink className="w-3 h-3" />
-                      <span>Buka Penuh</span>
-                    </button>
-                  ) : (
-                    <span className="px-2.5 py-1 rounded-lg bg-amber-100 text-amber-800 text-[10px] font-bold shrink-0">
-                      Belum Diunggah
-                    </span>
-                  )}
-                </div>
-
-                {/* Kanvas Pratinjau Visual Dokumen (Mendukung Berkas KYC Terenkripsi BE-2) */}
-                <div className="rounded-2xl overflow-hidden border border-[#234B24]/15 bg-[#F6F3EC]/60 h-[260px] sm:h-[300px] flex items-center justify-center">
-                  {activeDoc.url && !kycImgError ? (
-                    <ProtectedKycPreview
-                      url={activeDoc.url}
-                      alt={activeDoc.fullTitle}
-                      onError={() => setKycImgError(true)}
-                      className="w-full h-full object-contain bg-white p-2"
-                    />
-                  ) : (
-                    <div className="p-6 text-center space-y-2 max-w-xs">
-                      <div className="w-11 h-11 rounded-2xl bg-white border border-[#CFD8BE] flex items-center justify-center mx-auto">
-                        <FileText className="w-5 h-5 text-[#4A5248]" />
-                      </div>
-                      <p className="text-xs font-extrabold text-[#1B1F1A]">{activeDoc.fullTitle}</p>
-                      <p className="text-[11px] text-[#4A5248] leading-relaxed">
-                        {activeDoc.url
-                          ? 'Pratinjau gambar tidak dapat dimuat langsung di browser. Gunakan tombol "Buka Penuh" di atas untuk memeriksa berkas asli.'
-                          : 'Penyelenggara belum mengunggah berkas ini. Admin dapat meminta kelengkapan sebelum menyetujui.'}
-                      </p>
-                    </div>
-                  )}
-                </div>
-
-                {/* Catatan Pemeriksaan / Kelengkapan KYC */}
-                {org.notes && (
-                  <div className="p-3 rounded-xl bg-[#F6F3EC]/70 border border-[#CFD8BE] flex items-start gap-2.5">
-                    <AlertCircle className="w-4 h-4 text-[#234B24] shrink-0 mt-0.5" />
-                    <div className="min-w-0">
-                      <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#234B24] block">
-                        Catatan Pemeriksaan Berkas
-                      </span>
-                      <p className="text-[11px] text-[#4A5248] mt-0.5 leading-relaxed">
-                        {org.notes}
-                      </p>
-                    </div>
-                  </div>
-                )}
-              </section>
-
-              {/* KOLOM KANAN: RINGKASAN KELAYAKAN INTERNAL + 5 PROFIL PUBLIK */}
-              <div className="lg:col-span-5 space-y-4">
-                {/* Ringkasan Status Validasi (Jujur sesuai status sebenarnya) */}
-                <section className="bg-white rounded-2xl p-4 border border-[#234B24]/12 space-y-3">
-                  <div className="flex items-center justify-between gap-2 border-b border-[#234B24]/8 pb-2.5">
-                    <h4 className="text-xs font-extrabold uppercase tracking-wider text-[#234B24]">
-                      Ringkasan Kelayakan KYC
-                    </h4>
-                    <span className="text-[10px] font-bold text-[#4A5248]">
-                      Khusus Admin
-                    </span>
-                  </div>
-
-                  <div className="space-y-2">
-                    <div className="p-2.5 rounded-xl bg-[#F6F3EC] border border-[#234B24]/10 flex items-start gap-2.5">
-                      {org.doc_ktp_url && org.status === 'Terverifikasi' ? (
-                        <CheckCircle2 className="w-4 h-4 text-[#1E9E5A] shrink-0 mt-0.5" />
-                      ) : (
-                        <Clock className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-                      )}
-                      <div className="min-w-0">
-                        <strong className="text-[#1B1F1A] block">Identitas e-KTP</strong>
-                        <span className="text-[11px] text-[#4A5248] block">
-                          {org.doc_ktp_url
-                            ? org.status === 'Terverifikasi'
-                              ? org.ktp_status || 'e-KTP terverifikasi admin'
-                              : 'Berkas e-KTP terunggah — menunggu verifikasi admin'
-                            : 'Berkas e-KTP belum diunggah'}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="p-2.5 rounded-xl bg-[#F6F3EC] border border-[#234B24]/10 flex items-start gap-2.5">
-                      {missingDocNames.length === 0 ? (
-                        <CheckCircle2 className="w-4 h-4 text-[#1E9E5A] shrink-0 mt-0.5" />
-                      ) : (
-                        <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-                      )}
-                      <div className="min-w-0">
-                        <strong className="text-[#1B1F1A] block">Kelengkapan Lampiran</strong>
-                        <span className="text-[11px] text-[#4A5248] block">
-                          {missingDocNames.length === 0
-                            ? 'Semua berkas (e-KTP, SK, Sertifikat) telah diunggah.'
-                            : `Belum melampirkan: ${missingDocNames.join(' & ')}.`}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                </section>
-
-                {/* SEKSI 2: 5 INFORMASI PROFIL PUBLIK */}
-                <section className="bg-white rounded-2xl p-4 border border-[#234B24]/12 space-y-2.5">
-                  <div className="flex items-center justify-between gap-2 border-b border-[#234B24]/8 pb-2.5">
-                    <div>
-                      <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#234B24] block">
-                        Seksi 2 · Profil Publik Wisatawan
-                      </span>
-                      <h4 className="text-xs font-extrabold text-[#1B1F1A]">
-                        5 Informasi Profil Penyelenggara
-                      </h4>
-                    </div>
-                    <StatusBadge tone="brand">5 Poin</StatusBadge>
-                  </div>
-
-                  <ol className="divide-y divide-[#234B24]/8">
-                    {publicCriteria.map((item) => (
-                      <li key={item.no} className="py-2 flex items-start gap-2.5">
-                        <span className="w-5 h-5 rounded-full bg-[#234B24]/10 text-[#234B24] text-[10px] font-extrabold flex items-center justify-center shrink-0 mt-0.5">
-                          {item.no}
-                        </span>
-                        <div className="min-w-0">
-                          <strong className="text-[#1B1F1A] text-[11px] block">{item.title}</strong>
-                          <span className="text-[#4A5248] text-[11px] leading-snug block mt-0.5">
-                            {item.value}
-                          </span>
-                        </div>
-                      </li>
-                    ))}
-                  </ol>
-                </section>
-              </div>
-            </div>
-          </ModalShell>
-        );
-      })()}
+      <OrganizerKycModal
+        organizer={selectedOrganizerFor7Points}
+        activeDocKey={kycPreviewDoc}
+        imgError={kycImgError}
+        rejectionNote={kycRejectionNote}
+        onSelectDocKey={setKycPreviewDoc}
+        onImgError={setKycImgError}
+        onChangeRejectionNote={setKycRejectionNote}
+        onClose={() => setSelectedOrganizerFor7Points(null)}
+        onUpdateStatus={handleUpdateOrganizerStatus}
+      />
 
       {/* MODAL VERIFIKASI PENGAJUAN OPEN TRIP BARU (WIZARD 3-LANGKAH PENYELENGGARA origin/dev 5ca362c) */}
       {reviewingTrip && (

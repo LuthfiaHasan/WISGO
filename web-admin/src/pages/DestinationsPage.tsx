@@ -80,6 +80,8 @@ import { MinangDictionarySubTab } from '../components/MinangDictionarySubTab';
 import { UgcSubmissionsSubTab } from '../components/UgcSubmissionsSubTab';
 import { TouristReviewsSubTab } from '../components/TouristReviewsSubTab';
 import { DestinationSubTabTarget } from '../components/AdminNotificationBell';
+import { DestinationDetailModal } from '../components/destinations/DestinationDetailModal';
+import { DestinationDeleteDialog } from '../components/destinations/DestinationDeleteDialog';
 
 interface DestinationsPageProps {
   destinations: Destination[];
@@ -273,8 +275,6 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
   };
 
   const editorDialogRef = useRef<HTMLDialogElement>(null);
-  const detailDialogRef = useRef<HTMLDialogElement>(null);
-  const deleteDialogRef = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
     let active = true;
@@ -305,20 +305,6 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
     if (editingDest && !dialog.open) dialog.showModal();
     else if (!editingDest && dialog.open) dialog.close();
   }, [editingDest]);
-
-  useEffect(() => {
-    const dialog = detailDialogRef.current;
-    if (!dialog) return;
-    if (viewingDest && !dialog.open) dialog.showModal();
-    else if (!viewingDest && dialog.open) dialog.close();
-  }, [viewingDest]);
-
-  useEffect(() => {
-    const dialog = deleteDialogRef.current;
-    if (!dialog) return;
-    if (deletingDest && !dialog.open) dialog.showModal();
-    else if (!deletingDest && dialog.open) dialog.close();
-  }, [deletingDest]);
 
   const handleSortClick = (col: SortColumn, label: string) => {
     let nextDir: SortDirection = 'ascending';
@@ -1043,28 +1029,28 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
 
   return (
     <div className="space-y-6 no-print">
-      <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-xl lg:text-2xl font-extrabold text-[#1B1F1A] tracking-tight">
-            Manajemen Destinasi Wisata &amp; Kesiapan Medan
+      <header className="flex flex-col 2xl:flex-row 2xl:items-end 2xl:justify-between gap-3.5">
+        <div className="min-w-0 space-y-1">
+          <h1 className="text-xl lg:text-2xl font-extrabold text-[#1B1F1A] tracking-tight leading-tight">
+            Manajemen Destinasi &amp; Kesiapan Medan
           </h1>
-          <p className="text-xs text-[#4A5248] mt-0.5">
-            Master Kategori &amp; Fasilitas, Radius Check-In GPS, Jalur Trekking Peta Offline, Multi-Foto, dan Kamus Audio Minang.
+          <p className="text-xs text-[#4A5248] leading-relaxed">
+            Kelola direktori destinasi, kategori &amp; fasilitas, jalur trekking offline, kamus audio, usulan, dan laporan lapangan.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={onRefresh}
             disabled={loading}
-            className="min-h-[40px] px-3.5 py-2 rounded-xl bg-white border border-[#234B24]/15 hover:bg-[#F6F3EC] text-[#1B1F1A] font-bold text-xs flex items-center gap-2 transition duration-200 shadow-sm"
+            className="h-9 px-3 rounded-xl bg-white border border-[#234B24]/15 hover:bg-[#F6F3EC] text-[#1B1F1A] font-bold text-xs flex items-center gap-1.5 transition duration-200 shadow-sm"
           >
             <RefreshCw
               className={`w-3.5 h-3.5 text-[#234B24] ${loading ? 'animate-spin' : ''}`}
               aria-hidden="true"
             />
-            <span>Sinkronisasi Data</span>
+            <span>Sinkronisasi</span>
           </button>
 
           {activeSubTab === 'directory' && (
@@ -1075,7 +1061,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                   setCategoryModalTab('destination');
                   setShowCategoryModal(true);
                 }}
-                className="min-h-[40px] px-3.5 py-2 rounded-xl bg-white border border-[#234B24]/20 hover:bg-[#F6F3EC] text-[#234B24] font-bold text-xs flex items-center gap-2 shadow-sm transition duration-200"
+                className="h-9 px-3 rounded-xl bg-white border border-[#234B24]/20 hover:bg-[#F6F3EC] text-[#234B24] font-bold text-xs flex items-center gap-1.5 shadow-sm transition duration-200"
               >
                 <FolderKanban className="w-3.5 h-3.5 text-[#234B24]" aria-hidden="true" />
                 <span>Master Kategori ({activeDestCategories.length})</span>
@@ -1086,7 +1072,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                   setCategoryModalTab('facility');
                   setShowCategoryModal(true);
                 }}
-                className="min-h-[40px] px-3.5 py-2 rounded-xl bg-white border border-[#234B24]/20 hover:bg-[#F6F3EC] text-[#234B24] font-bold text-xs flex items-center gap-2 shadow-sm transition duration-200"
+                className="h-9 px-3 rounded-xl bg-white border border-[#234B24]/20 hover:bg-[#F6F3EC] text-[#234B24] font-bold text-xs flex items-center gap-1.5 shadow-sm transition duration-200"
               >
                 <Layers className="w-3.5 h-3.5 text-[#234B24]" aria-hidden="true" />
                 <span>Master Fasilitas ({masterFacilities.length})</span>
@@ -1094,7 +1080,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
               <button
                 type="button"
                 onClick={handleOpenNewModal}
-                className="min-h-[40px] px-4 rounded-xl bg-[#234B24] hover:bg-[#1B3B1C] text-[#F6F3EC] font-bold text-xs flex items-center gap-2 shadow-sm transition duration-200"
+                className="h-9 px-3.5 rounded-xl bg-[#234B24] hover:bg-[#1B3B1C] text-[#F6F3EC] font-bold text-xs flex items-center gap-1.5 shadow-sm transition duration-200"
               >
                 <Plus className="w-4 h-4 text-[#F26B4B]" aria-hidden="true" />
                 <span>Tambah Destinasi</span>
@@ -1106,13 +1092,13 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
 
       <nav
         aria-label="Sub-tab Destinasi"
-        className="flex overflow-x-auto no-scrollbar whitespace-nowrap shrink-0 gap-2 p-1.5 bg-white rounded-xl border border-[#234B24]/10 shadow-sm"
+        className="flex flex-wrap items-center gap-1.5 p-1.5 bg-white rounded-xl border border-[#234B24]/10 shadow-sm"
       >
         {(
           [
-            { key: 'directory', label: 'Direktori Destinasi', icon: <img src="/assets/icons/ikon-kategori/cat_wisata.png" alt="" className="w-4 h-4 object-contain shrink-0" />, count: destinations.length, highlight: 'none' as const },
-            { key: 'trails', label: 'Jalur Trekking Offline', icon: <Compass className="w-3.5 h-3.5" />, count: trailsList.length, highlight: 'none' as const },
-            { key: 'minang_dictionary', label: 'Kamus Audio Minang', icon: <img src="/assets/icons/ikon-kategori/cat_kamus.png" alt="" className="w-4 h-4 object-contain shrink-0" /> },
+            { key: 'directory', label: 'Direktori', icon: <img src="/assets/icons/ikon-kategori/cat_wisata.png" alt="" className="w-4 h-4 object-contain shrink-0" />, count: destinations.length, highlight: 'none' as const },
+            { key: 'trails', label: 'Jalur Trekking', icon: <Compass className="w-3.5 h-3.5" />, count: trailsList.length, highlight: 'none' as const },
+            { key: 'minang_dictionary', label: 'Kamus Audio', icon: <img src="/assets/icons/ikon-kategori/cat_kamus.png" alt="" className="w-4 h-4 object-contain shrink-0" /> },
             {
               key: 'ugc_submissions',
               label: 'Usulan Destinasi',
@@ -1120,7 +1106,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
               count: pendingSubmissionsCount,
               highlight: pendingSubmissionsCount > 0 ? ('danger' as const) : ('none' as const),
             },
-            { key: 'reviews_moderation', label: 'Ulasan Wisatawan', icon: <MessageSquare className="w-3.5 h-3.5" /> },
+            { key: 'reviews_moderation', label: 'Ulasan', icon: <MessageSquare className="w-3.5 h-3.5" /> },
             {
               key: 'closure_reports',
               label: 'Laporan Penutupan',
@@ -1134,7 +1120,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
             key={tab.key}
             type="button"
             onClick={() => setActiveSubTab(tab.key)}
-            className={`h-9 px-3.5 rounded-lg text-xs font-bold transition flex items-center gap-2 shrink-0 ${activeSubTab === tab.key
+            className={`h-9 px-3 rounded-lg text-xs font-bold transition flex items-center gap-1.5 shrink-0 ${activeSubTab === tab.key
                 ? 'bg-[#234B24] text-white shadow-sm'
                 : 'text-[#4A5248] hover:text-[#234B24] hover:bg-[#234B24]/5'
               }`}
@@ -1155,80 +1141,80 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
       {activeSubTab === 'directory' && (
         <>
           <section
-            aria-label="Ringkasan Statistik Destinasi Sumatera Barat"
-            className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4"
+            aria-label="Ringkasan Statistik Destinasi"
+            className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5"
           >
-            <div className="bg-white p-4 sm:p-5 rounded-2xl border border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.05)] flex flex-col justify-between">
-              <div className="text-xs font-bold uppercase tracking-wider text-[#4A5248]">
-                Destinasi Terdaftar
-              </div>
-              <div className="mt-2 flex items-baseline justify-between">
-                <span className="text-2xl sm:text-3xl font-extrabold text-[#234B24]">
-                  {stats.total}
+            <div className="bg-white p-4 rounded-2xl border border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.05)] flex flex-col justify-between gap-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-[#4A5248]">
+                  Destinasi Aktif
                 </span>
-                <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#1E9E5A]/15 text-[#1E9E5A]">
+                <span className="text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-[#1E9E5A]/15 text-[#1E9E5A] shrink-0">
                   {activeDestCategories.length} Kategori
                 </span>
               </div>
-              <p className="mt-1 text-xs text-[#4A5248]">
-                Mencakup {stats.uniqueRegencies} Kabupaten/Kota Sumatera Barat
+              <div className="text-2xl font-extrabold text-[#234B24] leading-none">
+                {stats.total}
+              </div>
+              <p className="text-[11.5px] text-[#4A5248] leading-snug">
+                Tersebar di {stats.uniqueRegencies} Kabupaten/Kota
               </p>
             </div>
 
-            <div className="bg-white p-4 sm:p-5 rounded-2xl border border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.05)] flex flex-col justify-between">
-              <div className="text-xs font-bold uppercase tracking-wider text-[#4A5248]">
-                Jalur Trekking Offline
-              </div>
-              <div className="mt-2 flex items-baseline justify-between">
-                <span className="text-2xl sm:text-3xl font-extrabold text-[#234B24]">
-                  {stats.trailsCount} Jalur
+            <div className="bg-white p-4 rounded-2xl border border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.05)] flex flex-col justify-between gap-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-[#4A5248]">
+                  Jalur Trekking
                 </span>
                 <button
                   type="button"
                   onClick={() => setActiveSubTab('trails')}
-                  className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#E4E9DA] text-[#234B24] hover:bg-[#CFD8BE] transition"
+                  className="text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-[#E4E9DA] text-[#234B24] hover:bg-[#CFD8BE] transition shrink-0"
                 >
                   Kelola Rute
                 </button>
               </div>
-              <p className="mt-1 text-xs text-[#4A5248]">
+              <div className="text-2xl font-extrabold text-[#234B24] leading-none">
+                {stats.trailsCount} Jalur
+              </div>
+              <p className="text-[11.5px] text-[#4A5248] leading-snug">
                 {stats.guideRequiredTrails > 0
-                  ? `${stats.guideRequiredTrails} jalur wajib pemandu · siap navigasi tanpa sinyal`
-                  : 'Rute jalan kaki terkurasi untuk peta offline'}
+                  ? `${stats.guideRequiredTrails} wajib pemandu · navigasi offline`
+                  : 'Rute jalan kaki terkurasi offline'}
               </p>
             </div>
 
-            <div className="bg-white p-4 sm:p-5 rounded-2xl border border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.05)] flex flex-col justify-between">
-              <div className="text-xs font-bold uppercase tracking-wider text-[#4A5248]">
-                Master Fasilitas &amp; Galeri
-              </div>
-              <div className="mt-2 flex items-baseline justify-between">
-                <span className="text-2xl sm:text-3xl font-extrabold text-[#1B1F1A]">
-                  {masterFacilities.length}
+            <div className="bg-white p-4 rounded-2xl border border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.05)] flex flex-col justify-between gap-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-[#4A5248]">
+                  Fasilitas &amp; Galeri
                 </span>
-                <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#E4E9DA] text-[#234B24]">
+                <span className="text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-[#E4E9DA] text-[#234B24] shrink-0">
                   {stats.multiPhotoCount} Multi-Foto
                 </span>
               </div>
-              <p className="mt-1 text-xs text-[#4A5248]">
-                Opsi fasilitas dinamis &amp; galeri multi-foto destinasi
+              <div className="text-2xl font-extrabold text-[#1B1F1A] leading-none">
+                {masterFacilities.length}
+              </div>
+              <p className="text-[11.5px] text-[#4A5248] leading-snug">
+                Master fasilitas &amp; galeri foto destinasi
               </p>
             </div>
 
-            <div className="bg-white p-4 sm:p-5 rounded-2xl border border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.05)] flex flex-col justify-between">
-              <div className="text-xs font-bold uppercase tracking-wider text-[#234B24]">
-                Check-In Berbasis GPS
-              </div>
-              <div className="mt-2 flex items-baseline justify-between">
-                <span className="text-2xl sm:text-3xl font-extrabold text-[#234B24]">
-                  Radius GPS
+            <div className="bg-white p-4 rounded-2xl border border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.05)] flex flex-col justify-between gap-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-[#234B24]">
+                  Check-In GPS
                 </span>
-                <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#234B24] text-[#F6F3EC]">
-                  4 Indikator Medan
+                <span className="text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-[#234B24] text-[#F6F3EC] shrink-0">
+                  4 Indikator
                 </span>
               </div>
-              <p className="mt-1 text-xs text-[#4A5248]">
-                Validasi kunjungan &amp; Challenge lokasi terdekat otomatis
+              <div className="text-2xl font-extrabold text-[#234B24] leading-none">
+                ≤ 200 m
+              </div>
+              <p className="text-[11.5px] text-[#4A5248] leading-snug">
+                Radius validasi kunjungan &amp; Challenge
               </p>
             </div>
           </section>
@@ -3009,421 +2995,52 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
         )}
       </dialog>
 
-      {/* =====================================================================
-          MODAL DETAIL DESTINASI (4 Indikator Medan + Cuaca Live Open-Meteo)
-         ===================================================================== */}
-      <dialog
-        ref={detailDialogRef}
-        aria-labelledby="detail-modal-title"
+      <DestinationDetailModal
+        destination={viewingDest}
+        origin={viewingOrigin}
+        masterFacilities={masterFacilities}
+        resolveCategoryIcon={resolveCategoryIcon}
         onClose={() => setViewingDest(null)}
-        className="w-full max-w-3xl rounded-[28px] p-0 bg-transparent backdrop:bg-black/60"
-      >
-        {viewingDest && (
-          <div className="bg-[#F6F3EC] text-[#1B1F1A] rounded-[28px] border border-[#CFD8BE] shadow-2xl overflow-hidden max-h-[90vh] overflow-y-auto">
-            <div className="relative h-52 bg-[#234B24]">
-              <img
-                src={viewingDest.cover_image}
-                alt=""
-                className="w-full h-full object-cover opacity-80"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent p-6 flex flex-col justify-end text-white">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="px-2.5 py-0.5 rounded-full bg-[#1E9E5A] text-[11px] font-bold">
-                    {viewingDest.city_regency}
-                  </span>
-                  <span className="px-2.5 py-0.5 rounded-full bg-white/20 text-[11px] font-bold">
-                    {viewingDest.category}
-                  </span>
-                </div>
-                <div className="flex items-center gap-2.5 mt-1">
-                  <div className="w-9 h-9 rounded-xl bg-white/95 p-1 flex items-center justify-center shrink-0 shadow-sm">
-                    <img
-                      src={resolveCategoryIcon(viewingDest.category_id, viewingDest.category)}
-                      alt={viewingDest.category}
-                      onError={(e) => {
-                        const fallback = getCategorySvgPath(viewingDest.category);
-                        if (e.currentTarget.src !== window.location.origin + fallback) {
-                          e.currentTarget.src = fallback;
-                        }
-                      }}
-                      className="w-full h-full object-contain"
-                    />
-                  </div>
-                  <h2 id="detail-modal-title" className="text-2xl font-extrabold">
-                    {viewingDest.name}
-                  </h2>
-                </div>
-              </div>
-              <button
-                type="button"
-                aria-label="Tutup rincian destinasi"
-                onClick={() => setViewingDest(null)}
-                className="absolute top-4 right-4 w-10 h-10 rounded-full bg-black/50 hover:bg-[#F26B4B] text-white flex items-center justify-center transition"
-              >
-                <X className="w-5 h-5" aria-hidden="true" />
-              </button>
-            </div>
+        onEdit={(target, origin) => handleOpenEditModal(target, origin)}
+      />
 
-            <div className="p-6 lg:p-8 space-y-5">
-              <p className="text-sm text-[#1B1F1A] leading-relaxed">{viewingDest.description}</p>
-
-              {/* Kredit Kontributor Komunitas ("Diusulkan oleh") */}
-              {((viewingDest.contributors && viewingDest.contributors.length > 0) ||
-                viewingDest.contributor_name ||
-                viewingDest.submitted_by_user_id) && (
-                <div className="p-4 rounded-2xl bg-[#E4E9DA]/70 border border-[#234B24]/20 space-y-2.5">
-                  <div className="text-xs font-extrabold text-[#234B24] flex items-center gap-1.5">
-                    <Sparkles className="w-4 h-4 text-[#F26B4B]" />
-                    <span>Kontributor Komunitas (Diusulkan Oleh)</span>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    {viewingDest.contributors && viewingDest.contributors.length > 0 ? (
-                      viewingDest.contributors.map((c) => (
-                        <span
-                          key={`${c.submission_id}-${c.name}`}
-                          className="px-3 py-1 rounded-full bg-white border border-[#234B24]/20 text-xs font-bold text-[#1B1F1A]"
-                        >
-                          {c.name}{' '}
-                          <span className="text-[#234B24] font-extrabold">({c.role})</span>
-                        </span>
-                      ))
-                    ) : (
-                      <span className="px-3 py-1 rounded-full bg-white border border-[#234B24]/20 text-xs font-bold text-[#1B1F1A]">
-                        {viewingDest.contributor_name || viewingDest.submitted_by_user_id}{' '}
-                        <span className="text-[#234B24] font-extrabold">(Pengusul Utama)</span>
-                      </span>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {/* Galeri Multi-Foto Destinasi */}
-              {viewingDest.gallery_images && viewingDest.gallery_images.length > 0 && (
-                <div className="bg-white p-4 rounded-2xl border border-[#CFD8BE] space-y-2">
-                  <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#234B24] block">
-                    Galeri Foto Destinasi ({viewingDest.gallery_images.length} Foto Tambahan)
-                  </span>
-                  <div className="flex gap-2.5 overflow-x-auto pb-1">
-                    {viewingDest.gallery_images.map((imgUrl, idx) => (
-                      <img
-                        key={`${imgUrl.slice(0, 48)}-${idx}`}
-                        src={imgUrl}
-                        alt={`Galeri destinasi ${idx + 1}`}
-                        className="w-28 h-20 rounded-xl object-cover border border-[#CFD8BE] shrink-0"
-                      />
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* Ringkasan Lokasi & Check-In GPS */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div className="bg-white p-3.5 rounded-2xl border border-[#CFD8BE]">
-                  <div className="text-[11px] font-bold text-[#4A5248] flex items-center gap-1.5">
-                    <Radar className="w-4 h-4 text-[#234B24]" />
-                    <span>Radius Check-In</span>
-                  </div>
-                  <div className="text-base font-extrabold text-[#234B24] mt-1">
-                    ≤ {viewingDest.checkin_radius_m || DEFAULT_CHECKIN_RADIUS_M} m
-                  </div>
-                </div>
-                <div className="bg-white p-3.5 rounded-2xl border border-[#CFD8BE]">
-                  <div className="text-[11px] font-bold text-[#4A5248] flex items-center gap-1.5">
-                    <MapPin className="w-4 h-4 text-[#F26B4B]" />
-                    <span>Peta Offline</span>
-                  </div>
-                  <div className="text-base font-extrabold text-[#1B1F1A] mt-1">
-                    {viewingDest.offline_radius_km || 15} km
-                  </div>
-                </div>
-                <div className="bg-white p-3.5 rounded-2xl border border-[#CFD8BE]">
-                  <div className="text-[11px] font-bold text-[#4A5248] flex items-center gap-1.5">
-                    <Sparkles className="w-4 h-4 text-[#234B24]" />
-                    <span>Jam Operasional</span>
-                  </div>
-                  <div className="text-sm font-extrabold text-[#1B1F1A] mt-1.5">
-                    {viewingDest.opening_hours || '08:00 - 17:00 WIB'}
-                  </div>
-                </div>
-                <div className="bg-white p-3.5 rounded-2xl border border-[#CFD8BE]">
-                  <div className="text-[11px] font-bold text-[#4A5248] flex items-center gap-1.5">
-                    <Award className="w-4 h-4 text-[#234B24]" />
-                    <span>Poin Check-In</span>
-                  </div>
-                  <div className="text-base font-extrabold text-[#234B24] mt-1">
-                    +{viewingDest.checkin_points || 50} Poin
-                  </div>
-                </div>
-              </div>
-
-              {/* Indikator Medan */}
-              {viewingDest.medan_indicator && (() => {
-                const detailFacilities =
-                  viewingDest.medan_indicator.facilities_list &&
-                  viewingDest.medan_indicator.facilities_list.length > 0
-                    ? viewingDest.medan_indicator.facilities_list
-                    : parseFacilitiesListFromText(
-                        viewingDest.medan_indicator.facilities,
-                        masterFacilities.map((f) => f.name)
-                      );
-                return (
-                <div className="bg-white p-5 rounded-3xl border border-[#CFD8BE] space-y-3">
-                  <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#234B24]">
-                    Indikator Kesiapan Medan Lapangan
-                  </h3>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                    <div className="p-3 rounded-xl bg-[#F6F3EC] flex items-center justify-between gap-2">
-                      <span className="text-[#4A5248] inline-flex items-center gap-1.5">
-                        <img src="/assets/icons/ikon-detail/det_kendaraan.png" alt="" className="w-4 h-4 object-contain" />
-                        Akses Kendaraan:
-                      </span>
-                      <strong className="text-[#1B1F1A] text-right">
-                        {viewingDest.medan_indicator.vehicle_access}
-                      </strong>
-                    </div>
-                    {viewingDest.medan_indicator.trekking_level &&
-                      viewingDest.medan_indicator.trekking_level.trim() && (
-                        <div className="p-3 rounded-xl bg-[#F6F3EC] flex items-center justify-between gap-2">
-                          <span className="text-[#4A5248] inline-flex items-center gap-1.5">
-                            <img src="/assets/icons/ikon-fasilitas/fac_trekking.png" alt="" className="w-4 h-4 object-contain" />
-                            Tingkat Trekking:
-                          </span>
-                          <strong className="text-[#1B1F1A] text-right">
-                            {viewingDest.medan_indicator.trekking_level}
-                          </strong>
-                        </div>
-                      )}
-                    {viewingDest.medan_indicator.cellular_signal &&
-                      viewingDest.medan_indicator.cellular_signal.trim() && (
-                        <div className="p-3 rounded-xl bg-[#F6F3EC] flex items-center justify-between gap-2">
-                          <span className="text-[#4A5248] inline-flex items-center gap-1.5">
-                            <img src="/assets/icons/ikon-detail/det_sinyal.png" alt="" className="w-4 h-4 object-contain" />
-                            Sinyal Seluler:
-                          </span>
-                          <strong className="text-[#1B1F1A] text-right">
-                            {viewingDest.medan_indicator.cellular_signal}
-                          </strong>
-                        </div>
-                      )}
-                    <div className="p-3 rounded-xl bg-[#F6F3EC] flex items-center justify-between gap-2">
-                      <span className="text-[#4A5248] inline-flex items-center gap-1.5">
-                        <img src="/assets/icons/ikon-fasilitas/fac_gazebo.png" alt="" className="w-4 h-4 object-contain" />
-                        Fasilitas Resmi:
-                      </span>
-                      <strong className="text-[#1B1F1A] text-right">
-                        {viewingDest.medan_indicator.facilities}
-                      </strong>
-                    </div>
-                    <div className="p-3 rounded-xl bg-[#F6F3EC] flex items-center justify-between gap-2">
-                      <span className="text-[#4A5248] inline-flex items-center gap-1.5">
-                        <img src="/assets/icons/ikon-fasilitas/fac_pemandu.png" alt="" className="w-4 h-4 object-contain" />
-                        Kebutuhan Pemandu:
-                      </span>
-                      <strong className="text-[#234B24] text-right">
-                        {viewingDest.medan_indicator.guide_need}
-                      </strong>
-                    </div>
-                  </div>
-                  {detailFacilities.length > 0 && (
-                    <div className="pt-1 flex flex-wrap gap-1.5">
-                      {detailFacilities.map((fac) => (
-                        <span
-                          key={fac}
-                          className="px-2.5 py-1 rounded-full bg-[#F6F3EC] border border-[#CFD8BE] text-[11px] font-semibold text-[#234B24]"
-                        >
-                          {fac}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                  {(viewingDest.medan_indicator.terrain_note ||
-                    viewingDest.medan_indicator.readiness_notes) && (
-                      <p className="text-xs text-[#4A5248] pt-1">
-                        <strong>Catatan Lapangan:</strong>{' '}
-                        {viewingDest.medan_indicator.terrain_note ||
-                          viewingDest.medan_indicator.readiness_notes}
-                      </p>
-                    )}
-                </div>
+      <DestinationDeleteDialog
+        destination={deletingDest}
+        origin={deletingOrigin}
+        isDeleting={isDeleting}
+        onClose={() => setDeletingDest(null)}
+        onConfirmDelete={async (target, isRejectedSub) => {
+          if (deletingOrigin === 'submission') {
+            setIsDeleting(true);
+            try {
+              const res = await deleteSubmissionDestinationAdmin(target.id);
+              if (res.ok && res.syncedRemote) {
+                setDeletingDest(null);
+                setSubmissionsRefreshTick((t) => t + 1);
+                if (!isRejectedSub) {
+                  onRefresh();
+                }
+                showToast(`Usulan "${target.name}" berhasil dihapus permanen.`, 'info');
+              } else {
+                showToast(
+                  `Gagal menghapus usulan "${target.name}": ${res.message}`,
+                  'error'
                 );
-              })()}
+              }
+            } finally {
+              setIsDeleting(false);
+            }
+            return;
+          }
 
-              {/* Tips Menjaga Tempat & Etika Adat */}
-              {(() => {
-                const detailTips =
-                  viewingDest.tips && viewingDest.tips.length > 0
-                    ? viewingDest.tips
-                    : viewingDest.aturan_destinasi || [];
-                if (detailTips.length === 0) return null;
-                return (
-                  <div className="bg-white p-5 rounded-3xl border border-[#CFD8BE] space-y-2.5">
-                    <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#234B24]">
-                      Tips Kelestarian, Etika Adat &amp; Info Lokasi
-                    </h3>
-                    <div className="space-y-2">
-                      {detailTips.map((tip, idx) => (
-                        <div
-                          key={tip.id || `detail-tip-${idx}`}
-                          className="p-3 rounded-xl bg-[#F6F3EC] border border-[#E4E9DA] text-xs space-y-0.5"
-                        >
-                          <div className="font-extrabold text-[#234B24]">
-                            {tip.title ||
-                              (tip.category === 'etika_adat'
-                                ? 'Etika Adat'
-                                : tip.category === 'kelestarian_alam'
-                                  ? 'Kelestarian Alam'
-                                  : tip.category === 'keselamatan_medan'
-                                    ? 'Keselamatan Medan'
-                                    : 'Tips Menjaga Tempat')}
-                          </div>
-                          <p className="text-[#1B1F1A] leading-relaxed">
-                            {tip.content || tip.aturan || '-'}
-                          </p>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                );
-              })()}
-
-              <div className="flex flex-wrap items-center justify-end gap-3 pt-2">
-                <a
-                  href={`https://www.google.com/maps/search/?api=1&query=${viewingDest.latitude},${viewingDest.longitude}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="min-h-[46px] px-5 rounded-pill bg-white border border-[#234B24]/25 text-[#234B24] font-bold text-xs inline-flex items-center gap-2 hover:bg-[#E4E9DA]/50 transition"
-                >
-                  <ExternalLink className="w-4 h-4" aria-hidden="true" />
-                  <span>Buka di Google Maps</span>
-                </a>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const target = viewingDest;
-                    const origin = viewingOrigin;
-                    setViewingDest(null);
-                    handleOpenEditModal(target, origin);
-                  }}
-                  className="h-[48px] px-6 rounded-pill bg-[#234B24] text-[#F6F3EC] font-bold text-xs inline-flex items-center gap-2"
-                >
-                  <Edit3 className="w-4 h-4" aria-hidden="true" />
-                  <span>
-                    {viewingOrigin === 'submission'
-                      ? 'Edit Usulan & Atur Poin'
-                      : 'Edit Data Destinasi'}
-                  </span>
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-      </dialog>
-
-      {/* DIALOG HAPUS */}
-      <dialog
-        ref={deleteDialogRef}
-        aria-labelledby="delete-dest-title"
-        onClose={() => {
-          if (!isDeleting) setDeletingDest(null);
-        }}
-        className="w-full max-w-md rounded-[28px] p-0 bg-transparent backdrop:bg-black/60"
-      >
-        {deletingDest && (() => {
-          const isRejectedSub =
-            deletingOrigin === 'submission' &&
-            (deletingDest.verification_status || '').toLowerCase() === 'rejected';
-          const isApprovedSub = deletingOrigin === 'submission' && !isRejectedSub;
-
-          const dialogTitle = isRejectedSub
-            ? 'Hapus Riwayat Usulan Ditolak?'
-            : isApprovedSub
-            ? 'Hapus Usulan yang Sudah Disetujui?'
-            : 'Hapus Destinasi dari Direktori?';
-
-          return (
-            <div className="bg-[#F6F3EC] text-[#1B1F1A] p-6 lg:p-7 rounded-[28px] border border-[#CFD8BE] shadow-2xl">
-              <h3 id="delete-dest-title" className="text-lg font-extrabold text-[#1B1F1A]">
-                {dialogTitle}
-              </h3>
-              <p className="mt-2 text-xs text-[#4A5248] leading-relaxed">
-                {isRejectedSub ? (
-                  <>
-                    Apakah Anda yakin ingin menghapus permanen riwayat usulan{' '}
-                    <strong className="text-[#1B1F1A]">{deletingDest.name}</strong> (
-                    {deletingDest.city_regency}) dari database? Data ini juga akan hilang dari daftar riwayat usulan pengaju.
-                  </>
-                ) : isApprovedSub ? (
-                  <>
-                    Apakah Anda yakin ingin menghapus permanen{' '}
-                    <strong className="text-[#1B1F1A]">{deletingDest.name}</strong> (
-                    {deletingDest.city_regency})? Karena usulan ini sudah disetujui, penghapusan permanen akan sekaligus menghapus destinasi ini dari{' '}
-                    <strong>Direktori Destinasi</strong>, aplikasi wisatawan, dan riwayat pengusul.
-                  </>
-                ) : (
-                  <>
-                    Apakah Anda yakin ingin menghapus destinasi{' '}
-                    <strong className="text-[#1B1F1A]">{deletingDest.name}</strong> (
-                    {deletingDest.city_regency}) beserta seluruh indikator medan, denah 2D, dan galeri fotonya?
-                  </>
-                )}
-              </p>
-              <div className="mt-6 flex items-center justify-end gap-3">
-                <button
-                  type="button"
-                  autoFocus
-                  disabled={isDeleting}
-                  onClick={() => setDeletingDest(null)}
-                  className="min-h-[44px] px-5 rounded-pill bg-white border border-[#767676] text-xs font-bold text-[#1B1F1A] disabled:opacity-60"
-                >
-                  Batal
-                </button>
-                <button
-                  type="button"
-                  disabled={isDeleting}
-                  onClick={async () => {
-                    const target = deletingDest;
-                    if (deletingOrigin === 'submission') {
-                      setIsDeleting(true);
-                      try {
-                        const res = await deleteSubmissionDestinationAdmin(target.id);
-                        if (res.ok && res.syncedRemote) {
-                          setDeletingDest(null);
-                          setSubmissionsRefreshTick((t) => t + 1);
-                          if (!isRejectedSub) {
-                            onRefresh();
-                          }
-                          showToast(
-                            `Usulan "${target.name}" berhasil dihapus permanen.`,
-                            'info'
-                          );
-                        } else {
-                          showToast(
-                            `Gagal menghapus usulan "${target.name}": ${res.message}`,
-                            'error'
-                          );
-                        }
-                      } finally {
-                        setIsDeleting(false);
-                      }
-                      return;
-                    }
-
-                    setDeletingDest(null);
-                    await onDeleteDestination(
-                      target,
-                      `Destinasi "${target.name}" berhasil dihapus dari direktori.`
-                    );
-                    setSubmissionsRefreshTick((t) => t + 1);
-                  }}
-                  className="min-h-[44px] px-5 rounded-pill bg-[#F26B4B] hover:bg-[#D95637] disabled:opacity-60 text-white text-xs font-bold shadow-sm transition"
-                >
-                  {isDeleting ? 'Menghapus...' : 'Ya, Hapus Permanen'}
-                </button>
-              </div>
-            </div>
+          setDeletingDest(null);
+          await onDeleteDestination(
+            target,
+            `Destinasi "${target.name}" berhasil dihapus dari direktori.`
           );
-        })()}
-      </dialog>
+          setSubmissionsRefreshTick((t) => t + 1);
+        }}
+      />
 
       <CategoryManagerModal
         key={categoryModalTab}

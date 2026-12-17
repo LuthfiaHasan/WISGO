@@ -17,6 +17,12 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    // Dismiss Trip Go service-status popup if shown in offline test environment
+    if (find.byType(Dialog).evaluate().isNotEmpty) {
+      Navigator.of(tester.element(find.byType(Dialog).first)).pop();
+      await tester.pumpAndSettle();
+    }
+
     // 1. In Trip Go: Verify "Kalender Event & Festival Budaya" is NOT present
     expect(find.text('Trip Go'), findsWidgets);
     expect(find.text('Kalender Event & Festival Budaya'), findsNothing);

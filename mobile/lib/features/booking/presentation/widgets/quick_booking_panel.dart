@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
+import '../../../../core/localization/app_locale.dart';
 import '../../../../core/theme/app_colors.dart';
-import '../../../../core/services/api_service.dart';
-import '../../data/booking_adapter.dart';
 import '../../../fair_price/data/models/fair_price_tariff_model.dart';
 
 class QuickBookingItem {
@@ -160,8 +159,8 @@ class _QuickBookingPanelState extends State<QuickBookingPanel> {
     'atrak-1': 1, // Default 1 tiket masuk resmi
   };
 
-  // Daftar layanan mitra nagari (Sinkron dengan Supabase & Fallback Mock)
-  List<QuickBookingItem> _items = List<QuickBookingItem>.from(kOfficial5CategoryCatalog);
+  // Katalog referensi lokal (modul backend /partners berstatus dormant sesuai DBML v2)
+  final List<QuickBookingItem> _items = kOfficial5CategoryCatalog;
 
   final List<String> _categories = [
     'Atraksi',
@@ -171,28 +170,20 @@ class _QuickBookingPanelState extends State<QuickBookingPanel> {
     'Kuliner',
   ];
 
-  @override
-  void initState() {
-    super.initState();
-    _loadPartnersFromApi();
-  }
-
-  /// Memuat katalog mitra lokal secara live dari database Supabase
-  Future<void> _loadPartnersFromApi() async {
-    try {
-      final res = await ApiService.getPartners();
-      if (res.isSuccess && res.data is List && (res.data as List).isNotEmpty) {
-        final list = (res.data as List)
-            .map((j) => BookingAdapter.fromBackendPartner(j as Map<String, dynamic>))
-            .toList();
-        if (mounted && list.isNotEmpty) {
-          setState(() {
-            _items = list;
-          });
-        }
-      }
-    } catch (_) {
-      // Fallback aman ke kOfficial5CategoryCatalog jika offline
+  String _categoryLabel(String cat) {
+    switch (cat) {
+      case 'Atraksi':
+        return AppLocale.tr('Atraksi', 'Attractions');
+      case 'Penginapan':
+        return AppLocale.tr('Penginapan', 'Stays');
+      case 'Transportasi':
+        return AppLocale.tr('Transportasi', 'Transport');
+      case 'Pakaian Adat':
+        return AppLocale.tr('Pakaian Adat', 'Traditional Attire');
+      case 'Kuliner':
+        return AppLocale.tr('Kuliner', 'Culinary');
+      default:
+        return cat;
     }
   }
 
@@ -293,40 +284,77 @@ class _QuickBookingPanelState extends State<QuickBookingPanel> {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(6),
-                      decoration: BoxDecoration(
-                        color: AppColors.forest,
-                        borderRadius: BorderRadius.circular(8),
+                Expanded(
+                  child: Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(6),
+                        decoration: BoxDecoration(
+                          color: AppColors.forest,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: const Icon(Icons.flash_on_rounded, size: 16, color: AppColors.cream),
                       ),
-                      child: const Icon(Icons.flash_on_rounded, size: 16, color: AppColors.cream),
-                    ),
-                    const SizedBox(width: 8),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Informasi Biaya & Layanan Resmi',
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.ink,
+                      const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  AppLocale.tr(
+                                    'Katalog Referensi Mitra',
+                                    'Partner Reference Catalog',
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.ink,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: AppColors.terracotta.withValues(alpha: 0.14),
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Text(
+                                  AppLocale.tr('Segera Hadir', 'Coming Soon'),
+                                  style: const TextStyle(
+                                    fontSize: 9.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.terracotta,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
-                        ),
-                        Text(
-                          'Katalog 5 Kategori Pokdarwis • Tanya Vendor Langsung',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.muted,
+                          Text(
+                            AppLocale.tr(
+                              'Estimasi 5 Kategori Pokdarwis • Pemesanan langsung segera hadir',
+                              '5 Pokdarwis Category Estimates • Direct booking coming soon',
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.muted,
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ],
+                    ],
+                  ),
                 ),
+                const SizedBox(width: 8),
                 GestureDetector(
                   onTap: widget.onClose,
                   child: Container(
@@ -373,7 +401,7 @@ class _QuickBookingPanelState extends State<QuickBookingPanel> {
                         ),
                         const SizedBox(width: 5),
                         Text(
-                          cat,
+                          _categoryLabel(cat),
                           style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w800,
@@ -497,18 +525,21 @@ class _QuickBookingPanelState extends State<QuickBookingPanel> {
             ),
           ),
 
-          // Banner Kebijakan Transaksi: Hanya Open Trip yang Menggunakan Transaksi Aplikasi
+          // Banner Status Katalog Referensi (Coming Soon)
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
             color: AppColors.successBg,
-            child: const Row(
+            child: Row(
               children: [
-                Icon(Icons.info_outline_rounded, size: 13, color: AppColors.success),
-                SizedBox(width: 6),
+                const Icon(Icons.info_outline_rounded, size: 13, color: AppColors.success),
+                const SizedBox(width: 6),
                 Expanded(
                   child: Text(
-                    'Bebas biaya transaksi aplikasi. Fitur transaksi WISGO hanya digunakan pada Open Trip.',
-                    style: TextStyle(
+                    AppLocale.tr(
+                      'Segera Hadir: Ini adalah katalog referensi estimasi tarif. Pemesanan langsung mitra akan hadir di pembaruan berikutnya.',
+                      'Coming Soon: This is a reference rate catalog. Direct partner booking will be available in an upcoming update.',
+                    ),
+                    style: const TextStyle(
                       fontSize: 11,
                       color: AppColors.forest,
                       fontWeight: FontWeight.w600,
@@ -519,7 +550,7 @@ class _QuickBookingPanelState extends State<QuickBookingPanel> {
             ),
           ),
 
-          // Total & Checkout Action Footer
+          // Total Estimasi & Tombol Info Segera Hadir
           Container(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
             decoration: const BoxDecoration(
@@ -532,7 +563,10 @@ class _QuickBookingPanelState extends State<QuickBookingPanel> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      '$_totalItemsCount Layanan Dipilih',
+                      AppLocale.tr(
+                        '$_totalItemsCount Layanan Dipilih',
+                        '$_totalItemsCount Services Selected',
+                      ),
                       style: const TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w600,
@@ -540,7 +574,10 @@ class _QuickBookingPanelState extends State<QuickBookingPanel> {
                       ),
                     ),
                     Text(
-                      'Estimasi Rp ${_formatNumber(_totalAmount)}',
+                      AppLocale.tr(
+                        'Estimasi Rp ${_formatNumber(_totalAmount)}',
+                        'Est. Rp ${_formatNumber(_totalAmount)}',
+                      ),
                       style: const TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w800,
@@ -552,31 +589,30 @@ class _QuickBookingPanelState extends State<QuickBookingPanel> {
                 const SizedBox(width: 14),
                 Expanded(
                   child: ElevatedButton.icon(
-                    onPressed: _totalAmount > 0
-                        ? () {
-                            final List<Map<String, dynamic>> items = [];
-                            _cart.forEach((id, qty) {
-                              final item = _getItemById(id);
-                              items.add({
-                                'name': item.name,
-                                'qty': qty,
-                                'price': item.price,
-                                'total': item.price * qty,
-                              });
-                            });
-                            widget.onProceedToPayment(_totalAmount, items);
-                          }
-                        : null,
-                    icon: const Icon(Icons.chat_bubble_outline_rounded, size: 16),
-                    label: const Text(
-                      'Tanya Vendor via WhatsApp',
-                      style: TextStyle(
+                    onPressed: () {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            AppLocale.tr(
+                              'Pemesanan langsung mitra segera hadir. Gunakan estimasi ini sebagai acuan biaya di lokasi.',
+                              'Direct partner booking is coming soon. Use this estimate as your on-site budget reference.',
+                            ),
+                          ),
+                          backgroundColor: AppColors.forest,
+                          behavior: SnackBarBehavior.floating,
+                        ),
+                      );
+                    },
+                    icon: const Icon(Icons.schedule_rounded, size: 16),
+                    label: Text(
+                      AppLocale.tr('Segera Hadir', 'Coming Soon'),
+                      style: const TextStyle(
                         fontSize: 11.5,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.forest,
+                      backgroundColor: AppColors.forest.withValues(alpha: 0.85),
                       foregroundColor: AppColors.cream,
                       elevation: 0,
                       padding: const EdgeInsets.symmetric(vertical: 12),

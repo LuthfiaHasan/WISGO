@@ -20,8 +20,8 @@ void main() {
     expect(find.byType(WisgoLogo), findsOneWidget);
 
     // 2. Verify Slide 1 contents
-    expect(find.text('Jelajahi\nSumatera Barat'), findsOneWidget);
-    expect(find.text('Temukan keindahan tersembunyi negeri Minang yang menakjubkan'), findsOneWidget);
+    expect(find.text('Jelajahi\nWisatamu'), findsOneWidget);
+    expect(find.text('Temukan Keindahan Tersembunyi Negeri Yang Menakjubkan'), findsOneWidget);
     expect(find.text('Mulai Jelajah'), findsOneWidget);
     expect(find.text('Lewati'), findsOneWidget);
 
@@ -31,8 +31,8 @@ void main() {
     await tester.pump(const Duration(milliseconds: 600));
 
     // Verify Slide 2 contents
-    expect(find.text('Wisata Autentik\nMinang'), findsOneWidget);
-    expect(find.text('Nikmati budaya, kuliner, dan alam Sumatera Barat dalam genggamanmu'), findsOneWidget);
+    expect(find.text('Wisata Autentik\nAlam'), findsOneWidget);
+    expect(find.text('Nikmati Budaya, Kuliner, dan Alam dalam Genggamanmu'), findsOneWidget);
     expect(find.text('Eksplorasi Sekarang'), findsOneWidget);
 
     // 4. Tap 'Eksplorasi Sekarang' to advance to Slide 3

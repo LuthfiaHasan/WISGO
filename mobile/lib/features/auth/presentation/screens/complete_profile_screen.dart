@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../../core/localization/app_locale.dart';
 import '../../../../core/models/user_profile.dart';
+import '../../../../core/security/input_security.dart';
 import '../../../../core/services/api_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/wisgo_logo.dart';
@@ -152,15 +153,41 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
 
   Future<void> _saveAndContinue() async {
     if (_isSaving) return;
-    final name = _nameController.text.trim();
+    final name = InputSecurity.sanitizePlainText(
+      _nameController.text,
+      maxLength: 100,
+    );
     if (name.isEmpty) {
-      setState(() => _errorText = 'Nama lengkap wajib diisi agar tampil di Profil & Trip Go.');
+      setState(
+        () => _errorText = AppLocale.tr(
+          'Nama lengkap wajib diisi agar tampil di Profil & Trip Go.',
+          'Full name is required to appear on Profile & Trip Go.',
+        ),
+      );
       return;
     }
 
-    final resolvedOrigin = '${_selectedCity.name}, ${_selectedProvince.name}';
-    final resolvedEmail = _emailController.text.trim();
-    final resolvedEmergencyName = _emergencyNameController.text.trim();
+    final resolvedOrigin = InputSecurity.sanitizePlainText(
+      '${_selectedCity.name}, ${_selectedProvince.name}',
+      maxLength: 120,
+    );
+    final resolvedEmail = InputSecurity.sanitizePlainText(
+      _emailController.text,
+      maxLength: 254,
+    );
+    if (resolvedEmail.isNotEmpty && !InputSecurity.isValidEmail(resolvedEmail)) {
+      setState(
+        () => _errorText = AppLocale.tr(
+          'Format alamat email tidak valid.',
+          'Invalid email address format.',
+        ),
+      );
+      return;
+    }
+    final resolvedEmergencyName = InputSecurity.sanitizePlainText(
+      _emergencyNameController.text,
+      maxLength: 100,
+    );
     final formattedEmergencyPhone = formatIndonesianPhone(
       _emergencyPhoneDigitsController.text.trim(),
       allowEmpty: true,
@@ -186,7 +213,10 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
         _isSaving = false;
         _errorText = response.message.trim().isNotEmpty
             ? response.message.trim()
-            : 'Gagal menyimpan profil ke server. Coba lagi.';
+            : AppLocale.tr(
+                'Gagal menyimpan profil ke server. Coba lagi.',
+                'Failed to save profile to server. Please try again.',
+              );
       });
       return;
     }
@@ -272,9 +302,9 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
                   const WisgoLogo(width: 72),
                   TextButton(
                     onPressed: _isSaving ? null : _skipForNow,
-                    child: const Text(
-                      'Lewati dulu',
-                      style: TextStyle(
+                    child: Text(
+                      AppLocale.tr('Lewati dulu', 'Skip for now'),
+                      style: const TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w700,
                         color: AppColors.muted,
@@ -288,23 +318,23 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
               // Header Ringkas + Tombol Info (Progressive Disclosure)
               Row(
                 children: [
-                  const Expanded(
+                  Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'LANGKAH TERAKHIR',
-                          style: TextStyle(
+                          AppLocale.tr('LANGKAH TERAKHIR', 'FINAL STEP'),
+                          style: const TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w700,
                             letterSpacing: 1.0,
                             color: AppColors.brush,
                           ),
                         ),
-                        SizedBox(height: 2),
+                        const SizedBox(height: 2),
                         Text(
-                          'Lengkapi Profil',
-                          style: TextStyle(
+                          AppLocale.tr('Lengkapi Profil', 'Complete Profile'),
+                          style: const TextStyle(
                             fontSize: 21,
                             fontWeight: FontWeight.w700,
                             color: AppColors.ink,
@@ -317,8 +347,11 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
                   IconButton(
                     onPressed: () => showProfileInfoGuideDialog(
                       context,
-                      title: 'Kenapa Lengkapi Profil?',
-                      subtitle: 'Kegunaan data profil Anda di WISGO',
+                      title: AppLocale.tr('Kenapa Lengkapi Profil?', 'Why Complete Your Profile?'),
+                      subtitle: AppLocale.tr(
+                        'Kegunaan data profil Anda di WISGO',
+                        'How your profile data is used in WISGO',
+                      ),
                     ),
                     icon: const Icon(
                       Icons.info_outline_rounded,
@@ -329,7 +362,7 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
                       minWidth: 44,
                       minHeight: 44,
                     ),
-                    tooltip: 'Info kegunaan data profil',
+                    tooltip: AppLocale.tr('Info kegunaan data profil', 'Profile data usage info'),
                   ),
                 ],
               ),
@@ -362,9 +395,9 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
                         ),
                       ),
                     ),
-                    const Text(
-                      'WA Terverifikasi',
-                      style: TextStyle(
+                    Text(
+                      AppLocale.tr('WA Terverifikasi', 'WA Verified'),
+                      style: const TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w700,
                         color: AppColors.success,
@@ -386,11 +419,11 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _buildLabel('Nama Lengkap *'),
+                    _buildLabel(AppLocale.tr('Nama Lengkap *', 'Full Name *')),
                     const SizedBox(height: 5),
                     _buildInput(
                       controller: _nameController,
-                      hint: 'Masukkan nama lengkap Anda',
+                      hint: AppLocale.tr('Masukkan nama lengkap Anda', 'Enter your full name'),
                       icon: Icons.person_outline_rounded,
                       onChanged: (_) {
                         setState(() {
@@ -426,9 +459,9 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         _buildLabel('Email'),
-                        const Text(
-                          'Opsional',
-                          style: TextStyle(
+                        Text(
+                          AppLocale.tr('Opsional', 'Optional'),
+                          style: const TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w600,
                             color: AppColors.muted,
@@ -439,7 +472,7 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
                     const SizedBox(height: 5),
                     _buildInput(
                       controller: _emailController,
-                      hint: 'Masukkan alamat email Anda',
+                      hint: AppLocale.tr('Masukkan alamat email Anda', 'Enter your email address'),
                       icon: Icons.mail_outline_rounded,
                       keyboardType: TextInputType.emailAddress,
                     ),
@@ -521,9 +554,9 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
                                 color: AppColors.cream,
                               ),
                             )
-                          : const Text(
-                              'Simpan & Mulai Jelajah',
-                              style: TextStyle(
+                          : Text(
+                              AppLocale.tr('Simpan & Mulai Jelajah', 'Save & Start Exploring'),
+                              style: const TextStyle(
                                 fontSize: 15,
                                 fontWeight: FontWeight.w700,
                                 color: AppColors.cream,

@@ -5,6 +5,7 @@ import 'package:rancakin_mobile/core/models/user_profile.dart';
 import 'package:rancakin_mobile/features/auth/services/auth_session.dart';
 import 'package:rancakin_mobile/features/trip_planner/models/open_trip_model.dart';
 import 'package:rancakin_mobile/features/trip_planner/presentation/widgets/open_trip_participants_sheet.dart';
+import 'package:rancakin_mobile/features/trip_planner/presentation/widgets/open_trip_payment_sheet.dart';
 import 'package:rancakin_mobile/features/trip_planner/presentation/widgets/trip_eticket_sheet.dart';
 import 'package:rancakin_mobile/features/trip_planner/services/trip_eticket_store.dart';
 
@@ -320,5 +321,82 @@ void main() {
 
     expect(find.text('Verifikasi E-Tiket (Cairkan Escrow)'), findsOneWidget);
     expect(find.textContaining('TERVERIFIKASI • CAIR ✓'), findsOneWidget);
+  });
+
+  testWidgets('OpenTripPaymentSheet menampilkan peringatan bentrok jadwal multi-hari & daftar TripGo aktif', (tester) async {
+    // User sudah punya tiket ESCROW_LOCKED 2 Hari mulai 20 Des 2026 (20-21 Des)
+    TripETicketStore.instance.addTicket(
+      TripETicket(
+        paymentId: 'pay-act-1',
+        bookingCode: 'WISGO-OT-ACT-1',
+        tripId: 'trip-existing',
+        tripTitle: 'Harau 2D1N Aktif',
+        singleDestination: 'Lembah Harau',
+        category: 'Alam',
+        departureDate: '20 Des 2026',
+        departureTime: '07.00 WIB',
+        duration: '2 Hari 1 Malam',
+        meetingPointName: 'Padang',
+        meetingPointAddress: 'Padang',
+        organizerName: 'Host A',
+        organizerPhone: '0812',
+        participantCount: 1,
+        totalAmount: 200000,
+        paymentMethod: 'QRIS',
+        escrowStatus: 'ESCROW_LOCKED',
+        issuedAt: DateTime(2026, 12, 10),
+      ),
+      notify: false,
+    );
+
+    final targetTrip = OpenTripItem(
+      id: 'trip-target-21',
+      isLive: true,
+      title: 'Trip Mandeh 21 Des',
+      singleDestination: 'Kawasan Mandeh',
+      coverUrl: '',
+      departureDate: '21 Des 2026',
+      returnDate: '21 Des 2026',
+      departureTime: '08.00 WIB',
+      duration: '1 Hari',
+      meetingPointName: 'Padang',
+      meetingPointAddress: 'Padang',
+      meetingPointLat: 0,
+      meetingPointLng: 0,
+      googleMapsUrl: '',
+      pricePerPerson: 150000,
+      quotaMax: 6,
+      quotaFilled: 1,
+      organizer: const VerifiedOrganizer(
+        id: 'usr-host-b',
+        name: 'Host B',
+        licenseNumber: 'HPI-2',
+        phone: '0812',
+        organizationName: 'Host B',
+      ),
+      offlineRules: const [],
+      itinerary: const [],
+      readinessChecklist: const [],
+      jobdeskList: const [],
+      packingList: const [],
+      messages: const [],
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: OpenTripPaymentSheet(trip: targetTrip, isOfflineMode: true),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('open_trip_overlap_warning_banner')), findsOneWidget);
+    expect(find.byKey(const Key('open_trip_active_trips_box')), findsOneWidget);
+    expect(find.textContaining('Harau 2D1N Aktif'), findsWidgets);
+    final payBtn = tester.widget<ElevatedButton>(
+      find.widgetWithText(ElevatedButton, 'Bayar Sekarang'),
+    );
+    expect(payBtn.onPressed, isNull);
   });
 }

@@ -15,18 +15,19 @@ import (
 	"time"
 )
 
-// DefaultMaxPhotoDataURILen batas panjang maksimal data URI foto (~2 MB binary setelah Base64)
+// DefaultMaxPhotoDataURILen batas panjang maksimal data URI foto (~5 MB binary setelah Base64)
 const (
-	DefaultMaxPhotoDataURILen = 3 * 1024 * 1024
-	MaxPublicPhotoBytes       = 2 * 1024 * 1024 // 2 MB
+	DefaultMaxPhotoDataURILen = 7 * 1024 * 1024
+	MaxPublicPhotoBytes       = DefaultMaxPhotoBytes // 5 MB seragam seluruh foto publik (Mobile, Web Admin & Backend)
 	defaultPublicUploadDir    = "./uploads"
 	defaultSupabasePublicBkt  = "destination-photos"
 )
 
 var (
 	ErrPhotoEmpty         = errors.New("foto wajib diisi")
-	ErrPhotoInvalidFormat = errors.New("format foto tidak valid")
-	ErrPhotoTooLarge      = errors.New("ukuran foto melebihi batas maksimal")
+	ErrPhotoInvalidFormat = errors.New("format foto tidak didukung; gunakan file JPG, PNG, atau WEBP")
+	ErrPhotoTooLarge      = errors.New("ukuran foto melebihi batas maksimal 5 MB")
+	ErrPanoramaTooLarge   = errors.New("ukuran foto 360° melebihi batas maksimal 15 MB")
 )
 
 var allowedImageDataURIPrefixes = []string{
@@ -78,6 +79,15 @@ func ValidatePhotoURL(photoURL string, maxDataURILen int, allowEmpty bool) error
 			if detected != "image/jpeg" && detected != "image/png" && detected != "image/webp" {
 				return ErrPhotoInvalidFormat
 			}
+			// Pindai isi file Base64 terhadap malware/polyglot/skrip tersembunyi
+			if scanErr := ScanUploadedFile(decoded); scanErr != nil {
+				return fmt.Errorf("%w: %w", ErrPhotoInvalidFormat, scanErr)
+			}
+			if detected == "image/webp" {
+				if webpErr := ValidateWebPStructure(decoded); webpErr != nil {
+					return fmt.Errorf("%w: %w", ErrPhotoInvalidFormat, webpErr)
+				}
+			}
 			return nil
 		}
 	}
@@ -98,14 +108,11 @@ func sanitizeSubDir(raw string) string {
 	return b.String()
 }
 
-// StorePublicPhoto memvalidasi & mengompresi gambar publik (resize proporsional Catmull-Rom <=1600px,
+// StorePublicPhoto memvalidasi & mengompresi gambar publik (maks 5 MB, resize proporsional Catmull-Rom <=1920px,
 // hapus EXIF/GPS, tolak polyglot/SVG/bomb) lalu menyimpannya ke Supabase Storage atau `./uploads/<subDir>/`.
 func StorePublicPhoto(subDir string, rawBytes []byte) (url string, storage string, err error) {
 	if len(rawBytes) == 0 {
 		return "", "", ErrPhotoEmpty
-	}
-	if len(rawBytes) > MaxPublicPhotoBytes {
-		return "", "", ErrPhotoTooLarge
 	}
 
 	cleanBytes, mime, ext, _, _, valErr := ValidateAndCompressPhoto(
@@ -121,9 +128,46 @@ func StorePublicPhoto(subDir string, rawBytes []byte) (url string, storage strin
 		if errors.Is(valErr, ErrMediaTooLarge) {
 			return "", "", ErrPhotoTooLarge
 		}
+		if errors.Is(valErr, ErrMediaScannerUnavailable) {
+			return "", "", valErr
+		}
+		if errors.Is(valErr, ErrMediaThreatDetected) {
+			return "", "", fmt.Errorf("%w: %w", ErrPhotoInvalidFormat, valErr)
+		}
 		return "", "", ErrPhotoInvalidFormat
 	}
 
+	return storePublicMediaBytes(subDir, cleanBytes, mime, ext)
+}
+
+// StorePanorama360Photo memvalidasi & mengompresi foto panorama 360° equirectangular
+// (maks 15 MB, resize Catmull-Rom <=4096px JPEG Q88) lalu menyimpannya ke Supabase Storage atau `./uploads/<subDir>/`.
+func StorePanorama360Photo(subDir string, rawBytes []byte) (url string, storage string, err error) {
+	if len(rawBytes) == 0 {
+		return "", "", ErrPhotoEmpty
+	}
+
+	cleanBytes, mime, ext, _, _, valErr := ValidateAndCompressPanorama360(rawBytes)
+	if valErr != nil {
+		if errors.Is(valErr, ErrMediaEmpty) {
+			return "", "", ErrPhotoEmpty
+		}
+		if errors.Is(valErr, ErrMediaTooLarge) {
+			return "", "", ErrPanoramaTooLarge
+		}
+		if errors.Is(valErr, ErrMediaScannerUnavailable) {
+			return "", "", valErr
+		}
+		if errors.Is(valErr, ErrMediaThreatDetected) {
+			return "", "", fmt.Errorf("%w: %w", ErrPhotoInvalidFormat, valErr)
+		}
+		return "", "", ErrPhotoInvalidFormat
+	}
+
+	return storePublicMediaBytes(subDir, cleanBytes, mime, ext)
+}
+
+func storePublicMediaBytes(subDir string, cleanBytes []byte, mime, ext string) (url string, storage string, err error) {
 	cleanSub := sanitizeSubDir(subDir)
 	randBuf := make([]byte, 6)
 	_, _ = rand.Read(randBuf)

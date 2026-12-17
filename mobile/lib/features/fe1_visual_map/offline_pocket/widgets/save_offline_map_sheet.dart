@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:rancakin_mobile/core/localization/app_locale.dart';
 import '../../../../core/config/mapbox_config.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/wisgo_destination_image.dart';
@@ -41,6 +42,28 @@ class _SaveOfflineMapSheetState extends State<_SaveOfflineMapSheet> {
   final Set<OfflineMapStyle> _selectedStyles = <OfflineMapStyle>{
     OfflineMapStyle.medan,
   };
+
+  String _styleLabel(OfflineMapStyle style) {
+    switch (style) {
+      case OfflineMapStyle.jalan:
+        return AppLocale.tr(style.label, 'Street');
+      case OfflineMapStyle.medan:
+        return AppLocale.tr(style.label, 'Terrain');
+      case OfflineMapStyle.satelit:
+        return AppLocale.tr(style.label, 'Satellite');
+    }
+  }
+
+  String _radiusScopeLabel(double radiusKm) {
+    if (!AppLocale.isEn) {
+      return OfflineMapTileService.radiusScopeLabel(radiusKm);
+    }
+    if (radiusKm <= 5) return 'Tourist Area (Full Detail)';
+    if (radiusKm <= 15) return 'District & Access Roads';
+    if (radiusKm <= 30) return '1 Regency / Tourist Corridor';
+    if (radiusKm <= 50) return 'Cross-City / Long Route';
+    return '1 Province / Across West Sumatra';
+  }
 
   void _toggleStyle(OfflineMapStyle style) {
     if (_service.isDownloading) return;
@@ -161,7 +184,10 @@ class _SaveOfflineMapSheetState extends State<_SaveOfflineMapSheet> {
                               ),
                               child: Text(
                                 savedArea != null
-                                    ? '✓ TERSIMPAN OFFLINE'
+                                    ? AppLocale.tr(
+                                        '✓ TERSIMPAN OFFLINE',
+                                        '✓ SAVED OFFLINE',
+                                      )
                                     : MapboxConfig.activeProviderLabel
                                         .toUpperCase(),
                                 style: TextStyle(
@@ -177,7 +203,10 @@ class _SaveOfflineMapSheetState extends State<_SaveOfflineMapSheet> {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          'Simpan Offline: ${dest.name}',
+                          AppLocale.tr(
+                            'Simpan Offline: ${dest.name}',
+                            'Save Offline: ${dest.name}',
+                          ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
@@ -187,7 +216,7 @@ class _SaveOfflineMapSheetState extends State<_SaveOfflineMapSheet> {
                           ),
                         ),
                         Text(
-                          '${dest.cityRegency} • Peta Area Radius + Posisi GPS Offline',
+                          '${dest.cityRegency} • ${AppLocale.tr('Peta Area Radius + Posisi GPS Offline', 'Radius Area Map + Offline GPS Position')}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
@@ -207,9 +236,12 @@ class _SaveOfflineMapSheetState extends State<_SaveOfflineMapSheet> {
               const SizedBox(height: 16),
 
               // Pilihan Jangkauan Radius (5 / 15 / 30 / 50 / 100 km)
-              const Text(
-                '1. Pilih Jangkauan Peta Offline:',
-                style: TextStyle(
+              Text(
+                AppLocale.tr(
+                  '1. Pilih Jangkauan Peta Offline:',
+                  '1. Select Offline Map Coverage:',
+                ),
+                style: const TextStyle(
                   fontSize: 12.5,
                   fontWeight: FontWeight.w800,
                   color: AppColors.ink,
@@ -259,14 +291,17 @@ class _SaveOfflineMapSheetState extends State<_SaveOfflineMapSheet> {
               const SizedBox(height: 12),
 
               // Pilihan Gaya Peta Offline (Default ringan: Medan; bisa pilih 1–3 gaya)
-              const Row(
+              Row(
                 children: [
                   Expanded(
                     child: Text(
-                      '2. Gaya Peta Offline:',
+                      AppLocale.tr(
+                        '2. Gaya Peta Offline:',
+                        '2. Offline Map Style:',
+                      ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
+                      style: const TextStyle(
                         fontSize: 12.5,
                         fontWeight: FontWeight.w800,
                         color: AppColors.ink,
@@ -274,8 +309,8 @@ class _SaveOfflineMapSheetState extends State<_SaveOfflineMapSheet> {
                     ),
                   ),
                   Text(
-                    'Pilih 1–3 gaya',
-                    style: TextStyle(
+                    AppLocale.tr('Pilih 1–3 gaya', 'Choose 1–3 styles'),
+                    style: const TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
                       color: AppColors.muted,
@@ -327,7 +362,7 @@ class _SaveOfflineMapSheetState extends State<_SaveOfflineMapSheet> {
                               const SizedBox(width: 4),
                               Flexible(
                                 child: Text(
-                                  style.label,
+                                  _styleLabel(style),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
@@ -370,9 +405,7 @@ class _SaveOfflineMapSheetState extends State<_SaveOfflineMapSheet> {
                         const SizedBox(width: 7),
                         Expanded(
                           child: Text(
-                            OfflineMapTileService.radiusScopeLabel(
-                              _selectedRadiusKm,
-                            ),
+                            _radiusScopeLabel(_selectedRadiusKm),
                             style: const TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w800,
@@ -392,7 +425,10 @@ class _SaveOfflineMapSheetState extends State<_SaveOfflineMapSheet> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      '${estimate.tileCount} ubin peta (zoom ${estimate.minZoom}–${estimate.maxZoom}). Setelah selesai, lokasi ini tersimpan di menu Kantong Offline & muncul otomatis sebagai pintasan di Tab Peta saat sinyal hilang.',
+                      AppLocale.tr(
+                        '${estimate.tileCount} ubin peta (zoom ${estimate.minZoom}–${estimate.maxZoom}). Setelah selesai, lokasi ini tersimpan di menu Kantong Offline & muncul otomatis sebagai pintasan di Tab Peta saat sinyal hilang.',
+                        '${estimate.tileCount} map tiles (zoom ${estimate.minZoom}–${estimate.maxZoom}). Once finished, this area is saved in Offline Pocket & appears automatically in the Map Tab when signal drops.',
+                      ),
                       style: const TextStyle(
                         fontSize: 11,
                         color: AppColors.muted,
@@ -422,7 +458,10 @@ class _SaveOfflineMapSheetState extends State<_SaveOfflineMapSheet> {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
-                      'Mengunduh ${_service.downloadedInSession}/${_service.totalInSession} ubin...',
+                      AppLocale.tr(
+                        'Mengunduh ${_service.downloadedInSession}/${_service.totalInSession} ubin...',
+                        'Downloading ${_service.downloadedInSession}/${_service.totalInSession} tiles...',
+                      ),
                       style: const TextStyle(
                         fontSize: 11.5,
                         fontWeight: FontWeight.w700,
@@ -462,9 +501,12 @@ class _SaveOfflineMapSheetState extends State<_SaveOfflineMapSheet> {
                             );
                           },
                           icon: const Icon(Icons.map_rounded, size: 17),
-                          label: const Text(
-                            'Buka Peta Offline',
-                            style: TextStyle(
+                          label: Text(
+                            AppLocale.tr(
+                              'Buka Peta Offline',
+                              'Open Offline Map',
+                            ),
+                            style: const TextStyle(
                               fontSize: 12.5,
                               fontWeight: FontWeight.w800,
                             ),
@@ -501,9 +543,9 @@ class _SaveOfflineMapSheetState extends State<_SaveOfflineMapSheet> {
                             borderRadius: BorderRadius.circular(13),
                           ),
                         ),
-                        child: const Text(
-                          'Kantong Offline',
-                          style: TextStyle(
+                        child: Text(
+                          AppLocale.tr('Kantong Offline', 'Offline Pocket'),
+                          style: const TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w700,
                           ),
@@ -520,7 +562,10 @@ class _SaveOfflineMapSheetState extends State<_SaveOfflineMapSheet> {
                         onPressed: _startDownload,
                         icon: const Icon(Icons.refresh_rounded, size: 16),
                         label: Text(
-                          'Perbarui ke ${_selectedRadiusKm.toStringAsFixed(0)} km',
+                          AppLocale.tr(
+                            'Perbarui ke ${_selectedRadiusKm.toStringAsFixed(0)} km',
+                            'Update to ${_selectedRadiusKm.toStringAsFixed(0)} km',
+                          ),
                           style: const TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w700,
@@ -536,9 +581,9 @@ class _SaveOfflineMapSheetState extends State<_SaveOfflineMapSheet> {
                         _service.removeSavedArea(savedArea.id);
                       },
                       icon: const Icon(Icons.delete_outline_rounded, size: 16),
-                      label: const Text(
-                        'Hapus',
-                        style: TextStyle(
+                      label: Text(
+                        AppLocale.tr('Hapus', 'Delete'),
+                        style: const TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w700,
                         ),
@@ -565,8 +610,14 @@ class _SaveOfflineMapSheetState extends State<_SaveOfflineMapSheet> {
                     ),
                     label: Text(
                       _service.isDownloading
-                          ? 'Batalkan Unduhan'
-                          : 'Unduh Peta Offline (${_selectedRadiusKm.toStringAsFixed(0)} km)',
+                          ? AppLocale.tr(
+                              'Batalkan Unduhan',
+                              'Cancel Download',
+                            )
+                          : AppLocale.tr(
+                              'Unduh Peta Offline (${_selectedRadiusKm.toStringAsFixed(0)} km)',
+                              'Download Offline Map (${_selectedRadiusKm.toStringAsFixed(0)} km)',
+                            ),
                       style: const TextStyle(
                         fontSize: 13.5,
                         fontWeight: FontWeight.w800,

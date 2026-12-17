@@ -196,11 +196,19 @@ func (r *postgresRepository) RecordNavigationTelemetry(input NavigationTelemetry
 }
 
 func (r *postgresRepository) ListEmergencyContacts(corridorFilter string) []models.EmergencyContact {
+	trimmed := strings.TrimSpace(corridorFilter)
+	includeInactive := strings.EqualFold(trimmed, "__include_inactive__")
+
+	whereClause := "WHERE is_active = TRUE"
+	if includeInactive {
+		whereClause = ""
+	}
+
 	rows, err := r.db.Query(`
 		SELECT id, COALESCE(corridor_code, ''), agency_type, agency_name, phone_number,
 		       COALESCE(whatsapp_number, ''), city, is_active
 		FROM emergency_contacts
-		WHERE is_active = TRUE
+		` + whereClause + `
 		ORDER BY id ASC;
 	`)
 	if err != nil {
@@ -208,7 +216,7 @@ func (r *postgresRepository) ListEmergencyContacts(corridorFilter string) []mode
 			SELECT id, '', agency_type, agency_name, phone_number,
 			       COALESCE(whatsapp_number, ''), city_regency, is_active
 			FROM emergency_contacts
-			WHERE is_active = TRUE
+			` + whereClause + `
 			ORDER BY id ASC;
 		`)
 	}
@@ -217,7 +225,10 @@ func (r *postgresRepository) ListEmergencyContacts(corridorFilter string) []mode
 	}
 	defer rows.Close()
 
-	q := strings.ToUpper(strings.TrimSpace(corridorFilter))
+	q := strings.ToUpper(trimmed)
+	if includeInactive {
+		q = ""
+	}
 	var results []models.EmergencyContact
 	for rows.Next() {
 		var c models.EmergencyContact
@@ -236,7 +247,7 @@ func (r *postgresRepository) ListEmergencyContacts(corridorFilter string) []mode
 		}
 	}
 
-	if len(results) == 0 {
+	if len(results) == 0 && !includeInactive {
 		return r.fallback.ListEmergencyContacts(corridorFilter)
 	}
 	return results
@@ -247,15 +258,52 @@ func (r *postgresRepository) FindNearestEmergencyContact(lat, lng float64) *mode
 }
 
 func (r *postgresRepository) UpdateSOSSignalStatus(idOrCode, status, sarUnit string) (*models.SOSSignal, error) {
-	updated, err := r.fallback.UpdateSOSSignalStatus(idOrCode, status, sarUnit)
-	if err == nil && updated != nil {
-		_, _ = r.db.Exec(`
+	trimmedID := strings.TrimSpace(idOrCode)
+	trimmedStatus := strings.TrimSpace(status)
+	trimmedUnit := strings.TrimSpace(sarUnit)
+
+	// Perbarui langsung di PostgreSQL agar tiket SOS sebelum restart server tetap bisa diperbarui
+	if r.db != nil && trimmedID != "" {
+		res, dbErr := r.db.Exec(`
 			UPDATE sos_signals
-			SET status = $1, nearest_rescue_post = $2
+			SET status = CASE WHEN $1 <> '' THEN $1 ELSE status END,
+			    nearest_rescue_post = CASE WHEN $2 <> '' THEN $2 ELSE nearest_rescue_post END
 			WHERE LOWER(id) = LOWER($3) OR LOWER(sos_code) = LOWER($3);
-		`, updated.Status, updated.NearestRescuePost, idOrCode)
+		`, trimmedStatus, trimmedUnit, trimmedID)
+		if dbErr == nil && res != nil {
+			if affected, _ := res.RowsAffected(); affected > 0 {
+				// Sinkronkan juga cache fallback in-memory bila ada
+				_, _ = r.fallback.UpdateSOSSignalStatus(trimmedID, trimmedStatus, trimmedUnit)
+
+				var s models.SOSSignal
+				row := r.db.QueryRow(`
+					SELECT id, sos_code, tourist_name, phone_number, emergency_type,
+					       latitude, longitude, battery_percent, passengers_count,
+					       current_corridor, nearest_rescue_post, distance_to_rescue_km,
+					       eta_rescue_minutes, status, COALESCE(notes, ''), created_at
+					FROM sos_signals
+					WHERE LOWER(id) = LOWER($1) OR LOWER(sos_code) = LOWER($1)
+					LIMIT 1;
+				`, trimmedID)
+				if scanErr := row.Scan(
+					&s.ID, &s.SOSCode, &s.TouristName, &s.PhoneNumber, &s.EmergencyType,
+					&s.Latitude, &s.Longitude, &s.BatteryPercent, &s.PassengersCount,
+					&s.NearestCorridor, &s.NearestRescuePost, &s.DistanceToRescueKm,
+					&s.ETARescueMinutes, &s.Status, &s.Notes, &s.CreatedAt,
+				); scanErr == nil {
+					s.EmergencyCallAction = "tel:112"
+					return &s, nil
+				}
+				return &models.SOSSignal{
+					ID:                trimmedID,
+					Status:            trimmedStatus,
+					NearestRescuePost: trimmedUnit,
+				}, nil
+			}
+		}
 	}
-	return updated, err
+
+	return r.fallback.UpdateSOSSignalStatus(trimmedID, trimmedStatus, trimmedUnit)
 }
 
 func (r *postgresRepository) UpsertEmergencyContact(contact models.EmergencyContact) models.EmergencyContact {
@@ -263,35 +311,45 @@ func (r *postgresRepository) UpsertEmergencyContact(contact models.EmergencyCont
 	_, err := r.db.Exec(`
 		INSERT INTO emergency_contacts (
 			id, corridor_code, agency_type, agency_name, phone_number, whatsapp_number, city, is_active
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, TRUE)
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 		ON CONFLICT (id) DO UPDATE SET
 			agency_type = EXCLUDED.agency_type,
 			agency_name = EXCLUDED.agency_name,
 			phone_number = EXCLUDED.phone_number,
 			whatsapp_number = EXCLUDED.whatsapp_number,
 			city = EXCLUDED.city,
-			is_active = TRUE;
-	`, saved.ID, saved.CorridorCode, saved.AgencyType, saved.AgencyName, saved.PhoneNumber, saved.WhatsAppNumber, saved.City)
+			is_active = EXCLUDED.is_active;
+	`, saved.ID, saved.CorridorCode, saved.AgencyType, saved.AgencyName, saved.PhoneNumber, saved.WhatsAppNumber, saved.City, saved.IsActive)
 	if err != nil {
 		_, _ = r.db.Exec(`
 			INSERT INTO emergency_contacts (
 				id, agency_name, agency_type, phone_number, whatsapp_number, city_regency, created_by_admin_id, is_active
-			) VALUES ($1, $2, $3, $4, $5, $6, 'usr-001', TRUE)
+			) VALUES ($1, $2, $3, $4, $5, $6, 'usr-001', $7)
 			ON CONFLICT (id) DO UPDATE SET
 				agency_type = EXCLUDED.agency_type,
 				agency_name = EXCLUDED.agency_name,
 				phone_number = EXCLUDED.phone_number,
 				whatsapp_number = EXCLUDED.whatsapp_number,
 				city_regency = EXCLUDED.city_regency,
-				is_active = TRUE;
-		`, saved.ID, saved.AgencyName, saved.AgencyType, saved.PhoneNumber, saved.WhatsAppNumber, saved.City)
+				is_active = EXCLUDED.is_active;
+		`, saved.ID, saved.AgencyName, saved.AgencyType, saved.PhoneNumber, saved.WhatsAppNumber, saved.City, saved.IsActive)
 	}
 	return saved
 }
 
 func (r *postgresRepository) DeleteEmergencyContact(id string) error {
-	_, _ = r.db.Exec(`DELETE FROM emergency_contacts WHERE LOWER(id) = LOWER($1);`, id)
-	return r.fallback.DeleteEmergencyContact(id)
+	trimmedID := strings.TrimSpace(id)
+	var dbDeleted int64
+	if r.db != nil && trimmedID != "" {
+		if res, err := r.db.Exec(`DELETE FROM emergency_contacts WHERE LOWER(id) = LOWER($1);`, trimmedID); err == nil && res != nil {
+			dbDeleted, _ = res.RowsAffected()
+		}
+	}
+	fallbackErr := r.fallback.DeleteEmergencyContact(trimmedID)
+	if dbDeleted > 0 {
+		return nil
+	}
+	return fallbackErr
 }
 
 func (r *postgresRepository) ListSosNews(portalFilter, categoryFilter string, onlyPublished bool) []models.SosNewsItem {

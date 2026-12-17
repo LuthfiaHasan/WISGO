@@ -10,6 +10,7 @@ import '../../../../core/theme/app_colors.dart';
 class AccountActionSection extends StatelessWidget {
   final String userName;
   final VoidCallback onConfirmLogout;
+  final VoidCallback? onConfirmLogoutAllDevices;
   final VoidCallback onConfirmDeleteAccount;
   final bool isDeletionScheduled;
   final String? scheduledDeletionDate;
@@ -20,6 +21,7 @@ class AccountActionSection extends StatelessWidget {
     super.key,
     required this.userName,
     required this.onConfirmLogout,
+    this.onConfirmLogoutAllDevices,
     required this.onConfirmDeleteAccount,
     this.isDeletionScheduled = false,
     this.scheduledDeletionDate,
@@ -322,193 +324,281 @@ class AccountActionSection extends StatelessWidget {
   }
 
   void _showLogoutConfirmationSheet(BuildContext context) {
+    bool logoutAllDevices = false;
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (sheetCtx) {
-        return Container(
-          decoration: const BoxDecoration(
-            color: AppColors.cream,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-          ),
-          padding: const EdgeInsets.fromLTRB(22, 12, 22, 24),
-          child: SafeArea(
-            top: false,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                // Drag Handle
-                Container(
-                  width: 42,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: AppColors.warmBorder,
-                    borderRadius: BorderRadius.circular(99),
-                  ),
-                ),
-                const SizedBox(height: 20),
-
-                // Double-ring Emblem Icon
-                Container(
-                  width: 72,
-                  height: 72,
-                  decoration: BoxDecoration(
-                    color: AppColors.danger.withValues(alpha: 0.08),
-                    shape: BoxShape.circle,
-                  ),
-                  alignment: Alignment.center,
-                  child: Container(
-                    width: 52,
-                    height: 52,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFFAF2F3),
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: AppColors.danger.withValues(alpha: 0.22),
-                        width: 1.2,
+        return StatefulBuilder(
+          builder: (ctx, setModalState) {
+            return Container(
+              decoration: const BoxDecoration(
+                color: AppColors.cream,
+                borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+              ),
+              padding: const EdgeInsets.fromLTRB(22, 12, 22, 24),
+              child: SafeArea(
+                top: false,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    // Drag Handle
+                    Container(
+                      width: 42,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: AppColors.warmBorder,
+                        borderRadius: BorderRadius.circular(99),
                       ),
                     ),
-                    alignment: Alignment.center,
-                    child: const Icon(
-                      Icons.logout_rounded,
-                      color: AppColors.danger,
-                      size: 24,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 16),
+                    const SizedBox(height: 20),
 
-                Text(
-                  AppLocale.tr('Keluar dari Akun WISGO?', 'Sign Out of WISGO?'),
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: 19,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.ink,
-                    letterSpacing: -0.3,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  AppLocale.tr(
-                    'Sesi akun $userName akan diakhiri dan tampilan Profil Anda langsung beralih ke Mode Tamu.',
-                    'Session for $userName will end and your Profile will switch to Guest Mode.',
-                  ),
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: 13,
-                    color: AppColors.muted,
-                    height: 1.45,
-                  ),
-                ),
-                const SizedBox(height: 16),
-
-                // Reassurance Info Card
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(13),
-                  decoration: BoxDecoration(
-                    color: AppColors.bgCard,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: AppColors.warmBorder),
-                  ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Container(
-                        width: 32,
-                        height: 32,
+                    // Double-ring Emblem Icon
+                    Container(
+                      width: 72,
+                      height: 72,
+                      decoration: BoxDecoration(
+                        color: AppColors.danger.withValues(alpha: 0.08),
+                        shape: BoxShape.circle,
+                      ),
+                      alignment: Alignment.center,
+                      child: Container(
+                        width: 52,
+                        height: 52,
                         decoration: BoxDecoration(
-                          color: AppColors.sage,
-                          borderRadius: BorderRadius.circular(10),
+                          color: const Color(0xFFFAF2F3),
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: AppColors.danger.withValues(alpha: 0.22),
+                            width: 1.2,
+                          ),
                         ),
                         alignment: Alignment.center,
                         child: const Icon(
-                          Icons.verified_user_outlined,
-                          size: 17,
-                          color: AppColors.forest,
+                          Icons.logout_rounded,
+                          color: AppColors.danger,
+                          size: 24,
                         ),
                       ),
-                      const SizedBox(width: 11),
-                      Expanded(
-                        child: Text(
-                          AppLocale.tr(
-                            'Data akun, stempel paspor digital, dan XP Anda tetap tersimpan aman. Anda dapat masuk kembali kapan saja.',
-                            'Your account data, digital passport stamps, and XP remain safely saved for whenever you sign back in.',
+                    ),
+                    const SizedBox(height: 16),
+
+                    Text(
+                      AppLocale.tr('Keluar dari Akun WISGO?', 'Sign Out of WISGO?'),
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 19,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.ink,
+                        letterSpacing: -0.3,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      AppLocale.tr(
+                        'Sesi akun $userName akan diakhiri di server dan tampilan Profil Anda langsung beralih ke Mode Tamu.',
+                        'Session for $userName will be revoked on the server and your Profile will switch to Guest Mode.',
+                      ),
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        color: AppColors.muted,
+                        height: 1.45,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+
+                    // Reassurance Info Card
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(13),
+                      decoration: BoxDecoration(
+                        color: AppColors.bgCard,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: AppColors.warmBorder),
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            width: 32,
+                            height: 32,
+                            decoration: BoxDecoration(
+                              color: AppColors.sage,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            alignment: Alignment.center,
+                            child: const Icon(
+                              Icons.verified_user_outlined,
+                              size: 17,
+                              color: AppColors.forest,
+                            ),
                           ),
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: AppColors.ink,
-                            height: 1.42,
+                          const SizedBox(width: 11),
+                          Expanded(
+                            child: Text(
+                              AppLocale.tr(
+                                'Data akun, stempel paspor digital, dan XP Anda tetap tersimpan aman. Anda dapat masuk kembali kapan saja.',
+                                'Your account data, digital passport stamps, and XP remain safely saved for whenever you sign back in.',
+                              ),
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: AppColors.ink,
+                                height: 1.42,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+
+                    if (onConfirmLogoutAllDevices != null) ...[
+                      const SizedBox(height: 12),
+                      InkWell(
+                        onTap: () => setModalState(
+                          () => logoutAllDevices = !logoutAllDevices,
+                        ),
+                        borderRadius: BorderRadius.circular(14),
+                        child: Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 10,
+                          ),
+                          decoration: BoxDecoration(
+                            color: logoutAllDevices
+                                ? const Color(0xFFFAF2F3)
+                                : AppColors.bgCard,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: logoutAllDevices
+                                  ? AppColors.danger.withValues(alpha: 0.35)
+                                  : AppColors.warmBorder,
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              SizedBox(
+                                width: 24,
+                                height: 24,
+                                child: Checkbox(
+                                  value: logoutAllDevices,
+                                  activeColor: AppColors.danger,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  onChanged: (v) => setModalState(
+                                    () => logoutAllDevices = v ?? false,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      AppLocale.tr(
+                                        'Keluar dari Semua Perangkat',
+                                        'Sign out from all devices',
+                                      ),
+                                      style: const TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: AppColors.ink,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 1),
+                                    Text(
+                                      AppLocale.tr(
+                                        'Cabut seluruh sesi login di HP lain sekaligus',
+                                        'Revoke all active sessions on other devices too',
+                                      ),
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        color: AppColors.muted,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ),
                     ],
-                  ),
-                ),
-                const SizedBox(height: 22),
+                    const SizedBox(height: 20),
 
-                // Action Buttons
-                Row(
-                  children: [
-                    Expanded(
-                      child: SizedBox(
-                        height: 48,
-                        child: OutlinedButton(
-                          onPressed: () => Navigator.pop(sheetCtx),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: AppColors.forest,
-                            backgroundColor: AppColors.bgCard,
-                            side: const BorderSide(color: AppColors.sageBorder),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(16),
-                            ),
-                            elevation: 0,
-                          ),
-                          child: Text(
-                            AppLocale.tr('Batal', 'Cancel'),
-                            style: const TextStyle(
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: SizedBox(
-                        height: 48,
-                        child: ElevatedButton.icon(
-                          onPressed: () {
-                            Navigator.pop(sheetCtx);
-                            onConfirmLogout();
-                          },
-                          icon: const Icon(Icons.logout_rounded, size: 17),
-                          label: Text(
-                            AppLocale.tr('Ya, Keluar', 'Sign Out'),
-                            style: const TextStyle(
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: AppColors.danger,
-                            foregroundColor: Colors.white,
-                            elevation: 0,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(16),
+                    // Action Buttons
+                    Row(
+                      children: [
+                        Expanded(
+                          child: SizedBox(
+                            height: 48,
+                            child: OutlinedButton(
+                              onPressed: () => Navigator.pop(sheetCtx),
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: AppColors.forest,
+                                backgroundColor: AppColors.bgCard,
+                                side: const BorderSide(color: AppColors.sageBorder),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(16),
+                                ),
+                                elevation: 0,
+                              ),
+                              child: Text(
+                                AppLocale.tr('Batal', 'Cancel'),
+                                style: const TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
                             ),
                           ),
                         ),
-                      ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: SizedBox(
+                            height: 48,
+                            child: ElevatedButton.icon(
+                              onPressed: () {
+                                Navigator.pop(sheetCtx);
+                                if (logoutAllDevices &&
+                                    onConfirmLogoutAllDevices != null) {
+                                  onConfirmLogoutAllDevices!();
+                                } else {
+                                  onConfirmLogout();
+                                }
+                              },
+                              icon: const Icon(Icons.logout_rounded, size: 17),
+                              label: Text(
+                                logoutAllDevices
+                                    ? AppLocale.tr('Keluar Semua', 'Sign Out All')
+                                    : AppLocale.tr('Ya, Keluar', 'Sign Out'),
+                                style: const TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: AppColors.danger,
+                                foregroundColor: Colors.white,
+                                elevation: 0,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(16),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
-              ],
-            ),
-          ),
+              ),
+            );
+          },
         );
       },
     );

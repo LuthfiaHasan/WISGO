@@ -215,5 +215,62 @@ void main() {
 
       DestinationClosureReportService.instance.reopenDestination(testPlace.id);
     });
+
+    test('countReportsForUser only counts reports owned by the active user', () {
+      final service = DestinationClosureReportService.instance;
+      final previousReports = List<ClosureReport>.from(service.reports.value);
+      addTearDown(() {
+        service.reports.value = previousReports;
+      });
+
+      service.reports.value = [
+        ClosureReport.fromBackendJson({
+          'id': 'rep-other-1',
+          'destination_id': 'dest-001',
+          'destination_name': 'Lembah Harau',
+          'city_regency': 'Kab. Lima Puluh Kota',
+          'closure_reason': 'GALODO',
+          'description': 'Laporan pengguna lain 1',
+          'user_id': 'usr-other-1',
+          'reporter_name': 'Pengguna Lain',
+          'reporter_phone': '081299990001',
+        }),
+        ClosureReport.fromBackendJson({
+          'id': 'rep-other-2',
+          'destination_id': 'dest-004',
+          'destination_name': 'Air Terjun Nyarai',
+          'city_regency': 'Kab. Padang Pariaman',
+          'closure_reason': 'LONGSOR',
+          'description': 'Laporan pengguna lain 2',
+          'user_id': 'usr-other-2',
+          'reporter_name': 'Pengguna Lain 2',
+          'reporter_phone': '081299990002',
+        }),
+        ClosureReport.fromBackendJson({
+          'id': 'rep-mine-1',
+          'destination_id': 'dest-005',
+          'destination_name': 'Kawasan Mandeh',
+          'city_regency': 'Kab. Pesisir Selatan',
+          'closure_reason': 'BANJIR',
+          'description': 'Laporan milik akun aktif',
+          'user_id': 'usr-aktif-123',
+          'reporter_name': 'Akun Aktif',
+          'reporter_phone': '081270001111',
+        }),
+      ];
+
+      // User baru yang tidak punya laporan -> harus 0 (tidak ikut hitung 3 laporan global)
+      expect(
+        service.countReportsForUser(userId: 'usr-baru-999', phone: '081355556666'),
+        0,
+      );
+      // User aktif yang mengirim 1 laporan -> tepat 1
+      expect(
+        service.countReportsForUser(userId: 'usr-aktif-123', phone: '6281270001111'),
+        1,
+      );
+      // Mode tamu -> 0
+      expect(service.countReportsForUser(userId: ''), 0);
+    });
   });
 }

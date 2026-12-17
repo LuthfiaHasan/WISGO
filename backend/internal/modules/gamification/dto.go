@@ -269,3 +269,35 @@ type UpdateShareTemplateRequest struct {
 	BackgroundBannerURL  string `json:"background_banner_url"`
 	BadgePlaceholderText string `json:"badge_placeholder_text"`
 }
+
+// GamificationTripSummary ringkasan capaian Jejak WISGO wisatawan (sinkron dengan JejakWisgoSummary Mobile)
+type GamificationTripSummary struct {
+	VisitedCount      int    `json:"visited_count"`
+	TotalDestinations int    `json:"total_destinations"`
+	Level             int    `json:"level"`
+	LevelTitle        string `json:"level_title"`
+	TotalXP           int    `json:"total_xp"`
+}
+
+// GamificationTripItem satu entri riwayat kunjungan Jejak WISGO (sinkron dengan TravelExperience.fromJson Mobile)
+type GamificationTripItem struct {
+	ID              string `json:"id"`
+	DestinationID   string `json:"destination_id"`
+	DestinationName string `json:"destination_name"`
+	CityRegency     string `json:"city_regency"`
+	Category        string `json:"category"`
+	VisitedAt       string `json:"visited_at"`
+	CoverImage      string `json:"cover_image"`
+	Source          string `json:"source"`
+	OpenTripID      string `json:"open_trip_id,omitempty"`
+	StoryNotes      string `json:"story_notes"`
+	BadgeTitle      string `json:"badge_title"`
+	XPEarned        int    `json:"xp_earned"`
+}
+
+// GamificationTripsResponse respons GET /api/v1/gamification/trips
+type GamificationTripsResponse struct {
+	UserID  string                  `json:"user_id"`
+	Summary GamificationTripSummary `json:"summary"`
+	Trips   []GamificationTripItem  `json:"trips"`
+}

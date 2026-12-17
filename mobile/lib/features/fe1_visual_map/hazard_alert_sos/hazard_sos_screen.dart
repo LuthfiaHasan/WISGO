@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:rancakin_mobile/core/security/safe_logger.dart';
 import 'package:flutter/services.dart';
 import 'package:audioplayers/audioplayers.dart';
+import 'package:rancakin_mobile/core/localization/app_locale.dart';
 import '../../../core/services/network_gps_monitor_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/wisgo_destination_image.dart';
@@ -126,16 +128,21 @@ class _HazardSosScreenState extends State<HazardSosScreen>
   }
 
   void _copyGpsCoordinatesForSms() {
-    final coords =
-        'DARURAT WISGO! Lokasi GPS saya: ${_activeLat.toStringAsFixed(5)}, ${_activeLng.toStringAsFixed(5)} (https://maps.google.com/?q=${_activeLat.toStringAsFixed(5)},${_activeLng.toStringAsFixed(5)})';
+    final coords = AppLocale.tr(
+      'DARURAT WISGO! Lokasi GPS saya: ${_activeLat.toStringAsFixed(5)}, ${_activeLng.toStringAsFixed(5)} (https://maps.google.com/?q=${_activeLat.toStringAsFixed(5)},${_activeLng.toStringAsFixed(5)})',
+      'WISGO EMERGENCY! My GPS location: ${_activeLat.toStringAsFixed(5)}, ${_activeLng.toStringAsFixed(5)} (https://maps.google.com/?q=${_activeLat.toStringAsFixed(5)},${_activeLng.toStringAsFixed(5)})',
+    );
     Clipboard.setData(ClipboardData(text: coords));
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
+      SnackBar(
         backgroundColor: AppColors.forest,
         behavior: SnackBarBehavior.floating,
         content: Text(
-          'Koordinat GPS darurat disalin — siap ditempel ke SMS / WhatsApp!',
-          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+          AppLocale.tr(
+            'Koordinat GPS darurat disalin — siap ditempel ke SMS / WhatsApp!',
+            'Emergency GPS coordinates copied — ready to paste into SMS / WhatsApp!',
+          ),
+          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
         ),
       ),
     );
@@ -185,8 +192,13 @@ class _HazardSosScreenState extends State<HazardSosScreen>
       _isSyncingPortalNews = false;
     });
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Berita live ANTARA Sumbar Pariwisata berhasil diperbarui!'),
+      SnackBar(
+        content: Text(
+          AppLocale.tr(
+            'Berita live ANTARA Sumbar Pariwisata berhasil diperbarui!',
+            'Live ANTARA Sumbar Tourism news updated!',
+          ),
+        ),
         backgroundColor: AppColors.green800,
       ),
     );
@@ -200,7 +212,12 @@ class _HazardSosScreenState extends State<HazardSosScreen>
     });
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('$count laporan berhasil disinkronkan ke server WISGO!'),
+        content: Text(
+          AppLocale.tr(
+            '$count laporan berhasil disinkronkan ke server WISGO!',
+            '$count reports synced to the WISGO server!',
+          ),
+        ),
         backgroundColor: AppColors.green800,
       ),
     );
@@ -256,7 +273,11 @@ class _HazardSosScreenState extends State<HazardSosScreen>
           await _audioPlayer!.setVolume(1.0);
           await _audioPlayer!.play(AssetSource('audio/sos_siren.wav'));
         } catch (e) {
-          debugPrint('[SirineSOS] Gagal memutar audio sirine: $e');
+          SafeLogger.recordError(
+            'SirineSOS',
+            e,
+            contextNote: 'play siren audio',
+          );
         }
       }
     } else {
@@ -288,21 +309,30 @@ class _HazardSosScreenState extends State<HazardSosScreen>
       ),
       (
         title: 'BPBD: 112',
-        agency: 'BPBD & Damkar Terpadu',
+        agency: AppLocale.tr(
+          'BPBD & Damkar Terpadu',
+          'BPBD & Integrated Fire Rescue',
+        ),
         number: '112',
         icon: Icons.emergency_rounded,
         color: AppColors.warning,
       ),
       (
-        title: 'Ambulans: 118',
-        agency: 'Layanan Medis Darurat',
+        title: AppLocale.tr('Ambulans: 118', 'Ambulance: 118'),
+        agency: AppLocale.tr(
+          'Layanan Medis Darurat',
+          'Emergency Medical Service',
+        ),
         number: '118',
         icon: Icons.local_hospital_rounded,
         color: AppColors.forest,
       ),
       (
-        title: 'Polisi: 110',
-        agency: 'Kepolisian RI (Polri)',
+        title: AppLocale.tr('Polisi: 110', 'Police: 110'),
+        agency: AppLocale.tr(
+          'Kepolisian RI (Polri)',
+          'Indonesian National Police (Polri)',
+        ),
         number: '110',
         icon: Icons.local_police_rounded,
         color: AppColors.info,
@@ -342,10 +372,18 @@ class _HazardSosScreenState extends State<HazardSosScreen>
     return Scaffold(
       backgroundColor: AppColors.cream100,
       appBar: AppBar(
-        title: const Text('Darurat SOS & Info Bencana'),
+        title: Text(
+          AppLocale.tr(
+            'Darurat SOS & Info Bencana',
+            'SOS Emergency & Disaster Info',
+          ),
+        ),
         actions: [
           IconButton(
-            tooltip: 'Segarkan Status Jalur',
+            tooltip: AppLocale.tr(
+              'Segarkan Status Jalur',
+              'Refresh Route Status',
+            ),
             icon: const Icon(Icons.refresh_rounded, color: AppColors.green800),
             onPressed: _loadHazards,
           ),
@@ -381,7 +419,10 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                       color: AppColors.ink,
                     ),
                     decoration: InputDecoration(
-                      hintText: 'Cari nomor darurat, instansi, atau berita...',
+                      hintText: AppLocale.tr(
+                        'Cari nomor darurat, instansi, atau berita...',
+                        'Search hotlines, agencies, or news...',
+                      ),
                       hintStyle: const TextStyle(
                         fontSize: 13,
                         color: AppColors.muted,
@@ -431,7 +472,10 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                         ),
                         const SizedBox(height: 8),
                         Text(
-                          'Tidak ditemukan hasil untuk "$_searchQuery"',
+                          AppLocale.tr(
+                            'Tidak ditemukan hasil untuk "$_searchQuery"',
+                            'No results found for "$_searchQuery"',
+                          ),
                           textAlign: TextAlign.center,
                           style: const TextStyle(
                             fontSize: 13.5,
@@ -445,9 +489,9 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                             _searchController.clear();
                             setState(() => _searchQuery = '');
                           },
-                          child: const Text(
-                            'Reset Pencarian',
-                            style: TextStyle(
+                          child: Text(
+                            AppLocale.tr('Reset Pencarian', 'Reset Search'),
+                            style: const TextStyle(
                               fontWeight: FontWeight.w700,
                               color: AppColors.forest,
                             ),
@@ -478,9 +522,12 @@ class _HazardSosScreenState extends State<HazardSosScreen>
 
                 // 2. HOTLINE DARURAT SUMATERA BARAT
                 if (filteredHotlines.isNotEmpty) ...[
-                  const Text(
-                    'Kontak Darurat Siaga (Bebas Pulsa)',
-                    style: TextStyle(
+                  Text(
+                    AppLocale.tr(
+                      'Kontak Darurat Siaga (Bebas Pulsa)',
+                      'Toll-Free Emergency Hotlines',
+                    ),
+                    style: const TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.bold,
                       color: AppColors.ink900,
@@ -524,12 +571,15 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Expanded(
+                      Expanded(
                         child: Text(
-                          'Nomor Darurat Bencana Sumbar',
+                          AppLocale.tr(
+                            'Nomor Darurat Bencana Sumbar',
+                            'West Sumatra Emergency Contacts',
+                          ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
+                          style: const TextStyle(
                             fontSize: 15,
                             fontWeight: FontWeight.w800,
                             color: AppColors.ink900,
@@ -548,7 +598,10 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                           border: Border.all(color: AppColors.sageBorder),
                         ),
                         child: Text(
-                          '${filteredContacts.length} Kontak Resmi',
+                          AppLocale.tr(
+                            '${filteredContacts.length} Kontak Resmi',
+                            '${filteredContacts.length} Official',
+                          ),
                           style: const TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w800,
@@ -570,26 +623,32 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                 if (filteredNews.isNotEmpty || !isSearching) ...[
                   Row(
                     children: [
-                      const Expanded(
+                      Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Berita Terkini Sumbar',
+                              AppLocale.tr(
+                                'Berita Terkini Sumbar',
+                                'Latest West Sumatra News',
+                              ),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
+                              style: const TextStyle(
                                 fontSize: 15.5,
                                 fontWeight: FontWeight.w800,
                                 color: AppColors.ink900,
                               ),
                             ),
-                            SizedBox(height: 1),
+                            const SizedBox(height: 1),
                             Text(
-                              'Ringkasan info jalur & pariwisata terbaru',
+                              AppLocale.tr(
+                                'Ringkasan info jalur & pariwisata terbaru',
+                                'Latest route & tourism updates',
+                              ),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
+                              style: const TextStyle(
                                 fontSize: 11.5,
                                 fontWeight: FontWeight.w500,
                                 color: AppColors.muted,
@@ -612,19 +671,19 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                             borderRadius: BorderRadius.circular(999),
                             border: Border.all(color: AppColors.sageBorder),
                           ),
-                          child: const Row(
+                          child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Text(
-                                'Lihat Semua',
-                                style: TextStyle(
+                                AppLocale.tr('Lihat Semua', 'See All'),
+                                style: const TextStyle(
                                   fontSize: 11,
                                   fontWeight: FontWeight.w800,
                                   color: AppColors.forest,
                                 ),
                               ),
-                              SizedBox(width: 3),
-                              Icon(
+                              const SizedBox(width: 3),
+                              const Icon(
                                 Icons.arrow_forward_rounded,
                                 size: 12.5,
                                 color: AppColors.forest,
@@ -639,7 +698,10 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                         height: 30,
                         child: IconButton(
                           padding: EdgeInsets.zero,
-                          tooltip: 'Perbarui Berita',
+                          tooltip: AppLocale.tr(
+                            'Perbarui Berita',
+                            'Refresh News',
+                          ),
                           onPressed:
                               _isSyncingPortalNews ? null : _refreshPortalNews,
                           icon: _isSyncingPortalNews
@@ -676,18 +738,21 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                           color: AppColors.warning.withValues(alpha: 0.40),
                         ),
                       ),
-                      child: const Row(
+                      child: Row(
                         children: [
-                          Icon(
+                          const Icon(
                             Icons.offline_pin_rounded,
                             size: 16,
                             color: AppColors.warning,
                           ),
-                          SizedBox(width: 8),
+                          const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              'Mode Offline aktif — menampilkan arsip berita & jalur terakhir yang tersimpan di HP.',
-                              style: TextStyle(
+                              AppLocale.tr(
+                                'Mode Offline aktif — menampilkan arsip berita & jalur terakhir yang tersimpan di HP.',
+                                'Offline Mode active — showing cached news & route updates saved on this device.',
+                              ),
+                              style: const TextStyle(
                                 fontSize: 11.5,
                                 fontWeight: FontWeight.w600,
                                 color: AppColors.ink,
@@ -720,7 +785,10 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                           ),
                           icon: const Icon(Icons.newspaper_rounded, size: 15),
                           label: Text(
-                            'Lihat Semua Berita (${filteredNews.length})',
+                            AppLocale.tr(
+                              'Lihat Semua Berita (${filteredNews.length})',
+                              'View All News (${filteredNews.length})',
+                            ),
                             style: const TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w800,
@@ -782,10 +850,13 @@ class _HazardSosScreenState extends State<HazardSosScreen>
           borderRadius: BorderRadius.circular(18),
           border: Border.all(color: AppColors.warmBorder),
         ),
-        child: const Text(
-          'Memuat kontak darurat resmi Sumatera Barat…',
+        child: Text(
+          AppLocale.tr(
+            'Memuat kontak darurat resmi Sumatera Barat…',
+            'Loading official West Sumatra emergency contacts…',
+          ),
           textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 12, color: AppColors.muted),
+          style: const TextStyle(fontSize: 12, color: AppColors.muted),
         ),
       );
     }
@@ -939,8 +1010,14 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                   children: [
                     Text(
                       _showAllContacts
-                          ? 'Ringkas daftar kontak'
-                          : 'Tampilkan semua (${contacts.length} instansi)',
+                          ? AppLocale.tr(
+                              'Ringkas daftar kontak',
+                              'Show fewer contacts',
+                            )
+                          : AppLocale.tr(
+                              'Tampilkan semua (${contacts.length} instansi)',
+                              'Show all (${contacts.length} agencies)',
+                            ),
                       style: const TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w800,
@@ -982,10 +1059,13 @@ class _HazardSosScreenState extends State<HazardSosScreen>
               child: Icon(icon, color: color, size: 24),
             ),
             const SizedBox(width: 10),
-            const Expanded(
+            Expanded(
               child: Text(
-                'Simulasi Panggilan Darurat',
-                style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: AppColors.ink900),
+                AppLocale.tr(
+                  'Simulasi Panggilan Darurat',
+                  'Emergency Call Simulation',
+                ),
+                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: AppColors.ink900),
               ),
             ),
           ],
@@ -995,13 +1075,16 @@ class _HazardSosScreenState extends State<HazardSosScreen>
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Instansi: $agency',
+              AppLocale.tr('Instansi: $agency', 'Agency: $agency'),
               style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppColors.ink900),
             ),
             const SizedBox(height: 4),
             Row(
               children: [
-                const Text('Nomor Darurat: ', style: TextStyle(fontSize: 13, color: AppColors.muted)),
+                Text(
+                  AppLocale.tr('Nomor Darurat: ', 'Emergency Number: '),
+                  style: const TextStyle(fontSize: 13, color: AppColors.muted),
+                ),
                 Text(
                   number,
                   style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17, color: color),
@@ -1016,15 +1099,18 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                 borderRadius: BorderRadius.circular(12),
                 border: Border.all(color: const Color(0xFFFFD54F)),
               ),
-              child: const Row(
+              child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(Icons.shield_outlined, color: Color(0xFFF57F17), size: 18),
-                  SizedBox(width: 8),
+                  const Icon(Icons.shield_outlined, color: Color(0xFFF57F17), size: 18),
+                  const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      'Mode Uji Coba: Fitur dialer otomatis sengaja ditahan agar tidak melakukan panggilan nyata ke nomor darurat instansi terkait saat pengujian/demo.',
-                      style: TextStyle(fontSize: 12, color: Color(0xFF5D4037), height: 1.35),
+                      AppLocale.tr(
+                        'Mode Uji Coba: Fitur dialer otomatis sengaja ditahan agar tidak melakukan panggilan nyata ke nomor darurat instansi terkait saat pengujian/demo.',
+                        'Demo Mode: Auto-dial is intentionally disabled to prevent placing real emergency calls during testing or demos.',
+                      ),
+                      style: const TextStyle(fontSize: 12, color: Color(0xFF5D4037), height: 1.35),
                     ),
                   ),
                 ],
@@ -1035,7 +1121,10 @@ class _HazardSosScreenState extends State<HazardSosScreen>
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text('Tutup', style: TextStyle(color: AppColors.muted, fontWeight: FontWeight.bold)),
+            child: Text(
+              AppLocale.tr('Tutup', 'Close'),
+              style: const TextStyle(color: AppColors.muted, fontWeight: FontWeight.bold),
+            ),
           ),
         ],
       ),
@@ -1085,8 +1174,14 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                     Flexible(
                       child: Text(
                         _isZeroSignalMode
-                            ? 'Mode Blank Spot (Zero-Signal)'
-                            : 'Sinyal Normal (Data Aktif)',
+                            ? AppLocale.tr(
+                                'Mode Blank Spot (Zero-Signal)',
+                                'Blank Spot Mode (Zero-Signal)',
+                              )
+                            : AppLocale.tr(
+                                'Sinyal Normal (Data Aktif)',
+                                'Normal Signal (Data Active)',
+                              ),
                         style: TextStyle(
                           fontSize: 12.5,
                           fontWeight: FontWeight.w800,
@@ -1139,7 +1234,10 @@ class _HazardSosScreenState extends State<HazardSosScreen>
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  'GPS Satelit: ${_activeLat.toStringAsFixed(4)}, ${_activeLng.toStringAsFixed(4)}',
+                  AppLocale.tr(
+                    'GPS Satelit: ${_activeLat.toStringAsFixed(4)}, ${_activeLng.toStringAsFixed(4)}',
+                    'Satellite GPS: ${_activeLat.toStringAsFixed(4)}, ${_activeLng.toStringAsFixed(4)}',
+                  ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
@@ -1160,14 +1258,14 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                     borderRadius: BorderRadius.circular(8),
                     border: Border.all(color: AppColors.sageBorder),
                   ),
-                  child: const Row(
+                  child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(Icons.map_rounded, size: 12, color: AppColors.green800),
-                      SizedBox(width: 4),
+                      const Icon(Icons.map_rounded, size: 12, color: AppColors.green800),
+                      const SizedBox(width: 4),
                       Text(
-                        'Peta Offline',
-                        style: TextStyle(
+                        AppLocale.tr('Peta Offline', 'Offline Map'),
+                        style: const TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w800,
                           color: AppColors.green800,
@@ -1194,7 +1292,10 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
-                      '${_offlineSosQueue.length} laporan di antrean offline lokal',
+                      AppLocale.tr(
+                        '${_offlineSosQueue.length} laporan di antrean offline lokal',
+                        '${_offlineSosQueue.length} reports in local offline queue',
+                      ),
                       style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.amber.shade900),
                     ),
                   ),
@@ -1205,7 +1306,10 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     ),
                     onPressed: _syncOfflineQueue,
-                    child: const Text('Sinkronkan', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                    child: Text(
+                      AppLocale.tr('Sinkronkan', 'Sync Now'),
+                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                    ),
                   ),
                 ],
               ),
@@ -1264,9 +1368,12 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
-                      'Mode Siaga Offline (Zero-Signal)',
-                      style: TextStyle(
+                    Text(
+                      AppLocale.tr(
+                        'Mode Siaga Offline (Zero-Signal)',
+                        'Offline Standby Mode (Zero-Signal)',
+                      ),
+                      style: const TextStyle(
                         color: Colors.white,
                         fontSize: 14,
                         fontWeight: FontWeight.w800,
@@ -1274,8 +1381,14 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                     ),
                     Text(
                       savedAreas.isNotEmpty
-                          ? '${savedAreas.length} peta area offline siap dipakai tanpa internet'
-                          : 'GPS satelit tetap aktif meski sinyal data terputus',
+                          ? AppLocale.tr(
+                              '${savedAreas.length} peta area offline siap dipakai tanpa internet',
+                              '${savedAreas.length} offline area maps ready without internet',
+                            )
+                          : AppLocale.tr(
+                              'GPS satelit tetap aktif meski sinyal data terputus',
+                              'Satellite GPS stays active even without cellular data',
+                            ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -1299,8 +1412,11 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                     icon: const Icon(Icons.map_rounded, size: 16),
                     label: Text(
                       savedAreas.isNotEmpty
-                          ? 'Buka Peta Offline'
-                          : 'Kantong Offline',
+                          ? AppLocale.tr(
+                              'Buka Peta Offline',
+                              'Open Offline Map',
+                            )
+                          : AppLocale.tr('Kantong Offline', 'Offline Pocket'),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
@@ -1330,11 +1446,11 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                       size: 15,
                       color: Colors.white,
                     ),
-                    label: const Text(
-                      'Salin GPS (SMS)',
+                    label: Text(
+                      AppLocale.tr('Salin GPS (SMS)', 'Copy GPS (SMS)'),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
+                      style: const TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w700,
                         color: Colors.white,
@@ -1359,8 +1475,14 @@ class _HazardSosScreenState extends State<HazardSosScreen>
             InkWell(
               onTap: () => _showCallSimulationDialog(
                 emergencyName.isNotEmpty
-                    ? '$emergencyName (Kontak Darurat Anda)'
-                    : 'Kontak Darurat Keluarga',
+                    ? AppLocale.tr(
+                        '$emergencyName (Kontak Darurat Anda)',
+                        '$emergencyName (Your Emergency Contact)',
+                      )
+                    : AppLocale.tr(
+                        'Kontak Darurat Keluarga',
+                        'Family Emergency Contact',
+                      ),
                 emergencyPhone,
                 Icons.family_restroom_rounded,
                 AppColors.terracotta,
@@ -1386,7 +1508,10 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        'Kontak Darurat Profil: ${emergencyName.isNotEmpty ? emergencyName : 'Keluarga'} ($emergencyPhone)',
+                        AppLocale.tr(
+                          'Kontak Darurat Profil: ${emergencyName.isNotEmpty ? emergencyName : 'Keluarga'} ($emergencyPhone)',
+                          'Profile Emergency Contact: ${emergencyName.isNotEmpty ? emergencyName : 'Family'} ($emergencyPhone)',
+                        ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
@@ -1425,26 +1550,32 @@ class _HazardSosScreenState extends State<HazardSosScreen>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Row(
+          Row(
             children: [
-              Icon(Icons.offline_bolt_rounded, color: AppColors.green800, size: 20),
-              SizedBox(width: 8),
+              const Icon(Icons.offline_bolt_rounded, color: AppColors.green800, size: 20),
+              const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'Alat Bantu Sinyal Fisik (100% Offline)',
-                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: AppColors.ink900),
+                  AppLocale.tr(
+                    'Alat Bantu Sinyal Fisik (100% Offline)',
+                    'Physical Signal Tools (100% Offline)',
+                  ),
+                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: AppColors.ink900),
                 ),
               ),
               Text(
-                'Nol Kuota/Sinyal',
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.green800),
+                AppLocale.tr('Nol Kuota/Sinyal', 'No Data/Signal'),
+                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.green800),
               ),
             ],
           ),
           const SizedBox(height: 6),
-          const Text(
-            'Gunakan saat ponsel sama sekali tidak mendapat sinyal seluler untuk menarik perhatian warga nagari atau tim penyelamat dari kejauhan.',
-            style: TextStyle(fontSize: 12, color: AppColors.muted, height: 1.35),
+          Text(
+            AppLocale.tr(
+              'Gunakan saat ponsel sama sekali tidak mendapat sinyal seluler untuk menarik perhatian warga nagari atau tim penyelamat dari kejauhan.',
+              'Use when you have no cellular signal to attract nearby locals or rescue teams from a distance.',
+            ),
+            style: const TextStyle(fontSize: 12, color: AppColors.muted, height: 1.35),
           ),
           const SizedBox(height: 14),
           Row(
@@ -1481,7 +1612,9 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            _isSirenActive ? 'SIRINE AKTIF' : 'SIRINE SUARA',
+                            _isSirenActive
+                                ? AppLocale.tr('SIRINE AKTIF', 'SIREN ACTIVE')
+                                : AppLocale.tr('SIRINE SUARA', 'LOUD SIREN'),
                             style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w700,
@@ -1489,7 +1622,15 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                             ),
                           ),
                           Text(
-                            _isSirenActive ? 'Ketuk untuk matikan' : 'Alarm Offline',
+                            _isSirenActive
+                                ? AppLocale.tr(
+                                    'Ketuk untuk matikan',
+                                    'Tap to stop',
+                                  )
+                                : AppLocale.tr(
+                                    'Alarm Offline',
+                                    'Offline Alarm',
+                                  ),
                             style: TextStyle(
                               fontSize: 11,
                               color: _isSirenActive ? Colors.white70 : AppColors.muted,
@@ -1523,16 +1664,19 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                       const Icon(Icons.flare_rounded, size: 24, color: Colors.orange),
                       const SizedBox(height: 4),
                       Text(
-                        'SENTER MORSE',
+                        AppLocale.tr('SENTER MORSE', 'MORSE TORCH'),
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w700,
                           color: Colors.orange.shade900,
                         ),
                       ),
-                      const Text(
-                        'Pola · · · — — — · · ·',
-                        style: TextStyle(fontSize: 12, color: AppColors.muted),
+                      Text(
+                        AppLocale.tr(
+                          'Pola · · · — — — · · ·',
+                          'Pattern · · · — — — · · ·',
+                        ),
+                        style: const TextStyle(fontSize: 12, color: AppColors.muted),
                       ),
                     ],
                   ),
@@ -1563,25 +1707,65 @@ class _HazardSosScreenState extends State<HazardSosScreen>
     }
   }
 
+  String _localizeRelativeTime(String raw) {
+    if (!AppLocale.isEn) return raw;
+    final low = raw.toLowerCase();
+    if (low == 'hari ini') return 'Today';
+    if (low == 'baru saja') return 'Just now';
+    final hourMatch = RegExp(r'^(\d+)\s*jam\s*lalu$').firstMatch(low);
+    if (hourMatch != null) return '${hourMatch.group(1)}h ago';
+    final minMatch = RegExp(r'^(\d+)\s*menit\s*lalu$').firstMatch(low);
+    if (minMatch != null) return '${minMatch.group(1)}m ago';
+    final dayMatch = RegExp(r'^(\d+)\s*hari\s*lalu$').firstMatch(low);
+    if (dayMatch != null) return '${dayMatch.group(1)}d ago';
+    return raw;
+  }
+
+  String _translateNewsCategory(String raw) {
+    final trimmed = raw.trim();
+    if (!AppLocale.isEn || trimmed.isEmpty) return trimmed;
+    switch (trimmed.toLowerCase()) {
+      case 'info wisata':
+        return 'Travel Info';
+      case 'jalur & bencana':
+      case 'jalur dan bencana':
+        return 'Routes & Disasters';
+      case 'info jalur':
+        return 'Route Info';
+      case 'peringatan cuaca':
+        return 'Weather Alert';
+      case 'bencana':
+        return 'Disaster';
+      case 'berita wisata':
+        return 'Tourism News';
+      case 'pariwisata':
+        return 'Tourism';
+      default:
+        return AppLocale.translateCategory(trimmed);
+    }
+  }
+
   String _formatNewsTime(String publishedAt, String domain) {
     final cleaned = publishedAt.split('•').first.trim();
     if (cleaned.contains('lalu') ||
         cleaned.toLowerCase().contains('hari ini') ||
         cleaned.toLowerCase().contains('baru')) {
-      return cleaned;
+      return _localizeRelativeTime(cleaned);
     }
     final parsed = DateTime.tryParse(publishedAt);
     if (parsed != null) {
       final diff = DateTime.now().toUtc().difference(parsed.toUtc());
       if (diff.inHours <= 0) {
-        return 'Baru saja';
+        return AppLocale.tr('Baru saja', 'Just now');
       }
       if (diff.inHours < 24) {
-        return '${diff.inHours} jam lalu';
+        return AppLocale.tr('${diff.inHours} jam lalu', '${diff.inHours}h ago');
       }
       return '${parsed.day}/${parsed.month}/${parsed.year}';
     }
-    return cleaned.isNotEmpty ? cleaned : 'Hari ini';
+    return cleaned.isNotEmpty
+        ? _localizeRelativeTime(cleaned)
+        : AppLocale.tr('Hari ini', 'Today');
   }
 
   List<Map<String, dynamic>> get _wisataDisasterNews {
@@ -1655,7 +1839,9 @@ class _HazardSosScreenState extends State<HazardSosScreen>
   Widget _buildPortalBadge(String portalDomain) {
     final isAntara = portalDomain.toLowerCase().contains('antara');
     final Color bg = isAntara ? const Color(0xFF991B1B) : AppColors.green800;
-    final String label = isAntara ? 'ANTARA Sumbar' : 'Info Admin WISGO';
+    final String label = isAntara
+        ? 'ANTARA Sumbar'
+        : AppLocale.tr('Info Admin WISGO', 'WISGO Admin Info');
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
@@ -1728,7 +1914,7 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                               borderRadius: BorderRadius.circular(8),
                             ),
                             child: Text(
-                              news['category'] as String,
+                              _translateNewsCategory(news['category'] as String),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
@@ -1828,9 +2014,9 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                       ),
                     ),
                     const SizedBox(width: 8),
-                    const Text(
-                      'Baca detail →',
-                      style: TextStyle(
+                    Text(
+                      AppLocale.tr('Baca detail →', 'Read more →'),
+                      style: const TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w700,
                         color: AppColors.terracotta,
@@ -1858,12 +2044,15 @@ class _HazardSosScreenState extends State<HazardSosScreen>
     final Color borderColor =
         hasAlert ? const Color(0xFFFCA5A5) : AppColors.sageBorder;
     final String summaryText = bmkg?.sumbarSummary ??
-        'Tidak ada peringatan dini cuaca ekstrem di wilayah Sumatera Barat saat ini. Jalur wisata terpantau kondusif.';
+        AppLocale.tr(
+          'Tidak ada peringatan dini cuaca ekstrem di wilayah Sumatera Barat saat ini. Jalur wisata terpantau kondusif.',
+          'No extreme weather warnings in West Sumatra at this time. Tourist routes are reported safe.',
+        );
     final firstAlert =
         (bmkg != null && bmkg.alerts.isNotEmpty) ? bmkg.alerts.first : null;
     final areaValue = (firstAlert != null && firstAlert.affectedAreas.isNotEmpty)
         ? firstAlert.affectedAreas
-        : 'Seluruh Sumbar';
+        : AppLocale.tr('Seluruh Sumbar', 'All West Sumatra');
     final nationalCount = bmkg?.totalNationalAlerts ?? 0;
 
     return Container(
@@ -1923,12 +2112,15 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                   },
                 ),
                 const SizedBox(width: 7),
-                const Expanded(
+                Expanded(
                   child: Text(
-                    'LIVE • BMKG NOWCAST SUMBAR',
+                    AppLocale.tr(
+                      'LIVE • BMKG NOWCAST SUMBAR',
+                      'LIVE • BMKG SUMBAR NOWCAST',
+                    ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
+                    style: const TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w800,
                       letterSpacing: 0.7,
@@ -1946,7 +2138,9 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                     borderRadius: BorderRadius.circular(999),
                   ),
                   child: Text(
-                    _isRefreshingBmkg ? 'Memuat...' : _bmkgTimeLabel,
+                    _isRefreshingBmkg
+                        ? AppLocale.tr('Memuat...', 'Loading...')
+                        : _bmkgTimeLabel,
                     style: const TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w700,
@@ -2003,8 +2197,14 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                         children: [
                           Text(
                             hasAlert
-                                ? 'Peringatan Cuaca Ekstrem'
-                                : 'Cuaca Kondusif & Aman',
+                                ? AppLocale.tr(
+                                    'Peringatan Cuaca Ekstrem',
+                                    'Severe Weather Warning',
+                                  )
+                                : AppLocale.tr(
+                                    'Cuaca Kondusif & Aman',
+                                    'Clear & Safe Weather',
+                                  ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
@@ -2017,8 +2217,14 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                           const SizedBox(height: 1),
                           Text(
                             hasAlert
-                                ? 'Waspada hujan lebat & angin kencang'
-                                : 'Pantauan real-time resmi BMKG RI',
+                                ? AppLocale.tr(
+                                    'Waspada hujan lebat & angin kencang',
+                                    'Watch out for heavy rain & strong winds',
+                                  )
+                                : AppLocale.tr(
+                                    'Pantauan real-time resmi BMKG RI',
+                                    'Official real-time monitoring by BMKG RI',
+                                  ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
@@ -2042,7 +2248,7 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                         border: Border.all(color: borderColor),
                       ),
                       child: Text(
-                        hasAlert ? 'SIAGA' : 'AMAN',
+                        AppLocale.translateSeverity(hasAlert ? 'SIAGA' : 'AMAN'),
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w800,
@@ -2078,9 +2284,12 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text(
-                              'Wilayah Pantauan',
-                              style: TextStyle(
+                            Text(
+                              AppLocale.tr(
+                                'Wilayah Pantauan',
+                                'Monitored Area',
+                              ),
+                              style: const TextStyle(
                                 fontSize: 11,
                                 fontWeight: FontWeight.w600,
                                 color: AppColors.muted,
@@ -2116,9 +2325,9 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text(
-                              'Alert Nasional',
-                              style: TextStyle(
+                            Text(
+                              AppLocale.tr('Alert Nasional', 'National Alerts'),
+                              style: const TextStyle(
                                 fontSize: 11,
                                 fontWeight: FontWeight.w600,
                                 color: AppColors.muted,
@@ -2127,8 +2336,11 @@ class _HazardSosScreenState extends State<HazardSosScreen>
                             const SizedBox(height: 2),
                             Text(
                               nationalCount > 0
-                                  ? '$nationalCount Wilayah Aktif'
-                                  : 'Terpantau Normal',
+                                  ? AppLocale.tr(
+                                      '$nationalCount Wilayah Aktif',
+                                      '$nationalCount Active Areas',
+                                    )
+                                  : AppLocale.tr('Terpantau Normal', 'Normal'),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(

@@ -1610,3 +1610,142 @@ func (r *postgresRepository) UpdateShareTemplate(id string, req UpdateShareTempl
 	updated.QRImageURL = buildQRImageURL(updated.QRDownloadURL)
 	return &updated, nil
 }
+
+// GetUserTrips mengambil riwayat Jejak WISGO nyata milik wisatawan dari stemp_visit & user_xp_adjustments
+// melalui query JOIN batch (anti-N+1, tanpa migrasi skema baru).
+func (r *postgresRepository) GetUserTrips(userID string) ([]GamificationTripItem, int, error) {
+	type stampedTrip struct {
+		item GamificationTripItem
+		ts   time.Time
+	}
+
+	entries := make([]stampedTrip, 0)
+
+	// 1. Riwayat Check-In GPS nyata (stemp_visit LEFT JOIN destinations & passport_iconic_spots)
+	rows, err := r.db.Query(`
+		SELECT sv.id, sv.destination_id,
+		       COALESCE(d.name, sv.destination_id),
+		       COALESCE(NULLIF(TRIM(d.city_regency), ''), 'Sumatera Barat'),
+		       COALESCE(NULLIF(TRIM(d.category), ''), 'Alam & Geopark'),
+		       COALESCE(d.cover_image, ''),
+		       COALESCE(NULLIF(TRIM(p.badge_name), ''), 'Penjelajah Nagari'),
+		       sv.checked_in_at
+		FROM stemp_visit sv
+		LEFT JOIN destinations d ON d.id = sv.destination_id
+		LEFT JOIN passport_iconic_spots p ON p.destination_id = sv.destination_id
+		WHERE sv.user_id = $1
+		ORDER BY sv.checked_in_at DESC, sv.destination_id ASC;
+	`, userID)
+	if err != nil {
+		return nil, 20, fmt.Errorf("gagal memuat riwayat Jejak WISGO (stemp_visit): %w", err)
+	}
+	for rows.Next() {
+		var (
+			id, destID, destName, city, cat, cover, badge string
+			checkedAt                                     sql.NullTime
+		)
+		if scanErr := rows.Scan(&id, &destID, &destName, &city, &cat, &cover, &badge, &checkedAt); scanErr != nil {
+			rows.Close()
+			return nil, 20, fmt.Errorf("gagal membaca baris Jejak WISGO: %w", scanErr)
+		}
+		ts := time.Now().UTC()
+		if checkedAt.Valid {
+			ts = checkedAt.Time.UTC()
+		}
+		entries = append(entries, stampedTrip{
+			ts: ts,
+			item: GamificationTripItem{
+				ID:              id,
+				DestinationID:   destID,
+				DestinationName: destName,
+				CityRegency:     city,
+				Category:        cat,
+				VisitedAt:       ts.Format(time.RFC3339),
+				CoverImage:      cover,
+				Source:          "GPS_CHECKIN",
+				StoryNotes:      fmt.Sprintf("Check-in GPS terverifikasi di %s (%s).", destName, city),
+				BadgeTitle:      badge,
+				XPEarned:        CheckInXPBonus,
+			},
+		})
+	}
+	if rowsErr := rows.Err(); rowsErr != nil {
+		rows.Close()
+		return nil, 20, fmt.Errorf("gagal menyelesaikan pembacaan stemp_visit: %w", rowsErr)
+	}
+	rows.Close()
+
+	// 2. Riwayat verifikasi jejak manual admin (user_xp_adjustments LEFT JOIN destinations)
+	adjRows, adjErr := r.db.Query(`
+		SELECT a.id, COALESCE(a.destination_id, ''),
+		       COALESCE(NULLIF(TRIM(a.destination_name), ''), COALESCE(d.name, 'Destinasi Sumatera Barat')),
+		       COALESCE(NULLIF(TRIM(d.city_regency), ''), 'Sumatera Barat'),
+		       COALESCE(NULLIF(TRIM(d.category), ''), 'Wisata Sumbar'),
+		       COALESCE(d.cover_image, ''),
+		       COALESCE(NULLIF(TRIM(a.source), ''), 'ADMIN_VERIFY'),
+		       COALESCE(NULLIF(TRIM(a.badge_title), ''), 'Penjelajah Terverifikasi'),
+		       COALESCE(a.notes, ''),
+		       a.xp_delta,
+		       a.created_at
+		FROM user_xp_adjustments a
+		LEFT JOIN destinations d ON d.id = a.destination_id
+		WHERE a.user_id = $1
+		ORDER BY a.created_at DESC, a.id DESC;
+	`, userID)
+	if adjErr == nil {
+		for adjRows.Next() {
+			var (
+				id, destID, destName, city, cat, cover, src, badge, notes string
+				xpDelta                                                   int
+				createdAt                                                 sql.NullTime
+			)
+			if scanErr := adjRows.Scan(&id, &destID, &destName, &city, &cat, &cover, &src, &badge, &notes, &xpDelta, &createdAt); scanErr != nil {
+				continue
+			}
+			ts := time.Now().UTC()
+			if createdAt.Valid {
+				ts = createdAt.Time.UTC()
+			}
+			if strings.TrimSpace(notes) == "" {
+				notes = fmt.Sprintf("Kunjungan terverifikasi admin di %s (+%d XP).", destName, xpDelta)
+			}
+			entries = append(entries, stampedTrip{
+				ts: ts,
+				item: GamificationTripItem{
+					ID:              id,
+					DestinationID:   destID,
+					DestinationName: destName,
+					CityRegency:     city,
+					Category:        cat,
+					VisitedAt:       ts.Format(time.RFC3339),
+					CoverImage:      cover,
+					Source:          src,
+					StoryNotes:      notes,
+					BadgeTitle:      badge,
+					XPEarned:        xpDelta,
+				},
+			})
+		}
+		adjRows.Close()
+	}
+
+	sort.Slice(entries, func(i, j int) bool {
+		if !entries[i].ts.Equal(entries[j].ts) {
+			return entries[i].ts.After(entries[j].ts)
+		}
+		return entries[i].item.ID < entries[j].item.ID
+	})
+
+	trips := make([]GamificationTripItem, len(entries))
+	for i := range entries {
+		trips[i] = entries[i].item
+	}
+
+	totalDest := 20
+	var count int
+	if cntErr := r.db.QueryRow(`SELECT COUNT(*) FROM destinations WHERE COALESCE(verification_status, 'verified') = 'verified';`).Scan(&count); cntErr == nil && count > 0 {
+		totalDest = count
+	}
+
+	return trips, totalDest, nil
+}

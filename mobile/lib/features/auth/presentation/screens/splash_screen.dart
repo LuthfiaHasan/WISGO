@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
+import '../../../../core/localization/app_locale.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/wisgo_logo.dart';
 import '../../../saved/presentation/screens/saved_places_screen.dart';
@@ -67,26 +68,35 @@ class _SplashScreenState extends State<SplashScreen>
   late final AnimationController _logoFloatController;
   late final Animation<double> _logoFloatAnimation;
 
-  static const List<OnboardingSlideData> _slides = [
-    OnboardingSlideData(
-      imageAsset: 'assets/images/splash_bg_1.jpg',
-      title: 'Jelajahi\nWisatamu',
-      subtitle: 'Temukan Keindahan Tersembunyi Negeri Yang Menakjubkan',
-      buttonText: 'Mulai Jelajah',
-    ),
-    OnboardingSlideData(
-      imageAsset: 'assets/images/splash_bg_2.jpg',
-      title: 'Wisata Autentik\nAlam',
-      subtitle: 'Nikmati Budaya, Kuliner, dan Alam dalam Genggamanmu',
-      buttonText: 'Eksplorasi Sekarang',
-    ),
-    OnboardingSlideData(
-      imageAsset: 'assets/images/splash_bg_3.jpg',
-      title: 'Perjalanan Tak\nTerlupakan',
-      subtitle: 'Tarif resmi, rute akurat, dan pengalaman wisata terbaik bersamamu',
-      buttonText: 'Ayo Mulai',
-    ),
-  ];
+  List<OnboardingSlideData> get _slides => [
+        OnboardingSlideData(
+          imageAsset: 'assets/images/splash_bg_1.jpg',
+          title: AppLocale.tr('Jelajahi\nWisatamu', 'Explore\nYour Journey'),
+          subtitle: AppLocale.tr(
+            'Temukan Keindahan Tersembunyi Negeri Yang Menakjubkan',
+            'Discover the Hidden Beauty of West Sumatra',
+          ),
+          buttonText: AppLocale.tr('Mulai Jelajah', 'Start Exploring'),
+        ),
+        OnboardingSlideData(
+          imageAsset: 'assets/images/splash_bg_2.jpg',
+          title: AppLocale.tr('Wisata Autentik\nAlam', 'Authentic\nNature & Culture'),
+          subtitle: AppLocale.tr(
+            'Nikmati Budaya, Kuliner, dan Alam dalam Genggamanmu',
+            'Experience Culture, Culinary Delights, and Nature in Your Hands',
+          ),
+          buttonText: AppLocale.tr('Eksplorasi Sekarang', 'Explore Now'),
+        ),
+        OnboardingSlideData(
+          imageAsset: 'assets/images/splash_bg_3.jpg',
+          title: AppLocale.tr('Perjalanan Tak\nTerlupakan', 'Unforgettable\nAdventures'),
+          subtitle: AppLocale.tr(
+            'Tarif resmi, rute akurat, dan pengalaman wisata terbaik bersamamu',
+            'Official tariffs, accurate routes, and the best travel experiences with you',
+          ),
+          buttonText: AppLocale.tr('Ayo Mulai', 'Get Started'),
+        ),
+      ];
 
   @override
   void initState() {
@@ -391,9 +401,9 @@ class _SplashScreenState extends State<SplashScreen>
                             ),
                           ],
                         ),
-                        child: const Text(
-                          'Lewati',
-                          style: TextStyle(
+                        child: Text(
+                          AppLocale.tr('Lewati', 'Skip'),
+                          style: const TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w700,
                             color: AppColors.forest,

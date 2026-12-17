@@ -19,11 +19,13 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     ApiClient.testHttpClient = null;
     ApiConfig.clearAuth();
+    TripETicketStore.instance.clear();
   });
 
   tearDown(() {
     ApiClient.testHttpClient = null;
     ApiConfig.clearAuth();
+    TripETicketStore.instance.clear();
   });
 
   OpenTripItem buildLiveTrip({

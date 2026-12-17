@@ -40,7 +40,7 @@ void main() {
       expect(find.text('Masuk ke Akun'), findsNothing);
       expect(find.text('Kirim Kode OTP 4 Digit'), findsOneWidget);
       expect(find.text('Kembali'), findsWidgets);
-      expect(find.text('812-7578-953'), findsOneWidget);
+      expect(find.text('812-7578-953'), findsNothing);
       expect(find.text('Lanjutkan dengan Google'), findsOneWidget);
       expect(find.text('Lanjutkan dengan Apple'), findsOneWidget);
     });
@@ -80,6 +80,26 @@ void main() {
       final verifyBtn = find.widgetWithText(ElevatedButton, 'Verifikasi & Masuk Aplikasi');
       expect(verifyBtn, findsOneWidget);
       expect(tester.widget<ElevatedButton>(verifyBtn).onPressed, isNotNull);
+    });
+
+    testWidgets('OtpVerificationScreen hides devOtpCode banner and autofill when release mode is simulated', (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: OtpVerificationScreen(
+            phoneNumber: '+62 812-7578-953',
+            canonicalPhone: '628127578953',
+            devOtpCode: '2486',
+            allowDevOtpAssistOverride: false,
+          ),
+        ),
+      );
+
+      await tester.pump(const Duration(milliseconds: 700));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Kode OTP Anda: 2486'), findsNothing);
+      expect(find.text('Isi Otomatis'), findsNothing);
+      expect(find.text('Gunakan Kode'), findsNothing);
     });
 
     testWidgets('ApiConfig and ApiService session management reacts dynamically to auth changes', (tester) async {
@@ -178,6 +198,8 @@ void main() {
       await tester.tap(find.text('Buka Login'));
       await tester.pumpAndSettle();
 
+      await tester.enterText(find.byType(TextField).first, '8127578953');
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Kirim Kode OTP 4 Digit'));
       await tester.pumpAndSettle();
 

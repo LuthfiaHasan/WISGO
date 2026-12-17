@@ -290,16 +290,24 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     .map((w) => w[0]?.toUpperCase() || '')
                     .join('') || 'AD';
                   return (
-                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                    <div className="flex items-center gap-2 min-w-0 flex-1">
                       <div className="w-8 h-8 rounded-full bg-[#EAB308] text-[#1B1F1A] text-[11px] font-extrabold flex items-center justify-center shrink-0 shadow-xs">
                         {initials}
                       </div>
                       <div className="min-w-0 flex-1">
-                        <span className="text-xs font-bold text-white block leading-tight truncate">
+                        <span
+                          title={primaryName}
+                          className="text-[11.5px] font-bold text-white block leading-tight truncate"
+                        >
                           {primaryName}
                         </span>
-                        <span className="text-[10px] text-white/70 block leading-tight truncate mt-0.5">
-                          {roleLabel}
+                        <span
+                          title={roleLabel}
+                          className="text-[10px] text-white/70 block leading-tight truncate mt-0.5"
+                        >
+                          {session.user.role === 'pokdarwis'
+                            ? 'Operator Pokdarwis'
+                            : 'Admin Pariwisata'}
                         </span>
                       </div>
                     </div>

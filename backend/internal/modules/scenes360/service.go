@@ -5,14 +5,19 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/LuthfiaHasan/WISGO/backend/internal/common"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/models"
 	"github.com/LuthfiaHasan/WISGO/backend/internal/modules/destination"
 )
+
+// maxScenePhotoDataURILen setara batas binary 5 MB (common.MaxPublicPhotoBytes) setelah encoding Base64 (~4/3x).
+const maxScenePhotoDataURILen = (common.MaxPublicPhotoBytes * 4 / 3) + 128
 
 // Service antarmuka logika bisnis penjelajah 360° dan CMS Studio
 type Service interface {
 	GetScenesByDestination(idOrSlug string) (*Scenes360Response, error)
 	CreateSceneCMS(req CreateScene360Request, uploadFormat string) (*models.Scene360, error)
+	DeleteScene(sceneID string) error
 	AddHotspotCMS(sceneID string, pin models.Hotspot360) (*models.Scene360, *models.Hotspot360, error)
 	GetHotspots(sceneID string) ([]models.Hotspot360, error)
 	DeleteHotspot(hotspotID string) error
@@ -57,27 +62,42 @@ func (s *service) GetScenesByDestination(idOrSlug string) (*Scenes360Response, e
 }
 
 func (s *service) CreateSceneCMS(req CreateScene360Request, uploadFormat string) (*models.Scene360, error) {
-	if strings.TrimSpace(req.DestinationID) == "" || strings.TrimSpace(req.Title) == "" {
+	destID := strings.TrimSpace(req.DestinationID)
+	title := strings.TrimSpace(req.Title)
+	if destID == "" || title == "" {
 		return nil, errors.New("MISSING_REQUIRED_FIELDS")
 	}
 
 	sceneType := strings.ToLower(strings.TrimSpace(req.Type))
-	if sceneType == "" {
+	if sceneType != "aerial" && sceneType != "ground" {
 		sceneType = "ground"
 	}
 
 	panoramaURL := strings.TrimSpace(req.PanoramaURL)
-	if panoramaURL == "" {
+	if panoramaURL == "" && strings.TrimSpace(req.PanoramaBase64) != "" {
+		panoramaURL = strings.TrimSpace(req.PanoramaBase64)
+	}
+	if panoramaURL != "" {
+		if err := common.ValidatePhotoURL(panoramaURL, maxScenePhotoDataURILen, false); err != nil {
+			return nil, err
+		}
+	} else {
 		panoramaURL = "https://cdn.rancak.in/360/default-sumbar-equirectangular.jpg"
 	}
 
+	sceneID := strings.TrimSpace(req.ID)
+	if len(sceneID) > 36 {
+		sceneID = sceneID[:36]
+	}
+
 	scene := models.Scene360{
-		DestinationID:   req.DestinationID,
-		Title:           req.Title,
+		ID:              sceneID,
+		DestinationID:   destID,
+		Title:           title,
 		Type:            sceneType,
 		PanoramaURL:     panoramaURL,
 		UploadFormat:    uploadFormat,
-		SpatialAudioURL: req.SpatialAudioURL,
+		SpatialAudioURL: strings.TrimSpace(req.SpatialAudioURL),
 		InitialPitch:    req.InitialPitch,
 		InitialYaw:      req.InitialYaw,
 		IsDefaultScene:  req.IsDefaultScene,
@@ -86,6 +106,10 @@ func (s *service) CreateSceneCMS(req CreateScene360Request, uploadFormat string)
 
 	created := s.repo.AddScene360CMS(scene)
 	return &created, nil
+}
+
+func (s *service) DeleteScene(sceneID string) error {
+	return s.repo.DeleteSceneCMS(sceneID)
 }
 
 func (s *service) AddHotspotCMS(sceneID string, pin models.Hotspot360) (*models.Scene360, *models.Hotspot360, error) {
