@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../../core/localization/app_locale.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/wisgo_destination_image.dart';
 import '../../../core/widgets/wisgo_status_notice.dart';
 import '../data/destination_repository.dart';
 import '../models/destination_model.dart';
+import 'news_date_helper.dart';
 import 'sumbar_news_detail_screen.dart';
 import 'widgets/sumbar_news_section.dart';
 
@@ -52,7 +54,9 @@ class _AllSumbarNewsScreenState extends State<AllSumbarNewsScreen> {
   @override
   void initState() {
     super.initState();
-    _articles = List<SumbarNewsModel>.from(widget.initialArticles);
+    _articles = sortSumbarNewsLatestFirst(
+      List<SumbarNewsModel>.from(widget.initialArticles),
+    );
     _selectedFilter = _filters.contains(widget.initialFilter)
         ? widget.initialFilter
         : 'Semua';
@@ -82,7 +86,7 @@ class _AllSumbarNewsScreenState extends State<AllSumbarNewsScreen> {
           seen.add(key);
           merged.add(item);
         }
-        setState(() => _articles = merged);
+        setState(() => _articles = sortSumbarNewsLatestFirst(merged));
       }
     } catch (_) {
       // Tetap gunakan daftar berita yang tersedia saat offline
@@ -152,23 +156,7 @@ class _AllSumbarNewsScreenState extends State<AllSumbarNewsScreen> {
     return AppColors.forest;
   }
 
-  String _formatTime(String publishedAt) {
-    final cleaned = publishedAt.split('•').first.trim();
-    if (cleaned.isEmpty) return 'Hari ini';
-    if (cleaned.contains('lalu') ||
-        cleaned.toLowerCase().contains('hari ini') ||
-        cleaned.toLowerCase().contains('baru')) {
-      return cleaned;
-    }
-    final parsed = DateTime.tryParse(publishedAt);
-    if (parsed != null) {
-      final diff = DateTime.now().toUtc().difference(parsed.toUtc());
-      if (diff.inHours <= 0) return 'Baru saja';
-      if (diff.inHours < 24) return '${diff.inHours} jam lalu';
-      return '${parsed.day}/${parsed.month}/${parsed.year}';
-    }
-    return cleaned;
-  }
+  String _formatTime(String publishedAt) => formatSumbarNewsTime(publishedAt);
 
   void _openDetail(SumbarNewsModel article) {
     Navigator.push(
@@ -195,6 +183,7 @@ class _AllSumbarNewsScreenState extends State<AllSumbarNewsScreen> {
       backgroundColor: AppColors.cream,
       extendBodyBehindAppBar: true,
       appBar: AppBar(
+        systemOverlayStyle: SystemUiOverlayStyle.dark,
         backgroundColor: Colors.transparent,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
@@ -416,8 +405,63 @@ class _AllSumbarNewsScreenState extends State<AllSumbarNewsScreen> {
                       padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
                       children: [
                         if (featured != null) ...[
+                          Row(
+                            children: [
+                              Container(
+                                width: 8,
+                                height: 8,
+                                decoration: const BoxDecoration(
+                                  color: Color(0xFFDC2626),
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                              const SizedBox(width: 7),
+                              const Text(
+                                'Berita Terkini',
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.ink,
+                                ),
+                              ),
+                              const Spacer(),
+                              Text(
+                                _formatTime(featured.publishedAt),
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.forest,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
                           _buildFeaturedNewsCard(featured),
-                          const SizedBox(height: 14),
+                          if (remaining.isNotEmpty) ...[
+                            const SizedBox(height: 18),
+                            Row(
+                              children: [
+                                Container(
+                                  width: 3.5,
+                                  height: 15,
+                                  decoration: BoxDecoration(
+                                    color: AppColors.forest,
+                                    borderRadius: BorderRadius.circular(99),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  'Berita Lainnya (${remaining.length})',
+                                  style: const TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.ink,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+                          ],
                         ],
                         ...remaining.map(_buildStandardNewsCard),
                       ],
@@ -467,7 +511,7 @@ class _AllSumbarNewsScreenState extends State<AllSumbarNewsScreen> {
                 children: [
                   SizedBox(
                     width: double.infinity,
-                    height: 175,
+                    height: 186,
                     child: WisgoDestinationImage(
                       source: imageSrc,
                       destinationTitle: article.title,
@@ -476,50 +520,101 @@ class _AllSumbarNewsScreenState extends State<AllSumbarNewsScreen> {
                       fallback: const ColoredBox(color: AppColors.sage),
                     ),
                   ),
+                  Positioned.fill(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            Colors.black.withValues(alpha: 0.12),
+                            Colors.transparent,
+                            Colors.black.withValues(alpha: 0.45),
+                          ],
+                          stops: const [0.0, 0.55, 1.0],
+                        ),
+                      ),
+                    ),
+                  ),
                   Positioned(
-                    top: 10,
-                    left: 10,
+                    top: 12,
+                    left: 12,
                     child: Container(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 9,
-                        vertical: 4,
+                        horizontal: 10,
+                        vertical: 4.5,
                       ),
                       decoration: BoxDecoration(
                         color: portalColor,
-                        borderRadius: BorderRadius.circular(8),
+                        borderRadius: BorderRadius.circular(999),
                       ),
                       child: Text(
                         'TERKINI • $portalLabel',
                         style: const TextStyle(
-                          fontSize: 11,
+                          fontSize: 10.8,
                           fontWeight: FontWeight.w800,
                           color: Colors.white,
+                          letterSpacing: 0.2,
                         ),
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    bottom: 10,
+                    left: 12,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8.5,
+                        vertical: 3.5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.56),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.location_on_rounded,
+                            size: 12,
+                            color: Colors.white,
+                          ),
+                          const SizedBox(width: 3.5),
+                          Text(
+                            article.region,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
                 ],
               ),
               Padding(
-                padding: const EdgeInsets.all(14),
+                padding: const EdgeInsets.fromLTRB(15, 13, 15, 14),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Flexible(
                           child: Container(
                             padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 3,
+                              horizontal: 9,
+                              vertical: 3.5,
                             ),
                             decoration: BoxDecoration(
                               color: severityColor.withValues(alpha: 0.12),
-                              borderRadius: BorderRadius.circular(7),
+                              borderRadius: BorderRadius.circular(8),
                             ),
                             child: Text(
-                              '${article.category} • ${article.severity}',
+                              article.category.trim().isNotEmpty
+                                  ? article.category.trim()
+                                  : article.severity,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
@@ -530,27 +625,34 @@ class _AllSumbarNewsScreenState extends State<AllSumbarNewsScreen> {
                             ),
                           ),
                         ),
-                        const SizedBox(width: 8),
+                        const SizedBox(width: 10),
+                        const Icon(
+                          Icons.schedule_rounded,
+                          size: 13,
+                          color: AppColors.muted,
+                        ),
+                        const SizedBox(width: 4),
                         Text(
                           _formatTime(article.publishedAt),
                           style: const TextStyle(
-                            fontSize: 11,
+                            fontSize: 11.2,
                             fontWeight: FontWeight.w600,
                             color: AppColors.muted,
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 9),
                     Text(
                       article.title,
                       maxLines: 3,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
-                        fontSize: 15.5,
+                        fontSize: 16,
                         fontWeight: FontWeight.w800,
                         color: AppColors.ink,
-                        height: 1.3,
+                        height: 1.32,
+                        letterSpacing: -0.2,
                       ),
                     ),
                     const SizedBox(height: 6),
@@ -559,38 +661,50 @@ class _AllSumbarNewsScreenState extends State<AllSumbarNewsScreen> {
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
-                        fontSize: 12.5,
+                        fontSize: 12.6,
                         color: AppColors.muted,
-                        height: 1.42,
+                        height: 1.48,
                       ),
                     ),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 12),
                     Row(
                       children: [
-                        const Icon(
-                          Icons.location_on_outlined,
-                          size: 13.5,
-                          color: AppColors.forest,
-                        ),
-                        const SizedBox(width: 4),
-                        Expanded(
-                          child: Text(
-                            article.region,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.forest,
-                            ),
+                        Text(
+                          portalLabel,
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.muted,
                           ),
                         ),
-                        const Text(
-                          'Baca selengkapnya →',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.forest,
+                        const Spacer(),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.sage,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                'Baca selengkapnya',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.forest,
+                                ),
+                              ),
+                              SizedBox(width: 4),
+                              Icon(
+                                Icons.arrow_forward_rounded,
+                                size: 13,
+                                color: AppColors.forest,
+                              ),
+                            ],
                           ),
                         ),
                       ],
@@ -632,10 +746,10 @@ class _AllSumbarNewsScreenState extends State<AllSumbarNewsScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 ClipRRect(
-                  borderRadius: BorderRadius.circular(13),
+                  borderRadius: BorderRadius.circular(14),
                   child: SizedBox(
-                    width: 86,
-                    height: 82,
+                    width: 92,
+                    height: 88,
                     child: WisgoDestinationImage(
                       source: imageSrc,
                       destinationTitle: article.title,
@@ -650,54 +764,56 @@ class _AllSumbarNewsScreenState extends State<AllSumbarNewsScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 4,
-                        crossAxisAlignment: WrapCrossAlignment.center,
+                      Row(
                         children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 7,
-                              vertical: 2.5,
-                            ),
-                            decoration: BoxDecoration(
-                              color: severityColor.withValues(alpha: 0.12),
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Text(
-                              article.severity,
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w800,
-                                color: severityColor,
+                          Flexible(
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7.5,
+                                vertical: 2.5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: severityColor.withValues(alpha: 0.12),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                article.category.trim().isNotEmpty
+                                    ? article.category.trim()
+                                    : article.severity,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: severityColor,
+                                ),
                               ),
                             ),
                           ),
+                          const SizedBox(width: 6),
                           Text(
-                            '$portalLabel • ${_formatTime(article.publishedAt)}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                            _formatTime(article.publishedAt),
                             style: const TextStyle(
-                              fontSize: 11,
+                              fontSize: 10.8,
                               fontWeight: FontWeight.w600,
                               color: AppColors.muted,
                             ),
                           ),
                         ],
                       ),
-                      const SizedBox(height: 5),
+                      const SizedBox(height: 6),
                       Text(
                         article.title,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
-                          fontSize: 13,
+                          fontSize: 13.5,
                           fontWeight: FontWeight.w800,
                           color: AppColors.ink,
-                          height: 1.28,
+                          height: 1.3,
                         ),
                       ),
-                      const SizedBox(height: 5),
+                      const SizedBox(height: 7),
                       Row(
                         children: [
                           const Icon(
@@ -708,13 +824,13 @@ class _AllSumbarNewsScreenState extends State<AllSumbarNewsScreen> {
                           const SizedBox(width: 3),
                           Expanded(
                             child: Text(
-                              article.region,
+                              '${article.region} • $portalLabel',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
                                 fontSize: 11,
                                 fontWeight: FontWeight.w600,
-                                color: AppColors.forest,
+                                color: AppColors.muted,
                               ),
                             ),
                           ),
