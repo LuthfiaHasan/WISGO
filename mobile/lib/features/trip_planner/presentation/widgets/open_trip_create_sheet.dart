@@ -1860,7 +1860,7 @@ class _OpenTripCreateSheetState extends State<OpenTripCreateSheet> {
                                       ? '${_ktpPhoto!.name} • ${_ktpPhoto!.formattedSizeKb}'
                                       : (widget.isVerifiedOrganizer
                                           ? 'e-KTP dari verifikasi sebelumnya otomatis digunakan untuk Open Trip ini.'
-                                          : 'Foto JPG, JPEG, PNG, atau gambar lainnya, maksimal 250 KB'),
+                                          : 'Foto JPG, PNG, atau WEBP, maksimal 5 MB (otomatis dikompresi)'),
                                   style: TextStyle(
                                     fontSize: 11,
                                     color: _hasUploadedKtp ? AppColors.success : AppColors.muted,

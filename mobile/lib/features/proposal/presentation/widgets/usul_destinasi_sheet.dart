@@ -7,12 +7,12 @@ import 'package:geolocator/geolocator.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:rancakin_mobile/core/security/input_security.dart';
-import 'package:rancakin_mobile/core/security/secure_photo_picker.dart';
 
 import '../../../../core/network/api_config.dart';
 import '../../../../core/services/api_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_tokens.dart';
+import '../../../../core/utils/photo_upload_helper.dart';
 import '../../../../core/widgets/auth_guard_dialog.dart';
 import '../../../../core/widgets/wisgo_facility_icon.dart';
 import '../../../auth/services/auth_session.dart';
@@ -30,6 +30,8 @@ class _DuplicateMatchInfo {
     required this.detailMessage,
   });
 }
+
+const int _kMaxCoverPhotoBytes = kMaxPhotoUploadBytes;
 
 /// Formulir Usulan Destinasi Wisata Baru (Hidden Gem) & Riwayat Usulan Saya.
 /// - Menggunakan Geolocator nyata, ImagePicker wajib (<= 5 MB), 5 kategori master,
@@ -665,48 +667,6 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
     }
   }
 
-  /// Validasi ketat format gambar yang diizinkan (JPG, JPEG, PNG, WebP) berbasis magic bytes / ekstensi.
-  /// Mengembalikan null bila format tidak didukung.
-  String? _detectImageMime(Uint8List bytes, {XFile? file}) {
-    if (bytes.length >= 4 &&
-        bytes[0] == 0x89 &&
-        bytes[1] == 0x50 &&
-        bytes[2] == 0x4E &&
-        bytes[3] == 0x47) {
-      return 'image/png';
-    }
-    if (bytes.length >= 12 &&
-        bytes[0] == 0x52 &&
-        bytes[1] == 0x49 &&
-        bytes[2] == 0x46 &&
-        bytes[3] == 0x46 &&
-        bytes[8] == 0x57 &&
-        bytes[9] == 0x45 &&
-        bytes[10] == 0x42 &&
-        bytes[11] == 0x50) {
-      return 'image/webp';
-    }
-    if (bytes.length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xD8) {
-      return 'image/jpeg';
-    }
-    if (file != null) {
-      final rawMime = (file.mimeType ?? '').toLowerCase().trim();
-      if (rawMime == 'image/png' ||
-          rawMime == 'image/webp' ||
-          rawMime == 'image/jpeg' ||
-          rawMime == 'image/jpg') {
-        return rawMime == 'image/jpg' ? 'image/jpeg' : rawMime;
-      }
-      final name = (file.name.isNotEmpty ? file.name : file.path).toLowerCase();
-      if (name.endsWith('.png')) return 'image/png';
-      if (name.endsWith('.webp')) return 'image/webp';
-      if (name.endsWith('.jpg') || name.endsWith('.jpeg')) return 'image/jpeg';
-      return null;
-    }
-    // Fallback aman untuk unit/widget test yang menyuntikkan mock bytes tanpa XFile
-    return 'image/jpeg';
-  }
-
   Future<void> _pickCoverPhoto(ImageSource source) async {
     if (_isPickingPhoto || _isSubmitting) return;
     setState(() {
@@ -726,9 +686,9 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
       } else {
         pickedFile = await _imagePicker.pickImage(
           source: source,
-          imageQuality: 84,
-          maxWidth: 1600,
-          maxHeight: 1600,
+          imageQuality: kDefaultPhotoQuality,
+          maxWidth: kDefaultPhotoMaxEdgePx.toDouble(),
+          maxHeight: kDefaultPhotoMaxEdgePx.toDouble(),
         );
         if (pickedFile != null) {
           bytes = await pickedFile.readAsBytes();
@@ -743,26 +703,27 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
         setState(() => _isPickingPhoto = false);
         return;
       }
-      final validationError = SecurePhotoPicker.validatePhotoBytes(
+      final prepared = await preparePhotoForUpload(
         bytes,
-        maxBytes: kMaxReviewPhotoBytes,
+        maxBytes: _kMaxCoverPhotoBytes,
       );
-      if (validationError != null) {
+      if (!mounted) return;
+      if (!prepared.isSuccess) {
         setState(() {
           _coverPhotoBytes = null;
           _coverPhotoDataUri = '';
           _coverPhotoLabel = '';
           _isPickingPhoto = false;
-          _photoError = validationError;
+          _photoError = prepared.errorMessage ?? kUnsupportedPhotoFormatMessage;
         });
         return;
       }
 
-      final mime = SecurePhotoPicker.detectVerifiedImageMime(bytes) ??
-          _detectImageMime(bytes, file: pickedFile);
+      final cleanBytes = prepared.bytes!;
+      final cleanMime = prepared.mime!;
       setState(() {
-        _coverPhotoBytes = bytes;
-        _coverPhotoDataUri = 'data:$mime;base64,${base64Encode(bytes!)}';
+        _coverPhotoBytes = cleanBytes;
+        _coverPhotoDataUri = 'data:$cleanMime;base64,${base64Encode(cleanBytes)}';
         _coverPhotoLabel = label;
         _photoError = null;
         _isPickingPhoto = false;
@@ -794,28 +755,30 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
     try {
       final picked = await _imagePicker.pickImage(
         source: ImageSource.gallery,
-        maxWidth: kPanoramaPhotoMaxWidth,
-        maxHeight: kPanoramaPhotoMaxHeight,
-        imageQuality: kHighQualityPhotoCompression,
       );
       if (picked == null) return;
       final bytes = await picked.readAsBytes();
       if (!mounted) return;
-      final validationError = SecurePhotoPicker.validatePhotoBytes(
+      final prepared = await preparePhotoForUpload(
         bytes,
-        maxBytes: kMaxUploadPhotoBytes,
+        maxBytes: kMaxPanorama360UploadBytes,
+        skipClientCompression: true,
+        isPanorama360: true,
       );
-      if (validationError != null) {
+      if (!mounted) return;
+      if (!prepared.isSuccess) {
+        final errorMsg = prepared.errorMessage ??
+            'Format foto 360° tidak didukung. Gunakan JPG, PNG, atau WEBP (maks. 15 MB).';
         setState(() {
           _photo360Bytes = null;
           _photo360Name = '';
-          _photo360Error = validationError;
+          _photo360Error = errorMsg;
         });
-        _showSnackBar(validationError, isError: true);
+        _showSnackBar(errorMsg, isError: true);
         return;
       }
       setState(() {
-        _photo360Bytes = bytes;
+        _photo360Bytes = prepared.bytes;
         _photo360Name =
             picked.name.trim().isNotEmpty ? picked.name.trim() : 'panorama_360.jpg';
         _photo360Error = null;
@@ -2066,7 +2029,7 @@ class _UsulDestinasiSheetState extends State<UsulDestinasiSheet> {
                               Text(
                                 _photo360Name.isNotEmpty
                                     ? _photo360Name
-                                    : 'Rasio 2:1 (JPG, PNG, WebP)',
+                                    : 'Rasio 2:1 (JPG, PNG, WEBP • Maks. 15 MB)',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(

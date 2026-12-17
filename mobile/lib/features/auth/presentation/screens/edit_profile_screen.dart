@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:rancakin_mobile/core/security/secure_photo_picker.dart';
 import '../../../../core/localization/app_locale.dart';
 import '../../../../core/models/user_profile.dart';
 import '../../../../core/network/api_config.dart';
 import '../../../../core/services/api_service.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/utils/photo_upload_helper.dart';
 import '../../services/auth_session.dart';
 import '../../services/indonesia_region_service.dart';
 import '../widgets/emergency_contact_card.dart';
@@ -301,17 +301,25 @@ class _EditProfileScreenState extends State<EditProfileScreen>
       final rawBytes = await picked.readAsBytes();
       if (!mounted) return;
 
-      // Validasi batas aman ukuran (maks 5 MB) & keaslian isi foto (Magic Bytes) sebelum crop
-      final photoValidationError = SecurePhotoPicker.validatePhotoBytes(
+      // Validasi format (Magic Bytes) & kompresi otomatis (maks 5 MB seragam WISGO, termasuk Windows/Web)
+      final prepared = await preparePhotoForUpload(
         rawBytes,
-        maxBytes: kMaxUploadPhotoBytes,
+        maxBytes: kMaxPhotoUploadBytes,
+        maxEdgePx: 1200,
       );
-      if (photoValidationError != null) {
+      if (!mounted) return;
+      if (!prepared.isSuccess) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             backgroundColor: AppColors.terracotta,
             behavior: SnackBarBehavior.floating,
-            content: Text(photoValidationError),
+            content: Text(
+              prepared.errorMessage ??
+                  AppLocale.tr(
+                    'Ukuran foto terlalu besar. Pilih foto maksimal 5 MB (JPG, PNG, atau WEBP).',
+                    'Photo is invalid or too large. Please choose a JPG, PNG, or WEBP photo under 5 MB.',
+                  ),
+            ),
           ),
         );
         return;
@@ -319,7 +327,7 @@ class _EditProfileScreenState extends State<EditProfileScreen>
 
       final cropped = await ProfilePhotoCropDialog.show(
         context,
-        rawImageBytes: rawBytes,
+        rawImageBytes: prepared.bytes!,
       );
       if (cropped == null || !mounted) return;
 
