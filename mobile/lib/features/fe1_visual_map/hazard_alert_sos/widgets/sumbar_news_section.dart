@@ -4,6 +4,7 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/wisgo_destination_image.dart';
 import '../../data/destination_repository.dart';
 import '../../models/destination_model.dart';
+import '../news_date_helper.dart';
 import '../all_sumbar_news_screen.dart';
 import '../sumbar_news_detail_screen.dart';
 
@@ -143,19 +144,8 @@ class _SumbarNewsSectionState extends State<SumbarNewsSection> {
   }
 
   String _formatNewsTime(String publishedAt, String domain) {
-    if (publishedAt.contains('lalu') ||
-        publishedAt.contains('•') ||
-        publishedAt.toLowerCase().contains('hari ini')) {
-      return publishedAt;
-    }
-    final parsed = DateTime.tryParse(publishedAt);
-    if (parsed != null) {
-      final diff = DateTime.now().toUtc().difference(parsed.toUtc());
-      if (diff.inHours <= 0) return 'Baru saja';
-      if (diff.inHours < 24) return '${diff.inHours} jam lalu';
-      return '${parsed.day}/${parsed.month}/${parsed.year}';
-    }
-    return domain;
+    final formatted = formatSumbarNewsTime(publishedAt);
+    return formatted.isNotEmpty ? formatted : domain;
   }
 
   void _openAllNewsScreen(BuildContext context) {

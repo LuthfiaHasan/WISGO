@@ -143,6 +143,277 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
     return preset.center;
   }
 
+  Future<void> _openRegionDropdownSheet() async {
+    String query = '';
+    final pickedIndex = await showModalBottomSheet<int>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetCtx) {
+        return StatefulBuilder(
+          builder: (ctx, setSheetState) {
+            final q = query.trim().toLowerCase();
+            final filteredIndices = <int>[];
+            for (int i = 0; i < _presets.length; i++) {
+              final item = _presets[i];
+              final displayName = _presetDisplayName(item);
+              if (q.isEmpty ||
+                  displayName.toLowerCase().contains(q) ||
+                  item.regency.toLowerCase().contains(q) ||
+                  item.category.toLowerCase().contains(q)) {
+                filteredIndices.add(i);
+              }
+            }
+
+            final maxH = MediaQuery.of(ctx).size.height * 0.72;
+            return Container(
+              constraints: BoxConstraints(maxHeight: maxH),
+              decoration: const BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+              ),
+              child: SafeArea(
+                top: false,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const SizedBox(height: 10),
+                    Container(
+                      width: 38,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: AppColors.warmBorder,
+                        borderRadius: BorderRadius.circular(99),
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(18, 14, 14, 8),
+                      child: Row(
+                        children: [
+                          const Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Pilih Wilayah / Destinasi',
+                                  style: TextStyle(
+                                    fontSize: 15.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.ink,
+                                  ),
+                                ),
+                                SizedBox(height: 2),
+                                Text(
+                                  'Menampilkan destinasi aktif yang telah terdaftar di WISGO',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: AppColors.muted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          IconButton(
+                            onPressed: () => Navigator.pop(sheetCtx),
+                            icon: const Icon(
+                              Icons.close_rounded,
+                              color: AppColors.muted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                      child: TextField(
+                        onChanged: (v) => setSheetState(() => query = v),
+                        style: const TextStyle(
+                          fontSize: 13,
+                          color: AppColors.ink,
+                        ),
+                        decoration: InputDecoration(
+                          hintText: 'Cari nama destinasi atau kabupaten...',
+                          hintStyle: const TextStyle(
+                            fontSize: 12.5,
+                            color: AppColors.muted,
+                          ),
+                          prefixIcon: const Icon(
+                            Icons.search_rounded,
+                            size: 19,
+                            color: AppColors.forest,
+                          ),
+                          filled: true,
+                          fillColor: AppColors.cream,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 10,
+                          ),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            borderSide: const BorderSide(
+                              color: AppColors.warmBorder,
+                            ),
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            borderSide: const BorderSide(
+                              color: AppColors.warmBorder,
+                            ),
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            borderSide: const BorderSide(
+                              color: AppColors.forest,
+                              width: 1.4,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const Divider(height: 1, color: AppColors.warmBorder),
+                    Flexible(
+                      child: filteredIndices.isEmpty
+                          ? const Padding(
+                              padding: EdgeInsets.all(28),
+                              child: Text(
+                                'Destinasi tidak ditemukan untuk kata kunci tersebut.',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  color: AppColors.muted,
+                                ),
+                              ),
+                            )
+                          : ListView.separated(
+                              shrinkWrap: true,
+                              padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
+                              itemCount: filteredIndices.length,
+                              separatorBuilder: (_, __) =>
+                                  const SizedBox(height: 6),
+                              itemBuilder: (_, idx) {
+                                final realIdx = filteredIndices[idx];
+                                final item = _presets[realIdx];
+                                final displayName = _presetDisplayName(item);
+                                final isSelected = _safeSelectedIdx == realIdx;
+                                final alreadySaved =
+                                    _tileService.isAreaDownloaded(
+                                  item.id,
+                                  areaName: displayName,
+                                );
+                                return Material(
+                                  color: isSelected
+                                      ? AppColors.sage.withValues(alpha: 0.7)
+                                      : AppColors.cream.withValues(alpha: 0.55),
+                                  borderRadius: BorderRadius.circular(14),
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(14),
+                                    onTap: () =>
+                                        Navigator.pop(sheetCtx, realIdx),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 12,
+                                        vertical: 11,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        borderRadius: BorderRadius.circular(14),
+                                        border: Border.all(
+                                          color: isSelected
+                                              ? AppColors.forest
+                                              : AppColors.warmBorder,
+                                          width: isSelected ? 1.3 : 1.0,
+                                        ),
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          Icon(
+                                            item.isCurrentLocationPreset
+                                                ? Icons.my_location_rounded
+                                                : (alreadySaved
+                                                    ? Icons.offline_pin_rounded
+                                                    : Icons.place_outlined),
+                                            size: 19,
+                                            color: item.isCurrentLocationPreset
+                                                ? const Color(0xFF2563EB)
+                                                : AppColors.forest,
+                                          ),
+                                          const SizedBox(width: 10),
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                Text(
+                                                  displayName,
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: TextStyle(
+                                                    fontSize: 13,
+                                                    fontWeight: isSelected
+                                                        ? FontWeight.w800
+                                                        : FontWeight.w700,
+                                                    color: AppColors.ink,
+                                                  ),
+                                                ),
+                                                const SizedBox(height: 2),
+                                                Text(
+                                                  item.isCurrentLocationPreset
+                                                      ? 'Gunakan koordinat GPS posisi Anda'
+                                                      : '${item.regency} • ${item.category}',
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: const TextStyle(
+                                                    fontSize: 11,
+                                                    color: AppColors.muted,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                          if (alreadySaved) ...[
+                                            const SizedBox(width: 6),
+                                            const Icon(
+                                              Icons.check_circle_rounded,
+                                              size: 16,
+                                              color: AppColors.success,
+                                            ),
+                                          ] else if (isSelected) ...[
+                                            const SizedBox(width: 6),
+                                            const Icon(
+                                              Icons.radio_button_checked_rounded,
+                                              size: 17,
+                                              color: AppColors.forest,
+                                            ),
+                                          ],
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+
+    if (pickedIndex != null && mounted) {
+      final item = _presets[pickedIndex.clamp(0, _presets.length - 1)];
+      setState(() {
+        _selectedAreaIdx = pickedIndex;
+        if (!item.isCurrentLocationPreset) {
+          _selectedRadiusKm = item.defaultRadiusKm;
+        }
+      });
+    }
+  }
+
   Future<void> _startMapDownload() async {
     final area = _presets[_safeSelectedIdx];
     if (area.isCurrentLocationPreset && !_monitor.hasRealOrCachedFix) {
@@ -529,94 +800,152 @@ class _OfflinePocketScreenState extends State<OfflinePocketScreen> {
                   ),
                   const SizedBox(height: 14),
 
-                  // Pilih Lokasi / Wilayah
-                  Text(
-                    AppLocale.tr(
-                      '1. Pilih Wilayah / Destinasi',
-                      '1. Select Area / Destination',
-                    ),
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.ink,
-                    ),
+                  // Pilih Lokasi / Wilayah (Dropdown dengan Pencarian dari Destinasi Terdaftar)
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          AppLocale.tr(
+                            '1. Pilih Wilayah / Destinasi',
+                            '1. Select Area / Destination',
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.ink,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        '${(_presets.length - 1).clamp(0, 999)} ${AppLocale.tr('destinasi', 'places')}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.forest,
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 7,
-                    runSpacing: 7,
-                    children: List.generate(_presets.length, (i) {
-                      final active = _safeSelectedIdx == i;
-                      final item = _presets[i];
-                      final displayName = _presetDisplayName(item);
-                      final alreadySaved = _tileService.isAreaDownloaded(
-                        item.id,
-                        areaName: displayName,
+                  Builder(
+                    builder: (context) {
+                      final selected = _presets[_safeSelectedIdx];
+                      final selectedName = _presetDisplayName(selected);
+                      final selectedSaved = _tileService.isAreaDownloaded(
+                        selected.id,
+                        areaName: selectedName,
                       );
                       return InkWell(
+                        key: const Key('btn_offline_region_dropdown'),
                         onTap: _tileService.isDownloading
                             ? null
-                            : () => setState(() {
-                                  _selectedAreaIdx = i;
-                                  if (!item.isCurrentLocationPreset) {
-                                    _selectedRadiusKm = item.defaultRadiusKm;
-                                  }
-                                }),
-                        borderRadius: BorderRadius.circular(999),
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 160),
+                            : _openRegionDropdownSheet,
+                        borderRadius: BorderRadius.circular(14),
+                        child: Container(
+                          width: double.infinity,
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 11,
-                            vertical: 6.5,
+                            horizontal: 13,
+                            vertical: 12,
                           ),
                           decoration: BoxDecoration(
-                            color: active ? AppColors.forest : AppColors.cream,
-                            borderRadius: BorderRadius.circular(999),
+                            color: AppColors.cream,
+                            borderRadius: BorderRadius.circular(14),
                             border: Border.all(
-                              color: active
-                                  ? AppColors.forest
-                                  : AppColors.warmBorder,
+                              color: AppColors.sageBorder,
+                              width: 1.2,
                             ),
                           ),
                           child: Row(
-                            mainAxisSize: MainAxisSize.min,
                             children: [
-                              if (alreadySaved) ...[
-                                Icon(
-                                  Icons.check_circle_rounded,
-                                  size: 13,
-                                  color: active
-                                      ? AppColors.goldSoft
-                                      : AppColors.success,
+                              Container(
+                                width: 34,
+                                height: 34,
+                                decoration: BoxDecoration(
+                                  color: selected.isCurrentLocationPreset
+                                      ? const Color(0xFFDBEAFE)
+                                      : AppColors.sage,
+                                  borderRadius: BorderRadius.circular(10),
                                 ),
-                                const SizedBox(width: 4),
-                              ] else if (item.isCurrentLocationPreset) ...[
-                                Icon(
-                                  Icons.my_location_rounded,
-                                  size: 13,
-                                  color: active
-                                      ? Colors.white
-                                      : const Color(0xFF2563EB),
+                                alignment: Alignment.center,
+                                child: Icon(
+                                  selected.isCurrentLocationPreset
+                                      ? Icons.my_location_rounded
+                                      : (selectedSaved
+                                          ? Icons.offline_pin_rounded
+                                          : Icons.place_rounded),
+                                  size: 18,
+                                  color: selected.isCurrentLocationPreset
+                                      ? const Color(0xFF2563EB)
+                                      : AppColors.forest,
                                 ),
-                                const SizedBox(width: 4),
-                              ],
-                              Flexible(
-                                child: Text(
-                                  displayName,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 11.2,
-                                    fontWeight: FontWeight.w700,
-                                    color: active ? Colors.white : AppColors.ink,
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      selectedName,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w800,
+                                        color: AppColors.ink,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      selected.isCurrentLocationPreset
+                                          ? 'Koordinat GPS perangkat saat ini'
+                                          : '${selected.regency} • ${selected.category}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 11.2,
+                                        color: AppColors.muted,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              if (selectedSaved) ...[
+                                const SizedBox(width: 6),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 7,
+                                    vertical: 3,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.sage,
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                  child: const Text(
+                                    'Tersimpan',
+                                    style: TextStyle(
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.forest,
+                                    ),
                                   ),
                                 ),
+                              ],
+                              const SizedBox(width: 6),
+                              const Icon(
+                                Icons.keyboard_arrow_down_rounded,
+                                size: 22,
+                                color: AppColors.forest,
                               ),
                             ],
                           ),
                         ),
                       );
-                    }),
+                    },
                   ),
                   const SizedBox(height: 14),
 
