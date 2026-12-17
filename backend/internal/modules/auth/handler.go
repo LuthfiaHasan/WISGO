@@ -26,6 +26,7 @@ func NewHandler(service Service) *Handler {
 func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	rg.POST("/auth/request-otp", h.RequestOTP)
 	rg.POST("/auth/verify-otp", h.VerifyOTP)
+	rg.POST("/auth/google", h.GoogleLogin)
 	rg.POST("/auth/admin/login", h.AdminLogin)
 	rg.POST("/auth/refresh", h.RefreshToken)
 	rg.POST("/auth/logout", h.Logout)
@@ -136,6 +137,36 @@ func (h *Handler) VerifyOTP(c *gin.Context) {
 		IsNewUser:         isNewUser,
 		IsProfileComplete: user.IsProfileComplete,
 	})
+}
+
+// GoogleLogin menangani POST /api/v1/auth/google dengan verifikasi ID Token RS256 (Android/iOS) atau Access Token (Web).
+func (h *Handler) GoogleLogin(c *gin.Context) {
+	var req GoogleLoginRequest
+	if err := c.ShouldBindJSON(&req); err != nil || (strings.TrimSpace(req.IDToken) == "" && strings.TrimSpace(req.AccessToken) == "") {
+		common.Error(c, http.StatusBadRequest, "Token autentikasi Google (id_token atau access_token) wajib disertakan.")
+		return
+	}
+
+	resp, err := h.service.LoginWithGoogle(c.Request.Context(), req.IDToken, req.AccessToken, c.GetHeader("User-Agent"), c.ClientIP())
+	if err != nil {
+		switch {
+		case errors.Is(err, ErrGoogleAuthNotConfigured):
+			common.Error(c, http.StatusServiceUnavailable, err.Error(), gin.H{"code": "GOOGLE_AUTH_NOT_CONFIGURED"})
+		case errors.Is(err, ErrGoogleEmailUnverified):
+			common.Error(c, http.StatusUnauthorized, err.Error(), gin.H{"code": "UNVERIFIED_GOOGLE_EMAIL"})
+		case errors.Is(err, ErrGoogleTokenInvalid):
+			common.Error(c, http.StatusUnauthorized, err.Error(), gin.H{"code": "INVALID_GOOGLE_TOKEN"})
+		case errors.Is(err, ErrGoogleAdminForbidden):
+			common.Error(c, http.StatusForbidden, err.Error(), gin.H{"code": "FORBIDDEN_ADMIN_GOOGLE_LOGIN"})
+		case errors.Is(err, ErrGoogleEmailConflict):
+			common.Error(c, http.StatusConflict, err.Error(), gin.H{"code": "GOOGLE_EMAIL_CONFLICT"})
+		default:
+			common.LogAndRespondInternalError(c, "Gagal memproses autentikasi Google.", err)
+		}
+		return
+	}
+
+	common.Success(c, http.StatusOK, "Login Google berhasil, selamat datang di Rancak.in!", resp)
 }
 
 // AdminLogin menangani POST /api/v1/auth/admin/login dengan verifikasi bcrypt + proteksi brute-force + HttpOnly cookie.
@@ -423,8 +454,10 @@ func (h *Handler) UpdateProfile(c *gin.Context) {
 	user, err := h.service.UpdateProfile(rawUserID, req)
 	if err != nil {
 		switch {
-		case errors.Is(err, ErrProfileNameRequired), errors.Is(err, ErrProfileInvalidEmail), errors.Is(err, ErrProfileUserIDMissing):
+		case errors.Is(err, ErrProfileNameRequired), errors.Is(err, ErrProfileInvalidEmail), errors.Is(err, ErrProfileInvalidPhone), errors.Is(err, ErrProfileUserIDMissing):
 			common.Error(c, http.StatusBadRequest, err.Error())
+		case errors.Is(err, ErrProfilePhoneTaken), errors.Is(err, ErrProfileEmailTaken):
+			common.Error(c, http.StatusConflict, err.Error())
 		case errors.Is(err, ErrUserNotFound):
 			common.Error(c, http.StatusNotFound, "Profil pengguna tidak ditemukan.")
 		default:

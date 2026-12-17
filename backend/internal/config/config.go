@@ -27,6 +27,7 @@ type Config struct {
 	RefreshTokenTTL        time.Duration
 	AdminBootstrapEmail    string
 	AdminBootstrapPassword string
+	GoogleOAuthClientIDs   []string
 }
 
 // loadDotEnv memuat file .env jika ada di direktori kerja atau induk
@@ -165,6 +166,15 @@ func LoadConfig() *Config {
 		}
 	}
 
+	var googleClientIDs []string
+	if rawGoogleIDs := strings.TrimSpace(os.Getenv("GOOGLE_OAUTH_CLIENT_IDS")); rawGoogleIDs != "" {
+		for _, item := range strings.Split(rawGoogleIDs, ",") {
+			if cid := strings.TrimSpace(item); cid != "" {
+				googleClientIDs = append(googleClientIDs, cid)
+			}
+		}
+	}
+
 	return &Config{
 		Port:                   port,
 		DatabaseURL:            dbURL,
@@ -180,6 +190,7 @@ func LoadConfig() *Config {
 		RefreshTokenTTL:        refreshTTL,
 		AdminBootstrapEmail:    strings.TrimSpace(os.Getenv("ADMIN_BOOTSTRAP_EMAIL")),
 		AdminBootstrapPassword: strings.TrimSpace(os.Getenv("ADMIN_BOOTSTRAP_PASSWORD")),
+		GoogleOAuthClientIDs:   googleClientIDs,
 	}
 }
 

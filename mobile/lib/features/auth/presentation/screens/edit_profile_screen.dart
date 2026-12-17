@@ -175,10 +175,14 @@ class _EditProfileScreenState extends State<EditProfileScreen>
         .toUpperCase();
   }
 
-  bool get _canSave =>
-      !_isSaving &&
-      _nameCtrl.text.trim().isNotEmpty &&
-      _phoneDigitsCtrl.text.trim().length >= 8;
+  bool get _canSave {
+    if (_isSaving || _nameCtrl.text.trim().isEmpty) return false;
+    final phoneDigits = _phoneDigitsCtrl.text.replaceAll(RegExp(r'\D'), '');
+    if (phoneDigits.isEmpty) {
+      return AuthSession.instance.userEmail.trim().isNotEmpty;
+    }
+    return phoneDigits.length >= 8;
+  }
 
   Future<void> _saveProfile() async {
     if (_isSaving) return;
@@ -201,7 +205,10 @@ class _EditProfileScreenState extends State<EditProfileScreen>
     setState(() => _isSaving = true);
 
     final nextName = _nameCtrl.text.trim();
-    final nextPhone = formatIndonesianPhone(_phoneDigitsCtrl.text.trim());
+    final nextPhone = formatIndonesianPhone(
+      _phoneDigitsCtrl.text.trim(),
+      allowEmpty: true,
+    );
     final nextEmail = _emailCtrl.text.trim();
     final nextEmergencyName = _emergencyNameCtrl.text.trim();
     final nextEmergencyPhone = formatIndonesianPhone(
@@ -216,6 +223,7 @@ class _EditProfileScreenState extends State<EditProfileScreen>
         fullName: nextName,
         origin: nextOrigin,
         email: nextEmail,
+        phoneNumber: nextPhone.isNotEmpty ? nextPhone : null,
         emergencyContactName: nextEmergencyName,
         emergencyContactPhone: nextEmergencyPhone,
         isProfileComplete: true,
