@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { TablePagination, usePagination } from './ui/TablePagination';
 import {
   AlertTriangle,
   Archive,
@@ -113,6 +114,8 @@ export const DestinationReportsSubTab: React.FC<DestinationReportsSubTabProps> =
       return true;
     });
   }, [reports, statusFilter]);
+
+  const reportsPagination = usePagination(filteredReports, 8);
 
   const pendingCount = reports.filter(isPendingReport).length;
   const tempClosedCount = closedDestinations.filter(
@@ -281,7 +284,7 @@ export const DestinationReportsSubTab: React.FC<DestinationReportsSubTabProps> =
             Tidak ada laporan penutupan lokasi pada filter ini.
           </div>
         ) : (
-          filteredReports.map((rep) => {
+          reportsPagination.paginatedItems.map((rep) => {
             const catMeta = CATEGORY_LABELS[rep.report_category] || CATEGORY_LABELS.rusak_berat;
             const isPending = isPendingReport(rep);
 
@@ -415,6 +418,24 @@ export const DestinationReportsSubTab: React.FC<DestinationReportsSubTabProps> =
           })
         )}
       </div>
+
+      {filteredReports.length > 0 && (
+        <div className="bg-white rounded-2xl border border-[#234B24]/10 overflow-hidden shadow-sm">
+          <TablePagination
+            currentPage={reportsPagination.currentPage}
+            pageSize={reportsPagination.pageSize}
+            totalItems={reportsPagination.totalItems}
+            totalPages={reportsPagination.totalPages}
+            startIndex={reportsPagination.startIndex}
+            endIndex={reportsPagination.endIndex}
+            onPageChange={reportsPagination.setCurrentPage}
+            onPageSizeChange={reportsPagination.setPageSize}
+            itemLabel="laporan penutupan"
+            pageSizeOptions={[6, 8, 16, 30]}
+            className="border-t-0"
+          />
+        </div>
+      )}
 
       {/* Daftar Lokasi yang Sedang Ditutup (Bisa Diaktifkan Kembali) */}
       {closedDestinations.length > 0 && (

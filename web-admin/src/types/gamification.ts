@@ -146,6 +146,7 @@ export interface AdventurerLevelConfig {
   title: string;
   min_contributions: number;
   min_trips: number;
+  min_checkpoints?: number;
   min_xp: number;
   max_xp: number;
   badge_icon: string;
@@ -196,6 +197,8 @@ export interface UserProfileExperience {
   approved_proposals?: number;
   review_report_count?: number;
   hosted_trips_count?: number;
+  total_contributions?: number;
+  contributor_tier_level?: 1 | 2 | 3;
   contributor_tier?: string;
   origin?: string;
   deletion_scheduled_at?: string | null;

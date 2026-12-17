@@ -227,9 +227,9 @@ export const WisgoDialogHost: React.FC = () => {
                 <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#A7F3D0] block">
                   Portal Otoritas WISGO
                 </span>
-                <h1 id={titleId} className="text-sm sm:text-base font-extrabold text-white leading-snug">
+                <h2 id={titleId} className="text-sm sm:text-base font-extrabold text-white leading-snug text-balance">
                   {headingTitle}
-                </h1>
+                </h2>
               </div>
             </div>
 
@@ -252,7 +252,12 @@ export const WisgoDialogHost: React.FC = () => {
 
               {request.kind === 'prompt' && (
                 <div className="space-y-1.5">
+                  <label htmlFor="wisgo-dialog-prompt-input" className="visually-hidden">
+                    {headingTitle}
+                  </label>
                   <textarea
+                    id="wisgo-dialog-prompt-input"
+                    name="dialog_note"
                     ref={promptInputRef}
                     rows={3}
                     value={promptValue}
@@ -261,9 +266,9 @@ export const WisgoDialogHost: React.FC = () => {
                       if (validationError) setValidationError('');
                     }}
                     placeholder={
-                      request.options.placeholder || 'Tuliskan catatan atau alasan di sini...'
+                      request.options.placeholder || 'Tuliskan catatan atau alasan di sini…'
                     }
-                    className="w-full p-3 rounded-2xl bg-white border border-[#CFD8BE] text-xs text-[#1B1F1A] placeholder:text-[#767676] focus:border-[#234B24]"
+                    className="w-full p-3 rounded-2xl bg-white border border-[#CFD8BE] text-xs text-[#1B1F1A] placeholder:text-[#767676] focus-visible:border-[#234B24]"
                   />
                   {validationError && (
                     <p role="alert" className="text-[11px] font-bold text-[#C2410C]">

@@ -174,11 +174,12 @@ test('6. DenahPointsRepo supports CRUD for 4 canonical facility categories (with
   assert.ok(!repoMod.DenahPointsRepo.getByDestinationId('dest-001').some((p: { id: string }) => p.id === 'dnh-test-99'));
 });
 
-test('7. Emergency contacts (6 real Sumbar), Hazard alerts (4 corridors), and read-only Weather snapshot (no broadcast)', () => {
+test('7. Emergency contacts (4 official Sumbar after migration 000027), Hazard alerts (4 corridors), and read-only Weather snapshot (no broadcast)', () => {
   const contacts = repoMod.EmergencyContactsRepo.getAll();
-  assert.equal(contacts.length, 6);
+  assert.equal(contacts.length, 4);
   assert.ok(contacts.some((c: { agency_name: string; phone_number: string }) => c.agency_name === 'BPBD Sumatera Barat' && c.phone_number === '(0751) 890721'));
-  assert.ok(contacts.some((c: { agency_name: string; phone_number: string }) => c.agency_name === 'Damkar Bukittinggi' && c.phone_number === '085355157883'));
+  assert.ok(!contacts.some((c: { agency_name: string }) => c.agency_name === 'Damkar Bukittinggi'));
+  assert.ok(!contacts.some((c: { agency_name: string }) => c.agency_name === 'BPBD Pesisir Selatan'));
 
   const hazards = repoMod.HazardAlertsRepo.getAll();
   assert.equal(hazards.length, 4);

@@ -41,7 +41,7 @@ export const DestinationDetailModal: React.FC<DestinationDetailModalProps> = ({
       className="w-full max-w-3xl rounded-[28px] p-0 bg-transparent backdrop:bg-black/60"
     >
       {destination && (
-        <div className="bg-[#F6F3EC] text-[#1B1F1A] rounded-[28px] border border-[#CFD8BE] shadow-2xl overflow-hidden max-h-[90vh] overflow-y-auto">
+        <div className="bg-[#F6F3EC] text-[#1B1F1A] rounded-[28px] border border-[#CFD8BE] shadow-2xl overflow-hidden max-h-[90vh] overflow-y-auto overscroll-contain">
           <div className="relative h-52 bg-[#234B24]">
             <img
               src={destination.cover_image}

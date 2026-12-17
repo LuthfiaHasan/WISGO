@@ -93,7 +93,7 @@ export const DestinationDeleteDialog: React.FC<DestinationDeleteDialogProps> = (
                   onClick={() => void onConfirmDelete(destination, isRejectedSub)}
                   className="min-h-[44px] px-5 rounded-pill bg-[#F26B4B] hover:bg-[#D95637] disabled:opacity-60 text-white text-xs font-bold shadow-sm transition"
                 >
-                  {isDeleting ? 'Menghapus...' : 'Ya, Hapus Permanen'}
+                  {isDeleting ? 'Menghapus…' : 'Ya, Hapus Permanen'}
                 </button>
               </div>
             </div>

@@ -118,7 +118,7 @@ export const AdminNotificationBell: React.FC<AdminNotificationBellProps> = ({
         className={`relative h-9 px-2.5 rounded-xl border inline-flex items-center gap-1.5 text-xs font-bold transition ${
           inbox.totalPending > 0
             ? 'bg-white border-[#F26B4B]/45 text-[#1B1F1A] hover:bg-[#FFF6F3] shadow-xs'
-            : 'bg-white/90 border-[#234B24]/12 text-[#234B24] hover:bg-white'
+            : 'bg-white/90 border-[#234B24]/15 text-[#234B24] hover:bg-white'
         }`}
       >
         <Bell
@@ -268,7 +268,7 @@ export const AdminNotificationBell: React.FC<AdminNotificationBellProps> = ({
           </div>
 
           {/* Daftar Item Terbaru Menunggu Aksi */}
-          <div className="max-h-[300px] overflow-y-auto divide-y divide-[#E4E9DA]">
+          <div className="max-h-[300px] overflow-y-auto overscroll-contain divide-y divide-[#E4E9DA]">
             {inbox.totalPending === 0 ? (
               <div className="p-6 text-center space-y-1.5">
                 <CheckCircle2 className="w-8 h-8 text-[#1E9E5A] mx-auto" />
@@ -391,7 +391,7 @@ export const AdminNotificationBell: React.FC<AdminNotificationBellProps> = ({
                         </span>
                       </div>
                       <div className="text-xs font-extrabold text-[#1B1F1A] truncate mt-0.5">
-                        {claim.user_name} — {claim.challenge_title}
+                        {claim.tourist_name || claim.user_name || 'Wisatawan'} — {claim.challenge_title}
                       </div>
                     </div>
                     <ChevronRight className="w-4 h-4 text-[#767676] shrink-0 mt-2" />

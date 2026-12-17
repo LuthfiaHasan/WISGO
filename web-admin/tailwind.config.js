@@ -66,6 +66,7 @@ export default {
         sheet: '28px',
       },
       boxShadow: {
+        xs: '0 1px 2px 0 rgba(35, 75, 36, 0.06)',
         soft: '0 4px 24px rgba(35, 75, 36, 0.04)',
         elevated: '0 8px 32px rgba(35, 75, 36, 0.08)',
         subtle: '0 2px 12px rgba(35, 75, 36, 0.03)',

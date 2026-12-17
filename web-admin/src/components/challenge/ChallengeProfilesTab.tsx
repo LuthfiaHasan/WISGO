@@ -1,5 +1,6 @@
 import React from 'react';
 import { FileCheck, HeartHandshake, Search, Shield, Users } from 'lucide-react';
+import { TablePagination, usePagination } from '../ui/TablePagination';
 import type {
   Destination,
   JejakWisgoSource,
@@ -37,12 +38,14 @@ export const ChallengeProfilesTab: React.FC<ChallengeProfilesTabProps> = ({
   onChangeSourceFilter,
   onOpenProfileDetail,
 }) => {
+  const profilesPagination = usePagination(filteredProfiles, 9);
+
   return (
-    <section className="bg-white rounded-2xl p-6 border border-[#234B24]/8 shadow-xs space-y-6">
+    <section className="bg-white rounded-2xl p-6 border border-[#234B24]/10 shadow-xs space-y-6">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-[#234B24]/10">
         <div>
           <h2 className="text-base font-extrabold text-[#1B1F1A] flex items-center gap-2">
-            <Users className="w-5 h-5 text-[#3B82F6]" />
+            <Users className="w-5 h-5 text-[#3B82F6]" aria-hidden="true" />
             <span>Direktori Profil (+Penjelajah &amp; +Kontributor) &amp; Verifikasi XP</span>
           </h2>
           <p className="text-xs text-[#4A5248] mt-0.5">
@@ -66,7 +69,7 @@ export const ChallengeProfilesTab: React.FC<ChallengeProfilesTabProps> = ({
                 key={roleBtn.key}
                 type="button"
                 onClick={() => onChangeRoleFilter(roleBtn.key)}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors ${
                   profileRoleFilter === roleBtn.key
                     ? 'bg-[#234B24] text-white shadow-xs'
                     : 'text-[#4A5248] hover:text-[#234B24]'
@@ -77,16 +80,19 @@ export const ChallengeProfilesTab: React.FC<ChallengeProfilesTabProps> = ({
             ))}
           </div>
           <div className="relative">
-            <Search className="w-4 h-4 absolute left-3 top-2.5 text-[#767676]" />
+            <Search className="w-4 h-4 absolute left-3 top-2.5 text-[#767676] pointer-events-none" aria-hidden="true" />
             <input
-              type="text"
+              type="search"
+              autoComplete="off"
+              aria-label="Cari profil berdasarkan nama, user ID, atau telepon"
               value={profileSearchTerm}
               onChange={(e) => onChangeSearchTerm(e.target.value)}
-              placeholder="Cari nama, user ID, atau telepon..."
+              placeholder="Cari nama, user ID, atau telepon…"
               className="pl-9 pr-3 py-2 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] text-xs"
             />
           </div>
           <select
+            aria-label="Filter sumber aktivitas"
             value={sourceFilter}
             onChange={(e) => onChangeSourceFilter(e.target.value as 'ALL' | JejakWisgoSource)}
             className="px-3 py-2 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] text-xs font-bold"
@@ -107,12 +113,18 @@ export const ChallengeProfilesTab: React.FC<ChallengeProfilesTabProps> = ({
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-          {filteredProfiles.map((user) => {
+          {profilesPagination.paginatedItems.map((user) => {
             const initials = (user.full_name || user.user_id || 'W')
               .trim()
               .slice(0, 2)
               .toUpperCase();
             const contrib = getContributorMetrics(user);
+            const tierBadgeClass =
+              contrib.tierNumber === 3
+                ? 'bg-amber-100 text-amber-900 border border-amber-300/70'
+                : contrib.tierNumber === 2
+                  ? 'bg-blue-100 text-blue-800 border border-blue-200'
+                  : 'bg-[#F26B4B]/15 text-[#C2410C] border border-[#F26B4B]/25';
 
             return (
               <div
@@ -125,7 +137,9 @@ export const ChallengeProfilesTab: React.FC<ChallengeProfilesTabProps> = ({
                       <img
                         src={user.google_avatar}
                         alt={user.full_name}
-                        className="w-12 h-12 rounded-2xl object-cover border-2 border-[#234B24]"
+                        width={48}
+                        height={48}
+                        className="w-12 h-12 rounded-2xl object-cover border-2 border-[#234B24] shrink-0"
                       />
                     ) : (
                       <div className="w-12 h-12 rounded-2xl bg-[#234B24] text-white font-black text-sm flex items-center justify-center shrink-0">
@@ -137,7 +151,7 @@ export const ChallengeProfilesTab: React.FC<ChallengeProfilesTabProps> = ({
                         <h3 className="text-sm font-black truncate">{user.full_name}</h3>
                         {user.is_google_auth && (
                           <span className="px-1.5 py-0.5 rounded text-[9px] font-black bg-blue-100 text-blue-700 inline-flex items-center gap-0.5">
-                            <Shield className="w-2.5 h-2.5" /> Terverifikasi
+                            <Shield className="w-2.5 h-2.5" aria-hidden="true" /> Terverifikasi
                           </span>
                         )}
                         {user.deletion_scheduled_at && (
@@ -150,24 +164,28 @@ export const ChallengeProfilesTab: React.FC<ChallengeProfilesTabProps> = ({
                         {user.email || user.phone_number || user.user_id}
                       </span>
                       <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-[#234B24]/10 text-[#234B24]">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-[#234B24]/10 text-[#234B24] tabular-nums">
                           <img
                             src={getLevelBadgeSvg(user.current_level)}
                             alt=""
-                            className="w-3.5 h-4"
+                            width={14}
+                            height={16}
+                            className="w-3.5 h-4 shrink-0"
                           />
                           Penjelajah · Lv.{user.current_level} {user.level_name}
                         </span>
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-[#F26B4B]/12 text-[#C2410C]">
-                          <HeartHandshake className="w-3 h-3" />
-                          {contrib.tierLabel}
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold tabular-nums ${tierBadgeClass}`}
+                        >
+                          <HeartHandshake className="w-3 h-3 shrink-0" aria-hidden="true" />
+                          Tier {contrib.tierNumber} · {contrib.tierLabel}
                         </span>
                       </div>
                     </div>
                   </div>
 
                   {/* 4 Metrik Ringkas Identitas Hero */}
-                  <div className="grid grid-cols-4 gap-1.5 text-center">
+                  <div className="grid grid-cols-4 gap-1.5 text-center tabular-nums">
                     <div className="p-2 rounded-xl bg-white border border-[#234B24]/10">
                       <span className="text-[9px] text-[#767676] block">Check-In</span>
                       <strong className="text-xs font-black text-[#234B24]">
@@ -193,6 +211,14 @@ export const ChallengeProfilesTab: React.FC<ChallengeProfilesTabProps> = ({
                       </strong>
                     </div>
                   </div>
+
+                  {contrib.totalContrib > 0 && (
+                    <div className="px-3 py-1.5 rounded-xl bg-white/80 border border-[#CFD8BE] text-[10.5px] text-[#4A5248] flex flex-wrap items-center justify-between gap-1 tabular-nums">
+                      <span>Usulan: <strong className="text-[#1B1F1A]">{contrib.proposedCount}</strong></span>
+                      <span>Ulasan/Laporan: <strong className="text-[#1B1F1A]">{contrib.reviewAndReportCount}</strong></span>
+                      <span>Host Trip: <strong className="text-[#1B1F1A]">{contrib.hostedTripsCount}</strong></span>
+                    </div>
+                  )}
 
                   <div className="space-y-1.5">
                     <span className="text-[10px] font-black uppercase text-[#4A5248] block">
@@ -235,14 +261,32 @@ export const ChallengeProfilesTab: React.FC<ChallengeProfilesTabProps> = ({
                 <button
                   type="button"
                   onClick={() => onOpenProfileDetail(user)}
-                  className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-[#234B24] hover:bg-[#1B3B1C] text-white text-xs font-bold flex items-center justify-center gap-1.5"
+                  className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-[#234B24] hover:bg-[#1B3B1C] text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors tabular-nums"
                 >
-                  <FileCheck className="w-3.5 h-3.5" />
+                  <FileCheck className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Detail Paspor &amp; Verifikasi XP ({user.experience_history.length})</span>
                 </button>
               </div>
             );
           })}
+        </div>
+      )}
+
+      {filteredProfiles.length > 0 && (
+        <div className="rounded-2xl border border-[#234B24]/10 overflow-hidden">
+          <TablePagination
+            currentPage={profilesPagination.currentPage}
+            pageSize={profilesPagination.pageSize}
+            totalItems={profilesPagination.totalItems}
+            totalPages={profilesPagination.totalPages}
+            startIndex={profilesPagination.startIndex}
+            endIndex={profilesPagination.endIndex}
+            onPageChange={profilesPagination.setCurrentPage}
+            onPageSizeChange={profilesPagination.setPageSize}
+            itemLabel="profil wisatawan"
+            pageSizeOptions={[9, 18, 36]}
+            className="border-t-0"
+          />
         </div>
       )}
     </section>

@@ -1,10 +1,15 @@
-import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowRight,
+  Camera,
   CheckCircle2,
+  Compass,
   Info,
   Loader2,
+  MapPin,
   Menu,
+  Search,
   X,
   XCircle,
 } from 'lucide-react';
@@ -50,6 +55,7 @@ import {
   DestinationSubTabTarget,
 } from './components/AdminNotificationBell';
 import { WisgoDialogHost, wisgoConfirm } from './components/ui/WisgoDialogHost';
+import { ThemeToggleButton } from './components/ThemeToggle';
 
 // Lazy-load 8 halaman utama agar bundle awal ringan & cepat dimuat
 const LoginPage = lazy(() =>
@@ -84,7 +90,7 @@ const PageLoadingFallback: React.FC<{ fullScreen?: boolean }> = ({ fullScreen = 
   >
     <div className="flex items-center gap-2.5 px-4 py-2.5 rounded-2xl bg-white border border-[#234B24]/15 shadow-sm text-xs font-bold">
       <Loader2 className="w-4 h-4 animate-spin text-[#234B24]" aria-hidden="true" />
-      <span>Memuat halaman WISGO...</span>
+      <span>Memuat halaman WISGO…</span>
     </div>
   </div>
 );
@@ -112,19 +118,48 @@ export const App: React.FC = () => {
   );
   const [tripGoCount, setTripGoCount] = useState<number>(() => OpenTripsRepo.getAll().length);
 
-  const [publicView, setPublicView] = useState<'landing' | 'login' | null>(() => {
-    const path = window.location.pathname;
-    const hash = window.location.hash;
-    if (path.includes('/login') || hash.includes('/login')) return 'login';
-    if (path.includes('/admin') || hash.includes('/admin')) return null;
+  const resolvePublicViewFromUrl = useCallback((): 'landing' | 'login' | null => {
+    const path = window.location.pathname.toLowerCase();
+    const hash = window.location.hash.toLowerCase();
     const stored = getStoredAdminSession();
-    return stored ? null : 'landing';
-  });
+    if (path.includes('/login') || hash.includes('/login')) {
+      return stored ? null : 'login';
+    }
+    if (path.includes('/admin') || hash.includes('/admin')) {
+      return stored ? null : 'login';
+    }
+    return 'landing';
+  }, []);
 
-  const [studioNavTarget] = useState<{
+  const [publicView, setPublicView] = useState<'landing' | 'login' | null>(() =>
+    resolvePublicViewFromUrl()
+  );
+
+  const navigatePublicView = useCallback((nextView: 'landing' | 'login' | null) => {
+    setPublicView(nextView);
+    const targetPath =
+      nextView === 'landing' ? '/' : nextView === 'login' ? '/login' : '/admin';
+    if (window.location.pathname !== targetPath) {
+      window.history.pushState(null, '', targetPath);
+    }
+  }, []);
+
+  useEffect(() => {
+    const handlePopState = () => {
+      setPublicView(resolvePublicViewFromUrl());
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [resolvePublicViewFromUrl]);
+
+  const [studioNavTarget, setStudioNavTarget] = useState<{
     destId?: string;
     tab?: 'panorama';
   } | null>(null);
+  const [commandOpen, setCommandOpen] = useState<boolean>(false);
+  const [commandQuery, setCommandQuery] = useState<string>('');
+  const commandDialogRef = useRef<HTMLDialogElement>(null);
+  const commandInputRef = useRef<HTMLInputElement>(null);
   const [analyticsSubTab, setAnalyticsSubTab] = useState<'intel_heatmap' | 'system_benchmark'>(
     'intel_heatmap'
   );
@@ -239,7 +274,7 @@ export const App: React.FC = () => {
           claimsRes.status === 'fulfilled'
             ? claimsRes.value.filter((c) => {
               const st = (c.status || '').toUpperCase();
-              return st === 'MENUNGGU_VERIFIKASI' || st === 'PENDING';
+              return st === 'SIAP_KLAIM' || st === 'MENUNGGU_VERIFIKASI' || st === 'PENDING';
             })
             : [];
 
@@ -308,7 +343,7 @@ export const App: React.FC = () => {
     const onSessionExpired = (event: Event) => {
       const custom = event as CustomEvent<{ reason?: string }>;
       setSession(null);
-      setPublicView('login');
+      navigatePublicView('login');
       showToast(
         custom.detail?.reason ||
         'Sesi administrator telah berakhir. Silakan masuk kembali.',
@@ -317,7 +352,7 @@ export const App: React.FC = () => {
     };
     window.addEventListener(SESSION_EXPIRED_EVENT, onSessionExpired);
     return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onSessionExpired);
-  }, [showToast]);
+  }, [navigatePublicView, showToast]);
 
   // Validasi sesi aktif ke GET /api/v1/auth/me setiap kali sesi dimuat
   const verifiedTokenRef = useRef<string | null>(null);
@@ -334,7 +369,7 @@ export const App: React.FC = () => {
       if (cancelled) return;
       if (!res.valid) {
         setSession(null);
-        setPublicView('login');
+        navigatePublicView('login');
         showToast(
           res.reason || 'Sesi tidak valid atau telah dicabut. Silakan login kembali.',
           'warning'
@@ -365,9 +400,72 @@ export const App: React.FC = () => {
     const path = window.location.pathname;
     const hash = window.location.hash;
     if (path.includes('/login') || hash.includes('/login')) {
-      setPublicView('login');
+      if (session) {
+        navigatePublicView(null);
+      } else {
+        setPublicView('login');
+      }
     }
-  }, []);
+  }, [session, navigatePublicView]);
+
+  // Global Ctrl+K / Cmd+K Quick Search Palette di Portal Admin
+  useEffect(() => {
+    if (!session || publicView !== null) return;
+    const handleGlobalKey = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setCommandQuery('');
+        setCommandOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', handleGlobalKey);
+    return () => window.removeEventListener('keydown', handleGlobalKey);
+  }, [session, publicView]);
+
+  useEffect(() => {
+    const dialog = commandDialogRef.current;
+    if (!dialog) return;
+    if (commandOpen && !dialog.open) {
+      dialog.showModal();
+      window.setTimeout(() => commandInputRef.current?.focus(), 0);
+    } else if (!commandOpen && dialog.open) {
+      dialog.close();
+    }
+  }, [commandOpen]);
+
+  const commandMenuItems = useMemo(() => {
+    const all: Array<{ key: AdminMenuKey; label: string; hint: string }> = [
+      { key: 'destinations', label: 'Destinasi', hint: 'Direktori, kategori, fasilitas & usulan' },
+      { key: 'cms_360', label: 'Panorama 360°', hint: 'Studio foto panorama & sudut awal kamera' },
+      { key: 'challenges', label: 'Challenge', hint: 'Tantangan, 5 Level, 3 Tier Kontributor & Paspor' },
+      { key: 'command_center', label: 'Komando SOS', hint: 'Sinyal darurat, BMKG & berita bencana' },
+      { key: 'trip_go', label: 'Trip Go', hint: 'Open trip, verifikasi KYC & Escrow' },
+      { key: 'dispar_analytics', label: 'Analitik', hint: 'Laporan eksekutif & heatmap kunjungan' },
+    ];
+    if (!session) return [];
+    const q = commandQuery.trim().toLowerCase();
+    return all
+      .filter((item) => canAccessAdminMenu(session.user.role, item.key))
+      .filter(
+        (item) =>
+          !q ||
+          item.label.toLowerCase().includes(q) ||
+          item.hint.toLowerCase().includes(q)
+      );
+  }, [session, commandQuery]);
+
+  const commandDestinations = useMemo(() => {
+    const q = commandQuery.trim().toLowerCase();
+    const list = q
+      ? destinations.filter(
+          (d) =>
+            d.name.toLowerCase().includes(q) ||
+            (d.city_regency || '').toLowerCase().includes(q) ||
+            (d.category || '').toLowerCase().includes(q)
+        )
+      : destinations;
+    return list.slice(0, 6);
+  }, [destinations, commandQuery]);
 
   const handleSaveDestination = async (
     updated: Destination,
@@ -410,7 +508,7 @@ export const App: React.FC = () => {
   const handleLogout = async () => {
     const res = await logoutAdminJWT();
     setSession(null);
-    setPublicView('login');
+    navigatePublicView('login');
     showToast(
       res.revokedRemote
         ? 'Anda berhasil keluar dan sesi telah dicabut di server.'
@@ -432,17 +530,14 @@ export const App: React.FC = () => {
 
     const res = await logoutAllAdminDevices();
     setSession(null);
-    setPublicView('login');
+    navigatePublicView('login');
     showToast(res.message, res.revokedRemote ? 'success' : 'warning');
   };
 
   if (publicView === 'landing') {
     return (
       <Suspense fallback={<PageLoadingFallback fullScreen />}>
-        <PublicLandingPage
-          destinations={destinations}
-          onNavigateToLogin={() => setPublicView('login')}
-        />
+        <PublicLandingPage destinations={destinations} />
       </Suspense>
     );
   }
@@ -454,13 +549,13 @@ export const App: React.FC = () => {
           onLoginSuccess={(newSession) => {
             setSession(newSession);
             setActiveMenu(getDefaultMenuForRole(newSession.user.role));
-            setPublicView(null);
+            navigatePublicView(null);
             showToast(
               `Selamat datang, ${newSession.user.full_name}. Sesi terverifikasi aktif.`,
               'success'
             );
           }}
-          onBackToLanding={() => setPublicView('landing')}
+          onBackToLanding={() => navigatePublicView('landing')}
           backendOnline={backendOnline}
         />
       </Suspense>
@@ -521,6 +616,8 @@ export const App: React.FC = () => {
               subTabRequest={destSubTabRequest}
               livePendingSubmissionsCount={pendingInbox.pendingSubmissions.length}
               livePendingClosureCount={pendingInbox.pendingClosureReports.length}
+              livePendingSubmissionIds={pendingInbox.pendingSubmissions.map((d) => d.id)}
+              livePendingClosureIds={pendingInbox.pendingClosureReports.map((r) => r.id)}
               onInboxChanged={() => void loadPendingInbox(false)}
             />
           </div>
@@ -593,6 +690,12 @@ export const App: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-[#F6F3EC] text-[#1B1F1A] flex flex-col lg:flex-row font-sans">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[60] focus:px-4 focus:py-2 focus:rounded-xl focus:bg-[#234B24] focus:text-white focus:text-xs focus:font-bold focus:shadow-lg"
+      >
+        Lewati ke konten utama
+      </a>
       <Sidebar
         activeMenu={effectiveMenu}
         onSelectMenu={(menu) => {
@@ -619,29 +722,31 @@ export const App: React.FC = () => {
         pendingTripAlerts={pendingInbox.pendingTrips.length}
         pendingChallengeAlerts={pendingInbox.pendingClaims.length}
         activeEmergencyCount={activeEmergencyCount}
-        onOpenLandingPage={() => setPublicView('landing')}
+        onOpenLandingPage={() => navigatePublicView('landing')}
         onLogout={() => void handleLogout()}
         onLogoutAllDevices={() => void handleLogoutAllDevices()}
         isMobileOpen={mobileSidebarOpen}
         onCloseMobile={() => setMobileSidebarOpen(false)}
       />
 
-      <main className="flex-1 min-w-0 overflow-x-clip relative flex flex-col">
-        <header className="no-print sticky top-0 z-20 h-14 bg-[#F6F3EC]/95 backdrop-blur-md border-b border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.04)] px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-3 shrink-0 transition-all">
+      <main id="main-content" className="flex-1 min-w-0 overflow-x-clip relative flex flex-col">
+        <header className="no-print sticky top-0 z-20 h-14 bg-[#F6F3EC]/85 backdrop-blur-xl border-b border-[#234B24]/10 shadow-[0_4px_20px_rgba(35,75,36,0.04)] px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-3 shrink-0 transition-colors">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileSidebarOpen(true)}
-              className="lg:hidden p-1.5 rounded-lg bg-[#234B24] text-[#F6F3EC] hover:bg-[#1B3B1C] active:scale-95 transition-all"
+              className="lg:hidden p-1.5 rounded-lg bg-[#234B24] text-[#F6F3EC] hover:bg-[#1B3B1C] active:scale-95 transition-[background-color,transform]"
               aria-label="Buka Menu Navigasi"
             >
-              <Menu className="w-4 h-4" />
+              <Menu className="w-4 h-4" aria-hidden="true" />
             </button>
             <div className="flex lg:hidden items-center gap-2">
-              <div className="w-7 h-7 rounded-lg bg-[#234B24] p-1 flex items-center justify-center shrink-0">
+              <div className="wisgo-logo-emblem w-7 h-7 rounded-lg bg-[#234B24] p-1 flex items-center justify-center shrink-0">
                 <img
                   src="/assets/synced/logo_icon.png"
                   alt="WISGO"
+                  width={20}
+                  height={20}
                   onError={(e) => {
                     (e.target as HTMLImageElement).src = '/logo_icon.png';
                   }}
@@ -661,14 +766,33 @@ export const App: React.FC = () => {
             </div>
           </div>
 
+          <button
+            type="button"
+            onClick={() => {
+              setCommandQuery('');
+              setCommandOpen(true);
+            }}
+            aria-label="Buka pencarian cepat portal admin (Ctrl+K)"
+            className="hidden md:flex items-center justify-between gap-3 w-full max-w-[300px] h-9 px-3 rounded-xl bg-white/85 hover:bg-white border border-[#234B24]/15 text-xs text-[#5A655A] hover:text-[#1B1F1A] shadow-xs transition-colors"
+          >
+            <span className="inline-flex items-center gap-2 truncate">
+              <Search className="w-3.5 h-3.5 text-[#234B24] shrink-0" aria-hidden="true" />
+              <span className="truncate">Cari menu atau destinasi…</span>
+            </span>
+            <kbd className="px-1.5 py-0.5 rounded-md bg-[#F6F3EC] border border-[#CFD8BE] text-[10px] font-bold font-mono text-[#234B24] shrink-0">
+              Ctrl K
+            </kbd>
+          </button>
+
           <div className="flex items-center gap-2.5 shrink-0">
+            <ThemeToggleButton variant="header" />
             <AdminNotificationBell
               inbox={pendingInbox}
               loading={loadingInbox}
               onRefresh={() => void loadPendingInbox(false)}
               onNavigate={handleNotificationNavigate}
             />
-            <span className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/90 border border-[#234B24]/12 text-[11px] font-bold text-[#234B24]">
+            <span className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/90 border border-[#234B24]/15 text-[11px] font-bold text-[#234B24]">
               <span
                 className={`w-1.5 h-1.5 rounded-full ${backendOnline ? 'bg-[#1E9E5A] animate-pulse' : 'bg-[#F59E0B]'
                   }`}
@@ -680,6 +804,134 @@ export const App: React.FC = () => {
             </span>
           </div>
         </header>
+
+        {/* Native <dialog> Global Command Palette (Ctrl+K) */}
+        <dialog
+          ref={commandDialogRef}
+          aria-label="Pencarian Cepat Portal Admin WISGO"
+          onClose={() => setCommandOpen(false)}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setCommandOpen(false);
+          }}
+          className="m-auto p-0 bg-transparent w-[calc(100%-2rem)] max-w-lg overflow-visible"
+        >
+          {commandOpen && (
+            <div className="bg-white rounded-2xl border border-[#234B24]/15 shadow-2xl overflow-hidden text-left">
+              <div className="px-4 py-3 border-b border-[#E4E9DA] flex items-center gap-2.5 bg-[#FAF8F3]">
+                <Search className="w-4 h-4 text-[#234B24] shrink-0" aria-hidden="true" />
+                <input
+                  ref={commandInputRef}
+                  type="search"
+                  autoComplete="off"
+                  value={commandQuery}
+                  onChange={(e) => setCommandQuery(e.target.value)}
+                  placeholder="Ketik nama menu atau destinasi…"
+                  className="flex-1 bg-transparent text-sm font-medium text-[#1B1F1A] placeholder:text-[#767676] focus-visible:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setCommandOpen(false)}
+                  aria-label="Tutup pencarian cepat"
+                  className="p-1 rounded-lg text-[#5A655A] hover:text-[#1B1F1A] hover:bg-[#E4E9DA]/60 transition-colors"
+                >
+                  <X className="w-4 h-4" aria-hidden="true" />
+                </button>
+              </div>
+
+              <div className="max-h-[380px] overflow-y-auto overscroll-contain p-2.5 space-y-3">
+                {commandMenuItems.length > 0 && (
+                  <div className="space-y-1">
+                    <p className="px-2.5 text-[10px] font-bold uppercase tracking-wider text-[#5A655A]">
+                      Navigasi Menu
+                    </p>
+                    {commandMenuItems.map((item) => (
+                      <button
+                        key={item.key}
+                        type="button"
+                        onClick={() => {
+                          setActiveMenu(item.key);
+                          setCommandOpen(false);
+                        }}
+                        className="w-full px-3 py-2 rounded-xl hover:bg-[#F6F3EC] text-left flex items-center justify-between gap-2 transition-colors"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-[#1B1F1A]">{item.label}</div>
+                          <div className="text-[11px] text-[#5A655A] truncate">{item.hint}</div>
+                        </div>
+                        <ArrowRight className="w-3.5 h-3.5 text-[#234B24] shrink-0" aria-hidden="true" />
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {commandDestinations.length > 0 && (
+                  <div className="space-y-1">
+                    <p className="px-2.5 text-[10px] font-bold uppercase tracking-wider text-[#5A655A]">
+                      Destinasi ({destinations.length})
+                    </p>
+                    {commandDestinations.map((dest) => (
+                      <div
+                        key={dest.id}
+                        className="px-3 py-2 rounded-xl hover:bg-[#F6F3EC] flex items-center justify-between gap-2 transition-colors"
+                      >
+                        <div className="min-w-0 flex items-center gap-2.5">
+                          <MapPin className="w-3.5 h-3.5 text-[#F26B4B] shrink-0" aria-hidden="true" />
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold text-[#1B1F1A] truncate">
+                              {dest.name}
+                            </div>
+                            <div className="text-[10.5px] text-[#5A655A] truncate">
+                              {dest.city_regency} · {dest.category}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveMenu('destinations');
+                              setDestSubTabRequest({ tab: 'directory', seq: Date.now() });
+                              setCommandOpen(false);
+                            }}
+                            className="px-2 py-1 rounded-lg bg-white border border-[#CFD8BE] hover:bg-[#234B24] hover:text-white text-[10.5px] font-bold text-[#234B24] inline-flex items-center gap-1 transition-colors"
+                          >
+                            <Compass className="w-3 h-3" aria-hidden="true" />
+                            <span>Direktori</span>
+                          </button>
+                          {canAccessAdminMenu(session.user.role, 'cms_360') && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setStudioNavTarget({ destId: dest.id, tab: 'panorama' });
+                                setActiveMenu('cms_360');
+                                setCommandOpen(false);
+                              }}
+                              className="px-2 py-1 rounded-lg bg-[#234B24] hover:bg-[#1B3B1C] text-white text-[10.5px] font-bold inline-flex items-center gap-1 transition-colors"
+                            >
+                              <Camera className="w-3 h-3" aria-hidden="true" />
+                              <span>360°</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {commandMenuItems.length === 0 && commandDestinations.length === 0 && (
+                  <p className="py-6 text-center text-xs text-[#5A655A]">
+                    Tidak ada hasil untuk &ldquo;{commandQuery}&rdquo;.
+                  </p>
+                )}
+              </div>
+
+              <div className="px-4 py-2 border-t border-[#E4E9DA] bg-[#FAF8F3] text-[10.5px] text-[#5A655A] flex items-center justify-between">
+                <span>Tekan Esc untuk menutup</span>
+                <span className="font-semibold text-[#234B24]">Navigasi Cepat WISGO</span>
+              </div>
+            </div>
+          )}
+        </dialog>
 
         {/* Kontainer Toast Konsisten Bertema WISGO */}
         <div
@@ -719,7 +971,7 @@ export const App: React.FC = () => {
 
         <WisgoDialogHost />
 
-        <div className="flex-1">
+        <div key={effectiveMenu} className="wisgo-page-enter flex-1">
           <Suspense fallback={<PageLoadingFallback />}>{renderMainContent()}</Suspense>
         </div>
       </main>

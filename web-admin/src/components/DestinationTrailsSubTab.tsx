@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { TablePagination, usePagination } from './ui/TablePagination';
 import {
   Compass,
   Footprints,
@@ -263,6 +264,8 @@ export const DestinationTrailsSubTab: React.FC<DestinationTrailsSubTabProps> = (
     });
   }, [trails, searchQuery, destMap]);
 
+  const trailsPagination = usePagination(filteredTrails, 8);
+
   return (
     <div className="space-y-4">
       <div className="bg-white rounded-3xl border border-[#234B24]/10 p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -312,7 +315,7 @@ export const DestinationTrailsSubTab: React.FC<DestinationTrailsSubTabProps> = (
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
           placeholder="Cari nama jalur, destinasi, atau posko parkir..."
-          className="w-full sm:max-w-md h-10 px-3.5 rounded-xl bg-[#F6F3EC] border border-[#234B24]/15 text-xs font-medium text-[#1B1F1A] focus:outline-none focus:ring-2 focus:ring-[#234B24]"
+          className="w-full sm:max-w-md h-10 px-3.5 rounded-xl bg-[#F6F3EC] border border-[#234B24]/15 text-xs font-medium text-[#1B1F1A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#234B24]"
         />
         <span className="text-xs font-bold text-[#4A5248]">
           {filteredTrails.length} dari {trails.length} jalur trekking aktif
@@ -320,7 +323,7 @@ export const DestinationTrailsSubTab: React.FC<DestinationTrailsSubTabProps> = (
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {filteredTrails.map((trail) => {
+        {trailsPagination.paginatedItems.map((trail) => {
           const dest = destMap.get(trail.destination_id);
           return (
             <article
@@ -467,6 +470,24 @@ export const DestinationTrailsSubTab: React.FC<DestinationTrailsSubTabProps> = (
           </div>
         )}
       </div>
+
+      {filteredTrails.length > 0 && (
+        <div className="bg-white rounded-2xl border border-[#234B24]/10 overflow-hidden shadow-sm">
+          <TablePagination
+            currentPage={trailsPagination.currentPage}
+            pageSize={trailsPagination.pageSize}
+            totalItems={trailsPagination.totalItems}
+            totalPages={trailsPagination.totalPages}
+            startIndex={trailsPagination.startIndex}
+            endIndex={trailsPagination.endIndex}
+            onPageChange={trailsPagination.setCurrentPage}
+            onPageSizeChange={trailsPagination.setPageSize}
+            itemLabel="jalur trekking"
+            pageSizeOptions={[6, 8, 16, 30]}
+            className="border-t-0"
+          />
+        </div>
+      )}
 
       <ModalShell
         isOpen={isModalOpen}
@@ -688,7 +709,7 @@ export const DestinationTrailsSubTab: React.FC<DestinationTrailsSubTabProps> = (
               </button>
             </div>
 
-            <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+            <div className="space-y-2 max-h-56 overflow-y-auto overscroll-contain pr-1">
               {formCheckpoints.map((cp, idx) => (
                 <div
                   key={`edit-cp-${idx}`}

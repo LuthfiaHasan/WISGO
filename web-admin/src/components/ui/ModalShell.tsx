@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useEffect, useId } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 
 interface ModalShellProps {
@@ -31,15 +32,34 @@ export const ModalShell: React.FC<ModalShellProps> = ({
   footer,
   children,
 }) => {
+  const titleId = useId();
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   const isForest = headerTone === 'forest';
 
-  return (
+  const modalContent = (
     <div
       role="dialog"
       aria-modal="true"
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-sm"
+      aria-labelledby={titleId}
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-sm overscroll-contain"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -57,13 +77,14 @@ export const ModalShell: React.FC<ModalShellProps> = ({
         >
           <div className="min-w-0 space-y-1">
             {badge && <div className="flex items-center gap-2 flex-wrap">{badge}</div>}
-            <h3
-              className={`text-base sm:text-lg font-extrabold leading-snug ${
+            <h2
+              id={titleId}
+              className={`text-base sm:text-lg font-extrabold leading-snug text-balance ${
                 isForest ? 'text-white' : 'text-[#1B1F1A]'
               }`}
             >
               {title}
-            </h3>
+            </h2>
             {subtitle && (
               <p
                 className={`text-xs leading-relaxed ${
@@ -78,18 +99,18 @@ export const ModalShell: React.FC<ModalShellProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Tutup modal"
-            className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 transition ${
+            className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 transition-colors ${
               isForest
                 ? 'bg-white/15 hover:bg-white/25 text-white'
                 : 'bg-white hover:bg-[#234B24]/10 text-[#4A5248] border border-[#234B24]/10'
             }`}
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
 
         {/* Scrollable Body */}
-        <div className="flex-1 min-h-0 overflow-y-auto p-5 sm:p-6 bg-[#F6F3EC]/50">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-5 sm:p-6 bg-[#F6F3EC]/50">
           {children}
         </div>
 
@@ -102,4 +123,7 @@ export const ModalShell: React.FC<ModalShellProps> = ({
       </div>
     </div>
   );
+
+  if (typeof document === 'undefined') return modalContent;
+  return createPortal(modalContent, document.body);
 };

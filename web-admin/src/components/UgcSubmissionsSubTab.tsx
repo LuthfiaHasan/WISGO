@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { TablePagination, usePagination } from './ui/TablePagination';
 import {
   AlertTriangle,
   Award,
@@ -240,47 +241,49 @@ export const UgcSubmissionsSubTab: React.FC<UgcSubmissionsSubTabProps> = ({
     });
   }, [submissions, activeStatusTab, liveSearchTerm, liveRegencyFilter]);
 
+  const ugcPagination = usePagination(filteredSubmissions, 10);
+
   const statusTabs: Array<{
     key: SubmissionStatusFilter;
     label: string;
     count: number;
     badgeClass: string;
   }> = [
-    {
-      key: 'pending',
-      label: 'Menunggu Kurasi',
-      count: counts.pending,
-      badgeClass: 'bg-[#FFEDD5] text-[#C2410C]',
-    },
-    {
-      key: 'verified',
-      label: 'Disetujui',
-      count: counts.verified,
-      badgeClass: 'bg-[#DCFCE7] text-[#166534]',
-    },
-    {
-      key: 'rejected',
-      label: 'Ditolak',
-      count: counts.rejected,
-      badgeClass: 'bg-red-100 text-red-700',
-    },
-    {
-      key: 'all',
-      label: 'Semua',
-      count: counts.all,
-      badgeClass: 'bg-[#E4E9DA] text-[#234B24]',
-    },
-  ];
+      {
+        key: 'pending',
+        label: 'Menunggu Kurasi',
+        count: counts.pending,
+        badgeClass: 'bg-[#FFEDD5] text-[#C2410C]',
+      },
+      {
+        key: 'verified',
+        label: 'Disetujui',
+        count: counts.verified,
+        badgeClass: 'bg-[#DCFCE7] text-[#166534]',
+      },
+      {
+        key: 'rejected',
+        label: 'Ditolak',
+        count: counts.rejected,
+        badgeClass: 'bg-red-100 text-red-700',
+      },
+      {
+        key: 'all',
+        label: 'Semua',
+        count: counts.all,
+        badgeClass: 'bg-[#E4E9DA] text-[#234B24]',
+      },
+    ];
 
   const emptyStateMessage = !syncedRemote
     ? 'Histori usulan tidak tersedia dalam mode luring. Nyalakan server backend lalu klik Muat Ulang.'
     : activeStatusTab === 'pending'
-    ? 'Tidak ada usulan destinasi pending yang menunggu kurasi saat ini.'
-    : activeStatusTab === 'verified'
-    ? 'Belum ada usulan wisatawan yang disetujui pada histori pengajuan.'
-    : activeStatusTab === 'rejected'
-    ? 'Belum ada usulan wisatawan yang ditolak.'
-    : 'Belum ada histori pengajuan usulan destinasi dari wisatawan.';
+      ? 'Tidak ada usulan destinasi pending yang menunggu kurasi saat ini.'
+      : activeStatusTab === 'verified'
+        ? 'Belum ada usulan wisatawan yang disetujui pada histori pengajuan.'
+        : activeStatusTab === 'rejected'
+          ? 'Belum ada usulan wisatawan yang ditolak.'
+          : 'Belum ada histori pengajuan usulan destinasi dari wisatawan.';
 
   return (
     <div className="space-y-6">
@@ -294,17 +297,15 @@ export const UgcSubmissionsSubTab: React.FC<UgcSubmissionsSubTabProps> = ({
                 key={tab.key}
                 type="button"
                 onClick={() => setActiveStatusTab(tab.key)}
-                className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-2 transition ${
-                  active
+                className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-2 transition ${active
                     ? 'bg-[#234B24] text-white shadow-sm'
                     : 'bg-[#F6F3EC] hover:bg-[#E4E9DA] text-[#4A5248] hover:text-[#234B24]'
-                }`}
+                  }`}
               >
                 <span>{tab.label}</span>
                 <span
-                  className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
-                    active ? 'bg-white/20 text-white' : tab.badgeClass
-                  }`}
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-black ${active ? 'bg-white/20 text-white' : tab.badgeClass
+                    }`}
                 >
                   {tab.count}
                 </span>
@@ -420,9 +421,8 @@ export const UgcSubmissionsSubTab: React.FC<UgcSubmissionsSubTabProps> = ({
               Status Sinkronisasi Backend
             </span>
             <div
-              className={`text-lg font-black mt-1 ${
-                syncedRemote ? 'text-[#1E9E5A]' : 'text-amber-700'
-              }`}
+              className={`text-lg font-black mt-1 ${syncedRemote ? 'text-[#1E9E5A]' : 'text-amber-700'
+                }`}
             >
               {loadingSubmissions ? 'Memeriksa...' : syncedRemote ? 'Terhubung (Live)' : 'Mode Luring'}
             </div>
@@ -433,9 +433,8 @@ export const UgcSubmissionsSubTab: React.FC<UgcSubmissionsSubTabProps> = ({
             </p>
           </div>
           <div
-            className={`w-10 h-10 rounded-xl flex items-center justify-center ${
-              syncedRemote ? 'bg-[#1E9E5A]/15 text-[#1E9E5A]' : 'bg-amber-100 text-amber-700'
-            }`}
+            className={`w-10 h-10 rounded-xl flex items-center justify-center ${syncedRemote ? 'bg-[#1E9E5A]/15 text-[#1E9E5A]' : 'bg-amber-100 text-amber-700'
+              }`}
           >
             {syncedRemote ? <CheckCircle2 className="w-5 h-5" /> : <WifiOff className="w-5 h-5" />}
           </div>
@@ -533,7 +532,7 @@ export const UgcSubmissionsSubTab: React.FC<UgcSubmissionsSubTabProps> = ({
                   </td>
                 </tr>
               ) : (
-                filteredSubmissions.map((dest) => {
+                ugcPagination.paginatedItems.map((dest) => {
                   const status = normalizeSubmissionStatus(dest.verification_status);
                   const allTips =
                     (dest.tips && dest.tips.length > 0
@@ -740,7 +739,7 @@ export const UgcSubmissionsSubTab: React.FC<UgcSubmissionsSubTabProps> = ({
                                 type="button"
                                 disabled={isBusy}
                                 onClick={() => onViewSubmission(dest)}
-                                className="px-2.5 py-1.5 rounded-lg bg-stone-50 hover:bg-[#234B24]/8 disabled:opacity-60 text-[#234B24] border border-[#234B24]/15 font-bold text-[11px] inline-flex items-center gap-1 transition"
+                                className="px-2.5 py-1.5 rounded-lg bg-stone-50 hover:bg-[#234B24]/10 disabled:opacity-60 text-[#234B24] border border-[#234B24]/15 font-bold text-[11px] inline-flex items-center gap-1 transition"
                               >
                                 <Eye className="w-3.5 h-3.5" />
                                 <span>Detail</span>
@@ -806,6 +805,19 @@ export const UgcSubmissionsSubTab: React.FC<UgcSubmissionsSubTabProps> = ({
             </tbody>
           </table>
         </div>
+        {!loadingSubmissions && (
+          <TablePagination
+            currentPage={ugcPagination.currentPage}
+            pageSize={ugcPagination.pageSize}
+            totalItems={ugcPagination.totalItems}
+            totalPages={ugcPagination.totalPages}
+            startIndex={ugcPagination.startIndex}
+            endIndex={ugcPagination.endIndex}
+            onPageChange={ugcPagination.setCurrentPage}
+            onPageSizeChange={ugcPagination.setPageSize}
+            itemLabel="usulan destinasi"
+          />
+        )}
       </div>
     </div>
   );
