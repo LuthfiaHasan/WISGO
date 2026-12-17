@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart' hide Path;
+import 'package:rancakin_mobile/core/localization/app_locale.dart';
 import '../../../../core/config/mapbox_config.dart';
 import '../../../../core/services/network_gps_monitor_service.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -51,6 +52,38 @@ class _OfflineAreaMapViewerScreenState
   bool _isRecordingBreadcrumb = false;
   final List<LatLng> _breadcrumbPoints = <LatLng>[];
   double _breadcrumbDistanceKm = 0.0;
+
+  String _styleLabel(OfflineMapStyle style) {
+    switch (style) {
+      case OfflineMapStyle.jalan:
+        return AppLocale.tr(style.label, 'Street');
+      case OfflineMapStyle.medan:
+        return AppLocale.tr(style.label, 'Terrain');
+      case OfflineMapStyle.satelit:
+        return AppLocale.tr(style.label, 'Satellite');
+    }
+  }
+
+  String _stylesLabel(DownloadedMapArea area) =>
+      area.effectiveStyles.map(_styleLabel).join(' • ');
+
+  String _compassDirection(double bearingDeg) {
+    if (!AppLocale.isEn) {
+      return NetworkGpsMonitorService.compassDirectionId(bearingDeg);
+    }
+    const labels = [
+      'North',
+      'Northeast',
+      'East',
+      'Southeast',
+      'South',
+      'Southwest',
+      'West',
+      'Northwest',
+    ];
+    final idx = ((bearingDeg + 22.5) % 360.0 ~/ 45.0) % 8;
+    return labels[idx];
+  }
 
   double get _initialZoomForRadius {
     final r = _area.radiusKm;
@@ -191,8 +224,14 @@ class _OfflineAreaMapViewerScreenState
         behavior: SnackBarBehavior.floating,
         content: Text(
           _autoFollowGps
-              ? 'Peta mengikuti lokasi Anda secara otomatis.'
-              : 'Mode ikuti lokasi dimatikan.',
+              ? AppLocale.tr(
+                  'Peta mengikuti lokasi Anda secara otomatis.',
+                  'Map is automatically following your location.',
+                )
+              : AppLocale.tr(
+                  'Mode ikuti lokasi dimatikan.',
+                  'Follow location mode turned off.',
+                ),
           style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
         ),
       ),
@@ -217,7 +256,10 @@ class _OfflineAreaMapViewerScreenState
         backgroundColor: AppColors.forest,
         behavior: SnackBarBehavior.floating,
         content: Text(
-          'Koordinat GPS disalin: $text',
+          AppLocale.tr(
+            'Koordinat GPS disalin: $text',
+            'GPS coordinates copied: $text',
+          ),
           style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
         ),
       ),
@@ -269,10 +311,13 @@ class _OfflineAreaMapViewerScreenState
                             size: 20,
                           ),
                           const SizedBox(width: 8),
-                          const Expanded(
+                          Expanded(
                             child: Text(
-                              'Info Peta & Koordinat Darurat',
-                              style: TextStyle(
+                              AppLocale.tr(
+                                'Info Peta & Koordinat Darurat',
+                                'Map Info & Emergency Coords',
+                              ),
+                              style: const TextStyle(
                                 fontSize: 15.5,
                                 fontWeight: FontWeight.w800,
                                 color: AppColors.ink,
@@ -314,9 +359,12 @@ class _OfflineAreaMapViewerScreenState
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  const Text(
-                                    'Koordinat GPS Anda Saat Ini',
-                                    style: TextStyle(
+                                  Text(
+                                    AppLocale.tr(
+                                      'Koordinat GPS Anda Saat Ini',
+                                      'Your Current GPS Coordinates',
+                                    ),
+                                    style: const TextStyle(
                                       fontSize: 11,
                                       color: AppColors.muted,
                                       fontWeight: FontWeight.w700,
@@ -343,9 +391,9 @@ class _OfflineAreaMapViewerScreenState
                             TextButton.icon(
                               onPressed: _copyCurrentCoords,
                               icon: const Icon(Icons.copy_rounded, size: 15),
-                              label: const Text(
-                                'Salin',
-                                style: TextStyle(
+                              label: Text(
+                                AppLocale.tr('Salin', 'Copy'),
+                                style: const TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w800,
                                 ),
@@ -369,9 +417,12 @@ class _OfflineAreaMapViewerScreenState
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text(
-                              'Detail Paket Peta Tersimpan',
-                              style: TextStyle(
+                            Text(
+                              AppLocale.tr(
+                                'Detail Paket Peta Tersimpan',
+                                'Saved Map Package Details',
+                              ),
+                              style: const TextStyle(
                                 fontSize: 11.5,
                                 fontWeight: FontWeight.w800,
                                 color: AppColors.ink,
@@ -379,10 +430,16 @@ class _OfflineAreaMapViewerScreenState
                             ),
                             const SizedBox(height: 6),
                             Text(
-                              '• Sumber: ${MapboxConfig.activeProviderLabel}\n'
-                              '• Gaya Peta: ${_area.stylesLabel}\n'
-                              '• Cakupan: Radius ${_area.radiusKm.toStringAsFixed(0)} km (Zoom z${_area.minZoom}–z${_area.maxZoom})\n'
-                              '• Ukuran di HP: ${_area.tileCount} ubin (${_area.sizeMb.toStringAsFixed(1)} MB)',
+                              AppLocale.tr(
+                                '• Sumber: ${MapboxConfig.activeProviderLabel}\n'
+                                '• Gaya Peta: ${_area.stylesLabel}\n'
+                                '• Cakupan: Radius ${_area.radiusKm.toStringAsFixed(0)} km (Zoom z${_area.minZoom}–z${_area.maxZoom})\n'
+                                '• Ukuran di HP: ${_area.tileCount} ubin (${_area.sizeMb.toStringAsFixed(1)} MB)',
+                                '• Source: ${MapboxConfig.activeProviderLabel}\n'
+                                '• Map Style: ${_stylesLabel(_area)}\n'
+                                '• Coverage: Radius ${_area.radiusKm.toStringAsFixed(0)} km (Zoom z${_area.minZoom}–z${_area.maxZoom})\n'
+                                '• Device Size: ${_area.tileCount} tiles (${_area.sizeMb.toStringAsFixed(1)} MB)',
+                              ),
                               style: const TextStyle(
                                 fontSize: 11.5,
                                 color: AppColors.muted,
@@ -407,7 +464,10 @@ class _OfflineAreaMapViewerScreenState
                           ),
                           const SizedBox(height: 5),
                           Text(
-                            'Memperbarui peta… ${(_tileService.downloadProgress * 100).round()}%',
+                            AppLocale.tr(
+                              'Memperbarui peta… ${(_tileService.downloadProgress * 100).round()}%',
+                              'Updating map… ${(_tileService.downloadProgress * 100).round()}%',
+                            ),
                             style: const TextStyle(
                               fontSize: 11.5,
                               fontWeight: FontWeight.w700,
@@ -425,12 +485,15 @@ class _OfflineAreaMapViewerScreenState
                                 if (ctx.mounted) Navigator.pop(ctx);
                                 if (!mounted) return;
                                 ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
+                                  SnackBar(
                                     backgroundColor: AppColors.forest,
                                     behavior: SnackBarBehavior.floating,
                                     content: Text(
-                                      'Peta area offline berhasil diperbarui!',
-                                      style: TextStyle(
+                                      AppLocale.tr(
+                                        'Peta area offline berhasil diperbarui!',
+                                        'Offline area map updated!',
+                                      ),
+                                      style: const TextStyle(
                                         fontSize: 12,
                                         fontWeight: FontWeight.w700,
                                       ),
@@ -439,9 +502,12 @@ class _OfflineAreaMapViewerScreenState
                                 );
                               },
                               icon: const Icon(Icons.refresh_rounded, size: 17),
-                              label: const Text(
-                                'Perbarui Peta Area',
-                                style: TextStyle(
+                              label: Text(
+                                AppLocale.tr(
+                                  'Perbarui Peta Area',
+                                  'Update Area Map',
+                                ),
+                                style: const TextStyle(
                                   fontSize: 12.5,
                                   fontWeight: FontWeight.w800,
                                 ),
@@ -482,28 +548,42 @@ class _OfflineAreaMapViewerScreenState
       bgColor = AppColors.danger;
       icon = Icons.location_disabled_rounded;
       label = status == GpsFixStatus.serviceDisabled
-          ? 'Nyalakan GPS HP'
-          : 'Aktifkan Izin GPS';
+          ? AppLocale.tr('Nyalakan GPS HP', 'Turn On Device GPS')
+          : AppLocale.tr('Aktifkan Izin GPS', 'Enable GPS Permission');
     } else if (status == GpsFixStatus.locked) {
       bgColor = isOffline ? AppColors.terracotta : AppColors.forest;
       icon = isOffline
           ? Icons.airplanemode_active_rounded
           : Icons.satellite_alt_rounded;
       label = isOffline
-          ? 'Mode Offline • GPS Satelit Aktif'
-          : 'Siap Offline • GPS Aktif';
+          ? AppLocale.tr(
+              'Mode Offline • GPS Satelit Aktif',
+              'Offline Mode • Satellite GPS Active',
+            )
+          : AppLocale.tr(
+              'Siap Offline • GPS Aktif',
+              'Offline Ready • GPS Active',
+            );
     } else if (status == GpsFixStatus.lastKnown) {
       bgColor = const Color(0xFFB45309);
       icon = Icons.gps_not_fixed_rounded;
-      label = 'Posisi Terakhir • Mencari Satelit…';
+      label = AppLocale.tr(
+        'Posisi Terakhir • Mencari Satelit…',
+        'Last Position • Searching Satellites…',
+      );
     } else if (status == GpsFixStatus.searching) {
       bgColor = const Color(0xFF1D4ED8);
       icon = Icons.satellite_alt_rounded;
-      label = 'Mencari Sinyal Satelit GPS…';
+      label = AppLocale.tr(
+        'Mencari Sinyal Satelit GPS…',
+        'Searching GPS Satellites…',
+      );
     } else {
       bgColor = isOffline ? AppColors.terracotta : AppColors.forest;
       icon = isOffline ? Icons.cloud_off_rounded : Icons.offline_pin_rounded;
-      label = isOffline ? 'Mode Offline • Simulasi' : 'Siap Offline';
+      label = isOffline
+          ? AppLocale.tr('Mode Offline • Simulasi', 'Offline Mode • Simulated')
+          : AppLocale.tr('Siap Offline', 'Offline Ready');
     }
 
     return GestureDetector(
@@ -591,7 +671,7 @@ class _OfflineAreaMapViewerScreenState
                     const SizedBox(width: 3),
                   ],
                   Text(
-                    style.label,
+                    _styleLabel(style),
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w700,
@@ -729,7 +809,9 @@ class _OfflineAreaMapViewerScreenState
             ],
           ),
           child: Text(
-            gpsStatus == GpsFixStatus.simulated ? 'Simulasi' : 'Posisi Anda',
+            gpsStatus == GpsFixStatus.simulated
+                ? AppLocale.tr('Simulasi', 'Simulated')
+                : AppLocale.tr('Posisi Anda', 'Your Position'),
             style: const TextStyle(
               color: Colors.white,
               fontSize: 11,
@@ -753,11 +835,17 @@ class _OfflineAreaMapViewerScreenState
     final isInsideRadius = hasFix && distanceToCenterKm <= area.radiusKm;
     final distFromEdgeKm = math.max(0.0, distanceToCenterKm - area.radiusKm);
     final accText = _monitor.accuracyMeters != null
-        ? 'Akurasi ±${_monitor.accuracyMeters!.round()} m'
+        ? AppLocale.tr(
+            'Akurasi ±${_monitor.accuracyMeters!.round()} m',
+            'Accuracy ±${_monitor.accuracyMeters!.round()} m',
+          )
         : null;
     final headingText = (_monitor.headingDegrees != null &&
             gpsStatus == GpsFixStatus.locked)
-        ? 'Menghadap ${NetworkGpsMonitorService.compassDirectionId(_monitor.headingDegrees!)}'
+        ? AppLocale.tr(
+            'Menghadap ${_compassDirection(_monitor.headingDegrees!)}',
+            'Facing ${_compassDirection(_monitor.headingDegrees!)}',
+          )
         : null;
 
     if (_monitor.needsGpsAction) {
@@ -781,9 +869,12 @@ class _OfflineAreaMapViewerScreenState
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
-                    'GPS Perangkat Belum Aktif',
-                    style: TextStyle(
+                  Text(
+                    AppLocale.tr(
+                      'GPS Perangkat Belum Aktif',
+                      'Device GPS Not Active',
+                    ),
+                    style: const TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w800,
                       color: AppColors.danger,
@@ -791,7 +882,10 @@ class _OfflineAreaMapViewerScreenState
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    'Aktifkan GPS satelit agar titik posisi Anda muncul di dalam radius ${area.radiusKm.toStringAsFixed(0)} km walau tanpa internet.',
+                    AppLocale.tr(
+                      'Aktifkan GPS satelit agar titik posisi Anda muncul di dalam radius ${area.radiusKm.toStringAsFixed(0)} km walau tanpa internet.',
+                      'Enable satellite GPS so your position appears within the ${area.radiusKm.toStringAsFixed(0)} km radius even offline.',
+                    ),
                     style: const TextStyle(
                       fontSize: 11,
                       color: AppColors.ink,
@@ -808,7 +902,10 @@ class _OfflineAreaMapViewerScreenState
 
     if (isInsideRadius) {
       final metaParts = <String>[
-        '${NetworkGpsMonitorService.formatDistance(distanceToCenterKm)} dari pusat area',
+        AppLocale.tr(
+          '${NetworkGpsMonitorService.formatDistance(distanceToCenterKm)} dari pusat area',
+          '${NetworkGpsMonitorService.formatDistance(distanceToCenterKm)} from area center',
+        ),
         if (accText != null) accText,
         if (headingText != null) headingText,
       ];
@@ -837,7 +934,10 @@ class _OfflineAreaMapViewerScreenState
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Anda berada di dalam area peta (Radius ${area.radiusKm.toStringAsFixed(0)} km)',
+                    AppLocale.tr(
+                      'Anda berada di dalam area peta (Radius ${area.radiusKm.toStringAsFixed(0)} km)',
+                      'You are inside the map area (Radius ${area.radiusKm.toStringAsFixed(0)} km)',
+                    ),
                     style: const TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w800,
@@ -888,7 +988,10 @@ class _OfflineAreaMapViewerScreenState
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Anda di luar radius peta • ${NetworkGpsMonitorService.formatDistance(distFromEdgeKm)} dari batas area',
+                    AppLocale.tr(
+                      'Anda di luar radius peta • ${NetworkGpsMonitorService.formatDistance(distFromEdgeKm)} dari batas area',
+                      'Outside map radius • ${NetworkGpsMonitorService.formatDistance(distFromEdgeKm)} from boundary',
+                    ),
                     style: const TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w800,
@@ -897,7 +1000,10 @@ class _OfflineAreaMapViewerScreenState
                   ),
                   const SizedBox(height: 3),
                   Text(
-                    'Jarak ke pusat area ${NetworkGpsMonitorService.formatDistance(distanceToCenterKm)} (Arah $compassDir ${bearingDeg.round()}°)${accText != null ? ' • $accText' : ''}',
+                    AppLocale.tr(
+                      'Jarak ke pusat area ${NetworkGpsMonitorService.formatDistance(distanceToCenterKm)} (Arah $compassDir ${bearingDeg.round()}°)${accText != null ? ' • $accText' : ''}',
+                      'Distance to center ${NetworkGpsMonitorService.formatDistance(distanceToCenterKm)} ($compassDir ${bearingDeg.round()}°)${accText != null ? ' • $accText' : ''}',
+                    ),
                     style: const TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
@@ -937,8 +1043,14 @@ class _OfflineAreaMapViewerScreenState
           Expanded(
             child: Text(
               gpsStatus == GpsFixStatus.simulated
-                  ? 'Mode Simulasi Web • Di HP Android/iOS, titik biru posisi Anda tampil real-time lewat satelit GPS meski tanpa sinyal.'
-                  : 'Mencari sinyal satelit GPS… Posisi Anda di dalam radius ${area.radiusKm.toStringAsFixed(0)} km akan tampil otomatis meski tanpa internet.',
+                  ? AppLocale.tr(
+                      'Mode Simulasi Web • Di HP Android/iOS, titik biru posisi Anda tampil real-time lewat satelit GPS meski tanpa sinyal.',
+                      'Web Simulation Mode • On Android/iOS, your live blue GPS dot tracks via satellite even without signal.',
+                    )
+                  : AppLocale.tr(
+                      'Mencari sinyal satelit GPS… Posisi Anda di dalam radius ${area.radiusKm.toStringAsFixed(0)} km akan tampil otomatis meski tanpa internet.',
+                      'Searching GPS satellite signal… Your position within ${area.radiusKm.toStringAsFixed(0)} km appears automatically even offline.',
+                    ),
               style: const TextStyle(
                 fontSize: 11.2,
                 fontWeight: FontWeight.w600,
@@ -965,8 +1077,7 @@ class _OfflineAreaMapViewerScreenState
         NetworkGpsMonitorService.distanceKmBetween(gpsPos, area.center);
     final bearingDeg =
         NetworkGpsMonitorService.bearingDegrees(gpsPos, area.center);
-    final compassDir =
-        NetworkGpsMonitorService.compassDirectionId(bearingDeg);
+    final compassDir = _compassDirection(bearingDeg);
 
     final Color userDotColor = gpsStatus == GpsFixStatus.locked
         ? const Color(0xFF2563EB)
@@ -990,7 +1101,7 @@ class _OfflineAreaMapViewerScreenState
         actionsIconTheme: const IconThemeData(color: Colors.white),
         elevation: 0,
         leading: IconButton(
-          tooltip: 'Kembali',
+          tooltip: AppLocale.tr('Kembali', 'Back'),
           icon: const Icon(
             Icons.arrow_back_ios_new_rounded,
             color: Colors.white,
@@ -1013,8 +1124,14 @@ class _OfflineAreaMapViewerScreenState
             ),
             Text(
               isOffline
-                  ? 'Mode Tanpa Sinyal • Radius ${area.radiusKm.toStringAsFixed(0)} km'
-                  : 'Peta Area Offline • Radius ${area.radiusKm.toStringAsFixed(0)} km',
+                  ? AppLocale.tr(
+                      'Mode Tanpa Sinyal • Radius ${area.radiusKm.toStringAsFixed(0)} km',
+                      'No-Signal Mode • Radius ${area.radiusKm.toStringAsFixed(0)} km',
+                    )
+                  : AppLocale.tr(
+                      'Peta Area Offline • Radius ${area.radiusKm.toStringAsFixed(0)} km',
+                      'Offline Area Map • Radius ${area.radiusKm.toStringAsFixed(0)} km',
+                    ),
               style: TextStyle(
                 fontSize: 11,
                 color: Colors.white.withValues(alpha: 0.9),
@@ -1025,7 +1142,10 @@ class _OfflineAreaMapViewerScreenState
         ),
         actions: [
           IconButton(
-            tooltip: 'Lihat Seluruh Radius Area',
+            tooltip: AppLocale.tr(
+              'Lihat Seluruh Radius Area',
+              'View Full Area Radius',
+            ),
             onPressed: _focusAreaRadius,
             icon: const Icon(
               Icons.center_focus_strong_rounded,
@@ -1033,7 +1153,10 @@ class _OfflineAreaMapViewerScreenState
             ),
           ),
           IconButton(
-            tooltip: 'Info Peta & Koordinat Darurat',
+            tooltip: AppLocale.tr(
+              'Info Peta & Koordinat Darurat',
+              'Map Info & Emergency Coords',
+            ),
             onPressed: _showMapInfoAndSosSheet,
             icon: const Icon(
               Icons.info_outline_rounded,
@@ -1162,7 +1285,10 @@ class _OfflineAreaMapViewerScreenState
                           const SizedBox(width: 6),
                           Flexible(
                             child: Text(
-                              'Jejak ${_breadcrumbDistanceKm.toStringAsFixed(2)} km • Ketuk reset',
+                              AppLocale.tr(
+                                'Jejak ${_breadcrumbDistanceKm.toStringAsFixed(2)} km • Ketuk reset',
+                                'Track ${_breadcrumbDistanceKm.toStringAsFixed(2)} km • Tap to reset',
+                              ),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
@@ -1227,7 +1353,7 @@ class _OfflineAreaMapViewerScreenState
                                 const SizedBox(width: 3),
                               ],
                               Text(
-                                style.label,
+                                _styleLabel(style),
                                 style: TextStyle(
                                   fontSize: 11,
                                   fontWeight: FontWeight.w700,
@@ -1261,8 +1387,14 @@ class _OfflineAreaMapViewerScreenState
                 ),
                 child: Tooltip(
                   message: _autoFollowGps
-                      ? 'Mengikuti Posisi Anda'
-                      : 'Pusatkan & Ikuti Posisi Saya',
+                      ? AppLocale.tr(
+                          'Mengikuti Posisi Anda',
+                          'Following Your Position',
+                        )
+                      : AppLocale.tr(
+                          'Pusatkan & Ikuti Posisi Saya',
+                          'Center & Follow My Position',
+                        ),
                   child: SizedBox(
                     width: 44,
                     height: 44,
@@ -1358,7 +1490,7 @@ class _OfflineAreaMapViewerScreenState
                                 ),
                                 const SizedBox(height: 2),
                                 Text(
-                                  '${area.regency} • Radius ${area.radiusKm.toStringAsFixed(0)} km • ${area.stylesLabel}',
+                                  '${area.regency} • Radius ${area.radiusKm.toStringAsFixed(0)} km • ${_stylesLabel(area)}',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
@@ -1418,10 +1550,19 @@ class _OfflineAreaMapViewerScreenState
                                 ),
                                 label: Text(
                                   _monitor.needsGpsAction
-                                      ? 'Aktifkan GPS'
+                                      ? AppLocale.tr(
+                                          'Aktifkan GPS',
+                                          'Enable GPS',
+                                        )
                                       : (_autoFollowGps
-                                          ? 'Mengikuti Posisi'
-                                          : 'Ikuti Posisi Saya'),
+                                          ? AppLocale.tr(
+                                              'Mengikuti Posisi',
+                                              'Following Position',
+                                            )
+                                          : AppLocale.tr(
+                                              'Ikuti Posisi Saya',
+                                              'Follow My Position',
+                                            )),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
@@ -1463,9 +1604,12 @@ class _OfflineAreaMapViewerScreenState
                                   Icons.explore_outlined,
                                   size: 16,
                                 ),
-                                label: const Text(
-                                  'Detail Wisata',
-                                  style: TextStyle(
+                                label: Text(
+                                  AppLocale.tr(
+                                    'Detail Wisata',
+                                    'Place Details',
+                                  ),
+                                  style: const TextStyle(
                                     fontSize: 12.2,
                                     fontWeight: FontWeight.w800,
                                   ),

@@ -50,9 +50,12 @@ extension _AudioCultureGpsKalenderModals on _AudioCultureScreenState {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text(
-                            'Navigasi Langsung ke GPS',
-                            style: TextStyle(
+                          Text(
+                            AppLocale.tr(
+                              'Navigasi Langsung ke GPS',
+                              'Direct GPS Navigation',
+                            ),
+                            style: const TextStyle(
                               fontSize: 15,
                               fontWeight: FontWeight.w700,
                               color: AppColors.ink,
@@ -76,7 +79,7 @@ extension _AudioCultureGpsKalenderModals on _AudioCultureScreenState {
                       icon: const Icon(Icons.close_rounded, size: 22, color: AppColors.muted),
                       constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
                       padding: EdgeInsets.zero,
-                      tooltip: 'Tutup',
+                      tooltip: AppLocale.tr('Tutup', 'Close'),
                     ),
                   ],
                 ),
@@ -93,9 +96,9 @@ extension _AudioCultureGpsKalenderModals on _AudioCultureScreenState {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text(
-                          'Titik Koordinat GPS:',
-                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.muted),
+                        Text(
+                          AppLocale.tr('Titik Koordinat GPS:', 'GPS Coordinates:'),
+                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.muted),
                         ),
                         Text(
                           ev['gpsCoordinate'] as String,
@@ -112,9 +115,9 @@ extension _AudioCultureGpsKalenderModals on _AudioCultureScreenState {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text(
-                          'Target Acara:',
-                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.muted),
+                        Text(
+                          AppLocale.tr('Target Acara:', 'Event Target:'),
+                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.muted),
                         ),
                         Expanded(
                           child: Text(
@@ -144,9 +147,12 @@ extension _AudioCultureGpsKalenderModals on _AudioCultureScreenState {
                     );
                   },
                   icon: const Icon(Icons.map_rounded, size: 18),
-                  label: const Text(
-                    'Buka Peta WisGo (Jelajah Interaktif)',
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                  label: Text(
+                    AppLocale.tr(
+                      'Buka Peta WisGo (Jelajah Interaktif)',
+                      'Open WisGo Map (Interactive Explore)',
+                    ),
+                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
                   ),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppColors.forest,
@@ -167,7 +173,10 @@ extension _AudioCultureGpsKalenderModals on _AudioCultureScreenState {
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
                         content: Text(
-                          'Koordinat GPS ${ev["gpsCoordinate"]} berhasil disalin ke clipboard!',
+                          AppLocale.tr(
+                            'Koordinat GPS ${ev["gpsCoordinate"]} berhasil disalin ke clipboard!',
+                            'GPS coordinates ${ev["gpsCoordinate"]} copied to clipboard!',
+                          ),
                           style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
                         ),
                         backgroundColor: AppColors.ink,
@@ -177,9 +186,9 @@ extension _AudioCultureGpsKalenderModals on _AudioCultureScreenState {
                     );
                   },
                   icon: const Icon(Icons.copy_rounded, size: 15, color: AppColors.ink),
-                  label: const Text(
-                    'Salin Koordinat GPS',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.ink),
+                  label: Text(
+                    AppLocale.tr('Salin Koordinat GPS', 'Copy GPS Coordinates'),
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.ink),
                   ),
                   style: OutlinedButton.styleFrom(
                     side: const BorderSide(color: AppColors.warmBorder),
