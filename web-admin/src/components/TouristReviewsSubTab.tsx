@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { TablePagination, usePagination } from './ui/TablePagination';
 import {
   AlertTriangle,
   Calendar,
@@ -161,6 +162,8 @@ export const TouristReviewsSubTab: React.FC<TouristReviewsSubTabProps> = ({
 
     return matchesSearch && matchesRating && matchesDest && matchesTag;
   });
+
+  const reviewsPagination = usePagination(filtered, 10);
 
   const totalReviews = reviews.length;
   const visibleCount = reviews.filter((r) => !r.is_hidden).length;
@@ -327,7 +330,7 @@ export const TouristReviewsSubTab: React.FC<TouristReviewsSubTabProps> = ({
             </p>
           </div>
         ) : (
-          filtered.map((rev) => {
+          reviewsPagination.paginatedItems.map((rev) => {
             const content = rev.review_comment || rev.raw_text || '';
             return (
               <div
@@ -450,6 +453,24 @@ export const TouristReviewsSubTab: React.FC<TouristReviewsSubTabProps> = ({
           })
         )}
       </div>
+
+      {filtered.length > 0 && (
+        <div className="bg-white rounded-2xl border border-[#234B24]/10 overflow-hidden shadow-sm">
+          <TablePagination
+            currentPage={reviewsPagination.currentPage}
+            pageSize={reviewsPagination.pageSize}
+            totalItems={reviewsPagination.totalItems}
+            totalPages={reviewsPagination.totalPages}
+            startIndex={reviewsPagination.startIndex}
+            endIndex={reviewsPagination.endIndex}
+            onPageChange={reviewsPagination.setCurrentPage}
+            onPageSizeChange={reviewsPagination.setPageSize}
+            itemLabel="ulasan"
+            pageSizeOptions={[6, 10, 20, 50]}
+            className="border-t-0"
+          />
+        </div>
+      )}
     </div>
   );
 };

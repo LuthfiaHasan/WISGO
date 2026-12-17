@@ -44,23 +44,32 @@ export const TabCountBadge: React.FC<TabCountBadgeProps> = ({
   active,
   highlight = 'none',
 }) => {
+  // Jangan tampilkan lencana angka saat kosong / 0
+  if (
+    count === 0 ||
+    count === '0' ||
+    (typeof count === 'string' && count.trim().length === 0)
+  ) {
+    return null;
+  }
+
   if (highlight === 'danger') {
     return (
-      <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-red-600 text-white shadow-xs whitespace-nowrap">
+      <span className="tabular-nums px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-red-600 text-white shadow-xs whitespace-nowrap">
         {count}
       </span>
     );
   }
   if (highlight === 'warning') {
     return (
-      <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-500 text-white shadow-xs whitespace-nowrap">
+      <span className="tabular-nums px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-500 text-white shadow-xs whitespace-nowrap">
         {count}
       </span>
     );
   }
   return (
     <span
-      className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold whitespace-nowrap ${
+      className={`tabular-nums px-2 py-0.5 rounded-full text-[10px] font-extrabold whitespace-nowrap ${
         active
           ? 'bg-white/20 text-white'
           : 'bg-[#234B24]/12 text-[#234B24]'

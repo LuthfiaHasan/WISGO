@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useId, useMemo, useState } from 'react';
+import { TablePagination, usePagination } from './ui/TablePagination';
 import {
   Building2,
   Globe2,
@@ -121,6 +122,9 @@ export const VisitorOriginsAnalyticsPanel: React.FC<VisitorOriginsAnalyticsPanel
     [filteredCities]
   );
 
+  const provincesPagination = usePagination(filteredProvinces, 10);
+  const citiesPagination = usePagination(filteredCities, 10);
+
   return (
     <div className="space-y-6 no-print">
       {/* Header & Live Sync Status */}
@@ -181,12 +185,14 @@ export const VisitorOriginsAnalyticsPanel: React.FC<VisitorOriginsAnalyticsPanel
 
         {/* 4 KPI Summary Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="p-4 rounded-2xl bg-[#F6F3EC]/70 border border-[#CFD8BE]">
+          <div className="p-4 rounded-2xl bg-[#F6F3EC]/80 border border-[#CFD8BE] wisgo-card-interactive">
             <div className="flex items-center justify-between text-xs font-semibold text-[#4A5248]">
               <span>Total Wisatawan Terdaftar</span>
-              <Users className="w-4 h-4 text-[#234B24]" />
+              <span className="w-8 h-8 rounded-xl bg-white border border-[#CFD8BE] flex items-center justify-center text-[#234B24]">
+                <Users className="w-4 h-4" />
+              </span>
             </div>
-            <div className="mt-2 text-2xl font-black text-[#1B1F1A]">
+            <div className="mt-2.5 text-2xl font-black text-[#1B1F1A] tabular-nums tracking-tight">
               {data.total_registered_users.toLocaleString('id-ID')}
             </div>
             <p className="text-[11px] text-[#4A5248] mt-1">
@@ -194,41 +200,47 @@ export const VisitorOriginsAnalyticsPanel: React.FC<VisitorOriginsAnalyticsPanel
             </p>
           </div>
 
-          <div className="p-4 rounded-2xl bg-[#F6F3EC]/70 border border-[#CFD8BE]">
-            <div className="flex items-center justify-between text-xs font-semibold text-[#4A5248]">
+          <div className="p-4 rounded-2xl bg-white border border-[#1E9E5A]/25 shadow-[0_2px_10px_rgba(30,158,90,0.05)] wisgo-card-interactive">
+            <div className="flex items-center justify-between text-xs font-semibold text-[#146C3A]">
               <span>Sudah Mengisi Asal</span>
-              <MapPin className="w-4 h-4 text-[#1E9E5A]" />
+              <span className="w-8 h-8 rounded-xl bg-[#E4F7EC] flex items-center justify-center text-[#1E9E5A]">
+                <MapPin className="w-4 h-4" />
+              </span>
             </div>
-            <div className="mt-2 text-2xl font-black text-[#1E9E5A]">
+            <div className="mt-2.5 text-2xl font-black text-[#1E9E5A] tabular-nums tracking-tight">
               {data.total_with_origin.toLocaleString('id-ID')}
             </div>
-            <p className="text-[11px] text-[#4A5248] mt-1">
+            <p className="text-[11px] text-[#4A5248] mt-1 tabular-nums">
               {formatPct(data.total_with_origin, data.total_registered_users)} kelengkapan profil asal
             </p>
           </div>
 
-          <div className="p-4 rounded-2xl bg-[#E4F7EC]/60 border border-[#234B24]/20">
+          <div className="p-4 rounded-2xl bg-white border border-[#234B24]/20 shadow-[0_2px_10px_rgba(35,75,36,0.05)] wisgo-card-interactive">
             <div className="flex items-center justify-between text-xs font-semibold text-[#234B24]">
               <span>Lokal Sumatera Barat</span>
-              <Building2 className="w-4 h-4 text-[#234B24]" />
+              <span className="w-8 h-8 rounded-xl bg-[#E4E9DA] flex items-center justify-center text-[#234B24]">
+                <Building2 className="w-4 h-4" />
+              </span>
             </div>
-            <div className="mt-2 text-2xl font-black text-[#234B24]">
+            <div className="mt-2.5 text-2xl font-black text-[#234B24] tabular-nums tracking-tight">
               {data.sumbar_count.toLocaleString('id-ID')}
             </div>
-            <p className="text-[11px] text-[#234B24]/80 mt-1">
+            <p className="text-[11px] text-[#234B24]/80 mt-1 tabular-nums">
               {formatPct(data.sumbar_count, originBase)} dari wisatawan ber-asal
             </p>
           </div>
 
-          <div className="p-4 rounded-2xl bg-[#FFF3EE] border border-[#F26B4B]/25">
+          <div className="p-4 rounded-2xl bg-[#FFF6F3] border border-[#F26B4B]/25 shadow-[0_2px_10px_rgba(242,107,75,0.06)] wisgo-card-interactive">
             <div className="flex items-center justify-between text-xs font-semibold text-[#C2410C]">
               <span>Luar Sumatera Barat</span>
-              <Globe2 className="w-4 h-4 text-[#F26B4B]" />
+              <span className="w-8 h-8 rounded-xl bg-[#F26B4B]/15 flex items-center justify-center text-[#F26B4B]">
+                <Globe2 className="w-4 h-4" />
+              </span>
             </div>
-            <div className="mt-2 text-2xl font-black text-[#C2410C]">
+            <div className="mt-2.5 text-2xl font-black text-[#C2410C] tabular-nums tracking-tight">
               {data.outside_sumbar_count.toLocaleString('id-ID')}
             </div>
-            <p className="text-[11px] text-[#C2410C]/85 mt-1">
+            <p className="text-[11px] text-[#C2410C]/85 mt-1 tabular-nums">
               {formatPct(data.outside_sumbar_count, originBase)} dari wisatawan ber-asal
             </p>
           </div>
@@ -439,15 +451,15 @@ export const VisitorOriginsAnalyticsPanel: React.FC<VisitorOriginsAnalyticsPanel
                     </th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#234B24]/8 bg-white">
-                  {filteredProvinces.map((prov, index) => {
+                <tbody className="divide-y divide-[#234B24]/10 bg-white">
+                  {provincesPagination.paginatedItems.map((prov, index) => {
                     const isSumbar =
                       prov.id === '13' || prov.name.toLowerCase().includes('sumatera barat');
                     const barWidth = Math.max(4, Math.round((prov.total_users / maxProvinceUsers) * 100));
                     return (
                       <tr key={`${prov.id}-${prov.name}`} className="hover:bg-[#F6F3EC]/50">
                         <td className="py-2.5 px-3 font-mono text-[11px] text-[#767676]">
-                          {index + 1}
+                          {provincesPagination.startIndex + index}
                         </td>
                         <th
                           scope="row"
@@ -483,6 +495,17 @@ export const VisitorOriginsAnalyticsPanel: React.FC<VisitorOriginsAnalyticsPanel
                   })}
                 </tbody>
               </table>
+              <TablePagination
+                currentPage={provincesPagination.currentPage}
+                pageSize={provincesPagination.pageSize}
+                totalItems={provincesPagination.totalItems}
+                totalPages={provincesPagination.totalPages}
+                startIndex={provincesPagination.startIndex}
+                endIndex={provincesPagination.endIndex}
+                onPageChange={provincesPagination.setCurrentPage}
+                onPageSizeChange={provincesPagination.setPageSize}
+                itemLabel="provinsi"
+              />
             </div>
           )}
         </section>
@@ -552,8 +575,8 @@ export const VisitorOriginsAnalyticsPanel: React.FC<VisitorOriginsAnalyticsPanel
                   </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#234B24]/8 bg-white">
-                {filteredCities.map((city, idx) => {
+              <tbody className="divide-y divide-[#234B24]/10 bg-white">
+                {citiesPagination.paginatedItems.map((city, idx) => {
                   const isSumbar =
                     city.province_id === '13' ||
                     city.province_name.toLowerCase().includes('sumatera barat');
@@ -561,7 +584,7 @@ export const VisitorOriginsAnalyticsPanel: React.FC<VisitorOriginsAnalyticsPanel
                   return (
                     <tr key={`${city.id}-${city.name}`} className="hover:bg-[#F6F3EC]/50">
                       <td className="py-2.5 px-3 font-mono font-bold text-[#767676]">
-                        #{idx + 1}
+                        #{citiesPagination.startIndex + idx}
                       </td>
                       <th
                         scope="row"
@@ -601,6 +624,17 @@ export const VisitorOriginsAnalyticsPanel: React.FC<VisitorOriginsAnalyticsPanel
                 })}
               </tbody>
             </table>
+            <TablePagination
+              currentPage={citiesPagination.currentPage}
+              pageSize={citiesPagination.pageSize}
+              totalItems={citiesPagination.totalItems}
+              totalPages={citiesPagination.totalPages}
+              startIndex={citiesPagination.startIndex}
+              endIndex={citiesPagination.endIndex}
+              onPageChange={citiesPagination.setCurrentPage}
+              onPageSizeChange={citiesPagination.setPageSize}
+              itemLabel="kab/kota"
+            />
           </div>
         )}
       </section>

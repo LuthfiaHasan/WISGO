@@ -239,7 +239,7 @@ export const PublicDestinationTeaserModal: React.FC<PublicDestinationTeaserModal
               return (
                 <div
                   key={feat.title}
-                  className="p-2.5 rounded-xl bg-white/10 border border-white/12 flex items-start gap-2.5"
+                  className="p-2.5 rounded-xl bg-white/10 border border-white/15 flex items-start gap-2.5"
                 >
                   <span className="w-7 h-7 rounded-lg bg-white/15 text-[#A7F3D0] flex items-center justify-center shrink-0">
                     <IconComp className="w-3.5 h-3.5" aria-hidden="true" />

@@ -71,6 +71,7 @@ import {
   NotifikasiRepo,
 } from '../services/dbRepository';
 import { TabCountBadge } from '../components/ui/StatusBadge';
+import { useTabUnreadCount } from '../utils/tabUnread';
 import { CategoryManagerModal } from '../components/CategoryManagerModal';
 import { DestinationReportsSubTab } from '../components/DestinationReportsSubTab';
 import { DestinationTrailsSubTab } from '../components/DestinationTrailsSubTab';
@@ -104,6 +105,8 @@ interface DestinationsPageProps {
   subTabRequest?: { tab: DestinationSubTabTarget; seq: number } | null;
   livePendingSubmissionsCount?: number;
   livePendingClosureCount?: number;
+  livePendingSubmissionIds?: string[];
+  livePendingClosureIds?: string[];
   onInboxChanged?: () => void;
 }
 
@@ -157,6 +160,8 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
   subTabRequest,
   livePendingSubmissionsCount,
   livePendingClosureCount,
+  livePendingSubmissionIds,
+  livePendingClosureIds,
   onInboxChanged,
 }) => {
   const [activeSubTab, setActiveSubTab] = useState<DestinationsSubTab>('directory');
@@ -223,17 +228,43 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
     if (!Number.isFinite(diffMs) || diffMs <= 0) return 0;
     return Math.ceil(diffMs / (24 * 60 * 60 * 1000));
   };
-  const localPendingClosureCount = useMemo(
+  const localPendingClosureIds = useMemo(
     () =>
-      DestinationReportsRepo.getAll().filter(
-        (r) => r.status === 'pending' || r.status === 'PENDING_REVIEW'
-      ).length,
+      DestinationReportsRepo.getAll()
+        .filter((r) => r.status === 'pending' || r.status === 'PENDING_REVIEW')
+        .map((r) => r.id),
     [destinations, activeSubTab]
+  );
+  const effectivePendingClosureIds = useMemo(
+    () =>
+      Array.isArray(livePendingClosureIds)
+        ? livePendingClosureIds
+        : localPendingClosureIds,
+    [livePendingClosureIds, localPendingClosureIds]
+  );
+  const effectivePendingSubmissionIds = useMemo(() => {
+    if (Array.isArray(livePendingSubmissionIds)) return livePendingSubmissionIds;
+    if (typeof livePendingSubmissionsCount === 'number' && livePendingSubmissionsCount > 0) {
+      return Array.from({ length: livePendingSubmissionsCount }, (_, i) => `pending-sub-${i}`);
+    }
+    return [];
+  }, [livePendingSubmissionIds, livePendingSubmissionsCount]);
+
+  // Lencana angka sub-tab hanya muncul untuk notifikasi terbaru yang belum dibaca
+  const unreadSubmissionsCount = useTabUnreadCount(
+    'dest:ugc_submissions',
+    effectivePendingSubmissionIds,
+    activeSubTab === 'ugc_submissions'
+  );
+  const unreadClosureCount = useTabUnreadCount(
+    'dest:closure_reports',
+    effectivePendingClosureIds,
+    activeSubTab === 'closure_reports'
   );
   const pendingClosureCount =
     typeof livePendingClosureCount === 'number'
       ? livePendingClosureCount
-      : localPendingClosureCount;
+      : localPendingClosureIds.length;
   const pendingSubmissionsCount =
     typeof livePendingSubmissionsCount === 'number' ? livePendingSubmissionsCount : 0;
 
@@ -1237,23 +1268,23 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
       >
         {(
           [
-            { key: 'directory', label: 'Direktori', icon: <img src="/assets/icons/ikon-kategori/cat_wisata.png" alt="" className="w-4 h-4 object-contain shrink-0" />, count: destinations.length, highlight: 'none' as const },
-            { key: 'trails', label: 'Jalur Trekking', icon: <Compass className="w-3.5 h-3.5" />, count: trailsList.length, highlight: 'none' as const },
+            { key: 'directory', label: 'Direktori', icon: <img src="/assets/icons/ikon-kategori/cat_wisata.png" alt="" className="w-4 h-4 object-contain shrink-0" /> },
+            { key: 'trails', label: 'Jalur Trekking', icon: <Compass className="w-3.5 h-3.5" /> },
             { key: 'minang_dictionary', label: 'Kamus Audio', icon: <img src="/assets/icons/ikon-kategori/cat_kamus.png" alt="" className="w-4 h-4 object-contain shrink-0" /> },
             {
               key: 'ugc_submissions',
               label: 'Usulan Destinasi',
               icon: <img src="/assets/icons/ikon-kategori/cat_usul.png" alt="" className="w-4 h-4 object-contain shrink-0" />,
-              count: pendingSubmissionsCount,
-              highlight: pendingSubmissionsCount > 0 ? ('danger' as const) : ('none' as const),
+              unreadCount: unreadSubmissionsCount,
+              highlight: 'danger' as const,
             },
             { key: 'reviews_moderation', label: 'Ulasan', icon: <MessageSquare className="w-3.5 h-3.5" /> },
             {
               key: 'closure_reports',
               label: 'Laporan Penutupan',
               icon: <img src="/assets/icons/ikon-kategori/cat_darurat.png" alt="" className="w-4 h-4 object-contain shrink-0" />,
-              count: pendingClosureCount,
-              highlight: pendingClosureCount > 0 ? ('danger' as const) : ('none' as const),
+              unreadCount: unreadClosureCount,
+              highlight: 'danger' as const,
             },
           ] as const
         ).map((tab) => (
@@ -1268,11 +1299,11 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
           >
             {tab.icon}
             <span>{tab.label}</span>
-            {'count' in tab && (
+            {'unreadCount' in tab && tab.unreadCount > 0 && (
               <TabCountBadge
-                count={tab.count}
+                count={tab.unreadCount}
                 active={activeSubTab === tab.key}
-                highlight={'highlight' in tab ? tab.highlight : 'none'}
+                highlight={tab.highlight}
               />
             )}
           </button>
@@ -1285,16 +1316,16 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
             aria-label="Ringkasan Statistik Destinasi"
             className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5"
           >
-            <div className="bg-white p-4 rounded-2xl border border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.05)] flex flex-col justify-between gap-2">
+            <div className="wisgo-card-interactive bg-white p-4 rounded-2xl border border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.05)] hover:shadow-[0_10px_26px_rgba(35,75,36,0.09)] flex flex-col justify-between gap-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[11px] font-bold uppercase tracking-wider text-[#4A5248]">
                   Destinasi Aktif
                 </span>
-                <span className="text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-[#1E9E5A]/15 text-[#1E9E5A] shrink-0">
+                <span className="tabular-nums text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-[#1E9E5A]/15 text-[#1E9E5A] shrink-0">
                   {activeDestCategories.length} Kategori
                 </span>
               </div>
-              <div className="text-2xl font-extrabold text-[#234B24] leading-none">
+              <div className="tabular-nums text-2xl font-extrabold text-[#234B24] leading-none">
                 {stats.total}
               </div>
               <p className="text-[11.5px] text-[#4A5248] leading-snug">
@@ -1302,7 +1333,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
               </p>
             </div>
 
-            <div className="bg-white p-4 rounded-2xl border border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.05)] flex flex-col justify-between gap-2">
+            <div className="wisgo-card-interactive bg-white p-4 rounded-2xl border border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.05)] hover:shadow-[0_10px_26px_rgba(35,75,36,0.09)] flex flex-col justify-between gap-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[11px] font-bold uppercase tracking-wider text-[#4A5248]">
                   Jalur Trekking
@@ -1310,12 +1341,12 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                 <button
                   type="button"
                   onClick={() => setActiveSubTab('trails')}
-                  className="text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-[#E4E9DA] text-[#234B24] hover:bg-[#CFD8BE] transition shrink-0"
+                  className="text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-[#E4E9DA] text-[#234B24] hover:bg-[#CFD8BE] transition-colors shrink-0"
                 >
                   Kelola Rute
                 </button>
               </div>
-              <div className="text-2xl font-extrabold text-[#234B24] leading-none">
+              <div className="tabular-nums text-2xl font-extrabold text-[#234B24] leading-none">
                 {stats.trailsCount} Jalur
               </div>
               <p className="text-[11.5px] text-[#4A5248] leading-snug">
@@ -1325,16 +1356,16 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
               </p>
             </div>
 
-            <div className="bg-white p-4 rounded-2xl border border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.05)] flex flex-col justify-between gap-2">
+            <div className="wisgo-card-interactive bg-white p-4 rounded-2xl border border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.05)] hover:shadow-[0_10px_26px_rgba(35,75,36,0.09)] flex flex-col justify-between gap-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[11px] font-bold uppercase tracking-wider text-[#4A5248]">
                   Fasilitas &amp; Galeri
                 </span>
-                <span className="text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-[#E4E9DA] text-[#234B24] shrink-0">
+                <span className="tabular-nums text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-[#E4E9DA] text-[#234B24] shrink-0">
                   {stats.multiPhotoCount} Multi-Foto
                 </span>
               </div>
-              <div className="text-2xl font-extrabold text-[#1B1F1A] leading-none">
+              <div className="tabular-nums text-2xl font-extrabold text-[#1B1F1A] leading-none">
                 {masterFacilities.length}
               </div>
               <p className="text-[11.5px] text-[#4A5248] leading-snug">
@@ -1342,7 +1373,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
               </p>
             </div>
 
-            <div className="bg-white p-4 rounded-2xl border border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.05)] flex flex-col justify-between gap-2">
+            <div className="wisgo-card-interactive bg-white p-4 rounded-2xl border border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.05)] hover:shadow-[0_10px_26px_rgba(35,75,36,0.09)] flex flex-col justify-between gap-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[11px] font-bold uppercase tracking-wider text-[#234B24]">
                   Check-In GPS
@@ -1351,7 +1382,7 @@ export const DestinationsPage: React.FC<DestinationsPageProps> = ({
                   4 Indikator
                 </span>
               </div>
-              <div className="text-2xl font-extrabold text-[#234B24] leading-none">
+              <div className="tabular-nums text-2xl font-extrabold text-[#234B24] leading-none">
                 ≤ 200 m
               </div>
               <p className="text-[11.5px] text-[#4A5248] leading-snug">

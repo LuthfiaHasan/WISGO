@@ -1,5 +1,6 @@
 import React from 'react';
 import { FileCheck, HeartHandshake, Search, Shield, Users } from 'lucide-react';
+import { TablePagination, usePagination } from '../ui/TablePagination';
 import type {
   Destination,
   JejakWisgoSource,
@@ -37,6 +38,8 @@ export const ChallengeProfilesTab: React.FC<ChallengeProfilesTabProps> = ({
   onChangeSourceFilter,
   onOpenProfileDetail,
 }) => {
+  const profilesPagination = usePagination(filteredProfiles, 9);
+
   return (
     <section className="bg-white rounded-2xl p-6 border border-[#234B24]/10 shadow-xs space-y-6">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-[#234B24]/10">
@@ -110,7 +113,7 @@ export const ChallengeProfilesTab: React.FC<ChallengeProfilesTabProps> = ({
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-          {filteredProfiles.map((user) => {
+          {profilesPagination.paginatedItems.map((user) => {
             const initials = (user.full_name || user.user_id || 'W')
               .trim()
               .slice(0, 2)
@@ -266,6 +269,24 @@ export const ChallengeProfilesTab: React.FC<ChallengeProfilesTabProps> = ({
               </div>
             );
           })}
+        </div>
+      )}
+
+      {filteredProfiles.length > 0 && (
+        <div className="rounded-2xl border border-[#234B24]/10 overflow-hidden">
+          <TablePagination
+            currentPage={profilesPagination.currentPage}
+            pageSize={profilesPagination.pageSize}
+            totalItems={profilesPagination.totalItems}
+            totalPages={profilesPagination.totalPages}
+            startIndex={profilesPagination.startIndex}
+            endIndex={profilesPagination.endIndex}
+            onPageChange={profilesPagination.setCurrentPage}
+            onPageSizeChange={profilesPagination.setPageSize}
+            itemLabel="profil wisatawan"
+            pageSizeOptions={[9, 18, 36]}
+            className="border-t-0"
+          />
         </div>
       )}
     </section>

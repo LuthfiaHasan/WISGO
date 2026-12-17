@@ -22,6 +22,7 @@ import {
   validateEmailInput,
   validatePasswordInput,
 } from '../utils/inputSecurity';
+import { ThemeToggleButton } from '../components/ThemeToggle';
 
 interface LoginPageProps {
   onLoginSuccess: (session: AdminAuthResponse) => void;
@@ -261,8 +262,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 
         {/* Top Brand Identity */}
         <div className="relative z-10 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="h-11 w-11 rounded-2xl bg-white/95 p-1.5 flex items-center justify-center shadow-md border border-white/40 shrink-0">
+          <div className="group flex items-center gap-3">
+            <div className="wisgo-logo-emblem h-11 w-11 rounded-2xl bg-white/95 p-1.5 flex items-center justify-center shadow-md border border-white/40 shrink-0">
               <img
                 src="/assets/synced/logo_icon.png"
                 alt="Logo Resmi WISGO"
@@ -284,25 +285,31 @@ export const LoginPage: React.FC<LoginPageProps> = ({
             </div>
           </div>
 
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/30 backdrop-blur-sm border border-white/15 text-[11px] font-semibold text-white/95">
-            <span
-              className={`w-2 h-2 rounded-full ${
-                backendOnline ? 'bg-[#1E9E5A] animate-pulse' : 'bg-[#F59E0B]'
-              }`}
-            />
-            <span>{backendOnline ? 'Server Terhubung' : 'Mode Offline'}</span>
-          </span>
+          <div className="flex items-center gap-2 shrink-0">
+            <ThemeToggleButton variant="glass" />
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/30 backdrop-blur-sm border border-white/15 text-[11px] font-semibold text-white/95">
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  backendOnline ? 'bg-[#1E9E5A] animate-pulse' : 'bg-[#F59E0B]'
+                }`}
+              />
+              <span>{backendOnline ? 'Server Terhubung' : 'Mode Offline'}</span>
+            </span>
+          </div>
         </div>
 
         {/* Bottom Caption, Headline & Slide Indicators */}
         <div className="relative z-10 mt-10 lg:mt-auto space-y-5">
-          <div className="space-y-2.5 max-w-lg">
+          <div
+            style={{ '--stagger': 1 } as React.CSSProperties}
+            className="wisgo-hero-stagger space-y-2.5 max-w-lg"
+          >
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/15 backdrop-blur-sm border border-white/15 text-[#E4F7EC] text-[11px] font-semibold tracking-wide">
               <Building2 className="w-3.5 h-3.5 text-[#A7F3D0]" aria-hidden="true" />
               <span>PORTAL EKOSISTEM PARIWISATA CERDAS</span>
             </div>
 
-            <h1 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold leading-tight tracking-tight text-white drop-shadow-sm">
+            <h1 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold leading-tight tracking-[-0.025em] text-white drop-shadow-sm">
               Pusat Komando Wisata Cerdas
             </h1>
             <p className="text-xs sm:text-sm text-white/85 leading-relaxed max-w-md hidden sm:block">
@@ -341,14 +348,20 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 
       {/* Panel Kanan: Form Otentikasi Ultra-Clean & Proporsional */}
       <main className="flex-1 flex items-center justify-center p-5 sm:p-8 lg:p-10">
-        <div className="w-full max-w-[420px] bg-white rounded-3xl p-6 sm:p-8 shadow-[0_8px_30px_rgba(35,75,36,0.06)] border border-[#234B24]/10">
+        <div
+          style={{ '--stagger': 2 } as React.CSSProperties}
+          className="wisgo-hero-stagger w-full max-w-[420px] bg-white rounded-3xl p-6 sm:p-8 shadow-[0_14px_40px_rgba(35,75,36,0.08)] border border-[#234B24]/10"
+        >
           {onBackToLanding && (
             <button
               type="button"
               onClick={onBackToLanding}
-              className="mb-4 text-xs font-semibold text-[#234B24] hover:text-[#1B3B1C] inline-flex items-center gap-1.5 transition group"
+              className="mb-4 text-xs font-semibold text-[#234B24] hover:text-[#1B3B1C] inline-flex items-center gap-1.5 transition-colors group"
             >
-              <ArrowLeft className="w-3.5 h-3.5 group-hover:-translate-x-0.5 transition-transform" />
+              <ArrowLeft
+                className="w-3.5 h-3.5 group-hover:-translate-x-0.5 transition-transform"
+                aria-hidden="true"
+              />
               <span>Kembali ke Beranda Publik</span>
             </button>
           )}

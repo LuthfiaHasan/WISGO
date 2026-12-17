@@ -1,5 +1,6 @@
 import React from 'react';
 import { AlertTriangle, Clock, ShieldCheck } from 'lucide-react';
+import { TablePagination, usePagination } from '../ui/TablePagination';
 
 export interface IncidentCategoryItemView {
   name: string;
@@ -35,6 +36,8 @@ export const AnalyticsIncidentRecapTab: React.FC<AnalyticsIncidentRecapTabProps>
   resolutionRatePct,
   liveIncidentActionLog,
 }) => {
+  const incidentLogPagination = usePagination(liveIncidentActionLog, 10);
+
   return (
     <div className="space-y-6 no-print">
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -142,24 +145,24 @@ export const AnalyticsIncidentRecapTab: React.FC<AnalyticsIncidentRecapTabProps>
           </div>
 
           <div className="grid grid-cols-2 gap-4">
-            <div className="bg-[#E4E9DA]/50 p-4 rounded-2xl border border-[#CFD8BE]">
-              <span className="text-[11px] font-bold uppercase text-[#234B24] block">
+            <div className="bg-[#F6F3EC]/80 p-4 rounded-2xl border border-[#234B24]/15 wisgo-card-interactive">
+              <span className="text-[11px] font-bold text-[#234B24] block">
                 Tingkat Penyelesaian Live
               </span>
-              <div className="mt-2 text-3xl font-black text-[#234B24]">
+              <div className="mt-2 text-3xl font-black text-[#234B24] tabular-nums tracking-tight">
                 {resolutionRatePct}%
               </div>
-              <span className="text-[11px] text-[#166534] font-bold mt-1 block">
+              <span className="text-[11px] text-[#146C3A] font-semibold mt-1 block tabular-nums">
                 {resolvedIncidentsCount} dari {totalIncidentsCount} item tuntas
               </span>
             </div>
 
-            <div className="bg-[#F6F3EC] p-4 rounded-2xl border border-[#CFD8BE]">
-              <span className="text-[11px] font-bold uppercase text-[#D95637] block">
+            <div className="bg-[#FFF6F3] p-4 rounded-2xl border border-[#F26B4B]/20 wisgo-card-interactive">
+              <span className="text-[11px] font-bold text-[#D95637] block">
                 Target Standar Respons
               </span>
-              <div className="mt-2 text-3xl font-black text-[#D95637]">&lt; 30 Menit</div>
-              <span className="text-[11px] text-[#4A5248] font-bold mt-1 block">
+              <div className="mt-2 text-3xl font-black text-[#D95637] tabular-nums tracking-tight">&lt; 30 Menit</div>
+              <span className="text-[11px] text-[#4A5248] font-semibold mt-1 block">
                 Hotline 112 / 115 + 6 Instansi Sumbar
               </span>
             </div>
@@ -205,7 +208,7 @@ export const AnalyticsIncidentRecapTab: React.FC<AnalyticsIncidentRecapTabProps>
                   </td>
                 </tr>
               ) : (
-                liveIncidentActionLog.map((row) => (
+                incidentLogPagination.paginatedItems.map((row) => (
                   <tr key={row.id} className="hover:bg-[#F6F3EC]/50">
                     <td className="py-3 px-3 font-mono text-[11px] text-[#767676] whitespace-nowrap">
                       {row.time}
@@ -234,6 +237,17 @@ export const AnalyticsIncidentRecapTab: React.FC<AnalyticsIncidentRecapTabProps>
               )}
             </tbody>
           </table>
+          <TablePagination
+            currentPage={incidentLogPagination.currentPage}
+            pageSize={incidentLogPagination.pageSize}
+            totalItems={incidentLogPagination.totalItems}
+            totalPages={incidentLogPagination.totalPages}
+            startIndex={incidentLogPagination.startIndex}
+            endIndex={incidentLogPagination.endIndex}
+            onPageChange={incidentLogPagination.setCurrentPage}
+            onPageSizeChange={incidentLogPagination.setPageSize}
+            itemLabel="catatan insiden"
+          />
         </div>
       </section>
     </div>

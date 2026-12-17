@@ -41,6 +41,7 @@ import { EmergencyContactsManager } from '../components/EmergencyContactsManager
 import { SosNewsSubTab } from '../components/SosNewsSubTab';
 import { StatusBadge, TabCountBadge } from '../components/ui/StatusBadge';
 import { buildGoogleMapsUrl } from '../utils/formatters';
+import { useTabUnreadCount } from '../utils/tabUnread';
 
 interface CommandCenterPageProps {
   showToast: (message: string, type?: 'success' | 'info' | 'warning' | 'error') => void;
@@ -209,13 +210,19 @@ export const CommandCenterPage: React.FC<CommandCenterPageProps> = ({
     }
   };
 
-  const activeSosCount = sosSignals.filter((s) => s.status !== 'Evakuasi Selesai').length;
+  const activeSosSignals = sosSignals.filter((s) => s.status !== 'Evakuasi Selesai');
+  const activeSosCount = activeSosSignals.length;
+  const unreadActiveSosCount = useTabUnreadCount(
+    'sos:active_signals',
+    activeSosSignals.map((s) => s.id),
+    activeTab === 'sos'
+  );
 
   return (
     <div className="space-y-6">
       <header className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3.5">
         <div className="min-w-0 space-y-1">
-          <h1 className="text-xl lg:text-2xl font-extrabold text-[#1B1F1A] tracking-tight leading-tight">
+          <h1 className="text-xl lg:text-2xl font-extrabold text-[#1B1F1A] tracking-[-0.02em] leading-tight">
             Pusat Komando SOS &amp; Kontak Darurat
           </h1>
           <p className="text-xs text-[#4A5248] leading-relaxed">
@@ -227,13 +234,16 @@ export const CommandCenterPage: React.FC<CommandCenterPageProps> = ({
             type="button"
             onClick={() => void loadCommandCenterLive(true, true)}
             disabled={syncingCommand}
-            className="h-9 px-3 rounded-xl bg-white border border-[#234B24]/15 text-xs font-bold text-[#234B24] hover:bg-[#F6F3EC] inline-flex items-center gap-1.5 shadow-sm transition disabled:opacity-60"
+            className="h-9 px-3 rounded-xl bg-white border border-[#234B24]/15 text-xs font-bold text-[#234B24] hover:bg-[#F6F3EC] inline-flex items-center gap-1.5 shadow-xs transition-colors disabled:opacity-60"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${syncingCommand ? 'animate-spin' : ''}`} />
-            <span>Sinkron Server</span>
+            <RefreshCw
+              className={`w-3.5 h-3.5 ${syncingCommand ? 'animate-spin' : ''}`}
+              aria-hidden="true"
+            />
+            <span>{syncingCommand ? 'Menyinkronkan…' : 'Sinkron Server'}</span>
           </button>
-          <div className="flex items-center gap-2 text-xs font-semibold text-[#234B24] bg-white px-3 py-1.5 rounded-xl border border-[#234B24]/10 shadow-sm">
-            <span className="w-2 h-2 rounded-full bg-[#1E9E5A] animate-pulse" />
+          <div className="flex items-center gap-2 text-xs font-semibold text-[#234B24] bg-white px-3 py-1.5 rounded-xl border border-[#234B24]/10 shadow-xs">
+            <span className="w-2 h-2 rounded-full bg-[#1E9E5A] animate-pulse" aria-hidden="true" />
             <span>Siaga 24/7 · Polisi, Satpol PP &amp; BPBD</span>
           </div>
         </div>
@@ -241,49 +251,51 @@ export const CommandCenterPage: React.FC<CommandCenterPageProps> = ({
 
       <nav
         aria-label="Tab Pusat Komando"
-        className="flex overflow-x-auto no-scrollbar whitespace-nowrap shrink-0 gap-2 p-1.5 bg-white rounded-xl border border-[#234B24]/10 shadow-sm"
+        className="flex overflow-x-auto no-scrollbar whitespace-nowrap shrink-0 gap-2 p-1.5 bg-white rounded-2xl border border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.04)]"
       >
         <button
           type="button"
           onClick={() => setActiveTab('sos')}
-          className={`h-9 px-3.5 rounded-lg text-xs font-bold flex items-center gap-2 shrink-0 transition ${
+          className={`h-9 px-3.5 rounded-xl text-xs font-bold flex items-center gap-2 shrink-0 transition-colors ${
             activeTab === 'sos'
-              ? 'bg-[#234B24] text-white shadow-sm'
+              ? 'bg-[#234B24] text-white shadow-xs'
               : 'text-[#4A5248] hover:text-[#234B24] hover:bg-[#234B24]/5'
           }`}
         >
           <img
             src="/assets/icons/ikon-kategori/cat_darurat.png"
             alt=""
+            width={16}
+            height={16}
             className="w-4 h-4 object-contain shrink-0"
           />
           <span>SOS &amp; Kontak Darurat (Direct Call)</span>
-          <TabCountBadge
-            count={activeSosCount > 0 ? `${activeSosCount} Aktif` : sosSignals.length}
-            active={activeTab === 'sos'}
-            highlight={activeSosCount > 0 ? 'danger' : 'none'}
-          />
+          {unreadActiveSosCount > 0 && (
+            <TabCountBadge
+              count={unreadActiveSosCount}
+              active={activeTab === 'sos'}
+              highlight="danger"
+            />
+          )}
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTab('news')}
-          className={`h-9 px-3.5 rounded-lg text-xs font-bold flex items-center gap-2 shrink-0 transition ${
+          className={`h-9 px-3.5 rounded-xl text-xs font-bold flex items-center gap-2 shrink-0 transition-colors ${
             activeTab === 'news'
-              ? 'bg-[#234B24] text-white shadow-sm'
+              ? 'bg-[#234B24] text-white shadow-xs'
               : 'text-[#4A5248] hover:text-[#234B24] hover:bg-[#234B24]/5'
           }`}
         >
           <img
             src="/assets/icons/ikon-kategori/cat_shunlu.png"
             alt=""
+            width={16}
+            height={16}
             className="w-4 h-4 object-contain shrink-0"
           />
           <span>Berita Wisata &amp; Bencana</span>
-          <TabCountBadge
-            count={sosNews.filter((n) => n.is_published).length}
-            active={activeTab === 'news'}
-          />
         </button>
       </nav>
 
@@ -291,24 +303,28 @@ export const CommandCenterPage: React.FC<CommandCenterPageProps> = ({
       {/* TAB 1: HOTLINE + DIREKTORI DIRECT CALL (SOS SEARCH) + ANTREAN SOS    */}
       {/* ==================================================================== */}
       {activeTab === 'sos' && (
-        <div className="space-y-6">
+        <div className="wisgo-page-enter space-y-6">
           {/* 4 Hotline Bebas Pulsa Nasional */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
             {TOLL_FREE_EMERGENCY_NUMBERS.map((item) => (
               <a
                 key={item.number}
                 href={`tel:${item.number}`}
-                className="p-4 rounded-2xl bg-[#234B24] text-[#F6F3EC] hover:bg-[#1B3B1C] transition flex items-center justify-between gap-3 shadow-sm"
+                className="wisgo-card-interactive p-4 rounded-2xl bg-gradient-to-br from-[#234B24] to-[#193D22] text-[#F6F3EC] border border-[#234B24]/20 shadow-[0_6px_20px_rgba(35,75,36,0.14)] hover:shadow-[0_12px_28px_rgba(35,75,36,0.22)] flex items-center justify-between gap-3"
               >
-                <div>
-                  <span className="text-[10px] font-bold uppercase text-[#A7F3D0]">
+                <div className="min-w-0">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#A7F3D0]">
                     Bebas Pulsa 24/7
                   </span>
-                  <div className="text-2xl font-black font-mono text-white">{item.number}</div>
-                  <div className="text-xs font-bold">{item.label}</div>
-                  <div className="text-[10px] text-white/70">{item.desc}</div>
+                  <div className="tabular-nums text-2xl font-extrabold font-mono text-white leading-tight mt-0.5">
+                    {item.number}
+                  </div>
+                  <div className="text-xs font-bold truncate">{item.label}</div>
+                  <div className="text-[10.5px] text-white/75 truncate">{item.desc}</div>
                 </div>
-                <Phone className="w-6 h-6 text-[#F26B4B] shrink-0" />
+                <div className="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center shrink-0">
+                  <Phone className="w-5 h-5 text-[#F26B4B]" aria-hidden="true" />
+                </div>
               </a>
             ))}
           </div>
@@ -413,11 +429,11 @@ export const CommandCenterPage: React.FC<CommandCenterPageProps> = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
               {hazardAlerts.map((hz) => (
                 <div
                   key={hz.id}
-                  className="p-4 rounded-2xl bg-[#F6F3EC]/70 border border-[#234B24]/12 space-y-2 text-xs"
+                  className="wisgo-card-interactive p-4 rounded-2xl bg-[#FAF8F3] border border-[#234B24]/15 hover:shadow-[0_8px_22px_rgba(35,75,36,0.08)] space-y-2 text-xs"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div>
@@ -455,7 +471,7 @@ export const CommandCenterPage: React.FC<CommandCenterPageProps> = ({
                         setHazardMessage(hz.message || '');
                         setHazardDetour(hz.detour_route || '');
                       }}
-                      className="px-3 py-1.5 rounded-xl bg-white hover:bg-[#234B24] text-[#234B24] hover:text-white border border-[#234B24]/20 text-xs font-bold transition"
+                      className="px-3 py-1.5 rounded-xl bg-white hover:bg-[#234B24] text-[#234B24] hover:text-white border border-[#234B24]/20 text-xs font-bold transition-colors"
                     >
                       Ubah Status Jalur
                     </button>
@@ -466,12 +482,12 @@ export const CommandCenterPage: React.FC<CommandCenterPageProps> = ({
           </section>
 
           {/* ANTREAN SINYAL DARURAT SOS (ONLINE GPS) */}
-          <section className="bg-white rounded-2xl p-5 border border-[#234B24]/10 shadow-sm space-y-4">
+          <section className="bg-white rounded-2xl p-5 border border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.04)] space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[#234B24]/10">
               <div>
                 <div className="flex items-center gap-2 flex-wrap">
                   <h3 className="font-extrabold text-sm text-[#1B1F1A] flex items-center gap-2">
-                    <LifeBuoy className="w-4 h-4 text-[#F26B4B]" />
+                    <LifeBuoy className="w-4 h-4 text-[#F26B4B]" aria-hidden="true" />
                     <span>Antrean Sinyal Darurat SOS Lapangan</span>
                   </h3>
                   <StatusBadge tone="danger">Prioritas 1 · Online GPS</StatusBadge>
@@ -487,13 +503,15 @@ export const CommandCenterPage: React.FC<CommandCenterPageProps> = ({
               {sosSignals.map((sig) => (
                 <div
                   key={sig.id}
-                  className="p-4 rounded-2xl bg-[#F6F3EC]/70 border border-[#234B24]/12 space-y-2.5 text-xs"
+                  className="wisgo-card-interactive p-4 rounded-2xl bg-[#FAF8F3] border border-[#234B24]/15 hover:shadow-[0_8px_24px_rgba(35,75,36,0.08)] space-y-2.5 text-xs"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div>
-                      <span className="font-mono font-bold text-[#234B24]">{sig.sos_code}</span>
+                      <span translate="no" className="font-mono font-bold text-[#234B24] tabular-nums">
+                        {sig.sos_code}
+                      </span>
                       <h4 className="font-extrabold text-[#1B1F1A] text-sm">{sig.tourist_name}</h4>
-                      <div className="text-[11px] text-[#4A5248]">
+                      <div className="text-[11px] text-[#4A5248] tabular-nums">
                         {sig.phone_number} · {sig.passengers_count} Orang · {sig.emergency_type}
                       </div>
                     </div>
@@ -522,12 +540,12 @@ export const CommandCenterPage: React.FC<CommandCenterPageProps> = ({
                         title={`Koordinat: ${sig.latitude}, ${sig.longitude}`}
                         className="text-[#234B24] hover:underline font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0"
                       >
-                        Buka Maps <ExternalLink className="w-3 h-3" />
+                        Buka Maps <ExternalLink className="w-3 h-3" aria-hidden="true" />
                       </a>
                     </div>
-                    <div className="flex items-center justify-between text-[11px] text-[#4A5248]">
+                    <div className="flex items-center justify-between text-[11px] text-[#4A5248] tabular-nums">
                       <span className="inline-flex items-center gap-1 font-mono">
-                        <Battery className="w-3.5 h-3.5 text-emerald-600" /> Baterai {sig.battery_percent}%
+                        <Battery className="w-3.5 h-3.5 text-emerald-600" aria-hidden="true" /> Baterai {sig.battery_percent}%
                       </span>
                       <span>
                         Posko: {sig.nearest_rescue_post} ({sig.distance_to_rescue_km} km · ETA {sig.eta_rescue_minutes} mnt)
@@ -538,7 +556,7 @@ export const CommandCenterPage: React.FC<CommandCenterPageProps> = ({
                   <p className="text-[11px] text-[#1B1F1A]">{sig.notes}</p>
                   {sig.sar_unit_assigned && (
                     <div className="text-[11px] font-bold text-blue-800 flex items-center gap-1">
-                      <Truck className="w-3.5 h-3.5" /> Unit: {sig.sar_unit_assigned}
+                      <Truck className="w-3.5 h-3.5" aria-hidden="true" /> Unit: {sig.sar_unit_assigned}
                     </div>
                   )}
 
@@ -550,7 +568,7 @@ export const CommandCenterPage: React.FC<CommandCenterPageProps> = ({
                         setAssignedSarUnit(sig.sar_unit_assigned || '');
                         setSelectedSosStatus(sig.status);
                       }}
-                      className="px-3.5 py-1.5 rounded-xl bg-[#234B24] hover:bg-[#1B3B1C] text-white text-xs font-bold whitespace-nowrap transition"
+                      className="px-3.5 py-1.5 rounded-xl bg-[#234B24] hover:bg-[#1B3B1C] text-white text-xs font-bold whitespace-nowrap transition-colors"
                     >
                       Perbarui Koordinasi
                     </button>

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { TablePagination, usePagination } from './ui/TablePagination';
 import {
   AlertTriangle,
   BookOpen,
@@ -211,6 +212,8 @@ export const MinangDictionarySubTab: React.FC<MinangDictionarySubTabProps> = ({
     });
   }, [phrases, searchQuery, selectedCategory]);
 
+  const phrasePagination = usePagination(filteredPhrases, 10);
+
   const stats = useMemo(() => {
     const total = phrases.length;
     const shopping = phrases.filter((p) => p.category === 'Pasar & Belanja').length;
@@ -378,7 +381,7 @@ export const MinangDictionarySubTab: React.FC<MinangDictionarySubTabProps> = ({
           </div>
         ) : (
           <div className="divide-y divide-[#E4E9DA]">
-            {filteredPhrases.map((phrase) => {
+            {phrasePagination.paginatedItems.map((phrase) => {
               const meta = getCategoryBadge(phrase.category);
               const isPlaying = currentlyPlayingId === phrase.id;
 
@@ -463,6 +466,17 @@ export const MinangDictionarySubTab: React.FC<MinangDictionarySubTabProps> = ({
             })}
           </div>
         )}
+        <TablePagination
+          currentPage={phrasePagination.currentPage}
+          pageSize={phrasePagination.pageSize}
+          totalItems={phrasePagination.totalItems}
+          totalPages={phrasePagination.totalPages}
+          startIndex={phrasePagination.startIndex}
+          endIndex={phrasePagination.endIndex}
+          onPageChange={phrasePagination.setCurrentPage}
+          onPageSizeChange={phrasePagination.setPageSize}
+          itemLabel="frasa kamus"
+        />
       </div>
 
       {/* Editor Dialog */}

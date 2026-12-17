@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { TablePagination, usePagination } from './ui/TablePagination';
 import {
   Compass,
   Footprints,
@@ -263,6 +264,8 @@ export const DestinationTrailsSubTab: React.FC<DestinationTrailsSubTabProps> = (
     });
   }, [trails, searchQuery, destMap]);
 
+  const trailsPagination = usePagination(filteredTrails, 8);
+
   return (
     <div className="space-y-4">
       <div className="bg-white rounded-3xl border border-[#234B24]/10 p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -320,7 +323,7 @@ export const DestinationTrailsSubTab: React.FC<DestinationTrailsSubTabProps> = (
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {filteredTrails.map((trail) => {
+        {trailsPagination.paginatedItems.map((trail) => {
           const dest = destMap.get(trail.destination_id);
           return (
             <article
@@ -467,6 +470,24 @@ export const DestinationTrailsSubTab: React.FC<DestinationTrailsSubTabProps> = (
           </div>
         )}
       </div>
+
+      {filteredTrails.length > 0 && (
+        <div className="bg-white rounded-2xl border border-[#234B24]/10 overflow-hidden shadow-sm">
+          <TablePagination
+            currentPage={trailsPagination.currentPage}
+            pageSize={trailsPagination.pageSize}
+            totalItems={trailsPagination.totalItems}
+            totalPages={trailsPagination.totalPages}
+            startIndex={trailsPagination.startIndex}
+            endIndex={trailsPagination.endIndex}
+            onPageChange={trailsPagination.setCurrentPage}
+            onPageSizeChange={trailsPagination.setPageSize}
+            itemLabel="jalur trekking"
+            pageSizeOptions={[6, 8, 16, 30]}
+            className="border-t-0"
+          />
+        </div>
+      )}
 
       <ModalShell
         isOpen={isModalOpen}

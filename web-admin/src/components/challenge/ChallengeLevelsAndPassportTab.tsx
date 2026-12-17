@@ -95,12 +95,12 @@ export const ChallengeLevelsAndPassportTab: React.FC<ChallengeLevelsAndPassportT
           {adventurerLevels.map((lvl) => (
             <div
               key={lvl.level}
-              className="p-5 rounded-3xl border-2 border-[#CFD8BE] bg-[#F6F3EC]/50 flex flex-col justify-between space-y-4"
+              className="wisgo-card-interactive p-5 rounded-2xl border border-[#234B24]/15 bg-[#FAF8F3] shadow-[0_2px_12px_rgba(35,75,36,0.04)] hover:shadow-[0_10px_28px_rgba(35,75,36,0.09)] flex flex-col justify-between space-y-4"
             >
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
                   <span
-                    className="px-3 py-1 rounded-full text-xs font-black text-white tabular-nums"
+                    className="px-3 py-1 rounded-full text-[11px] font-extrabold text-white tabular-nums"
                     style={{ backgroundColor: lvl.badge_color }}
                   >
                     LEVEL {lvl.level}
@@ -114,8 +114,10 @@ export const ChallengeLevelsAndPassportTab: React.FC<ChallengeLevelsAndPassportT
                   />
                 </div>
                 <div>
-                  <h3 className="text-lg font-black text-[#1B1F1A]">{lvl.name}</h3>
-                  <div className="text-xs font-bold text-[#234B24]">{lvl.title}</div>
+                  <h3 className="text-base font-extrabold tracking-tight text-[#1B1F1A]">
+                    {lvl.name}
+                  </h3>
+                  <div className="text-xs font-semibold text-[#234B24]">{lvl.title}</div>
                 </div>
                 <div className="p-3 rounded-2xl bg-white border border-[#234B24]/10 text-xs space-y-1.5 tabular-nums">
                   <div className="flex justify-between gap-2">

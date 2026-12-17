@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { AdminAuthResponse } from '../types/contract';
 import { AdminMenuKey, canAccessAdminMenu } from '../utils/rbac';
+import { ThemePreferenceSegmented } from './ThemeToggle';
 
 export type { AdminMenuKey };
 
@@ -328,8 +329,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
               isCollapsed ? 'p-3 flex-col gap-2' : 'px-4 py-3.5'
             }`}
           >
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-8 h-8 rounded-xl bg-[#F6F3EC] p-1.5 flex items-center justify-center shrink-0 shadow-sm">
+            <div className="group flex items-center gap-2.5 min-w-0">
+              <div className="wisgo-logo-emblem w-8 h-8 rounded-xl bg-[#F6F3EC] p-1.5 flex items-center justify-center shrink-0 shadow-sm">
                 <img
                   src="/assets/synced/logo_icon.png"
                   alt="WISGO"
@@ -434,6 +435,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   {session.user.email || roleLabel}
                 </p>
               </div>
+              <ThemePreferenceSegmented />
+              <hr aria-hidden="true" className="my-1 border-white/10" />
               <button
                 type="button"
                 role="menuitem"
@@ -609,7 +612,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     onCloseMobile?.();
                     onLogoutAllDevices();
                   }}
-                  className="w-full px-3 py-2 rounded-xl bg-[#F26B4B]/18 hover:bg-[#F26B4B]/30 border border-[#F26B4B]/35 text-xs font-semibold text-[#FFD6CA] flex items-center justify-center gap-2 transition-colors"
+                  className="w-full px-3 py-2 rounded-xl bg-[#F26B4B]/20 hover:bg-[#F26B4B]/30 border border-[#F26B4B]/35 text-xs font-semibold text-[#FFD6CA] flex items-center justify-center gap-2 transition-colors"
                 >
                   <MonitorOff className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Keluar Semua Perangkat</span>

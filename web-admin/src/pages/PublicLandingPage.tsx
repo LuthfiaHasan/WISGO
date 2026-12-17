@@ -1,9 +1,10 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Compass,
   MapPin,
   Plus,
-  Minus,
+  Pause,
+  Play,
   ArrowUp,
   ShieldCheck,
   Ticket,
@@ -30,6 +31,7 @@ import {
   PublicDestinationTeaserModal,
 } from '../components/PublicDestinationTeaserModal';
 import { sanitizeSafeImageUrl } from '../utils/inputSecurity';
+import { ThemeToggleButton } from '../components/ThemeToggle';
 
 interface PublicLandingPageProps {
   destinations: Destination[];
@@ -351,9 +353,10 @@ function mapCategoryBucket(rawCategory: string): string {
 }
 
 export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({ destinations }) => {
-  const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0);
   const [guideTab, setGuideTab] = useState<'wisatawan' | 'kontributor'>('wisatawan');
   const [activeSpotlightIdx, setActiveSpotlightIdx] = useState<number>(0);
+  const [isSpotlightPaused, setIsSpotlightPaused] = useState<boolean>(false);
+  const [isSpotlightHovered, setIsSpotlightHovered] = useState<boolean>(false);
   const [activeAppScreen, setActiveAppScreen] = useState<MobilePreviewScreen>('beranda');
   const [downloadNotice, setDownloadNotice] = useState<string>('');
   const [heroSearchInput, setHeroSearchInput] = useState<string>('');
@@ -361,6 +364,98 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({ destinatio
   const [selectedCategory, setSelectedCategory] = useState<string>('Semua');
   const [showAllTeasers, setShowAllTeasers] = useState<boolean>(false);
   const [selectedTeaser, setSelectedTeaser] = useState<PublicDestinationTeaser | null>(null);
+  const [isHeaderScrolled, setIsHeaderScrolled] = useState<boolean>(false);
+  const [scrollProgress, setScrollProgress] = useState<number>(0);
+  const [showBackToTop, setShowBackToTop] = useState<boolean>(false);
+  const [activeNavSection, setActiveNavSection] = useState<string>('destinasi');
+
+  useEffect(() => {
+    const onScroll = () => {
+      const y = window.scrollY;
+      const docHeight = document.documentElement.scrollHeight - window.innerHeight;
+      setIsHeaderScrolled(y > 28);
+      setShowBackToTop(y > 380);
+      setScrollProgress(docHeight > 0 ? Math.min(1, Math.max(0, y / docHeight)) : 0);
+    };
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
+  useEffect(() => {
+    const nodes = Array.from(document.querySelectorAll<HTMLElement>('[data-reveal]'));
+    if (nodes.length === 0) return;
+
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+    if (prefersReduced || typeof IntersectionObserver === 'undefined') {
+      nodes.forEach((node) => node.setAttribute('data-revealed', 'true'));
+      return;
+    }
+
+    const revealObserver = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            entry.target.setAttribute('data-revealed', 'true');
+            revealObserver.unobserve(entry.target);
+          }
+        });
+      },
+      { rootMargin: '0px 0px -8% 0px', threshold: 0.08 }
+    );
+
+    nodes.forEach((node) => {
+      if (node.getAttribute('data-revealed') === 'true') return;
+      const rect = node.getBoundingClientRect();
+      if (rect.top < window.innerHeight * 0.96 && rect.bottom > 0) {
+        node.setAttribute('data-revealed', 'true');
+      } else {
+        revealObserver.observe(node);
+      }
+    });
+
+    return () => revealObserver.disconnect();
+  }, [showAllTeasers, selectedCategory, gallerySearch, guideTab, destinations]);
+
+  useEffect(() => {
+    const sectionIds = ['destinasi', 'aplikasi', 'tentang', 'trip-go', 'panduan', 'faq'];
+    const elements = sectionIds
+      .map((id) => document.getElementById(id))
+      .filter((el): el is HTMLElement => Boolean(el));
+    if (elements.length === 0 || typeof IntersectionObserver === 'undefined') return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries
+          .filter((entry) => entry.isIntersecting)
+          .sort((a, b) => b.intersectionRatio - a.intersectionRatio);
+        if (visible[0]?.target?.id) {
+          setActiveNavSection(visible[0].target.id);
+        }
+      },
+      { rootMargin: '-25% 0px -55% 0px', threshold: [0.1, 0.35, 0.6] }
+    );
+
+    elements.forEach((el) => observer.observe(el));
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (isSpotlightPaused || isSpotlightHovered) return;
+    if (
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    ) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setActiveSpotlightIdx((prev) => (prev + 1) % DEFAULT_HERO_SPOTLIGHTS.length);
+    }, 6000);
+    return () => window.clearInterval(timer);
+  }, [isSpotlightPaused, isSpotlightHovered]);
 
   const publicDestinations: PublicDestinationTeaser[] = useMemo(() => {
     const activeDests = (destinations || []).filter((d) => {
@@ -476,147 +571,169 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({ destinatio
     scrollToSection('destinasi');
   };
 
+  const navLinks = [
+    { id: 'destinasi', label: 'Destinasi' },
+    { id: 'aplikasi', label: 'Aplikasi WISGO' },
+    { id: 'tentang', label: 'Fitur' },
+    { id: 'trip-go', label: 'Trip Go' },
+    { id: 'panduan', label: 'Panduan' },
+    { id: 'faq', label: 'FAQ' },
+  ] as const;
+
   return (
     <div className="min-h-screen bg-gradient-to-b from-[#EDF3EE] via-[#F6F3EC] to-[#F6F3EC] text-[#1B1F1A] font-sans antialiased selection:bg-[#234B24]/15 selection:text-[#234B24] overflow-x-clip">
-      {/* 1. STICKY HEADER (100% FOKUS WISATAWAN — TANPA TOMBOL ADMIN) */}
-      <header className="sticky top-0 z-40 h-16 bg-white/90 backdrop-blur-md border-b border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.04)] flex items-center">
-        <div className="w-full max-w-6xl mx-auto px-4 sm:px-6 flex items-center justify-between gap-4">
-          <button
-            type="button"
-            onClick={scrollToTop}
-            className="flex items-center gap-2.5 shrink-0 text-left"
-          >
-            <div className="w-9 h-9 rounded-full bg-[#F6F3EC] border border-[#234B24]/15 flex items-center justify-center p-1.5">
-              <img
-                src="/assets/synced/logo_icon.png"
-                alt="Logo Resmi WISGO"
-                width={24}
-                height={24}
-                className="w-full h-full object-contain"
-                onError={(e) => {
-                  (e.target as HTMLImageElement).src = '/logo_icon.png';
+      {/* 1. MORPHING FLOATING CAPSULE HEADER DENGAN ANIMASI LOGO & PROGRESS */}
+      <header
+        className={`sticky top-0 z-40 transition-[padding] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          isHeaderScrolled ? 'pt-2.5 px-3 sm:px-5' : 'pt-0 px-0'
+        }`}
+      >
+        <div
+          className={`relative overflow-hidden mx-auto flex items-center justify-between gap-4 transition-[max-width,height,border-radius,background-color,box-shadow,border-color,padding] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            isHeaderScrolled
+              ? 'max-w-5xl h-[58px] px-4 sm:px-5 rounded-full bg-white/90 backdrop-blur-xl border border-[#234B24]/15 shadow-[0_14px_38px_rgba(35,75,36,0.12)]'
+              : 'max-w-full h-[74px] px-4 sm:px-8 rounded-none bg-[#F6F3EC]/85 backdrop-blur-md border-b border-[#234B24]/10 shadow-none'
+          }`}
+        >
+          <div className="w-full max-w-6xl mx-auto flex items-center justify-between gap-4">
+            <button
+              type="button"
+              onClick={scrollToTop}
+              className="group flex items-center gap-3 shrink-0 text-left rounded-full pr-2 py-1"
+            >
+              <div className="wisgo-logo-wrap">
+                <span className="wisgo-logo-halo" aria-hidden="true" />
+                <span className="wisgo-logo-ring" aria-hidden="true" />
+                <div
+                  className={`wisgo-logo-emblem rounded-full bg-[#F6F3EC] border border-[#234B24]/20 flex items-center justify-center p-1.5 shadow-sm transition-[width,height] duration-300 ${
+                    isHeaderScrolled ? 'w-9 h-9' : 'w-10 h-10'
+                  }`}
+                >
+                  <img
+                    src="/assets/synced/logo_icon.png"
+                    alt="Logo Resmi WISGO"
+                    width={26}
+                    height={26}
+                    className="w-full h-full object-contain"
+                    onError={(e) => {
+                      (e.target as HTMLImageElement).src = '/logo_icon.png';
+                    }}
+                  />
+                </div>
+              </div>
+              <div className="flex flex-col">
+                <span className="font-extrabold text-sm tracking-tight text-[#234B24] leading-none group-hover:text-[#193D22] group-hover:tracking-normal transition-[color,letter-spacing] duration-300">
+                  WISGO
+                </span>
+                <span className="text-[10px] font-bold text-[#B5892B] tracking-[0.14em] uppercase mt-0.5">
+                  SMART TOURISM
+                </span>
+              </div>
+            </button>
+
+            <nav
+              aria-label="Navigasi Utama WISGO"
+              className={`hidden md:flex items-center gap-1 p-1 rounded-full border text-xs font-semibold text-[#4A5248] transition-colors duration-300 ${
+                isHeaderScrolled
+                  ? 'bg-[#F6F3EC]/80 border-[#234B24]/10'
+                  : 'bg-white/70 border-[#234B24]/10 shadow-xs'
+              }`}
+            >
+              {navLinks.map((link) => {
+                const isActive = activeNavSection === link.id;
+                return (
+                  <a
+                    key={link.id}
+                    href={`#${link.id}`}
+                    aria-current={isActive ? 'location' : undefined}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      setActiveNavSection(link.id);
+                      scrollToSection(link.id);
+                    }}
+                    className={`px-3.5 py-1.5 rounded-full transition-all duration-300 ${
+                      isActive
+                        ? 'bg-[#234B24] text-white shadow-[0_4px_12px_rgba(35,75,36,0.25)]'
+                        : 'text-[#4A5248] hover:text-[#234B24] hover:bg-[#234B24]/5'
+                    }`}
+                  >
+                    {link.label}
+                  </a>
+                );
+              })}
+            </nav>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <ThemeToggleButton variant="header" />
+              <a
+                href="#unduh-aplikasi"
+                onClick={(e) => {
+                  e.preventDefault();
+                  scrollToSection('unduh-aplikasi');
                 }}
-              />
+                className="wisgo-btn-shine px-4 sm:px-5 py-2 rounded-full bg-[#234B24] hover:bg-[#193D22] hover:-translate-y-0.5 active:scale-[0.98] text-white text-xs font-bold shadow-[0_6px_18px_rgba(35,75,36,0.22)] transition-[background-color,transform,box-shadow] duration-200 inline-flex items-center gap-1.5"
+              >
+                <Download className="w-3.5 h-3.5 text-[#A7F3D0]" aria-hidden="true" />
+                <span>Unduh Aplikasi</span>
+              </a>
             </div>
-            <div className="flex flex-col">
-              <span className="font-extrabold text-sm tracking-tight text-[#234B24] leading-none">
-                WISGO
-              </span>
-              <span className="text-[10px] font-bold text-[#B5892B] tracking-widest uppercase mt-0.5">
-                SMART TOURISM
-              </span>
-            </div>
-          </button>
-
-          <nav
-            aria-label="Navigasi Utama WISGO"
-            className="hidden md:flex items-center gap-6 text-xs font-semibold text-[#4A5248]"
-          >
-            <a
-              href="#destinasi"
-              onClick={(e) => {
-                e.preventDefault();
-                scrollToSection('destinasi');
-              }}
-              className="hover:text-[#234B24] transition-colors"
-            >
-              Destinasi
-            </a>
-            <a
-              href="#aplikasi"
-              onClick={(e) => {
-                e.preventDefault();
-                scrollToSection('aplikasi');
-              }}
-              className="hover:text-[#234B24] transition-colors"
-            >
-              Aplikasi WISGO
-            </a>
-            <a
-              href="#tentang"
-              onClick={(e) => {
-                e.preventDefault();
-                scrollToSection('tentang');
-              }}
-              className="hover:text-[#234B24] transition-colors"
-            >
-              Fitur
-            </a>
-            <a
-              href="#trip-go"
-              onClick={(e) => {
-                e.preventDefault();
-                scrollToSection('trip-go');
-              }}
-              className="hover:text-[#234B24] transition-colors"
-            >
-              Trip Go
-            </a>
-            <a
-              href="#panduan"
-              onClick={(e) => {
-                e.preventDefault();
-                scrollToSection('panduan');
-              }}
-              className="hover:text-[#234B24] transition-colors"
-            >
-              Panduan
-            </a>
-            <a
-              href="#faq"
-              onClick={(e) => {
-                e.preventDefault();
-                scrollToSection('faq');
-              }}
-              className="hover:text-[#234B24] transition-colors"
-            >
-              FAQ
-            </a>
-          </nav>
-
-          <div className="flex items-center gap-2 shrink-0">
-            <a
-              href="#unduh-aplikasi"
-              onClick={(e) => {
-                e.preventDefault();
-                scrollToSection('unduh-aplikasi');
-              }}
-              className="px-4 sm:px-5 py-2 rounded-full bg-[#234B24] hover:bg-[#1B3B1C] text-white text-xs font-bold shadow-sm transition-colors inline-flex items-center gap-1.5"
-            >
-              <Download className="w-3.5 h-3.5 text-[#A7F3D0]" aria-hidden="true" />
-              <span>Unduh Aplikasi</span>
-            </a>
           </div>
+
+          {/* Reading progress hairline (forest → emerald → gold WISGO) */}
+          <div
+            aria-hidden="true"
+            style={{ transform: `scaleX(${scrollProgress})` }}
+            className="origin-left absolute bottom-0 inset-x-0 h-[2.5px] bg-gradient-to-r from-[#234B24] via-[#1E9E5A] to-[#B5892B] pointer-events-none transition-transform duration-150 ease-out"
+          />
         </div>
       </header>
 
       {/* 2. HERO SECTION — CARI WISATA + INTIP DESTINASI + AJAKAN APLIKASI */}
-      <section className="pt-10 pb-14 sm:pt-14 sm:pb-18 lg:pt-16 lg:pb-20">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6">
+      <section className="relative pt-10 pb-14 sm:pt-14 sm:pb-18 lg:pt-16 lg:pb-20 overflow-hidden">
+        {/* Ambient soft atmosphere strictly within WISGO forest & gold palette */}
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+          <div className="wisgo-ambient-orb absolute -top-24 -left-24 w-80 h-80 rounded-full bg-[#234B24]/10 blur-3xl" />
+          <div className="wisgo-ambient-orb absolute top-16 -right-24 w-96 h-96 rounded-full bg-[#B5892B]/10 blur-3xl" />
+        </div>
+
+        <div className="relative max-w-6xl mx-auto px-4 sm:px-6">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-start">
             {/* Kolom Kiri: Headline + Kotak Pencarian Wisata Cepat */}
             <div className="lg:col-span-7 space-y-6 pt-1 sm:pt-3">
-              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/85 border border-[#234B24]/10 text-[11px] font-bold tracking-wider uppercase text-[#234B24]">
-                <span className="w-2 h-2 rounded-full bg-[#1E9E5A]" />
+              <div
+                style={{ '--stagger': 0 } as React.CSSProperties}
+                className="wisgo-hero-stagger inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/90 border border-[#234B24]/15 shadow-xs text-[11px] font-bold tracking-wider uppercase text-[#234B24]"
+              >
+                <span className="relative flex h-2 w-2">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#1E9E5A] opacity-60" />
+                  <span className="relative inline-flex rounded-full h-2 w-2 bg-[#1E9E5A]" />
+                </span>
                 <span>Panduan &amp; Aplikasi Wisata Cerdas Nusantara</span>
               </div>
 
-              <h1 className="font-serif text-4xl sm:text-5xl lg:text-[52px] font-bold tracking-tight text-[#1E3B1F] leading-[1.12] text-balance">
+              <h1
+                style={{ '--stagger': 1 } as React.CSSProperties}
+                className="wisgo-hero-stagger text-4xl sm:text-5xl lg:text-[52px] font-extrabold tracking-[-0.03em] text-[#1E3B1F] leading-[1.08] text-balance"
+              >
                 Jelajahi Nusantara Lebih Cerdas Bersama{' '}
-                <span className="italic text-[#B5892B]">WISGO</span>
+                <span className="wisgo-gold-text">WISGO</span>
               </h1>
 
-              <p className="text-sm sm:text-[15px] text-[#4A5248] leading-relaxed max-w-xl">
+              <p
+                style={{ '--stagger': 2 } as React.CSSProperties}
+                className="wisgo-hero-stagger text-sm sm:text-[15px] text-[#4A5248] leading-relaxed max-w-xl"
+              >
                 Intip destinasi impian lengkap dengan info akses kendaraan, kondisi sinyal, dan
-                cuaca lapangan. Penasaran lebih jauh? Buka <strong>Peta Offline</strong>,{' '}
-                <strong>Panorama 360°</strong>, <strong>Paspor Digital</strong>, hingga{' '}
-                <strong>Trip Go ber-Escrow</strong> langsung di Aplikasi WISGO.
+                cuaca lapangan. Penasaran lebih jauh? Buka <strong className="text-[#1E3B1F]">Peta Offline</strong>,{' '}
+                <strong className="text-[#1E3B1F]">Panorama 360°</strong>, <strong className="text-[#1E3B1F]">Paspor Digital</strong>, hingga{' '}
+                <strong className="text-[#1E3B1F]">Trip Go ber-Escrow</strong> langsung di Aplikasi WISGO.
               </p>
 
-              {/* Pencarian Wisata Cepat (Langsung Pancing Eksplorasi di Web) */}
+              {/* Pencarian Wisata Cepat */}
               <form
                 onSubmit={handleHeroSearchSubmit}
-                className="max-w-xl bg-white rounded-full p-1.5 border border-[#234B24]/15 shadow-[0_6px_24px_rgba(35,75,36,0.08)] flex items-center gap-2"
+                style={{ '--stagger': 3 } as React.CSSProperties}
+                className="wisgo-hero-stagger max-w-xl bg-white rounded-full p-1.5 border border-[#234B24]/15 shadow-[0_10px_30px_rgba(35,75,36,0.08)] focus-within:border-[#234B24]/45 focus-within:shadow-[0_12px_34px_rgba(35,75,36,0.14)] transition-[border-color,box-shadow] flex items-center gap-2"
               >
                 <div className="flex-1 flex items-center gap-2.5 pl-3.5 min-w-0">
                   <Search className="w-4 h-4 text-[#5A655A] shrink-0" aria-hidden="true" />
@@ -636,7 +753,7 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({ destinatio
                 </div>
                 <button
                   type="submit"
-                  className="px-5 py-2.5 rounded-full bg-[#234B24] hover:bg-[#1B3B1C] text-white text-xs font-extrabold transition-colors shrink-0 inline-flex items-center gap-1.5"
+                  className="wisgo-btn-shine px-5 py-2.5 rounded-full bg-[#234B24] hover:bg-[#193D22] active:scale-[0.98] text-white text-xs font-bold transition-[background-color,transform] shrink-0 inline-flex items-center gap-1.5"
                 >
                   <span>Cari Wisata</span>
                   <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
@@ -644,14 +761,17 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({ destinatio
               </form>
 
               {/* Baris Tombol Aksi */}
-              <div className="flex flex-wrap items-center gap-3">
+              <div
+                style={{ '--stagger': 4 } as React.CSSProperties}
+                className="wisgo-hero-stagger flex flex-wrap items-center gap-3"
+              >
                 <a
                   href="#destinasi"
                   onClick={(e) => {
                     e.preventDefault();
                     scrollToSection('destinasi');
                   }}
-                  className="px-5 py-2.5 rounded-full bg-white hover:bg-[#F6F3EC] text-[#234B24] border border-[#234B24]/15 text-xs font-bold shadow-sm transition-colors inline-flex items-center gap-2"
+                  className="px-5 py-2.5 rounded-full bg-white hover:bg-[#F6F3EC] text-[#234B24] border border-[#234B24]/15 text-xs font-bold shadow-xs transition-colors inline-flex items-center gap-2"
                 >
                   <Compass className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Intip Destinasi Populer</span>
@@ -662,7 +782,7 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({ destinatio
                     e.preventDefault();
                     scrollToSection('aplikasi');
                   }}
-                  className="px-5 py-2.5 rounded-full bg-[#F26B4B]/10 hover:bg-[#F26B4B]/18 text-[#C2410C] text-xs font-extrabold transition-colors inline-flex items-center gap-2"
+                  className="px-5 py-2.5 rounded-full bg-[#F26B4B]/15 hover:bg-[#F26B4B]/20 text-[#C2410C] text-xs font-bold transition-colors inline-flex items-center gap-2"
                 >
                   <Smartphone className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Lihat Tampilan Aplikasi</span>
@@ -670,8 +790,11 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({ destinatio
               </div>
 
               {/* 4 Kartu Statistik Ringkas */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
-                <div className="bg-white/95 rounded-2xl p-4 border border-[#234B24]/8 shadow-[0_4px_20px_rgba(35,75,36,0.04)]">
+              <div
+                style={{ '--stagger': 5 } as React.CSSProperties}
+                className="wisgo-hero-stagger grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2"
+              >
+                <div className="wisgo-card-interactive bg-white/95 rounded-2xl p-4 border border-[#234B24]/10 shadow-[0_4px_20px_rgba(35,75,36,0.04)]">
                   <div className="text-2xl font-extrabold text-[#234B24] leading-none tabular-nums">
                     {publicDestinations.length}+
                   </div>
@@ -683,7 +806,7 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({ destinatio
                   </div>
                 </div>
 
-                <div className="bg-white/95 rounded-2xl p-4 border border-[#234B24]/8 shadow-[0_4px_20px_rgba(35,75,36,0.04)]">
+                <div className="wisgo-card-interactive bg-white/95 rounded-2xl p-4 border border-[#234B24]/10 shadow-[0_4px_20px_rgba(35,75,36,0.04)]">
                   <div className="text-2xl font-extrabold text-[#234B24] leading-none tabular-nums">
                     360°
                   </div>
@@ -695,7 +818,7 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({ destinatio
                   </div>
                 </div>
 
-                <div className="bg-white/95 rounded-2xl p-4 border border-[#234B24]/8 shadow-[0_4px_20px_rgba(35,75,36,0.04)]">
+                <div className="wisgo-card-interactive bg-white/95 rounded-2xl p-4 border border-[#234B24]/10 shadow-[0_4px_20px_rgba(35,75,36,0.04)]">
                   <div className="text-2xl font-extrabold text-[#234B24] leading-none tabular-nums">
                     5+3
                   </div>
@@ -707,7 +830,7 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({ destinatio
                   </div>
                 </div>
 
-                <div className="bg-white/95 rounded-2xl p-4 border border-[#234B24]/8 shadow-[0_4px_20px_rgba(35,75,36,0.04)]">
+                <div className="wisgo-card-interactive bg-white/95 rounded-2xl p-4 border border-[#234B24]/10 shadow-[0_4px_20px_rgba(35,75,36,0.04)]">
                   <div className="text-2xl font-extrabold text-[#B5892B] leading-none tabular-nums">
                     112
                   </div>
@@ -722,25 +845,52 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({ destinatio
             </div>
 
             {/* Kolom Kanan: Kartu Showcase Destinasi Interaktif */}
-            <div className="lg:col-span-5 space-y-3">
-              <div className="bg-white rounded-3xl overflow-hidden border border-[#234B24]/10 shadow-[0_14px_40px_rgba(35,75,36,0.08)]">
-                <div className="relative h-56 w-full overflow-hidden">
+            <div
+              style={{ '--stagger': 2 } as React.CSSProperties}
+              className="wisgo-hero-stagger lg:col-span-5 space-y-3"
+              onMouseEnter={() => setIsSpotlightHovered(true)}
+              onMouseLeave={() => setIsSpotlightHovered(false)}
+              onFocusCapture={() => setIsSpotlightHovered(true)}
+              onBlurCapture={() => setIsSpotlightHovered(false)}
+            >
+              <div className="bg-white rounded-3xl overflow-hidden border border-[#234B24]/10 shadow-[0_18px_46px_rgba(35,75,36,0.1)]">
+                <div className="group relative h-56 w-full overflow-hidden bg-[#1B3B1C]">
                   <img
+                    key={activeSpotlight.id}
                     src={activeSpotlight.image}
                     alt={activeSpotlight.name}
                     width={640}
                     height={360}
                     fetchPriority="high"
-                    className="w-full h-full object-cover transition-opacity duration-300"
+                    className="wisgo-page-enter w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-[#163017]/90 via-[#163017]/20 to-transparent" />
                   <div className="absolute top-4 left-4 right-4 flex items-center justify-between gap-2">
                     <span className="px-3 py-1 rounded-full text-[11px] font-bold bg-[#234B24]/90 text-white backdrop-blur-sm">
                       Terverifikasi Resmi
                     </span>
-                    <span className="px-3 py-1 rounded-full text-[11px] font-extrabold bg-white/95 text-[#234B24] shadow-sm">
-                      {activeSpotlight.category}
-                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <span className="px-3 py-1 rounded-full text-[11px] font-bold bg-white/95 text-[#234B24] shadow-sm">
+                        {activeSpotlight.category}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setIsSpotlightPaused((prev) => !prev)}
+                        aria-label={
+                          isSpotlightPaused
+                            ? 'Putar pergantian destinasi unggulan otomatis'
+                            : 'Jeda pergantian destinasi unggulan otomatis'
+                        }
+                        title={isSpotlightPaused ? 'Putar slide' : 'Jeda slide'}
+                        className="w-7 h-7 rounded-full bg-black/40 hover:bg-black/60 backdrop-blur-sm text-white flex items-center justify-center transition-colors"
+                      >
+                        {isSpotlightPaused ? (
+                          <Play className="w-3 h-3" aria-hidden="true" />
+                        ) : (
+                          <Pause className="w-3 h-3" aria-hidden="true" />
+                        )}
+                      </button>
+                    </div>
                   </div>
                   <div className="absolute bottom-4 left-5 right-5 text-white">
                     <h2 className="text-lg font-extrabold leading-tight">
@@ -806,7 +956,7 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({ destinatio
                   <button
                     type="button"
                     onClick={() => setSelectedTeaser(activeSpotlight)}
-                    className="w-full py-3 rounded-full bg-[#234B24] hover:bg-[#1B3B1C] text-white text-xs font-extrabold shadow-sm transition-colors flex items-center justify-center gap-2"
+                    className="wisgo-btn-shine w-full py-3 rounded-full bg-[#234B24] hover:bg-[#193D22] text-white text-xs font-extrabold shadow-sm transition-colors flex items-center justify-center gap-2"
                   >
                     <Compass className="w-3.5 h-3.5 text-[#A7F3D0]" aria-hidden="true" />
                     <span>Intip Detail &amp; Fitur Destinasi</span>
@@ -822,11 +972,11 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({ destinatio
       {/* 3. GALERI DESTINASI INTERAKTIF (TEASER: CARI, FILTER, KLIK UNTUK INTIP → UNDUH APP) */}
       <section id="destinasi" className="py-16 sm:py-20 bg-white/60 border-y border-[#234B24]/10">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 space-y-8">
-          <div className="max-w-2xl mx-auto text-center space-y-3">
+          <div data-reveal="" className="max-w-2xl mx-auto text-center space-y-3">
             <span className="text-[11px] font-extrabold tracking-widest uppercase text-[#B5892B] block">
               Eksplorasi Destinasi Pilihan
             </span>
-            <h2 className="font-serif text-3xl sm:text-4xl font-bold tracking-tight text-[#1E3B1F] text-balance">
+            <h2 className="text-3xl sm:text-4xl font-extrabold tracking-[-0.025em] text-[#1E3B1F] text-balance">
               Intip Destinasi Wisata, Cek Medannya Sebelum Berangkat
             </h2>
             <p className="text-xs sm:text-sm text-[#5A655A] leading-relaxed">
@@ -892,10 +1042,10 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({ destinatio
                       setSelectedCategory(cat.name);
                       setShowAllTeasers(false);
                     }}
-                    className={`inline-flex items-center gap-2 px-4 py-2 rounded-full border text-xs font-bold transition-colors ${
+                    className={`inline-flex items-center gap-2 px-4 py-2 rounded-full border text-xs font-bold transition-all duration-200 ${
                       isSelected
                         ? 'bg-[#234B24] text-white border-[#234B24] shadow-xs'
-                        : 'bg-white text-[#1E3B1F] border-[#234B24]/12 hover:border-[#234B24]/35'
+                        : 'bg-white text-[#1E3B1F] border-[#234B24]/15 hover:border-[#234B24]/35 hover:-translate-y-0.5'
                     }`}
                   >
                     <img
@@ -934,12 +1084,14 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({ destinatio
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-              {visibleTeasers.map((spot) => (
+              {visibleTeasers.map((spot, idx) => (
                 <button
                   key={spot.id}
                   type="button"
+                  data-reveal=""
+                  style={{ '--reveal-delay': idx % 4 } as React.CSSProperties}
                   onClick={() => setSelectedTeaser(spot)}
-                  className="group text-left bg-white rounded-3xl overflow-hidden border border-[#234B24]/10 shadow-[0_8px_28px_rgba(35,75,36,0.06)] hover:shadow-[0_14px_36px_rgba(35,75,36,0.12)] transition-shadow flex flex-col"
+                  className="wisgo-card-interactive group text-left bg-white rounded-3xl overflow-hidden border border-[#234B24]/10 shadow-[0_8px_28px_rgba(35,75,36,0.06)] hover:shadow-[0_16px_40px_rgba(35,75,36,0.13)] flex flex-col"
                 >
                   <div className="relative h-44 w-full overflow-hidden bg-[#1B3B1C]">
                     <img
@@ -1006,7 +1158,10 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({ destinatio
           )}
 
           {/* Banner Pancingan Sisa Destinasi + Fitur Eksklusif Aplikasi */}
-          <div className="rounded-3xl bg-white border border-[#234B24]/12 p-5 sm:p-6 shadow-[0_8px_28px_rgba(35,75,36,0.06)] flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div
+            data-reveal=""
+            className="rounded-3xl bg-white border border-[#234B24]/15 p-5 sm:p-6 shadow-[0_8px_28px_rgba(35,75,36,0.06)] flex flex-col md:flex-row md:items-center justify-between gap-4"
+          >
             <div className="flex items-start gap-3.5 min-w-0">
               <div className="w-11 h-11 rounded-2xl bg-[#EEF4EE] text-[#234B24] flex items-center justify-center shrink-0">
                 <Lock className="w-5 h-5" aria-hidden="true" />
@@ -1042,11 +1197,11 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({ destinatio
       {/* 4. SHOWCASE APLIKASI WISATAWAN (INTERAKTIF 1:1 + KARTU UNDUH) */}
       <section id="aplikasi" className="py-16 sm:py-20">
         <div className="max-w-6xl mx-auto px-4 sm:px-6">
-          <div className="max-w-2xl mx-auto text-center space-y-3 mb-12">
+          <div data-reveal="" className="max-w-2xl mx-auto text-center space-y-3 mb-12">
             <span className="text-[11px] font-extrabold tracking-widest uppercase text-[#B5892B] block">
               Aplikasi Wisatawan WISGO
             </span>
-            <h2 className="font-serif text-3xl sm:text-4xl font-bold tracking-tight text-[#1E3B1F] text-balance">
+            <h2 className="text-3xl sm:text-4xl font-extrabold tracking-[-0.025em] text-[#1E3B1F] text-balance">
               Teman Perjalanan Lengkap di Genggamanmu
             </h2>
             <p className="text-xs sm:text-sm text-[#5A655A] leading-relaxed">
@@ -1057,29 +1212,33 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({ destinatio
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
             {/* Kiri: Pratinjau Layar Aplikasi Mobile WISGO (1:1 dengan Flutter Mobile) */}
-            <div className="lg:col-span-5 flex flex-col items-center">
-              <MobileAppMockup
-                activeScreen={activeAppScreen}
-                onChangeScreen={setActiveAppScreen}
-                destinationCount={publicDestinations.length || 28}
-              />
+            <div data-reveal="left" className="lg:col-span-5 flex flex-col items-center">
+              <div className="wisgo-float-gentle">
+                <MobileAppMockup
+                  activeScreen={activeAppScreen}
+                  onChangeScreen={setActiveAppScreen}
+                  destinationCount={publicDestinations.length || 28}
+                />
+              </div>
             </div>
 
             {/* Kanan: 6 Keunggulan Aplikasi Wisatawan + CTA Download */}
             <div className="lg:col-span-7 space-y-6">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                {APP_HIGHLIGHTS.map((item) => {
+                {APP_HIGHLIGHTS.map((item, idx) => {
                   const IconComp = item.icon;
                   const isActiveCard = item.matchScreens.includes(activeAppScreen);
                   return (
                     <button
                       key={item.title}
                       type="button"
+                      data-reveal=""
+                      style={{ '--reveal-delay': idx } as React.CSSProperties}
                       onClick={() => setActiveAppScreen(item.targetScreen)}
-                      className={`text-left p-4 rounded-2xl border transition-[background-color,border-color,box-shadow] space-y-2 ${
+                      className={`text-left p-4 rounded-2xl border transition-[background-color,border-color,box-shadow,transform] duration-300 space-y-2 ${
                         isActiveCard
                           ? 'bg-[#EEF4EE]/60 border-[#234B24] shadow-[0_8px_24px_rgba(35,75,36,0.12)] ring-1 ring-[#234B24]/20'
-                          : 'bg-white border-[#234B24]/8 shadow-[0_4px_18px_rgba(35,75,36,0.04)] hover:border-[#234B24]/35 hover:-translate-y-0.5'
+                          : 'bg-white border-[#234B24]/10 shadow-[0_4px_18px_rgba(35,75,36,0.04)] hover:border-[#234B24]/35 hover:-translate-y-0.5'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2">
@@ -1170,11 +1329,11 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({ destinatio
       {/* 5. FITUR INTI APLIKASI WISGO (Grid 3x2) */}
       <section id="tentang" className="py-14 sm:py-16">
         <div className="max-w-6xl mx-auto px-4 sm:px-6">
-          <div className="max-w-2xl mx-auto text-center space-y-3 mb-12">
+          <div data-reveal="" className="max-w-2xl mx-auto text-center space-y-3 mb-12">
             <span className="text-[11px] font-extrabold tracking-widest uppercase text-[#B5892B] block">
               Kenapa Memilih WISGO?
             </span>
-            <h2 className="font-serif text-3xl sm:text-4xl font-bold tracking-tight text-[#1E3B1F] text-balance">
+            <h2 className="text-3xl sm:text-4xl font-extrabold tracking-[-0.025em] text-[#1E3B1F] text-balance">
               Semua Kebutuhan Perjalanan dalam Satu Aplikasi
             </h2>
             <p className="text-xs sm:text-sm text-[#5A655A] leading-relaxed">
@@ -1184,10 +1343,12 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({ destinatio
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {CORE_FEATURES.map((feature) => (
+            {CORE_FEATURES.map((feature, idx) => (
               <div
                 key={feature.title}
-                className="bg-white rounded-2xl p-7 border border-[#234B24]/8 shadow-[0_6px_24px_rgba(35,75,36,0.05)] hover:shadow-[0_12px_32px_rgba(35,75,36,0.09)] transition-shadow space-y-4"
+                data-reveal=""
+                style={{ '--reveal-delay': idx % 3 } as React.CSSProperties}
+                className="wisgo-card-interactive bg-white rounded-2xl p-7 border border-[#234B24]/10 shadow-[0_6px_24px_rgba(35,75,36,0.05)] hover:shadow-[0_14px_34px_rgba(35,75,36,0.1)] space-y-4"
               >
                 <div
                   className={`w-11 h-11 rounded-xl ${feature.tint} p-2 flex items-center justify-center shrink-0`}
@@ -1217,11 +1378,11 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({ destinatio
       {/* 6. SOROTAN LAYANAN: TRIP GO TERVERIFIKASI + TEASER JADWAL POPULER */}
       <section id="trip-go" className="py-14 sm:py-16">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 space-y-8">
-          <div className="max-w-2xl mx-auto text-center space-y-2.5">
+          <div data-reveal="" className="max-w-2xl mx-auto text-center space-y-2.5">
             <span className="text-[11px] font-extrabold tracking-widest uppercase text-[#B5892B] block">
               Layanan Open Trip Resmi
             </span>
-            <h2 className="font-serif text-2xl sm:text-3xl font-bold text-[#1E3B1F] text-balance">
+            <h2 className="text-2xl sm:text-3xl font-extrabold tracking-[-0.025em] text-[#1E3B1F] text-balance">
               Trip Go Aman dengan KYC, Escrow &amp; Kontak Darurat
             </h2>
             <p className="text-xs sm:text-sm text-[#5A655A] leading-relaxed">
@@ -1232,10 +1393,12 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({ destinatio
 
           {/* 3 Kartu Cuplikan Jadwal Trip Go Populer (Teaser Read-Only) */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-            {TRIP_GO_TEASERS.map((trip) => (
+            {TRIP_GO_TEASERS.map((trip, idx) => (
               <div
                 key={trip.id}
-                className="bg-white rounded-3xl overflow-hidden border border-[#234B24]/10 shadow-[0_6px_24px_rgba(35,75,36,0.06)] flex flex-col justify-between"
+                data-reveal=""
+                style={{ '--reveal-delay': idx } as React.CSSProperties}
+                className="wisgo-card-interactive group bg-white rounded-3xl overflow-hidden border border-[#234B24]/10 shadow-[0_6px_24px_rgba(35,75,36,0.06)] hover:shadow-[0_16px_38px_rgba(35,75,36,0.12)] flex flex-col justify-between"
               >
                 <div>
                   <div className="relative h-40 overflow-hidden bg-[#1B3B1C]">
@@ -1245,7 +1408,7 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({ destinatio
                       width={480}
                       height={240}
                       loading="lazy"
-                      className="w-full h-full object-cover"
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                     />
                     <div className="absolute inset-0 bg-gradient-to-t from-[#163017]/80 via-transparent to-transparent" />
                     <span className="absolute top-3 left-3 px-2.5 py-0.5 rounded-full bg-[#234B24]/90 text-[#A7F3D0] text-[10px] font-extrabold">
@@ -1271,7 +1434,7 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({ destinatio
                     </div>
                   </div>
                 </div>
-                <div className="px-5 pb-5 pt-2 border-t border-[#234B24]/8 flex items-center justify-between gap-2">
+                <div className="px-5 pb-5 pt-2 border-t border-[#234B24]/10 flex items-center justify-between gap-2">
                   <span className="text-xs font-extrabold text-[#234B24] tabular-nums">
                     {trip.priceLabel}
                   </span>
@@ -1293,7 +1456,11 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({ destinatio
 
           {/* 3 Pilar Perlindungan Trip Go */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            <div className="bg-white rounded-2xl p-7 border border-[#234B24]/8 shadow-[0_6px_24px_rgba(35,75,36,0.05)] space-y-4">
+            <div
+              data-reveal=""
+              style={{ '--reveal-delay': 0 } as React.CSSProperties}
+              className="wisgo-card-interactive bg-white rounded-2xl p-7 border border-[#234B24]/10 shadow-[0_6px_24px_rgba(35,75,36,0.05)] space-y-4"
+            >
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-xl bg-[#EEF4EE] text-[#234B24] flex items-center justify-center shrink-0">
                   <ShieldCheck className="w-5 h-5" aria-hidden="true" />
@@ -1314,7 +1481,11 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({ destinatio
               </p>
             </div>
 
-            <div className="bg-white rounded-2xl p-7 border border-[#234B24]/8 shadow-[0_6px_24px_rgba(35,75,36,0.05)] space-y-4">
+            <div
+              data-reveal=""
+              style={{ '--reveal-delay': 1 } as React.CSSProperties}
+              className="wisgo-card-interactive bg-white rounded-2xl p-7 border border-[#234B24]/10 shadow-[0_6px_24px_rgba(35,75,36,0.05)] space-y-4"
+            >
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-xl bg-[#F8F3E6] text-[#B5892B] flex items-center justify-center shrink-0">
                   <Ticket className="w-5 h-5" aria-hidden="true" />
@@ -1334,7 +1505,11 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({ destinatio
               </p>
             </div>
 
-            <div className="bg-white rounded-2xl p-7 border border-[#234B24]/8 shadow-[0_6px_24px_rgba(35,75,36,0.05)] space-y-4">
+            <div
+              data-reveal=""
+              style={{ '--reveal-delay': 2 } as React.CSSProperties}
+              className="wisgo-card-interactive bg-white rounded-2xl p-7 border border-[#234B24]/10 shadow-[0_6px_24px_rgba(35,75,36,0.05)] space-y-4"
+            >
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-xl bg-[#FBF0EC] text-[#D95637] flex items-center justify-center shrink-0">
                   <PhoneCall className="w-5 h-5" aria-hidden="true" />
@@ -1360,11 +1535,11 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({ destinatio
       {/* 7. PANDUAN PENGGUNAAN WISGO (WISATAWAN & KONTRIBUTOR) */}
       <section id="panduan" className="py-14 sm:py-16">
         <div className="max-w-6xl mx-auto px-4 sm:px-6">
-          <div className="max-w-2xl mx-auto text-center space-y-3 mb-8">
+          <div data-reveal="" className="max-w-2xl mx-auto text-center space-y-3 mb-8">
             <span className="text-[11px] font-extrabold tracking-widest uppercase text-[#B5892B] block">
               Panduan Penggunaan
             </span>
-            <h2 className="font-serif text-2xl sm:text-3xl font-bold text-[#1E3B1F] text-balance">
+            <h2 className="text-2xl sm:text-3xl font-extrabold tracking-[-0.025em] text-[#1E3B1F] text-balance">
               Langkah Cepat Mulai Petualanganmu
             </h2>
             <p className="text-xs sm:text-sm text-[#5A655A] leading-relaxed">
@@ -1401,10 +1576,12 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({ destinatio
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-            {GUIDE_STEPS[guideTab].map((item) => (
+            {GUIDE_STEPS[guideTab].map((item, idx) => (
               <div
-                key={item.step}
-                className="bg-white rounded-2xl p-6 border border-[#234B24]/8 shadow-[0_6px_24px_rgba(35,75,36,0.05)] flex flex-col justify-between space-y-4"
+                key={`${guideTab}-${item.step}`}
+                data-reveal=""
+                style={{ '--reveal-delay': idx } as React.CSSProperties}
+                className="wisgo-card-interactive bg-white rounded-2xl p-6 border border-[#234B24]/10 shadow-[0_6px_24px_rgba(35,75,36,0.05)] flex flex-col justify-between space-y-4"
               >
                 <div className="space-y-3">
                   <span className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-[#EEF4EE] text-xs font-extrabold text-[#234B24]">
@@ -1423,47 +1600,42 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({ destinatio
         </div>
       </section>
 
-      {/* 8. FAQ ACCORDION */}
-      <section id="faq" className="py-14 sm:py-16">
+      {/* 8. FAQ ACCORDION (Native <details> Smooth Slide) */}
+      <section id="faq" aria-labelledby="landing-faq-heading" className="py-14 sm:py-16">
         <div className="max-w-3xl mx-auto px-4 sm:px-6">
-          <div className="text-center space-y-2.5 mb-10">
+          <div data-reveal="" className="text-center space-y-2.5 mb-10">
             <span className="text-[11px] font-extrabold tracking-widest uppercase text-[#B5892B] block">
               Pertanyaan Umum
             </span>
-            <h2 className="font-serif text-2xl sm:text-3xl font-bold text-[#1E3B1F] text-balance">
+            <h2
+              id="landing-faq-heading"
+              className="text-2xl sm:text-3xl font-extrabold tracking-[-0.025em] text-[#1E3B1F] text-balance"
+            >
               Pertanyaan yang Sering Diajukan
             </h2>
           </div>
 
           <div className="space-y-3">
-            {FAQ_ITEMS.map((item, idx) => {
-              const isOpen = openFaqIdx === idx;
-              return (
-                <div
-                  key={item.question}
-                  className="bg-white rounded-2xl border border-[#234B24]/8 shadow-[0_4px_16px_rgba(35,75,36,0.04)] overflow-hidden transition-shadow"
-                >
-                  <button
-                    type="button"
-                    onClick={() => setOpenFaqIdx(isOpen ? null : idx)}
-                    aria-expanded={isOpen}
-                    className="w-full px-6 py-4 text-left flex items-center justify-between gap-4 text-xs sm:text-sm font-bold text-[#1E3B1F] hover:bg-[#F6F3EC]/40 transition-colors"
-                  >
-                    <span>{item.question}</span>
-                    {isOpen ? (
-                      <Minus className="w-4 h-4 text-[#B5892B] shrink-0" aria-hidden="true" />
-                    ) : (
-                      <Plus className="w-4 h-4 text-[#B5892B] shrink-0" aria-hidden="true" />
-                    )}
-                  </button>
-                  {isOpen && (
-                    <div className="px-6 pb-5 pt-1 text-xs text-[#4A5248] leading-relaxed border-t border-[#234B24]/5">
-                      {item.answer}
-                    </div>
-                  )}
+            {FAQ_ITEMS.map((item, idx) => (
+              <details
+                key={item.question}
+                open={idx === 0}
+                data-reveal=""
+                style={{ '--reveal-delay': idx } as React.CSSProperties}
+                className="wisgo-faq-item bg-white rounded-2xl border border-[#234B24]/10 shadow-[0_4px_16px_rgba(35,75,36,0.04)] hover:border-[#234B24]/25 transition-colors overflow-hidden"
+              >
+                <summary className="px-6 py-4 flex items-center justify-between gap-4 text-xs sm:text-sm font-bold text-[#1E3B1F] hover:bg-[#F6F3EC]/50 transition-colors select-none">
+                  <span>{item.question}</span>
+                  <Plus
+                    className="wisgo-faq-icon w-4 h-4 text-[#B5892B] shrink-0"
+                    aria-hidden="true"
+                  />
+                </summary>
+                <div className="px-6 pb-5 pt-2 text-xs text-[#4A5248] leading-relaxed border-t border-[#234B24]/10">
+                  {item.answer}
                 </div>
-              );
-            })}
+              </details>
+            ))}
           </div>
         </div>
       </section>
@@ -1471,12 +1643,15 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({ destinatio
       {/* 9. DARK FOREST GREEN CTA BANNER + FOOTER (100% WISATAWAN — 0 LINK ADMIN) */}
       <section className="pt-6 pb-12 sm:pb-16">
         <div className="max-w-5xl mx-auto px-4 sm:px-6">
-          <div className="rounded-3xl bg-gradient-to-r from-[#1A381B] via-[#234B24] to-[#2B592C] text-white px-6 py-12 sm:px-12 sm:py-14 text-center space-y-4 shadow-[0_14px_36px_rgba(35,75,36,0.18)]">
+          <div
+            data-reveal=""
+            className="rounded-3xl bg-gradient-to-r from-[#1A381B] via-[#234B24] to-[#2B592C] text-white px-6 py-12 sm:px-12 sm:py-14 text-center space-y-4 shadow-[0_18px_44px_rgba(35,75,36,0.2)]"
+          >
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 text-[#A7F3D0] text-[10px] font-extrabold uppercase tracking-wider">
               <Sparkles className="w-3 h-3" aria-hidden="true" />
               <span>Gratis untuk Wisatawan</span>
             </span>
-            <h2 className="font-serif text-2xl sm:text-3xl font-bold tracking-tight text-white text-balance">
+            <h2 className="text-2xl sm:text-3xl font-extrabold tracking-[-0.025em] text-white text-balance">
               Sudah Ketemu Tujuan Liburanmu? Lanjutkan di Aplikasi WISGO
             </h2>
             <p className="text-xs sm:text-sm text-white/80 max-w-xl mx-auto leading-relaxed">
@@ -1487,7 +1662,7 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({ destinatio
               <button
                 type="button"
                 onClick={() => handleRequestDownloadApp()}
-                className="px-6 py-3 rounded-full bg-[#F26B4B] hover:bg-[#D95637] text-white text-xs font-extrabold shadow-sm transition-colors inline-flex items-center gap-2"
+                className="wisgo-btn-shine px-6 py-3 rounded-full bg-[#F26B4B] hover:bg-[#D95637] hover:-translate-y-0.5 text-white text-xs font-extrabold shadow-sm transition-[background-color,transform] inline-flex items-center gap-2"
               >
                 <Download className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Unduh Aplikasi WISGO</span>
@@ -1572,12 +1747,18 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({ destinatio
         </div>
       </section>
 
-      {/* Tombol Floating Kembali ke Atas */}
+      {/* Tombol Floating Kembali ke Atas (muncul halus saat scroll) */}
       <button
         type="button"
         onClick={scrollToTop}
         aria-label="Kembali ke atas"
-        className="fixed bottom-5 right-5 z-30 w-10 h-10 rounded-full bg-[#234B24] hover:bg-[#1B3B1C] text-white shadow-lg flex items-center justify-center transition-colors"
+        tabIndex={showBackToTop ? 0 : -1}
+        aria-hidden={!showBackToTop}
+        className={`fixed bottom-5 right-5 z-30 w-11 h-11 rounded-full bg-[#234B24] hover:bg-[#1B3B1C] text-white shadow-[0_8px_24px_rgba(35,75,36,0.28)] flex items-center justify-center transition-[opacity,transform,background-color] duration-300 ${
+          showBackToTop
+            ? 'opacity-100 translate-y-0 pointer-events-auto'
+            : 'opacity-0 translate-y-3 pointer-events-none'
+        }`}
       >
         <ArrowUp className="w-4 h-4" aria-hidden="true" />
       </button>

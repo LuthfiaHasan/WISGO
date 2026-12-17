@@ -139,22 +139,40 @@ export async function fetchDisparAnalyticsSummaryWithBridge(): Promise<{
       const densityByName = new Map(
         densityItems.map((item) => [item.regency_name.toLowerCase().trim(), item])
       );
+      const topDestItems = Array.isArray(payload.top_destinations)
+        ? payload.top_destinations
+        : [];
+      const topDestByRegency = new Map<string, string>();
+      topDestItems.forEach((td) => {
+        const regKey = (td.regency || '').toLowerCase().trim();
+        if (regKey && td.destination_name && !topDestByRegency.has(regKey)) {
+          topDestByRegency.set(regKey, td.destination_name);
+        }
+      });
+
       const mergedHeatmap: RegencyHeatmapData[] = baseline.map((row) => {
-        const hit =
-          densityByName.get(row.name.toLowerCase().trim()) ||
-          densityByName.get(row.name.replace(/^(Kab\.|Kota)\s+/i, '').toLowerCase().trim());
-        if (!hit) return row;
-        const occ = (hit.occupancy || '').toLowerCase();
-        const crowdStatus: RegencyHeatmapData['crowd_status'] =
-          occ === 'tinggi' || occ === 'overload'
-            ? 'Ramai'
-            : occ === 'sedang'
-              ? 'Sedang'
-              : 'Sepi';
+        const fullKey = row.name.toLowerCase().trim();
+        const shortKey = row.name.replace(/^(Kab\.|Kota)\s+/i, '').toLowerCase().trim();
+        const hit = densityByName.get(fullKey) || densityByName.get(shortKey);
+        const liveTopDest = topDestByRegency.get(fullKey) || topDestByRegency.get(shortKey);
+        if (!hit && !liveTopDest) return row;
+        const occ = (hit?.occupancy || '').toLowerCase();
+        const crowdStatus: RegencyHeatmapData['crowd_status'] = hit
+          ? occ === 'overload'
+            ? 'Overload'
+            : occ === 'tinggi' || occ === 'ramai'
+              ? 'Ramai'
+              : occ === 'sedang'
+                ? 'Sedang'
+                : 'Sepi'
+          : row.crowd_status;
         return {
           ...row,
-          visitor_count_week: Math.max(0, Number(hit.active_guests ?? row.visitor_count_week) || 0),
+          visitor_count_week: hit
+            ? Math.max(0, Number(hit.active_guests ?? row.visitor_count_week) || 0)
+            : row.visitor_count_week,
           crowd_status: crowdStatus,
+          top_destination: liveTopDest || row.top_destination,
         };
       });
       return {
@@ -164,9 +182,7 @@ export async function fetchDisparAnalyticsSummaryWithBridge(): Promise<{
           total_escrow_turnover: Number(payload.total_escrow_turnover ?? 0) || 0,
           total_umkm_partners: Number(payload.total_umkm_partners ?? 0) || 0,
           regency_density_heatmap: densityItems,
-          top_destinations: Array.isArray(payload.top_destinations)
-            ? payload.top_destinations
-            : [],
+          top_destinations: topDestItems,
         },
         heatmap: mergedHeatmap,
         syncedRemote: true,

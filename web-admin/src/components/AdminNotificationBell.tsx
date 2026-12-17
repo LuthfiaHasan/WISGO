@@ -118,7 +118,7 @@ export const AdminNotificationBell: React.FC<AdminNotificationBellProps> = ({
         className={`relative h-9 px-2.5 rounded-xl border inline-flex items-center gap-1.5 text-xs font-bold transition ${
           inbox.totalPending > 0
             ? 'bg-white border-[#F26B4B]/45 text-[#1B1F1A] hover:bg-[#FFF6F3] shadow-xs'
-            : 'bg-white/90 border-[#234B24]/12 text-[#234B24] hover:bg-white'
+            : 'bg-white/90 border-[#234B24]/15 text-[#234B24] hover:bg-white'
         }`}
       >
         <Bell

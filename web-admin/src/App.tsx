@@ -1,10 +1,15 @@
-import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowRight,
+  Camera,
   CheckCircle2,
+  Compass,
   Info,
   Loader2,
+  MapPin,
   Menu,
+  Search,
   X,
   XCircle,
 } from 'lucide-react';
@@ -50,6 +55,7 @@ import {
   DestinationSubTabTarget,
 } from './components/AdminNotificationBell';
 import { WisgoDialogHost, wisgoConfirm } from './components/ui/WisgoDialogHost';
+import { ThemeToggleButton } from './components/ThemeToggle';
 
 // Lazy-load 8 halaman utama agar bundle awal ringan & cepat dimuat
 const LoginPage = lazy(() =>
@@ -146,10 +152,14 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('popstate', handlePopState);
   }, [resolvePublicViewFromUrl]);
 
-  const [studioNavTarget] = useState<{
+  const [studioNavTarget, setStudioNavTarget] = useState<{
     destId?: string;
     tab?: 'panorama';
   } | null>(null);
+  const [commandOpen, setCommandOpen] = useState<boolean>(false);
+  const [commandQuery, setCommandQuery] = useState<string>('');
+  const commandDialogRef = useRef<HTMLDialogElement>(null);
+  const commandInputRef = useRef<HTMLInputElement>(null);
   const [analyticsSubTab, setAnalyticsSubTab] = useState<'intel_heatmap' | 'system_benchmark'>(
     'intel_heatmap'
   );
@@ -398,6 +408,65 @@ export const App: React.FC = () => {
     }
   }, [session, navigatePublicView]);
 
+  // Global Ctrl+K / Cmd+K Quick Search Palette di Portal Admin
+  useEffect(() => {
+    if (!session || publicView !== null) return;
+    const handleGlobalKey = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setCommandQuery('');
+        setCommandOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', handleGlobalKey);
+    return () => window.removeEventListener('keydown', handleGlobalKey);
+  }, [session, publicView]);
+
+  useEffect(() => {
+    const dialog = commandDialogRef.current;
+    if (!dialog) return;
+    if (commandOpen && !dialog.open) {
+      dialog.showModal();
+      window.setTimeout(() => commandInputRef.current?.focus(), 0);
+    } else if (!commandOpen && dialog.open) {
+      dialog.close();
+    }
+  }, [commandOpen]);
+
+  const commandMenuItems = useMemo(() => {
+    const all: Array<{ key: AdminMenuKey; label: string; hint: string }> = [
+      { key: 'destinations', label: 'Destinasi', hint: 'Direktori, kategori, fasilitas & usulan' },
+      { key: 'cms_360', label: 'Panorama 360°', hint: 'Studio foto panorama & sudut awal kamera' },
+      { key: 'challenges', label: 'Challenge', hint: 'Tantangan, 5 Level, 3 Tier Kontributor & Paspor' },
+      { key: 'command_center', label: 'Komando SOS', hint: 'Sinyal darurat, BMKG & berita bencana' },
+      { key: 'trip_go', label: 'Trip Go', hint: 'Open trip, verifikasi KYC & Escrow' },
+      { key: 'dispar_analytics', label: 'Analitik', hint: 'Laporan eksekutif & heatmap kunjungan' },
+    ];
+    if (!session) return [];
+    const q = commandQuery.trim().toLowerCase();
+    return all
+      .filter((item) => canAccessAdminMenu(session.user.role, item.key))
+      .filter(
+        (item) =>
+          !q ||
+          item.label.toLowerCase().includes(q) ||
+          item.hint.toLowerCase().includes(q)
+      );
+  }, [session, commandQuery]);
+
+  const commandDestinations = useMemo(() => {
+    const q = commandQuery.trim().toLowerCase();
+    const list = q
+      ? destinations.filter(
+          (d) =>
+            d.name.toLowerCase().includes(q) ||
+            (d.city_regency || '').toLowerCase().includes(q) ||
+            (d.category || '').toLowerCase().includes(q)
+        )
+      : destinations;
+    return list.slice(0, 6);
+  }, [destinations, commandQuery]);
+
   const handleSaveDestination = async (
     updated: Destination,
     message: string,
@@ -547,6 +616,8 @@ export const App: React.FC = () => {
               subTabRequest={destSubTabRequest}
               livePendingSubmissionsCount={pendingInbox.pendingSubmissions.length}
               livePendingClosureCount={pendingInbox.pendingClosureReports.length}
+              livePendingSubmissionIds={pendingInbox.pendingSubmissions.map((d) => d.id)}
+              livePendingClosureIds={pendingInbox.pendingClosureReports.map((r) => r.id)}
               onInboxChanged={() => void loadPendingInbox(false)}
             />
           </div>
@@ -659,7 +730,7 @@ export const App: React.FC = () => {
       />
 
       <main id="main-content" className="flex-1 min-w-0 overflow-x-clip relative flex flex-col">
-        <header className="no-print sticky top-0 z-20 h-14 bg-[#F6F3EC]/95 backdrop-blur-md border-b border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.04)] px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-3 shrink-0 transition-colors">
+        <header className="no-print sticky top-0 z-20 h-14 bg-[#F6F3EC]/85 backdrop-blur-xl border-b border-[#234B24]/10 shadow-[0_4px_20px_rgba(35,75,36,0.04)] px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-3 shrink-0 transition-colors">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -670,7 +741,7 @@ export const App: React.FC = () => {
               <Menu className="w-4 h-4" aria-hidden="true" />
             </button>
             <div className="flex lg:hidden items-center gap-2">
-              <div className="w-7 h-7 rounded-lg bg-[#234B24] p-1 flex items-center justify-center shrink-0">
+              <div className="wisgo-logo-emblem w-7 h-7 rounded-lg bg-[#234B24] p-1 flex items-center justify-center shrink-0">
                 <img
                   src="/assets/synced/logo_icon.png"
                   alt="WISGO"
@@ -695,14 +766,33 @@ export const App: React.FC = () => {
             </div>
           </div>
 
+          <button
+            type="button"
+            onClick={() => {
+              setCommandQuery('');
+              setCommandOpen(true);
+            }}
+            aria-label="Buka pencarian cepat portal admin (Ctrl+K)"
+            className="hidden md:flex items-center justify-between gap-3 w-full max-w-[300px] h-9 px-3 rounded-xl bg-white/85 hover:bg-white border border-[#234B24]/15 text-xs text-[#5A655A] hover:text-[#1B1F1A] shadow-xs transition-colors"
+          >
+            <span className="inline-flex items-center gap-2 truncate">
+              <Search className="w-3.5 h-3.5 text-[#234B24] shrink-0" aria-hidden="true" />
+              <span className="truncate">Cari menu atau destinasi…</span>
+            </span>
+            <kbd className="px-1.5 py-0.5 rounded-md bg-[#F6F3EC] border border-[#CFD8BE] text-[10px] font-bold font-mono text-[#234B24] shrink-0">
+              Ctrl K
+            </kbd>
+          </button>
+
           <div className="flex items-center gap-2.5 shrink-0">
+            <ThemeToggleButton variant="header" />
             <AdminNotificationBell
               inbox={pendingInbox}
               loading={loadingInbox}
               onRefresh={() => void loadPendingInbox(false)}
               onNavigate={handleNotificationNavigate}
             />
-            <span className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/90 border border-[#234B24]/12 text-[11px] font-bold text-[#234B24]">
+            <span className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/90 border border-[#234B24]/15 text-[11px] font-bold text-[#234B24]">
               <span
                 className={`w-1.5 h-1.5 rounded-full ${backendOnline ? 'bg-[#1E9E5A] animate-pulse' : 'bg-[#F59E0B]'
                   }`}
@@ -714,6 +804,134 @@ export const App: React.FC = () => {
             </span>
           </div>
         </header>
+
+        {/* Native <dialog> Global Command Palette (Ctrl+K) */}
+        <dialog
+          ref={commandDialogRef}
+          aria-label="Pencarian Cepat Portal Admin WISGO"
+          onClose={() => setCommandOpen(false)}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setCommandOpen(false);
+          }}
+          className="m-auto p-0 bg-transparent w-[calc(100%-2rem)] max-w-lg overflow-visible"
+        >
+          {commandOpen && (
+            <div className="bg-white rounded-2xl border border-[#234B24]/15 shadow-2xl overflow-hidden text-left">
+              <div className="px-4 py-3 border-b border-[#E4E9DA] flex items-center gap-2.5 bg-[#FAF8F3]">
+                <Search className="w-4 h-4 text-[#234B24] shrink-0" aria-hidden="true" />
+                <input
+                  ref={commandInputRef}
+                  type="search"
+                  autoComplete="off"
+                  value={commandQuery}
+                  onChange={(e) => setCommandQuery(e.target.value)}
+                  placeholder="Ketik nama menu atau destinasi…"
+                  className="flex-1 bg-transparent text-sm font-medium text-[#1B1F1A] placeholder:text-[#767676] focus-visible:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setCommandOpen(false)}
+                  aria-label="Tutup pencarian cepat"
+                  className="p-1 rounded-lg text-[#5A655A] hover:text-[#1B1F1A] hover:bg-[#E4E9DA]/60 transition-colors"
+                >
+                  <X className="w-4 h-4" aria-hidden="true" />
+                </button>
+              </div>
+
+              <div className="max-h-[380px] overflow-y-auto overscroll-contain p-2.5 space-y-3">
+                {commandMenuItems.length > 0 && (
+                  <div className="space-y-1">
+                    <p className="px-2.5 text-[10px] font-bold uppercase tracking-wider text-[#5A655A]">
+                      Navigasi Menu
+                    </p>
+                    {commandMenuItems.map((item) => (
+                      <button
+                        key={item.key}
+                        type="button"
+                        onClick={() => {
+                          setActiveMenu(item.key);
+                          setCommandOpen(false);
+                        }}
+                        className="w-full px-3 py-2 rounded-xl hover:bg-[#F6F3EC] text-left flex items-center justify-between gap-2 transition-colors"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-[#1B1F1A]">{item.label}</div>
+                          <div className="text-[11px] text-[#5A655A] truncate">{item.hint}</div>
+                        </div>
+                        <ArrowRight className="w-3.5 h-3.5 text-[#234B24] shrink-0" aria-hidden="true" />
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {commandDestinations.length > 0 && (
+                  <div className="space-y-1">
+                    <p className="px-2.5 text-[10px] font-bold uppercase tracking-wider text-[#5A655A]">
+                      Destinasi ({destinations.length})
+                    </p>
+                    {commandDestinations.map((dest) => (
+                      <div
+                        key={dest.id}
+                        className="px-3 py-2 rounded-xl hover:bg-[#F6F3EC] flex items-center justify-between gap-2 transition-colors"
+                      >
+                        <div className="min-w-0 flex items-center gap-2.5">
+                          <MapPin className="w-3.5 h-3.5 text-[#F26B4B] shrink-0" aria-hidden="true" />
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold text-[#1B1F1A] truncate">
+                              {dest.name}
+                            </div>
+                            <div className="text-[10.5px] text-[#5A655A] truncate">
+                              {dest.city_regency} · {dest.category}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveMenu('destinations');
+                              setDestSubTabRequest({ tab: 'directory', seq: Date.now() });
+                              setCommandOpen(false);
+                            }}
+                            className="px-2 py-1 rounded-lg bg-white border border-[#CFD8BE] hover:bg-[#234B24] hover:text-white text-[10.5px] font-bold text-[#234B24] inline-flex items-center gap-1 transition-colors"
+                          >
+                            <Compass className="w-3 h-3" aria-hidden="true" />
+                            <span>Direktori</span>
+                          </button>
+                          {canAccessAdminMenu(session.user.role, 'cms_360') && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setStudioNavTarget({ destId: dest.id, tab: 'panorama' });
+                                setActiveMenu('cms_360');
+                                setCommandOpen(false);
+                              }}
+                              className="px-2 py-1 rounded-lg bg-[#234B24] hover:bg-[#1B3B1C] text-white text-[10.5px] font-bold inline-flex items-center gap-1 transition-colors"
+                            >
+                              <Camera className="w-3 h-3" aria-hidden="true" />
+                              <span>360°</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {commandMenuItems.length === 0 && commandDestinations.length === 0 && (
+                  <p className="py-6 text-center text-xs text-[#5A655A]">
+                    Tidak ada hasil untuk &ldquo;{commandQuery}&rdquo;.
+                  </p>
+                )}
+              </div>
+
+              <div className="px-4 py-2 border-t border-[#E4E9DA] bg-[#FAF8F3] text-[10.5px] text-[#5A655A] flex items-center justify-between">
+                <span>Tekan Esc untuk menutup</span>
+                <span className="font-semibold text-[#234B24]">Navigasi Cepat WISGO</span>
+              </div>
+            </div>
+          )}
+        </dialog>
 
         {/* Kontainer Toast Konsisten Bertema WISGO */}
         <div
@@ -753,7 +971,7 @@ export const App: React.FC = () => {
 
         <WisgoDialogHost />
 
-        <div className="flex-1">
+        <div key={effectiveMenu} className="wisgo-page-enter flex-1">
           <Suspense fallback={<PageLoadingFallback />}>{renderMainContent()}</Suspense>
         </div>
       </main>

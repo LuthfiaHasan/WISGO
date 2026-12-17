@@ -1,4 +1,5 @@
 import React, { useEffect, useId, useMemo, useState } from 'react';
+import { TablePagination, usePagination } from './ui/TablePagination';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -119,6 +120,8 @@ export const EmergencyContactsManager: React.FC<EmergencyContactsManagerProps> =
     return matchesSearch && matchesType && matchesReg;
   });
 
+  const contactsPagination = usePagination(filteredContacts, 9);
+
   const handleOpenCreate = (prefillRegency = 'Provinsi Sumatera Barat') => {
     setEditingContact(null);
     setFormAgencyName('');
@@ -220,38 +223,40 @@ export const EmergencyContactsManager: React.FC<EmergencyContactsManagerProps> =
 
   return (
     <div className="space-y-5">
-      <div className="bg-white rounded-2xl p-5 border border-[#234B24]/10 shadow-sm space-y-4">
+      <div className="bg-white rounded-2xl p-5 border border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.04)] space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h3 className="text-base font-extrabold text-[#1B1F1A] flex items-center gap-2">
-              <Phone className="w-5 h-5 text-[#234B24]" />
-              <span>Direktori Kontak Darurat &amp; Pengaduan Hal Negatif ({contacts.length} Instansi)</span>
+              <Phone className="w-5 h-5 text-[#234B24]" aria-hidden="true" />
+              <span className="tabular-nums">
+                Direktori Kontak Darurat &amp; Pengaduan ({contacts.length} Instansi)
+              </span>
             </h3>
             <p className="text-xs text-[#4A5248] mt-0.5">
-              Tampil pada menu Pencarian (Search) SOS. Saat ditekan wisatawan, langsung menelepon instansi berwenang (Direct Call) tanpa antrean tiket Admin.
+              Tampil pada menu Pencarian SOS. Saat ditekan wisatawan, langsung menelepon instansi berwenang (Direct Call) tanpa antrean tiket Admin.
             </p>
           </div>
 
           <button
             type="button"
             onClick={() => handleOpenCreate()}
-            className="min-h-[42px] px-4 py-2 rounded-xl bg-[#234B24] hover:bg-[#1B3B1C] text-[#F6F3EC] text-xs font-bold inline-flex items-center gap-1.5 shrink-0"
+            className="min-h-[40px] px-4 py-2 rounded-xl bg-[#234B24] hover:bg-[#1B3B1C] text-[#F6F3EC] text-xs font-bold inline-flex items-center gap-1.5 shrink-0 shadow-xs transition-colors"
           >
-            <Plus className="w-4 h-4 text-[#F26B4B]" />
+            <Plus className="w-4 h-4 text-[#F26B4B]" aria-hidden="true" />
             <span>Tambah Kontak Darurat</span>
           </button>
         </div>
 
         {/* Indikator Cakupan Pencarian SOS per Kota/Kabupaten (19 Kab/Kota Sumbar) */}
-        <div className="p-3.5 rounded-2xl bg-[#F6F3EC] border border-[#CFD8BE] space-y-2.5">
+        <div className="p-3.5 rounded-2xl bg-[#FAF8F3] border border-[#CFD8BE] space-y-2.5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
             <div className="flex items-center gap-2 flex-wrap">
-              <MapPin className="w-4 h-4 text-[#234B24] shrink-0" />
+              <MapPin className="w-4 h-4 text-[#234B24] shrink-0" aria-hidden="true" />
               <span className="font-extrabold text-[#1B1F1A]">
                 Cakupan Pencarian SOS Wilayah:
               </span>
               <span
-                className={`px-2.5 py-0.5 rounded-full text-[11px] font-extrabold ${
+                className={`tabular-nums px-2.5 py-0.5 rounded-full text-[11px] font-extrabold ${
                   coverageSummary.missing.length === 0
                     ? 'bg-[#1E9E5A]/15 text-[#166534]'
                     : 'bg-amber-100 text-amber-800'
@@ -356,102 +361,136 @@ export const EmergencyContactsManager: React.FC<EmergencyContactsManagerProps> =
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {filteredContacts.map((contact) => {
+        {contactsPagination.paginatedItems.map((contact) => {
           const meta = getAgencyMeta(contact.agency_type);
           const IconComp = meta.icon;
           const cleanTel = contact.phone_number.replace(/[^\d+]/g, '');
 
           return (
-            <div
+            <article
               key={contact.id}
-              className={`p-5 rounded-2xl bg-white border-2 transition flex flex-col justify-between space-y-3 ${contact.is_active ? 'border-[#CFD8BE] hover:border-[#234B24]' : 'border-gray-200 opacity-60'
-                }`}
+              className={`group relative overflow-hidden rounded-2xl bg-white border shadow-[0_2px_10px_rgba(35,75,36,0.03)] wisgo-card-interactive flex flex-col justify-between ${
+                contact.is_active
+                  ? 'border-[#234B24]/10'
+                  : 'border-[#CFD8BE] opacity-65'
+              }`}
             >
-              <div>
-                <div className="flex items-center justify-between gap-2">
-                  <span
-                    className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold border inline-flex items-center gap-1 ${meta.bg}`}
-                  >
-                    <IconComp className="w-3 h-3" /> {contact.agency_type}
-                  </span>
-                  <div className="flex items-center gap-1.5">
-                    {contact.is_24_hours && (
-                      <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 text-[10px] font-bold inline-flex items-center gap-1">
-                        <Clock className="w-3 h-3" /> 24 Jam
-                      </span>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => handleToggleActive(contact)}
-                      className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${contact.is_active ? 'bg-[#1E9E5A]/15 text-[#166534]' : 'bg-gray-100 text-gray-500'
+              <div
+                className={`h-1 w-full ${
+                  contact.is_active
+                    ? 'bg-gradient-to-r from-[#234B24] to-[#1E9E5A]'
+                    : 'bg-[#CFD8BE]'
+                }`}
+                aria-hidden="true"
+              />
+              <div className="p-5 flex flex-col justify-between flex-1 space-y-3.5">
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border inline-flex items-center gap-1 ${meta.bg}`}
+                    >
+                      <IconComp className="w-3 h-3" /> {contact.agency_type}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      {contact.is_24_hours && (
+                        <span className="px-2 py-0.5 rounded-full bg-[#E4F7EC] text-[#146C3A] text-[10px] font-bold inline-flex items-center gap-1">
+                          <Clock className="w-3 h-3" /> 24 Jam
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleToggleActive(contact)}
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold transition-colors ${
+                          contact.is_active
+                            ? 'bg-[#1E9E5A]/15 text-[#146C3A] hover:bg-[#1E9E5A]/25'
+                            : 'bg-[#F6F3EC] text-[#767676] hover:bg-[#E4E9DA]'
                         }`}
-                    >
-                      {contact.is_active ? 'Aktif' : 'Nonaktif'}
-                    </button>
-                  </div>
-                </div>
-
-                <h4 className="text-sm font-extrabold text-[#1B1F1A] mt-2.5">
-                  {contact.agency_name}
-                </h4>
-
-                <div className="mt-2 flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE]">
-                  <span className="font-mono text-sm font-extrabold text-[#234B24] truncate">
-                    {contact.phone_number}
-                  </span>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    {contact.whatsapp_number && (
-                      <a
-                        href={`https://wa.me/${contact.whatsapp_number.replace(/[^\d]/g, '')}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        title={`WhatsApp ${contact.whatsapp_number}`}
-                        className="px-2 py-1 rounded-lg bg-[#1E9E5A] hover:bg-[#167A45] text-white text-[11px] font-bold inline-flex items-center gap-1 transition"
                       >
-                        <MessageCircle className="w-3 h-3" /> WA
+                        {contact.is_active ? 'Aktif' : 'Nonaktif'}
+                      </button>
+                    </div>
+                  </div>
+
+                  <h4 className="text-[15px] font-extrabold text-[#1B1F1A] mt-3 tracking-tight group-hover:text-[#234B24] transition-colors">
+                    {contact.agency_name}
+                  </h4>
+
+                  <div className="mt-2.5 flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#F6F3EC]/85 border border-[#CFD8BE]/80">
+                    <span className="font-mono text-sm font-extrabold text-[#234B24] truncate tabular-nums">
+                      {contact.phone_number}
+                    </span>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {contact.whatsapp_number && (
+                        <a
+                          href={`https://wa.me/${contact.whatsapp_number.replace(/[^\d]/g, '')}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title={`WhatsApp ${contact.whatsapp_number}`}
+                          className="px-2.5 py-1 rounded-lg bg-[#1E9E5A] hover:bg-[#146C3A] text-white text-[11px] font-bold inline-flex items-center gap-1 transition-colors"
+                        >
+                          <MessageCircle className="w-3 h-3" /> WA
+                        </a>
+                      )}
+                      <a
+                        href={`tel:${cleanTel}`}
+                        className="px-2.5 py-1 rounded-lg bg-[#234B24] hover:bg-[#193D22] text-white text-[11px] font-bold inline-flex items-center gap-1 transition-colors"
+                      >
+                        <Phone className="w-3 h-3" /> Panggil
                       </a>
+                    </div>
+                  </div>
+
+                  <div className="mt-3 text-xs text-[#4A5248] space-y-1">
+                    <div className="flex items-center gap-1.5 font-bold text-[#1B1F1A]">
+                      <MapPin className="w-3.5 h-3.5 text-[#F26B4B] shrink-0" />
+                      <span>{contact.city_regency}</span>
+                    </div>
+                    {contact.address && <p className="text-[11px] text-[#767676] leading-relaxed">{contact.address}</p>}
+                    {contact.description && (
+                      <p className="text-[11px] italic text-[#4A5248]">{contact.description}</p>
                     )}
-                    <a
-                      href={`tel:${cleanTel}`}
-                      className="px-2.5 py-1 rounded-lg bg-[#234B24] hover:bg-[#1B3B1C] text-white text-[11px] font-bold inline-flex items-center gap-1 transition"
-                    >
-                      <Phone className="w-3 h-3" /> Panggil
-                    </a>
                   </div>
                 </div>
 
-                <div className="mt-2 text-xs text-[#4A5248] space-y-1">
-                  <div className="flex items-center gap-1 font-bold text-[#1B1F1A]">
-                    <MapPin className="w-3.5 h-3.5 text-[#F26B4B] shrink-0" />
-                    <span>{contact.city_regency}</span>
-                  </div>
-                  {contact.address && <p className="text-[11px] text-[#767676]">{contact.address}</p>}
-                  {contact.description && (
-                    <p className="text-[11px] italic text-[#4A5248]">{contact.description}</p>
-                  )}
+                <div className="pt-3 border-t border-[#234B24]/10 flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleOpenEdit(contact)}
+                    className="px-3 py-1.5 rounded-xl bg-white hover:bg-[#F6F3EC] border border-[#CFD8BE] text-xs font-bold text-[#234B24] inline-flex items-center gap-1.5 transition-colors"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" /> Ubah
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDelete(contact)}
+                    className="px-3 py-1.5 rounded-xl bg-[#F26B4B]/10 hover:bg-[#F26B4B]/20 text-[#D95637] text-xs font-bold inline-flex items-center gap-1.5 transition-colors"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" /> Hapus
+                  </button>
                 </div>
               </div>
-
-              <div className="pt-2.5 border-t border-[#E4E9DA] flex items-center justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => handleOpenEdit(contact)}
-                  className="px-3 py-1.5 rounded-xl bg-white border border-[#CFD8BE] text-xs font-bold text-[#234B24] inline-flex items-center gap-1"
-                >
-                  <Edit3 className="w-3.5 h-3.5" /> Ubah
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleDelete(contact)}
-                  className="px-3 py-1.5 rounded-xl bg-[#F26B4B]/15 text-[#D95637] text-xs font-bold inline-flex items-center gap-1"
-                >
-                  <Trash2 className="w-3.5 h-3.5" /> Hapus
-                </button>
-              </div>
-            </div>
+            </article>
           );
         })}
       </div>
+
+      {filteredContacts.length > 0 && (
+        <div className="bg-white rounded-2xl border border-[#234B24]/10 overflow-hidden shadow-sm">
+          <TablePagination
+            currentPage={contactsPagination.currentPage}
+            pageSize={contactsPagination.pageSize}
+            totalItems={contactsPagination.totalItems}
+            totalPages={contactsPagination.totalPages}
+            startIndex={contactsPagination.startIndex}
+            endIndex={contactsPagination.endIndex}
+            onPageChange={contactsPagination.setCurrentPage}
+            onPageSizeChange={contactsPagination.setPageSize}
+            itemLabel="kontak darurat"
+            pageSizeOptions={[6, 9, 18, 36]}
+            className="border-t-0"
+          />
+        </div>
+      )}
 
       {isModalOpen && (
         <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">

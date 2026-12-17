@@ -19,8 +19,10 @@ import {
   CreditCard,
 } from 'lucide-react';
 import {
+  Challenge,
   Destination,
   DestinationClosureReport,
+  DisparVisitorOriginsData,
   RegencyHeatmapData,
   StempVisit,
   OpenTrip,
@@ -28,12 +30,20 @@ import {
   ApiTelemetryLog,
   SosSignal,
   HazardAlert,
+  UserChallengeReward,
+  UserProfileExperience,
 } from '../types/contract';
 import {
+  type DisparAnalyticsSummaryData,
+  EMPTY_DISPAR_VISITOR_ORIGINS,
   fetchAdminOpenTripPaymentsWithBridge,
   fetchAdminOpenTripsWithBridge,
+  fetchAdminProfiles,
+  fetchChallengeClaims,
+  fetchChallenges,
   fetchClosureReportsWithBridge,
   fetchDisparAnalyticsSummaryWithBridge,
+  fetchDisparVisitorOriginsWithBridge,
   fetchHazardAlerts,
   fetchSosTickets,
 } from '../services/api';
@@ -54,6 +64,15 @@ import { VisitorOriginsAnalyticsPanel } from '../components/VisitorOriginsAnalyt
 import { AnalyticsTripEscrowTab } from '../components/analytics/AnalyticsTripEscrowTab';
 import { AnalyticsIncidentRecapTab } from '../components/analytics/AnalyticsIncidentRecapTab';
 import { AnalyticsExportReportTab } from '../components/analytics/AnalyticsExportReportTab';
+import { TablePagination, usePagination } from '../components/ui/TablePagination';
+import {
+  DEFAULT_SELECTED_CHAPTERS,
+  ExecutiveLetterheadConfig,
+  ExecutivePrintDocument,
+  SelectedReportChapters,
+  loadSavedLetterhead,
+  saveLetterheadConfig,
+} from '../components/analytics/ExecutivePrintDocument';
 
 export type AnalyticsSubTab =
   | 'heatmap_prediction'
@@ -174,6 +193,10 @@ export const ExecutiveAnalyticsPage: React.FC<ExecutiveAnalyticsPageProps> = ({
 
   const [activeTab, setActiveTab] = useState<AnalyticsSubTab>(normalizedInitialTab);
   const [heatmapData, setHeatmapData] = useState<RegencyHeatmapData[]>([]);
+  const [liveDisparSummary, setLiveDisparSummary] = useState<DisparAnalyticsSummaryData | null>(
+    null
+  );
+  const [summarySyncedRemote, setSummarySyncedRemote] = useState<boolean>(false);
   const [liveOpenTrips, setLiveOpenTrips] = useState<OpenTrip[]>(() => OpenTripsRepo.getAll());
   const [liveTransactions, setLiveTransactions] = useState<OpenTripTransaction[]>(() =>
     OpenTripTransactionsRepo.getAll()
@@ -184,6 +207,17 @@ export const ExecutiveAnalyticsPage: React.FC<ExecutiveAnalyticsPageProps> = ({
   const [liveHazards, setLiveHazards] = useState<HazardAlert[]>(() => HazardAlertsRepo.getAll());
   const [liveSosSignals, setLiveSosSignals] = useState<SosSignal[]>(() =>
     SosSignalsRepo.getAll()
+  );
+  const [liveVisitorOrigins, setLiveVisitorOrigins] = useState<DisparVisitorOriginsData>(
+    EMPTY_DISPAR_VISITOR_ORIGINS
+  );
+  const [liveChallenges, setLiveChallenges] = useState<Challenge[]>([]);
+  const [liveClaims, setLiveClaims] = useState<UserChallengeReward[]>([]);
+  const [liveUserProfiles, setLiveUserProfiles] = useState<UserProfileExperience[]>([]);
+  const [selectedReportChapters, setSelectedReportChapters] =
+    useState<SelectedReportChapters>(DEFAULT_SELECTED_CHAPTERS);
+  const [reportLetterhead, setReportLetterhead] = useState<ExecutiveLetterheadConfig>(() =>
+    loadSavedLetterhead()
   );
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [searchRegency, setSearchRegency] = useState<string>('');
@@ -266,21 +300,44 @@ export const ExecutiveAnalyticsPage: React.FC<ExecutiveAnalyticsPageProps> = ({
   useEffect(() => {
     const loadAnalytics = async () => {
       try {
-        const [summaryRes, tripsRes, paymentsRes, closuresRes, hazardsRes, sosRes] =
-          await Promise.all([
-            fetchDisparAnalyticsSummaryWithBridge(),
-            fetchAdminOpenTripsWithBridge(),
-            fetchAdminOpenTripPaymentsWithBridge(),
-            fetchClosureReportsWithBridge(),
-            fetchHazardAlerts(),
-            fetchSosTickets(),
-          ]);
+        const [
+          summaryRes,
+          tripsRes,
+          paymentsRes,
+          closuresRes,
+          hazardsRes,
+          sosRes,
+          originsRes,
+          challengesRes,
+          claimsRes,
+          profilesRes,
+        ] = await Promise.all([
+          fetchDisparAnalyticsSummaryWithBridge(),
+          fetchAdminOpenTripsWithBridge(),
+          fetchAdminOpenTripPaymentsWithBridge(),
+          fetchClosureReportsWithBridge(),
+          fetchHazardAlerts(),
+          fetchSosTickets(),
+          fetchDisparVisitorOriginsWithBridge().catch(() => ({
+            data: EMPTY_DISPAR_VISITOR_ORIGINS,
+            syncedRemote: false,
+          })),
+          fetchChallenges().catch(() => [] as Challenge[]),
+          fetchChallengeClaims().catch(() => [] as UserChallengeReward[]),
+          fetchAdminProfiles().catch(() => [] as UserProfileExperience[]),
+        ]);
         setHeatmapData(summaryRes.heatmap);
+        setLiveDisparSummary(summaryRes.summary);
+        setSummarySyncedRemote(summaryRes.syncedRemote);
         setLiveOpenTrips(tripsRes.trips);
         setLiveTransactions(paymentsRes.payments);
         setLiveClosureReports(closuresRes.reports);
         setLiveHazards(hazardsRes);
         setLiveSosSignals(sosRes);
+        setLiveVisitorOrigins(originsRes.data);
+        setLiveChallenges(challengesRes);
+        setLiveClaims(claimsRes);
+        setLiveUserProfiles(profilesRes);
       } catch {
         showToast('Gagal memuat data sebaran wilayah.', 'error');
       }
@@ -335,6 +392,8 @@ export const ExecutiveAnalyticsPage: React.FC<ExecutiveAnalyticsPageProps> = ({
     searchRegency,
     statusFilter,
   ]);
+
+  const regenciesPagination = usePagination(filteredRegencies, 9);
 
   // Live Trip Go Transactions (sinkron backend + fallback cache lokal saat offline)
   const tripGoTransactions = liveTransactions;
@@ -455,11 +514,16 @@ export const ExecutiveAnalyticsPage: React.FC<ExecutiveAnalyticsPageProps> = ({
       multiPhotoDestCount: multiPhotos,
       apiSlaLatency: avgLatency,
       apiCacheHitRate: cacheHit,
-      validPassportStamps: filteredStemps.length,
+      validPassportStamps:
+        liveDisparSummary && !isFilterActive && liveDisparSummary.total_qr_scans > 0
+          ? liveDisparSummary.total_qr_scans
+          : filteredStemps.length,
       issuedCertCount: certs,
     };
   }, [
     filteredRegencies,
+    liveDisparSummary,
+    isFilterActive,
     liveOpenTrips,
     matchingDestinations,
     matchingDestIdSet,
@@ -515,13 +579,6 @@ export const ExecutiveAnalyticsPage: React.FC<ExecutiveAnalyticsPageProps> = ({
 
   const activePredDay =
     reactivePredictionDays[selectedDayIndex] || reactivePredictionDays[0];
-
-  // Top 5 Wilayah Kunjungan Tertinggi untuk Dokumen Cetak Resmi
-  const top5RegenciesForPrint = useMemo(() => {
-    return [...filteredRegencies]
-      .sort((a, b) => (b.visitor_count_week || 0) - (a.visitor_count_week || 0))
-      .slice(0, 5);
-  }, [filteredRegencies]);
 
   // Live Incident Composition, Resolution Rate, & Action Log from Closure Reports + Hazard + SOS Repos
   const {
@@ -740,136 +797,109 @@ export const ExecutiveAnalyticsPage: React.FC<ExecutiveAnalyticsPageProps> = ({
     showToast(`Laporan analitik (${fileName}) berhasil diunduh.`, 'success');
   };
 
-  const handlePrintOfficialReport = () => {
-    window.print();
-    showToast('Membuka dialog cetak Dokumen Resmi PDF Dispar Sumbar.', 'info');
+  const handleUpdateLetterhead = (next: ExecutiveLetterheadConfig) => {
+    setReportLetterhead(next);
+    saveLetterheadConfig(next);
   };
+
+  const handlePrintOfficialReport = () => {
+    const chosenCount = Object.values(selectedReportChapters).filter(Boolean).length;
+    if (chosenCount === 0) {
+      showToast('Pilih minimal 1 bab laporan terlebih dahulu sebelum mencetak.', 'warning');
+      return;
+    }
+    window.print();
+    showToast(`Membuka dialog cetak PDF resmi WISGO (${chosenCount} bab).`, 'info');
+  };
+
+  const reportPeriodLabel =
+    reportPeriod === 'month'
+      ? 'Bulan Berjalan'
+      : reportPeriod === 'quarter'
+        ? 'Kuartal Berjalan'
+        : 'Tahun Anggaran Berjalan';
+
+  const activeFilterSummary = useMemo(() => {
+    const parts: string[] = [];
+    parts.push(selectedRegion === 'all' ? 'Seluruh Wilayah' : selectedRegion);
+    if (selectedCategory !== 'all') {
+      parts.push(`Kategori: ${selectedCategoryObj?.name || selectedCategory}`);
+    }
+    if (selectedSegment !== 'all') {
+      parts.push(selectedSegment === 'personal' ? 'Segmen: Personal' : 'Segmen: Rombongan/Trip Go');
+    }
+    if (periodPreset === 'custom' && (customStartDate || customEndDate)) {
+      parts.push(`Rentang: ${customStartDate || '…'} s/d ${customEndDate || '…'}`);
+    } else if (periodPreset !== 'all') {
+      parts.push(`Filter Waktu: ${periodPreset}`);
+    }
+    return parts.join(' · ');
+  }, [
+    selectedRegion,
+    selectedCategory,
+    selectedCategoryObj,
+    selectedSegment,
+    periodPreset,
+    customStartDate,
+    customEndDate,
+  ]);
 
   return (
     <>
-      {/* 0. DOKUMEN CETAK RESMI (Print Only) */}
-      <div id="executive-report-print" className="hidden print:block text-black bg-white">
-        <div className="border-b-4 border-double border-black pb-4 text-center mb-6">
-          <h2 className="text-lg font-bold tracking-wider uppercase">
-            PEMERINTAH PROVINSI SUMATERA BARAT
-          </h2>
-          <h1 className="text-2xl font-black uppercase tracking-tight">DINAS PARIWISATA</h1>
-          <p className="text-xs mt-0.5">
-            Jl. Khatib Sulaiman No. 22, Padang, Sumatera Barat · Telp. (0751) 7055183 · Email: dispar@sumbarprov.go.id
-          </p>
-          <p className="text-[11px] font-semibold text-gray-700">
-            PORTAL EKOSISTEM WISATA PINTAR SUMATERA BARAT (WISGO)
-          </p>
-        </div>
+      {/* 0. DOKUMEN CETAK RESMI MULTI-BAB (Print Only) */}
+      <ExecutivePrintDocument
+        letterhead={reportLetterhead}
+        selectedChapters={selectedReportChapters}
+        reportPeriodLabel={reportPeriodLabel}
+        activeFilterSummary={activeFilterSummary}
+        todayFormatted={todayFormatted}
+        totalVisitorsDisplay={totalVisitorsDisplay}
+        activeDestCount={activeDestCount}
+        totalDestCount={matchingDestinations.length}
+        activeTripGoCount={activeTripGoCount}
+        tripGoTotalRevenue={tripGoTotalRevenue}
+        resolutionRatePct={resolutionRatePct}
+        validPassportStamps={validPassportStamps}
+        regencies={filteredRegencies}
+        predictionDays={reactivePredictionDays}
+        visitorOrigins={liveVisitorOrigins}
+        destinations={matchingDestinations}
+        openTrips={liveOpenTrips}
+        transactions={liveTransactions}
+        sosSignals={liveSosSignals}
+        closureReports={liveClosureReports}
+        incidentActionLog={liveIncidentActionLog}
+        totalIncidentsCount={totalIncidentsCount}
+        resolvedIncidentsCount={resolvedIncidentsCount}
+        challenges={liveChallenges}
+        claims={liveClaims}
+        userProfiles={liveUserProfiles}
+      />
 
-        <div className="flex justify-between items-baseline text-xs mb-3 pb-2 border-b border-gray-400">
-          <div>
-            <div>
-              <strong>Nomor:</strong> 556/412/DISPAR-SUMBAR/XI/2026
-            </div>
-            <div>
-              <strong>Perihal:</strong> Laporan Eksekutif Kunjungan, Trip Go &amp; Kepatuhan Lapangan
-            </div>
-          </div>
-          <div className="text-right">
-            <div>
-              <strong>Periode:</strong>{' '}
-              {reportPeriod === 'month'
-                ? 'Bulan Ini'
-                : reportPeriod === 'quarter'
-                  ? 'Kuartal Berjalan'
-                  : 'Tahun Anggaran Berjalan'}
-            </div>
-            <div>
-              <strong>Tanggal Terbit:</strong> {todayFormatted}
-            </div>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-4 gap-2 mb-6 p-3 bg-gray-50 border border-gray-300 rounded text-center text-xs">
-          <div>
-            <span className="text-[10px] text-gray-600 block">Total Kunjungan</span>
-            <strong className="text-sm text-black">
-              {totalVisitorsDisplay.toLocaleString('id-ID')}
-            </strong>
-          </div>
-          <div>
-            <span className="text-[10px] text-gray-600 block">Agenda Trip Go</span>
-            <strong className="text-sm text-black">{activeTripGoCount} Trip Go</strong>
-          </div>
-          <div>
-            <span className="text-[10px] text-gray-600 block">Omset Escrow Trip Go</span>
-            <strong className="text-sm text-black font-mono">
-              Rp {tripGoTotalRevenue.toLocaleString('id-ID')}
-            </strong>
-          </div>
-          <div>
-            <span className="text-[10px] text-gray-600 block">Penyelesaian Insiden</span>
-            <strong className="text-sm text-black">{resolutionRatePct}%</strong>
-          </div>
-        </div>
-
-        <div className="mb-6">
-          <h3 className="text-xs font-bold uppercase mb-2">
-            1. Ringkasan 5 Wilayah Kunjungan Tertinggi (Data Live)
-          </h3>
-          <table className="w-full text-xs border border-gray-300 border-collapse">
-            <thead>
-              <tr className="bg-gray-100 text-left">
-                <th className="border p-1.5 text-center">No</th>
-                <th className="border p-1.5">Kabupaten/Kota</th>
-                <th className="border p-1.5">Destinasi Utama</th>
-                <th className="border p-1.5 text-center">Kunjungan / Minggu</th>
-                <th className="border p-1.5 text-center">Domestik / Wisman</th>
-                <th className="border p-1.5 text-center">Status Kepadatan</th>
-              </tr>
-            </thead>
-            <tbody>
-              {top5RegenciesForPrint.map((r, idx) => (
-                <tr key={r.id}>
-                  <td className="border p-1.5 text-center font-bold">#{idx + 1}</td>
-                  <td className="border p-1.5 font-semibold">{r.name}</td>
-                  <td className="border p-1.5">{r.top_destination}</td>
-                  <td className="border p-1.5 text-center font-bold">
-                    {(r.visitor_count_week || 0).toLocaleString('id-ID')}
-                  </td>
-                  <td className="border p-1.5 text-center">
-                    {r.domestic_pct}% / {r.foreign_myr_pct}%
-                  </td>
-                  <td className="border p-1.5 text-center">{r.crowd_status}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-
-        <div className="pt-4 flex justify-between items-end text-xs">
-          <p className="text-[10px] text-gray-500 italic">
-            Dokumen ini diterbitkan secara otomatis dari data live Sistem WISGO Sumbar.
-          </p>
-          <div className="text-center w-64">
-            <p>Padang, {todayFormatted}</p>
-            <p className="font-bold">Kepala Dinas Pariwisata Provinsi Sumatera Barat</p>
-            <div className="h-20 flex items-center justify-center">
-              <div className="w-20 h-20 rounded-full border-2 border-red-700/60 text-red-700/70 flex items-center justify-center text-[9px] font-bold uppercase text-center rotate-[-12deg]">
-                DINAS PARIWISATA
-                <br />
-                PROV. SUMBAR
-                <br />★ WISGO ★
-              </div>
-            </div>
-            <p className="font-extrabold underline text-sm">Drs. H. Luhur Budianda, S.Y., M.Si</p>
-            <p className="text-[11px] text-gray-700">NIP. 19700812 199602 1 002</p>
-          </div>
-        </div>
-      </div>
-
-      <div className="space-y-5">
+      <div className="space-y-5 no-print">
       {/* 1. HEADER UTAMA */}
       <header className="no-print flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-xl lg:text-2xl font-extrabold text-[#1B1F1A]">Analitik Eksekutif</h1>
-          <p className="text-xs text-[#4A5248] mt-0.5">
+        <div className="min-w-0 space-y-1">
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <h1 className="text-xl lg:text-2xl font-extrabold tracking-[-0.02em] text-[#1B1F1A] leading-tight">
+              Analitik Eksekutif
+            </h1>
+            <span
+              className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${
+                summarySyncedRemote
+                  ? 'bg-[#E4F7EC] text-[#146C3A] border-[#1E9E5A]/30'
+                  : 'bg-[#F6F3EC] text-[#5A655A] border-[#CFD8BE]'
+              }`}
+            >
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${
+                  summarySyncedRemote ? 'bg-[#1E9E5A]' : 'bg-[#B5892B]'
+                }`}
+              />
+              {summarySyncedRemote ? 'Live PostgreSQL' : 'Cache Lokal'}
+            </span>
+          </div>
+          <p className="text-xs text-[#4A5248] leading-relaxed">
             Data live kunjungan, Escrow Trip Go, status destinasi &amp; tanggap darurat SOS 19 Kab/Kota Sumbar.
           </p>
         </div>
@@ -878,7 +908,7 @@ export const ExecutiveAnalyticsPage: React.FC<ExecutiveAnalyticsPageProps> = ({
           <button
             type="button"
             onClick={handleExportCSV}
-            className="min-h-[40px] px-3.5 py-2 rounded-xl bg-white hover:bg-[#F6F3EC] text-[#234B24] text-xs font-bold flex items-center gap-2 border border-[#234B24]/15 transition shadow-sm"
+            className="min-h-[40px] px-3.5 py-2 rounded-xl bg-white hover:bg-[#F6F3EC] text-[#234B24] text-xs font-bold flex items-center gap-2 border border-[#234B24]/15 transition-colors shadow-xs"
           >
             <Download className="w-3.5 h-3.5 text-[#234B24]" aria-hidden="true" />
             <span>Export CSV</span>
@@ -886,7 +916,7 @@ export const ExecutiveAnalyticsPage: React.FC<ExecutiveAnalyticsPageProps> = ({
           <button
             type="button"
             onClick={handlePrintOfficialReport}
-            className="min-h-[40px] px-4 py-2 rounded-xl bg-[#234B24] hover:bg-[#1B3B1C] text-[#F6F3EC] text-xs font-bold flex items-center gap-2 shadow-sm transition duration-200"
+            className="min-h-[40px] px-4 py-2 rounded-xl bg-[#234B24] hover:bg-[#1B3B1C] text-[#F6F3EC] text-xs font-bold flex items-center gap-2 shadow-xs transition-colors"
           >
             <Printer className="w-3.5 h-3.5 text-[#A7F3D0]" aria-hidden="true" />
             <span>Cetak PDF</span>
@@ -897,12 +927,13 @@ export const ExecutiveAnalyticsPage: React.FC<ExecutiveAnalyticsPageProps> = ({
       {/* 1.5. BARIS KONTROL FILTER REAKTIF (+ CUSTOM DATE PICKER) */}
       <section
         aria-label="Panel Filter Laporan Eksekutif"
-        className="bg-white rounded-xl p-3 border border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.03)] no-print grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2.5"
+        className="bg-white rounded-2xl p-3 border border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.04)] no-print grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2.5"
       >
         <select
+          aria-label="Pilih periode laporan"
           value={periodPreset}
           onChange={(e) => setPeriodPreset(e.target.value as PeriodPreset)}
-          className="h-9 px-2.5 py-1 rounded-lg bg-[#F6F3EC] border border-[#234B24]/10 text-xs font-bold text-[#1B1F1A]"
+          className="h-9 px-2.5 py-1 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] text-xs font-bold text-[#1B1F1A]"
         >
           <option value="all">Semua Periode</option>
           <option value="today">Hari Ini</option>
@@ -934,9 +965,10 @@ export const ExecutiveAnalyticsPage: React.FC<ExecutiveAnalyticsPageProps> = ({
         )}
 
         <select
+          aria-label="Filter wilayah kabupaten atau kota"
           value={selectedRegion}
           onChange={(e) => setSelectedRegion(e.target.value)}
-          className="h-9 px-2.5 py-1 rounded-lg bg-[#F6F3EC] border border-[#234B24]/10 text-xs font-bold text-[#1B1F1A]"
+          className="h-9 px-2.5 py-1 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] text-xs font-bold text-[#1B1F1A]"
         >
           <option value="all">Semua Wilayah (19 Kab/Kota)</option>
           {SUMBAR_19_REGIONS.map((region) => (
@@ -947,9 +979,10 @@ export const ExecutiveAnalyticsPage: React.FC<ExecutiveAnalyticsPageProps> = ({
         </select>
 
         <select
+          aria-label="Filter kategori master destinasi"
           value={selectedCategory}
           onChange={(e) => setSelectedCategory(e.target.value)}
-          className="h-9 px-2.5 py-1 rounded-lg bg-[#F6F3EC] border border-[#234B24]/10 text-xs font-bold text-[#1B1F1A]"
+          className="h-9 px-2.5 py-1 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] text-xs font-bold text-[#1B1F1A]"
         >
           <option value="all">Semua {destinationCategories.length} Kategori Master</option>
           {destinationCategories.map((cat) => (
@@ -959,16 +992,16 @@ export const ExecutiveAnalyticsPage: React.FC<ExecutiveAnalyticsPageProps> = ({
           ))}
         </select>
 
-        <div className="flex items-center gap-1 bg-[#F6F3EC] p-0.5 rounded-lg border border-[#234B24]/10">
+        <div className="flex items-center gap-1 bg-[#F6F3EC] p-0.5 rounded-xl border border-[#CFD8BE]">
           {(['all', 'personal', 'group'] as const).map((seg) => (
             <button
               key={seg}
               type="button"
               onClick={() => setSelectedSegment(seg)}
-              className={`px-2.5 py-1 text-[11px] font-bold rounded-md transition ${selectedSegment === seg
+              className={`px-2.5 py-1 text-[11px] font-bold rounded-lg transition-colors ${selectedSegment === seg
                   ? seg === 'group'
-                    ? 'bg-[#F26B4B] text-white shadow-sm'
-                    : 'bg-[#234B24] text-white shadow-sm'
+                    ? 'bg-[#F26B4B] text-white shadow-xs'
+                    : 'bg-[#234B24] text-white shadow-xs'
                   : 'text-[#4A5248] hover:text-[#1B1F1A]'
                 }`}
             >
@@ -991,65 +1024,65 @@ export const ExecutiveAnalyticsPage: React.FC<ExecutiveAnalyticsPageProps> = ({
           <button
             type="button"
             onClick={handleResetFilter}
-            className="h-9 px-2.5 rounded-lg bg-[#F26B4B]/10 hover:bg-[#F26B4B]/20 text-[#D95637] text-xs font-bold flex items-center gap-1 transition ml-auto"
+            className="h-9 px-2.5 rounded-xl bg-[#F26B4B]/15 hover:bg-[#F26B4B]/20 text-[#D95637] text-xs font-bold flex items-center gap-1 transition-colors ml-auto"
           >
-            <RotateCcw className="w-3 h-3" />
+            <RotateCcw className="w-3 h-3" aria-hidden="true" />
             <span>Reset</span>
           </button>
         )}
       </section>
 
       {/* 2. 4 KARTU METRIK MAKRO LIVE */}
-      <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 no-print">
-        <div className="bg-white rounded-2xl p-4 sm:p-5 border border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.05)] flex flex-col justify-between">
+      <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5 no-print">
+        <div className="wisgo-card-interactive bg-white rounded-2xl p-4 sm:p-5 border border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.04)] hover:shadow-[0_10px_26px_rgba(35,75,36,0.09)] flex flex-col justify-between">
           <div className="flex items-center justify-between">
-            <span className="text-xs text-slate-500 font-semibold">Total Wisatawan Terlacak</span>
-            <Users className="w-4 h-4 text-[#234B24]/70" />
+            <span className="text-xs text-[#4A5248] font-semibold">Total Wisatawan Terlacak</span>
+            <Users className="w-4 h-4 text-[#234B24]/70" aria-hidden="true" />
           </div>
-          <div className="my-2 text-2xl font-bold tracking-tight text-[#234B24]">
+          <div className="tabular-nums my-2 text-2xl font-extrabold tracking-tight text-[#234B24]">
             {totalVisitorsDisplay.toLocaleString('id-ID')}
           </div>
-          <p className="text-xs text-slate-500">
+          <p className="tabular-nums text-xs text-[#5A655A]">
             {personalVisitsCount.toLocaleString('id-ID')} Personal ·{' '}
             {groupVisitsCount.toLocaleString('id-ID')} Trip Go
           </p>
         </div>
 
-        <div className="bg-white rounded-2xl p-4 sm:p-5 border border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.05)] flex flex-col justify-between">
+        <div className="wisgo-card-interactive bg-white rounded-2xl p-4 sm:p-5 border border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.04)] hover:shadow-[0_10px_26px_rgba(35,75,36,0.09)] flex flex-col justify-between">
           <div className="flex items-center justify-between">
-            <span className="text-xs text-slate-500 font-semibold">Trip Go &amp; Escrow Aktif</span>
-            <Calendar className="w-4 h-4 text-[#F26B4B]" />
+            <span className="text-xs text-[#4A5248] font-semibold">Trip Go &amp; Escrow Aktif</span>
+            <Calendar className="w-4 h-4 text-[#F26B4B]" aria-hidden="true" />
           </div>
-          <div className="my-2 text-2xl font-bold tracking-tight text-[#F26B4B]">
+          <div className="tabular-nums my-2 text-2xl font-extrabold tracking-tight text-[#F26B4B]">
             {activeTripGoCount} Trip Go
           </div>
-          <p className="text-xs text-slate-500">
+          <p className="tabular-nums text-xs text-[#5A655A]">
             {scheduledTripGoPax} Kuota · Rp {tripGoTotalRevenue.toLocaleString('id-ID')} Escrow
           </p>
         </div>
 
-        <div className="bg-white rounded-2xl p-4 sm:p-5 border border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.05)] flex flex-col justify-between">
+        <div className="wisgo-card-interactive bg-white rounded-2xl p-4 sm:p-5 border border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.04)] hover:shadow-[0_10px_26px_rgba(35,75,36,0.09)] flex flex-col justify-between">
           <div className="flex items-center justify-between">
-            <span className="text-xs text-slate-500 font-semibold">Destinasi Aktif &amp; GPS</span>
-            <MapPin className="w-4 h-4 text-[#234B24]/70" />
+            <span className="text-xs text-[#4A5248] font-semibold">Destinasi Aktif &amp; GPS</span>
+            <MapPin className="w-4 h-4 text-[#234B24]/70" aria-hidden="true" />
           </div>
-          <div className="my-2 text-2xl font-bold tracking-tight text-[#234B24]">
+          <div className="tabular-nums my-2 text-2xl font-extrabold tracking-tight text-[#234B24]">
             {activeDestCount} / {matchingDestinations.length}
           </div>
-          <p className="text-xs text-slate-500">
+          <p className="tabular-nums text-xs text-[#5A655A]">
             {validPassportStamps} Stempel GPS · {multiPhotoDestCount} Multi-Foto
           </p>
         </div>
 
-        <div className="bg-white rounded-2xl p-4 sm:p-5 border border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.05)] flex flex-col justify-between">
+        <div className="wisgo-card-interactive bg-white rounded-2xl p-4 sm:p-5 border border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.04)] hover:shadow-[0_10px_26px_rgba(35,75,36,0.09)] flex flex-col justify-between">
           <div className="flex items-center justify-between">
-            <span className="text-xs text-slate-500 font-semibold">Telemetri SLA &amp; Paspor</span>
-            <Activity className="w-4 h-4 text-[#1E9E5A]" />
+            <span className="text-xs text-[#4A5248] font-semibold">Telemetri SLA &amp; Paspor</span>
+            <Activity className="w-4 h-4 text-[#1E9E5A]" aria-hidden="true" />
           </div>
-          <div className="my-2 text-2xl font-bold tracking-tight text-[#1E9E5A]">
+          <div className="tabular-nums my-2 text-2xl font-extrabold tracking-tight text-[#1E9E5A]">
             {apiSlaLatency} ms
           </div>
-          <p className="text-xs text-slate-500">
+          <p className="tabular-nums text-xs text-[#5A655A]">
             Cache hit {apiCacheHitRate}% · {issuedCertCount} E-Sertifikat
           </p>
         </div>
@@ -1058,85 +1091,85 @@ export const ExecutiveAnalyticsPage: React.FC<ExecutiveAnalyticsPageProps> = ({
       {/* 3. SUB-TAB NAVIGASI */}
       <nav
         aria-label="Tab Analitik Eksekutif"
-        className="flex overflow-x-auto no-scrollbar whitespace-nowrap shrink-0 gap-2 p-1.5 bg-white rounded-xl border border-[#234B24]/10 shadow-sm no-print"
+        className="flex overflow-x-auto no-scrollbar whitespace-nowrap shrink-0 gap-1.5 p-1.5 bg-white rounded-2xl border border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.04)] no-print"
       >
         <button
           type="button"
           onClick={() => setActiveTab('heatmap_prediction')}
-          className={`h-9 px-3.5 rounded-lg text-xs font-bold transition flex items-center gap-2 ${activeTab === 'heatmap_prediction'
-              ? 'bg-[#234B24] text-white shadow-sm'
+          className={`h-9 px-3.5 rounded-xl text-xs font-bold transition-colors flex items-center gap-2 ${activeTab === 'heatmap_prediction'
+              ? 'bg-[#234B24] text-white shadow-xs'
               : 'text-[#4A5248] hover:text-[#234B24] hover:bg-[#234B24]/5'
             }`}
         >
-          <Compass className="w-3.5 h-3.5" />
+          <Compass className="w-3.5 h-3.5" aria-hidden="true" />
           <span>Heatmap &amp; Prediksi</span>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTab('visitor_origins')}
-          className={`h-9 px-3.5 rounded-lg text-xs font-bold transition flex items-center gap-2 ${activeTab === 'visitor_origins'
-              ? 'bg-[#234B24] text-white shadow-sm'
+          className={`h-9 px-3.5 rounded-xl text-xs font-bold transition-colors flex items-center gap-2 ${activeTab === 'visitor_origins'
+              ? 'bg-[#234B24] text-white shadow-xs'
               : 'text-[#4A5248] hover:text-[#234B24] hover:bg-[#234B24]/5'
             }`}
         >
-          <Globe2 className="w-3.5 h-3.5" />
+          <Globe2 className="w-3.5 h-3.5" aria-hidden="true" />
           <span>Asal Wisatawan</span>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTab('trip_escrow')}
-          className={`h-9 px-3.5 rounded-lg text-xs font-bold transition flex items-center gap-2 ${activeTab === 'trip_escrow'
-              ? 'bg-[#234B24] text-white shadow-sm'
+          className={`h-9 px-3.5 rounded-xl text-xs font-bold transition-colors flex items-center gap-2 ${activeTab === 'trip_escrow'
+              ? 'bg-[#234B24] text-white shadow-xs'
               : 'text-[#4A5248] hover:text-[#234B24] hover:bg-[#234B24]/5'
             }`}
         >
-          <CreditCard className="w-3.5 h-3.5" />
+          <CreditCard className="w-3.5 h-3.5" aria-hidden="true" />
           <span>Trip Go &amp; Escrow</span>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTab('incident_recap')}
-          className={`h-9 px-3.5 rounded-lg text-xs font-bold transition flex items-center gap-2 ${activeTab === 'incident_recap'
-              ? 'bg-[#234B24] text-white shadow-sm'
+          className={`h-9 px-3.5 rounded-xl text-xs font-bold transition-colors flex items-center gap-2 tabular-nums ${activeTab === 'incident_recap'
+              ? 'bg-[#234B24] text-white shadow-xs'
               : 'text-[#4A5248] hover:text-[#234B24] hover:bg-[#234B24]/5'
             }`}
         >
-          <AlertTriangle className="w-3.5 h-3.5 text-[#F26B4B]" />
+          <AlertTriangle className="w-3.5 h-3.5 text-[#F26B4B]" aria-hidden="true" />
           <span>Insiden &amp; SOS ({totalIncidentsCount})</span>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTab('export_report')}
-          className={`h-9 px-3.5 rounded-lg text-xs font-bold transition flex items-center gap-2 ${activeTab === 'export_report'
-              ? 'bg-[#234B24] text-white shadow-sm'
+          className={`h-9 px-3.5 rounded-xl text-xs font-bold transition-colors flex items-center gap-2 ${activeTab === 'export_report'
+              ? 'bg-[#234B24] text-white shadow-xs'
               : 'text-[#4A5248] hover:text-[#234B24] hover:bg-[#234B24]/5'
             }`}
         >
-          <FileText className="w-3.5 h-3.5" />
+          <FileText className="w-3.5 h-3.5" aria-hidden="true" />
           <span>Laporan</span>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTab('system_benchmark')}
-          className={`h-9 px-3.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 ml-auto ${activeTab === 'system_benchmark'
-              ? 'bg-[#234B24] text-white shadow-sm'
+          className={`h-9 px-3.5 rounded-xl text-xs font-bold transition-colors flex items-center gap-1.5 ml-auto ${activeTab === 'system_benchmark'
+              ? 'bg-[#234B24] text-white shadow-xs'
               : 'text-[#4A5248] hover:text-[#234B24] hover:bg-[#234B24]/5'
             }`}
         >
-          <Activity className="w-3.5 h-3.5 text-[#1E9E5A]" />
+          <Activity className="w-3.5 h-3.5 text-[#1E9E5A]" aria-hidden="true" />
           <span>Benchmark SLA</span>
         </button>
       </nav>
 
       {/* TAB 1: HEATMAP & PREDIKSI 7 HARI DINAMIS */}
       {activeTab === 'heatmap_prediction' && (
-        <div className="space-y-6 no-print">
-          <section className="bg-white rounded-3xl p-6 lg:p-7 shadow-sm border border-[#234B24]/10 space-y-6">
+        <div className="wisgo-page-enter space-y-6 no-print">
+          <section className="bg-white rounded-2xl p-6 lg:p-7 shadow-[0_2px_12px_rgba(35,75,36,0.04)] border border-[#234B24]/10 space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#234B24]/10 pb-4">
               <div className="flex items-center gap-2">
                 <Flame className="w-4 h-4 text-[#F26B4B]" />
@@ -1377,65 +1410,171 @@ export const ExecutiveAnalyticsPage: React.FC<ExecutiveAnalyticsPageProps> = ({
                   Tidak ada data wilayah yang cocok dengan filter aktif.
                 </div>
               ) : (
-                filteredRegencies.map((reg) => {
-                  const badgeBg =
-                    reg.crowd_status === 'Overload'
-                      ? 'bg-red-100 text-red-800 border-red-200'
-                      : reg.crowd_status === 'Ramai'
-                        ? 'bg-[#F26B4B]/15 text-[#D95637] border-[#F26B4B]/30'
-                        : reg.crowd_status === 'Sedang'
-                          ? 'bg-[#F59E0B]/15 text-[#B45309] border-[#F59E0B]/30'
-                          : 'bg-[#1E9E5A]/15 text-[#166534] border-[#1E9E5A]/30';
-
-                  const personal =
-                    selectedSegment === 'group' ? 0 : Math.round(reg.visitor_count_week * 0.66);
-                  const group =
-                    selectedSegment === 'personal' ? 0 : Math.round(reg.visitor_count_week * 0.34);
-
-                  return (
-                    <div
-                      key={reg.id}
-                      className="bg-[#F6F3EC]/70 hover:bg-[#F6F3EC] p-4 rounded-2xl border border-[#CFD8BE] transition flex flex-col justify-between"
-                    >
-                      <div>
-                        <div className="flex items-start justify-between gap-2">
-                          <span className="text-xs font-mono font-bold text-[#767676]">
-                            {reg.code}
-                          </span>
-                          <span
-                            className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${badgeBg}`}
-                          >
-                            {reg.crowd_status}
-                          </span>
-                        </div>
-
-                        <h4 className="text-sm font-extrabold text-[#1B1F1A] mt-1.5">{reg.name}</h4>
-
-                        <div className="mt-3 space-y-1.5 text-xs text-[#4A5248]">
-                          <div className="flex justify-between">
-                            <span>Kunjungan Mingguan:</span>
-                            <strong className="text-[#234B24]">
-                              {(personal + group).toLocaleString('id-ID')}
-                            </strong>
-                          </div>
-                          <div className="flex justify-between pt-1 border-t border-black/5">
-                            <span>Destinasi Utama:</span>
-                            <span className="font-semibold text-[#1B1F1A] truncate max-w-[130px]">
-                              {reg.top_destination}
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="mt-4 pt-3 border-t border-[#CFD8BE]/60 text-[10px] text-[#4A5248] flex items-center justify-between">
-                        <span>{reg.domestic_pct}% Domestik</span>
-                        <span className="font-bold text-[#234B24]">{reg.foreign_myr_pct}% Wisman</span>
-                      </div>
-                    </div>
+                (() => {
+                  const maxWeeklyCount = Math.max(
+                    1,
+                    ...filteredRegencies.map((r) => {
+                      const p = selectedSegment === 'group' ? 0 : Math.round(r.visitor_count_week * 0.66);
+                      const g = selectedSegment === 'personal' ? 0 : Math.round(r.visitor_count_week * 0.34);
+                      return p + g;
+                    })
                   );
-                })
+
+                  return regenciesPagination.paginatedItems.map((reg) => {
+                    const isOverload = reg.crowd_status === 'Overload';
+                    const isRamai = reg.crowd_status === 'Ramai';
+                    const isSedang = reg.crowd_status === 'Sedang';
+
+                    const badgeBg = isOverload
+                      ? 'bg-[#FEE2E2] text-[#B91C1C] border-[#FCA5A5]/70'
+                      : isRamai
+                        ? 'bg-[#F26B4B]/15 text-[#C2410C] border-[#F26B4B]/30'
+                        : isSedang
+                          ? 'bg-[#B5892B]/15 text-[#8A6518] border-[#B5892B]/30'
+                          : 'bg-[#1E9E5A]/15 text-[#146C3A] border-[#1E9E5A]/30';
+
+                    const dotColor = isOverload
+                      ? 'bg-[#DC2626]'
+                      : isRamai
+                        ? 'bg-[#F26B4B]'
+                        : isSedang
+                          ? 'bg-[#B5892B]'
+                          : 'bg-[#1E9E5A]';
+
+                    const topAccent = isOverload
+                      ? 'from-[#DC2626] to-[#F26B4B]'
+                      : isRamai
+                        ? 'from-[#F26B4B] to-[#D95637]'
+                        : isSedang
+                          ? 'from-[#B5892B] to-[#D4A642]'
+                          : 'from-[#234B24] to-[#1E9E5A]';
+
+                    const personal =
+                      selectedSegment === 'group' ? 0 : Math.round(reg.visitor_count_week * 0.66);
+                    const group =
+                      selectedSegment === 'personal' ? 0 : Math.round(reg.visitor_count_week * 0.34);
+                    const totalWeekly = personal + group;
+                    const densityPct = Math.max(8, Math.min(100, Math.round((totalWeekly / maxWeeklyCount) * 100)));
+                    const domesticPct = Math.max(0, Math.min(100, reg.domestic_pct));
+                    const foreignPct = Math.max(0, Math.min(100, reg.foreign_myr_pct));
+
+                    return (
+                      <article
+                        key={reg.id}
+                        className="group relative overflow-hidden bg-white rounded-2xl border border-[#234B24]/10 shadow-[0_2px_10px_rgba(35,75,36,0.03)] wisgo-card-interactive flex flex-col justify-between"
+                      >
+                        <div className={`h-1 w-full bg-gradient-to-r ${topAccent}`} aria-hidden="true" />
+
+                        <div className="p-4 flex flex-col justify-between flex-1 gap-4">
+                          {/* Top Row: Code + Status + Name */}
+                          <div>
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="px-2 py-0.5 rounded-md bg-[#F6F3EC] border border-[#CFD8BE]/80 text-[10px] font-mono font-extrabold tracking-wider text-[#234B24]">
+                                {reg.code}
+                              </span>
+                              <span
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${badgeBg}`}
+                              >
+                                <span className={`w-1.5 h-1.5 rounded-full ${dotColor}`} />
+                                {reg.crowd_status}
+                              </span>
+                            </div>
+
+                            <h4 className="text-[15px] font-extrabold text-[#1B1F1A] mt-2.5 tracking-tight group-hover:text-[#234B24] transition-colors">
+                              {reg.name}
+                            </h4>
+
+                            {/* Weekly Visitors Metric + Mini Density Bar */}
+                            <div className="mt-3 p-3 rounded-xl bg-[#F6F3EC]/75 border border-[#CFD8BE]/60 space-y-2">
+                              <div className="flex items-baseline justify-between gap-2">
+                                <span className="text-[11px] font-semibold text-[#4A5248]">
+                                  Kunjungan / Minggu
+                                </span>
+                                <strong className="text-lg font-black text-[#234B24] tabular-nums leading-none">
+                                  {totalWeekly.toLocaleString('id-ID')}
+                                </strong>
+                              </div>
+                              <div
+                                className="h-1.5 w-full rounded-full bg-[#E4E9DA] overflow-hidden"
+                                aria-hidden="true"
+                              >
+                                <div
+                                  className={`h-full rounded-full bg-gradient-to-r ${topAccent} transition-[width] duration-500`}
+                                  style={{ width: `${densityPct}%` }}
+                                />
+                              </div>
+                            </div>
+
+                            {/* Top Destination Chip */}
+                            <div
+                              className="mt-3 flex items-center gap-2 text-xs text-[#4A5248]"
+                              title={`Destinasi Utama: ${reg.top_destination}`}
+                            >
+                              <span className="w-6 h-6 rounded-lg bg-[#E4E9DA]/80 text-[#234B24] flex items-center justify-center shrink-0">
+                                <MapPin className="w-3.5 h-3.5" />
+                              </span>
+                              <div className="min-w-0">
+                                <span className="text-[10px] font-semibold text-[#767676] block leading-none">
+                                  Destinasi Utama
+                                </span>
+                                <span className="font-bold text-[#1B1F1A] truncate block mt-0.5">
+                                  {reg.top_destination}
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Domestik vs Wisman Visual Split Bar */}
+                          <div className="pt-3 border-t border-[#234B24]/10 space-y-1.5">
+                            <div className="flex items-center justify-between text-[11px] tabular-nums">
+                              <span className="inline-flex items-center gap-1.5 font-semibold text-[#234B24]">
+                                <span className="w-2 h-2 rounded-full bg-[#234B24]" />
+                                {domesticPct}% Domestik
+                              </span>
+                              <span className="inline-flex items-center gap-1.5 font-bold text-[#B5892B]">
+                                {foreignPct}% Wisman
+                                <span className="w-2 h-2 rounded-full bg-[#B5892B]" />
+                              </span>
+                            </div>
+                            <div
+                              className="h-2 w-full rounded-full bg-[#E4E9DA] overflow-hidden flex"
+                              role="img"
+                              aria-label={`${domesticPct}% Domestik, ${foreignPct}% Wisatawan Mancanegara`}
+                            >
+                              <div
+                                className="h-full bg-[#234B24] transition-[width] duration-500"
+                                style={{ width: `${domesticPct}%` }}
+                              />
+                              <div
+                                className="h-full bg-[#B5892B] transition-[width] duration-500"
+                                style={{ width: `${foreignPct}%` }}
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      </article>
+                    );
+                  });
+                })()
               )}
             </div>
+            {filteredRegencies.length > 0 && (
+              <div className="rounded-2xl border border-[#234B24]/10 overflow-hidden">
+                <TablePagination
+                  currentPage={regenciesPagination.currentPage}
+                  pageSize={regenciesPagination.pageSize}
+                  totalItems={regenciesPagination.totalItems}
+                  totalPages={regenciesPagination.totalPages}
+                  startIndex={regenciesPagination.startIndex}
+                  endIndex={regenciesPagination.endIndex}
+                  onPageChange={regenciesPagination.setCurrentPage}
+                  onPageSizeChange={regenciesPagination.setPageSize}
+                  itemLabel="kabupaten/kota"
+                  pageSizeOptions={[9, 18, 25]}
+                  className="border-t-0"
+                />
+              </div>
+            )}
           </section>
         </div>
       )}
@@ -1466,7 +1605,19 @@ export const ExecutiveAnalyticsPage: React.FC<ExecutiveAnalyticsPageProps> = ({
         <AnalyticsExportReportTab
           reportPeriod={reportPeriod}
           todayFormatted={todayFormatted}
+          selectedChapters={selectedReportChapters}
+          letterhead={reportLetterhead}
+          counts={{
+            regenciesCount: filteredRegencies.length,
+            visitorOriginsUsers: liveVisitorOrigins.total_registered_users,
+            destinationsCount: matchingDestinations.length,
+            tripGoTransactionsCount: liveTransactions.length,
+            incidentsCount: totalIncidentsCount,
+            challengesCount: liveChallenges.length,
+          }}
           onChangeReportPeriod={setReportPeriod}
+          onChangeSelectedChapters={setSelectedReportChapters}
+          onChangeLetterhead={handleUpdateLetterhead}
           onPrintOfficialReport={handlePrintOfficialReport}
           onExportCSV={handleExportCSV}
         />
