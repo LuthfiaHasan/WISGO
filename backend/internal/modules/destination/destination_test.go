@@ -2802,3 +2802,109 @@ func TestCategoryRequiresTrekkingAndAdminCRUD(t *testing.T) {
 		t.Fatalf("expected 5 active public categories after soft-delete, got %d", catRespAfter.Total)
 	}
 }
+
+type spyScene360Creator struct {
+	scenes []models.Scene360
+}
+
+func (s *spyScene360Creator) AddScene360CMS(scene models.Scene360) models.Scene360 {
+	s.scenes = append(s.scenes, scene)
+	return scene
+}
+
+func TestHiddenGem_UploadPanorama360AndAutoCreateScene(t *testing.T) {
+	tmpDir := t.TempDir()
+	t.Setenv("PUBLIC_UPLOAD_DIR", tmpDir)
+	t.Setenv("SUPABASE_URL", "")
+	t.Setenv("SUPABASE_SERVICE_ROLE_KEY", "")
+
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	repo := NewRepository()
+	svc := NewService(repo)
+	spyScenes := &spyScene360Creator{}
+	AttachScene360Creator(svc, spyScenes)
+	cache := middleware.NewInMemoryTTLCache(5 * time.Minute)
+	handler := NewHandler(svc, cache)
+	handler.RegisterRoutes(r.Group("/api/v1"))
+
+	// 1. Upload valid panorama 360° image -> 201 Created
+	var mpBuf bytes.Buffer
+	mpWriter := multipart.NewWriter(&mpBuf)
+	part, err := mpWriter.CreateFormFile("file", "museum_360.png")
+	if err != nil {
+		t.Fatalf("failed to create multipart form file: %v", err)
+	}
+	pngBytes, _ := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
+	_, _ = part.Write(pngBytes)
+	_ = mpWriter.Close()
+
+	reqPano := httptest.NewRequest(http.MethodPost, "/api/v1/destinations/upload-panorama-360", &mpBuf)
+	reqPano.Header.Set("Content-Type", mpWriter.FormDataContentType())
+	recPano := httptest.NewRecorder()
+	r.ServeHTTP(recPano, reqPano)
+	if recPano.Code != http.StatusCreated {
+		t.Fatalf("expected 201 Created from upload-panorama-360, got %d: %s", recPano.Code, recPano.Body.String())
+	}
+	var panoResp struct {
+		Status string `json:"status"`
+		Data   struct {
+			URL string `json:"url"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(recPano.Body.Bytes(), &panoResp); err != nil {
+		t.Fatalf("failed to decode upload-panorama-360 response: %v", err)
+	}
+	if panoResp.Status != "success" || !strings.HasPrefix(panoResp.Data.URL, "/api/v1/uploads/scenes-360/") {
+		t.Fatalf("unexpected upload-panorama-360 response: %+v", panoResp)
+	}
+
+	// 2. Reject non-image SVG payload on upload-panorama-360 -> 400 Bad Request
+	var badBuf bytes.Buffer
+	badWriter := multipart.NewWriter(&badBuf)
+	badPart, _ := badWriter.CreateFormFile("file", "xss.svg")
+	_, _ = badPart.Write([]byte(`<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>`))
+	_ = badWriter.Close()
+	reqBad := httptest.NewRequest(http.MethodPost, "/api/v1/destinations/upload-panorama-360", &badBuf)
+	reqBad.Header.Set("Content-Type", badWriter.FormDataContentType())
+	recBad := httptest.NewRecorder()
+	r.ServeHTTP(recBad, reqBad)
+	if recBad.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 Bad Request for non-image panorama upload, got %d: %s", recBad.Code, recBad.Body.String())
+	}
+
+	// 3. Submit hidden gem with distinct cover_image & panorama_360_url -> auto-creates Scene360
+	payload, _ := json.Marshal(map[string]any{
+		"name":             "Museum Goedang Ransoem Uji 360",
+		"city_regency":     "Kota Sawahlunto",
+		"category":         "Sejarah & Budaya",
+		"description":      "Museum dapur umum bersejarah peninggalan kolonial di Sawahlunto dengan koleksi asli.",
+		"latitude":         -0.67896,
+		"longitude":        100.78103,
+		"cover_image":      "https://example.com/cover-museum.jpg",
+		"panorama_360_url": panoResp.Data.URL,
+		"tips_menjaga":     "Jaga kebersihan area museum dan tidak menyentuh artefak.",
+		"vehicle_access":   "Mobil & Motor",
+		"cellular_signal":  "4G Kuat",
+		"guide_need":       "Opsional",
+		"contributor":      "Jeny",
+	})
+	reqSub := httptest.NewRequest(http.MethodPost, "/api/v1/destinations/hidden-gem", bytes.NewBuffer(payload))
+	reqSub.Header.Set("Authorization", "Bearer "+middleware.TokenTourist)
+	reqSub.Header.Set("Content-Type", "application/json")
+	recSub := httptest.NewRecorder()
+	r.ServeHTTP(recSub, reqSub)
+	if recSub.Code != http.StatusCreated {
+		t.Fatalf("expected 201 Created for hidden gem with panorama_360_url, got %d: %s", recSub.Code, recSub.Body.String())
+	}
+	if len(spyScenes.scenes) != 1 {
+		t.Fatalf("expected 1 auto-created Scene360, got %d", len(spyScenes.scenes))
+	}
+	sc := spyScenes.scenes[0]
+	if sc.PanoramaURL != panoResp.Data.URL {
+		t.Fatalf("expected Scene360 PanoramaURL %q, got %q", panoResp.Data.URL, sc.PanoramaURL)
+	}
+	if sc.Type != "aerial" || !sc.IsDefaultScene {
+		t.Fatalf("expected Scene360 type=aerial and is_default_scene=true, got %+v", sc)
+	}
+}

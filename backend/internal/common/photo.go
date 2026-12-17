@@ -21,7 +21,34 @@ const (
 	MaxPublicPhotoBytes       = DefaultMaxPhotoBytes // 5 MB seragam seluruh foto publik (Mobile, Web Admin & Backend)
 	defaultPublicUploadDir    = "./uploads"
 	defaultSupabasePublicBkt  = "destination-photos"
+	defaultSupabaseAvatarBkt  = "avatars"
+	defaultSupabaseKYCBkt     = "open-trip-kyc"
 )
+
+// IsCloudMediaStorageConfigured mengembalikan true bila SUPABASE_URL dan
+// SUPABASE_SERVICE_ROLE_KEY telah diisi sehingga upload media tersimpan ke Cloud Storage.
+func IsCloudMediaStorageConfigured() bool {
+	return strings.TrimSpace(os.Getenv("SUPABASE_URL")) != "" &&
+		strings.TrimSpace(os.Getenv("SUPABASE_SERVICE_ROLE_KEY")) != ""
+}
+
+// CloudMediaStorageStatus mengembalikan status konfigurasi Supabase Storage beserta nama bucket aktif.
+func CloudMediaStorageStatus() (configured bool, publicBucket, avatarBucket, kycBucket string) {
+	configured = IsCloudMediaStorageConfigured()
+	publicBucket = strings.TrimSpace(os.Getenv("SUPABASE_PUBLIC_BUCKET"))
+	if publicBucket == "" {
+		publicBucket = defaultSupabasePublicBkt
+	}
+	avatarBucket = strings.TrimSpace(os.Getenv("SUPABASE_AVATAR_BUCKET"))
+	if avatarBucket == "" {
+		avatarBucket = defaultSupabaseAvatarBkt
+	}
+	kycBucket = strings.TrimSpace(os.Getenv("SUPABASE_KYC_BUCKET"))
+	if kycBucket == "" {
+		kycBucket = defaultSupabaseKYCBkt
+	}
+	return configured, publicBucket, avatarBucket, kycBucket
+}
 
 var (
 	ErrPhotoEmpty         = errors.New("foto wajib diisi")

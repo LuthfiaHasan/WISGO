@@ -190,7 +190,7 @@ class DestinationRepository {
     try {
       final response = await activeClient
           .get(uri)
-          .timeout(const Duration(milliseconds: 2200));
+          .timeout(const Duration(milliseconds: 8000));
       if (response.statusCode == 200) {
         final dynamic decoded = jsonDecode(response.body);
         List<dynamic> list = const [];

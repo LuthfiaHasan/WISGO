@@ -133,6 +133,7 @@ func setupRouter(cfg *config.Config) *gin.Engine {
 	} else {
 		scenesRepo = scenes360.NewRepository()
 	}
+	destination.AttachScene360Creator(destService, scenesRepo)
 	scenesService := scenes360.NewService(scenesRepo, destRepo)
 	scenesHandler := scenes360.NewHandler(scenesService, cache)
 	scenesHandler.RegisterRoutes(v1)
@@ -275,6 +276,11 @@ func main() {
 	log.Printf("  Rancak.in API Server (Gin Web Framework 3-Layer)")
 	log.Printf("  Port: %s | Environment: %s                      ", cfg.Port, cfg.Environment)
 	log.Printf("  Seluruh Modul BE-1 & BE-2 Aktif (Native Gin)    ")
+	if cloudOK, pubBkt, avBkt, kycBkt := common.CloudMediaStorageStatus(); cloudOK {
+		log.Printf("  [Storage] Supabase Cloud Storage AKTIF (public: %s | avatar: %s | kyc: %s)", pubBkt, avBkt, kycBkt)
+	} else {
+		log.Printf("  [Storage WARN] SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY belum diisi — upload jatuh ke disk lokal ./uploads (foto bisa 404 di perangkat lain!)")
+	}
 	log.Printf("==================================================")
 
 	if err := r.Run(addr); err != nil {
