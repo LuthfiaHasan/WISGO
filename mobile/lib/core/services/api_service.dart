@@ -36,18 +36,9 @@ class ApiService {
   static bool lastVerifyProfileComplete = false;
   static bool lastVerifyHasProfileCompleteFlag = false;
 
-  /// Verifikasi kode OTP dan dapatkan token autentikasi JWT
-  static Future<ApiResponse<dynamic>> verifyOtp({
-    required String phoneNumber,
-    required String otpCode,
-    String? fullName,
-  }) async {
-    final response = await ApiClient.post('/auth/verify-otp', body: {
-      'phone_number': phoneNumber,
-      'otp_code': otpCode,
-      if (fullName != null) 'full_name': fullName,
-    });
-
+  static ApiResponse<dynamic> _applyAuthSessionResponse(
+    ApiResponse<dynamic> response,
+  ) {
     if (response.isSuccess && response.data is Map<String, dynamic>) {
       final map = response.data as Map<String, dynamic>;
       final token = map['token']?.toString();
@@ -59,8 +50,8 @@ class ApiService {
       }
       final userMap = map['user'];
       final hasExplicitTopFlag = map.containsKey('is_profile_complete');
-      final hasExplicitUserFlag =
-          userMap is Map<String, dynamic> && userMap.containsKey('is_profile_complete');
+      final hasExplicitUserFlag = userMap is Map<String, dynamic> &&
+          userMap.containsKey('is_profile_complete');
       lastVerifyHasProfileCompleteFlag =
           hasExplicitTopFlag || hasExplicitUserFlag;
       final topComplete = map['is_profile_complete'] == true;
@@ -80,6 +71,34 @@ class ApiService {
     return response;
   }
 
+  /// Verifikasi kode OTP dan dapatkan token autentikasi JWT
+  static Future<ApiResponse<dynamic>> verifyOtp({
+    required String phoneNumber,
+    required String otpCode,
+    String? fullName,
+  }) async {
+    final response = await ApiClient.post('/auth/verify-otp', body: {
+      'phone_number': phoneNumber,
+      'otp_code': otpCode,
+      if (fullName != null) 'full_name': fullName,
+    });
+    return _applyAuthSessionResponse(response);
+  }
+
+  /// Autentikasi menggunakan Google OIDC ID Token (Android/iOS) atau Access Token (Web) (`POST /api/v1/auth/google`)
+  static Future<ApiResponse<dynamic>> loginWithGoogle({
+    String? idToken,
+    String? accessToken,
+  }) async {
+    final cleanId = (idToken ?? '').trim();
+    final cleanAccess = (accessToken ?? '').trim();
+    final response = await ApiClient.post('/auth/google', body: {
+      if (cleanId.isNotEmpty) 'id_token': cleanId,
+      if (cleanAccess.isNotEmpty) 'access_token': cleanAccess,
+    });
+    return _applyAuthSessionResponse(response);
+  }
+
   /// Ambil profil wisatawan yang sedang login
   static Future<ApiResponse<dynamic>> getCurrentUser() async {
     return await ApiClient.get('/auth/me');
@@ -90,6 +109,7 @@ class ApiService {
     required String fullName,
     String? origin,
     String? email,
+    String? phoneNumber,
     String? emergencyContactName,
     String? emergencyContactPhone,
     bool isProfileComplete = true,
@@ -100,6 +120,9 @@ class ApiService {
         : null;
     final safeEmail = email != null
         ? InputSecurity.sanitizePlainText(email, maxLength: 254)
+        : null;
+    final safePhone = (phoneNumber != null && phoneNumber.trim().isNotEmpty)
+        ? InputSecurity.sanitizePhone(phoneNumber)
         : null;
     final safeEmergencyName = emergencyContactName != null
         ? InputSecurity.sanitizePlainText(emergencyContactName, maxLength: 100)
@@ -112,6 +135,7 @@ class ApiService {
       'full_name': safeName,
       if (safeOrigin != null) 'origin': safeOrigin,
       if (safeEmail != null) 'email': safeEmail,
+      if (safePhone != null && safePhone.isNotEmpty) 'phone_number': safePhone,
       if (safeEmergencyName != null)
         'emergency_contact_name': safeEmergencyName,
       if (safeEmergencyPhone != null)
@@ -1277,6 +1301,19 @@ class ApiService {
     );
   }
 
+  /// Unggah file foto panorama 360° (maks 15 MB) untuk lampiran usulan destinasi baru
+  static Future<ApiResponse<dynamic>> uploadDestinationPanorama360({
+    required List<int> bytes,
+    required String fileName,
+  }) async {
+    return await ApiClient.postMultipart(
+      '/destinations/upload-panorama-360',
+      fileField: 'file',
+      fileBytes: bytes,
+      fileName: fileName,
+    );
+  }
+
   /// Ambil daftar kategori master destinasi beserta flag `requires_trekking` dari backend (`GET /api/v1/categories`)
   static Future<ApiResponse<dynamic>> getDestinationCategories() async {
     return await ApiClient.get('/categories');
@@ -1290,6 +1327,7 @@ class ApiService {
     required double latitude,
     required double longitude,
     String? coverImage,
+    String? panorama360Url,
     String? category,
     double? estimatedCost,
     String? vehicleAccess,
@@ -1314,6 +1352,8 @@ class ApiService {
       'longitude': longitude,
       if (coverImage != null && coverImage.trim().isNotEmpty)
         'cover_image': coverImage.trim(),
+      if (panorama360Url != null && panorama360Url.trim().isNotEmpty)
+        'panorama_360_url': panorama360Url.trim(),
       if (category != null && category.trim().isNotEmpty)
         'category': category.trim(),
       if (estimatedCost != null) 'estimated_cost': estimatedCost,

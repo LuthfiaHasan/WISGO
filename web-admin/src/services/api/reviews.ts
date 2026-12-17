@@ -5,7 +5,7 @@
 import type { DestinationReview } from '../../types/contract';
 import { DestinationReviewsRepo, DestinationsRepo } from '../dbRepository';
 import { logSafeError } from '../../utils/safeErrorLogger';
-import { apiClient } from './client';
+import { apiClient, extractApiErrorMessage } from './client';
 
 // ============================================================================
 // 12. SINKRONISASI ULASAN WISATAWAN REAL (ANTI N+1: 1 REQUEST GET /admin/reviews)
@@ -83,4 +83,85 @@ export async function fetchDestinationReviewsWithBridge(): Promise<{
 
   return { reviews: merged, online: false };
 }
+
+export async function moderateDestinationReviewWithBridge(
+  review: DestinationReview,
+  updates: {
+    is_hidden?: boolean;
+    is_important?: boolean;
+    admin_moderation_reason?: string;
+  }
+): Promise<{
+  reviews: DestinationReview[];
+  syncedRemote: boolean;
+  errorMessage?: string;
+}> {
+  const nextReview: DestinationReview = {
+    ...review,
+    is_hidden:
+      typeof updates.is_hidden === 'boolean' ? updates.is_hidden : review.is_hidden,
+    is_important:
+      typeof updates.is_important === 'boolean'
+        ? updates.is_important
+        : review.is_important,
+    admin_moderation_reason:
+      updates.is_hidden === false
+        ? undefined
+        : updates.admin_moderation_reason ?? review.admin_moderation_reason,
+  };
+
+  let syncedRemote = false;
+  let errorMessage: string | undefined;
+  try {
+    const res = await apiClient.patch(
+      `/admin/reviews/${encodeURIComponent(review.id)}/moderate`,
+      {
+        is_hidden: updates.is_hidden,
+        is_important: updates.is_important,
+        admin_moderation_reason: updates.admin_moderation_reason ?? '',
+      },
+      { timeout: 6000 }
+    );
+    if (res.status >= 200 && res.status < 300) {
+      syncedRemote = true;
+    }
+  } catch (err: unknown) {
+    logSafeError('api.moderateDestinationReviewWithBridge', err);
+    errorMessage = extractApiErrorMessage(err, 'Gagal menyinkronkan moderasi ulasan ke server.');
+  }
+
+  const updated = DestinationReviewsRepo.save(nextReview);
+  return { reviews: updated, syncedRemote, errorMessage };
+}
+
+export async function deleteDestinationReviewWithBridge(
+  reviewId: string,
+  reason: string
+): Promise<{
+  reviews: DestinationReview[];
+  syncedRemote: boolean;
+  errorMessage?: string;
+}> {
+  const cleanReason =
+    reason.trim() || 'Dihapus permanen oleh Admin karena pelanggaran panduan komunitas.';
+  let syncedRemote = false;
+  let errorMessage: string | undefined;
+
+  try {
+    const res = await apiClient.delete(`/admin/reviews/${encodeURIComponent(reviewId)}`, {
+      data: { reason: cleanReason },
+      timeout: 6000,
+    });
+    if (res.status >= 200 && res.status < 300) {
+      syncedRemote = true;
+    }
+  } catch (err: unknown) {
+    logSafeError('api.deleteDestinationReviewWithBridge', err);
+    errorMessage = extractApiErrorMessage(err, 'Gagal menghapus ulasan di server.');
+  }
+
+  const updated = DestinationReviewsRepo.deleteWithNotice(reviewId, cleanReason);
+  return { reviews: updated, syncedRemote, errorMessage };
+}
+
 

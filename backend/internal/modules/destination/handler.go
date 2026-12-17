@@ -100,6 +100,7 @@ func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 
 	// Wisatawan (Role: tourist): Input Wisata Hidden Gem & Upload Foto Destinasi (Dilindungi Rate Limiter)
 	rg.POST("/destinations/upload-photo", h.protectRateLimit("ugc_hidden_gem"), h.UploadDestinationPhoto)
+	rg.POST("/destinations/upload-panorama-360", h.protectRateLimit("ugc_hidden_gem"), h.UploadDestinationPanorama360)
 	rg.POST("/destinations/hidden-gem", h.protectRateLimit("ugc_hidden_gem"), h.CreateHiddenGemTourist)
 
 	// CMS Admin (Diproteksi Middleware JWT RBAC)
@@ -1176,6 +1177,70 @@ func (h *Handler) UploadDestinationPhoto(c *gin.Context) {
 		"message": "Foto destinasi berhasil diunggah.",
 		"data": gin.H{
 			"url":         photoURL,
+			"storage":     storage,
+			"size_bytes":  len(rawBytes),
+			"uploaded_at": time.Now().UTC().Format(time.RFC3339),
+		},
+	})
+}
+
+// UploadDestinationPanorama360 menangani POST /api/v1/destinations/upload-panorama-360 (multipart/form-data)
+// Menyimpan file foto panorama 360° (maks 15 MB, <=4096px) ke Supabase Storage / ./uploads/scenes-360
+// untuk dilampirkan wisatawan pada pengajuan destinasi baru (hidden gem).
+func (h *Handler) UploadDestinationPanorama360(c *gin.Context) {
+	fileHeader, err := c.FormFile("file")
+	if err != nil {
+		fileHeader, err = c.FormFile("photo")
+	}
+	if err != nil || fileHeader == nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"status":  "error",
+			"message": "Sertakan file foto panorama 360° pada field multipart 'file' atau 'photo'.",
+		})
+		return
+	}
+	f, err := fileHeader.Open()
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"status":  "error",
+			"message": "Gagal membuka file foto panorama 360°.",
+		})
+		return
+	}
+	defer f.Close()
+
+	rawBytes, err := io.ReadAll(io.LimitReader(f, common.MaxPanorama360Bytes+1))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"status":  "error",
+			"message": "Gagal membaca isi file foto panorama 360°.",
+		})
+		return
+	}
+
+	panoramaURL, storage, err := common.StorePanorama360Photo("scenes-360", rawBytes)
+	if err != nil {
+		status := http.StatusInternalServerError
+		if errors.Is(err, common.ErrPhotoEmpty) ||
+			errors.Is(err, common.ErrPhotoInvalidFormat) ||
+			errors.Is(err, common.ErrPhotoTooLarge) ||
+			errors.Is(err, common.ErrPanoramaTooLarge) {
+			status = http.StatusBadRequest
+		} else if errors.Is(err, common.ErrMediaScannerUnavailable) {
+			status = http.StatusServiceUnavailable
+		}
+		c.JSON(status, gin.H{
+			"status":  "error",
+			"message": err.Error(),
+		})
+		return
+	}
+
+	c.JSON(http.StatusCreated, gin.H{
+		"status":  "success",
+		"message": "Foto panorama 360° berhasil diunggah.",
+		"data": gin.H{
+			"url":         panoramaURL,
 			"storage":     storage,
 			"size_bytes":  len(rawBytes),
 			"uploaded_at": time.Now().UTC().Format(time.RFC3339),

@@ -75,85 +75,96 @@ export const SystemHealthBenchmarkSubTab: React.FC<SystemHealthBenchmarkSubTabPr
       {/* 4 Kartu KPI Health & Benchmark Sistem */}
       <section
         aria-label="Ringkasan Status Health dan Performa Backend"
-        className="grid grid-cols-2 lg:grid-cols-4 gap-4"
+        className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"
       >
-        <div className="bg-white p-5 rounded-3xl border border-[#234B24]/10 shadow-sm">
+        <div className="bg-white p-5 rounded-2xl border border-[#234B24]/10 shadow-[0_2px_10px_rgba(35,75,36,0.03)] wisgo-card-interactive">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold uppercase tracking-wider text-[#4A5248]">
+            <span className="text-xs font-bold text-[#4A5248]">
               Server Go Gin Engine
             </span>
-            <Server className="w-4 h-4 text-[#234B24]" />
+            <span className="w-8 h-8 rounded-xl bg-[#E4F7EC] text-[#1E9E5A] flex items-center justify-center">
+              <Server className="w-4 h-4" />
+            </span>
           </div>
-          <div className="mt-2 flex items-baseline justify-between">
-            <span className="text-3xl font-extrabold text-[#1E9E5A]">ONLINE</span>
-            <span className="w-2.5 h-2.5 rounded-full bg-[#1E9E5A] animate-ping" />
+          <div className="mt-3 flex items-center justify-between">
+            <span className="text-2xl font-black text-[#1E9E5A] tracking-tight">ONLINE</span>
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#1E9E5A]/15 text-[#146C3A] text-[10px] font-bold">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#1E9E5A]" />
+              Stabil
+            </span>
           </div>
-          <p className="mt-1 text-xs text-[#4A5248]">
-            Latensi Inti: <strong>{metrics.go_engine_latency_ms} ms</strong> (Uptime{' '}
-            {metrics.server_uptime_pct}%)
+          <p className="mt-2 text-xs text-[#4A5248] tabular-nums">
+            Latensi Inti: <strong className="text-[#1B1F1A]">{metrics.go_engine_latency_ms} ms</strong> · Uptime{' '}
+            {metrics.server_uptime_pct}%
           </p>
         </div>
 
-        <div className="bg-white p-5 rounded-3xl border border-[#234B24]/10 shadow-sm">
+        <div className="bg-white p-5 rounded-2xl border border-[#234B24]/10 shadow-[0_2px_10px_rgba(35,75,36,0.03)] wisgo-card-interactive">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold uppercase tracking-wider text-[#4A5248]">
+            <span className="text-xs font-bold text-[#4A5248]">
               Query Spasial PostGIS
             </span>
-            <Database className="w-4 h-4 text-[#234B24]" />
+            <span className="w-8 h-8 rounded-xl bg-[#E4E9DA] text-[#234B24] flex items-center justify-center">
+              <Database className="w-4 h-4" />
+            </span>
           </div>
-          <div className="mt-2 flex items-baseline justify-between">
-            <span className="text-3xl font-mono font-extrabold text-[#234B24]">
+          <div className="mt-3 flex items-baseline justify-between gap-2">
+            <span className="text-2xl font-mono font-black text-[#234B24] tabular-nums">
               {metrics.postgres_spatial_query_ms} ms
             </span>
             <span
-              className={`text-xs font-bold px-2 py-0.5 rounded-full ${isSpatialOptimal
-                  ? 'bg-[#1E9E5A]/15 text-[#166534]'
-                  : 'bg-yellow-100 text-yellow-800'
+              className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${isSpatialOptimal
+                  ? 'bg-[#1E9E5A]/15 text-[#146C3A]'
+                  : 'bg-[#B5892B]/15 text-[#8A6518]'
                 }`}
             >
               Target &lt;100ms
             </span>
           </div>
-          <p className="mt-1 text-xs text-[#1E9E5A] font-semibold">
-            Query ST_DWithin radius 200m anti-fake GPS optimal
+          <p className="mt-2 text-xs text-[#1E9E5A] font-semibold">
+            Query ST_DWithin radius 200m optimal
           </p>
         </div>
 
-        <div className="bg-white p-5 rounded-3xl border border-[#234B24]/10 shadow-sm">
+        <div className="bg-white p-5 rounded-2xl border border-[#234B24]/10 shadow-[0_2px_10px_rgba(35,75,36,0.03)] wisgo-card-interactive">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold uppercase tracking-wider text-[#4A5248]">
+            <span className="text-xs font-bold text-[#4A5248]">
               Pemuatan Panorama 360°
             </span>
-            <HardDrive className="w-4 h-4 text-[#234B24]" />
+            <span className="w-8 h-8 rounded-xl bg-[#FFF3EE] text-[#F26B4B] flex items-center justify-center">
+              <HardDrive className="w-4 h-4" />
+            </span>
           </div>
-          <div className="mt-2 flex items-baseline justify-between">
-            <span className="text-3xl font-mono font-extrabold text-[#F26B4B]">
+          <div className="mt-3 flex items-baseline justify-between gap-2">
+            <span className="text-2xl font-mono font-black text-[#F26B4B] tabular-nums">
               {metrics.panorama_load_speed_sec} dtk
             </span>
-            <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-[#F26B4B]/15 text-[#D95637]">
+            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#F26B4B]/15 text-[#D95637]">
               Pure 360°
             </span>
           </div>
-          <p className="mt-1 text-xs text-[#4A5248]">
-            Pemuatan panorama equirectangular 60 FPS (Bersih Tanpa Pin)
+          <p className="mt-2 text-xs text-[#4A5248]">
+            Panorama equirectangular 60 FPS
           </p>
         </div>
 
-        <div className="bg-[#E4E9DA] p-5 rounded-3xl border border-[#CFD8BE] shadow-sm">
+        <div className="bg-[#E4E9DA]/80 p-5 rounded-2xl border border-[#CFD8BE] shadow-[0_2px_10px_rgba(35,75,36,0.04)] wisgo-card-interactive">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold uppercase tracking-wider text-[#234B24]">
+            <span className="text-xs font-bold text-[#234B24]">
               Rate-Limiter Keamanan
             </span>
-            <ShieldCheck className="w-4 h-4 text-[#234B24]" />
+            <span className="w-8 h-8 rounded-xl bg-[#234B24] text-[#F6F3EC] flex items-center justify-center">
+              <ShieldCheck className="w-4 h-4" />
+            </span>
           </div>
-          <div className="mt-2 flex items-baseline justify-between">
-            <span className="text-2xl font-extrabold text-[#234B24]">Proteksi Aktif</span>
-            <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-[#234B24] text-[#F6F3EC]">
+          <div className="mt-3 flex items-baseline justify-between gap-2">
+            <span className="text-xl font-black text-[#234B24] tracking-tight">Proteksi Aktif</span>
+            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#234B24] text-[#F6F3EC]">
               DDoS Shield
             </span>
           </div>
-          <p className="mt-1 text-xs text-[#1B1F1A]">
-            Cache Hit Rate {metrics.cache_hit_rate_pct}% · 120 req/menit per IP
+          <p className="mt-2 text-xs text-[#1B1F1A] tabular-nums">
+            Cache Hit {metrics.cache_hit_rate_pct}% · 120 req/mnt
           </p>
         </div>
       </section>

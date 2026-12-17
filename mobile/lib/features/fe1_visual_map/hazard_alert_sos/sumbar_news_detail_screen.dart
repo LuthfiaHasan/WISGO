@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -9,6 +10,7 @@ import 'package:rancakin_mobile/core/security/input_security.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/wisgo_destination_image.dart';
 import '../models/destination_model.dart';
+import 'news_date_helper.dart';
 import 'widgets/sumbar_news_section.dart';
 
 class _FetchedFullArticle {
@@ -49,6 +51,7 @@ class _SumbarNewsDetailScreenState extends State<SumbarNewsDetailScreen> {
   List<String>? _fullParagraphs;
   String? _fetchedCaption;
   bool _isLoadingFullArticle = false;
+  bool _isOpeningLink = false;
   bool _isScrolled = false;
 
   bool get _isAutomatedWidgetTest =>
@@ -286,49 +289,18 @@ class _SumbarNewsDetailScreenState extends State<SumbarNewsDetailScreen> {
     return AppColors.forest;
   }
 
-  String _formatPublishedTime(String publishedAt) {
-    final cleaned = publishedAt.split('•').first.trim();
-    if (cleaned.isEmpty) return AppLocale.tr('Hari ini', 'Today');
-    if (cleaned.contains('lalu') ||
-        cleaned.toLowerCase().contains('hari ini') ||
-        cleaned.toLowerCase().contains('baru')) {
-      if (!AppLocale.isEn) return cleaned;
-      final low = cleaned.toLowerCase();
-      if (low == 'hari ini') return 'Today';
-      if (low == 'baru saja') return 'Just now';
-      final hourMatch = RegExp(r'^(\d+)\s*jam\s*lalu$').firstMatch(low);
-      if (hourMatch != null) return '${hourMatch.group(1)}h ago';
-      final minMatch = RegExp(r'^(\d+)\s*menit\s*lalu$').firstMatch(low);
-      if (minMatch != null) return '${minMatch.group(1)}m ago';
-      final dayMatch = RegExp(r'^(\d+)\s*hari\s*lalu$').firstMatch(low);
-      if (dayMatch != null) return '${dayMatch.group(1)}d ago';
-      return cleaned;
-    }
-    final parsed = DateTime.tryParse(publishedAt);
-    if (parsed != null) {
-      final diff = DateTime.now().toUtc().difference(parsed.toUtc());
-      if (diff.inHours <= 0) return AppLocale.tr('Baru saja', 'Just now');
-      if (diff.inHours < 24) {
-        return AppLocale.tr('${diff.inHours} jam lalu', '${diff.inHours}h ago');
-      }
-      final months = AppLocale.isEn
-          ? const [
-              'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-              'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
-            ]
-          : const [
-              'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
-              'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des',
-            ];
-      return '${parsed.day} ${months[parsed.month - 1]} ${parsed.year}';
-    }
-    return cleaned;
-  }
+  String _formatPublishedTime(String publishedAt) =>
+      formatSumbarNewsTime(publishedAt);
 
   Future<void> _openOriginalArticle() async {
-    final rawUrl = widget.article.sourceUrl.trim().isNotEmpty
+    if (_isOpeningLink) return;
+    var rawUrl = widget.article.sourceUrl.trim().isNotEmpty
         ? widget.article.sourceUrl.trim()
         : 'https://sumbar.antaranews.com/';
+    // Upgrade http -> https untuk portal ANTARA agar tidak membuang 1 round-trip redirect 301
+    if (rawUrl.toLowerCase().startsWith('http://sumbar.antaranews.com')) {
+      rawUrl = 'https://${rawUrl.substring(7)}';
+    }
     final safeUri = InputSecurity.parseSafeExternalUri(
       rawUrl,
       allowedSchemes: const {'https', 'http'},
@@ -353,34 +325,46 @@ class _SumbarNewsDetailScreenState extends State<SumbarNewsDetailScreen> {
       return;
     }
 
-    final launched = await InputSecurity.safeLaunchExternalUri(
+    setState(() => _isOpeningLink = true);
+    try {
+      // Langsung buka di browser default perangkat (Chrome/browser default di Android, Safari di iOS)
+      await _launchInExternalBrowser(safeUri);
+    } finally {
+      if (mounted) {
+        setState(() => _isOpeningLink = false);
+      }
+    }
+  }
+
+  Future<void> _launchInExternalBrowser(Uri safeUri) async {
+    var launched = await InputSecurity.safeLaunchExternalUri(
       safeUri,
       mode: LaunchMode.externalApplication,
       allowedSchemes: const {'https', 'http'},
     );
     if (!launched) {
-      final fallbackLaunched = await InputSecurity.safeLaunchExternalUri(
+      launched = await InputSecurity.safeLaunchExternalUri(
         safeUri,
         mode: LaunchMode.platformDefault,
         allowedSchemes: const {'https', 'http'},
       );
-      if (!fallbackLaunched && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              AppLocale.tr(
-                'Tidak dapat membuka tautan berita saat ini.',
-                'Unable to open the news link right now.',
-              ),
-            ),
-            backgroundColor: AppColors.terracotta,
-            behavior: SnackBarBehavior.floating,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
+    }
+    if (!launched && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            AppLocale.tr(
+              'Tidak dapat membuka tautan berita saat ini.',
+              'Unable to open the news link right now.',
             ),
           ),
-        );
-      }
+          backgroundColor: AppColors.terracotta,
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+        ),
+      );
     }
   }
 
@@ -428,6 +412,7 @@ class _SumbarNewsDetailScreenState extends State<SumbarNewsDetailScreen> {
       backgroundColor: Colors.white,
       extendBodyBehindAppBar: true,
       appBar: AppBar(
+        systemOverlayStyle: SystemUiOverlayStyle.dark,
         backgroundColor: Colors.transparent,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
@@ -502,10 +487,12 @@ class _SumbarNewsDetailScreenState extends State<SumbarNewsDetailScreen> {
             padding: const EdgeInsets.only(right: 12),
             child: Center(
               child: TextButton.icon(
-                onPressed: _openOriginalArticle,
+                onPressed: _isOpeningLink ? null : _openOriginalArticle,
                 style: TextButton.styleFrom(
                   foregroundColor: Colors.white,
                   backgroundColor: AppColors.forest,
+                  disabledBackgroundColor: AppColors.forest.withValues(alpha: 0.7),
+                  disabledForegroundColor: Colors.white,
                   padding: const EdgeInsets.symmetric(
                     horizontal: 11,
                     vertical: 6,
@@ -516,9 +503,20 @@ class _SumbarNewsDetailScreenState extends State<SumbarNewsDetailScreen> {
                     borderRadius: BorderRadius.circular(999),
                   ),
                 ),
-                icon: const Icon(Icons.open_in_new_rounded, size: 13.5),
+                icon: _isOpeningLink
+                    ? const SizedBox(
+                        width: 12,
+                        height: 12,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 1.8,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Icon(Icons.open_in_new_rounded, size: 13.5),
                 label: Text(
-                  AppLocale.tr('Buka Link', 'Open Link'),
+                  _isOpeningLink
+                      ? AppLocale.tr('Membuka...', 'Opening...')
+                      : AppLocale.tr('Buka Link', 'Open Link'),
                   style: const TextStyle(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w800,

@@ -598,6 +598,7 @@ type User struct {
 	EmergencyContactName  string    `json:"emergency_contact_name,omitempty"`
 	EmergencyContactPhone string    `json:"emergency_contact_phone,omitempty"`
 	AvatarURL             string     `json:"avatar_url,omitempty"`
+	GoogleSub             string     `json:"-"`
 	IsProfileComplete     bool       `json:"is_profile_complete"`
 	DeletionScheduledAt   *time.Time `json:"deletion_scheduled_at,omitempty"`
 	DeletedAt             *time.Time `json:"deleted_at,omitempty"`

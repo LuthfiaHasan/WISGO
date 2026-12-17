@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { TablePagination, usePagination } from './ui/TablePagination';
 import {
   AlertTriangle,
   Calendar,
@@ -15,7 +16,11 @@ import {
 } from 'lucide-react';
 import { Destination, DestinationReview } from '../types/contract';
 import { DestinationReviewsRepo } from '../services/dbRepository';
-import { fetchDestinationReviewsWithBridge } from '../services/api';
+import {
+  deleteDestinationReviewWithBridge,
+  fetchDestinationReviewsWithBridge,
+  moderateDestinationReviewWithBridge,
+} from '../services/api';
 import { StatusBadge } from './ui/StatusBadge';
 import { wisgoConfirm, wisgoPrompt } from './ui/WisgoDialogHost';
 import { formatDateIndo } from '../utils/formatters';
@@ -43,6 +48,7 @@ export const TouristReviewsSubTab: React.FC<TouristReviewsSubTabProps> = ({
     DestinationReviewsRepo.getAll()
   );
   const [syncing, setSyncing] = useState(false);
+  const [moderatingId, setModeratingId] = useState<string | null>(null);
   const [backendSynced, setBackendSynced] = useState<boolean | null>(null);
 
   const syncReviews = async (notify = false) => {
@@ -71,6 +77,7 @@ export const TouristReviewsSubTab: React.FC<TouristReviewsSubTabProps> = ({
   const [tagFilter, setTagFilter] = useState<string>('ALL');
 
   const handleToggleTakeDown = async (rev: DestinationReview) => {
+    if (moderatingId) return;
     const nextHidden = !rev.is_hidden;
     const reason = nextHidden
       ? await wisgoPrompt({
@@ -85,24 +92,32 @@ export const TouristReviewsSubTab: React.FC<TouristReviewsSubTabProps> = ({
       : undefined;
     if (nextHidden && reason === null) return;
 
-    const updatedItem: DestinationReview = {
-      ...rev,
-      is_hidden: nextHidden,
-      admin_moderation_reason: nextHidden
-        ? reason || 'Diturunkan (take down) oleh Administrator WISGO'
-        : undefined,
-    };
-    const updated = DestinationReviewsRepo.save(updatedItem);
-    setReviews(updated);
-    showToast(
-      nextHidden
-        ? `Ulasan dari "${rev.user_name}" diturunkan (take down) dari aplikasi.`
-        : `Ulasan dari "${rev.user_name}" dipulihkan kembali.`,
-      nextHidden ? 'warning' : 'success'
-    );
+    setModeratingId(rev.id);
+    try {
+      const res = await moderateDestinationReviewWithBridge(rev, {
+        is_hidden: nextHidden,
+        admin_moderation_reason: nextHidden
+          ? reason || 'Diturunkan (take down) oleh Administrator WISGO'
+          : '',
+      });
+      setReviews(res.reviews);
+      setBackendSynced(res.syncedRemote);
+      const syncSuffix = res.syncedRemote
+        ? ' (tersinkron ke server).'
+        : ' (tersimpan di cache lokal — server offline).';
+      showToast(
+        nextHidden
+          ? `Ulasan dari "${rev.user_name}" diturunkan (take down)${syncSuffix}`
+          : `Ulasan dari "${rev.user_name}" dipulihkan kembali${syncSuffix}`,
+        nextHidden ? 'warning' : 'success'
+      );
+    } finally {
+      setModeratingId(null);
+    }
   };
 
   const handleDeleteReview = async (id: string) => {
+    if (moderatingId) return;
     const confirmed = await wisgoConfirm({
       title: 'Hapus Ulasan Permanen',
       message: 'Hapus ulasan wisatawan ini secara permanen karena pelanggaran panduan komunitas?',
@@ -110,12 +125,24 @@ export const TouristReviewsSubTab: React.FC<TouristReviewsSubTabProps> = ({
       tone: 'danger',
     });
     if (!confirmed) return;
-    const updated = DestinationReviewsRepo.deleteWithNotice(
-      id,
-      'Dihapus permanen oleh Admin karena pelanggaran panduan komunitas.'
-    );
-    setReviews(updated);
-    showToast('Ulasan berhasil dihapus permanen.', 'info');
+
+    setModeratingId(id);
+    try {
+      const res = await deleteDestinationReviewWithBridge(
+        id,
+        'Dihapus permanen oleh Admin karena pelanggaran panduan komunitas.'
+      );
+      setReviews(res.reviews);
+      setBackendSynced(res.syncedRemote);
+      showToast(
+        res.syncedRemote
+          ? 'Ulasan berhasil dihapus permanen di server dan notifikasi dikirim ke pengguna.'
+          : 'Ulasan dihapus dari cache lokal (server sedang offline).',
+        res.syncedRemote ? 'success' : 'warning'
+      );
+    } finally {
+      setModeratingId(null);
+    }
   };
 
   const filtered = reviews.filter((rev) => {
@@ -135,6 +162,8 @@ export const TouristReviewsSubTab: React.FC<TouristReviewsSubTabProps> = ({
 
     return matchesSearch && matchesRating && matchesDest && matchesTag;
   });
+
+  const reviewsPagination = usePagination(filtered, 10);
 
   const totalReviews = reviews.length;
   const visibleCount = reviews.filter((r) => !r.is_hidden).length;
@@ -301,7 +330,7 @@ export const TouristReviewsSubTab: React.FC<TouristReviewsSubTabProps> = ({
             </p>
           </div>
         ) : (
-          filtered.map((rev) => {
+          reviewsPagination.paginatedItems.map((rev) => {
             const content = rev.review_comment || rev.raw_text || '';
             return (
               <div
@@ -393,8 +422,9 @@ export const TouristReviewsSubTab: React.FC<TouristReviewsSubTabProps> = ({
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
+                      disabled={moderatingId === rev.id}
                       onClick={() => handleToggleTakeDown(rev)}
-                      className={`min-h-[34px] px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition ${
+                      className={`min-h-[34px] px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition disabled:opacity-50 ${
                         rev.is_hidden
                           ? 'bg-[#1E9E5A]/15 text-[#166534] hover:bg-[#1E9E5A]/25'
                           : 'bg-white text-red-700 border border-red-200 hover:bg-red-50'
@@ -409,9 +439,10 @@ export const TouristReviewsSubTab: React.FC<TouristReviewsSubTabProps> = ({
                     </button>
                     <button
                       type="button"
+                      disabled={moderatingId === rev.id}
                       onClick={() => handleDeleteReview(rev.id)}
                       title="Hapus Permanen"
-                      className="w-8 h-8 rounded-xl text-[#767676] hover:text-red-700 hover:bg-red-50 flex items-center justify-center transition"
+                      className="w-8 h-8 rounded-xl text-[#767676] hover:text-red-700 hover:bg-red-50 flex items-center justify-center transition disabled:opacity-50"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -422,6 +453,24 @@ export const TouristReviewsSubTab: React.FC<TouristReviewsSubTabProps> = ({
           })
         )}
       </div>
+
+      {filtered.length > 0 && (
+        <div className="bg-white rounded-2xl border border-[#234B24]/10 overflow-hidden shadow-sm">
+          <TablePagination
+            currentPage={reviewsPagination.currentPage}
+            pageSize={reviewsPagination.pageSize}
+            totalItems={reviewsPagination.totalItems}
+            totalPages={reviewsPagination.totalPages}
+            startIndex={reviewsPagination.startIndex}
+            endIndex={reviewsPagination.endIndex}
+            onPageChange={reviewsPagination.setCurrentPage}
+            onPageSizeChange={reviewsPagination.setPageSize}
+            itemLabel="ulasan"
+            pageSizeOptions={[6, 10, 20, 50]}
+            className="border-t-0"
+          />
+        </div>
+      )}
     </div>
   );
 };

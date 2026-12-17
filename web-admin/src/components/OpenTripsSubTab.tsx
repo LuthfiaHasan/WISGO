@@ -31,7 +31,9 @@ import {
   buildGoogleMapsUrl,
 } from '../utils/formatters';
 import { StatusBadge, TabCountBadge } from './ui/StatusBadge';
+import { TablePagination, usePagination } from './ui/TablePagination';
 import { wisgoConfirm } from './ui/WisgoDialogHost';
+import { useTabUnreadCount } from '../utils/tabUnread';
 import { ProtectedKycPreview } from './tripgo/ProtectedKycPreview';
 import { OrganizerKycModal } from './tripgo/OrganizerKycModal';
 import {
@@ -588,8 +590,38 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
   }, [transactions, txStatusFilter, txSearch]);
 
   const verifiedOrganizersCount = organizers.filter((o) => o.status === 'Terverifikasi').length;
-  const pendingOrganizersCount = organizers.filter((o) => o.status === 'Menunggu').length;
-  const pendingTrips = trips.filter((t) => t.verification_status === 'pending_admin');
+  const pendingOrganizers = useMemo(
+    () => organizers.filter((o) => o.status === 'Menunggu'),
+    [organizers]
+  );
+  const pendingOrganizersCount = pendingOrganizers.length;
+  const pendingTrips = useMemo(
+    () => trips.filter((t) => t.verification_status === 'pending_admin'),
+    [trips]
+  );
+
+  // Lencana angka tab hanya muncul bila ada notifikasi terbaru yang belum dibaca
+  const unreadPendingTripsCount = useTabUnreadCount(
+    'tripgo:pending_approvals',
+    useMemo(() => pendingTrips.map((t) => t.id), [pendingTrips]),
+    activeModuleTab === 'pending_approvals'
+  );
+  const unreadPendingOrganizersCount = useTabUnreadCount(
+    'tripgo:organizers_verification',
+    useMemo(() => pendingOrganizers.map((o) => o.id), [pendingOrganizers]),
+    activeModuleTab === 'organizers_verification'
+  );
+  const unreadTransactionsCount = useTabUnreadCount(
+    'tripgo:transactions_recap',
+    useMemo(() => transactions.map((tx) => tx.id), [transactions]),
+    activeModuleTab === 'transactions_recap'
+  );
+
+  // Pagination untuk 4 ruang kerja Trip Go yang bertumbuh
+  const pendingTripsPagination = usePagination(pendingTrips, 10);
+  const activeTripsPagination = usePagination(filteredTrips, 6);
+  const organizersPagination = usePagination(filteredOrganizers, 10);
+  const transactionsPagination = usePagination(filteredTransactions, 10);
 
   const handleVerifyTripSubmission = async (decision: 'approved' | 'rejected') => {
     if (!reviewingTrip || isVerifying) return;
@@ -643,95 +675,98 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
       {/* SUB-TAB NAVIGASI MODUL TRIP GO (5 Ruang Kerja Tegas, Kontras Tinggi) */}
       <nav
         aria-label="Sub-tab Trip Go"
-        className="flex flex-wrap items-center justify-between gap-2 p-1.5 bg-white rounded-xl border border-[#234B24]/10 shadow-sm"
+        className="flex flex-wrap items-center justify-between gap-2 p-1.5 bg-white rounded-2xl border border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.04)]"
       >
         <div className="flex flex-wrap items-center gap-1">
           <button
             type="button"
             onClick={() => setActiveModuleTab('pending_approvals')}
-            className={`h-9 px-3 rounded-lg text-xs font-bold transition flex items-center gap-1.5 shrink-0 ${
+            className={`h-9 px-3 rounded-xl text-xs font-bold transition-colors flex items-center gap-1.5 shrink-0 ${
               activeModuleTab === 'pending_approvals'
-                ? 'bg-[#234B24] text-white shadow-sm'
+                ? 'bg-[#234B24] text-white shadow-xs'
                 : 'text-[#4A5248] hover:text-[#234B24] hover:bg-[#234B24]/5'
             }`}
           >
-            <Clock className="w-3.5 h-3.5" />
+            <Clock className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Persetujuan Trip Go</span>
-            <TabCountBadge
-              count={pendingTrips.length}
-              active={activeModuleTab === 'pending_approvals'}
-              highlight={pendingTrips.length > 0 ? 'warning' : 'none'}
-            />
+            {unreadPendingTripsCount > 0 && (
+              <TabCountBadge
+                count={unreadPendingTripsCount}
+                active={activeModuleTab === 'pending_approvals'}
+                highlight="warning"
+              />
+            )}
           </button>
 
           <button
             type="button"
             onClick={() => setActiveModuleTab('monitoring_cards')}
-            className={`h-9 px-3 rounded-lg text-xs font-bold transition flex items-center gap-1.5 shrink-0 ${
+            className={`h-9 px-3 rounded-xl text-xs font-bold transition-colors flex items-center gap-1.5 shrink-0 ${
               activeModuleTab === 'monitoring_cards'
-                ? 'bg-[#234B24] text-white shadow-sm'
+                ? 'bg-[#234B24] text-white shadow-xs'
                 : 'text-[#4A5248] hover:text-[#234B24] hover:bg-[#234B24]/5'
             }`}
           >
-            <Compass className="w-3.5 h-3.5" />
+            <Compass className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Trip Aktif</span>
-            <TabCountBadge
-              count={trips.filter((t) => t.verification_status !== 'pending_admin').length}
-              active={activeModuleTab === 'monitoring_cards'}
-            />
           </button>
 
           <button
             type="button"
             onClick={() => setActiveModuleTab('organizers_verification')}
-            className={`h-9 px-3 rounded-lg text-xs font-bold transition flex items-center gap-1.5 shrink-0 ${
+            className={`h-9 px-3 rounded-xl text-xs font-bold transition-colors flex items-center gap-1.5 shrink-0 ${
               activeModuleTab === 'organizers_verification'
-                ? 'bg-[#234B24] text-white shadow-sm'
+                ? 'bg-[#234B24] text-white shadow-xs'
                 : 'text-[#4A5248] hover:text-[#234B24] hover:bg-[#234B24]/5'
             }`}
           >
-            <UserCheck className="w-3.5 h-3.5" />
+            <UserCheck className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Verifikasi Penyelenggara</span>
-            <TabCountBadge
-              count={pendingOrganizersCount > 0 ? `${pendingOrganizersCount} Menunggu` : organizers.length}
-              active={activeModuleTab === 'organizers_verification'}
-              highlight={pendingOrganizersCount > 0 ? 'warning' : 'none'}
-            />
+            {unreadPendingOrganizersCount > 0 && (
+              <TabCountBadge
+                count={unreadPendingOrganizersCount}
+                active={activeModuleTab === 'organizers_verification'}
+                highlight="warning"
+              />
+            )}
           </button>
 
           <button
             type="button"
             onClick={() => setActiveModuleTab('transactions_recap')}
-            className={`h-9 px-3 rounded-lg text-xs font-bold transition flex items-center gap-1.5 shrink-0 ${
+            className={`h-9 px-3 rounded-xl text-xs font-bold transition-colors flex items-center gap-1.5 shrink-0 ${
               activeModuleTab === 'transactions_recap'
-                ? 'bg-[#234B24] text-white shadow-sm'
+                ? 'bg-[#234B24] text-white shadow-xs'
                 : 'text-[#4A5248] hover:text-[#234B24] hover:bg-[#234B24]/5'
             }`}
           >
-            <CreditCard className="w-3.5 h-3.5" />
+            <CreditCard className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Transaksi Escrow</span>
-            <TabCountBadge
-              count={transactions.length}
-              active={activeModuleTab === 'transactions_recap'}
-            />
+            {unreadTransactionsCount > 0 && (
+              <TabCountBadge
+                count={unreadTransactionsCount}
+                active={activeModuleTab === 'transactions_recap'}
+                highlight="warning"
+              />
+            )}
           </button>
 
           <button
             type="button"
             onClick={() => setActiveModuleTab('packing_templates')}
-            className={`h-9 px-3 rounded-lg text-xs font-bold transition flex items-center gap-1.5 shrink-0 ${
+            className={`h-9 px-3 rounded-xl text-xs font-bold transition-colors flex items-center gap-1.5 shrink-0 ${
               activeModuleTab === 'packing_templates'
-                ? 'bg-[#234B24] text-white shadow-sm'
+                ? 'bg-[#234B24] text-white shadow-xs'
                 : 'text-[#4A5248] hover:text-[#234B24] hover:bg-[#234B24]/5'
             }`}
           >
-            <Luggage className="w-3.5 h-3.5" />
+            <Luggage className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Template Bawaan</span>
           </button>
         </div>
 
-        <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#F6F3EC] border border-[#234B24]/10 text-[11px] font-semibold text-[#4A5248] shrink-0">
-          <Receipt className="w-3.5 h-3.5 text-[#234B24]" />
+        <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#FAF8F3] border border-[#CFD8BE] text-[11px] font-semibold text-[#4A5248] shrink-0 tabular-nums">
+          <Receipt className="w-3.5 h-3.5 text-[#234B24]" aria-hidden="true" />
           <span>Escrow:</span>
           <strong className="text-[#234B24] font-mono">{formatRupiah(totalRevenue)}</strong>
         </div>
@@ -739,8 +774,8 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
 
       {/* 0. SUB-TAB: PERSETUJUAN PENGAJUAN TRIP GO (RUANG KERJA KHUSUS) */}
       {activeModuleTab === 'pending_approvals' && (
-        <div className="space-y-4">
-          <div className="bg-white rounded-2xl border border-[#234B24]/10 shadow-sm overflow-hidden">
+        <div className="wisgo-page-enter space-y-4">
+          <div className="bg-white rounded-2xl border border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.04)] overflow-hidden">
             <div className="px-5 py-4 border-b border-[#234B24]/10 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 <h2 className="text-sm font-extrabold text-[#1B1F1A]">
@@ -792,9 +827,9 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
                       <th className="py-3 px-4 text-right whitespace-nowrap">Tindakan</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#234B24]/8">
-                    {pendingTrips.map((trip) => (
-                      <tr key={trip.id} className="hover:bg-[#F6F3EC]/50 transition">
+                  <tbody className="divide-y divide-[#E4E9DA]">
+                    {pendingTripsPagination.paginatedItems.map((trip) => (
+                      <tr key={trip.id} className="hover:bg-[#FAF8F3] transition-colors">
                         <td className="py-3.5 px-4">
                           <div className="font-bold text-[#1B1F1A]">{trip.title}</div>
                           <div className="text-[11px] text-[#4A5248] mt-0.5">
@@ -838,6 +873,17 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
                     ))}
                   </tbody>
                 </table>
+                <TablePagination
+                  currentPage={pendingTripsPagination.currentPage}
+                  pageSize={pendingTripsPagination.pageSize}
+                  totalItems={pendingTripsPagination.totalItems}
+                  totalPages={pendingTripsPagination.totalPages}
+                  startIndex={pendingTripsPagination.startIndex}
+                  endIndex={pendingTripsPagination.endIndex}
+                  onPageChange={pendingTripsPagination.setCurrentPage}
+                  onPageSizeChange={pendingTripsPagination.setPageSize}
+                  itemLabel="pengajuan Trip Go"
+                />
               </div>
             )}
           </div>
@@ -846,21 +892,27 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
 
       {/* 1. SUB-TAB: TRIP AKTIF */}
       {activeModuleTab === 'monitoring_cards' && (
-        <div className="space-y-5">
-          <div className="bg-white p-4 rounded-2xl border border-[#234B24]/10 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="wisgo-page-enter space-y-5">
+          <div className="bg-white p-4 rounded-2xl border border-[#234B24]/10 shadow-[0_2px_12px_rgba(35,75,36,0.04)] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
             <div className="flex items-center gap-2 flex-wrap flex-1">
               <div className="relative min-w-[220px] flex-1 max-w-sm">
-                <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[#767676]" />
+                <Search
+                  className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[#767676] pointer-events-none"
+                  aria-hidden="true"
+                />
                 <input
                   type="search"
+                  autoComplete="off"
+                  aria-label="Cari Trip Go, ketua rombongan, atau titik kumpul"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Cari Trip Go, ketua rombongan, atau titik kumpul..."
+                  placeholder="Cari Trip Go, ketua rombongan, atau titik kumpul…"
                   className="w-full min-h-[40px] pl-9 pr-3.5 py-1.5 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] text-xs text-[#1B1F1A]"
                 />
               </div>
 
               <select
+                aria-label="Filter kategori Trip Go"
                 value={categoryFilter}
                 onChange={(e) => setCategoryFilter(e.target.value)}
                 className="min-h-[40px] px-3 py-1.5 rounded-xl bg-[#F6F3EC] border border-[#CFD8BE] text-xs font-bold text-[#1B1F1A]"
@@ -901,7 +953,7 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-            {filteredTrips.map((trip) => {
+            {activeTripsPagination.paginatedItems.map((trip) => {
               const destName = trip.destination_name || trip.singleDestination || 'Destinasi Terdaftar';
               const catName = normalizeDestinationCategory(trip.travel_category);
               const gmapsUrl =
@@ -912,16 +964,18 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
               return (
                 <div
                   key={trip.id}
-                  className="bg-white rounded-2xl p-5 border border-[#234B24]/10 shadow-[0_2px_16px_rgba(35,75,36,0.04)] hover:shadow-[0_6px_24px_rgba(35,75,36,0.08)] hover:border-[#234B24]/25 transition-all flex flex-col justify-between gap-4"
+                  className="wisgo-card-interactive bg-white rounded-2xl p-5 border border-[#234B24]/10 shadow-[0_2px_16px_rgba(35,75,36,0.04)] hover:shadow-[0_12px_30px_rgba(35,75,36,0.1)] hover:border-[#234B24]/25 flex flex-col justify-between gap-4"
                 >
                   <div className="space-y-3.5">
                     {/* Top Header: Kategori + Status + Aksi Edit/Hapus lega */}
                     <div className="flex items-center justify-between gap-2 flex-wrap">
-                      <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#F6F3EC] text-[#234B24] border border-[#234B24]/12 inline-flex items-center gap-1.5">
+                      <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#F6F3EC] text-[#234B24] border border-[#234B24]/15 inline-flex items-center gap-1.5">
                         <img
                           src={getCategorySvgPath(catName)}
                           alt=""
-                          className="w-3.5 h-3.5 object-contain"
+                          width={14}
+                          height={14}
+                          className="w-3.5 h-3.5 object-contain shrink-0"
                         />
                         <span>{catName}</span>
                       </span>
@@ -945,19 +999,21 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
                         </StatusBadge>
                         <button
                           type="button"
+                          aria-label={`Edit Trip Go ${trip.title}`}
                           onClick={() => handleOpenEditTrip(trip)}
-                          className="p-1.5 rounded-lg text-[#4A5248] hover:text-[#234B24] hover:bg-[#F6F3EC] transition"
+                          className="p-1.5 rounded-lg text-[#4A5248] hover:text-[#234B24] hover:bg-[#F6F3EC] transition-colors"
                           title="Edit Trip Go"
                         >
-                          <Edit3 className="w-3.5 h-3.5" />
+                          <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />
                         </button>
                         <button
                           type="button"
+                          aria-label={`Hapus Trip Go ${trip.title}`}
                           onClick={() => handleDeleteTrip(trip)}
-                          className="p-1.5 rounded-lg text-[#D95637] hover:bg-red-50 transition"
+                          className="p-1.5 rounded-lg text-[#D95637] hover:bg-red-50 transition-colors"
                           title="Hapus Trip Go"
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
+                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                         </button>
                       </div>
                     </div>
@@ -980,7 +1036,7 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
                     </div>
 
                     {/* Meeting Point bersih tanpa GPS mentah */}
-                    <div className="pt-3 border-t border-[#234B24]/8 flex items-start justify-between gap-2 text-xs">
+                    <div className="pt-3 border-t border-[#234B24]/10 flex items-start justify-between gap-2 text-xs">
                       <div className="min-w-0">
                         <span className="text-[10px] font-bold text-[#5A655A] uppercase tracking-wider block">
                           Titik Kumpul
@@ -1002,7 +1058,7 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
                     </div>
 
                     {/* Ketua, Kuota & Biaya — Flat tanpa card-in-card */}
-                    <div className="pt-3 border-t border-[#234B24]/8 grid grid-cols-2 gap-3 text-xs">
+                    <div className="pt-3 border-t border-[#234B24]/10 grid grid-cols-2 gap-3 text-xs">
                       <div className="min-w-0">
                         <span className="text-[10px] font-semibold text-[#5A655A] block">
                           Penyelenggara
@@ -1122,7 +1178,7 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
                   </div>
 
                   {/* Tombol Aksi: Detail Trip Planner & Forum Chat */}
-                  <div className="mt-4 pt-3.5 border-t border-[#234B24]/8">
+                  <div className="mt-4 pt-3.5 border-t border-[#234B24]/10">
                     <button
                       type="button"
                       onClick={() => setSelectedPlannerTrip(trip)}
@@ -1136,6 +1192,23 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
               );
             })}
           </div>
+          {filteredTrips.length > 0 && (
+            <div className="bg-white rounded-2xl border border-[#234B24]/10 overflow-hidden shadow-sm">
+              <TablePagination
+                currentPage={activeTripsPagination.currentPage}
+                pageSize={activeTripsPagination.pageSize}
+                totalItems={activeTripsPagination.totalItems}
+                totalPages={activeTripsPagination.totalPages}
+                startIndex={activeTripsPagination.startIndex}
+                endIndex={activeTripsPagination.endIndex}
+                onPageChange={activeTripsPagination.setCurrentPage}
+                onPageSizeChange={activeTripsPagination.setPageSize}
+                itemLabel="agenda Trip Go"
+                pageSizeOptions={[6, 12, 24]}
+                className="border-t-0"
+              />
+            </div>
+          )}
         </div>
       )}
 
@@ -1181,7 +1254,7 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
             </div>
 
             {/* Filter Status & Pencarian Cepat */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-[#234B24]/8">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-[#234B24]/10">
               <div
                 role="group"
                 aria-label="Filter status verifikasi penyelenggara"
@@ -1265,7 +1338,7 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
                       </td>
                     </tr>
                   ) : (
-                    filteredOrganizers.map((org) => {
+                    organizersPagination.paginatedItems.map((org) => {
                       const docSlots: Array<{
                         key: 'ktp' | 'sk' | 'cert';
                         shortLabel: string;
@@ -1386,6 +1459,17 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
                   )}
                 </tbody>
               </table>
+              <TablePagination
+                currentPage={organizersPagination.currentPage}
+                pageSize={organizersPagination.pageSize}
+                totalItems={organizersPagination.totalItems}
+                totalPages={organizersPagination.totalPages}
+                startIndex={organizersPagination.startIndex}
+                endIndex={organizersPagination.endIndex}
+                onPageChange={organizersPagination.setCurrentPage}
+                onPageSizeChange={organizersPagination.setPageSize}
+                itemLabel="penyelenggara"
+              />
             </div>
           </div>
         </div>
@@ -1433,7 +1517,7 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
             </div>
 
             {/* Filter Status & Pencarian Transaksi */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-[#234B24]/8">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-[#234B24]/10">
               <div
                 role="group"
                 aria-label="Filter status transaksi escrow"
@@ -1529,7 +1613,7 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
                       </td>
                     </tr>
                   ) : (
-                    filteredTransactions.map((tx) => {
+                    transactionsPagination.paginatedItems.map((tx) => {
                       const displayPhone = tx.participant_phone
                         ? tx.participant_phone.startsWith('+') || tx.participant_phone.startsWith('0')
                           ? tx.participant_phone
@@ -1601,6 +1685,17 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
                   )}
                 </tbody>
               </table>
+              <TablePagination
+                currentPage={transactionsPagination.currentPage}
+                pageSize={transactionsPagination.pageSize}
+                totalItems={transactionsPagination.totalItems}
+                totalPages={transactionsPagination.totalPages}
+                startIndex={transactionsPagination.startIndex}
+                endIndex={transactionsPagination.endIndex}
+                onPageChange={transactionsPagination.setCurrentPage}
+                onPageSizeChange={transactionsPagination.setPageSize}
+                itemLabel="transaksi Escrow"
+              />
             </div>
           </div>
         </div>
@@ -1692,7 +1787,7 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
               return (
                 <div
                   key={cat}
-                  className="bg-white rounded-3xl p-5 border border-[#234B24]/10 flex flex-col justify-between"
+                  className="bg-white rounded-2xl p-5 border border-[#234B24]/10 shadow-[0_2px_10px_rgba(35,75,36,0.03)] wisgo-card-interactive flex flex-col justify-between"
                 >
                   <div>
                     <div className="flex items-center justify-between pb-3 border-b border-[#234B24]/10">
@@ -1779,7 +1874,7 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
               </button>
             </div>
 
-            <form onSubmit={handleSaveTripSubmit} className="p-6 overflow-y-auto space-y-4 text-xs">
+            <form onSubmit={handleSaveTripSubmit} className="p-6 overflow-y-auto overscroll-contain space-y-4 text-xs">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="sm:col-span-2">
                   <label className="block font-bold text-[#1B1F1A] mb-1">Judul Trip Go *</label>
@@ -2063,7 +2158,7 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
               </button>
             </div>
 
-            <div className="p-6 overflow-y-auto space-y-6 flex-1 text-xs">
+            <div className="p-6 overflow-y-auto overscroll-contain space-y-6 flex-1 text-xs">
               {/* 3-Step Sequential Readiness Flow (Sinkron FE-2: Jadwal -> Persiapan -> Barang Bawaan -> Finalisasi) */}
               <div className="p-4 rounded-2xl bg-[#234B24]/5 border border-[#234B24]/15 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2365,7 +2460,7 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
                   </span>
                 </div>
 
-                <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                <div className="space-y-2 max-h-56 overflow-y-auto overscroll-contain pr-1">
                   {chatLoading ? (
                     <p className="text-[11px] text-[#767676] italic">Memuat riwayat percakapan...</p>
                   ) : liveChatMessages.length === 0 ? (
@@ -2488,7 +2583,7 @@ export const OpenTripsSubTab: React.FC<OpenTripsSubTabProps> = ({
               </button>
             </div>
 
-            <div className="p-6 overflow-y-auto space-y-4 flex-1 text-xs bg-[#F6F3EC]">
+            <div className="p-6 overflow-y-auto overscroll-contain space-y-4 flex-1 text-xs bg-[#F6F3EC]">
               {/* Langkah 1: Data Diri */}
               <div className="p-4 rounded-2xl bg-white border border-[#CFD8BE] space-y-1">
                 <span className="text-[10px] font-black uppercase text-[#234B24]">

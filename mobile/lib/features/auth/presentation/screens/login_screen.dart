@@ -1,20 +1,30 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import '../../../../core/localization/app_locale.dart';
+import '../../../../core/network/api_config.dart';
 import '../../../../core/services/api_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/wisgo_logo.dart';
 import '../../../saved/presentation/screens/saved_places_screen.dart';
 import '../../services/auth_session.dart';
+import 'complete_profile_screen.dart';
 import 'otp_verification_screen.dart';
 
 /// Layar 3: Masuk (Sign In) & Daftar (Sign Up) Akun WISGO
 /// - Desain Modern Frosted Glassmorphic Card (Terinspirasi Referensi Gambar 3)
 /// - Background Pemandangan Alam Sumatera Barat HD
 /// - Tipografi & Tombol Hijau Selaras dengan Splashscreen (AppColors.forest #193D22)
-/// - Mendukung Sign In & Sign Up dengan verifikasi Kode OTP via WhatsApp
+/// - Mendukung Sign In & Sign Up dengan verifikasi Kode OTP via WhatsApp & Google OAuth 2.0
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key});
+  const LoginScreen({
+    super.key,
+    this.googleIdTokenProvider,
+  });
+
+  /// Opsional untuk pengujian widget: mengganti pemanggilan native GoogleSignIn().
+  final Future<String?> Function()? googleIdTokenProvider;
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -165,9 +175,202 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
-  void _handleGoogleSignIn() {
-    if (_isGoogleLoading || _isAppleLoading) return;
-    _showGoogleAccountPickerSheet();
+  Future<void> _handleGoogleSignIn() async {
+    if (_isGoogleLoading || _isAppleLoading || _isLoading) return;
+
+    setState(() {
+      _isGoogleLoading = true;
+      _showError = false;
+      _errorMessage = '';
+    });
+
+    try {
+      String? idToken;
+      String? accessToken;
+      if (widget.googleIdTokenProvider != null) {
+        idToken = await widget.googleIdTokenProvider!();
+      } else {
+        final configuredClientId = ApiConfig.googleServerClientId.trim();
+        if (kIsWeb && configuredClientId.isEmpty) {
+          _showGoogleError(
+            AppLocale.tr(
+              'Client ID Google Web belum diset. Jalankan Flutter dengan --dart-define=GOOGLE_SERVER_CLIENT_ID=<WEB_CLIENT_ID>.',
+              'Google Web Client ID is not configured. Run Flutter with --dart-define=GOOGLE_SERVER_CLIENT_ID=<WEB_CLIENT_ID>.',
+            ),
+          );
+          return;
+        }
+        final googleSignIn = GoogleSignIn(
+          clientId: kIsWeb ? configuredClientId : null,
+          serverClientId:
+              (!kIsWeb && configuredClientId.isNotEmpty) ? configuredClientId : null,
+          scopes: const ['email', 'profile'],
+        );
+        final account = await googleSignIn.signIn();
+        if (account == null) {
+          return; // Pengguna membatalkan pemilihan akun Google
+        }
+        final auth = await account.authentication;
+        idToken = auth.idToken;
+        accessToken = auth.accessToken;
+      }
+
+      if (!mounted) return;
+      final cleanIdToken = (idToken ?? '').trim();
+      final cleanAccessToken = (accessToken ?? '').trim();
+      if (cleanIdToken.isEmpty && cleanAccessToken.isEmpty) {
+        _showGoogleError(
+          AppLocale.tr(
+            'Token Google tidak tersedia. Pastikan Google Client ID dan SHA-1 Android sudah dikonfigurasi.',
+            'Google token is unavailable. Please ensure Google Client ID and Android SHA-1 are configured.',
+          ),
+        );
+        return;
+      }
+
+      final response = await ApiService.loginWithGoogle(
+        idToken: cleanIdToken.isNotEmpty ? cleanIdToken : null,
+        accessToken: cleanIdToken.isEmpty ? cleanAccessToken : null,
+      );
+      if (!mounted) return;
+
+      if (!response.isSuccess) {
+        if (widget.googleIdTokenProvider == null &&
+            (response.statusCode == 403 || response.statusCode == 409)) {
+          try {
+            final configuredClientId = ApiConfig.googleServerClientId.trim();
+            if (kIsWeb && configuredClientId.isNotEmpty) {
+              await GoogleSignIn(clientId: configuredClientId).signOut();
+            } else if (!kIsWeb) {
+              await GoogleSignIn().signOut();
+            }
+          } catch (_) {}
+        }
+        _showGoogleError(
+          response.message.trim().isNotEmpty
+              ? response.message.trim()
+              : AppLocale.tr(
+                  'Gagal masuk dengan Google. Silakan coba lagi.',
+                  'Google sign-in failed. Please try again.',
+                ),
+        );
+        return;
+      }
+
+      final apiUser = ApiConfig.currentUser;
+      final needsProfileCompletion = ApiService.lastVerifyHasProfileCompleteFlag
+          ? !ApiService.lastVerifyProfileComplete
+          : !(apiUser?.isProfileComplete ?? false);
+
+      if (apiUser != null) {
+        AuthSession.instance.syncFromApiUser(
+          apiUser,
+          isProfileComplete: !needsProfileCompletion,
+        );
+      }
+
+      if (needsProfileCompletion) {
+        final canReturnToCaller = Navigator.of(context).canPop();
+        if (canReturnToCaller) {
+          await Navigator.of(context).push<bool>(
+            MaterialPageRoute<bool>(
+              builder: (_) => CompleteProfileScreen(
+                phoneNumber: apiUser?.phoneNumber ?? '',
+                returnResultOnFinish: true,
+              ),
+            ),
+          );
+          if (!mounted) return;
+          if (Navigator.of(context).canPop()) {
+            Navigator.of(context).pop(true);
+          }
+        } else {
+          Navigator.of(context).pushAndRemoveUntil(
+            MaterialPageRoute(
+              builder: (_) => CompleteProfileScreen(
+                phoneNumber: apiUser?.phoneNumber ?? '',
+              ),
+            ),
+            (route) => false,
+          );
+        }
+        return;
+      }
+
+      if (Navigator.of(context).canPop()) {
+        Navigator.of(context).pop(true);
+      } else {
+        Navigator.of(context).pushReplacement(
+          MaterialPageRoute(
+            builder: (_) => const SavedPlacesScreen(
+              isGuest: false,
+              initialOfflineMode: false,
+              initialLoading: false,
+            ),
+          ),
+        );
+      }
+    } catch (e, st) {
+      debugPrint('[GoogleSignIn ERROR] $e\n$st');
+      if (!mounted) return;
+      String detail = '';
+      if (e is PlatformException) {
+        final rawMsg = (e.message ?? '').trim();
+        if (rawMsg.contains('10:')) {
+          detail = AppLocale.tr(
+            ' (Kode 10: cek Android Client ID / SHA-1 & pastikan GOOGLE_SERVER_CLIENT_ID memakai Web Client ID)',
+            ' (Code 10: check Android Client ID / SHA-1 & ensure GOOGLE_SERVER_CLIENT_ID uses Web Client ID)',
+          );
+        } else if (rawMsg.contains('12500:')) {
+          detail = AppLocale.tr(
+            ' (Kode 12500: cek OAuth Consent Screen / Test users di Google Cloud)',
+            ' (Code 12500: check OAuth Consent Screen / Test users in Google Cloud)',
+          );
+        } else if (rawMsg.contains('7:')) {
+          detail = AppLocale.tr(
+            ' (Kode 7: gangguan jaringan ke Google Play Services)',
+            ' (Code 7: network error reaching Google Play Services)',
+          );
+        } else if (kDebugMode) {
+          final raw = '${e.code}${rawMsg.isNotEmpty ? ': $rawMsg' : ''}';
+          detail = ' [${raw.length > 160 ? '${raw.substring(0, 160)}…' : raw}]';
+        }
+      } else if (kDebugMode) {
+        final raw = '$e';
+        detail = ' [${raw.length > 160 ? '${raw.substring(0, 160)}…' : raw}]';
+      }
+      _showGoogleError(
+        '${AppLocale.tr(
+          'Login Google gagal diproses. Periksa koneksi internet atau konfigurasi akun Google Anda.',
+          'Google sign-in failed. Please check your internet connection or Google account configuration.',
+        )}$detail',
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isGoogleLoading = false);
+      }
+    }
+  }
+
+  void _showGoogleError(String message) {
+    setState(() {
+      _showError = true;
+      _errorMessage = message;
+    });
+    ScaffoldMessenger.of(context).clearSnackBars();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor: AppColors.ink,
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+        ),
+        content: Text(
+          message,
+          style: const TextStyle(color: Colors.white, fontSize: 12.5),
+        ),
+      ),
+    );
   }
 
   void _handleAppleSignIn() {
@@ -382,167 +585,6 @@ class _LoginScreenState extends State<LoginScreen> {
     });
   }
 
-  void _showGoogleAccountPickerSheet() {
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (sheetContext) {
-        return Container(
-          decoration: const BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-          ),
-          padding: const EdgeInsets.fromLTRB(24, 14, 24, 26),
-          child: SafeArea(
-            top: false,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                // Drag handle bar
-                Center(
-                  child: Container(
-                    width: 44,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFD1D5DB),
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 18),
-
-                // Google Brand Header
-                Row(
-                  children: [
-                    Image.asset(
-                      'assets/images/google_logo.png',
-                      width: 24,
-                      height: 24,
-                      fit: BoxFit.contain, cacheWidth: 800),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        AppLocale.tr(
-                          'Pilih akun untuk melanjutkan ke WISGO',
-                          'Choose an account to continue to WISGO',
-                        ),
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.ink,
-                          letterSpacing: -0.2,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-                const Divider(height: 1, thickness: 1, color: Color(0xFFF3F4F6)),
-                const SizedBox(height: 6),
-
-                // Akun Google 1: Akun Pengguna Utama
-                _buildGoogleAccountTile(
-                  name: 'Luthfia Hasan',
-                  email: 'luthfia.hasan@gmail.com',
-                  initialLetter: 'L',
-                  avatarColor: const Color(0xFF1976D2),
-                  onTap: () {
-                    Navigator.of(sheetContext).pop();
-                    _performGoogleSignInProcess(
-                      userName: 'Luthfia Hasan',
-                      userEmail: 'luthfia.hasan@gmail.com',
-                    );
-                  },
-                ),
-
-                // Akun Google 2: Akun Wisatawan
-                _buildGoogleAccountTile(
-                  name: 'WISGO Traveler',
-                  email: 'wisgo.traveler@gmail.com',
-                  initialLetter: 'W',
-                  avatarColor: AppColors.forest,
-                  onTap: () {
-                    Navigator.of(sheetContext).pop();
-                    _performGoogleSignInProcess(
-                      userName: 'WISGO Traveler',
-                      userEmail: 'wisgo.traveler@gmail.com',
-                    );
-                  },
-                ),
-
-                // Opsi Gunakan Akun Lain
-                InkWell(
-                  onTap: () {
-                    Navigator.of(sheetContext).pop();
-                    _performGoogleSignInProcess(
-                      userName: 'Penjelajah Minang',
-                      userEmail: 'explorer.minang@gmail.com',
-                    );
-                  },
-                  borderRadius: BorderRadius.circular(14),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 40,
-                          height: 40,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: const Color(0xFFF3F4F6),
-                            border: Border.all(
-                              color: const Color(0xFFE5E7EB),
-                              width: 1.2,
-                            ),
-                          ),
-                          child: const Icon(
-                            Icons.person_add_alt_1_outlined,
-                            size: 20,
-                            color: Color(0xFF4B5563),
-                          ),
-                        ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Text(
-                            AppLocale.tr('Gunakan akun lain', 'Use another account'),
-                            style: const TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
-                              color: Color(0xFF1F2937),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-
-                const SizedBox(height: 10),
-                const Divider(height: 1, thickness: 1, color: Color(0xFFF3F4F6)),
-                const SizedBox(height: 12),
-
-                // Catatan Kebijakan Privasi Akun Google
-                Text(
-                  AppLocale.tr(
-                    'Untuk melanjutkan, Google akan membagikan nama, alamat email, dan foto profil Anda dengan WISGO. Sebelum menggunakan aplikasi, tinjau Kebijakan Privasi dan Ketentuan Layanan WISGO.',
-                    'To continue, Google will share your name, email address, and profile photo with WISGO. Review WISGO Privacy Policy and Terms of Service before continuing.',
-                  ),
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: Colors.grey.shade600,
-                    height: 1.45,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-
   Widget _buildGoogleAccountTile({
     required String name,
     required String email,
@@ -617,73 +659,6 @@ class _LoginScreenState extends State<LoginScreen> {
         ),
       ),
     );
-  }
-
-  void _performGoogleSignInProcess({
-    required String userName,
-    required String userEmail,
-  }) {
-    setState(() => _isGoogleLoading = true);
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        backgroundColor: AppColors.forest,
-        behavior: SnackBarBehavior.floating,
-        margin: const EdgeInsets.all(16),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
-        ),
-        content: Row(
-          children: [
-            const SizedBox(
-              width: 18,
-              height: 18,
-              child: CircularProgressIndicator(
-                strokeWidth: 2.2,
-                color: Colors.white,
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                AppLocale.tr(
-                  'Masuk sebagai $userName ($userEmail)…',
-                  'Signing in as $userName ($userEmail)…',
-                ),
-                style: const TextStyle(
-                  fontWeight: FontWeight.w600,
-                  color: Colors.white,
-                  fontSize: 13,
-                ),
-              ),
-            ),
-          ],
-        ),
-        duration: const Duration(milliseconds: 1200),
-      ),
-    );
-
-    Future.delayed(const Duration(milliseconds: 350), () {
-      if (!mounted) return;
-      setState(() => _isGoogleLoading = false);
-      ScaffoldMessenger.of(context).clearSnackBars();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          backgroundColor: AppColors.ink,
-          behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-          ),
-          content: Text(
-            AppLocale.tr(
-              'Login Google wajib melalui OAuth server yang aktif. Silakan masuk menggunakan nomor WhatsApp OTP.',
-              'Google Sign-In requires an active OAuth server. Please sign in using WhatsApp OTP.',
-            ),
-            style: const TextStyle(color: Colors.white, fontSize: 12.5),
-          ),
-        ),
-      );
-    });
   }
 
   @override

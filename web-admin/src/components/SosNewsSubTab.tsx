@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { TablePagination, usePagination } from './ui/TablePagination';
 import {
   Newspaper,
   Plus,
@@ -137,6 +138,8 @@ export const SosNewsSubTab: React.FC<SosNewsSubTabProps> = ({
       return matchPortal && matchCat && matchQ;
     });
   }, [newsList, search, catFilter, portalFilter]);
+
+  const newsPagination = usePagination(filtered, 8);
 
   const openNew = (defaultPortal: 'sumbarkita.id' | 'sumbar.antaranews.com' = 'sumbarkita.id') => {
     const preset =
@@ -389,7 +392,7 @@ export const SosNewsSubTab: React.FC<SosNewsSubTabProps> = ({
       </div>
 
       <div className="grid grid-cols-1 gap-3">
-        {filtered.map((item) => {
+        {newsPagination.paginatedItems.map((item) => {
           const domain = resolvePortalDomain(item);
           const fallbackPortalUrl =
             domain === 'sumbar.antaranews.com'
@@ -400,8 +403,8 @@ export const SosNewsSubTab: React.FC<SosNewsSubTabProps> = ({
           return (
             <article
               key={item.id}
-              className={`bg-white rounded-2xl p-5 border transition ${
-                item.is_published ? 'border-[#234B24]/12' : 'border-dashed border-gray-300 opacity-75'
+              className={`bg-white rounded-2xl p-5 border shadow-[0_2px_10px_rgba(35,75,36,0.03)] wisgo-card-interactive ${
+                item.is_published ? 'border-[#234B24]/10' : 'border-dashed border-[#CFD8BE] opacity-75'
               }`}
             >
               <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
@@ -499,6 +502,24 @@ export const SosNewsSubTab: React.FC<SosNewsSubTabProps> = ({
         )}
       </div>
 
+      {filtered.length > 0 && (
+        <div className="bg-white rounded-2xl border border-[#234B24]/10 overflow-hidden shadow-sm">
+          <TablePagination
+            currentPage={newsPagination.currentPage}
+            pageSize={newsPagination.pageSize}
+            totalItems={newsPagination.totalItems}
+            totalPages={newsPagination.totalPages}
+            startIndex={newsPagination.startIndex}
+            endIndex={newsPagination.endIndex}
+            onPageChange={newsPagination.setCurrentPage}
+            onPageSizeChange={newsPagination.setPageSize}
+            itemLabel="berita"
+            pageSizeOptions={[5, 8, 15, 30]}
+            className="border-t-0"
+          />
+        </div>
+      )}
+
       {editing && (
         <div
           role="dialog"
@@ -517,7 +538,7 @@ export const SosNewsSubTab: React.FC<SosNewsSubTabProps> = ({
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <div className="p-6 space-y-3 overflow-y-auto text-xs bg-[#F6F3EC]">
+            <div className="p-6 space-y-3 overflow-y-auto overscroll-contain text-xs bg-[#F6F3EC]">
               <div>
                 <label className="block font-bold mb-1">Portal Berita Resmi Sumatera Barat *</label>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">

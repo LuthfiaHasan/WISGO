@@ -3,6 +3,7 @@
 @tailwind utilities;
 
 :root {
+  color-scheme: light dark;
   --cream: #F6F3EC;
   --cream-subtle: #EDE8DD;
   --cream-100: #F6F3EC;
@@ -22,6 +23,39 @@
   --orange-500: #E85D1A;
   --indigo-500: #5B6AE8;
   --sage-100: #E4E9DA;
+  --wisgo-accent-light: #234B24;
+  --wisgo-accent-dark: #7CD4A0;
+  --wisgo-accent: var(--wisgo-accent-light);
+  --wisgo-scroll-track: #EDE8DD;
+  --wisgo-scroll-thumb: #95A697;
+  accent-color: var(--wisgo-accent);
+}
+
+:root:has(> head > meta[name="color-scheme"][content="dark"]) {
+  color-scheme: dark;
+}
+
+:root:has(> head > meta[name="color-scheme"][content="light"]) {
+  color-scheme: light;
+}
+
+@supports (color: light-dark(white, black)) {
+  :root {
+    --wisgo-accent: light-dark(var(--wisgo-accent-light), var(--wisgo-accent-dark));
+    --wisgo-scroll-track: light-dark(#EDE8DD, #121E16);
+    --wisgo-scroll-thumb: light-dark(#95A697, #3E5845);
+    scrollbar-color: var(--wisgo-scroll-thumb) var(--wisgo-scroll-track);
+  }
+}
+
+html {
+  scroll-padding-top: 5rem;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
 }
 
 body {
@@ -29,6 +63,362 @@ body {
   background-color: var(--cream);
   color: var(--ink);
   -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: rgba(35, 75, 36, 0.14);
+}
+
+/* Prevent double-tap zoom delay on interactive controls */
+button,
+a,
+input,
+select,
+textarea,
+[role="button"],
+[role="tab"],
+[role="switch"] {
+  touch-action: manipulation;
+}
+
+/* Keep anchored sections clear of sticky headers */
+section[id],
+h1[id],
+h2[id],
+h3[id] {
+  scroll-margin-top: 5.5rem;
+}
+
+/* ============================================================================
+ * WISGO SILKY MOTION SYSTEM (Opt-in via prefers-reduced-motion: no-preference)
+ * Compositor-friendly transform & opacity only, strictly preserving WISGO palette.
+ * ============================================================================ */
+@keyframes wisgo-fade-up {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Opacity-only page fade so position:fixed modals inside admin pages are never trapped by a transform containing block */
+@keyframes wisgo-page-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes wisgo-logo-intro {
+  0% {
+    opacity: 0;
+    transform: scale(0.84) rotate(-8deg);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.06) rotate(2deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes wisgo-logo-float {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(0, -2.5px, 0) rotate(2deg);
+  }
+}
+
+@keyframes wisgo-logo-halo {
+  0% {
+    transform: scale(0.95);
+    opacity: 0.45;
+  }
+  70% {
+    transform: scale(1.38);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.38);
+    opacity: 0;
+  }
+}
+
+@keyframes wisgo-orbit-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes wisgo-sheen-sweep {
+  0%,
+  72% {
+    transform: translateX(-140%) rotate(18deg);
+  }
+  92%,
+  100% {
+    transform: translateX(140%) rotate(18deg);
+  }
+}
+
+@keyframes wisgo-float-gentle {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -6px, 0);
+  }
+}
+
+@keyframes wisgo-gold-flow {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+@keyframes wisgo-ambient-drift {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(14px, -12px, 0) scale(1.06);
+  }
+}
+
+@keyframes wisgo-scroll-bar {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.wisgo-logo-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.wisgo-logo-ring {
+  position: absolute;
+  inset: -4px;
+  border-radius: 9999px;
+  border: 1.5px solid transparent;
+  border-top-color: rgba(181, 137, 43, 0.72);
+  border-right-color: rgba(30, 158, 90, 0.45);
+  pointer-events: none;
+}
+
+.wisgo-logo-halo {
+  position: absolute;
+  inset: -2px;
+  border-radius: 9999px;
+  border: 1.5px solid rgba(35, 75, 36, 0.25);
+  pointer-events: none;
+  opacity: 0;
+}
+
+.wisgo-logo-emblem {
+  position: relative;
+  overflow: hidden;
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 280ms ease;
+}
+
+.wisgo-logo-emblem::after {
+  content: "";
+  position: absolute;
+  inset: -45%;
+  background: linear-gradient(
+    115deg,
+    transparent 34%,
+    rgba(181, 137, 43, 0.36) 50%,
+    transparent 66%
+  );
+  transform: translateX(-140%) rotate(18deg);
+  pointer-events: none;
+}
+
+.wisgo-btn-shine {
+  position: relative;
+  overflow: hidden;
+}
+
+.wisgo-btn-shine::after {
+  content: "";
+  position: absolute;
+  inset: -40% auto -40% -65%;
+  width: 45%;
+  background: linear-gradient(
+    110deg,
+    transparent 10%,
+    rgba(255, 255, 255, 0.26) 50%,
+    transparent 90%
+  );
+  transform: skewX(-18deg) translateX(-120%);
+  pointer-events: none;
+}
+
+.wisgo-gold-text {
+  background: linear-gradient(110deg, #9A711D 0%, #B5892B 35%, #D9AE4E 55%, #B5892B 75%, #9A711D 100%);
+  background-size: 220% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .wisgo-logo-emblem {
+    animation:
+      wisgo-logo-intro 620ms cubic-bezier(0.22, 1, 0.36, 1) both,
+      wisgo-logo-float 4.8s ease-in-out 700ms infinite;
+  }
+
+  .wisgo-logo-emblem::after {
+    animation: wisgo-sheen-sweep 5.6s cubic-bezier(0.22, 1, 0.36, 1) 1.2s infinite;
+  }
+
+  .wisgo-logo-ring {
+    animation: wisgo-orbit-spin 14s linear infinite;
+  }
+
+  .wisgo-logo-halo {
+    animation: wisgo-logo-halo 4.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  }
+
+  .group:hover .wisgo-logo-emblem,
+  .wisgo-logo-emblem:hover {
+    animation-play-state: paused;
+    transform: translateY(-1px) scale(1.08) rotate(-4deg);
+    box-shadow: 0 8px 22px rgba(35, 75, 36, 0.2);
+  }
+
+  .wisgo-btn-shine:hover::after {
+    transition: transform 620ms cubic-bezier(0.22, 1, 0.36, 1);
+    transform: skewX(-18deg) translateX(460%);
+  }
+
+  .wisgo-gold-text {
+    animation: wisgo-gold-flow 7s ease-in-out infinite;
+  }
+
+  .wisgo-float-gentle {
+    animation: wisgo-float-gentle 5.5s ease-in-out infinite;
+  }
+
+  .wisgo-hero-stagger {
+    animation: wisgo-fade-up 640ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+    animation-delay: calc(var(--stagger, 0) * 85ms);
+  }
+
+  .wisgo-page-enter {
+    animation: wisgo-page-in 220ms ease-out backwards;
+  }
+
+  .wisgo-ambient-orb {
+    animation: wisgo-ambient-drift 12s ease-in-out infinite;
+  }
+
+  .wisgo-card-interactive {
+    transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1),
+      box-shadow 280ms ease,
+      border-color 220ms ease;
+  }
+
+  .wisgo-card-interactive:hover {
+    transform: translateY(-4px);
+  }
+
+  /* Reliable IntersectionObserver scroll reveal with staggered cascade */
+  [data-reveal] {
+    opacity: 0;
+    transform: translate3d(0, 26px, 0) scale(0.985);
+    transition:
+      opacity 660ms cubic-bezier(0.22, 1, 0.36, 1),
+      transform 660ms cubic-bezier(0.22, 1, 0.36, 1);
+    transition-delay: calc(var(--reveal-delay, 0) * 65ms);
+    will-change: opacity, transform;
+  }
+
+  [data-reveal="left"] {
+    transform: translate3d(-24px, 0, 0) scale(0.985);
+  }
+
+  [data-reveal="right"] {
+    transform: translate3d(24px, 0, 0) scale(0.985);
+  }
+
+  [data-reveal][data-revealed="true"] {
+    opacity: 1;
+    transform: none;
+    will-change: auto;
+  }
+
+  @supports ((animation-timeline: scroll()) and (animation-range: 0% 100%)) {
+    .wisgo-scroll-progress {
+      transform-origin: left center;
+      animation: wisgo-scroll-bar auto linear both;
+      animation-timeline: scroll(block root);
+      animation-range: 0% 100%;
+    }
+  }
+}
+
+/* Native <details> Smooth Accordion (accordion guide) */
+.wisgo-faq-item > summary {
+  list-style: none;
+  cursor: pointer;
+}
+
+.wisgo-faq-item > summary::-webkit-details-marker {
+  display: none;
+}
+
+.wisgo-faq-item::details-content {
+  interpolate-size: allow-keywords;
+  overflow: clip;
+  contain: layout;
+}
+
+.wisgo-faq-item:not([open])::details-content {
+  block-size: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .wisgo-faq-item::details-content {
+    transition: block-size, content-visibility, display;
+    transition-duration: 0.28s;
+    transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+    transition-behavior: allow-discrete;
+  }
+
+  .wisgo-faq-item .wisgo-faq-icon {
+    transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+}
+
+.wisgo-faq-item[open] .wisgo-faq-icon {
+  transform: rotate(45deg);
 }
 
 /* Visually hidden helper from modern-web-guidance (forms & sortable-table) */
@@ -149,7 +539,7 @@ dialog::backdrop {
 .table-wrapper {
   overflow: auto;
   max-inline-size: 100%;
-  max-block-size: min(740px, 80vh);
+  max-block-size: min(740px, 78vh);
   container-type: inline-size;
 }
 
@@ -157,18 +547,17 @@ dialog::backdrop {
   border-collapse: separate;
   border-spacing: 0;
   width: 100%;
-  min-inline-size: 920px;
+  min-inline-size: 860px;
   --label-2: "Wilayah & Kategori";
-  --label-3: "Jarak & Radius GPS";
-  --label-4: "4 Indikator Medan";
-  --label-5: "Edukasi & Adat";
-  --label-6: "Tindakan";
+  --label-3: "Check-In & Peta";
+  --label-4: "Kesiapan Medan";
+  --label-5: "Tindakan";
 }
 
 .wisgo-table thead {
   position: sticky;
   inset-block-start: 0;
-  z-index: 2;
+  z-index: 3;
 }
 
 .wisgo-table thead th:has(> button) {
@@ -177,21 +566,25 @@ dialog::backdrop {
 
 .wisgo-table thead th > button {
   width: 100%;
-  min-height: 48px;
-  padding: 0.875rem 1rem;
+  min-height: 44px;
+  padding: 0.75rem 1rem;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
   text-align: left;
-  font-weight: 700;
+  font-size: inherit;
+  font-weight: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
   color: inherit;
   background: transparent;
   cursor: pointer;
+  transition: background-color 150ms ease;
 }
 
 .wisgo-table thead th > button:hover {
-  background-color: rgba(255, 255, 255, 0.08);
+  background-color: rgba(35, 75, 36, 0.06);
 }
 
 .wisgo-table tbody th {
@@ -201,8 +594,25 @@ dialog::backdrop {
   background-color: #FFFFFF;
 }
 
-.wisgo-table tbody tr:hover th {
+.wisgo-table tbody tr:hover th,
+.wisgo-table tbody tr:hover td.sticky-actions-col {
   background-color: #FAF8F3;
+}
+
+.wisgo-table thead th.sticky-actions-col {
+  position: sticky;
+  inset-inline-end: 0;
+  z-index: 4;
+  background-color: #F6F3EC;
+  box-shadow: -6px 0 12px -8px rgba(35, 75, 36, 0.14);
+}
+
+.wisgo-table tbody td.sticky-actions-col {
+  position: sticky;
+  inset-inline-end: 0;
+  z-index: 1;
+  background-color: #FFFFFF;
+  box-shadow: -6px 0 12px -8px rgba(35, 75, 36, 0.12);
 }
 
 @container (width < 640px) {
@@ -236,6 +646,12 @@ dialog::backdrop {
     inset-block-start: 0;
     z-index: 2;
     background: var(--sage-100);
+  }
+
+  .wisgo-table tbody td.sticky-actions-col {
+    position: static;
+    box-shadow: none;
+    background-color: transparent;
   }
 
   .wisgo-table td:nth-child(2)::before {
@@ -273,40 +689,551 @@ dialog::backdrop {
     color: #4A5248;
     margin-bottom: 0.25rem;
   }
-
-  .wisgo-table td:nth-child(6)::before {
-    content: var(--label-6) ": ";
-    font-weight: 700;
-    display: block;
-    font-size: 0.75rem;
-    color: #4A5248;
-    margin-bottom: 0.25rem;
-  }
 }
 
-/* Print stylesheet khusus untuk Laporan Eksekutif */
+/* ============================================================================
+   WISGO FOREST-DARK THEME (Low-Glare Slate-Pine — Nyaman untuk Mata)
+   ============================================================================ */
+:root[data-resolved-theme="dark"] {
+  --cream: #121916;
+  --cream-subtle: #18221E;
+  --cream-100: #121916;
+  --sage: #1F2B26;
+  --sage-border: rgba(190, 214, 198, 0.14);
+  --warm-border: rgba(190, 214, 198, 0.12);
+  --ink: #E2EAE5;
+  --ink-900: #E2EAE5;
+  --muted: #9EB0A5;
+  --sage-100: #1F2B26;
+  --wisgo-accent: #82C99F;
+}
+
+:root[data-resolved-theme="dark"] body {
+  background-color: #121916;
+  color: #E2EAE5;
+}
+
+/* Focus ring lembut & jelas di mode gelap */
+:root[data-resolved-theme="dark"] input:focus-visible,
+:root[data-resolved-theme="dark"] select:focus-visible,
+:root[data-resolved-theme="dark"] textarea:focus-visible,
+:root[data-resolved-theme="dark"] button:focus-visible,
+:root[data-resolved-theme="dark"] a:focus-visible,
+:root[data-resolved-theme="dark"] .table-wrapper:focus-visible {
+  outline-color: #82C99F;
+}
+
+/* Kontrol form native & dropdown <select> Windows dark mode */
+:root[data-resolved-theme="dark"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+:root[data-resolved-theme="dark"] input.bg-white:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+:root[data-resolved-theme="dark"] select,
+:root[data-resolved-theme="dark"] select.bg-white,
+:root[data-resolved-theme="dark"] textarea,
+:root[data-resolved-theme="dark"] textarea.bg-white {
+  background-color: #1E2A24;
+  color: #E2EAE5;
+  border-color: rgba(190, 214, 198, 0.18);
+}
+
+:root[data-resolved-theme="dark"] select option,
+:root[data-resolved-theme="dark"] select optgroup {
+  background-color: #18221E;
+  color: #E2EAE5;
+}
+
+:root[data-resolved-theme="dark"] input::placeholder,
+:root[data-resolved-theme="dark"] textarea::placeholder {
+  color: #7B8E82;
+}
+
+/* 1. Kanvas utama & header krem (seluruh varian opacity yang dipakai) */
+:root[data-resolved-theme="dark"] .bg-\[\#F6F3EC\],
+:root[data-resolved-theme="dark"] .bg-\[\#F6F3EC\]\/95,
+:root[data-resolved-theme="dark"] .bg-\[\#F6F3EC\]\/85,
+:root[data-resolved-theme="dark"] .bg-\[\#F6F3EC\]\/80,
+:root[data-resolved-theme="dark"] .bg-\[\#F6F3EC\]\/75,
+:root[data-resolved-theme="dark"] .bg-\[\#F6F3EC\]\/70,
+:root[data-resolved-theme="dark"] .bg-\[\#F6F3EC\]\/60,
+:root[data-resolved-theme="dark"] .bg-\[\#F6F3EC\]\/50,
+:root[data-resolved-theme="dark"] .bg-\[\#F6F3EC\]\/40 {
+  background-color: #121916;
+}
+
+:root[data-resolved-theme="dark"] header.bg-\[\#F6F3EC\]\/85,
+:root[data-resolved-theme="dark"] header.bg-\[\#F6F3EC\]\/95,
+:root[data-resolved-theme="dark"] header.bg-white,
+:root[data-resolved-theme="dark"] header.bg-white\/90,
+:root[data-resolved-theme="dark"] header.bg-white\/95,
+:root[data-resolved-theme="dark"] header.bg-white\/85 {
+  background-color: rgba(18, 25, 22, 0.9);
+  border-color: rgba(190, 214, 198, 0.1);
+}
+
+:root[data-resolved-theme="dark"] .bg-gradient-to-b.from-\[\#EDF3EE\] {
+  background-image: linear-gradient(to bottom, #16231C, #121916, #121916);
+}
+
+/* 2. Kartu utama (bg-white & high-opacity white — abaikan white/10..white/40 pada overlay gelap) */
+:root[data-resolved-theme="dark"] .bg-white,
+:root[data-resolved-theme="dark"] .bg-white\/95,
+:root[data-resolved-theme="dark"] .bg-white\/90,
+:root[data-resolved-theme="dark"] .bg-white\/85,
+:root[data-resolved-theme="dark"] .bg-white\/80,
+:root[data-resolved-theme="dark"] .bg-white\/70 {
+  background-color: #18221E;
+}
+
+:root[data-resolved-theme="dark"] .bg-white\/60 {
+  background-color: rgba(24, 34, 30, 0.72);
+}
+
+/* 3. Kartu bersarang, krem hangat (#FAF8F3, #FAF9F5, #FAF3E6), & permukaan sekunder */
+:root[data-resolved-theme="dark"] .bg-white .bg-\[\#F6F3EC\],
+:root[data-resolved-theme="dark"] .bg-white .bg-\[\#F6F3EC\]\/80,
+:root[data-resolved-theme="dark"] .bg-white .bg-\[\#F6F3EC\]\/75,
+:root[data-resolved-theme="dark"] .bg-white .bg-\[\#F6F3EC\]\/70,
+:root[data-resolved-theme="dark"] .bg-white .bg-\[\#F6F3EC\]\/60,
+:root[data-resolved-theme="dark"] .bg-white .bg-\[\#F6F3EC\]\/50,
+:root[data-resolved-theme="dark"] .bg-white .bg-\[\#F6F3EC\]\/40,
+:root[data-resolved-theme="dark"] .bg-\[\#FAF8F3\],
+:root[data-resolved-theme="dark"] .bg-\[\#FAF9F5\],
+:root[data-resolved-theme="dark"] .bg-\[\#FAF9F5\]\/70,
+:root[data-resolved-theme="dark"] .bg-\[\#FAF3E6\],
+:root[data-resolved-theme="dark"] .bg-\[\#FAF3E6\]\/92,
+:root[data-resolved-theme="dark"] .bg-\[\#EEF4EE\],
+:root[data-resolved-theme="dark"] .bg-\[\#EEF4EE\]\/60,
+:root[data-resolved-theme="dark"] .bg-\[\#E4E9DA\],
+:root[data-resolved-theme="dark"] .bg-\[\#E4E9DA\]\/80,
+:root[data-resolved-theme="dark"] .bg-\[\#E4E9DA\]\/70,
+:root[data-resolved-theme="dark"] .bg-\[\#E4E9DA\]\/60,
+:root[data-resolved-theme="dark"] .bg-\[\#E4E9DA\]\/50,
+:root[data-resolved-theme="dark"] .bg-\[\#E4E9DA\]\/40,
+:root[data-resolved-theme="dark"] .bg-\[\#EDF5F1\],
+:root[data-resolved-theme="dark"] .bg-\[\#DFECE2\],
+:root[data-resolved-theme="dark"] .bg-\[\#E5DEC9\],
+:root[data-resolved-theme="dark"] .bg-\[\#E5EFE4\],
+:root[data-resolved-theme="dark"] .bg-\[\#ECE6D8\],
+:root[data-resolved-theme="dark"] .bg-\[\#F3EBDC\],
+:root[data-resolved-theme="dark"] .bg-\[\#F8F3E6\],
+:root[data-resolved-theme="dark"] .bg-\[\#FBF0EC\],
+:root[data-resolved-theme="dark"] .bg-\[\#FFF6F3\],
+:root[data-resolved-theme="dark"] .bg-\[\#E4F7EC\]\/50,
+:root[data-resolved-theme="dark"] .bg-\[\#F9E4DC\]\/70,
+:root[data-resolved-theme="dark"] .bg-gray-50,
+:root[data-resolved-theme="dark"] .bg-gray-100,
+:root[data-resolved-theme="dark"] .bg-gray-200,
+:root[data-resolved-theme="dark"] .bg-slate-50,
+:root[data-resolved-theme="dark"] .bg-slate-200,
+:root[data-resolved-theme="dark"] .bg-stone-50 {
+  background-color: #1F2B26;
+}
+
+:root[data-resolved-theme="dark"] .bg-\[\#CFD8BE\] {
+  background-color: #25342D;
+}
+
+/* Panel bagian dalam kartu bersarang (supaya ada lapisan halus, tanpa menimpa input/select) */
+:root[data-resolved-theme="dark"] .bg-\[\#FAF8F3\] .bg-white:not(select):not(input):not(textarea),
+:root[data-resolved-theme="dark"] .bg-\[\#F6F3EC\] .bg-white:not(select):not(input):not(textarea),
+:root[data-resolved-theme="dark"] .bg-\[\#F6F3EC\]\/50 .bg-white:not(select):not(input):not(textarea),
+:root[data-resolved-theme="dark"] .bg-\[\#F6F3EC\]\/60 .bg-white:not(select):not(input):not(textarea) {
+  background-color: #18221E;
+}
+
+/* Tint brand halus */
+:root[data-resolved-theme="dark"] .bg-\[\#234B24\]\/5,
+:root[data-resolved-theme="dark"] .bg-\[\#234B24\]\/10,
+:root[data-resolved-theme="dark"] .bg-\[\#234B24\]\/12,
+:root[data-resolved-theme="dark"] .bg-\[\#234B24\]\/15 {
+  background-color: rgba(130, 201, 159, 0.13);
+}
+
+/* Hover yang kalem (anti-silau / tidak berkedip putih saat kursor melintas) */
+:root[data-resolved-theme="dark"] .hover\:bg-white:hover,
+:root[data-resolved-theme="dark"] .hover\:bg-white\/70:hover,
+:root[data-resolved-theme="dark"] .hover\:bg-white\/60:hover,
+:root[data-resolved-theme="dark"] .hover\:bg-\[\#F6F3EC\]:hover,
+:root[data-resolved-theme="dark"] .hover\:bg-\[\#F6F3EC\]\/80:hover,
+:root[data-resolved-theme="dark"] .hover\:bg-\[\#F6F3EC\]\/70:hover,
+:root[data-resolved-theme="dark"] .hover\:bg-\[\#F6F3EC\]\/60:hover,
+:root[data-resolved-theme="dark"] .hover\:bg-\[\#F6F3EC\]\/50:hover,
+:root[data-resolved-theme="dark"] .hover\:bg-\[\#F6F3EC\]\/40:hover,
+:root[data-resolved-theme="dark"] .hover\:bg-\[\#FAF8F3\]:hover,
+:root[data-resolved-theme="dark"] .hover\:bg-\[\#FAF9F5\]\/70:hover,
+:root[data-resolved-theme="dark"] .hover\:bg-\[\#E4E9DA\]:hover,
+:root[data-resolved-theme="dark"] .hover\:bg-\[\#E4E9DA\]\/60:hover,
+:root[data-resolved-theme="dark"] .hover\:bg-\[\#E4E9DA\]\/50:hover,
+:root[data-resolved-theme="dark"] .hover\:bg-\[\#E4E9DA\]\/40:hover,
+:root[data-resolved-theme="dark"] .hover\:bg-\[\#EAE4D8\]:hover,
+:root[data-resolved-theme="dark"] .hover\:bg-\[\#ECE6D8\]:hover,
+:root[data-resolved-theme="dark"] .hover\:bg-\[\#ece6d9\]:hover,
+:root[data-resolved-theme="dark"] .hover\:bg-\[\#CFD8BE\]:hover,
+:root[data-resolved-theme="dark"] .hover\:bg-\[\#D5DFC4\]:hover,
+:root[data-resolved-theme="dark"] .hover\:bg-\[\#d7e0c8\]:hover,
+:root[data-resolved-theme="dark"] .hover\:bg-\[\#FFF6F3\]:hover,
+:root[data-resolved-theme="dark"] .hover\:bg-\[\#234B24\]\/5:hover,
+:root[data-resolved-theme="dark"] .hover\:bg-\[\#234B24\]\/10:hover,
+:root[data-resolved-theme="dark"] .hover\:bg-gray-50:hover,
+:root[data-resolved-theme="dark"] .hover\:bg-gray-100:hover,
+:root[data-resolved-theme="dark"] .hover\:bg-emerald-50:hover {
+  background-color: #26362F;
+}
+
+:root[data-resolved-theme="dark"] .hover\:bg-red-50:hover,
+:root[data-resolved-theme="dark"] .hover\:bg-red-100:hover,
+:root[data-resolved-theme="dark"] .hover\:bg-red-200:hover,
+:root[data-resolved-theme="dark"] .hover\:bg-rose-50:hover,
+:root[data-resolved-theme="dark"] .hover\:bg-\[\#FECACA\]:hover {
+  background-color: rgba(224, 92, 82, 0.24);
+}
+
+:root[data-resolved-theme="dark"] .hover\:bg-amber-200:hover {
+  background-color: rgba(217, 155, 42, 0.24);
+}
+
+/* Tombol utama hijau WISGO tetap rich tapi nyaman dilihat */
+:root[data-resolved-theme="dark"] .bg-\[\#234B24\],
+:root[data-resolved-theme="dark"] .bg-\[\#1B3B1C\] {
+  background-color: #29592E;
+}
+:root[data-resolved-theme="dark"] .hover\:bg-\[\#1B3B1C\]:hover,
+:root[data-resolved-theme="dark"] .hover\:bg-\[\#1B3A1C\]:hover,
+:root[data-resolved-theme="dark"] .hover\:bg-\[\#1a391b\]:hover,
+:root[data-resolved-theme="dark"] .hover\:bg-\[\#193D22\]:hover {
+  background-color: #326A37;
+}
+
+/* Badge logo WISGO tetap berlatar krem lembut agar emblem hijau tajam */
+:root[data-resolved-theme="dark"] div:has(> img[src*="logo_icon.png"]) {
+  background-color: #E8E4D8;
+}
+
+/* Tipografi rendah silau (nyaman dibaca lama — lindungi teks gelap di atas pill terang) */
+:root[data-resolved-theme="dark"] .text-\[\#1B1F1A\]:not(.bg-\[\#A7F3D0\]):not(.bg-\[\#FDE68A\]),
+:root[data-resolved-theme="dark"] .text-\[\#1E3B1F\]:not(.bg-\[\#A7F3D0\]):not(.bg-\[\#FDE68A\]),
+:root[data-resolved-theme="dark"] .text-\[\#142618\]:not(.bg-\[\#A7F3D0\]):not(.bg-\[\#FDE68A\]),
+:root[data-resolved-theme="dark"] .text-slate-800 {
+  color: #E2EAE5;
+}
+
+:root[data-resolved-theme="dark"] .text-\[\#4A5248\],
+:root[data-resolved-theme="dark"] .text-\[\#5A655A\],
+:root[data-resolved-theme="dark"] .text-\[\#5A6657\],
+:root[data-resolved-theme="dark"] .text-\[\#5A6B5D\],
+:root[data-resolved-theme="dark"] .text-\[\#5A6B5D\]\/80,
+:root[data-resolved-theme="dark"] .text-gray-600,
+:root[data-resolved-theme="dark"] .text-gray-700,
+:root[data-resolved-theme="dark"] .text-slate-700 {
+  color: #9EB0A5;
+}
+
+:root[data-resolved-theme="dark"] .text-\[\#767676\] {
+  color: #7B8E82;
+}
+
+:root[data-resolved-theme="dark"] .text-\[\#234B24\]:not(.bg-\[\#A7F3D0\]):not(.bg-\[\#FDE68A\]):not(.bg-\[\#F6F3EC\].text-\[\#1B3B1C\]),
+:root[data-resolved-theme="dark"] .text-\[\#193D22\],
+:root[data-resolved-theme="dark"] .text-\[\#2F663E\] {
+  color: #82C99F;
+}
+
+:root[data-resolved-theme="dark"] .text-\[\#234B24\]\/30,
+:root[data-resolved-theme="dark"] .text-\[\#234B24\]\/40 {
+  color: rgba(130, 201, 159, 0.45);
+}
+
+:root[data-resolved-theme="dark"] .text-\[\#234B24\]\/70,
+:root[data-resolved-theme="dark"] .text-\[\#234B24\]\/80 {
+  color: rgba(130, 201, 159, 0.85);
+}
+
+:root[data-resolved-theme="dark"] .text-\[\#B5892B\],
+:root[data-resolved-theme="dark"] .text-\[\#8A6518\],
+:root[data-resolved-theme="dark"] .text-\[\#B45309\],
+:root[data-resolved-theme="dark"] .text-\[\#78350F\] {
+  color: #E2C073;
+}
+
+:root[data-resolved-theme="dark"] .text-\[\#F26B4B\],
+:root[data-resolved-theme="dark"] .text-\[\#C2410C\],
+:root[data-resolved-theme="dark"] .text-\[\#C2410C\]\/85,
+:root[data-resolved-theme="dark"] .text-\[\#9A3412\],
+:root[data-resolved-theme="dark"] .text-\[\#9A2E17\],
+:root[data-resolved-theme="dark"] .text-\[\#7C2D12\],
+:root[data-resolved-theme="dark"] .text-\[\#D95637\] {
+  color: #EA987E;
+}
+
+/* Garis batas & pemisah halus (selector eksak, tidak menabrak hover/focus) */
+:root[data-resolved-theme="dark"] .border-\[\#CFD8BE\],
+:root[data-resolved-theme="dark"] .border-\[\#CFD8BE\]\/80,
+:root[data-resolved-theme="dark"] .border-\[\#CFD8BE\]\/70,
+:root[data-resolved-theme="dark"] .border-\[\#CFD8BE\]\/60,
+:root[data-resolved-theme="dark"] .border-\[\#CFD8BE\]\/50,
+:root[data-resolved-theme="dark"] .border-\[\#234B24\]\/8,
+:root[data-resolved-theme="dark"] .border-\[\#234B24\]\/10,
+:root[data-resolved-theme="dark"] .border-\[\#234B24\]\/12,
+:root[data-resolved-theme="dark"] .border-\[\#234B24\]\/15,
+:root[data-resolved-theme="dark"] .border-\[\#234B24\]\/20,
+:root[data-resolved-theme="dark"] .border-\[\#234B24\]\/25,
+:root[data-resolved-theme="dark"] .border-\[\#234B24\]\/30,
+:root[data-resolved-theme="dark"] .border-\[\#234B24\]\/35,
+:root[data-resolved-theme="dark"] .border-\[\#234B24\]\/40,
+:root[data-resolved-theme="dark"] .border-\[\#E4E9DA\],
+:root[data-resolved-theme="dark"] .border-\[\#D5E2D7\],
+:root[data-resolved-theme="dark"] .border-\[\#E5DEC9\],
+:root[data-resolved-theme="dark"] .border-\[\#E5DEC9\]\/80,
+:root[data-resolved-theme="dark"] .border-black\/5 {
+  border-color: rgba(190, 214, 198, 0.13);
+}
+
+:root[data-resolved-theme="dark"] .border-\[\#FDBA74\] {
+  border-color: rgba(235, 194, 110, 0.24);
+}
+:root[data-resolved-theme="dark"] .border-\[\#99F6E4\] {
+  border-color: rgba(130, 201, 159, 0.24);
+}
+:root[data-resolved-theme="dark"] .border-\[\#FCA5A5\]\/70 {
+  border-color: rgba(240, 148, 140, 0.28);
+}
+
+:root[data-resolved-theme="dark"] .divide-\[\#E4E9DA\] > :not([hidden]) ~ :not([hidden]),
+:root[data-resolved-theme="dark"] .divide-\[\#234B24\]\/8 > :not([hidden]) ~ :not([hidden]),
+:root[data-resolved-theme="dark"] .divide-\[\#234B24\]\/10 > :not([hidden]) ~ :not([hidden]) {
+  border-color: rgba(190, 214, 198, 0.1);
+}
+
+/* Badge Status Lembut & Seragam (Anti Silau) */
+:root[data-resolved-theme="dark"] .bg-emerald-50,
+:root[data-resolved-theme="dark"] .bg-emerald-50\/70,
+:root[data-resolved-theme="dark"] .bg-emerald-100,
+:root[data-resolved-theme="dark"] .bg-\[\#DCFCE7\],
+:root[data-resolved-theme="dark"] .bg-\[\#DCFCE7\]\/60,
+:root[data-resolved-theme="dark"] .bg-\[\#DCFCE7\]\/50,
+:root[data-resolved-theme="dark"] .bg-\[\#DCFCE7\]\/40,
+:root[data-resolved-theme="dark"] .bg-\[\#E4F7EC\],
+:root[data-resolved-theme="dark"] .bg-\[\#CCFBF1\],
+:root[data-resolved-theme="dark"] .bg-\[\#CCFBF1\]\/60 {
+  background-color: rgba(46, 160, 99, 0.16);
+  border-color: rgba(130, 201, 159, 0.24);
+}
+:root[data-resolved-theme="dark"] .text-emerald-700,
+:root[data-resolved-theme="dark"] .text-emerald-800,
+:root[data-resolved-theme="dark"] .text-emerald-900,
+:root[data-resolved-theme="dark"] .text-\[\#166534\],
+:root[data-resolved-theme="dark"] .text-\[\#146C3A\],
+:root[data-resolved-theme="dark"] .text-\[\#15803D\],
+:root[data-resolved-theme="dark"] .text-\[\#0F766E\] {
+  color: #8CD6A8;
+}
+
+:root[data-resolved-theme="dark"] .bg-amber-50,
+:root[data-resolved-theme="dark"] .bg-amber-50\/70,
+:root[data-resolved-theme="dark"] .bg-amber-50\/90,
+:root[data-resolved-theme="dark"] .bg-amber-100,
+:root[data-resolved-theme="dark"] .bg-amber-200,
+:root[data-resolved-theme="dark"] .bg-amber-200\/80,
+:root[data-resolved-theme="dark"] .bg-\[\#FEF3C7\],
+:root[data-resolved-theme="dark"] .bg-\[\#FFF9ED\],
+:root[data-resolved-theme="dark"] .bg-\[\#FFEDD5\],
+:root[data-resolved-theme="dark"] .bg-\[\#FFEDD5\]\/60 {
+  background-color: rgba(217, 155, 42, 0.16);
+  border-color: rgba(235, 194, 110, 0.24);
+}
+:root[data-resolved-theme="dark"] .text-amber-700,
+:root[data-resolved-theme="dark"] .text-amber-800,
+:root[data-resolved-theme="dark"] .text-\[\#92400E\] {
+  color: #E7C87D;
+}
+
+:root[data-resolved-theme="dark"] .bg-red-50,
+:root[data-resolved-theme="dark"] .bg-red-50\/20,
+:root[data-resolved-theme="dark"] .bg-red-100,
+:root[data-resolved-theme="dark"] .bg-red-200,
+:root[data-resolved-theme="dark"] .bg-rose-50,
+:root[data-resolved-theme="dark"] .bg-rose-50\/70,
+:root[data-resolved-theme="dark"] .bg-rose-100,
+:root[data-resolved-theme="dark"] .bg-\[\#FEE2E2\],
+:root[data-resolved-theme="dark"] .bg-\[\#FFF3EE\] {
+  background-color: rgba(224, 92, 82, 0.16);
+  border-color: rgba(240, 148, 140, 0.24);
+}
+:root[data-resolved-theme="dark"] .text-red-700,
+:root[data-resolved-theme="dark"] .text-red-800,
+:root[data-resolved-theme="dark"] .text-rose-700,
+:root[data-resolved-theme="dark"] .text-\[\#B91C1C\],
+:root[data-resolved-theme="dark"] .text-\[\#7F1D1D\] {
+  color: #F0A39C;
+}
+
+:root[data-resolved-theme="dark"] .bg-blue-50,
+:root[data-resolved-theme="dark"] .bg-blue-100,
+:root[data-resolved-theme="dark"] .bg-sky-50,
+:root[data-resolved-theme="dark"] .bg-sky-100,
+:root[data-resolved-theme="dark"] .bg-\[\#EFF6FF\] {
+  background-color: rgba(76, 138, 224, 0.16);
+  border-color: rgba(147, 190, 245, 0.24);
+}
+:root[data-resolved-theme="dark"] .text-blue-700,
+:root[data-resolved-theme="dark"] .text-blue-800,
+:root[data-resolved-theme="dark"] .text-sky-700,
+:root[data-resolved-theme="dark"] .text-sky-800,
+:root[data-resolved-theme="dark"] .text-\[\#1D4ED8\],
+:root[data-resolved-theme="dark"] .text-\[\#1E5B82\] {
+  color: #9DC4F5;
+}
+
+:root[data-resolved-theme="dark"] .bg-purple-100,
+:root[data-resolved-theme="dark"] .bg-indigo-100 {
+  background-color: rgba(139, 108, 230, 0.18);
+}
+:root[data-resolved-theme="dark"] .text-purple-800,
+:root[data-resolved-theme="dark"] .text-purple-900,
+:root[data-resolved-theme="dark"] .text-indigo-800 {
+  color: #C7B8F5;
+}
+
+/* Utilitas kustom WISGO di Mode Gelap */
+:root[data-resolved-theme="dark"] .card-clean {
+  background-color: #18221E;
+  border-color: rgba(190, 214, 198, 0.12);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.25);
+}
+
+:root[data-resolved-theme="dark"] .pill-subtab-inactive {
+  background-color: #18221E;
+  color: #9EB0A5;
+  border-color: rgba(190, 214, 198, 0.14);
+}
+:root[data-resolved-theme="dark"] .pill-subtab-inactive:hover {
+  background-color: #23322B;
+  color: #E2EAE5;
+}
+
+:root[data-resolved-theme="dark"] .wisgo-table thead th > button:hover {
+  background-color: rgba(130, 201, 159, 0.08);
+}
+
+:root[data-resolved-theme="dark"] .wisgo-table thead th.sticky-actions-col {
+  background-color: #1F2B26;
+  box-shadow: -8px 0 16px -6px rgba(0, 0, 0, 0.45);
+}
+
+:root[data-resolved-theme="dark"] .wisgo-table tbody th,
+:root[data-resolved-theme="dark"] .wisgo-table tbody tr {
+  background-color: #18221E;
+  color: #E2EAE5;
+  border-color: rgba(190, 214, 198, 0.14);
+}
+
+:root[data-resolved-theme="dark"] .wisgo-table tbody td.sticky-actions-col {
+  background-color: #18221E;
+  box-shadow: -8px 0 16px -6px rgba(0, 0, 0, 0.45);
+}
+
+:root[data-resolved-theme="dark"] .wisgo-table tbody tr:hover,
+:root[data-resolved-theme="dark"] .wisgo-table tbody tr:hover th,
+:root[data-resolved-theme="dark"] .wisgo-table tbody tr:hover td.sticky-actions-col {
+  background-color: #1F2B26;
+}
+
+:root[data-resolved-theme="dark"] .wisgo-table td::before {
+  color: #9EB0A5;
+}
+
+:root[data-resolved-theme="dark"] dialog::backdrop {
+  background-color: rgba(6, 11, 9, 0.72);
+}
+
+/* Print stylesheet khusus untuk Laporan Eksekutif Multi-Halaman */
 @media print {
-  body * {
-    visibility: hidden;
+  @page {
+    size: A4 portrait;
+    margin: 14mm 12mm;
   }
-  #executive-report-print,
-  #executive-report-print * {
-    visibility: visible;
+
+  :root,
+  :root[data-resolved-theme="dark"] {
+    color-scheme: light;
   }
+
+  html,
+  body,
+  #root,
+  main {
+    display: block !important;
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  .no-print,
+  aside,
+  dialog {
+    display: none !important;
+  }
+
   #executive-report-print {
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: 100%;
-    margin: 0;
-    padding: 20px 32px;
-    background: white !important;
-    color: black !important;
+    display: block !important;
+    position: static !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    color: #111111 !important;
     box-shadow: none !important;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }
-  .no-print {
-    display: none !important;
+
+  /* Pastikan cetakan selalu kertas putih + tinta gelap meski Mode Gelap aktif */
+  #executive-report-print .bg-white {
+    background-color: #ffffff !important;
+  }
+  #executive-report-print .bg-gray-50 {
+    background-color: #f9fafb !important;
+  }
+  #executive-report-print .bg-gray-100 {
+    background-color: #f3f4f6 !important;
+  }
+  #executive-report-print .text-black {
+    color: #111111 !important;
+  }
+  #executive-report-print .text-gray-800,
+  #executive-report-print .text-gray-700 {
+    color: #374151 !important;
+  }
+  #executive-report-print .text-gray-600,
+  #executive-report-print .text-gray-500 {
+    color: #4b5563 !important;
+  }
+  #executive-report-print .border-gray-300,
+  #executive-report-print .border-gray-400,
+  #executive-report-print .border-gray-200 {
+    border-color: #d1d5db !important;
+  }
+
+  #executive-report-print table {
+    border-collapse: collapse !important;
+    width: 100% !important;
+  }
+
+  #executive-report-print thead {
+    display: table-header-group;
+  }
+
+  #executive-report-print tr,
+  #executive-report-print .print-avoid-break {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  #executive-report-print h3 {
+    break-after: avoid;
+    page-break-after: avoid;
   }
 }

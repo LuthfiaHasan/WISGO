@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
-import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/models/user_profile.dart';
@@ -305,6 +305,19 @@ class AuthSession extends ChangeNotifier {
     }
   }
 
+  static Future<void> _signOutGoogleQuietly() async {
+    try {
+      if (kIsWeb) {
+        if (ApiConfig.googleServerClientId.isEmpty) return;
+        await GoogleSignIn(clientId: ApiConfig.googleServerClientId).signOut();
+      } else {
+        await GoogleSignIn().signOut();
+      }
+    } catch (_) {
+      // Aman saat berjalan di widget test atau perangkat tanpa Google Play Services.
+    }
+  }
+
   void setGuestMode() {
     _isGuest = true;
     _activeUserId = '';
@@ -323,6 +336,7 @@ class AuthSession extends ChangeNotifier {
     TripETicketStore.instance.clear();
     OrganizerRatingStore.instance.clear();
     unawaited(MeetingReminderStore.instance.clear());
+    unawaited(_signOutGoogleQuietly());
     ApiConfig.clearAuth();
     unawaited(_persistSessionState());
     notifyListeners();
@@ -374,6 +388,7 @@ class AuthSession extends ChangeNotifier {
     TripETicketStore.instance.clear();
     OrganizerRatingStore.instance.clear();
     unawaited(MeetingReminderStore.instance.clear());
+    unawaited(_signOutGoogleQuietly());
     ApiConfig.clearAuth();
     unawaited(_persistSessionState());
     notifyListeners();

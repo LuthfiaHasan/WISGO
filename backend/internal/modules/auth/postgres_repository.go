@@ -53,9 +53,18 @@ func (r *postgresRepository) ensureUserProfileColumns() {
 			ADD COLUMN IF NOT EXISTS emergency_contact_name VARCHAR(150) NOT NULL DEFAULT '',
 			ADD COLUMN IF NOT EXISTS emergency_contact_phone VARCHAR(50) NOT NULL DEFAULT '',
 			ADD COLUMN IF NOT EXISTS avatar_url TEXT NOT NULL DEFAULT '',
+			ADD COLUMN IF NOT EXISTS google_sub VARCHAR(128) NOT NULL DEFAULT '',
 			ADD COLUMN IF NOT EXISTS is_profile_complete BOOLEAN NOT NULL DEFAULT FALSE,
 			ADD COLUMN IF NOT EXISTS deletion_scheduled_at TIMESTAMPTZ NULL,
 			ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ NULL;`,
+		`ALTER TABLE IF EXISTS users DROP CONSTRAINT IF EXISTS users_phone_number_key;`,
+		`DROP INDEX IF EXISTS users_phone_number_key;`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_users_phone_unique_nonempty
+			ON users (phone_number)
+			WHERE TRIM(COALESCE(phone_number, '')) <> '' AND deleted_at IS NULL;`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google_sub_unique
+			ON users (google_sub)
+			WHERE TRIM(COALESCE(google_sub, '')) <> '' AND deleted_at IS NULL;`,
 		`CREATE INDEX IF NOT EXISTS idx_users_deletion_scheduled
 			ON users (deletion_scheduled_at)
 			WHERE deletion_scheduled_at IS NOT NULL AND deleted_at IS NULL;`,
@@ -121,7 +130,7 @@ const userSelectColumns = `
 	COALESCE(origin_city_id, ''), COALESCE(origin_city_name, ''),
 	COALESCE(email, ''),
 	COALESCE(emergency_contact_name, ''), COALESCE(emergency_contact_phone, ''),
-	COALESCE(avatar_url, ''), COALESCE(is_profile_complete, FALSE),
+	COALESCE(avatar_url, ''), COALESCE(google_sub, ''), COALESCE(is_profile_complete, FALSE),
 	deletion_scheduled_at, deleted_at,
 	created_at
 `
@@ -136,7 +145,7 @@ func scanUserRow(row *sql.Row) (*models.User, error) {
 		&u.OriginCityID, &u.OriginCityName,
 		&u.Email,
 		&u.EmergencyContactName, &u.EmergencyContactPhone,
-		&u.AvatarURL, &u.IsProfileComplete,
+		&u.AvatarURL, &u.GoogleSub, &u.IsProfileComplete,
 		&deletionScheduledAt, &deletedAt,
 		&u.CreatedAt,
 	)
@@ -170,6 +179,18 @@ func (r *postgresRepository) FindUserByID(id string) (*models.User, bool) {
 	return u, true
 }
 
+func (r *postgresRepository) FindUserByGoogleSub(sub string) (*models.User, bool) {
+	trimmed := strings.TrimSpace(sub)
+	if trimmed == "" {
+		return nil, false
+	}
+	u, err := scanUserRow(r.db.QueryRow(`SELECT `+userSelectColumns+` FROM users WHERE google_sub = $1 AND deleted_at IS NULL LIMIT 1;`, trimmed))
+	if err != nil {
+		return nil, false
+	}
+	return u, true
+}
+
 func (r *postgresRepository) FindUserCredentialsByEmail(email string) (*UserAuthCredentials, bool) {
 	trimmed := strings.ToLower(strings.TrimSpace(email))
 	if trimmed == "" {
@@ -193,7 +214,7 @@ func (r *postgresRepository) FindUserCredentialsByEmail(email string) (*UserAuth
 		&cred.User.OriginCityID, &cred.User.OriginCityName,
 		&cred.User.Email,
 		&cred.User.EmergencyContactName, &cred.User.EmergencyContactPhone,
-		&cred.User.AvatarURL, &cred.User.IsProfileComplete,
+		&cred.User.AvatarURL, &cred.User.GoogleSub, &cred.User.IsProfileComplete,
 		&deletionScheduledAt, &deletedAt,
 		&cred.User.CreatedAt,
 		&cred.PasswordHash, &cred.FailedLoginAttempts, &lockedUntil,
@@ -225,13 +246,15 @@ func (r *postgresRepository) CreateUser(user models.User) error {
 			id, phone_number, full_name, role,
 			origin, origin_province_id, origin_province_name, origin_city_id, origin_city_name,
 			email, emergency_contact_name, emergency_contact_phone,
-			avatar_url, is_profile_complete, created_at
+			avatar_url, google_sub, is_profile_complete, created_at
 		)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
 		ON CONFLICT (id) DO UPDATE SET
 			full_name = EXCLUDED.full_name,
 			role = EXCLUDED.role,
 			email = COALESCE(NULLIF(EXCLUDED.email, ''), users.email),
+			avatar_url = COALESCE(NULLIF(EXCLUDED.avatar_url, ''), users.avatar_url),
+			google_sub = COALESCE(NULLIF(EXCLUDED.google_sub, ''), users.google_sub),
 			is_profile_complete = users.is_profile_complete OR EXCLUDED.is_profile_complete;
 	`
 	now := time.Now()
@@ -243,7 +266,7 @@ func (r *postgresRepository) CreateUser(user models.User) error {
 		user.ID, user.PhoneNumber, user.FullName, user.Role,
 		user.Origin, user.OriginProvinceID, user.OriginProvinceName, user.OriginCityID, user.OriginCityName,
 		user.Email, user.EmergencyContactName, user.EmergencyContactPhone,
-		user.AvatarURL, user.IsProfileComplete, user.CreatedAt,
+		user.AvatarURL, user.GoogleSub, user.IsProfileComplete, user.CreatedAt,
 	)
 	return err
 }
@@ -270,6 +293,7 @@ func (r *postgresRepository) UpdateUserProfile(userID string, req UpdateProfileR
 		    origin_city_id = COALESCE($6, origin_city_id),
 		    origin_city_name = COALESCE($7, origin_city_name),
 		    email = COALESCE($8, email),
+		    phone_number = COALESCE($13, phone_number),
 		    emergency_contact_name = COALESCE($9, emergency_contact_name),
 		    emergency_contact_phone = COALESCE($10, emergency_contact_phone),
 		    avatar_url = COALESCE($11, avatar_url),
@@ -292,6 +316,7 @@ func (r *postgresRepository) UpdateUserProfile(userID string, req UpdateProfileR
 		trimmedPtr(req.EmergencyContactPhone),
 		trimmedPtr(req.AvatarURL),
 		completeArg,
+		trimmedPtr(req.PhoneNumber),
 	))
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -620,6 +645,7 @@ func (r *postgresRepository) FinalizeAccountDeletion(userID string) error {
 			emergency_contact_name = '',
 			emergency_contact_phone = '',
 			avatar_url = '',
+			google_sub = '',
 			password_hash = '',
 			is_profile_complete = FALSE,
 			deletion_scheduled_at = NULL,

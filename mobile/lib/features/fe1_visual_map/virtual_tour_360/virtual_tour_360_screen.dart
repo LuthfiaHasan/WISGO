@@ -64,7 +64,10 @@ class _VirtualTour360ScreenState extends State<VirtualTour360Screen> {
 
   Future<void> _syncScenesFromBackend() async {
     final beId = DestinationRepository.resolveScenes360BackendId(_dest);
-    final res = await DestinationRepository().fetchLiveScenes360(beId);
+    final res = await DestinationRepository().fetchLiveScenes360(
+      beId,
+      forceRefresh: true,
+    );
     if (!mounted || res.scenes.isEmpty) return;
 
     final hasAerial = res.scenes.any((s) => s.type == 'aerial');
@@ -77,19 +80,28 @@ class _VirtualTour360ScreenState extends State<VirtualTour360Screen> {
     });
   }
 
+  bool _isUsablePanoramaUrl(String candidate) {
+    final trimmed = candidate.trim();
+    if (trimmed.isEmpty) return false;
+    if (trimmed.contains('cdn.rancak.in') || trimmed.contains('yushijinhun')) {
+      return false;
+    }
+    return trimmed.startsWith('http') || isReviewPhotoDataUri(trimmed);
+  }
+
   String? _resolvedNetworkPanoramaUrl() {
     final scenes = _activeScenes;
     if (scenes.isNotEmpty) {
       final targetType = _isAerialMode ? 'aerial' : 'ground';
       final matched = scenes.where((s) => s.type == targetType).toList();
-      final candidate = matched.isNotEmpty
-          ? matched.first.panoramaUrl
-          : scenes.first.panoramaUrl;
-      if (candidate.isNotEmpty &&
-          candidate.startsWith('http') &&
-          !candidate.contains('cdn.rancak.in') &&
-          !candidate.contains('yushijinhun')) {
-        return candidate;
+      final orderedCandidates = <String>[
+        for (final s in matched) s.panoramaUrl,
+        for (final s in scenes) s.panoramaUrl,
+      ];
+      for (final candidate in orderedCandidates) {
+        if (_isUsablePanoramaUrl(candidate)) {
+          return candidate.trim();
+        }
       }
     }
     if (_isSupportedCoverImage(_dest.coverImage)) {

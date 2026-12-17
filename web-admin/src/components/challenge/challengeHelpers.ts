@@ -44,23 +44,31 @@ export const CONTRIBUTOR_TIERS_3 = [
 export function getContributorMetrics(user: UserProfileExperience | null) {
   const proposedCount = Math.max(0, Number(user?.approved_proposals ?? 0) || 0);
   const reviewAndReportCount = Math.max(0, Number(user?.review_report_count ?? 0) || 0);
-  const hostedTripsCount = Math.max(
-    0,
-    Number(user?.hosted_trips_count ?? (user?.total_trips ? Math.min(user.total_trips, 1) : 0)) || 0
-  );
-  const totalContrib = proposedCount + reviewAndReportCount + hostedTripsCount;
-  const tierLabel =
-    user?.contributor_tier ||
-    (totalContrib >= 8
-      ? 'Kontributor Utama'
-      : totalContrib >= 3
-      ? 'Kontributor Aktif'
-      : 'Kontributor Pemula');
+  const hostedTripsCount =
+    typeof user?.hosted_trips_count === 'number'
+      ? Math.max(0, user.hosted_trips_count)
+      : 0;
+  const computedTotal = proposedCount + reviewAndReportCount + hostedTripsCount;
+  const totalContrib =
+    typeof user?.total_contributions === 'number'
+      ? Math.max(computedTotal, user.total_contributions)
+      : computedTotal;
+  const tierNumber: 1 | 2 | 3 =
+    user?.contributor_tier_level === 3 || totalContrib >= 8
+      ? 3
+      : user?.contributor_tier_level === 2 || totalContrib >= 3
+        ? 2
+        : 1;
+  const tierMeta =
+    CONTRIBUTOR_TIERS_3.find((t) => t.tier === tierNumber) || CONTRIBUTOR_TIERS_3[0];
+  const tierLabel = user?.contributor_tier || tierMeta.name;
   return {
     proposedCount,
     reviewAndReportCount,
     hostedTripsCount,
     totalContrib,
+    tierNumber,
+    tierBadgeColor: tierMeta.badgeColor,
     tierLabel,
   };
 }

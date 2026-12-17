@@ -126,6 +126,7 @@ func main() {
 		"migrations/000025_open_trip_organizer_reviews.sql",
 		"migrations/000026_category_requires_trekking.sql",
 		"migrations/000027_remove_pessel_bukittinggi_emergency_contacts.sql",
+		"migrations/000028_google_oauth_users.sql",
 	}
 
 	for _, fileRel := range migrationFiles {
