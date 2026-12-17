@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:rancakin_mobile/core/localization/app_locale.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_tokens.dart';
@@ -313,7 +314,7 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
               child: Center(
                 child: _buildHeroCircleAction(
                   icon: Icons.arrow_back_ios_new_rounded,
-                  tooltip: 'Kembali',
+                  tooltip: AppLocale.tr('Kembali', 'Back'),
                   onTap: () => Navigator.pop(context),
                 ),
               ),
@@ -324,7 +325,7 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                 child: Center(
                   child: _buildHeroCircleAction(
                     icon: Icons.share_rounded,
-                    tooltip: 'Bagikan Poster Foto',
+                    tooltip: AppLocale.tr('Bagikan Poster Foto', 'Share Photo Poster'),
                     onTap: _openSharePosterSheet,
                   ),
                 ),
@@ -337,13 +338,20 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                       icon: _isBookmarked
                           ? Icons.bookmark_rounded
                           : Icons.bookmark_border_rounded,
-                      tooltip: _isBookmarked ? 'Tersimpan' : 'Simpan',
+                      tooltip: _isBookmarked
+                          ? AppLocale.tr('Tersimpan', 'Saved')
+                          : AppLocale.tr('Simpan', 'Save'),
                       isActive: _isBookmarked,
                       onTap: () {
                         _runWithAuthGuard(
-                          title: 'Masuk untuk Simpan Destinasi',
-                          description:
-                              'Masuk ke akun WISGO agar destinasi favorit Anda tersimpan aman dan tersinkron di akun Anda.',
+                          title: AppLocale.tr(
+                            'Masuk untuk Simpan Destinasi',
+                            'Sign In to Save Destination',
+                          ),
+                          description: AppLocale.tr(
+                            'Masuk ke akun WISGO agar destinasi favorit Anda tersimpan aman dan tersinkron di akun Anda.',
+                            'Sign in to your WISGO account so your favorite destinations are saved and synced.',
+                          ),
                           onAllowed: () {
                             setState(() => _isBookmarked = !_isBookmarked);
                             widget.onToggleBookmark?.call();
@@ -361,8 +369,8 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                         ? Icons.download_done_rounded
                         : Icons.download_for_offline_outlined,
                     tooltip: _isSavedOffline
-                        ? 'Tersimpan Offline'
-                        : 'Simpan Offline',
+                        ? AppLocale.tr('Tersimpan Offline', 'Saved Offline')
+                        : AppLocale.tr('Simpan Offline', 'Save Offline'),
                     isActive: _isSavedOffline,
                     onTap: () {
                       showSaveOfflineMapSheet(
@@ -432,7 +440,10 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
   /// (seragam tingginya 38px dengan tombol bulat di sebelahnya).
   Widget _buildHeroSosAction({required VoidCallback onTap}) {
     return Tooltip(
-      message: 'Darurat SOS & Laporan Bencana',
+      message: AppLocale.tr(
+        'Darurat SOS & Laporan Bencana',
+        'Emergency SOS & Disaster Report',
+      ),
       child: Material(
         color: const Color(0xFFDC2626).withValues(alpha: 0.92),
         shape: StadiumBorder(
@@ -578,7 +589,10 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                     const SizedBox(width: 4),
                     Flexible(
                       child: Text(
-                        'Foto: ${_matchedPlace.resolvedProposerName}',
+                        AppLocale.tr(
+                          'Foto: ${_matchedPlace.resolvedProposerName}',
+                          'Photo: ${_matchedPlace.resolvedProposerName}',
+                        ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
@@ -660,9 +674,9 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                             ),
                           ),
                         ] else
-                          const Text(
-                            'Belum ada ulasan',
-                            style: TextStyle(
+                          Text(
+                            AppLocale.tr('Belum ada ulasan', 'No reviews yet'),
+                            style: const TextStyle(
                               color: Colors.white,
                               fontSize: 11,
                               fontWeight: FontWeight.w700,
@@ -682,8 +696,8 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
 
   Widget _buildSectionSwitcher() {
     final labels = [
-      'Panduan',
-      'Ulasan (${_reviews.length})',
+      AppLocale.tr('Panduan', 'Guide'),
+      AppLocale.tr('Ulasan (${_reviews.length})', 'Reviews (${_reviews.length})'),
     ];
 
     return Container(
@@ -766,7 +780,10 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Diusulkan & Foto oleh ${_matchedPlace.resolvedProposerName}',
+                      AppLocale.tr(
+                        'Diusulkan & Foto oleh ${_matchedPlace.resolvedProposerName}',
+                        'Submitted & Photo by ${_matchedPlace.resolvedProposerName}',
+                      ),
                       style: const TextStyle(
                         fontSize: 12.5,
                         fontWeight: FontWeight.w800,
@@ -775,7 +792,10 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      '© Hak Cipta Foto Terlindungi • Lokasi ${_matchedPlace.province}',
+                      AppLocale.tr(
+                        '© Hak Cipta Foto Terlindungi • Lokasi ${_matchedPlace.province}',
+                        '© Photo Copyright Protected • ${_matchedPlace.province}',
+                      ),
                       style: const TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w600,
@@ -794,9 +814,9 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
         const SizedBox(height: 18),
 
         // Ringkasan Perjalanan (Jarak Tempuh + Akses Kendaraan & Estimasi Waktu per Moda)
-        const Text(
-          'Ringkasan Perjalanan',
-          style: TextStyle(
+        Text(
+          AppLocale.tr('Ringkasan Perjalanan', 'Trip Summary'),
+          style: const TextStyle(
             fontSize: 15,
             fontWeight: FontWeight.w800,
             color: AppColors.ink,
@@ -804,9 +824,12 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
           ),
         ),
         const SizedBox(height: 2),
-        const Text(
-          'Jarak tempuh, akses kendaraan, dan estimasi waktu per moda',
-          style: TextStyle(
+        Text(
+          AppLocale.tr(
+            'Jarak tempuh, akses kendaraan, dan estimasi waktu per moda',
+            'Distance, vehicle access, and est. travel time by mode',
+          ),
+          style: const TextStyle(
             fontSize: 11.5,
             color: AppColors.muted,
           ),
@@ -816,9 +839,9 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
         const SizedBox(height: 18),
 
         // 3 Indikator Kesiapan Medan Lapangan (Simetris 3 Kolom, tanpa duplikasi Akses Kendaraan)
-        const Text(
-          'Kesiapan Medan Lapangan',
-          style: TextStyle(
+        Text(
+          AppLocale.tr('Kesiapan Medan Lapangan', 'Field & Terrain Readiness'),
+          style: const TextStyle(
             fontSize: 15,
             fontWeight: FontWeight.w800,
             color: AppColors.ink,
@@ -939,23 +962,26 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                   ),
                 ),
                 const SizedBox(width: 10),
-                const Expanded(
+                Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Tentang Destinasi',
-                        style: TextStyle(
+                        AppLocale.tr('Tentang Destinasi', 'About Destination'),
+                        style: const TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.w800,
                           color: AppColors.ink,
                         ),
                       ),
                       Text(
-                        'Gambaran lokasi & panduan kunjungan',
+                        AppLocale.tr(
+                          'Gambaran lokasi & panduan kunjungan',
+                          'Location overview & visitor guide',
+                        ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
+                        style: const TextStyle(
                           fontSize: 11,
                           color: AppColors.muted,
                         ),
@@ -976,7 +1002,9 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                       border: Border.all(color: AppColors.sageBorder),
                     ),
                     child: Text(
-                      categoryLabel,
+                      categoryLabel.toLowerCase() == 'wisata alam'
+                          ? AppLocale.tr(categoryLabel, 'Nature')
+                          : AppLocale.translateCategory(categoryLabel),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
@@ -1004,7 +1032,10 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                 Text(
                   rawDesc.isNotEmpty
                       ? rawDesc
-                      : 'Belum ada deskripsi dari pengusul.',
+                      : AppLocale.tr(
+                          'Belum ada deskripsi dari pengusul.',
+                          'No description provided yet.',
+                        ),
                   maxLines: _isDescriptionExpanded ? null : 4,
                   overflow: _isDescriptionExpanded
                       ? TextOverflow.visible
@@ -1028,8 +1059,8 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                       children: [
                         Text(
                           _isDescriptionExpanded
-                              ? 'Ringkas deskripsi'
-                              : 'Baca selengkapnya',
+                              ? AppLocale.tr('Ringkas deskripsi', 'Show less')
+                              : AppLocale.tr('Baca selengkapnya', 'Read more'),
                           style: const TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w800,
@@ -1065,7 +1096,10 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                     children: [
                       _buildAboutInfoRow(
                         icon: Icons.location_on_outlined,
-                        label: 'Lokasi Administratif',
+                        label: AppLocale.tr(
+                          'Lokasi Administratif',
+                          'Administrative Location',
+                        ),
                         value: locationLabel,
                       ),
                       if (hasValidCoords) ...[
@@ -1078,7 +1112,10 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                         ),
                         _buildAboutInfoRow(
                           icon: Icons.my_location_rounded,
-                          label: 'Titik Koordinat GPS',
+                          label: AppLocale.tr(
+                            'Titik Koordinat GPS',
+                            'GPS Coordinates',
+                          ),
                           value:
                               '${dest.latitude.toStringAsFixed(5)}, ${dest.longitude.toStringAsFixed(5)}',
                         ),
@@ -1093,7 +1130,10 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                         ),
                         _buildAboutInfoRow(
                           icon: Icons.alt_route_rounded,
-                          label: 'Catatan Rute Lapangan',
+                          label: AppLocale.tr(
+                            'Catatan Rute Lapangan',
+                            'Field Route Notes',
+                          ),
                           value: _matchedPlace.terrainNote,
                         ),
                       ],
@@ -1170,9 +1210,9 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
     final clamped = totalMinutes.clamp(5, 720);
     final hours = clamped ~/ 60;
     final mins = clamped % 60;
-    if (hours == 0) return '± $mins mnt';
-    if (mins == 0) return '± $hours jam';
-    return '± ${hours}j ${mins}m';
+    if (hours == 0) return AppLocale.tr('± $mins mnt', '± $mins min');
+    if (mins == 0) return AppLocale.tr('± $hours jam', '± $hours hr');
+    return AppLocale.tr('± ${hours}j ${mins}m', '± ${hours}h ${mins}m');
   }
 
   List<_VehicleTravelEstimate> _resolveVehicleEstimates(
@@ -1227,11 +1267,17 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
       final mins = (distKm / 46.0 * 60).round().clamp(10, 600);
       list.add(
         _VehicleTravelEstimate(
-          mode: 'Motor',
+          mode: AppLocale.tr('Motor', 'Motorcycle'),
           durationLabel: _formatEstimatedMinutes(mins),
           note: allowWalk
-              ? 'Sampai posko parkir motor terdekat'
-              : 'Rute lancar sampai area parkir wisata',
+              ? AppLocale.tr(
+                  'Sampai posko parkir motor terdekat',
+                  'Up to nearest motorcycle parking post',
+                )
+              : AppLocale.tr(
+                  'Rute lancar sampai area parkir wisata',
+                  'Smooth route to tourist parking area',
+                ),
           icon: Icons.two_wheeler_rounded,
           accent: AppColors.forest,
         ),
@@ -1242,13 +1288,22 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
       final mins = (distKm / 40.0 * 60).round().clamp(12, 660);
       list.add(
         _VehicleTravelEstimate(
-          mode: 'Mobil Pribadi',
+          mode: AppLocale.tr('Mobil Pribadi', 'Private Car'),
           durationLabel: _formatEstimatedMinutes(mins),
           note: allowBoat
-              ? 'Sampai dermaga penyeberangan wisata'
+              ? AppLocale.tr(
+                  'Sampai dermaga penyeberangan wisata',
+                  'Up to the tourist boat pier',
+                )
               : (allowWalk
-                  ? 'Sampai gerbang / posko utama'
-                  : 'Akses jalan aspal hingga lokasi'),
+                  ? AppLocale.tr(
+                      'Sampai gerbang / posko utama',
+                      'Up to main gate / post',
+                    )
+                  : AppLocale.tr(
+                      'Akses jalan aspal hingga lokasi',
+                      'Paved road access to location',
+                    )),
           icon: Icons.directions_car_rounded,
           accent: AppColors.info,
         ),
@@ -1259,9 +1314,12 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
       final mins = (distKm / 36.0 * 60).round().clamp(15, 700);
       list.add(
         _VehicleTravelEstimate(
-          mode: 'Minibus / HiAce',
+          mode: AppLocale.tr('Minibus / HiAce', 'Minibus / Van'),
           durationLabel: _formatEstimatedMinutes(mins),
-          note: 'Cocok untuk rombongan keluarga & wisata',
+          note: AppLocale.tr(
+            'Cocok untuk rombongan keluarga & wisata',
+            'Ideal for family & tour groups',
+          ),
           icon: Icons.airport_shuttle_rounded,
           accent: AppColors.brush,
         ),
@@ -1272,9 +1330,12 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
       final mins = (distKm / 32.0 * 60).round().clamp(18, 720);
       list.add(
         _VehicleTravelEstimate(
-          mode: 'Bus Pariwisata',
+          mode: AppLocale.tr('Bus Pariwisata', 'Tour Bus'),
           durationLabel: _formatEstimatedMinutes(mins),
-          note: 'Tersedia kantong parkir bus di kawasan',
+          note: AppLocale.tr(
+            'Tersedia kantong parkir bus di kawasan',
+            'Dedicated bus parking available on site',
+          ),
           icon: Icons.directions_bus_rounded,
           accent: AppColors.brush,
         ),
@@ -1283,10 +1344,13 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
 
     if (allowBoat) {
       list.add(
-        const _VehicleTravelEstimate(
-          mode: 'Perahu / Boat',
-          durationLabel: '+ 20–30 mnt',
-          note: 'Penyeberangan lanjutan dari dermaga',
+        _VehicleTravelEstimate(
+          mode: AppLocale.tr('Perahu / Boat', 'Boat / Ferry'),
+          durationLabel: AppLocale.tr('+ 20–30 mnt', '+ 20–30 min'),
+          note: AppLocale.tr(
+            'Penyeberangan lanjutan dari dermaga',
+            'Continuing boat crossing from pier',
+          ),
           icon: Icons.directions_boat_rounded,
           accent: AppColors.info,
           isFinalLeg: true,
@@ -1301,14 +1365,22 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
           contextText.contains('hutan lindung');
       final walkLabel = isDirectWalk
           ? _formatEstimatedMinutes((distKm / 4.0 * 60).round())
-          : (isLongTrek ? '+ 45–60 mnt' : '+ 15–30 mnt');
+          : (isLongTrek
+              ? AppLocale.tr('+ 45–60 mnt', '+ 45–60 min')
+              : AppLocale.tr('+ 15–30 mnt', '+ 15–30 min'));
       list.add(
         _VehicleTravelEstimate(
-          mode: 'Jalan Kaki',
+          mode: AppLocale.tr('Jalan Kaki', 'On Foot'),
           durationLabel: walkLabel,
           note: isDirectWalk
-              ? 'Dapat ditempuh langsung berjalan kaki'
-              : 'Trekking lanjutan dari titik parkir ke spot utama',
+              ? AppLocale.tr(
+                  'Dapat ditempuh langsung berjalan kaki',
+                  'Accessible directly on foot',
+                )
+              : AppLocale.tr(
+                  'Trekking lanjutan dari titik parkir ke spot utama',
+                  'Continuing trek from parking to main spot',
+                ),
           icon: Icons.directions_walk_rounded,
           accent: AppColors.terracotta,
           isFinalLeg: !isDirectWalk,
@@ -1378,9 +1450,9 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
-                        'Jarak Tempuh',
-                        style: TextStyle(
+                      Text(
+                        AppLocale.tr('Jarak Tempuh', 'Distance'),
+                        style: const TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
                           color: AppColors.muted,
@@ -1421,7 +1493,10 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                       ),
                       const SizedBox(width: 4),
                       Text(
-                        '${modes.length} Moda Akses',
+                        AppLocale.tr(
+                          '${modes.length} Moda Akses',
+                          '${modes.length} Access Modes',
+                        ),
                         style: const TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w800,
@@ -1441,20 +1516,23 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Row(
+                Row(
                   children: [
-                    Icon(
+                    const Icon(
                       Icons.schedule_rounded,
                       size: 14,
                       color: AppColors.forest,
                     ),
-                    SizedBox(width: 5),
+                    const SizedBox(width: 5),
                     Expanded(
                       child: Text(
-                        'Akses Kendaraan & Estimasi Waktu',
+                        AppLocale.tr(
+                          'Akses Kendaraan & Estimasi Waktu',
+                          'Vehicle Access & Est. Travel Time',
+                        ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
+                        style: const TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w800,
                           color: AppColors.forest,
@@ -1566,6 +1644,21 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
     );
   }
 
+  String _translateGuideNeed(String raw) {
+    final trimmed = raw.trim();
+    if (!AppLocale.isEn || trimmed.isEmpty || trimmed == '-') return trimmed;
+    final low = trimmed.toLowerCase();
+    if (low.contains('tidak wajib') || low.contains('tidak perlu')) {
+      return 'Not Required';
+    }
+    if (low.contains('wajib')) return 'Required';
+    if (low.contains('disarankan') || low.contains('dianjurkan')) {
+      return 'Recommended';
+    }
+    if (low.contains('opsional')) return 'Optional';
+    return trimmed;
+  }
+
   Widget _buildThreeMedanRow(MedanIndicatorModel medan) {
     final trimmedTrekking = medan.trekkingLevel.trim();
     final signalValue = medan.cellularSignal.trim().isNotEmpty
@@ -1578,8 +1671,8 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
         (
           asset: 'assets/images/ikon-fasilitas/fac_trekking.png',
           icon: Icons.nordic_walking_outlined,
-          title: 'Level Jalur',
-          value: trimmedTrekking,
+          title: AppLocale.tr('Level Jalur', 'Trail Level'),
+          value: AppLocale.translateDifficulty(trimmedTrekking),
           color: trimmedTrekking.contains('Ekstrem')
               ? AppColors.terracotta
               : AppColors.forest,
@@ -1587,8 +1680,10 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
       (
         asset: 'assets/images/ikon-detail/det_sinyal.png',
         icon: Icons.cell_tower_rounded,
-        title: 'Sinyal Seluler',
-        value: signalValue,
+        title: AppLocale.tr('Sinyal Seluler', 'Cell Signal'),
+        value: signalValue == '-'
+            ? '-'
+            : AppLocale.translateSignalStrength(signalValue),
         color: signalValue == '-'
             ? AppColors.muted
             : (signalValue.contains('Blank')
@@ -1598,8 +1693,8 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
       (
         asset: 'assets/images/ikon-fasilitas/fac_pemandu.png',
         icon: Icons.person_pin_circle_outlined,
-        title: 'Pemandu',
-        value: guideValue,
+        title: AppLocale.tr('Pemandu', 'Guide'),
+        value: _translateGuideNeed(guideValue),
         color: guideValue == '-'
             ? AppColors.muted
             : (guideValue.contains('Wajib')
@@ -1691,16 +1786,19 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Row(
+          Row(
             children: [
-              Icon(Icons.eco_rounded, color: AppColors.forest, size: 18),
-              SizedBox(width: 8),
+              const Icon(Icons.eco_rounded, color: AppColors.forest, size: 18),
+              const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'Tips Menjaga Tempat Ini',
+                  AppLocale.tr(
+                    'Tips Menjaga Tempat Ini',
+                    'Tips to Preserve This Place',
+                  ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
+                  style: const TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w800,
                     color: AppColors.forest,
@@ -1711,9 +1809,12 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
           ),
           const SizedBox(height: 10),
           if (displayTips.isEmpty)
-            const Text(
-              'Belum ada catatan tips khusus dari pengusul untuk destinasi ini.',
-              style: TextStyle(
+            Text(
+              AppLocale.tr(
+                'Belum ada catatan tips khusus dari pengusul untuk destinasi ini.',
+                'No special visitor tips have been added for this destination yet.',
+              ),
+              style: const TextStyle(
                 fontSize: 12,
                 color: AppColors.muted,
                 fontStyle: FontStyle.italic,
@@ -1797,10 +1898,13 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                 ),
               ),
               const SizedBox(width: 8),
-              const Expanded(
+              Expanded(
                 child: Text(
-                  'DESTINASI RESMI DITUTUP PERMANEN',
-                  style: TextStyle(
+                  AppLocale.tr(
+                    'DESTINASI RESMI DITUTUP PERMANEN',
+                    'DESTINATION PERMANENTLY CLOSED',
+                  ),
+                  style: const TextStyle(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w800,
                     color: Color(0xFFCF1322),
@@ -1812,7 +1916,10 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
           ),
           const SizedBox(height: 8),
           Text(
-            'Penyebab: ${closure.reason}',
+            AppLocale.tr(
+              'Penyebab: ${closure.reason}',
+              'Reason: ${closure.reason}',
+            ),
             style: const TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.w800,
@@ -1833,7 +1940,10 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
             children: [
               Expanded(
                 child: Text(
-                  'Diverifikasi: ${closure.verifiedBy}',
+                  AppLocale.tr(
+                    'Diverifikasi: ${closure.verifiedBy}',
+                    'Verified by: ${closure.verifiedBy}',
+                  ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
@@ -1850,8 +1960,13 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                       .reopenDestination(closure.destinationId);
                   setState(() {});
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Status destinasi dinormalisasi kembali.'),
+                    SnackBar(
+                      content: Text(
+                        AppLocale.tr(
+                          'Status destinasi dinormalisasi kembali.',
+                          'Destination status restored to normal.',
+                        ),
+                      ),
                       backgroundColor: AppColors.forest,
                     ),
                   );
@@ -1861,9 +1976,9 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                   minimumSize: Size.zero,
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
-                child: const Text(
-                  'Buka Kembali (Admin)',
-                  style: TextStyle(
+                child: Text(
+                  AppLocale.tr('Buka Kembali (Admin)', 'Reopen (Admin)'),
+                  style: const TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
                     color: AppColors.forest,
@@ -1914,7 +2029,10 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Lapor Lokasi Hilang / Tutup Permanen',
+                      AppLocale.tr(
+                        'Lapor Lokasi Hilang / Tutup Permanen',
+                        'Report Missing / Closed Location',
+                      ),
                       style: AppTypography.title.copyWith(
                         fontSize: 13.5,
                         fontWeight: FontWeight.w800,
@@ -1923,7 +2041,10 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      'Tertimbun galodo, banjir, longsor, atau ditutup adat? Laporkan agar diverifikasi dan ditutup dari WISGO.',
+                      AppLocale.tr(
+                        'Tertimbun galodo, banjir, longsor, atau ditutup adat? Laporkan agar diverifikasi dan ditutup dari WISGO.',
+                        'Affected by flash flood, landslide, or customary closure? Report it for verification and update on WISGO.',
+                      ),
                       style: AppTypography.bodySmall.copyWith(
                         fontSize: 11.5,
                         color: AppColors.muted,
@@ -1943,7 +2064,10 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
               onPressed: _openClosureReportSheet,
               icon: const Icon(Icons.campaign_rounded, size: 18),
               label: Text(
-                'Lapor Lokasi Tutup / Bencana',
+                AppLocale.tr(
+                  'Lapor Lokasi Tutup / Bencana',
+                  'Report Closure / Disaster',
+                ),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: AppTypography.bodySmall.copyWith(
@@ -2031,25 +2155,31 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                   ),
                 ),
                 const SizedBox(width: 10),
-                const Expanded(
+                Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Fasilitas di Kawasan Wisata',
+                        AppLocale.tr(
+                          'Fasilitas di Kawasan Wisata',
+                          'On-Site Facilities',
+                        ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
+                        style: const TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.w800,
                           color: AppColors.ink,
                         ),
                       ),
                       Text(
-                        'Sarana pendukung yang tersedia di lokasi',
+                        AppLocale.tr(
+                          'Sarana pendukung yang tersedia di lokasi',
+                          'Amenities available at this location',
+                        ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
+                        style: const TextStyle(
                           fontSize: 11,
                           color: AppColors.muted,
                         ),
@@ -2069,7 +2199,10 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                     border: Border.all(color: AppColors.sageBorder),
                   ),
                   child: Text(
-                    '${facilities.length} Tersedia',
+                    AppLocale.tr(
+                      '${facilities.length} Tersedia',
+                      '${facilities.length} Available',
+                    ),
                     style: const TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w800,
@@ -2087,11 +2220,14 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
 
           // Daftar Fasilitas Vertikal Rapi (1 baris per fasilitas, tidak patah/acak)
           if (facilities.isEmpty)
-            const Padding(
-              padding: EdgeInsets.all(15),
+            Padding(
+              padding: const EdgeInsets.all(15),
               child: Text(
-                'Informasi fasilitas belum dilengkapi untuk lokasi ini.',
-                style: TextStyle(fontSize: 12, color: AppColors.muted),
+                AppLocale.tr(
+                  'Informasi fasilitas belum dilengkapi untuk lokasi ini.',
+                  'Facility information has not been added for this location yet.',
+                ),
+                style: const TextStyle(fontSize: 12, color: AppColors.muted),
               ),
             )
           else
@@ -2100,7 +2236,9 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
               child: Column(
                 children: List.generate(facilities.length, (index) {
                   final rawFac = facilities[index];
-                  final label = _cleanFacilityLabel(rawFac);
+                  final label = AppLocale.translateFacility(
+                    _cleanFacilityLabel(rawFac),
+                  );
                   final isLast = index == facilities.length - 1;
                   return Column(
                     children: [
@@ -2208,7 +2346,10 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Suara Wisatawan • Lapor Kendala Lapangan',
+                      AppLocale.tr(
+                        'Suara Wisatawan • Lapor Kendala Lapangan',
+                        'Traveler Voice • Report Field Issue',
+                      ),
                       style: AppTypography.title.copyWith(
                         fontSize: 13.5,
                         fontWeight: FontWeight.w800,
@@ -2217,7 +2358,10 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      'Menemui kendala lapangan, pungli, cuaca ekstrem, atau kondisi darurat? Laporkan langsung melalui Pusat SOS.',
+                      AppLocale.tr(
+                        'Menemui kendala lapangan, pungli, cuaca ekstrem, atau kondisi darurat? Laporkan langsung melalui Pusat SOS.',
+                        'Facing field issues, illegal fees, severe weather, or an emergency? Report directly via the SOS Center.',
+                      ),
                       style: AppTypography.bodySmall.copyWith(
                         fontSize: 11.5,
                         color: AppColors.muted,
@@ -2237,7 +2381,10 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
               onPressed: _openHazardSosScreen,
               icon: const Icon(Icons.sos_rounded, size: 18),
               label: Text(
-                'Buka Darurat SOS & Laporan',
+                AppLocale.tr(
+                  'Buka Darurat SOS & Laporan',
+                  'Open Emergency SOS & Reports',
+                ),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: AppTypography.bodySmall.copyWith(
@@ -2289,7 +2436,7 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
   void _openAddReviewSheet() {
     AuthGuard.check(
       context,
-      featureName: 'Tulis Ulasan Destinasi',
+      featureName: AppLocale.tr('Tulis Ulasan Destinasi', 'Write Destination Review'),
       onAuthenticated: () {
         if (!mounted) return;
         showModalBottomSheet(
@@ -2323,8 +2470,14 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                       Expanded(
                         child: Text(
                           newReview.isGpsVerified
-                              ? 'Ulasan Terverifikasi Check-In GPS berhasil diterbitkan!'
-                              : 'Ulasan tersimpan! Check-In di Paspor Minang saat tiba di lokasi agar ulasan berikutnya bertanda Terverifikasi GPS.',
+                              ? AppLocale.tr(
+                                  'Ulasan Terverifikasi Check-In GPS berhasil diterbitkan!',
+                                  'GPS Check-In Verified review published!',
+                                )
+                              : AppLocale.tr(
+                                  'Ulasan tersimpan! Check-In di Paspor Minang saat tiba di lokasi agar ulasan berikutnya bertanda Terverifikasi GPS.',
+                                  'Review saved! Check in via Minang Passport on arrival to earn a GPS Verified badge next time.',
+                                ),
                           style: const TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w700,
@@ -2348,7 +2501,7 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
       if (_helpfulInFlight.contains(rev.id)) return;
       AuthGuard.check(
         context,
-        featureName: 'Tandai Ulasan Bermanfaat',
+        featureName: AppLocale.tr('Tandai Ulasan Bermanfaat', 'Mark Review Helpful'),
         onAuthenticated: () async {
           setState(() => _helpfulInFlight.add(rev.id));
           final res = await ApiService.toggleReviewHelpful(reviewId: rev.id);
@@ -2446,7 +2599,12 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
   void _shareReview(UserReview rev) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('Membagikan ulasan dari ${rev.author}…'),
+        content: Text(
+          AppLocale.tr(
+            'Membagikan ulasan dari ${rev.author}…',
+            'Sharing review from ${rev.author}…',
+          ),
+        ),
         duration: const Duration(seconds: 2),
         backgroundColor: AppColors.forest,
         behavior: SnackBarBehavior.floating,
@@ -2532,7 +2690,10 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                         Flexible(
                           child: Text(
                             rev.isGpsVerified
-                                ? 'Terverifikasi Check-In GPS'
+                                ? AppLocale.tr(
+                                    'Terverifikasi Check-In GPS',
+                                    'GPS Check-In Verified',
+                                  )
                                 : rev.authorBadge,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
@@ -2689,7 +2850,10 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                         const SizedBox(width: 4),
                         Flexible(
                           child: Text(
-                            'Bermanfaat (${rev.helpfulCount})',
+                            AppLocale.tr(
+                              'Bermanfaat (${rev.helpfulCount})',
+                              'Helpful (${rev.helpfulCount})',
+                            ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
@@ -2826,7 +2990,10 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                             ],
                           ),
                           Text(
-                            '$_effectiveTotalReviews Ulasan',
+                            AppLocale.tr(
+                              '$_effectiveTotalReviews Ulasan',
+                              '$_effectiveTotalReviews Reviews',
+                            ),
                             style: const TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.w600,
@@ -2842,9 +3009,9 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                               color: AppColors.muted,
                             ),
                           ),
-                          const Text(
-                            'Belum ada ulasan',
-                            style: TextStyle(
+                          Text(
+                            AppLocale.tr('Belum ada ulasan', 'No reviews yet'),
+                            style: const TextStyle(
                               fontSize: 10.5,
                               fontWeight: FontWeight.w600,
                               color: AppColors.muted,
@@ -2861,10 +3028,13 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                       children: [
                         Row(
                           children: [
-                            const Expanded(
+                            Expanded(
                               child: Text(
-                                'Ulasan Terverifikasi GPS',
-                                style: TextStyle(
+                                AppLocale.tr(
+                                  'Ulasan Terverifikasi GPS',
+                                  'GPS Verified Reviews',
+                                ),
+                                style: const TextStyle(
                                   fontSize: 14,
                                   fontWeight: FontWeight.w800,
                                   color: AppColors.ink,
@@ -2882,8 +3052,14 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                         const SizedBox(height: 3),
                         Text(
                           _summaryVerifiedCount > 0
-                              ? '$_summaryVerifiedCount ulasan terverifikasi check-in GPS di lokasi wisata.'
-                              : 'Ditulis oleh pengunjung yang benar-benar check-in di lokasi wisata.',
+                              ? AppLocale.tr(
+                                  '$_summaryVerifiedCount ulasan terverifikasi check-in GPS di lokasi wisata.',
+                                  '$_summaryVerifiedCount GPS check-in verified reviews at this destination.',
+                                )
+                              : AppLocale.tr(
+                                  'Ditulis oleh pengunjung yang benar-benar check-in di lokasi wisata.',
+                                  'Written by visitors who actually checked in on site.',
+                                ),
                           style: const TextStyle(
                             fontSize: 12,
                             height: 1.4,
@@ -2907,9 +3083,9 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                         key: const Key('btn_open_add_review'),
                         onPressed: _openAddReviewSheet,
                         icon: const Icon(Icons.add_a_photo_rounded, size: 16),
-                        label: const Text(
-                          'Tambah Ulasan',
-                          style: TextStyle(
+                        label: Text(
+                          AppLocale.tr('Tambah Ulasan', 'Add Review'),
+                          style: const TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w800,
                           ),
@@ -2934,19 +3110,22 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(color: AppColors.warmBorder),
                     ),
-                    child: const Row(
+                    child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Icon(
+                        const Icon(
                           Icons.lock_outline_rounded,
                           size: 18,
                           color: AppColors.muted,
                         ),
-                        SizedBox(width: 8),
+                        const SizedBox(width: 8),
                         Expanded(
                           child: Text(
-                            'Ulasan Terkunci — Selesaikan kunjungan (Check-In GPS) atau selesaikan Open Trip di destinasi ini terlebih dahulu untuk membuka akses tambah ulasan.',
-                            style: TextStyle(
+                            AppLocale.tr(
+                              'Ulasan Terkunci — Selesaikan kunjungan (Check-In GPS) atau selesaikan Open Trip di destinasi ini terlebih dahulu untuk membuka akses tambah ulasan.',
+                              'Reviews Locked — Complete a GPS Check-In visit or an Open Trip at this destination first to unlock adding a review.',
+                            ),
+                            style: const TextStyle(
                               fontSize: 11.5,
                               fontWeight: FontWeight.w600,
                               color: AppColors.muted,
@@ -2974,27 +3153,33 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
               borderRadius: BorderRadius.circular(18),
               border: Border.all(color: AppColors.warmBorder),
             ),
-            child: const Column(
+            child: Column(
               children: [
-                Icon(
+                const Icon(
                   Icons.rate_review_outlined,
                   size: 32,
                   color: AppColors.muted,
                 ),
-                SizedBox(height: 8),
+                const SizedBox(height: 8),
                 Text(
-                  'Belum ada ulasan pengunjung',
-                  style: TextStyle(
+                  AppLocale.tr(
+                    'Belum ada ulasan pengunjung',
+                    'No visitor reviews yet',
+                  ),
+                  style: const TextStyle(
                     fontSize: 13.5,
                     fontWeight: FontWeight.w800,
                     color: AppColors.ink,
                   ),
                 ),
-                SizedBox(height: 4),
+                const SizedBox(height: 4),
                 Text(
-                  'Jadilah pengunjung pertama yang membagikan pengalaman setelah Check-In GPS di lokasi ini.',
+                  AppLocale.tr(
+                    'Jadilah pengunjung pertama yang membagikan pengalaman setelah Check-In GPS di lokasi ini.',
+                    'Be the first visitor to share your experience after a GPS Check-In here.',
+                  ),
                   textAlign: TextAlign.center,
-                  style: TextStyle(
+                  style: const TextStyle(
                     fontSize: 12,
                     height: 1.45,
                     color: AppColors.muted,
@@ -3046,8 +3231,8 @@ class _ReviewCommentSheetState extends State<_ReviewCommentSheet> {
     if (text.isEmpty) return;
     setState(() {
       _sampleComments.insert(0, {
-        'author': 'Anda',
-        'time': 'Baru saja',
+        'author': AppLocale.tr('Anda', 'You'),
+        'time': AppLocale.tr('Baru saja', 'Just now'),
         'text': text,
       });
       _commentController.clear();
@@ -3086,7 +3271,10 @@ class _ReviewCommentSheetState extends State<_ReviewCommentSheet> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
-                'Komentar Ulasan (${_sampleComments.length})',
+                AppLocale.tr(
+                  'Komentar Ulasan (${_sampleComments.length})',
+                  'Review Comments (${_sampleComments.length})',
+                ),
                 style: const TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w800,
@@ -3100,7 +3288,10 @@ class _ReviewCommentSheetState extends State<_ReviewCommentSheet> {
             ],
           ),
           Text(
-            'Menanggapi ulasan dari ${widget.review.author}',
+            AppLocale.tr(
+              'Menanggapi ulasan dari ${widget.review.author}',
+              'Replying to ${widget.review.author}\'s review',
+            ),
             style: const TextStyle(fontSize: 11.5, color: AppColors.muted),
           ),
           const SizedBox(height: 12),
@@ -3161,7 +3352,10 @@ class _ReviewCommentSheetState extends State<_ReviewCommentSheet> {
                   controller: _commentController,
                   style: const TextStyle(fontSize: 12.5),
                   decoration: InputDecoration(
-                    hintText: 'Tulis komentar balasan…',
+                    hintText: AppLocale.tr(
+                      'Tulis komentar balasan…',
+                      'Write a reply…',
+                    ),
                     hintStyle: const TextStyle(fontSize: 12, color: AppColors.muted),
                     filled: true,
                     fillColor: Colors.white,

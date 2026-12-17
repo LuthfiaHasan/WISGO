@@ -48,7 +48,7 @@ extension _AudioCultureFestivalDetailModal on _AudioCultureScreenState {
                                   borderRadius: BorderRadius.circular(6),
                                 ),
                                 child: Text(
-                                  ev['badge'] as String,
+                                  translateCulturalBadge(ev['badge'] as String),
                                   style: TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w700,
@@ -57,11 +57,14 @@ extension _AudioCultureFestivalDetailModal on _AudioCultureScreenState {
                                 ),
                               ),
                               const SizedBox(width: 8),
-                              const Flexible(
+                              Flexible(
                                 child: Text(
-                                  'Detail Acara Budaya',
+                                  AppLocale.tr(
+                                    'Detail Acara Budaya',
+                                    'Cultural Event Details',
+                                  ),
                                   overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
+                                  style: const TextStyle(
                                     fontSize: 13,
                                     fontWeight: FontWeight.w700,
                                     color: AppColors.muted,
@@ -76,7 +79,7 @@ extension _AudioCultureFestivalDetailModal on _AudioCultureScreenState {
                           icon: const Icon(Icons.close_rounded, size: 22, color: AppColors.muted),
                           constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
                           padding: EdgeInsets.zero,
-                          tooltip: 'Tutup',
+                          tooltip: AppLocale.tr('Tutup', 'Close'),
                         ),
                       ],
                     ),
@@ -113,7 +116,7 @@ extension _AudioCultureFestivalDetailModal on _AudioCultureScreenState {
                                   const Icon(Icons.calendar_month_rounded, size: 13, color: AppColors.forest),
                                   const SizedBox(width: 5),
                                   Text(
-                                    ev['date'] as String,
+                                    translateCulturalDate(ev['date'] as String),
                                     style: const TextStyle(
                                       fontSize: 12,
                                       fontWeight: FontWeight.w700,
@@ -186,7 +189,8 @@ extension _AudioCultureFestivalDetailModal on _AudioCultureScreenState {
                                         ),
                                         const SizedBox(height: 2),
                                         Text(
-                                          ev['venue'] as String? ?? 'Sumatera Barat',
+                                          ev['venue'] as String? ??
+                                              AppLocale.tr('Sumatera Barat', 'West Sumatra'),
                                           style: const TextStyle(
                                             fontSize: 12,
                                             fontWeight: FontWeight.w600,
@@ -212,7 +216,10 @@ extension _AudioCultureFestivalDetailModal on _AudioCultureScreenState {
                                     const SizedBox(width: 6),
                                     Expanded(
                                       child: Text(
-                                        'Titik GPS: ${ev["gpsCoordinate"]}',
+                                        AppLocale.tr(
+                                          'Titik GPS: ${ev["gpsCoordinate"]}',
+                                          'GPS Point: ${ev["gpsCoordinate"]}',
+                                        ),
                                         style: const TextStyle(
                                           fontSize: 12,
                                           fontWeight: FontWeight.w700,
@@ -233,9 +240,12 @@ extension _AudioCultureFestivalDetailModal on _AudioCultureScreenState {
                                     _handleNavigateToGps(ev);
                                   },
                                   icon: const Icon(Icons.near_me_rounded, size: 16),
-                                  label: const Text(
-                                    'Arahkan ke Lokasi GPS',
-                                    style: TextStyle(
+                                  label: Text(
+                                    AppLocale.tr(
+                                      'Arahkan ke Lokasi GPS',
+                                      'Navigate to GPS Location',
+                                    ),
+                                    style: const TextStyle(
                                       fontSize: 13,
                                       fontWeight: FontWeight.w700,
                                     ),
@@ -254,9 +264,12 @@ extension _AudioCultureFestivalDetailModal on _AudioCultureScreenState {
                           ),
                         ),
                         const SizedBox(height: 16),
-                        const Text(
-                          'Tentang Acara & Nilai Budaya',
-                          style: TextStyle(
+                        Text(
+                          AppLocale.tr(
+                            'Tentang Acara & Nilai Budaya',
+                            'About Event & Cultural Value',
+                          ),
+                          style: const TextStyle(
                             fontSize: 14,
                             fontWeight: FontWeight.w700,
                             color: AppColors.ink,
@@ -273,9 +286,9 @@ extension _AudioCultureFestivalDetailModal on _AudioCultureScreenState {
                         ),
                         const SizedBox(height: 16),
                         if (rundown.isNotEmpty) ...[
-                          const Text(
-                            'Rangkaian Acara Utama',
-                            style: TextStyle(
+                          Text(
+                            AppLocale.tr('Rangkaian Acara Utama', 'Main Event Schedule'),
+                            style: const TextStyle(
                               fontSize: 14,
                               fontWeight: FontWeight.w700,
                               color: AppColors.ink,
@@ -329,9 +342,12 @@ extension _AudioCultureFestivalDetailModal on _AudioCultureScreenState {
                                   child: Column(
                                     crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
-                                      const Text(
-                                        'Tata Krama & Tips Kunjungan Nagari',
-                                        style: TextStyle(
+                                      Text(
+                                        AppLocale.tr(
+                                          'Tata Krama & Tips Kunjungan Nagari',
+                                          'Nagari Etiquette & Visitor Tips',
+                                        ),
+                                        style: const TextStyle(
                                           fontSize: 12,
                                           fontWeight: FontWeight.w700,
                                           color: AppColors.warningDark,
@@ -378,7 +394,15 @@ extension _AudioCultureFestivalDetailModal on _AudioCultureScreenState {
                                       crossAxisAlignment: CrossAxisAlignment.start,
                                       children: [
                                         Text(
-                                          isReminded ? 'Pengingat Festival Aktif' : 'Pasang Pengingat Acara',
+                                          isReminded
+                                              ? AppLocale.tr(
+                                                  'Pengingat Festival Aktif',
+                                                  'Festival Reminder Active',
+                                                )
+                                              : AppLocale.tr(
+                                                  'Pasang Pengingat Acara',
+                                                  'Set Event Reminder',
+                                                ),
                                           style: TextStyle(
                                             fontSize: 13,
                                             fontWeight: FontWeight.w700,
@@ -387,8 +411,14 @@ extension _AudioCultureFestivalDetailModal on _AudioCultureScreenState {
                                         ),
                                         Text(
                                           isReminded
-                                              ? 'Anda akan menerima notifikasi otomatis di hari acara.'
-                                              : 'Dapatkan pemberitahuan otomatis saat mendekati jadwal festival.',
+                                              ? AppLocale.tr(
+                                                  'Anda akan menerima notifikasi otomatis di hari acara.',
+                                                  'You will receive an automatic notification on the event day.',
+                                                )
+                                              : AppLocale.tr(
+                                                  'Dapatkan pemberitahuan otomatis saat mendekati jadwal festival.',
+                                                  'Get automatic notifications as the festival date approaches.',
+                                                ),
                                           style: const TextStyle(
                                             fontSize: 12,
                                             color: AppColors.muted,
@@ -413,7 +443,15 @@ extension _AudioCultureFestivalDetailModal on _AudioCultureScreenState {
                                     color: isReminded ? AppColors.success : AppColors.forest,
                                   ),
                                   label: Text(
-                                    isReminded ? 'Pengingat Aktif (Ketuk untuk Batalkan)' : 'Aktifkan Pengingat Acara',
+                                    isReminded
+                                        ? AppLocale.tr(
+                                            'Pengingat Aktif (Ketuk untuk Batalkan)',
+                                            'Reminder On (Tap to Cancel)',
+                                          )
+                                        : AppLocale.tr(
+                                            'Aktifkan Pengingat Acara',
+                                            'Enable Event Reminder',
+                                          ),
                                     style: TextStyle(
                                       fontSize: 12,
                                       fontWeight: FontWeight.w700,

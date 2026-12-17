@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:rancakin_mobile/core/localization/app_locale.dart';
 import '../../../../core/theme/app_colors.dart';
 
 /// Painter pola papan catur (checkerboard) standar untuk memperlihatkan
@@ -135,9 +136,12 @@ class _RenderedPosterPreviewDialogState
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
-                          'Hasil Gambar PNG Siap!',
-                          style: TextStyle(
+                        Text(
+                          AppLocale.tr(
+                            'Hasil Gambar PNG Siap!',
+                            'PNG Image Ready!',
+                          ),
+                          style: const TextStyle(
                             fontSize: 14.5,
                             fontWeight: FontWeight.w800,
                             color: AppColors.ink,
@@ -193,7 +197,10 @@ class _RenderedPosterPreviewDialogState
                           ),
                           alignment: Alignment.center,
                           child: Text(
-                            'Pola Transparan (PNG)',
+                            AppLocale.tr(
+                              'Pola Transparan (PNG)',
+                              'Transparent Grid (PNG)',
+                            ),
                             style: TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.w700,
@@ -219,7 +226,10 @@ class _RenderedPosterPreviewDialogState
                           ),
                           alignment: Alignment.center,
                           child: Text(
-                            'Simulasi di Foto Story',
+                            AppLocale.tr(
+                              'Simulasi di Foto Story',
+                              'Story Photo Preview',
+                            ),
                             style: TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.w700,
@@ -308,9 +318,9 @@ class _RenderedPosterPreviewDialogState
                                 borderRadius: BorderRadius.circular(12),
                               ),
                             ),
-                            child: const Text(
-                              'Tutup',
-                              style: TextStyle(
+                            child: Text(
+                              AppLocale.tr('Tutup', 'Close'),
+                              style: const TextStyle(
                                 fontSize: 12.5,
                                 fontWeight: FontWeight.w700,
                               ),
@@ -330,9 +340,12 @@ class _RenderedPosterPreviewDialogState
                                 widget.onSharePressed!();
                               },
                               icon: const Icon(Icons.share_rounded, size: 16),
-                              label: const Text(
-                                'Bagikan Foto Ini',
-                                style: TextStyle(
+                              label: Text(
+                                AppLocale.tr(
+                                  'Bagikan Foto Ini',
+                                  'Share This Photo',
+                                ),
+                                style: const TextStyle(
                                   fontSize: 12.5,
                                   fontWeight: FontWeight.w800,
                                 ),

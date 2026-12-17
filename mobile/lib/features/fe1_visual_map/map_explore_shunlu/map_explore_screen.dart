@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:rancakin_mobile/core/localization/app_locale.dart';
 import '../../../core/theme/app_colors.dart';
 import '../data/destination_repository.dart';
 import 'data/map_explore_pois_data.dart';
@@ -38,6 +39,32 @@ class _MapExploreShunluScreenState extends State<MapExploreShunluScreen> {
   static const List<LatLng> _corridorPoints = MapExplorePoisData.corridorPoints;
   static const List<LatLng> _microMapPoints = MapExplorePoisData.microMapPoints;
   static const List<Map<String, dynamic>> _microMapPois = MapExplorePoisData.microMapPois;
+
+  String _filterLabel(String key) {
+    if (!AppLocale.isEn) return key;
+    switch (key) {
+      case 'Semua':
+        return 'All';
+      case 'Gerbang & Loket':
+        return 'Gate & Ticket';
+      case 'Budaya & Audio':
+        return 'Culture & Audio';
+      case 'Air Terjun':
+        return 'Waterfall';
+      case 'Eco-Trek':
+        return 'Eco-Trek';
+      case 'RM Padang':
+        return 'Padang Food';
+      case 'SPBU':
+        return 'Gas Station';
+      case 'Masjid':
+        return 'Mosque';
+      case 'ATM & Bengkel':
+        return 'ATM & Repair';
+      default:
+        return AppLocale.translateCategory(key);
+    }
+  }
 
   IconData _categoryIcon(String category) {
     switch (category) {
@@ -124,16 +151,24 @@ class _MapExploreShunluScreenState extends State<MapExploreShunluScreen> {
       backgroundColor: AppColors.cream,
       appBar: AppBar(
         title: Text(
-          _isMicroMapMode ? 'Peta Mikro Pejalan Kaki' : 'Jelajah Peta & Rute Shunlu',
+          _isMicroMapMode
+              ? AppLocale.tr('Peta Mikro Pejalan Kaki', 'Walking Micro-Map')
+              : AppLocale.tr(
+                  'Jelajah Peta & Rute Shunlu',
+                  'Explore Map & Along-Route',
+                ),
         ),
         actions: [
           IconButton(
-            tooltip: 'Kompas Visual Landmark Gunung',
+            tooltip: AppLocale.tr(
+              'Kompas Visual Landmark Gunung',
+              'Mountain Landmark Compass',
+            ),
             icon: const Icon(Icons.explore_outlined, color: AppColors.forest),
             onPressed: _openMountainCompassSheet,
           ),
           IconButton(
-            tooltip: 'Fokus Ulang Peta',
+            tooltip: AppLocale.tr('Fokus Ulang Peta', 'Recenter Map'),
             icon: const Icon(Icons.my_location, color: AppColors.forest),
             onPressed: () {
               if (_isMicroMapMode) {
@@ -172,7 +207,10 @@ class _MapExploreShunluScreenState extends State<MapExploreShunluScreen> {
                           ),
                           alignment: Alignment.center,
                           child: Text(
-                            '🛣️ Koridor Shunlu',
+                            AppLocale.tr(
+                              '🛣️ Koridor Shunlu',
+                              '🛣️ Route Corridor',
+                            ),
                             style: TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.bold,
@@ -196,7 +234,10 @@ class _MapExploreShunluScreenState extends State<MapExploreShunluScreen> {
                           ),
                           alignment: Alignment.center,
                           child: Text(
-                            '🚶 Peta Mikro Kawasan',
+                            AppLocale.tr(
+                              '🚶 Peta Mikro Kawasan',
+                              '🚶 Area Micro-Map',
+                            ),
                             style: TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.bold,
@@ -228,8 +269,14 @@ class _MapExploreShunluScreenState extends State<MapExploreShunluScreen> {
                   Expanded(
                     child: Text(
                       _isGeofenceActive
-                          ? '📍 Radius ${_userDistanceToSpotMeters.toStringAsFixed(0)}m: Narasi Audio ${_isGeofenceAudioPlaying ? 'Diputar 🔊' : 'Dijeda ⏸️'}'
-                          : 'Radar Geofence GPS (≤15m): Deteksi narasi audio otomatis',
+                          ? AppLocale.tr(
+                              '📍 Radius ${_userDistanceToSpotMeters.toStringAsFixed(0)}m: Narasi Audio ${_isGeofenceAudioPlaying ? 'Diputar 🔊' : 'Dijeda ⏸️'}',
+                              '📍 Radius ${_userDistanceToSpotMeters.toStringAsFixed(0)}m: Audio Guide ${_isGeofenceAudioPlaying ? 'Playing 🔊' : 'Paused ⏸️'}',
+                            )
+                          : AppLocale.tr(
+                              'Radar Geofence GPS (≤15m): Deteksi narasi audio otomatis',
+                              'GPS Geofence Radar (≤15m): Auto audio guide detection',
+                            ),
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.bold,
@@ -263,7 +310,12 @@ class _MapExploreShunluScreenState extends State<MapExploreShunluScreen> {
                       });
                     },
                     child: Text(
-                      _isGeofenceActive ? 'Matikan' : 'Simulasi GPS ≤15m',
+                      _isGeofenceActive
+                          ? AppLocale.tr('Matikan', 'Turn Off')
+                          : AppLocale.tr(
+                              'Simulasi GPS ≤15m',
+                              'Simulate GPS ≤15m',
+                            ),
                       style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
                     ),
                   ),
@@ -456,8 +508,14 @@ class _MapExploreShunluScreenState extends State<MapExploreShunluScreen> {
                         Expanded(
                           child: Text(
                             _isMicroMapMode
-                                ? 'Peta Mikro Pejalan Kaki: Jalur Sarasah Lembah Harau (1.8 km)'
-                                : 'Koridor: Padang → Padang Panjang → Bukittinggi → Harau',
+                                ? AppLocale.tr(
+                                    'Peta Mikro Pejalan Kaki: Jalur Sarasah Lembah Harau (1.8 km)',
+                                    'Walking Micro-Map: Sarasah Lembah Harau Trail (1.8 km)',
+                                  )
+                                : AppLocale.tr(
+                                    'Koridor: Padang → Padang Panjang → Bukittinggi → Harau',
+                                    'Corridor: Padang → Padang Panjang → Bukittinggi → Harau',
+                                  ),
                             style: const TextStyle(
                               color: Colors.white,
                               fontSize: 12,
@@ -531,13 +589,19 @@ class _MapExploreShunluScreenState extends State<MapExploreShunluScreen> {
                           if (_selectedPoi!['hasAudio'] == true)
                             IconButton(
                               icon: const Icon(Icons.volume_up, color: AppColors.pinAudioEmas),
-                              tooltip: 'Putar Pemandu Audio GPS (≤ 15m)',
+                              tooltip: AppLocale.tr(
+                                'Putar Pemandu Audio GPS (≤ 15m)',
+                                'Play GPS Audio Guide (≤ 15m)',
+                              ),
                               onPressed: () {
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   SnackBar(
                                     backgroundColor: AppColors.pinAudioEmas,
                                     content: Text(
-                                      'Audio GPS aktif di radius ≤ 15m: ${_selectedPoi!['name']}',
+                                      AppLocale.tr(
+                                        'Audio GPS aktif di radius ≤ 15m: ${_selectedPoi!['name']}',
+                                        'GPS audio active within ≤ 15m: ${_selectedPoi!['name']}',
+                                      ),
                                     ),
                                   ),
                                 );
@@ -563,8 +627,14 @@ class _MapExploreShunluScreenState extends State<MapExploreShunluScreen> {
               children: [
                 Text(
                   _isMicroMapMode
-                      ? 'Titik & Fasilitas Kawasan Harau'
-                      : 'Pencarian Searah Rute (Shunlu Algorithm)',
+                      ? AppLocale.tr(
+                          'Titik & Fasilitas Kawasan Harau',
+                          'Harau Area Spots & Facilities',
+                        )
+                      : AppLocale.tr(
+                          'Pencarian Searah Rute (Shunlu Algorithm)',
+                          'Along-Route Search (Shunlu)',
+                        ),
                   style: const TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.bold,
@@ -587,7 +657,7 @@ class _MapExploreShunluScreenState extends State<MapExploreShunluScreen> {
                             return Padding(
                               padding: const EdgeInsets.only(right: 8),
                               child: ChoiceChip(
-                                label: Text(cat),
+                                label: Text(_filterLabel(cat)),
                                 selected: isSelected,
                                 selectedColor: AppColors.forest,
                                 labelStyle: TextStyle(
@@ -611,7 +681,7 @@ class _MapExploreShunluScreenState extends State<MapExploreShunluScreen> {
                             return Padding(
                               padding: const EdgeInsets.only(right: 8),
                               child: ChoiceChip(
-                                label: Text(cat),
+                                label: Text(_filterLabel(cat)),
                                 selected: isSelected,
                                 selectedColor: AppColors.forest,
                                 labelStyle: TextStyle(
@@ -741,9 +811,12 @@ class _MapExploreShunluScreenState extends State<MapExploreShunluScreen> {
                                               .withValues(alpha: 0.14),
                                           borderRadius: BorderRadius.circular(8),
                                         ),
-                                        child: const Text(
-                                          '🎧 Audio GPS',
-                                          style: TextStyle(
+                                        child: Text(
+                                          AppLocale.tr(
+                                            '🎧 Audio GPS',
+                                            '🎧 GPS Audio',
+                                          ),
+                                          style: const TextStyle(
                                             fontSize: 12,
                                             fontWeight: FontWeight.bold,
                                             color: AppColors.pinAudioEmas,
@@ -770,7 +843,10 @@ class _MapExploreShunluScreenState extends State<MapExploreShunluScreen> {
                               minWidth: 44,
                               minHeight: 44,
                             ),
-                            tooltip: 'Buka Rute di Google Maps',
+                            tooltip: AppLocale.tr(
+                              'Buka Rute di Google Maps',
+                              'Open Route in Google Maps',
+                            ),
                           ),
                         ],
                       ),

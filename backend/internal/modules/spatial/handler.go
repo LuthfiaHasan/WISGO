@@ -359,6 +359,9 @@ func (h *Handler) PostOptimizeTSP(c *gin.Context) {
 // GetEmergencyContacts GET /api/v1/spatial/emergency-contacts
 func (h *Handler) GetEmergencyContacts(c *gin.Context) {
 	corridor := c.Query("corridor")
+	if strings.EqualFold(strings.TrimSpace(c.Query("include_inactive")), "true") && corridor == "" {
+		corridor = "__include_inactive__"
+	}
 	resp := h.service.GetEmergencyContacts(corridor)
 	c.JSON(http.StatusOK, resp)
 }
@@ -400,7 +403,7 @@ func (h *Handler) PutUpdateSOSTicketStatus(c *gin.Context) {
 
 // UpsertEmergencyContactAdmin POST/PUT /api/v1/spatial/emergency-contacts
 func (h *Handler) UpsertEmergencyContactAdmin(c *gin.Context) {
-	var input models.EmergencyContact
+	input := models.EmergencyContact{IsActive: true}
 	if err := c.ShouldBindJSON(&input); err != nil || strings.TrimSpace(input.AgencyName) == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "message": "Field 'agency_name' dan 'phone_number' wajib diisi."})
 		return

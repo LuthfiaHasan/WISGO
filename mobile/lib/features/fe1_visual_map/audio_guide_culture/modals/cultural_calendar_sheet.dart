@@ -1,5 +1,50 @@
 import 'package:flutter/material.dart';
+import 'package:rancakin_mobile/core/localization/app_locale.dart';
 import '../../../../core/theme/app_colors.dart';
+
+/// Terjemahan nama bulan & kata frekuensi jadwal acara budaya ke EN saat locale EN aktif.
+String translateCulturalDate(String raw) {
+  if (!AppLocale.isEn || raw.isEmpty) return raw;
+  var result = raw;
+  const replacements = <String, String>{
+    'Januari': 'January',
+    'Februari': 'February',
+    'Maret': 'March',
+    'Mei': 'May',
+    'Juni': 'June',
+    'Juli': 'July',
+    'Agustus': 'August',
+    'Oktober': 'October',
+    'Desember': 'December',
+    'Setiap': 'Every',
+    'setiap': 'every',
+  };
+  replacements.forEach((id, en) {
+    result = result.replaceAll(id, en);
+  });
+  return result;
+}
+
+/// Terjemahan badge kategori acara budaya ke EN saat locale EN aktif.
+String translateCulturalBadge(String raw) {
+  if (!AppLocale.isEn || raw.isEmpty) return raw;
+  switch (raw.trim().toLowerCase()) {
+    case 'festival adat resmi':
+      return 'Official Cultural Festival';
+    case 'kearifan lokal':
+      return 'Local Wisdom';
+    case 'pariwisata danau':
+      return 'Lake Tourism';
+    case 'warisan budaya nasional':
+      return 'National Cultural Heritage';
+    case 'upacara adat sakral':
+      return 'Sacred Traditional Ceremony';
+    case 'budaya minang':
+      return 'Minang Culture';
+    default:
+      return AppLocale.translateCategory(raw);
+  }
+}
 
 /// Helper memetakan ID acara budaya ke foto asli lokal Sumatera Barat
 /// agar tampilan kalender selalu nyata, tajam, dan tidak bergantung jaringan.
@@ -116,9 +161,12 @@ class _CulturalCalendarSheetState extends State<CulturalCalendarSheet> {
                                 color: AppColors.goldMinang.withValues(alpha: 0.14),
                                 borderRadius: BorderRadius.circular(6),
                               ),
-                              child: const Text(
-                                'WARISAN & PERAYAAN NAGARI',
-                                style: TextStyle(
+                              child: Text(
+                                AppLocale.tr(
+                                  'WARISAN & PERAYAAN NAGARI',
+                                  'NAGARI HERITAGE & FESTIVALS',
+                                ),
+                                style: const TextStyle(
                                   fontSize: 11,
                                   fontWeight: FontWeight.w800,
                                   letterSpacing: 0.9,
@@ -146,7 +194,10 @@ class _CulturalCalendarSheetState extends State<CulturalCalendarSheet> {
                                     ),
                                     const SizedBox(width: 3),
                                     Text(
-                                      '$activeReminders Pengingat',
+                                      AppLocale.tr(
+                                        '$activeReminders Pengingat',
+                                        '$activeReminders ${activeReminders == 1 ? 'Reminder' : 'Reminders'}',
+                                      ),
                                       style: const TextStyle(
                                         fontSize: 11,
                                         fontWeight: FontWeight.w800,
@@ -159,11 +210,14 @@ class _CulturalCalendarSheetState extends State<CulturalCalendarSheet> {
                           ],
                         ),
                         const SizedBox(height: 5),
-                        const Text(
-                          'Kalender Acara Budaya Minang',
+                        Text(
+                          AppLocale.tr(
+                            'Kalender Acara Budaya Minang',
+                            'Minang Cultural Calendar',
+                          ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
+                          style: const TextStyle(
                             fontSize: 18,
                             fontWeight: FontWeight.w800,
                             color: AppColors.ink,
@@ -171,11 +225,14 @@ class _CulturalCalendarSheetState extends State<CulturalCalendarSheet> {
                           ),
                         ),
                         const SizedBox(height: 2),
-                        const Text(
-                          'Agenda resmi adat, festival nagari, dan tradisi Sumatera Barat',
+                        Text(
+                          AppLocale.tr(
+                            'Agenda resmi adat, festival nagari, dan tradisi Sumatera Barat',
+                            'Official traditions, nagari festivals & West Sumatra heritage',
+                          ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
+                          style: const TextStyle(
                             fontSize: 11.5,
                             color: AppColors.muted,
                           ),
@@ -195,7 +252,7 @@ class _CulturalCalendarSheetState extends State<CulturalCalendarSheet> {
                       minHeight: 40,
                     ),
                     padding: EdgeInsets.zero,
-                    tooltip: 'Tutup',
+                    tooltip: AppLocale.tr('Tutup', 'Close'),
                   ),
                 ],
               ),
@@ -238,6 +295,21 @@ class _CulturalCalendarSheetState extends State<CulturalCalendarSheet> {
     );
   }
 
+  String _filterLabel(String key) {
+    switch (key) {
+      case 'Semua':
+        return AppLocale.tr('Semua', 'All');
+      case 'Festival Besar':
+        return AppLocale.tr('Festival Besar', 'Major Festivals');
+      case 'Agenda Rutin':
+        return AppLocale.tr('Agenda Rutin', 'Regular Events');
+      case 'Pengingat Saya':
+        return AppLocale.tr('Pengingat Saya', 'My Reminders');
+      default:
+        return key;
+    }
+  }
+
   Widget _buildFilterChip(String label, int? count) {
     final isSelected = _selectedFilter == label;
     return GestureDetector(
@@ -256,7 +328,7 @@ class _CulturalCalendarSheetState extends State<CulturalCalendarSheet> {
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
-              label,
+              _filterLabel(label),
               style: TextStyle(
                 fontSize: 11.5,
                 fontWeight: FontWeight.w700,
@@ -310,19 +382,22 @@ class _CulturalCalendarSheetState extends State<CulturalCalendarSheet> {
               ),
             ),
             const SizedBox(height: 12),
-            const Text(
-              'Belum Ada Pengingat Acara',
-              style: TextStyle(
+            Text(
+              AppLocale.tr('Belum Ada Pengingat Acara', 'No Event Reminders Yet'),
+              style: const TextStyle(
                 fontSize: 14.5,
                 fontWeight: FontWeight.w800,
                 color: AppColors.ink,
               ),
             ),
             const SizedBox(height: 4),
-            const Text(
-              'Ketuk ikon lonceng pada kartu acara budaya untuk menyimpan jadwal pengingat.',
+            Text(
+              AppLocale.tr(
+                'Ketuk ikon lonceng pada kartu acara budaya untuk menyimpan jadwal pengingat.',
+                'Tap the bell icon on any cultural event card to save a reminder.',
+              ),
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 12, color: AppColors.muted, height: 1.4),
+              style: const TextStyle(fontSize: 12, color: AppColors.muted, height: 1.4),
             ),
           ],
         ),
@@ -336,7 +411,7 @@ class _CulturalCalendarSheetState extends State<CulturalCalendarSheet> {
     final badgeColor = Color(ev['badgeColor'] as int? ?? 0xFF5A3E85);
     final badgeBg = Color(ev['badgeBg'] as int? ?? 0xFFF3EDFA);
     final assetPath = resolveCulturalEventAsset(eventId);
-    final dateText = ev['date'] as String? ?? '-';
+    final dateText = translateCulturalDate(ev['date'] as String? ?? '-');
     final timeText = ev['time'] as String? ?? '';
     final venueText = ev['venue'] as String? ?? '';
 
@@ -421,7 +496,10 @@ class _CulturalCalendarSheetState extends State<CulturalCalendarSheet> {
                                 borderRadius: BorderRadius.circular(8),
                               ),
                               child: Text(
-                                ev['badge'] as String? ?? 'Budaya Minang',
+                                translateCulturalBadge(
+                                  ev['badge'] as String? ??
+                                      AppLocale.tr('Budaya Minang', 'Minang Culture'),
+                                ),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
@@ -468,7 +546,9 @@ class _CulturalCalendarSheetState extends State<CulturalCalendarSheet> {
                                   ),
                                   const SizedBox(width: 4),
                                   Text(
-                                    isReminded ? 'Pengingat Aktif' : 'Ingatkan',
+                                    isReminded
+                                        ? AppLocale.tr('Pengingat Aktif', 'Reminder On')
+                                        : AppLocale.tr('Ingatkan', 'Remind Me'),
                                     style: const TextStyle(
                                       fontSize: 11,
                                       fontWeight: FontWeight.w700,
@@ -609,12 +689,15 @@ class _CulturalCalendarSheetState extends State<CulturalCalendarSheet> {
                                 ),
                               ),
                               const SizedBox(width: 6),
-                              const Flexible(
+                              Flexible(
                                 child: Text(
-                                  'Terbuka untuk Umum • Rute Siap',
+                                  AppLocale.tr(
+                                    'Terbuka untuk Umum • Rute Siap',
+                                    'Open to Public • Route Ready',
+                                  ),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
+                                  style: const TextStyle(
                                     fontSize: 11,
                                     fontWeight: FontWeight.w600,
                                     color: AppColors.forest,
@@ -634,19 +717,19 @@ class _CulturalCalendarSheetState extends State<CulturalCalendarSheet> {
                             color: AppColors.forest,
                             borderRadius: BorderRadius.circular(10),
                           ),
-                          child: const Row(
+                          child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Text(
-                                'Detail & Rute',
-                                style: TextStyle(
+                                AppLocale.tr('Detail & Rute', 'Details & Route'),
+                                style: const TextStyle(
                                   fontSize: 11,
                                   fontWeight: FontWeight.w700,
                                   color: Colors.white,
                                 ),
                               ),
-                              SizedBox(width: 2),
-                              Icon(
+                              const SizedBox(width: 2),
+                              const Icon(
                                 Icons.chevron_right_rounded,
                                 size: 15,
                                 color: Colors.white,

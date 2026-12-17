@@ -49,6 +49,13 @@ void main() {
       expect(AppLocale.translateStatus('Aman'), equals('Safe'));
       expect(AppLocale.translateStatus('Waspada'), equals('Caution'));
       expect(AppLocale.translateStatus('Terverifikasi'), equals('Verified'));
+      expect(AppLocale.translateSignalStrength('Blank Spot'), equals('No Signal (Blank Spot)'));
+      expect(AppLocale.translateSignalStrength('Kuat 4G'), equals('Strong Signal (4G/5G)'));
+      expect(AppLocale.translateVehicleAccess('Mobil & Motor'), equals('Car & Motorcycle'));
+      expect(AppLocale.translateFacility('Musholla'), equals('Prayer Room'));
+      expect(AppLocale.translateFacility('Area Parkir'), equals('Parking Area'));
+      expect(AppLocale.translateSeverity('DARURAT'), equals('EMERGENCY'));
+      expect(AppLocale.translateSeverity('WASPADA'), equals('CAUTION'));
     });
   });
 }

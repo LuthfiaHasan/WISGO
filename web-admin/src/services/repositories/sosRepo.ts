@@ -22,7 +22,7 @@ import { normalizeHazardSeverity } from '../../data/mockDestinations';
 import { DB_KEYS, readTable, writeTable } from './storage';
 
 // ============================================================================
-// 15. KOMANDO SOS: HAZARDS, SOS LOGS & 6 KONTAK DARURAT REAL
+// 15. KOMANDO SOS: HAZARDS, SOS LOGS & KONTAK DARURAT REAL
 // ============================================================================
 export const HazardAlertsRepo = {
   getAll: (): HazardAlert[] =>
@@ -30,6 +30,14 @@ export const HazardAlertsRepo = {
       ...h,
       severity: normalizeHazardSeverity(h.severity),
     })),
+  replaceAll: (items: HazardAlert[]): HazardAlert[] => {
+    const normalized = items.map((h) => ({
+      ...h,
+      severity: normalizeHazardSeverity(h.severity),
+    }));
+    writeTable(DB_KEYS.HAZARD_ALERTS, normalized);
+    return normalized;
+  },
   save: (alert: HazardAlert): HazardAlert[] => {
     const list = HazardAlertsRepo.getAll();
     const idx = list.findIndex((h) => h.id === alert.id || h.corridor_code === alert.corridor_code);
@@ -48,6 +56,10 @@ export const HazardAlertsRepo = {
 
 export const SosSignalsRepo = {
   getAll: (): SosSignal[] => readTable<SosSignal>(DB_KEYS.SOS_SIGNALS, SEED_SOS_SIGNALS),
+  replaceAll: (items: SosSignal[]): SosSignal[] => {
+    writeTable(DB_KEYS.SOS_SIGNALS, items);
+    return items;
+  },
   save: (signal: SosSignal): SosSignal[] => {
     const list = SosSignalsRepo.getAll();
     const idx = list.findIndex((s) => s.id === signal.id || s.sos_code === signal.sos_code);
@@ -62,6 +74,10 @@ export const SosSignalsRepo = {
 export const EmergencyContactsRepo = {
   getAll: (): EmergencyContact[] =>
     readTable<EmergencyContact>(DB_KEYS.EMERGENCY_CONTACTS, SEED_EMERGENCY_CONTACTS),
+  replaceAll: (items: EmergencyContact[]): EmergencyContact[] => {
+    writeTable(DB_KEYS.EMERGENCY_CONTACTS, items);
+    return items;
+  },
   save: (contact: EmergencyContact): EmergencyContact[] => {
     const list = EmergencyContactsRepo.getAll();
     const idx = list.findIndex((c) => c.id === contact.id);
@@ -89,6 +105,12 @@ export const EmergencyContactsRepo = {
 export const SosNewsRepo = {
   getAll: (): import('../../types/contract').SosNewsItem[] =>
     readTable<import('../../types/contract').SosNewsItem>(DB_KEYS.SOS_NEWS, SEED_SOS_NEWS),
+  replaceAll: (
+    items: import('../../types/contract').SosNewsItem[]
+  ): import('../../types/contract').SosNewsItem[] => {
+    writeTable(DB_KEYS.SOS_NEWS, items);
+    return items;
+  },
   save: (item: import('../../types/contract').SosNewsItem): import('../../types/contract').SosNewsItem[] => {
     const list = SosNewsRepo.getAll();
     const idx = list.findIndex((n) => n.id === item.id);
