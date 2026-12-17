@@ -210,6 +210,136 @@ class AppLocale {
         return trimmed;
     }
   }
+
+  /// Terjemahan kekuatan sinyal seluler destinasi.
+  static String translateSignalStrength(String raw) {
+    final trimmed = raw.trim();
+    if (!isEn || trimmed.isEmpty) return trimmed;
+    final low = trimmed.toLowerCase();
+    if (low.contains('blank spot') || low.contains('tidak ada sinyal') || low.contains('tanpa sinyal')) {
+      return 'No Signal (Blank Spot)';
+    }
+    if (low.contains('lemah') || low.contains('terbatas') || low.contains('minim')) {
+      return 'Weak / Limited Signal';
+    }
+    if (low.contains('sedang') || low.contains('cukup')) {
+      return 'Moderate Signal (3G/4G)';
+    }
+    if (low.contains('kuat') || low.contains('stabil') || low.contains('penuh') || low.contains('lancar')) {
+      return 'Strong Signal (4G/5G)';
+    }
+    return trimmed;
+  }
+
+  /// Terjemahan akses kendaraan standar destinasi.
+  static String translateVehicleAccess(String raw) {
+    final trimmed = raw.trim();
+    if (!isEn || trimmed.isEmpty) return trimmed;
+    final low = trimmed.toLowerCase();
+    if (low.contains('bus') && (low.contains('mobil') || low.contains('motor'))) {
+      return 'Tour Bus, Car & Motorcycle';
+    }
+    if (low.contains('bus')) return 'Tour Bus Accessible';
+    if (low.contains('4x4') || low.contains('offroad') || low.contains('trail')) {
+      return '4x4 / Trail Vehicle Only';
+    }
+    if (low.contains('mobil') && low.contains('motor')) {
+      return 'Car & Motorcycle';
+    }
+    if (low.contains('motor')) return 'Motorcycle Only';
+    if (low.contains('kapal') || low.contains('perahu') || low.contains('boat')) {
+      return 'Boat / Sea Access';
+    }
+    if (low.contains('jalan kaki') || low.contains('trekking')) {
+      return 'On Foot / Trekking';
+    }
+    return trimmed;
+  }
+
+  /// Terjemahan nama fasilitas baku destinasi.
+  static String translateFacility(String raw) {
+    final trimmed = raw.trim();
+    if (!isEn || trimmed.isEmpty) return trimmed;
+    switch (trimmed.toLowerCase()) {
+      case 'parkir':
+      case 'area parkir':
+      case 'parkir luas':
+        return 'Parking Area';
+      case 'toilet':
+      case 'toilet umum':
+      case 'toilet bersih':
+        return 'Restroom';
+      case 'musholla':
+      case 'mushala':
+      case 'masjid':
+        return 'Prayer Room';
+      case 'gazebo':
+      case 'pondok santai':
+        return 'Gazebo';
+      case 'warung':
+      case 'kuliner':
+      case 'warung makan':
+      case 'kafe':
+        return 'Food & Drinks';
+      case 'spot foto':
+        return 'Photo Spot';
+      case 'pemandu':
+      case 'pemandu lokal':
+        return 'Local Guide';
+      case 'loket':
+      case 'loket tiket':
+        return 'Ticket Counter';
+      case 'jalur trekking':
+      case 'trekking':
+        return 'Trekking Trail';
+      case 'kapal':
+      case 'perahu':
+      case 'dermaga':
+        return 'Boat / Pier';
+      case 'rakit':
+        return 'Raft';
+      case 'air panas':
+        return 'Hot Spring';
+      case 'sewa baju adat':
+      case 'baju adat':
+        return 'Traditional Attire Rental';
+      case 'rumah gadang':
+        return 'Rumah Gadang';
+      case 'penginapan':
+      case 'homestay':
+        return 'Homestay';
+      default:
+        return trimmed;
+    }
+  }
+
+  /// Terjemahan tingkat keparahan/peringatan berita & jalur rawan.
+  static String translateSeverity(String raw) {
+    final trimmed = raw.trim();
+    if (!isEn || trimmed.isEmpty) return trimmed;
+    switch (trimmed.toLowerCase()) {
+      case 'darurat':
+      case 'kritis':
+        return 'EMERGENCY';
+      case 'awas':
+      case 'awas tutup total':
+        return 'WARNING (CLOSED)';
+      case 'siaga':
+      case 'siaga hujan':
+        return 'ALERT';
+      case 'waspada':
+        return 'CAUTION';
+      case 'info':
+      case 'informasi':
+        return 'INFO';
+      case 'normal':
+      case 'aman':
+      case 'kondusif':
+        return 'SAFE';
+      default:
+        return translateStatus(trimmed);
+    }
+  }
 }
 
 /// Tombol pil pilihan bahasa ID | EN yang ringkas dan serasi dengan tema WISGO.

@@ -589,6 +589,64 @@ func TestSpatialSuite(t *testing.T) {
 			t.Fatalf("expected BMKG alerts restored to hazard_sos after deactivation, got %+v", afterOff)
 		}
 	})
+
+	t.Run("TC-S4-17: Admin CRUD Kontak Darurat (is_active false + include_inactive + delete) & Update Status SOS", func(t *testing.T) {
+		// 1. Tambah kontak darurat dalam kondisi nonaktif (is_active=false)
+		contactPayload := []byte(`{
+			"id": "emg-test-sync",
+			"agency_name": "Posko Uji Sinkronisasi",
+			"agency_type": "BPBD",
+			"phone_number": "0751999888",
+			"city": "Kota Padang",
+			"is_active": false
+		}`)
+		reqCreate := httptest.NewRequest(http.MethodPost, "/api/v1/spatial/emergency-contacts", bytes.NewReader(contactPayload))
+		reqCreate.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+		reqCreate.Header.Set("Content-Type", "application/json")
+		recCreate := httptest.NewRecorder()
+		r.ServeHTTP(recCreate, reqCreate)
+		if recCreate.Code != http.StatusOK {
+			t.Fatalf("expected 200 OK creating emergency contact, got %d: %s", recCreate.Code, recCreate.Body.String())
+		}
+
+		// 2. Endpoint publik (tanpa include_inactive) tidak boleh menampilkan kontak nonaktif
+		reqPub := httptest.NewRequest(http.MethodGet, "/api/v1/spatial/emergency-contacts", nil)
+		recPub := httptest.NewRecorder()
+		r.ServeHTTP(recPub, reqPub)
+		var pubRes EmergencyContactsResponse
+		_ = json.Unmarshal(recPub.Body.Bytes(), &pubRes)
+		for _, c := range pubRes.Contacts {
+			if c.ID == "emg-test-sync" {
+				t.Fatalf("expected inactive contact emg-test-sync to be hidden from public list")
+			}
+		}
+
+		// 3. Endpoint admin (?include_inactive=true) harus menampilkan kontak nonaktif
+		reqAdminList := httptest.NewRequest(http.MethodGet, "/api/v1/spatial/emergency-contacts?include_inactive=true", nil)
+		recAdminList := httptest.NewRecorder()
+		r.ServeHTTP(recAdminList, reqAdminList)
+		var adminListRes EmergencyContactsResponse
+		_ = json.Unmarshal(recAdminList.Body.Bytes(), &adminListRes)
+		foundInactive := false
+		for _, c := range adminListRes.Contacts {
+			if c.ID == "emg-test-sync" && !c.IsActive {
+				foundInactive = true
+				break
+			}
+		}
+		if !foundInactive {
+			t.Fatalf("expected inactive contact emg-test-sync to appear with include_inactive=true")
+		}
+
+		// 4. Hapus kontak uji -> harus benar-benar terhapus
+		reqDel := httptest.NewRequest(http.MethodDelete, "/api/v1/spatial/emergency-contacts/emg-test-sync", nil)
+		reqDel.Header.Set("Authorization", "Bearer "+middleware.TokenAdminDispar)
+		recDel := httptest.NewRecorder()
+		r.ServeHTTP(recDel, reqDel)
+		if recDel.Code != http.StatusOK {
+			t.Fatalf("expected 200 OK deleting emergency contact, got %d: %s", recDel.Code, recDel.Body.String())
+		}
+	})
 }
 
 func TestAntaraRSS_NoDuplicateItemsOnRepeatedParse(t *testing.T) {

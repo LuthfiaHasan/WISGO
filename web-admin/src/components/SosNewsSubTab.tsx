@@ -16,15 +16,13 @@ import {
   X,
 } from 'lucide-react';
 import { SosNewsCategory, SosNewsItem, SosNewsSeverity } from '../types/contract';
-import { SosNewsRepo } from '../services/dbRepository';
-import { sanitizeSafeExternalUrl } from '../utils/inputSecurity';
 import {
   deleteSosNewsWithBridge,
   fetchSosNewsWithBridge,
   saveSosNewsWithBridge,
 } from '../services/api';
 import { wisgoConfirm } from './ui/WisgoDialogHost';
-import { toSafeExternalUrl } from '../utils/inputSecurity';
+import { sanitizeSafeExternalUrl, toSafeExternalUrl } from '../utils/inputSecurity';
 
 interface SosNewsSubTabProps {
   newsList: SosNewsItem[];
@@ -194,13 +192,19 @@ export const SosNewsSubTab: React.FC<SosNewsSubTabProps> = ({
       published_at: isNew ? new Date().toISOString() : editing.published_at,
     };
 
-    const { news: updated, syncedRemote } = await saveSosNewsWithBridge(normalizedItem);
+    const { news: updated, syncedRemote, errorMessage } = await saveSosNewsWithBridge(
+      normalizedItem
+    );
+    if (!syncedRemote) {
+      showToast(errorMessage || 'Gagal menyimpan berita ke server.', 'error');
+      return;
+    }
     onChangeNews(updated);
-    if (syncedRemote) setBackendOnline(true);
+    setBackendOnline(true);
     showToast(
       isNew
-        ? `Berita (${domain}) berhasil diterbitkan.`
-        : 'Berita Wisata & Bencana Sumbar berhasil diperbarui.',
+        ? `Berita (${domain}) berhasil diterbitkan ke server.`
+        : 'Berita Wisata & Bencana Sumbar berhasil diperbarui di server.',
       'success'
     );
     setEditing(null);
@@ -214,20 +218,28 @@ export const SosNewsSubTab: React.FC<SosNewsSubTabProps> = ({
       tone: 'danger',
     });
     if (!confirmed) return;
-    const { news: updated } = await deleteSosNewsWithBridge(item.id);
+    const { news: updated, syncedRemote, errorMessage } = await deleteSosNewsWithBridge(item.id);
+    if (!syncedRemote) {
+      showToast(errorMessage || 'Gagal menghapus berita di server.', 'error');
+      return;
+    }
     onChangeNews(updated);
-    showToast('Berita dihapus.', 'info');
+    showToast('Berita dihapus dari server.', 'info');
   };
 
   const handleToggle = async (item: SosNewsItem) => {
-    const toggled = SosNewsRepo.togglePublish(item.id);
-    onChangeNews(toggled);
-    const target = toggled.find((n) => n.id === item.id);
-    if (target) {
-      await saveSosNewsWithBridge(target);
+    const nextPublished = !item.is_published;
+    const { news: updated, syncedRemote, errorMessage } = await saveSosNewsWithBridge({
+      ...item,
+      is_published: nextPublished,
+    });
+    if (!syncedRemote) {
+      showToast(errorMessage || 'Gagal mengubah status tayang berita di server.', 'error');
+      return;
     }
+    onChangeNews(updated);
     showToast(
-      item.is_published ? 'Berita diarsipkan.' : 'Berita ditayangkan kembali.',
+      nextPublished ? 'Berita ditayangkan kembali di server.' : 'Berita diarsipkan di server.',
       'info'
     );
   };

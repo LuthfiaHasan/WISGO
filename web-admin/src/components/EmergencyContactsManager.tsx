@@ -24,6 +24,7 @@ import {
   fetchEmergencyContacts,
   saveEmergencyContact,
 } from '../services/api';
+import { sanitizeMultilineText, sanitizePlainText } from '../utils/inputSecurity';
 import { wisgoConfirm } from './ui/WisgoDialogHost';
 
 interface EmergencyContactsManagerProps {
@@ -84,8 +85,8 @@ export const EmergencyContactsManager: React.FC<EmergencyContactsManagerProps> =
 
   useEffect(() => {
     let active = true;
-    void fetchEmergencyContacts().then((list) => {
-      if (active) setContacts(list);
+    void fetchEmergencyContacts().then((res) => {
+      if (active) setContacts(res.contacts);
     });
     return () => {
       active = false;
@@ -152,30 +153,41 @@ export const EmergencyContactsManager: React.FC<EmergencyContactsManagerProps> =
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formAgencyName.trim() || !formPhone.trim()) {
+    const cleanAgencyName = sanitizePlainText(formAgencyName, 140);
+    const cleanPhone = sanitizePlainText(formPhone, 40);
+    if (!cleanAgencyName || !cleanPhone) {
       showToast?.('Nama instansi dan nomor darurat wajib diisi.', 'warning');
       return;
     }
 
-    const updated = await saveEmergencyContact({
+    const res = await saveEmergencyContact({
       id: editingContact ? editingContact.id : `emg-${Date.now().toString(36)}`,
-      agency_name: formAgencyName.trim(),
+      agency_name: cleanAgencyName,
       agency_type: formAgencyType,
-      phone_number: formPhone.trim(),
-      whatsapp_number: formWhatsapp.trim() || null,
-      city_regency: formRegency,
-      address: formAddress.trim() || undefined,
-      description: formDescription.trim() || undefined,
+      phone_number: cleanPhone,
+      whatsapp_number: sanitizePlainText(formWhatsapp, 40) || null,
+      city_regency: sanitizePlainText(formRegency, 100) || 'Provinsi Sumatera Barat',
+      address: sanitizePlainText(formAddress, 240) || undefined,
+      description: sanitizeMultilineText(formDescription, 600) || undefined,
       is_24_hours: formIs24Hours,
       is_active: formIsActive,
       latitude: editingContact?.latitude ?? -0.9471,
       longitude: editingContact?.longitude ?? 100.3543,
       created_by_admin_id: 'usr-admin-01',
     });
-    setContacts(updated);
+    if (!res.syncedRemote) {
+      showToast?.(
+        res.errorMessage || 'Gagal menyimpan kontak darurat ke server.',
+        'error'
+      );
+      return;
+    }
+    setContacts(res.contacts);
     setIsModalOpen(false);
     showToast?.(
-      editingContact ? 'Kontak darurat diperbarui.' : 'Kontak darurat baru ditambahkan.',
+      editingContact
+        ? 'Kontak darurat diperbarui di server.'
+        : 'Kontak darurat baru ditambahkan ke server.',
       'success'
     );
   };
@@ -188,16 +200,31 @@ export const EmergencyContactsManager: React.FC<EmergencyContactsManagerProps> =
       tone: 'danger',
     });
     if (!confirmed) return;
-    const updated = await deleteEmergencyContact(contact.id);
-    setContacts(updated);
-    showToast?.(`Kontak "${contact.agency_name}" dihapus.`, 'info');
+    const res = await deleteEmergencyContact(contact.id);
+    if (!res.syncedRemote) {
+      showToast?.(
+        res.errorMessage || 'Gagal menghapus kontak darurat di server.',
+        'error'
+      );
+      return;
+    }
+    setContacts(res.contacts);
+    showToast?.(`Kontak "${contact.agency_name}" dihapus permanen dari server.`, 'info');
   };
 
   const handleToggleActive = async (contact: EmergencyContact) => {
-    const updated = await saveEmergencyContact({ ...contact, is_active: !contact.is_active });
-    setContacts(updated);
+    const nextActive = !contact.is_active;
+    const res = await saveEmergencyContact({ ...contact, is_active: nextActive });
+    if (!res.syncedRemote) {
+      showToast?.(
+        res.errorMessage || 'Gagal mengubah status aktif kontak darurat di server.',
+        'error'
+      );
+      return;
+    }
+    setContacts(res.contacts);
     showToast?.(
-      `Kontak ${contact.agency_name} ${!contact.is_active ? 'diaktifkan' : 'dinonaktifkan'}.`,
+      `Kontak ${contact.agency_name} ${nextActive ? 'diaktifkan' : 'dinonaktifkan'} di server.`,
       'info'
     );
   };

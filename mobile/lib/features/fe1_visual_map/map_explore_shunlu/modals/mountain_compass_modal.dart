@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:rancakin_mobile/core/localization/app_locale.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../models/destination_model.dart';
 
@@ -56,25 +57,31 @@ Future<void> showMountainCompassModal({
                       ),
                     ),
                     const SizedBox(width: 12),
-                    const Expanded(
+                    Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Kompas Visual Landmark Gunung',
+                            AppLocale.tr(
+                              'Kompas Visual Landmark Gunung',
+                              'Mountain Landmark Compass',
+                            ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
+                            style: const TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.bold,
                               color: AppColors.ink,
                             ),
                           ),
                           Text(
-                            'Pilar 2: Navigasi visual ke puncak gunung ikonik Sumbar',
+                            AppLocale.tr(
+                              'Pilar 2: Navigasi visual ke puncak gunung ikonik Sumbar',
+                              'Visual navigation to iconic West Sumatra peaks',
+                            ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
+                            style: const TextStyle(
                               fontSize: 12,
                               color: AppColors.muted,
                             ),
@@ -94,7 +101,7 @@ Future<void> showMountainCompassModal({
                         minHeight: 44,
                       ),
                       padding: EdgeInsets.zero,
-                      tooltip: 'Tutup',
+                      tooltip: AppLocale.tr('Tutup', 'Close'),
                     ),
                   ],
                 ),
@@ -200,9 +207,9 @@ Future<void> showMountainCompassModal({
                 // Heading Slider
                 Row(
                   children: [
-                    const Text(
-                      'Arah HP: ',
-                      style: TextStyle(
+                    Text(
+                      AppLocale.tr('Arah HP: ', 'Phone Heading: '),
+                      style: const TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.bold,
                         color: AppColors.ink,
@@ -233,9 +240,12 @@ Future<void> showMountainCompassModal({
                 ),
                 const SizedBox(height: 14),
 
-                const Text(
-                  'Landmark Gunung Terdeteksi:',
-                  style: TextStyle(
+                Text(
+                  AppLocale.tr(
+                    'Landmark Gunung Terdeteksi:',
+                    'Detected Mountain Landmarks:',
+                  ),
+                  style: const TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.bold,
                     color: AppColors.ink,
@@ -303,7 +313,7 @@ Future<void> showMountainCompassModal({
                                       borderRadius: BorderRadius.circular(8),
                                     ),
                                     child: Text(
-                                      '${mtn.elevationMdpl} mdpl',
+                                      '${mtn.elevationMdpl} ${AppLocale.tr('mdpl', 'masl')}',
                                       style: const TextStyle(
                                         fontSize: 12,
                                         fontWeight: FontWeight.bold,
@@ -353,9 +363,9 @@ Future<void> showMountainCompassModal({
                               ),
                             ),
                             if (isAligned)
-                              const Text(
-                                '🎯 SEJAJAR',
-                                style: TextStyle(
+                              Text(
+                                AppLocale.tr('🎯 SEJAJAR', '🎯 ALIGNED'),
+                                style: const TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.bold,
                                   color: AppColors.forest,

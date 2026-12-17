@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:rancakin_mobile/core/localization/app_locale.dart';
 import 'package:rancakin_mobile/core/security/input_security.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/wisgo_destination_image.dart';
@@ -252,7 +253,31 @@ class _SumbarNewsDetailScreenState extends State<SumbarNewsDetailScreen> {
   String _portalLabel(String portalDomain) {
     final low = portalDomain.toLowerCase();
     if (low.contains('antara')) return 'ANTARA Sumbar';
-    return 'Info Admin WISGO';
+    return AppLocale.tr('Info Admin WISGO', 'WISGO Admin Info');
+  }
+
+  String _translateNewsCategory(String raw) {
+    final trimmed = raw.trim();
+    if (!AppLocale.isEn || trimmed.isEmpty) return trimmed;
+    switch (trimmed.toLowerCase()) {
+      case 'info wisata':
+        return 'Travel Info';
+      case 'jalur & bencana':
+      case 'jalur dan bencana':
+        return 'Routes & Disasters';
+      case 'info jalur':
+        return 'Route Info';
+      case 'peringatan cuaca':
+        return 'Weather Alert';
+      case 'bencana':
+        return 'Disaster';
+      case 'berita wisata':
+        return 'Tourism News';
+      case 'pariwisata':
+        return 'Tourism';
+      default:
+        return AppLocale.translateCategory(trimmed);
+    }
   }
 
   Color _portalColor(String portalDomain) {
@@ -263,21 +288,38 @@ class _SumbarNewsDetailScreenState extends State<SumbarNewsDetailScreen> {
 
   String _formatPublishedTime(String publishedAt) {
     final cleaned = publishedAt.split('•').first.trim();
-    if (cleaned.isEmpty) return 'Hari ini';
+    if (cleaned.isEmpty) return AppLocale.tr('Hari ini', 'Today');
     if (cleaned.contains('lalu') ||
         cleaned.toLowerCase().contains('hari ini') ||
         cleaned.toLowerCase().contains('baru')) {
+      if (!AppLocale.isEn) return cleaned;
+      final low = cleaned.toLowerCase();
+      if (low == 'hari ini') return 'Today';
+      if (low == 'baru saja') return 'Just now';
+      final hourMatch = RegExp(r'^(\d+)\s*jam\s*lalu$').firstMatch(low);
+      if (hourMatch != null) return '${hourMatch.group(1)}h ago';
+      final minMatch = RegExp(r'^(\d+)\s*menit\s*lalu$').firstMatch(low);
+      if (minMatch != null) return '${minMatch.group(1)}m ago';
+      final dayMatch = RegExp(r'^(\d+)\s*hari\s*lalu$').firstMatch(low);
+      if (dayMatch != null) return '${dayMatch.group(1)}d ago';
       return cleaned;
     }
     final parsed = DateTime.tryParse(publishedAt);
     if (parsed != null) {
       final diff = DateTime.now().toUtc().difference(parsed.toUtc());
-      if (diff.inHours <= 0) return 'Baru saja';
-      if (diff.inHours < 24) return '${diff.inHours} jam lalu';
-      const months = [
-        'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
-        'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des',
-      ];
+      if (diff.inHours <= 0) return AppLocale.tr('Baru saja', 'Just now');
+      if (diff.inHours < 24) {
+        return AppLocale.tr('${diff.inHours} jam lalu', '${diff.inHours}h ago');
+      }
+      final months = AppLocale.isEn
+          ? const [
+              'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+              'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+            ]
+          : const [
+              'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
+              'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des',
+            ];
       return '${parsed.day} ${months[parsed.month - 1]} ${parsed.year}';
     }
     return cleaned;
@@ -295,7 +337,12 @@ class _SumbarNewsDetailScreenState extends State<SumbarNewsDetailScreen> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: const Text('Tautan berita tidak valid atau diblokir demi keamanan.'),
+          content: Text(
+            AppLocale.tr(
+              'Tautan berita tidak valid atau diblokir demi keamanan.',
+              'News link is invalid or blocked for security.',
+            ),
+          ),
           backgroundColor: AppColors.terracotta,
           behavior: SnackBarBehavior.floating,
           shape: RoundedRectangleBorder(
@@ -320,7 +367,12 @@ class _SumbarNewsDetailScreenState extends State<SumbarNewsDetailScreen> {
       if (!fallbackLaunched && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: const Text('Tidak dapat membuka tautan berita saat ini.'),
+            content: Text(
+              AppLocale.tr(
+                'Tidak dapat membuka tautan berita saat ini.',
+                'Unable to open the news link right now.',
+              ),
+            ),
             backgroundColor: AppColors.terracotta,
             behavior: SnackBarBehavior.floating,
             shape: RoundedRectangleBorder(
@@ -335,7 +387,10 @@ class _SumbarNewsDetailScreenState extends State<SumbarNewsDetailScreen> {
   Future<void> _shareArticle() async {
     final url = widget.article.sourceUrl.trim();
     final text = url.isNotEmpty
-        ? '${widget.article.title}\n\nBaca selengkapnya:\n$url'
+        ? AppLocale.tr(
+            '${widget.article.title}\n\nBaca selengkapnya:\n$url',
+            '${widget.article.title}\n\nRead more:\n$url',
+          )
         : widget.article.title;
     try {
       await Share.share(text, subject: widget.article.title);
@@ -435,7 +490,7 @@ class _SumbarNewsDetailScreenState extends State<SumbarNewsDetailScreen> {
         ),
         actions: [
           IconButton(
-            tooltip: 'Bagikan Berita',
+            tooltip: AppLocale.tr('Bagikan Berita', 'Share Article'),
             onPressed: _shareArticle,
             icon: const Icon(
               Icons.share_outlined,
@@ -462,9 +517,12 @@ class _SumbarNewsDetailScreenState extends State<SumbarNewsDetailScreen> {
                   ),
                 ),
                 icon: const Icon(Icons.open_in_new_rounded, size: 13.5),
-                label: const Text(
-                  'Buka Link',
-                  style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
+                label: Text(
+                  AppLocale.tr('Buka Link', 'Open Link'),
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
               ),
             ),
@@ -506,7 +564,7 @@ class _SumbarNewsDetailScreenState extends State<SumbarNewsDetailScreen> {
                           borderRadius: BorderRadius.circular(6),
                         ),
                         child: Text(
-                          article.category.toUpperCase(),
+                          _translateNewsCategory(article.category).toUpperCase(),
                           style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w800,
@@ -516,7 +574,10 @@ class _SumbarNewsDetailScreenState extends State<SumbarNewsDetailScreen> {
                         ),
                       ),
                       Text(
-                        '$timeLabel • $readMinutes mnt baca',
+                        AppLocale.tr(
+                          '$timeLabel • $readMinutes mnt baca',
+                          '$timeLabel • $readMinutes min read',
+                        ),
                         style: const TextStyle(
                           fontSize: 11.5,
                           fontWeight: FontWeight.w600,
@@ -623,7 +684,10 @@ class _SumbarNewsDetailScreenState extends State<SumbarNewsDetailScreen> {
               padding: const EdgeInsets.fromLTRB(18, 7, 18, 0),
               child: Text(
                 _fetchedCaption ??
-                    'Dokumentasi kawasan $regionLabel • Sumber: $portalLabel',
+                    AppLocale.tr(
+                      'Dokumentasi kawasan $regionLabel • Sumber: $portalLabel',
+                      'Documentation of $regionLabel • Source: $portalLabel',
+                    ),
                 style: const TextStyle(
                   fontSize: 11.5,
                   fontStyle: FontStyle.italic,
@@ -655,9 +719,9 @@ class _SumbarNewsDetailScreenState extends State<SumbarNewsDetailScreen> {
                         color: AppColors.creamSubtle,
                         borderRadius: BorderRadius.circular(10),
                       ),
-                      child: const Row(
+                      child: Row(
                         children: [
-                          SizedBox(
+                          const SizedBox(
                             width: 14,
                             height: 14,
                             child: CircularProgressIndicator(
@@ -665,11 +729,14 @@ class _SumbarNewsDetailScreenState extends State<SumbarNewsDetailScreen> {
                               color: AppColors.forest,
                             ),
                           ),
-                          SizedBox(width: 9),
+                          const SizedBox(width: 9),
                           Expanded(
                             child: Text(
-                              'Memuat isi berita lengkap dari portal sumber...',
-                              style: TextStyle(
+                              AppLocale.tr(
+                                'Memuat isi berita lengkap dari portal sumber...',
+                                'Loading full article from source portal...',
+                              ),
+                              style: const TextStyle(
                                 fontSize: 11.5,
                                 fontWeight: FontWeight.w600,
                                 color: AppColors.forest,
@@ -724,7 +791,10 @@ class _SumbarNewsDetailScreenState extends State<SumbarNewsDetailScreen> {
                         const SizedBox(width: 6),
                         Expanded(
                           child: Text(
-                            'Sumber Resmi: $portalLabel',
+                            AppLocale.tr(
+                              'Sumber Resmi: $portalLabel',
+                              'Official Source: $portalLabel',
+                            ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
@@ -743,11 +813,14 @@ class _SumbarNewsDetailScreenState extends State<SumbarNewsDetailScreen> {
                       child: ElevatedButton.icon(
                         onPressed: _openOriginalArticle,
                         icon: const Icon(Icons.open_in_new_rounded, size: 17),
-                        label: const Text(
-                          'Baca Artikel Lengkap di Portal Asli',
+                        label: Text(
+                          AppLocale.tr(
+                            'Baca Artikel Lengkap di Portal Asli',
+                            'Read Full Article on Original Portal',
+                          ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
+                          style: const TextStyle(
                             fontSize: 12.5,
                             fontWeight: FontWeight.w800,
                           ),
@@ -776,9 +849,9 @@ class _SumbarNewsDetailScreenState extends State<SumbarNewsDetailScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
-                      'Berita Terkait Lainnya',
-                      style: TextStyle(
+                    Text(
+                      AppLocale.tr('Berita Terkait Lainnya', 'Related News'),
+                      style: const TextStyle(
                         fontSize: 15.5,
                         fontWeight: FontWeight.w800,
                         color: AppColors.ink,

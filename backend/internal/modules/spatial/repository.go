@@ -288,18 +288,26 @@ func (r *inMemoryRepository) ListEmergencyContacts(corridorFilter string) []mode
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
-	q := strings.ToUpper(strings.TrimSpace(corridorFilter))
-	if q == "" {
-		return r.emergencyContacts
+	trimmed := strings.TrimSpace(corridorFilter)
+	includeInactive := strings.EqualFold(trimmed, "__include_inactive__")
+	q := strings.ToUpper(trimmed)
+	if includeInactive {
+		q = ""
 	}
 
 	var results []models.EmergencyContact
 	for _, c := range r.emergencyContacts {
-		if strings.Contains(strings.ToUpper(c.CorridorCode), q) ||
-			strings.Contains(strings.ToUpper(c.City), q) ||
-			strings.Contains(strings.ToUpper(c.AgencyType), q) {
-			results = append(results, c)
+		if !includeInactive && !c.IsActive {
+			continue
 		}
+		if q != "" {
+			if !strings.Contains(strings.ToUpper(c.CorridorCode), q) &&
+				!strings.Contains(strings.ToUpper(c.City), q) &&
+				!strings.Contains(strings.ToUpper(c.AgencyType), q) {
+				continue
+			}
+		}
+		results = append(results, c)
 	}
 	return results
 }
@@ -390,7 +398,6 @@ func (r *inMemoryRepository) UpsertEmergencyContact(contact models.EmergencyCont
 	if contact.ID == "" {
 		contact.ID = fmt.Sprintf("emg-%03d", len(r.emergencyContacts)+1)
 	}
-	contact.IsActive = true
 	for i, existing := range r.emergencyContacts {
 		if strings.EqualFold(existing.ID, contact.ID) {
 			r.emergencyContacts[i] = contact

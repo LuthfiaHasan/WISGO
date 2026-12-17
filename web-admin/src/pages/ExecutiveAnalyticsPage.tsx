@@ -332,8 +332,8 @@ export const ExecutiveAnalyticsPage: React.FC<ExecutiveAnalyticsPageProps> = ({
         setLiveOpenTrips(tripsRes.trips);
         setLiveTransactions(paymentsRes.payments);
         setLiveClosureReports(closuresRes.reports);
-        setLiveHazards(hazardsRes);
-        setLiveSosSignals(sosRes);
+        setLiveHazards(hazardsRes.hazards);
+        setLiveSosSignals(sosRes.signals);
         setLiveVisitorOrigins(originsRes.data);
         setLiveChallenges(challengesRes);
         setLiveClaims(claimsRes);

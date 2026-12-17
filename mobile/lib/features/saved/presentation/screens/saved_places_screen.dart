@@ -13885,14 +13885,17 @@ class _Explore360AndDenahSheetState extends State<_Explore360AndDenahSheet> {
                         ),
                       ],
                     ),
-                    child: const Row(
+                    child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(Icons.flash_on_rounded, size: 16, color: AppColors.cream),
-                        SizedBox(width: 6),
+                        const Icon(Icons.local_offer_outlined, size: 15, color: AppColors.cream),
+                        const SizedBox(width: 6),
                         Text(
-                          'Pesan Layanan Cepat',
-                          style: TextStyle(
+                          AppLocale.tr(
+                            'Katalog Mitra (Segera Hadir)',
+                            'Partner Catalog (Coming Soon)',
+                          ),
+                          style: const TextStyle(
                             fontSize: 11.5,
                             fontWeight: FontWeight.w800,
                             color: AppColors.cream,

@@ -18,137 +18,323 @@ import {
   SosNewsRepo,
   SosSignalsRepo,
 } from '../dbRepository';
+import { logSafeError } from '../../utils/safeErrorLogger';
 import { apiClient, extractApiErrorMessage } from './client';
+
+export interface SosTicketsFetchResult {
+  signals: SosSignal[];
+  online: boolean;
+  errorMessage?: string;
+}
+
+export interface SosTicketsMutationResult {
+  signals: SosSignal[];
+  syncedRemote: boolean;
+  errorMessage?: string;
+}
+
+export interface HazardAlertsFetchResult {
+  hazards: HazardAlert[];
+  online: boolean;
+  errorMessage?: string;
+}
+
+export interface HazardAlertsMutationResult {
+  hazards: HazardAlert[];
+  syncedRemote: boolean;
+  errorMessage?: string;
+}
+
+export interface EmergencyContactsFetchResult {
+  contacts: EmergencyContact[];
+  online: boolean;
+  errorMessage?: string;
+}
+
+export interface EmergencyContactsMutationResult {
+  contacts: EmergencyContact[];
+  syncedRemote: boolean;
+  errorMessage?: string;
+}
+
+function normalizeRemoteContact(
+  remote: EmergencyContact & { city?: string },
+  existingById: Map<string, EmergencyContact>
+): EmergencyContact {
+  const prev = existingById.get(remote.id);
+  return {
+    ...(prev || {}),
+    ...remote,
+    city_regency: remote.city_regency || remote.city || prev?.city_regency || 'Sumatera Barat',
+    whatsapp_number:
+      remote.whatsapp_number !== undefined
+        ? remote.whatsapp_number
+        : prev?.whatsapp_number ?? null,
+    is_24_hours: remote.is_24_hours ?? prev?.is_24_hours ?? true,
+    is_active: remote.is_active ?? true,
+  };
+}
 
 // ============================================================================
 // 3. PUSAT KOMANDO: SOS, JALUR EKSTREM & KONTAK DARURAT DIRECT CALL
 // ============================================================================
-export async function fetchSosTickets(): Promise<SosSignal[]> {
+export async function fetchSosTickets(): Promise<SosTicketsFetchResult> {
   try {
-    const res = await apiClient.get('/admin/sos');
+    const res = await apiClient.get('/admin/sos', { timeout: 8000 });
     const remoteSignals = res.data?.sos_signals as SosSignal[] | undefined;
-    if (res.status >= 200 && res.status < 300 && Array.isArray(remoteSignals) && remoteSignals.length > 0) {
-      let merged = SosSignalsRepo.getAll();
-      for (const sig of remoteSignals) {
-        if (sig && sig.id) {
-          merged = SosSignalsRepo.save(sig);
-        }
-      }
-      return merged;
+    if (res.status >= 200 && res.status < 300 && Array.isArray(remoteSignals)) {
+      const validSignals = remoteSignals.filter((sig) => Boolean(sig && sig.id));
+      const replaced = SosSignalsRepo.replaceAll(validSignals);
+      return { signals: replaced, online: true };
     }
-  } catch {
-    // Fallback localStorage V3 aktif
+    return {
+      signals: SosSignalsRepo.getAll(),
+      online: false,
+      errorMessage: `Server mengembalikan status HTTP ${res.status}.`,
+    };
+  } catch (err) {
+    logSafeError('sos.fetchSosTickets', err);
+    return {
+      signals: SosSignalsRepo.getAll(),
+      online: false,
+      errorMessage: extractApiErrorMessage(err, 'Gagal memuat antrean sinyal SOS dari server.'),
+    };
   }
-  return SosSignalsRepo.getAll();
 }
 
 export async function updateSosTicketStatus(
   ticketId: string,
   status: SosStatus,
   sarUnitAssigned?: string
-): Promise<SosSignal[]> {
+): Promise<SosTicketsMutationResult> {
   const existing = SosSignalsRepo.getAll().find((s) => s.id === ticketId);
-  if (!existing) return SosSignalsRepo.getAll();
-  const updated = SosSignalsRepo.save({
-    ...existing,
-    status,
-    sar_unit_assigned: sarUnitAssigned || existing.sar_unit_assigned,
-  });
-  try {
-    await apiClient.put(`/sos/tickets/${ticketId}/status`, { status, sar_unit_assigned: sarUnitAssigned });
-  } catch {
-    // local cache active
+  if (!existing) {
+    return {
+      signals: SosSignalsRepo.getAll(),
+      syncedRemote: false,
+      errorMessage: 'Tiket SOS tidak ditemukan.',
+    };
   }
-  return updated;
+
+  try {
+    const res = await apiClient.put(
+      `/sos/tickets/${encodeURIComponent(ticketId)}/status`,
+      {
+        status,
+        sar_unit_assigned: sarUnitAssigned,
+      },
+      { timeout: 8000 }
+    );
+    if (res.status >= 200 && res.status < 300) {
+      const remoteSignal = res.data?.sos_signal as Partial<SosSignal> | undefined;
+      const updated = SosSignalsRepo.save({
+        ...existing,
+        ...(remoteSignal || {}),
+        status,
+        sar_unit_assigned: sarUnitAssigned || existing.sar_unit_assigned,
+      });
+      return { signals: updated, syncedRemote: true };
+    }
+    return {
+      signals: SosSignalsRepo.getAll(),
+      syncedRemote: false,
+      errorMessage: `Server mengembalikan status HTTP ${res.status}.`,
+    };
+  } catch (err) {
+    logSafeError('sos.updateSosTicketStatus', err);
+    return {
+      signals: SosSignalsRepo.getAll(),
+      syncedRemote: false,
+      errorMessage: extractApiErrorMessage(
+        err,
+        'Gagal memperbarui status tiket SOS di server. Perubahan dibatalkan.'
+      ),
+    };
+  }
 }
 
-export async function fetchHazardAlerts(): Promise<HazardAlert[]> {
+export async function fetchHazardAlerts(): Promise<HazardAlertsFetchResult> {
   try {
-    const res = await apiClient.get('/spatial/hazards');
+    const res = await apiClient.get('/spatial/hazards', { timeout: 8000 });
     const remoteHazards = res.data?.hazards as HazardAlert[] | undefined;
-    if (res.status >= 200 && res.status < 300 && Array.isArray(remoteHazards) && remoteHazards.length > 0) {
-      let merged = HazardAlertsRepo.getAll();
-      for (const hz of remoteHazards) {
-        if (hz && hz.id) {
-          merged = HazardAlertsRepo.save(hz);
-        }
-      }
-      return merged;
+    if (res.status >= 200 && res.status < 300 && Array.isArray(remoteHazards)) {
+      const validHazards = remoteHazards.filter((hz) => Boolean(hz && hz.id));
+      const replaced = HazardAlertsRepo.replaceAll(validHazards);
+      return { hazards: replaced, online: true };
     }
-  } catch {
-    // Fallback localStorage V3 aktif
+    return {
+      hazards: HazardAlertsRepo.getAll(),
+      online: false,
+      errorMessage: `Server mengembalikan status HTTP ${res.status}.`,
+    };
+  } catch (err) {
+    logSafeError('sos.fetchHazardAlerts', err);
+    return {
+      hazards: HazardAlertsRepo.getAll(),
+      online: false,
+      errorMessage: extractApiErrorMessage(err, 'Gagal memuat status jalur rawan dari server.'),
+    };
   }
-  return HazardAlertsRepo.getAll();
 }
 
 export async function updateHazardAlert(
   alertId: string,
   severity: HazardSeverity,
   message: string,
-  detourRoute: string
-): Promise<HazardAlert[]> {
-  const existing = HazardAlertsRepo.getAll().find((h) => h.id === alertId);
-  if (!existing) return HazardAlertsRepo.getAll();
-  const updated = HazardAlertsRepo.save({
-    ...existing,
-    severity,
-    message,
-    detour_route: detourRoute,
-  });
-  try {
-    await apiClient.put(`/hazards/${alertId}`, { severity, message, detour_route: detourRoute });
-  } catch {
-    // local cache active
+  detourRoute: string,
+  corridorCode?: string
+): Promise<HazardAlertsMutationResult> {
+  const existing = HazardAlertsRepo.getAll().find(
+    (h) => h.id === alertId || (corridorCode && h.corridor_code === corridorCode)
+  );
+  if (!existing) {
+    return {
+      hazards: HazardAlertsRepo.getAll(),
+      syncedRemote: false,
+      errorMessage: 'Data koridor jalur rawan tidak ditemukan.',
+    };
   }
-  return updated;
+
+  const targetIdentifier = corridorCode || existing.corridor_code || alertId;
+  try {
+    const res = await apiClient.put(
+      `/hazards/${encodeURIComponent(targetIdentifier)}`,
+      {
+        corridor_code: targetIdentifier,
+        severity,
+        message,
+        detour_route: detourRoute,
+      },
+      { timeout: 8000 }
+    );
+    if (res.status >= 200 && res.status < 300) {
+      const remoteHazard = res.data?.hazard_alert as Partial<HazardAlert> | undefined;
+      const updated = HazardAlertsRepo.save({
+        ...existing,
+        ...(remoteHazard || {}),
+        severity,
+        message,
+        detour_route: detourRoute,
+      });
+      return { hazards: updated, syncedRemote: true };
+    }
+    return {
+      hazards: HazardAlertsRepo.getAll(),
+      syncedRemote: false,
+      errorMessage: `Server mengembalikan status HTTP ${res.status}.`,
+    };
+  } catch (err) {
+    logSafeError('sos.updateHazardAlert', err);
+    return {
+      hazards: HazardAlertsRepo.getAll(),
+      syncedRemote: false,
+      errorMessage: extractApiErrorMessage(
+        err,
+        'Gagal memperbarui status jalur rawan di server. Perubahan dibatalkan.'
+      ),
+    };
+  }
 }
 
-export async function fetchEmergencyContacts(): Promise<EmergencyContact[]> {
+export async function fetchEmergencyContacts(): Promise<EmergencyContactsFetchResult> {
   try {
-    const res = await apiClient.get('/spatial/emergency-contacts');
+    const res = await apiClient.get('/spatial/emergency-contacts', {
+      params: { include_inactive: true },
+      timeout: 8000,
+    });
     const remoteContacts = res.data?.contacts as Array<EmergencyContact & { city?: string }> | undefined;
-    if (res.status >= 200 && res.status < 300 && Array.isArray(remoteContacts) && remoteContacts.length > 0) {
-      let merged = EmergencyContactsRepo.getAll();
-      for (const c of remoteContacts) {
-        if (c && c.id) {
-          merged = EmergencyContactsRepo.save({
-            ...c,
-            city_regency: c.city_regency || c.city || 'Sumatera Barat',
-            is_24_hours: c.is_24_hours ?? true,
-          });
-        }
-      }
-      return merged;
+    if (res.status >= 200 && res.status < 300 && Array.isArray(remoteContacts)) {
+      const existingById = new Map(EmergencyContactsRepo.getAll().map((c) => [c.id, c]));
+      const normalized = remoteContacts
+        .filter((c) => Boolean(c && c.id))
+        .map((c) => normalizeRemoteContact(c, existingById));
+      const replaced = EmergencyContactsRepo.replaceAll(normalized);
+      return { contacts: replaced, online: true };
     }
-  } catch {
-    // Fallback localStorage V3 aktif
+    return {
+      contacts: EmergencyContactsRepo.getAll(),
+      online: false,
+      errorMessage: `Server mengembalikan status HTTP ${res.status}.`,
+    };
+  } catch (err) {
+    logSafeError('sos.fetchEmergencyContacts', err);
+    return {
+      contacts: EmergencyContactsRepo.getAll(),
+      online: false,
+      errorMessage: extractApiErrorMessage(err, 'Gagal memuat daftar kontak darurat dari server.'),
+    };
   }
-  return EmergencyContactsRepo.getAll();
 }
 
 export async function saveEmergencyContact(
   contact: EmergencyContact
-): Promise<EmergencyContact[]> {
-  const updated = EmergencyContactsRepo.save(contact);
+): Promise<EmergencyContactsMutationResult> {
   try {
-    await apiClient.post('/spatial/emergency-contacts', {
-      ...contact,
-      city: contact.city_regency,
-    });
-  } catch {
-    // Fallback localStorage V3 aktif
+    const res = await apiClient.post(
+      '/spatial/emergency-contacts',
+      {
+        ...contact,
+        city: contact.city_regency,
+        is_active: contact.is_active,
+      },
+      { timeout: 8000 }
+    );
+    if (res.status >= 200 && res.status < 300) {
+      const remoteSaved = res.data?.contact as (EmergencyContact & { city?: string }) | undefined;
+      const mergedContact: EmergencyContact = {
+        ...contact,
+        ...(remoteSaved || {}),
+        city_regency: remoteSaved?.city_regency || remoteSaved?.city || contact.city_regency,
+        is_active: remoteSaved?.is_active ?? contact.is_active,
+      };
+      const updated = EmergencyContactsRepo.save(mergedContact);
+      return { contacts: updated, syncedRemote: true };
+    }
+    return {
+      contacts: EmergencyContactsRepo.getAll(),
+      syncedRemote: false,
+      errorMessage: `Server mengembalikan status HTTP ${res.status}.`,
+    };
+  } catch (err) {
+    logSafeError('sos.saveEmergencyContact', err);
+    return {
+      contacts: EmergencyContactsRepo.getAll(),
+      syncedRemote: false,
+      errorMessage: extractApiErrorMessage(
+        err,
+        'Gagal menyimpan kontak darurat ke server. Pastikan koneksi dan sesi admin aktif.'
+      ),
+    };
   }
-  return updated;
 }
 
-export async function deleteEmergencyContact(id: string): Promise<EmergencyContact[]> {
-  const updated = EmergencyContactsRepo.delete(id);
+export async function deleteEmergencyContact(
+  id: string
+): Promise<EmergencyContactsMutationResult> {
   try {
-    await apiClient.delete(`/spatial/emergency-contacts/${encodeURIComponent(id)}`);
-  } catch {
-    // Fallback localStorage V3 aktif
+    const res = await apiClient.delete(`/spatial/emergency-contacts/${encodeURIComponent(id)}`, {
+      timeout: 8000,
+    });
+    if (res.status >= 200 && res.status < 300) {
+      const updated = EmergencyContactsRepo.delete(id);
+      return { contacts: updated, syncedRemote: true };
+    }
+    return {
+      contacts: EmergencyContactsRepo.getAll(),
+      syncedRemote: false,
+      errorMessage: `Server mengembalikan status HTTP ${res.status}.`,
+    };
+  } catch (err) {
+    logSafeError('sos.deleteEmergencyContact', err);
+    return {
+      contacts: EmergencyContactsRepo.getAll(),
+      syncedRemote: false,
+      errorMessage: extractApiErrorMessage(
+        err,
+        'Gagal menghapus kontak darurat di server. Perubahan dibatalkan.'
+      ),
+    };
   }
-  return updated;
 }
 
 // ============================================================================
@@ -158,53 +344,88 @@ export async function fetchSosNewsWithBridge(refreshLivePortals = false): Promis
   news: SosNewsItem[];
   online: boolean;
   liveFetchedCount: number;
+  errorMessage?: string;
 }> {
   try {
     const res = refreshLivePortals
-      ? await apiClient.post('/spatial/news/sync-portals')
-      : await apiClient.get('/spatial/news?include_archived=true');
+      ? await apiClient.post('/spatial/news/sync-portals', undefined, { timeout: 15000 })
+      : await apiClient.get('/spatial/news?include_archived=true', { timeout: 8000 });
     const remoteNews = res.data?.news as SosNewsItem[] | undefined;
-    if (res.status >= 200 && res.status < 300 && Array.isArray(remoteNews) && remoteNews.length > 0) {
-      let merged = SosNewsRepo.getAll();
-      for (const item of remoteNews) {
-        merged = SosNewsRepo.save(item);
-      }
+    if (res.status >= 200 && res.status < 300 && Array.isArray(remoteNews)) {
+      const validNews = remoteNews.filter((item) => Boolean(item && item.id));
+      const replaced = SosNewsRepo.replaceAll(validNews);
       return {
-        news: merged,
+        news: replaced,
         online: true,
-        liveFetchedCount: Number(res.data?.live_rss_fetched ?? remoteNews.length),
+        liveFetchedCount: Number(res.data?.live_rss_fetched ?? validNews.length),
       };
     }
-  } catch {
-    // Fallback ke penyimpanan lokal V3
+    return {
+      news: SosNewsRepo.getAll(),
+      online: false,
+      liveFetchedCount: 0,
+      errorMessage: `Server mengembalikan status HTTP ${res.status}.`,
+    };
+  } catch (err) {
+    logSafeError('sos.fetchSosNewsWithBridge', err);
+    return {
+      news: SosNewsRepo.getAll(),
+      online: false,
+      liveFetchedCount: 0,
+      errorMessage: extractApiErrorMessage(err, 'Gagal memuat berita dari server.'),
+    };
   }
-  return { news: SosNewsRepo.getAll(), online: false, liveFetchedCount: 0 };
 }
 
 export async function saveSosNewsWithBridge(
   item: SosNewsItem
-): Promise<{ news: SosNewsItem[]; syncedRemote: boolean }> {
-  const updated = SosNewsRepo.save(item);
+): Promise<{ news: SosNewsItem[]; syncedRemote: boolean; errorMessage?: string }> {
   try {
-    const res = await apiClient.post('/spatial/news', item);
-    return { news: updated, syncedRemote: res.status >= 200 && res.status < 300 };
-  } catch {
-    return { news: updated, syncedRemote: false };
+    const res = await apiClient.post('/spatial/news', item, { timeout: 8000 });
+    if (res.status >= 200 && res.status < 300) {
+      const updated = SosNewsRepo.save(item);
+      return { news: updated, syncedRemote: true };
+    }
+    return {
+      news: SosNewsRepo.getAll(),
+      syncedRemote: false,
+      errorMessage: `Server mengembalikan status HTTP ${res.status}.`,
+    };
+  } catch (err) {
+    logSafeError('sos.saveSosNewsWithBridge', err);
+    return {
+      news: SosNewsRepo.getAll(),
+      syncedRemote: false,
+      errorMessage: extractApiErrorMessage(err, 'Gagal menyimpan berita ke server.'),
+    };
   }
 }
 
 export async function deleteSosNewsWithBridge(
   id: string
-): Promise<{ news: SosNewsItem[]; syncedRemote: boolean }> {
-  const updated = SosNewsRepo.delete(id);
+): Promise<{ news: SosNewsItem[]; syncedRemote: boolean; errorMessage?: string }> {
   try {
-    const res = await apiClient.delete(`/spatial/news/${encodeURIComponent(id)}`);
-    return { news: updated, syncedRemote: res.status >= 200 && res.status < 300 };
-  } catch {
-    return { news: updated, syncedRemote: false };
+    const res = await apiClient.delete(`/spatial/news/${encodeURIComponent(id)}`, {
+      timeout: 8000,
+    });
+    if (res.status >= 200 && res.status < 300) {
+      const updated = SosNewsRepo.delete(id);
+      return { news: updated, syncedRemote: true };
+    }
+    return {
+      news: SosNewsRepo.getAll(),
+      syncedRemote: false,
+      errorMessage: `Server mengembalikan status HTTP ${res.status}.`,
+    };
+  } catch (err) {
+    logSafeError('sos.deleteSosNewsWithBridge', err);
+    return {
+      news: SosNewsRepo.getAll(),
+      syncedRemote: false,
+      errorMessage: extractApiErrorMessage(err, 'Gagal menghapus berita di server.'),
+    };
   }
 }
-
 
 // ============================================================================
 // BMKG NOWCAST LIVE RSS (INFO CUACA DESTINASI — TANPA SIARAN), OFFLINE MAPS & SHARE HISTORY
@@ -247,8 +468,8 @@ export async function fetchBMKGNowcastAlertsWithBridge(
       const mapped = mapBMKGResponse(res.data as Record<string, unknown>, scope);
       return { data: mapped, online: true };
     }
-  } catch {
-    // Fallback offline saat endpoint BMKG backend tidak terjangkau
+  } catch (err) {
+    logSafeError('sos.fetchBMKGNowcastAlertsWithBridge', err);
   }
 
   return {
@@ -273,7 +494,6 @@ export async function fetchBMKGNowcastAlertsWithBridge(
     online: false,
   };
 }
-
 export async function setBMKGEmergencyOverrideWithBridge(payload: {
   active: boolean;
   title?: string;
@@ -299,6 +519,7 @@ export async function setBMKGEmergencyOverrideWithBridge(payload: {
       };
     }
   } catch (err: unknown) {
+    logSafeError('sos.setBMKGEmergencyOverrideWithBridge', err);
     return {
       data: null,
       syncedRemote: false,
@@ -314,4 +535,3 @@ export async function setBMKGEmergencyOverrideWithBridge(payload: {
     message: 'Server tidak mengembalikan respons valid untuk mode darurat BMKG.',
   };
 }
-

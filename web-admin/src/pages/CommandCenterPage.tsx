@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Battery,
@@ -42,6 +42,7 @@ import { SosNewsSubTab } from '../components/SosNewsSubTab';
 import { StatusBadge, TabCountBadge } from '../components/ui/StatusBadge';
 import { buildGoogleMapsUrl } from '../utils/formatters';
 import { useTabUnreadCount } from '../utils/tabUnread';
+import { sanitizeMultilineText, sanitizePlainText } from '../utils/inputSecurity';
 
 interface CommandCenterPageProps {
   showToast: (message: string, type?: 'success' | 'info' | 'warning' | 'error') => void;
@@ -68,12 +69,11 @@ export const CommandCenterPage: React.FC<CommandCenterPageProps> = ({
   const [hazardSeverity, setHazardSeverity] = useState<HazardSeverity>('Normal');
   const [hazardMessage, setHazardMessage] = useState('');
   const [hazardDetour, setHazardDetour] = useState('');
+  const [isRefreshingLive, setIsRefreshingLive] = useState(false);
+  const [isSavingAction, setIsSavingAction] = useState(false);
 
   const [bmkgData, setBmkgData] = useState<BMKGNowcastResponse | null>(null);
   const [bmkgOnline, setBmkgOnline] = useState<boolean>(false);
-  const [syncingCommand, setSyncingCommand] = useState<boolean>(false);
-  const [savingSos, setSavingSos] = useState<boolean>(false);
-  const [savingHazard, setSavingHazard] = useState<boolean>(false);
   const [showBmkgOverrideModal, setShowBmkgOverrideModal] = useState<boolean>(false);
   const [bmkgTitle, setBmkgTitle] = useState(
     'Peringatan Dini Cuaca Ekstrem & Galodo di Sumatera Barat'
@@ -86,41 +86,49 @@ export const CommandCenterPage: React.FC<CommandCenterPageProps> = ({
   );
   const [savingBmkgOverride, setSavingBmkgOverride] = useState<boolean>(false);
 
-  const syncSidebarBadge = useCallback(
-    (signals: SosSignal[], hazards: HazardAlert[]) => {
-      const activeSos = signals.filter((s) => s.status !== 'Evakuasi Selesai').length;
-      const activeHazards = hazards.filter(
-        (h) => h.severity === 'Siaga' || h.severity === 'Awas Tutup Total'
-      ).length;
-      onUpdateBadgeCount?.(activeSos, activeHazards);
-    },
-    [onUpdateBadgeCount]
-  );
+  const onUpdateBadgeCountRef = useRef(onUpdateBadgeCount);
+  onUpdateBadgeCountRef.current = onUpdateBadgeCount;
+
+  const syncSidebarBadge = useCallback((signals: SosSignal[], hazards: HazardAlert[]) => {
+    const activeSos = signals.filter((s) => s.status !== 'Evakuasi Selesai').length;
+    const activeHazards = hazards.filter(
+      (h) => h.severity === 'Siaga' || h.severity === 'Awas Tutup Total'
+    ).length;
+    onUpdateBadgeCountRef.current?.(activeSos, activeHazards);
+  }, []);
 
   const loadCommandCenterLive = useCallback(
-    async (forceRefreshBmkg = false, notify = false) => {
-      setSyncingCommand(true);
+    async (forceRefreshBmkg = false, notifyUser = false) => {
+      setIsRefreshingLive(true);
       try {
-        const [signals, hazards, bmkgRes] = await Promise.all([
+        const [sosRes, hazardRes, bmkgRes] = await Promise.all([
           fetchSosTickets(),
           fetchHazardAlerts(),
           fetchBMKGNowcastAlertsWithBridge('sumbar', forceRefreshBmkg),
         ]);
-        setSosSignals(signals);
-        setHazardAlerts(hazards);
+        setSosSignals(sosRes.signals);
+        setHazardAlerts(hazardRes.hazards);
         setBmkgData(bmkgRes.data);
         setBmkgOnline(bmkgRes.online);
-        syncSidebarBadge(signals, hazards);
-        if (notify) {
-          showToast(
-            bmkgRes.online
-              ? 'Data SOS, Jalur Rawan, dan BMKG Nowcast disinkronkan dari server.'
-              : 'Menampilkan data lokal (server sedang tidak terjangkau).',
-            bmkgRes.online ? 'success' : 'info'
-          );
+        syncSidebarBadge(sosRes.signals, hazardRes.hazards);
+
+        if (notifyUser) {
+          if (sosRes.online && hazardRes.online) {
+            showToast(
+              `Data Pusat Komando disinkronkan dari server (${sosRes.signals.length} tiket SOS, ${hazardRes.hazards.length} koridor).`,
+              'success'
+            );
+          } else {
+            showToast(
+              sosRes.errorMessage ||
+                hazardRes.errorMessage ||
+                'Server belum terjangkau — menampilkan cache lokal terakhir.',
+              'warning'
+            );
+          }
         }
       } finally {
-        setSyncingCommand(false);
+        setIsRefreshingLive(false);
       }
     },
     [showToast, syncSidebarBadge]
@@ -131,46 +139,65 @@ export const CommandCenterPage: React.FC<CommandCenterPageProps> = ({
   }, [loadCommandCenterLive]);
 
   const handleUpdateSosStatus = async () => {
-    if (!selectedSos || savingSos) return;
-    setSavingSos(true);
+    if (!selectedSos || isSavingAction) return;
+    setIsSavingAction(true);
     try {
-      const updated = await updateSosTicketStatus(
+      const cleanUnit =
+        sanitizePlainText(assignedSarUnit, 140) || selectedSos.sar_unit_assigned || '';
+      const res = await updateSosTicketStatus(
         selectedSos.id,
         selectedSosStatus,
-        assignedSarUnit.trim() || selectedSos.sar_unit_assigned
+        cleanUnit
       );
-      setSosSignals(updated);
+      if (!res.syncedRemote) {
+        showToast(
+          res.errorMessage || 'Gagal memperbarui status SOS ke server.',
+          'error'
+        );
+        return;
+      }
+      setSosSignals(res.signals);
       setSelectedSos(null);
-      syncSidebarBadge(updated, hazardAlerts);
+      syncSidebarBadge(res.signals, hazardAlerts);
       showToast(
-        `Log koordinasi SOS ${selectedSos.sos_code} diperbarui: ${selectedSosStatus}`,
+        `Log koordinasi SOS ${selectedSos.sos_code} diperbarui di server: ${selectedSosStatus}`,
         'success'
       );
     } finally {
-      setSavingSos(false);
+      setIsSavingAction(false);
     }
   };
 
   const handleSaveHazardAlert = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedHazard || savingHazard) return;
-    setSavingHazard(true);
+    if (!selectedHazard || isSavingAction) return;
+    setIsSavingAction(true);
     try {
-      const updated = await updateHazardAlert(
+      const cleanMsg = sanitizeMultilineText(hazardMessage, 600);
+      const cleanDetour = sanitizePlainText(hazardDetour, 280);
+      const res = await updateHazardAlert(
         selectedHazard.id,
         hazardSeverity,
-        hazardMessage.trim(),
-        hazardDetour.trim()
+        cleanMsg,
+        cleanDetour,
+        selectedHazard.corridor_code
       );
-      setHazardAlerts(updated);
+      if (!res.syncedRemote) {
+        showToast(
+          res.errorMessage || 'Gagal memperbarui status koridor ke server.',
+          'error'
+        );
+        return;
+      }
+      setHazardAlerts(res.hazards);
       setSelectedHazard(null);
-      syncSidebarBadge(sosSignals, updated);
+      syncSidebarBadge(sosSignals, res.hazards);
       showToast(
-        `Status koridor "${selectedHazard.location}" diperbarui: ${hazardSeverity}`,
+        `Status koridor "${selectedHazard.location}" diperbarui di server: ${hazardSeverity}`,
         'success'
       );
     } finally {
-      setSavingHazard(false);
+      setIsSavingAction(false);
     }
   };
 
@@ -232,17 +259,17 @@ export const CommandCenterPage: React.FC<CommandCenterPageProps> = ({
         <div className="flex items-center gap-2 shrink-0 flex-wrap">
           <button
             type="button"
+            disabled={isRefreshingLive}
             onClick={() => void loadCommandCenterLive(true, true)}
-            disabled={syncingCommand}
-            className="h-9 px-3 rounded-xl bg-white border border-[#234B24]/15 text-xs font-bold text-[#234B24] hover:bg-[#F6F3EC] inline-flex items-center gap-1.5 shadow-xs transition-colors disabled:opacity-60"
+            className="h-9 px-3 rounded-xl bg-white hover:bg-[#F6F3EC] disabled:opacity-60 border border-[#234B24]/15 text-[#234B24] text-xs font-bold inline-flex items-center gap-1.5 shadow-xs transition-colors"
           >
             <RefreshCw
-              className={`w-3.5 h-3.5 ${syncingCommand ? 'animate-spin' : ''}`}
+              className={`w-3.5 h-3.5 ${isRefreshingLive ? 'animate-spin' : ''}`}
               aria-hidden="true"
             />
-            <span>{syncingCommand ? 'Menyinkronkan…' : 'Sinkron Server'}</span>
+            <span>{isRefreshingLive ? 'Menyinkronkan…' : 'Sinkron Server'}</span>
           </button>
-          <div className="flex items-center gap-2 text-xs font-semibold text-[#234B24] bg-white px-3 py-1.5 rounded-xl border border-[#234B24]/10 shadow-xs">
+          <div className="flex items-center gap-2 text-xs font-semibold text-[#234B24] bg-white px-3 py-1.5 rounded-xl border border-[#234B24]/10 shadow-xs shrink-0">
             <span className="w-2 h-2 rounded-full bg-[#1E9E5A] animate-pulse" aria-hidden="true" />
             <span>Siaga 24/7 · Polisi, Satpol PP &amp; BPBD</span>
           </div>
@@ -675,11 +702,11 @@ export const CommandCenterPage: React.FC<CommandCenterPageProps> = ({
               </button>
               <button
                 type="button"
-                disabled={savingSos}
+                disabled={isSavingAction}
                 onClick={() => void handleUpdateSosStatus()}
-                className="px-5 py-2 rounded-xl bg-[#234B24] text-white text-xs font-bold disabled:opacity-60"
+                className="px-5 py-2 rounded-xl bg-[#234B24] disabled:opacity-60 text-white text-xs font-bold"
               >
-                {savingSos ? 'Menyimpan...' : 'Simpan'}
+                {isSavingAction ? 'Menyimpan...' : 'Simpan'}
               </button>
             </div>
           </div>
@@ -744,10 +771,10 @@ export const CommandCenterPage: React.FC<CommandCenterPageProps> = ({
               </button>
               <button
                 type="submit"
-                disabled={savingHazard}
-                className="px-5 py-2 rounded-xl bg-[#234B24] text-white text-xs font-bold disabled:opacity-60"
+                disabled={isSavingAction}
+                className="px-5 py-2 rounded-xl bg-[#234B24] disabled:opacity-60 text-white text-xs font-bold"
               >
-                {savingHazard ? 'Menyimpan...' : 'Simpan Status'}
+                {isSavingAction ? 'Menyimpan...' : 'Simpan Status'}
               </button>
             </div>
           </form>

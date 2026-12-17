@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:rancakin_mobile/core/localization/app_locale.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/auth_guard_dialog.dart';
 import '../../../../core/widgets/wisgo_destination_image.dart';
@@ -36,6 +37,45 @@ class _FairPriceBarometerTableState extends State<FairPriceBarometerTable> {
     {'key': 'PARKIR', 'title': '2. Retribusi Parkir Resmi Kendaraan'},
     {'key': 'FASILITAS', 'title': '3. Sewa Fasilitas, Pemandu & Lokal'},
   ];
+
+  String _groupTitle(String key, String fallbackIdTitle) {
+    switch (key) {
+      case 'TIKET':
+        return AppLocale.tr(
+          '1. Tiket Masuk & Retribusi Kawasan',
+          '1. Entrance Tickets & Area Levies',
+        );
+      case 'PARKIR':
+        return AppLocale.tr(
+          '2. Retribusi Parkir Resmi Kendaraan',
+          '2. Official Vehicle Parking Fees',
+        );
+      case 'FASILITAS':
+        return AppLocale.tr(
+          '3. Sewa Fasilitas, Pemandu & Lokal',
+          '3. Facilities, Guide & Local Rentals',
+        );
+      default:
+        return fallbackIdTitle;
+    }
+  }
+
+  String _tariffTypeLabel(String type) {
+    switch (type) {
+      case 'Tiket Masuk':
+        return AppLocale.tr('Tiket Masuk', 'Entrance Ticket');
+      case 'Parkir Motor':
+        return AppLocale.tr('Parkir Motor', 'Motorcycle Parking');
+      case 'Parkir Mobil':
+        return AppLocale.tr('Parkir Mobil', 'Car Parking');
+      case 'Pemandu / Fasilitas':
+        return AppLocale.tr('Pemandu / Fasilitas', 'Guide / Facility');
+      case 'Lainnya':
+        return AppLocale.tr('Lainnya', 'Other');
+      default:
+        return type;
+    }
+  }
 
 
 
@@ -133,7 +173,7 @@ class _FairPriceBarometerTableState extends State<FairPriceBarometerTable> {
                               borderRadius: BorderRadius.circular(6),
                             ),
                             child: Text(
-                              dest.natureType,
+                              AppLocale.translateCategory(dest.natureType),
                               style: const TextStyle(
                                 fontSize: 11,
                                 fontWeight: FontWeight.w700,
@@ -185,7 +225,10 @@ class _FairPriceBarometerTableState extends State<FairPriceBarometerTable> {
                   ),
                 ),
                 child: Text(
-                  'Akses & Medan: ${dest.terrainNote}',
+                  AppLocale.tr(
+                    'Akses & Medan: ${dest.terrainNote}',
+                    'Access & Terrain: ${dest.terrainNote}',
+                  ),
                   style: const TextStyle(
                     fontSize: 11,
                     height: 1.4,
@@ -242,7 +285,8 @@ class _FairPriceBarometerTableState extends State<FairPriceBarometerTable> {
                       children: [
                         Expanded(
                           child: Text(
-                            group['title']!.toUpperCase(),
+                            _groupTitle(group['key']!, group['title']!)
+                                .toUpperCase(),
                             style: const TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.w800,
@@ -251,9 +295,9 @@ class _FairPriceBarometerTableState extends State<FairPriceBarometerTable> {
                             ),
                           ),
                         ),
-                        const Text(
-                          'Susunan Vertikal',
-                          style: TextStyle(
+                        Text(
+                          AppLocale.tr('Susunan Vertikal', 'Vertical View'),
+                          style: const TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w600,
                             color: AppColors.muted,
@@ -315,7 +359,10 @@ class _FairPriceBarometerTableState extends State<FairPriceBarometerTable> {
                                         ),
                                       ),
                                       child: Text(
-                                        'Acuan: ${r.type} • Maks Wajar ${r.fairMax}',
+                                        AppLocale.tr(
+                                          'Acuan: ${r.type} • Maks Wajar ${r.fairMax}',
+                                          'Ref: ${r.type} • Fair Max ${r.fairMax}',
+                                        ),
                                         style: const TextStyle(
                                           fontSize: 11,
                                           fontWeight: FontWeight.w700,
@@ -330,9 +377,9 @@ class _FairPriceBarometerTableState extends State<FairPriceBarometerTable> {
                             Column(
                               crossAxisAlignment: CrossAxisAlignment.end,
                               children: [
-                                const Text(
-                                  'TARIF RESMI',
-                                  style: TextStyle(
+                                Text(
+                                  AppLocale.tr('TARIF RESMI', 'OFFICIAL RATE'),
+                                  style: const TextStyle(
                                     fontSize: 11,
                                     fontWeight: FontWeight.w700,
                                     letterSpacing: 0.4,
@@ -374,18 +421,24 @@ class _FairPriceBarometerTableState extends State<FairPriceBarometerTable> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
-                'Diminta Bayar Melebihi Standar Tarif Perda?',
-                style: TextStyle(
+              Text(
+                AppLocale.tr(
+                  'Diminta Bayar Melebihi Standar Tarif Perda?',
+                  'Charged Above Official Regional Rates?',
+                ),
+                style: const TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w800,
                   color: AppColors.ink,
                 ),
               ),
               const SizedBox(height: 4),
-              const Text(
-                'Laporkan pungutan liar atau tarif parkir tidak wajar beserta titik lokasi ke pos pengawasan Dinas Pariwisata & Dishub.',
-                style: TextStyle(
+              Text(
+                AppLocale.tr(
+                  'Laporkan pungutan liar atau tarif parkir tidak wajar beserta titik lokasi ke pos pengawasan Dinas Pariwisata & Dishub.',
+                  'Report illegal fees or unfair parking charges with GPS location to the Tourism & Transport monitoring post.',
+                ),
+                style: const TextStyle(
                   fontSize: 11.5,
                   height: 1.4,
                   color: AppColors.muted,
@@ -405,9 +458,12 @@ class _FairPriceBarometerTableState extends State<FairPriceBarometerTable> {
                       borderRadius: BorderRadius.circular(12),
                     ),
                   ),
-                  child: const Text(
-                    'Laporkan Ketidaksesuaian Tarif di Lokasi',
-                    style: TextStyle(
+                  child: Text(
+                    AppLocale.tr(
+                      'Laporkan Ketidaksesuaian Tarif di Lokasi',
+                      'Report On-Site Tariff Discrepancy',
+                    ),
+                    style: const TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w700,
                     ),
@@ -428,10 +484,15 @@ class _FairPriceBarometerTableState extends State<FairPriceBarometerTable> {
     if (AuthSession.instance.isGuest) {
       AuthGuard.check(
         context,
-        featureName: 'Laporkan Tarif',
-        actionTitle: 'Masuk untuk Laporkan Tarif',
-        actionDescription:
-            'Masuk ke akun WISGO agar laporan ketidaksesuaian tarif tercatat resmi dan dapat ditindaklanjuti petugas.',
+        featureName: AppLocale.tr('Laporkan Tarif', 'Report Tariff'),
+        actionTitle: AppLocale.tr(
+          'Masuk untuk Laporkan Tarif',
+          'Sign In to Report Tariff',
+        ),
+        actionDescription: AppLocale.tr(
+          'Masuk ke akun WISGO agar laporan ketidaksesuaian tarif tercatat resmi dan dapat ditindaklanjuti petugas.',
+          'Sign in to your WISGO account so your tariff report is officially recorded and followed up by officers.',
+        ),
         onAuthenticated: () => _showReportSheet(context, dest),
       );
       return;
@@ -485,10 +546,13 @@ class _FairPriceBarometerTableState extends State<FairPriceBarometerTable> {
                       const SizedBox(height: 14),
                       Row(
                         children: [
-                          const Expanded(
+                          Expanded(
                             child: Text(
-                              'Laporan Ketidaksesuaian Tarif Resmi',
-                              style: TextStyle(
+                              AppLocale.tr(
+                                'Laporan Ketidaksesuaian Tarif Resmi',
+                                'Official Tariff Discrepancy Report',
+                              ),
+                              style: const TextStyle(
                                 fontSize: 16.5,
                                 fontWeight: FontWeight.w800,
                                 color: AppColors.ink,
@@ -516,9 +580,12 @@ class _FairPriceBarometerTableState extends State<FairPriceBarometerTable> {
                       const SizedBox(height: 16),
 
                       // 1. Pilih jenis tarif yang bermasalah
-                      const Text(
-                        'Jenis Tarif yang Dilaporkan',
-                        style: TextStyle(
+                      Text(
+                        AppLocale.tr(
+                          'Jenis Tarif yang Dilaporkan',
+                          'Reported Tariff Type',
+                        ),
+                        style: const TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w700,
                           color: AppColors.ink,
@@ -555,7 +622,7 @@ class _FairPriceBarometerTableState extends State<FairPriceBarometerTable> {
                                   ),
                                 ),
                                 child: Text(
-                                  type,
+                                  _tariffTypeLabel(type),
                                   style: TextStyle(
                                     fontSize: 12,
                                     fontWeight: active
@@ -574,9 +641,12 @@ class _FairPriceBarometerTableState extends State<FairPriceBarometerTable> {
                       const SizedBox(height: 14),
 
                       // 2. Input Nominal yang Diminta di Lokasi
-                      const Text(
-                        'Nominal yang Diminta di Lokasi (Opsional)',
-                        style: TextStyle(
+                      Text(
+                        AppLocale.tr(
+                          'Nominal yang Diminta di Lokasi (Opsional)',
+                          'Amount Charged On Site (Optional)',
+                        ),
+                        style: const TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w700,
                           color: AppColors.ink,
@@ -605,7 +675,7 @@ class _FairPriceBarometerTableState extends State<FairPriceBarometerTable> {
                             fontWeight: FontWeight.w800,
                             color: AppColors.forest,
                           ),
-                          hintText: 'Contoh: 25000',
+                          hintText: AppLocale.tr('Contoh: 25000', 'e.g. 25000'),
                           hintStyle: TextStyle(
                             fontSize: 13,
                             color: AppColors.muted.withValues(alpha: 0.6),
@@ -636,9 +706,12 @@ class _FairPriceBarometerTableState extends State<FairPriceBarometerTable> {
                       const SizedBox(height: 14),
 
                       // 3. Input Keterangan / Kronologi Laporan (Bisa Diketikan Langsung)
-                      const Text(
-                        'Keterangan / Detail Kejadian',
-                        style: TextStyle(
+                      Text(
+                        AppLocale.tr(
+                          'Keterangan / Detail Kejadian',
+                          'Details / Incident Description',
+                        ),
+                        style: const TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w700,
                           color: AppColors.ink,
@@ -663,8 +736,10 @@ class _FairPriceBarometerTableState extends State<FairPriceBarometerTable> {
                         decoration: InputDecoration(
                           filled: true,
                           fillColor: Colors.white,
-                          hintText:
-                              'Tuliskan ketidaksesuaian tarif yang dialami (misal: diminta parkir Rp 20.000 tanpa karcis resmi)...',
+                          hintText: AppLocale.tr(
+                            'Tuliskan ketidaksesuaian tarif yang dialami (misal: diminta parkir Rp 20.000 tanpa karcis resmi)...',
+                            'Describe the tariff discrepancy (e.g. charged Rp 20,000 for parking without an official ticket)...',
+                          ),
                           hintStyle: TextStyle(
                             fontSize: 12.5,
                             color: AppColors.muted.withValues(alpha: 0.65),
@@ -714,7 +789,10 @@ class _FairPriceBarometerTableState extends State<FairPriceBarometerTable> {
                           const SizedBox(width: 6),
                           Expanded(
                             child: Text(
-                              'Titik GPS & acuan ${dest.perdaRef} otomatis terlampir.',
+                              AppLocale.tr(
+                                'Titik GPS & acuan ${dest.perdaRef} otomatis terlampir.',
+                                'GPS coordinates & ${dest.perdaRef} reference are attached automatically.',
+                              ),
                               style: const TextStyle(
                                 fontSize: 11.5,
                                 color: AppColors.muted,
@@ -752,14 +830,17 @@ class _FairPriceBarometerTableState extends State<FairPriceBarometerTable> {
                               final note = noteCtrl.text.trim();
                               if (note.isEmpty) {
                                 setModalState(() {
-                                  errorMsg =
-                                      'Mohon tuliskan keterangan ketidaksesuaian tarif terlebih dahulu.';
+                                  errorMsg = AppLocale.tr(
+                                    'Mohon tuliskan keterangan ketidaksesuaian tarif terlebih dahulu.',
+                                    'Please describe the tariff discrepancy first.',
+                                  );
                                 });
                                 return;
                               }
                               final rawAmt = amountCtrl.text.trim();
                               final amtSuffix =
                                   rawAmt.isNotEmpty ? ' (Rp $rawAmt)' : '';
+                              final typeLabel = _tariffTypeLabel(selectedType);
                               Navigator.of(sheetContext).pop();
                               ScaffoldMessenger.of(context).showSnackBar(
                                 SnackBar(
@@ -769,7 +850,10 @@ class _FairPriceBarometerTableState extends State<FairPriceBarometerTable> {
                                     borderRadius: BorderRadius.circular(12),
                                   ),
                                   content: Text(
-                                    'Laporan $selectedType$amtSuffix berhasil dikirim ke pos pengawasan.',
+                                    AppLocale.tr(
+                                      'Laporan $selectedType$amtSuffix berhasil dikirim ke pos pengawasan.',
+                                      '$typeLabel$amtSuffix report successfully sent to the monitoring post.',
+                                    ),
                                     style: const TextStyle(
                                       fontSize: 12,
                                       fontWeight: FontWeight.w600,
@@ -779,10 +863,13 @@ class _FairPriceBarometerTableState extends State<FairPriceBarometerTable> {
                                 ),
                               );
                             },
-                            child: const Center(
+                            child: Center(
                               child: Text(
-                                'Kirim Laporan Sekarang',
-                                style: TextStyle(
+                                AppLocale.tr(
+                                  'Kirim Laporan Sekarang',
+                                  'Submit Report Now',
+                                ),
+                                style: const TextStyle(
                                   fontSize: 14,
                                   fontWeight: FontWeight.w700,
                                   color: AppColors.cream,

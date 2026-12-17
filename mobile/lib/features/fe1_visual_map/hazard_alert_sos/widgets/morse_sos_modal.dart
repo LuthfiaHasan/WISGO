@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:rancakin_mobile/core/localization/app_locale.dart';
 import '../../../../core/theme/app_colors.dart';
 
 enum _TorchMode { morseSos, steadyLight }
@@ -144,6 +145,19 @@ class _MorseSosModalState extends State<MorseSosModal> {
     super.dispose();
   }
 
+  String _localizedMorseStep(String step) {
+    switch (step) {
+      case 'Jeda Huruf':
+        return AppLocale.tr('Jeda Huruf', 'Letter Pause');
+      case 'Siklus Selesai (Jeda)':
+        return AppLocale.tr('Siklus Selesai (Jeda)', 'Cycle Complete (Pause)');
+      case 'Senter Nyala Terus':
+        return AppLocale.tr('Senter Nyala Terus', 'Steady Torch');
+      default:
+        return step;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     // Jika senter LED fisik tersedia -> layar tetap gelap tenang (hemat baterai & tidak menyilaukan mata).
@@ -196,8 +210,14 @@ class _MorseSosModalState extends State<MorseSosModal> {
                           Flexible(
                             child: Text(
                               _hasHardwareTorch
-                                  ? 'SENTER LED BELAKANG • OFFLINE'
-                                  : 'MODE LAYAR (TANPA LED FLASH)',
+                                  ? AppLocale.tr(
+                                      'SENTER LED BELAKANG • OFFLINE',
+                                      'REAR LED TORCH • OFFLINE',
+                                    )
+                                  : AppLocale.tr(
+                                      'MODE LAYAR (TANPA LED FLASH)',
+                                      'SCREEN MODE (NO LED FLASH)',
+                                    ),
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 fontSize: 11,
@@ -255,7 +275,9 @@ class _MorseSosModalState extends State<MorseSosModal> {
                   ),
                   const SizedBox(height: 28),
                   Text(
-                    _mode == _TorchMode.steadyLight ? 'SENTER AKTIF' : 'S  O  S',
+                    _mode == _TorchMode.steadyLight
+                        ? AppLocale.tr('SENTER AKTIF', 'TORCH ACTIVE')
+                        : 'S  O  S',
                     style: TextStyle(
                       fontSize: _mode == _TorchMode.steadyLight ? 30 : 46,
                       fontWeight: FontWeight.w800,
@@ -266,7 +288,10 @@ class _MorseSosModalState extends State<MorseSosModal> {
                   const SizedBox(height: 10),
                   Text(
                     _mode == _TorchMode.steadyLight
-                        ? 'Penerangan Darurat Kontinu'
+                        ? AppLocale.tr(
+                            'Penerangan Darurat Kontinu',
+                            'Continuous Emergency Light',
+                          )
                         : '· · ·    — — —    · · ·',
                     style: TextStyle(
                       fontSize: _mode == _TorchMode.steadyLight ? 15 : 26,
@@ -289,8 +314,14 @@ class _MorseSosModalState extends State<MorseSosModal> {
                     ),
                     child: Text(
                       _mode == _TorchMode.steadyLight
-                          ? 'LED Belakang: NYALA TERUS'
-                          : 'Pola Aktif: $_currentMorseStep',
+                          ? AppLocale.tr(
+                              'LED Belakang: NYALA TERUS',
+                              'Rear LED: ALWAYS ON',
+                            )
+                          : AppLocale.tr(
+                              'Pola Aktif: ${_localizedMorseStep(_currentMorseStep)}',
+                              'Active Pattern: ${_localizedMorseStep(_currentMorseStep)}',
+                            ),
                       style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w700,
@@ -301,8 +332,14 @@ class _MorseSosModalState extends State<MorseSosModal> {
                   const SizedBox(height: 14),
                   Text(
                     _hasHardwareTorch
-                        ? 'Lampu flash LED kamera belakang sedang menyala. Layar dibuat gelap agar hemat baterai dan tidak menyilaukan mata Anda.'
-                        : 'Perangkat ini tidak memiliki lampu flash LED, sehingga layar otomatis digunakan sebagai sinyal kedipan darurat.',
+                        ? AppLocale.tr(
+                            'Lampu flash LED kamera belakang sedang menyala. Layar dibuat gelap agar hemat baterai dan tidak menyilaukan mata Anda.',
+                            'Your rear camera LED flash is active. The screen stays dark to save battery and avoid glare.',
+                          )
+                        : AppLocale.tr(
+                            'Perangkat ini tidak memiliki lampu flash LED, sehingga layar otomatis digunakan sebagai sinyal kedipan darurat.',
+                            'This device has no LED flash, so the screen automatically flashes as an emergency signal.',
+                          ),
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 12,
@@ -329,7 +366,10 @@ class _MorseSosModalState extends State<MorseSosModal> {
                       children: [
                         Expanded(
                           child: _buildModeTab(
-                            label: 'Kedip Morse SOS',
+                            label: AppLocale.tr(
+                              'Kedip Morse SOS',
+                              'Morse SOS Flash',
+                            ),
                             icon: Icons.flare_rounded,
                             selected: _mode == _TorchMode.morseSos,
                             flashScreenWhite: flashScreenWhite,
@@ -339,7 +379,10 @@ class _MorseSosModalState extends State<MorseSosModal> {
                         const SizedBox(width: 6),
                         Expanded(
                           child: _buildModeTab(
-                            label: 'Senter Nyala Terus',
+                            label: AppLocale.tr(
+                              'Senter Nyala Terus',
+                              'Steady Torch',
+                            ),
                             icon: Icons.flashlight_on_rounded,
                             selected: _mode == _TorchMode.steadyLight,
                             flashScreenWhite: flashScreenWhite,
@@ -362,9 +405,12 @@ class _MorseSosModalState extends State<MorseSosModal> {
                         ),
                       ),
                       icon: const Icon(Icons.power_settings_new_rounded),
-                      label: const Text(
-                        'MATIKAN SENTER DARURAT',
-                        style: TextStyle(
+                      label: Text(
+                        AppLocale.tr(
+                          'MATIKAN SENTER DARURAT',
+                          'TURN OFF EMERGENCY TORCH',
+                        ),
+                        style: const TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.bold,
                           letterSpacing: 0.5,
