@@ -199,7 +199,8 @@ func setupRouter(cfg *config.Config) *gin.Engine {
 	} else {
 		authRepo = auth.NewRepository()
 	}
-	authService := auth.NewService(authRepo, cfg.Environment != "production")
+	googleVerifier := auth.NewGoogleTokenVerifier(cfg.GoogleOAuthClientIDs)
+	authService := auth.NewServiceWithGoogle(authRepo, cfg.Environment != "production", googleVerifier)
 	middleware.SetTokenRevocationChecker(authService.IsTokenJTIRevoked)
 	if err := authService.EnsureBootstrapAdmin(cfg.AdminBootstrapEmail, cfg.AdminBootstrapPassword); err != nil {
 		log.Printf("[Auth WARN] Gagal inisialisasi akun admin bootstrap: %v", err)
