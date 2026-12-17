@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../../../core/localization/app_locale.dart';
@@ -55,7 +54,7 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
   bool _isButtonPressed = false;
 
   bool get _allowDevOtpAssist =>
-      widget.allowDevOtpAssistOverride ?? kDebugMode;
+      widget.allowDevOtpAssistOverride ?? ApiConfig.allowDevOtpAssist;
 
   @override
   void initState() {

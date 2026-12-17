@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/network/api_config.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/localization/app_locale.dart';
 import '../../fair_price/data/models/fair_price_tariff_model.dart';
@@ -49,6 +50,12 @@ class _VirtualTour360ScreenState extends State<VirtualTour360Screen> {
   List<Scene360Model>? _liveScenes360;
   bool? _isBeSceneLoaded = false;
 
+  // Rasio aspek asli foto panorama (default 2:1 standar equirectangular 360°)
+  double _panoramaAspectRatio = 2.0;
+  String? _resolvedAspectUrl;
+  ImageStream? _aspectImageStream;
+  ImageStreamListener? _aspectImageListener;
+
   List<Scene360Model> get _activeScenes {
     if (_liveScenes360 != null && _liveScenes360!.isNotEmpty) {
       return _liveScenes360!;
@@ -60,6 +67,72 @@ class _VirtualTour360ScreenState extends State<VirtualTour360Screen> {
   void initState() {
     super.initState();
     _syncScenesFromBackend();
+    _scheduleAspectRatioResolution();
+  }
+
+  @override
+  void dispose() {
+    _detachAspectStream();
+    super.dispose();
+  }
+
+  void _detachAspectStream() {
+    if (_aspectImageStream != null && _aspectImageListener != null) {
+      _aspectImageStream!.removeListener(_aspectImageListener!);
+    }
+    _aspectImageStream = null;
+    _aspectImageListener = null;
+  }
+
+  void _scheduleAspectRatioResolution() {
+    final url = _resolvedNetworkPanoramaUrl();
+    if (url == null || url == _resolvedAspectUrl) return;
+    _resolvedAspectUrl = url;
+    _detachAspectStream();
+
+    ImageProvider? provider;
+    if (isReviewPhotoDataUri(url)) {
+      final bytes = decodeReviewPhotoDataUri(url);
+      if (bytes != null && bytes.isNotEmpty) {
+        provider = MemoryImage(bytes);
+      }
+    } else if (url.startsWith('http')) {
+      provider = NetworkImage(ApiConfig.resolveMediaUrl(url));
+    }
+    if (provider == null) return;
+
+    try {
+      final stream = provider.resolve(ImageConfiguration.empty);
+      final listener = ImageStreamListener(
+        (ImageInfo info, bool synchronousCall) {
+          final imgW = info.image.width.toDouble();
+          final imgH = info.image.height.toDouble();
+          if (imgW > 0 && imgH > 0 && mounted) {
+            final ratio = (imgW / imgH).clamp(1.2, 6.0);
+            if ((ratio - _panoramaAspectRatio).abs() > 0.02) {
+              if (synchronousCall) {
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (mounted) {
+                    setState(() => _panoramaAspectRatio = ratio);
+                  }
+                });
+              } else {
+                setState(() => _panoramaAspectRatio = ratio);
+              }
+            }
+          }
+          _detachAspectStream();
+        },
+        onError: (_, __) {
+          _detachAspectStream();
+        },
+      );
+      _aspectImageStream = stream;
+      _aspectImageListener = listener;
+      stream.addListener(listener);
+    } catch (_) {
+      _detachAspectStream();
+    }
   }
 
   Future<void> _syncScenesFromBackend() async {
@@ -78,6 +151,7 @@ class _VirtualTour360ScreenState extends State<VirtualTour360Screen> {
         _isAerialMode = false;
       }
     });
+    _scheduleAspectRatioResolution();
   }
 
   bool _isUsablePanoramaUrl(String candidate) {
@@ -215,13 +289,21 @@ class _VirtualTour360ScreenState extends State<VirtualTour360Screen> {
   Widget _buildSeamless360PanoramicCanvas({
     double stereoOffset = 0.0,
   }) {
+    _scheduleAspectRatioResolution();
     return LayoutBuilder(
       builder: (context, constraints) {
         final double w = constraints.maxWidth;
         final double h = constraints.maxHeight;
-        final double tileW = (w * 1.95).clamp(420.0, 2400.0);
-        final double cycleW = tileW * 2.0;
-        final double canvasH = h * 1.32;
+        // Tinggi kanvas 1.12x layar menjaga bidang vertikal tetap utuh sambil memberi ruang geser atas-bawah halus
+        final double canvasH = h * 1.12;
+        // Lebar 1 tile mengikuti rasio asli foto panorama agar 100% bidang kiri-kanan tampil tanpa terpotong
+        final double naturalTileW = canvasH * _panoramaAspectRatio;
+        final double tileW = naturalTileW < w ? w : naturalTileW;
+
+        // Panorama lebar (>= 1.85:1) langsung menyambung 360° tanpa cermin;
+        // foto biasa (< 1.85:1) memakai sambungan cermin halus di tepi
+        final bool isTrueWidePanorama = _panoramaAspectRatio >= 1.85;
+        final double cycleW = isTrueWidePanorama ? tileW : tileW * 2.0;
 
         double normalizedYaw = (_yawAngle + stereoOffset) % 360.0;
         if (normalizedYaw < 0) normalizedYaw += 360.0;
@@ -251,26 +333,39 @@ class _VirtualTour360ScreenState extends State<VirtualTour360Screen> {
                   Positioned(
                     left: -shiftX,
                     top: topOffset,
-                    width: tileW * 3,
+                    width: isTrueWidePanorama ? tileW * 2 : tileW * 3,
                     height: canvasH,
                     child: Row(
-                      children: [
-                        SizedBox(
-                          width: tileW,
-                          height: canvasH,
-                          child: _buildPanoramaPhotoTile(flipX: false),
-                        ),
-                        SizedBox(
-                          width: tileW,
-                          height: canvasH,
-                          child: _buildPanoramaPhotoTile(flipX: true),
-                        ),
-                        SizedBox(
-                          width: tileW,
-                          height: canvasH,
-                          child: _buildPanoramaPhotoTile(flipX: false),
-                        ),
-                      ],
+                      children: isTrueWidePanorama
+                          ? [
+                              SizedBox(
+                                width: tileW,
+                                height: canvasH,
+                                child: _buildPanoramaPhotoTile(flipX: false),
+                              ),
+                              SizedBox(
+                                width: tileW,
+                                height: canvasH,
+                                child: _buildPanoramaPhotoTile(flipX: false),
+                              ),
+                            ]
+                          : [
+                              SizedBox(
+                                width: tileW,
+                                height: canvasH,
+                                child: _buildPanoramaPhotoTile(flipX: false),
+                              ),
+                              SizedBox(
+                                width: tileW,
+                                height: canvasH,
+                                child: _buildPanoramaPhotoTile(flipX: true),
+                              ),
+                              SizedBox(
+                                width: tileW,
+                                height: canvasH,
+                                child: _buildPanoramaPhotoTile(flipX: false),
+                              ),
+                            ],
                     ),
                   ),
                 ],

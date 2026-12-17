@@ -126,7 +126,7 @@ class _LoginScreenState extends State<LoginScreen> {
       }
 
       final formattedPhone = '+62 ${_phoneController.text.trim()}';
-      final devOtp = (kDebugMode && response.data is Map)
+      final devOtp = (ApiConfig.allowDevOtpAssist && response.data is Map)
           ? response.data['otp_code_dev']?.toString()
           : null;
       final verified = await Navigator.of(context).push<bool>(
