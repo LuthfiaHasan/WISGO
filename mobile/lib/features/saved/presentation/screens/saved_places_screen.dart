@@ -4448,7 +4448,7 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                         color: AppColors.ink,
                       ),
                       decoration: InputDecoration(
-                        hintText: 'Cari Trip Go, destinasi, atau pemandu...',
+                        hintText: 'Cari Trip Go, destinasi, atau pemandu…',
                         hintStyle: const TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w400,
@@ -4729,33 +4729,76 @@ class _SavedPlacesScreenState extends State<SavedPlacesScreen>
                       },
                     )
                   else
-                    ...filteredTrips.map((trip) {
-                      return OpenTripCard(
-                        trip: trip,
-                        isOrganizerView: false,
-                        isOfflineMode: _isOfflineMode,
-                        onTripUpdated: () {
-                          _syncReadinessReminderNotifications();
-                          if (!_isOfflineMode) {
-                            unawaited(_fetchOpenTripsFromBackend());
-                          }
-                          if (mounted) setState(() {});
-                        },
-                        onTripDeleted: (deletedId) {
-                          setState(() {
-                            _activeOpenTrips.removeWhere((t) => t.id == deletedId);
-                          });
-                        },
-                        onOpenDestination360: () {
-                          final matched = _findDestinationForTrip(trip.singleDestination);
-                          _open360AndDenahModal(matched);
-                        },
-                        onOpenDestinationReviews: () {
-                          final matched = _findDestinationForTrip(trip.singleDestination);
-                          _openDestinationDetailModal(matched, initialSection: 2);
-                        },
-                      );
-                    }),
+                    for (int i = 0; i < filteredTrips.length; i += 2)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              child: OpenTripCard(
+                                trip: filteredTrips[i],
+                                isOrganizerView: false,
+                                isOfflineMode: _isOfflineMode,
+                                onTripUpdated: () {
+                                  _syncReadinessReminderNotifications();
+                                  if (!_isOfflineMode) {
+                                    unawaited(_fetchOpenTripsFromBackend());
+                                  }
+                                  if (mounted) setState(() {});
+                                },
+                                onTripDeleted: (deletedId) {
+                                  setState(() {
+                                    _activeOpenTrips.removeWhere(
+                                      (t) => t.id == deletedId,
+                                    );
+                                  });
+                                },
+                                onOpenDestination360: () {
+                                  final matched = _findDestinationForTrip(
+                                    filteredTrips[i].singleDestination,
+                                  );
+                                  _open360AndDenahModal(matched);
+                                },
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: i + 1 < filteredTrips.length
+                                  ? OpenTripCard(
+                                      trip: filteredTrips[i + 1],
+                                      isOrganizerView: false,
+                                      isOfflineMode: _isOfflineMode,
+                                      onTripUpdated: () {
+                                        _syncReadinessReminderNotifications();
+                                        if (!_isOfflineMode) {
+                                          unawaited(
+                                            _fetchOpenTripsFromBackend(),
+                                          );
+                                        }
+                                        if (mounted) setState(() {});
+                                      },
+                                      onTripDeleted: (deletedId) {
+                                        setState(() {
+                                          _activeOpenTrips.removeWhere(
+                                            (t) => t.id == deletedId,
+                                          );
+                                        });
+                                      },
+                                      onOpenDestination360: () {
+                                        final matched = _findDestinationForTrip(
+                                          filteredTrips[i + 1]
+                                              .singleDestination,
+                                        );
+                                        _open360AndDenahModal(matched);
+                                      },
+                                    )
+                                  : const SizedBox.shrink(),
+                            ),
+                          ],
+                        ),
+                      ),
+                  const SizedBox(height: 88),
                 ],
               ),
             ),
